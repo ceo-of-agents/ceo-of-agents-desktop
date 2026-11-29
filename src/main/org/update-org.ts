@@ -5,8 +5,8 @@ import { t } from '../../shared/strings';
 export interface UpdateOrgDeps {
   /** Reads the plugin status for this org (fresh: called before and after each step). */
   status(): Promise<PluginStatus | null>;
-  /** The plugin update (Claude Code's own commands, project scope). */
-  updatePlugin(): Promise<{ ok: boolean; error: string | null }>;
+  /** The plugin update (Claude Code's own commands, every scope of the folder that is behind). `latest` is the newest known version. On failure `error` names the step and `detail` is the command's output. */
+  updatePlugin(latest: string | null): Promise<{ ok: boolean; error: string | null; detail?: string | null }>;
   /** Lets turns in flight finish, then restarts the org's chats so they load the new plugin. */
   restart(): Promise<void>;
   /** Sends one message to the chief of staff thread (a call to `waitForCos` follows right away). */
@@ -39,8 +39,10 @@ export async function runOrgUpdate(d: UpdateOrgDeps): Promise<UpdateOrgOutcome> 
   const emit = (step: PluginActionState['step']) => d.emit({ running: true, action: 'update', error: null, step });
   let outcome: UpdateOrgOutcome = 'nothing-to-do';
   let error: string | null = null;
-  const fail = (o: UpdateOrgOutcome, msg: string): UpdateOrgOutcome => {
+  let detail: string | null = null;
+  const fail = (o: UpdateOrgOutcome, msg: string, det: string | null = null): UpdateOrgOutcome => {
     error = msg;
+    detail = det;
     return o;
   };
   const readable = (s: PluginStatus | null): s is PluginStatus => !!s && s.state === 'ok';
@@ -53,9 +55,9 @@ export async function runOrgUpdate(d: UpdateOrgDeps): Promise<UpdateOrgOutcome> 
     }
     if (!status.dev && status.updateAvailable) {
       emit('plugin');
-      const res = await d.updatePlugin();
+      const res = await d.updatePlugin(status.latest);
       if (!res.ok) {
-        outcome = fail('plugin-failed', t('plugin.err.updateFailed', { error: oneLine(res.error ?? '') }));
+        outcome = fail('plugin-failed', t('plugin.err.updateFailed', { error: oneLine(res.error ?? '') }), res.detail ?? null);
         return outcome;
       }
       emit('restart');
@@ -95,6 +97,6 @@ export async function runOrgUpdate(d: UpdateOrgDeps): Promise<UpdateOrgOutcome> 
     outcome = fail('failed', t('plugin.err.stopped', { message: oneLine(e instanceof Error ? e.message : String(e)).replace(/\.$/, '') }));
     return outcome;
   } finally {
-    d.emit({ running: false, action: 'update', error, step: null, ...(error === null ? { done: true } : {}) });
+    d.emit({ running: false, action: 'update', error, step: null, ...(detail ? { detail } : {}), ...(error === null ? { done: true } : {}) });
   }
 }

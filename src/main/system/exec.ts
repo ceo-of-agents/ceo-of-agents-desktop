@@ -1,6 +1,6 @@
 // The only place that runs child processes for one-shot commands. Long-lived claude sessions use spawn in claude/session.ts;
 // a command the user runs from the chat with "!" uses system/user-command.ts.
-import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -31,11 +31,37 @@ export function usualBinDirs(home = os.homedir()): string[] {
   ];
 }
 
-/** Environment for child processes: the app's own environment plus the usual bin folders on PATH. */
-export function childEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const parts = (process.env.PATH || '').split(':').filter(Boolean);
+let launchdSock: string | null | undefined;
+
+/** The SSH agent socket launchd knows (macOS), looked up once. A Finder-launched app can miss it when the user set it up after login. */
+function launchdSshSock(): string | null {
+  if (launchdSock !== undefined) return launchdSock;
+  launchdSock = null;
+  if (process.platform === 'darwin') {
+    try {
+      launchdSock = execFileSync('launchctl', ['getenv', 'SSH_AUTH_SOCK'], { timeout: 1000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+    } catch {
+      launchdSock = null;
+    }
+  }
+  return launchdSock;
+}
+
+/**
+ * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
+ * needs both) plus the usual bin folders on PATH. HOME and SSH_AUTH_SOCK are filled in when the app has none.
+ * `base` and `sshSock` are injectable for tests.
+ */
+export function childEnv(extra: NodeJS.ProcessEnv = {}, base: NodeJS.ProcessEnv = process.env, sshSock: () => string | null = launchdSshSock): NodeJS.ProcessEnv {
+  const parts = (base.PATH || '').split(':').filter(Boolean);
   for (const d of usualBinDirs()) if (!parts.includes(d)) parts.push(d);
-  return { ...process.env, PATH: parts.join(':'), GIT_TERMINAL_PROMPT: '0', ...extra };
+  const env: NodeJS.ProcessEnv = { ...base, PATH: parts.join(':'), GIT_TERMINAL_PROMPT: '0' };
+  if (!env.HOME) env.HOME = os.homedir();
+  if (!env.SSH_AUTH_SOCK) {
+    const sock = sshSock();
+    if (sock) env.SSH_AUTH_SOCK = sock;
+  }
+  return { ...env, ...extra };
 }
 
 export type Runner = (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;

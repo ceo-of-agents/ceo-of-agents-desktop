@@ -308,6 +308,9 @@ describe('pluginStepLabel and pluginBadgeView', () => {
   it('error: the error text', () => {
     expect(pluginBadgeView(behind, { running: false, action: 'update', error: 'It broke.', step: null }, 'Ada', true)).toEqual({ kind: 'error', text: 'It broke.' });
   });
+  it('error with details: the output goes in detail', () => {
+    expect(pluginBadgeView(behind, { running: false, action: 'update', error: 'It broke.', detail: 'stderr tail', step: null }, 'Ada', true)).toEqual({ kind: 'error', text: 'It broke.', detail: 'stderr tail' });
+  });
   it('done: "Updated" only while showDone, then the normal label', () => {
     const done = { running: false, action: 'update' as const, error: null, step: null, done: true };
     expect(pluginBadgeView(plugin(), done, 'Ada', true)).toEqual({ kind: 'done', text: 'Updated' });

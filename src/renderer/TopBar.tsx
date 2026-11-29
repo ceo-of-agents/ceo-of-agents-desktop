@@ -165,6 +165,12 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
       {view.kind === 'error' ? (
         <span className="error-text small plugin-activity" role="alert">
           <AlertCircle size={12} /> {view.text}
+          {view.detail && (
+            <details className="plugin-details">
+              <summary>{t('plugin.details')}</summary>
+              <pre>{view.detail}</pre>
+            </details>
+          )}
         </span>
       ) : view.kind === 'done' ? (
         <span className="muted small plugin-activity" role="status">

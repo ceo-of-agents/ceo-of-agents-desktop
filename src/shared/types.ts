@@ -482,6 +482,8 @@ export type PluginActionState = {
   running: boolean;
   action: 'install' | 'update' | null;
   error: string | null;
+  /** The failed command's own output (short), shown behind "Details". */
+  detail?: string | null;
   /** The step of the one Update while it runs (null or absent otherwise). */
   step?: PluginUpdateStep | null;
   /** True on the final emit of a successful update. */

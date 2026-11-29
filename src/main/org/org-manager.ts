@@ -420,7 +420,7 @@ export class OrgManager {
     try {
       await runOrgUpdate({
         status: async () => (await this.refreshPrereqs(orgId)).plugin,
-        updatePlugin: () => updatePlugin(claude, e.path),
+        updatePlugin: (latest) => updatePlugin(claude, e.path, undefined, latest),
         restart: async () => {
           await this.rt.get(orgId)?.session?.restartSessions();
         },

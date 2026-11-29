@@ -209,6 +209,8 @@ export function pluginActions(s: PluginStatus | null | undefined): { update: boo
 export interface PluginBadgeView {
   kind: 'label' | 'step' | 'done' | 'error';
   text: string;
+  /** For `error`: the failed command's output, shown behind "Details". */
+  detail?: string;
 }
 
 /** The running step in words (null when no step is known). */
@@ -223,7 +225,7 @@ export function pluginStepLabel(step: PluginActionState['step'], cosName: string
 export function pluginBadgeView(plugin: PluginStatus | null | undefined, action: PluginActionState | null | undefined, cosName: string, showDone: boolean): PluginBadgeView {
   const a = action?.action === 'update' ? action : null;
   if (a?.running) return { kind: 'step', text: pluginStepLabel(a.step, cosName) ?? t('plugin.updating') };
-  if (a?.error) return { kind: 'error', text: a.error };
+  if (a?.error) return { kind: 'error', text: a.error, ...(a.detail ? { detail: a.detail } : {}) };
   if (a?.done && showDone) return { kind: 'done', text: t('plugin.done') };
   return { kind: 'label', text: pluginLabel(plugin) };
 }
