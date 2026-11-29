@@ -296,3 +296,7 @@
 .attach:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
 .attach:disabled { cursor: default; opacity: 0.5; }
 .composer-note { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+
+/* a pending-item code in a message: a button that looks like a link */
+.md .item-code { padding: 0; border: 0; background: none; font: inherit; font-family: var(--mono); color: var(--teal); cursor: pointer; }
+.md .item-code:hover { text-decoration: underline; }

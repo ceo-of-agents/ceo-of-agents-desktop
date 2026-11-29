@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import { PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import type { Runner } from '../../src/main/system/exec';
 import { fail, fixture, mockRunner, ok } from './helpers';
 
 let dir: string;
@@ -165,5 +166,89 @@ describe('installPlugin / updatePlugin', () => {
     const r = await updatePlugin('/c', dir, runner);
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/terminal/);
+  });
+});
+
+describe('plugin list cache', () => {
+  let t = 0;
+  const mk = () => new PluginListCache(() => t);
+  const listCalls = (calls: { args: string[] }[]) => calls.filter((c) => c.args.includes('list')).length;
+  beforeEach(() => {
+    t = 1000;
+  });
+
+  it('runs the list once within the TTL, again after it, and when forced', async () => {
+    const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? ok(fixture('plugin-list-user.json')) : undefined));
+    const listCache = mk();
+    for (let i = 0; i < 4; i++) await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(1);
+    t += PLUGIN_LIST_TTL_MS - 1;
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(1);
+    t += 1;
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(2);
+    await pluginStatus('/c', dir, { runner, listCache, force: true });
+    expect(listCalls(calls)).toBe(3);
+    listCache.invalidate(dir);
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(4);
+  });
+  it('shares one run between concurrent callers', async () => {
+    const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? ok(fixture('plugin-list-user.json')) : undefined));
+    const listCache = mk();
+    await Promise.all([1, 2, 3].map(() => pluginStatus('/c', dir, { runner, listCache })));
+    expect(listCalls(calls)).toBe(1);
+  });
+  it('keeps folders apart', async () => {
+    const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq2-')));
+    try {
+      const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? ok(fixture('plugin-list-user.json')) : undefined));
+      const listCache = mk();
+      await pluginStatus('/c', dir, { runner, listCache });
+      await pluginStatus('/c', other, { runner, listCache });
+      await pluginStatus('/c', dir, { runner, listCache });
+      await pluginStatus('/c', other, { runner, listCache });
+      expect(listCalls(calls)).toBe(2);
+      expect(listCache.age(dir)).toBe(0);
+      t += 5000;
+      expect(listCache.age(dir)).toBe(5000);
+      expect(listCache.age('/nowhere')).toBeNull();
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+  });
+  it('retries a failure after the short failure TTL, not at once', async () => {
+    const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? fail('boom') : undefined));
+    const listCache = mk();
+    expect((await pluginStatus('/c', dir, { runner, listCache })).state).toBe('unknown');
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(1);
+    t += PLUGIN_LIST_FAIL_TTL_MS;
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(listCalls(calls)).toBe(2);
+  });
+  it('retries after a runner that rejects, once the failure TTL has passed', async () => {
+    let n = 0;
+    const runner = (async () => {
+      n++;
+      throw new Error('spawn exploded');
+    }) as unknown as Runner;
+    const listCache = mk();
+    expect((await pluginStatus('/c', dir, { runner, listCache })).state).toBe('unknown');
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(n).toBe(1);
+    t += PLUGIN_LIST_FAIL_TTL_MS;
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(n).toBe(2);
+  });
+  it('still reads org.yaml on every call while the list comes from the cache', async () => {
+    const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? ok(fixture('plugin-list-user.json')) : undefined));
+    const listCache = mk();
+    writeOrg('0.12.0');
+    expect(await pluginStatus('/c', dir, { runner, listCache })).toMatchObject({ hqFrameworkVersion: '0.12.0', orgUpdateAvailable: true });
+    writeOrg('0.14.0');
+    expect(await pluginStatus('/c', dir, { runner, listCache })).toMatchObject({ hqFrameworkVersion: '0.14.0', orgUpdateAvailable: false });
+    expect(listCalls(calls)).toBe(1);
   });
 });
