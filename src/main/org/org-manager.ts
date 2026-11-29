@@ -49,6 +49,8 @@ interface OrgRuntime {
   health: HealthStatus | null;
   /** Called when a status refresh shows the hq no longer lags the plugin (see `waitForCosTurn`). */
   hqCurrentWaiters: Set<() => void>;
+  /** Set while an Update run has ended with the hq still behind: keeps the warning fresh (see `watchHqLag`). */
+  lagWatch: { text: string; stop(): void } | null;
   chart: ChartTracker | null;
   /** Departments of the last good read of org.yaml, for the side panel while the file is unreadable. */
   lastDepartments: Department[] | null;
@@ -82,6 +84,8 @@ export class OrgManager {
   private timer: NodeJS.Timeout | null = null;
   /** Orgs with an Update running (held for the whole run, including the wait for the chief of staff). */
   private readonly updating = new Set<OrgId>();
+  /** Orgs with a plugin install running (its action state must not be overwritten by the hq lag warning). */
+  private readonly installing = new Set<OrgId>();
   /** Plan usage from every chat's `rate_limit_event` (app-wide: one Claude Code sign-in). */
   readonly usage: UsageTracker;
   /** Reads `claude -p /usage` (no model call) while every chat is idle, and on the user's Refresh. */
@@ -133,6 +137,7 @@ export class OrgManager {
     try {
       for (const r of this.rt.values()) {
         r.watcher?.close();
+        r.lagWatch?.stop();
         r.pusher?.stop();
         await r.session?.stopAll();
       }
@@ -327,7 +332,7 @@ export class OrgManager {
   private runtime(orgId: OrgId): OrgRuntime {
     let r = this.rt.get(orgId);
     if (!r) {
-      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, plugin: null, health: null, hqCurrentWaiters: new Set(), chart: null, lastDepartments: null };
+      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null };
       this.rt.set(orgId, r);
     }
     return r;
@@ -402,6 +407,7 @@ export class OrgManager {
       const r = this.runtime(orgId);
       r.plugin = p.plugin;
       if (p.plugin?.state === 'ok' && !p.plugin.orgUpdateAvailable) for (const fn of [...r.hqCurrentWaiters]) fn();
+      if (r.lagWatch && !this.updating.has(orgId) && !this.installing.has(orgId) && p.plugin?.state === 'ok') this.refreshHqLagWarning(orgId, r, p.plugin);
     }
     this.d.emit({ type: 'prereq', orgId, status: p });
     return p;
@@ -425,10 +431,11 @@ export class OrgManager {
     const e = this.registry.get(orgId);
     if (!e || !this.claudePath || this.updating.has(orgId)) return;
     this.updating.add(orgId);
+    this.rt.get(orgId)?.lagWatch?.stop(); // a new run replaces the old warning
     const claude = this.claudePath;
     let waiting: Promise<void> = Promise.resolve();
     try {
-      await runOrgUpdate({
+      const outcome = await runOrgUpdate({
         status: async () => (await this.refreshPrereqs(orgId)).plugin,
         updatePlugin: async () => {
           const res = await updatePlugin(claude, e.path);
@@ -451,10 +458,41 @@ export class OrgManager {
         cosName: this.session(orgId).cos.speaker,
         recheckMs: this.d.updateRecheckMs,
       });
+      if (outcome === 'hq-not-applied') this.watchHqLag(orgId);
     } finally {
       this.updating.delete(orgId);
     }
     await this.refreshHealth(orgId, false);
+  }
+
+  /**
+   * After an Update run ended with the hq still behind, the warning is not final: the migration can finish later (a
+   * background worker, later chief of staff turns). Every later end of a chief of staff turn re-reads the status, as
+   * does every org.yaml change (the hq watcher calls `refreshPrereqs`); `refreshHqLagWarning` then clears or updates the text.
+   */
+  private watchHqLag(orgId: OrgId): void {
+    const r = this.runtime(orgId);
+    r.lagWatch?.stop();
+    const cos = this.session(orgId).cos;
+    const onEnd = () => void this.refreshPrereqs(orgId);
+    cos.onTurnEnd(onEnd);
+    r.lagWatch = {
+      text: t('plugin.err.hqNotApplied', { org: r.plugin?.hqFrameworkVersion ?? '?', cosName: cos.speaker }),
+      stop: () => {
+        cos.offTurnEnd(onEnd);
+        r.lagWatch = null;
+      },
+    };
+  }
+
+  private refreshHqLagWarning(orgId: OrgId, r: OrgRuntime, p: PluginStatus): void {
+    const w = r.lagWatch;
+    if (!w) return;
+    const text = p.orgUpdateAvailable ? t('plugin.err.hqNotApplied', { org: p.hqFrameworkVersion ?? '?', cosName: this.session(orgId).cos.speaker }) : null;
+    if (text === null) w.stop();
+    else if (text === w.text) return;
+    else w.text = text;
+    this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'update', error: text, step: null } });
   }
 
   /**
@@ -490,13 +528,20 @@ export class OrgManager {
   private async pluginAction(orgId: OrgId, action: 'install', fn: (claude: string, hq: string) => Promise<{ ok: boolean; error: string | null }>): Promise<void> {
     const e = this.registry.get(orgId);
     if (!e || !this.claudePath) return;
+    if (this.installing.has(orgId)) return;
+    this.installing.add(orgId);
+    this.rt.get(orgId)?.lagWatch?.stop();
     this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action, error: null } });
-    const res = await fn(this.claudePath, e.path);
-    if (res.ok) {
-      // Load the new plugin: let turns in flight finish, then restart this org's processes.
-      await this.rt.get(orgId)?.session?.restartSessions();
+    try {
+      const res = await fn(this.claudePath, e.path);
+      if (res.ok) {
+        // Load the new plugin: let turns in flight finish, then restart this org's processes.
+        await this.rt.get(orgId)?.session?.restartSessions();
+      }
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action, error: res.ok ? null : res.error } });
+    } finally {
+      this.installing.delete(orgId);
     }
-    this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action, error: res.ok ? null : res.error } });
     await this.refreshPrereqs(orgId, true);
     await this.refreshHealth(orgId, false);
   }
