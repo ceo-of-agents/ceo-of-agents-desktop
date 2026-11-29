@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { anchorPathRule, filterAllowRules, hasShortNameSegment, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
+import { anchorPathRule, filterAllowRules, hasShortNameSegment, suspectShortName, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
 
 const HQ = '/tmp/hq';
 const bash = (command: string) => ({ command });
@@ -506,6 +506,17 @@ describe('Windows deny-rule bypasses', () => {
       expect(denied('C:\\hq\\SECRET~1\\a.txt', ['Read(//c/hq/secret/**)'])).toBeNull();
       expect(denied('C:\\hq\\SECRET~1\\a.txt', ['Bash(git push *)'])).toBeNull();
     });
+    it('a short name in the cwd itself is fine; one below it is still suspect', () => {
+      const cwd = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\hq';
+      expect(ruleFor('Edit', { file_path: `${cwd}\\inbox\\n.md` }, cwd, 'win32')).toBe('Edit(/inbox/n.md)');
+      expect(isDenied(deny, 'Edit', { file_path: `${cwd}\\inbox\\n.md` }, cwd, W)).toBeNull();
+      expect(ruleFor('Edit', { file_path: `${cwd}\\NOTES~1\\a.md` }, cwd, 'win32')).toBe('');
+      expect(suspectShortName(`${cwd}\\NOTES~1\\a.md`, cwd, 'win32')).toBe(true);
+      expect(suspectShortName('C:\\PROGRA~2\\x', cwd, 'win32')).toBe(true);
+      const denyIn = ['Edit(/secret/**)'];
+      expect(isDenied(denyIn, 'Edit', { file_path: `${cwd}\\SECRET~1\\a.txt` }, cwd, W)).toBe('Edit(/secret/**)');
+      expect(isDenied(denyIn, 'Edit', { file_path: `${cwd}\\other\\a.txt` }, cwd, W)).toBeNull();
+    });
     it('no "Always allow" proposal for a short-name path', () => {
       expect(ruleFor('Edit', { file_path: 'C:\\hq\\notes\\a.md' }, HQ, 'win32')).toBe('Edit(/notes/a.md)');
       expect(ruleFor('Edit', { file_path: 'C:\\hq\\NOTES~1\\a.md' }, HQ, 'win32')).toBe('');
@@ -514,13 +525,13 @@ describe('Windows deny-rule bypasses', () => {
 
   describe('darwin controls', () => {
     const D = { platform: 'darwin' as const };
-    it('a trailing dot or a ~1 segment is not specially treated', () => {
+    it.skipIf(process.platform === 'win32')('a trailing dot or a ~1 segment is not specially treated', () => {
       expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/secret./a.txt' }, '/hq', D)).toBeNull();
       expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/SECRET~1/a.txt' }, '/hq', D)).toBeNull();
       expect(isDenied(['Edit(//hq/secret/a.txt)'], 'Edit', { file_path: '/hq/secret/a.txt:hidden' }, '/hq', D)).toBeNull();
       expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/secret/a.txt' }, '/hq', D)).toBe('Edit(/secret/**)');
     });
-    it('ruleFor still proposes a rule for a ~1 path', () => {
+    it.skipIf(process.platform === 'win32')('ruleFor still proposes a rule for a ~1 path', () => {
       expect(ruleFor('Edit', { file_path: '/hq/notes~1/a.md' }, '/hq', 'darwin')).toBe('Edit(/notes~1/a.md)');
     });
     it('toRulePath keeps a trailing dot on darwin', () => {

@@ -51,6 +51,17 @@ export function hasShortNameSegment(file: string, platform: Platform = process.p
 }
 
 /**
+ * Like hasShortNameSegment, but a short name in the cwd itself (a temp or profile folder such as `RUNNER~1`) is fine:
+ * when the file is inside the cwd only the part below it is checked, else the whole absolute path.
+ */
+export function suspectShortName(file: string, cwd: string, platform: Platform = process.platform): boolean {
+  if (platform !== 'win32') return false;
+  const abs = absRule(cwd, file, platform);
+  const rel = insideRel(abs, toRulePath(cwd, platform), platform);
+  return hasShortNameSegment(rel ?? abs, platform);
+}
+
+/**
  * The POSIX form Claude Code matches rules against. On Windows `C:\Users\x` becomes `/c/Users/x` (drive letter lowercased,
  * backslashes to `/`), so an anchored rule reads `Tool(//c/Users/x/...)`. Elsewhere: the resolved path, unchanged.
  */
@@ -402,7 +413,7 @@ export function ruleFor(toolName: string, input: unknown, cwd: string, platform:
   }
   if (EDIT_TOOLS.has(toolName)) {
     const p = editPath(i);
-    if (!p || hasShortNameSegment(p, platform)) return '';
+    if (!p || suspectShortName(p, cwd, platform)) return '';
     let abs: string;
     let shown: string;
     if (platform === 'win32') {
@@ -566,9 +577,9 @@ function inputPath(toolName: string, i: Obj): string | null {
 }
 
 /** True when the request's path tool names a path with an 8.3 short-name segment (Windows only). */
-export function requestHasShortName(toolName: string, input: unknown, platform: Platform = process.platform): boolean {
+export function requestHasShortName(toolName: string, input: unknown, cwd: string, platform: Platform = process.platform): boolean {
   const p = inputPath(toolName, obj(input));
-  return !!p && hasShortNameSegment(p, platform);
+  return !!p && suspectShortName(p, cwd, platform);
 }
 
 function sameToolFamily(ruleTool: string, toolName: string): boolean {
@@ -647,7 +658,7 @@ export function isDenied(rules: readonly string[], toolName: string, input: unkn
   }
   // An 8.3 short name hides the real path: with any path deny rule for this tool, deny (fail closed).
   const sp = inputPath(toolName, i);
-  if (platform === 'win32' && sp && hasShortNameSegment(sp, platform)) {
+  if (platform === 'win32' && sp && suspectShortName(sp, cwd, platform)) {
     const hit = rules.find((r) => {
       const m = RULE_SHAPE.exec(r.trim());
       return !!m && m[2] !== undefined && sameToolFamily(m[1], toolName);

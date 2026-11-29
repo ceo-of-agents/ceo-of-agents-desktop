@@ -331,7 +331,7 @@ export class PermissionBroker extends EventEmitter {
     // Claude Code only asks for what its own rules do not allow. The one thing allowed here without a prompt is an
     // exact repeat of a request the user already approved with "Always allow" in this run.
     // A question is never auto-allowed: allowing it without answers tells the model the user did not answer.
-    if (toolName !== ASK_USER_QUESTION && !requestHasShortName(toolName, input) && (this.approved.get(thread.cwd) ?? []).some((a) => a.toolName === toolName && isDeepStrictEqual(a.input, input))) {
+    if (toolName !== ASK_USER_QUESTION && !requestHasShortName(toolName, input, thread.cwd) && (this.approved.get(thread.cwd) ?? []).some((a) => a.toolName === toolName && isDeepStrictEqual(a.input, input))) {
       reply({ behavior: 'allow', updatedInput: input });
       return;
     }

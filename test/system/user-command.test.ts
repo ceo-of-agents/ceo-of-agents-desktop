@@ -81,7 +81,7 @@ describe('commandProblem', () => {
     expect(commandProblem('echo a\u001b[2Kb')).toBe('chars');
     expect(commandProblem('echo a\u202eb')).toBe('chars');
     expect(commandProblem('echo a\u200bb')).toBe('chars');
-    expect(commandProblem('git status\n\tgit log')).toBeNull();
+    expect(commandProblem('git status\n\tgit log', 'darwin')).toBeNull();
   });
   it('Windows: a newline is refused (cmd.exe would run only the first line); macOS accepts it', () => {
     expect(commandProblem('echo a\necho b', 'win32')).toBe('newline');
