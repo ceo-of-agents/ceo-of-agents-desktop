@@ -205,6 +205,56 @@ describe('OrgManager.updateOrg', () => {
     await run;
     expect(finals()[0].error).toBe('The update stopped: The message to Ada was dropped.');
   });
+
+  describe('the warning after an update that ended while the hq still lags', () => {
+    const lagging = (v: string) => plugin({ updateAvailable: false, orgUpdateAvailable: true, hqFrameworkVersion: v });
+    const endLagging = async () => {
+      statuses = [lagging('1.1.0')];
+      const run = manager.updateOrg(orgId);
+      await tick();
+      cos.end(sends[0].tag);
+      await run;
+      events = [];
+    };
+
+    it('a later turn end with the hq now current clears the warning and stops watching', async () => {
+      await endLagging();
+      expect(cos.listeners).toHaveLength(1);
+      statuses = [plugin({ updateAvailable: false, hqFrameworkVersion: '1.3.0' })];
+      cos.end(undefined);
+      await tick();
+      expect(finals()).toEqual([{ running: false, action: 'update', error: null, step: null }]);
+      expect(cos.listeners).toHaveLength(0);
+    });
+
+    it('an intermediate version updates the text; an unchanged one emits nothing', async () => {
+      await endLagging();
+      statuses = [lagging('1.2.0')];
+      cos.end(undefined);
+      await tick();
+      expect(finals().map((a) => a.error)).toEqual(["The hq is still at v1.2.0: see Ada's reply in the thread."]);
+      cos.end(undefined);
+      await tick();
+      expect(finals()).toHaveLength(1);
+      expect(cos.listeners).toHaveLength(1);
+    });
+
+    it('an org.yaml change alone (the watcher refresh) clears it', async () => {
+      await endLagging();
+      statuses = [plugin({ updateAvailable: false, hqFrameworkVersion: '1.3.0' })];
+      await manager.refreshPrereqs(orgId);
+      expect(finals()).toEqual([{ running: false, action: 'update', error: null, step: null }]);
+      expect(cos.listeners).toHaveLength(0);
+    });
+
+    it('a new Update run resets the watch', async () => {
+      await endLagging();
+      statuses = [plugin({ updateAvailable: false })];
+      await manager.updateOrg(orgId);
+      expect(cos.listeners).toHaveLength(0);
+      expect(finals()).toEqual([{ running: false, action: 'update', error: null, step: null, done: true }]);
+    });
+  });
 });
 
 describe('OrgManager.setSettings permission mode', () => {
