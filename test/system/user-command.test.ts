@@ -83,6 +83,12 @@ describe('commandProblem', () => {
     expect(commandProblem('echo a\u200bb')).toBe('chars');
     expect(commandProblem('git status\n\tgit log')).toBeNull();
   });
+  it('Windows: a newline is refused (cmd.exe would run only the first line); macOS accepts it', () => {
+    expect(commandProblem('echo a\necho b', 'win32')).toBe('newline');
+    expect(commandProblem('echo a\r\necho b', 'win32')).toBe('newline');
+    expect(commandProblem('echo a', 'win32')).toBeNull();
+    expect(commandProblem('echo a\necho b', 'darwin')).toBeNull();
+  });
 });
 
 describe('output for the model', () => {
@@ -110,8 +116,11 @@ describe('shellFor', () => {
     expect(shellFor('ls', { platform: 'win32', env, isFile: () => true })).toEqual({ file: 'C:\\Program Files\\Git\\bin\\bash.exe', args: ['-c', 'ls'] });
     expect(shellFor('ls', { platform: 'win32', env, isFile: (p) => p.startsWith('C:\\Program Files (x86)') }).file).toBe('C:\\Program Files (x86)\\Git\\bin\\bash.exe');
   });
+  it('Windows: Git Bash args are the command unquoted', () => {
+    expect(shellFor('echo "a b"', { platform: 'win32', env, isFile: () => true }).args).toEqual(['-c', 'echo "a b"']);
+  });
   it('Windows: cmd.exe with verbatim arguments otherwise', () => {
-    expect(shellFor('dir', { platform: 'win32', env, isFile: () => false })).toEqual({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/s', '/c', 'dir'], windowsVerbatimArguments: true });
+    expect(shellFor('dir', { platform: 'win32', env, isFile: () => false })).toEqual({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/s', '/c', '"dir"'], windowsVerbatimArguments: true });
     expect(shellFor('dir', { platform: 'win32', env: {}, isFile: () => false }).file).toBe('cmd.exe');
   });
 });
@@ -136,5 +145,23 @@ describe('startUserCommand on Windows', () => {
     child.emit('close', null);
     expect((await r.done).outcome).toBe('timeout');
     expect(opts).toMatchObject({ detached: false, windowsHide: true, windowsVerbatimArguments: true });
+  });
+});
+
+describe('startUserCommand with a newline on Windows', () => {
+  it('finishes with an error and never spawns', async () => {
+    let spawned = 0;
+    const r = await startUserCommand('echo a\necho b', {
+      cwd: dir,
+      platform: 'win32',
+      isFile: () => false,
+      spawn: () => {
+        spawned++;
+        throw new Error('must not spawn');
+      },
+    }).done;
+    expect(spawned).toBe(0);
+    expect(r.outcome).toBe('error');
+    expect(r.error).toMatch(/multi-line commands are not supported on windows/i);
   });
 });

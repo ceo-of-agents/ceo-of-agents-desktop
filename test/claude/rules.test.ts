@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { anchorPathRule, filterAllowRules, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
+import { anchorPathRule, filterAllowRules, hasShortNameSegment, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
 
 const HQ = '/tmp/hq';
 const bash = (command: string) => ({ command });
@@ -449,5 +449,82 @@ describe('Windows paths (injected platform)', () => {
     expect(validateRule('Bash(cat D:\\x\\a *)', 'Bash', WHQ, 'win32')).toBe(false);
     expect(validateRule('Bash(cat D:/x/a *)', 'Bash', WHQ, 'win32')).toBe(false);
     expect(validateRule('Bash(cat C:/Users/x/hq/a.md *)', 'Bash', WHQ, 'win32')).toBe(true);
+  });
+});
+
+describe('Windows deny-rule bypasses', () => {
+  const W = { platform: 'win32' as const };
+  const HQ = 'C:\\hq';
+  const deny = ['Edit(//c/hq/secret/**)'];
+  const denied = (file: string, rules = deny, cwd = HQ) => isDenied(rules, 'Edit', { file_path: file }, cwd, W);
+
+  it.each([
+    ['\\\\?\\ prefix', '\\\\?\\C:\\hq\\secret\\a.txt'],
+    ['\\\\.\\ prefix', '\\\\.\\C:\\hq\\secret\\a.txt'],
+    ['\\\\?\\ prefix with forward slashes', '//?/C:/hq/secret/a.txt'],
+    ['trailing dot on a folder', 'C:\\hq\\secret.\\a.txt'],
+    ['trailing space on a folder', 'C:\\hq\\secret \\a.txt'],
+    ['::$DATA', 'C:\\hq\\secret\\a.txt::$DATA'],
+    [':stream', 'C:\\hq\\secret\\a.txt:hidden'],
+    ['plain', 'C:\\hq\\secret\\a.txt'],
+  ])('is denied: %s', (_n, file) => {
+    expect(denied(file)).toBe(deny[0]);
+  });
+
+  it('a relative file with a trailing dot matches a relative pattern', () => {
+    expect(denied('secret.\\a.txt', ['Edit(/secret/**)'])).toBe('Edit(/secret/**)');
+    expect(denied('secret \\a.txt:s', ['Edit(/secret/**)'])).toBe('Edit(/secret/**)');
+  });
+
+  it('an absolute deny pattern written with a drive letter and a normalised file match', () => {
+    expect(denied('\\\\?\\C:\\hq\\secret.\\a.txt', ['Edit(C:\\hq\\secret\\**)'])).toBe('Edit(C:\\hq\\secret\\**)');
+  });
+
+  it('toRulePath strips the prefix, trailing dots and spaces, and streams', () => {
+    expect(toRulePath('\\\\?\\C:\\hq\\secret.\\a.txt:s:$DATA', 'win32')).toBe('/c/hq/secret/a.txt');
+    expect(toRulePath('\\\\?\\UNC\\srv\\share\\x', 'win32')).toBe('/srv/share/x');
+    expect(toRulePath('C:\\hq\\sub\\..\\a', 'win32')).toBe('/c/hq/a');
+  });
+
+  it('an unrelated file is not denied', () => {
+    expect(denied('C:\\hq\\other\\a.txt')).toBeNull();
+  });
+
+  describe('8.3 short names', () => {
+    it('hasShortNameSegment', () => {
+      expect(hasShortNameSegment('C:\\hq\\SECRET~1\\a.txt', 'win32')).toBe(true);
+      expect(hasShortNameSegment('C:\\PROGRA~2\\x', 'win32')).toBe(true);
+      expect(hasShortNameSegment('C:\\hq\\secret\\a.txt', 'win32')).toBe(false);
+      expect(hasShortNameSegment('C:\\hq\\SECRET~1\\a.txt', 'darwin')).toBe(false);
+    });
+    it('fails closed: a short name is denied when a path deny rule exists for the tool', () => {
+      expect(denied('C:\\hq\\SECRET~1\\a.txt')).toBe(deny[0]);
+      expect(isDenied(['Edit(//c/hq/secret/**)'], 'Write', { file_path: 'C:\\hq\\SECRET~1\\a.txt' }, HQ, W)).toBe('Edit(//c/hq/secret/**)');
+    });
+    it('is not denied without a path deny rule for that tool family', () => {
+      expect(denied('C:\\hq\\SECRET~1\\a.txt', [])).toBeNull();
+      expect(denied('C:\\hq\\SECRET~1\\a.txt', ['Read(//c/hq/secret/**)'])).toBeNull();
+      expect(denied('C:\\hq\\SECRET~1\\a.txt', ['Bash(git push *)'])).toBeNull();
+    });
+    it('no "Always allow" proposal for a short-name path', () => {
+      expect(ruleFor('Edit', { file_path: 'C:\\hq\\notes\\a.md' }, HQ, 'win32')).toBe('Edit(/notes/a.md)');
+      expect(ruleFor('Edit', { file_path: 'C:\\hq\\NOTES~1\\a.md' }, HQ, 'win32')).toBe('');
+    });
+  });
+
+  describe('darwin controls', () => {
+    const D = { platform: 'darwin' as const };
+    it('a trailing dot or a ~1 segment is not specially treated', () => {
+      expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/secret./a.txt' }, '/hq', D)).toBeNull();
+      expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/SECRET~1/a.txt' }, '/hq', D)).toBeNull();
+      expect(isDenied(['Edit(//hq/secret/a.txt)'], 'Edit', { file_path: '/hq/secret/a.txt:hidden' }, '/hq', D)).toBeNull();
+      expect(isDenied(['Edit(/secret/**)'], 'Edit', { file_path: '/hq/secret/a.txt' }, '/hq', D)).toBe('Edit(/secret/**)');
+    });
+    it('ruleFor still proposes a rule for a ~1 path', () => {
+      expect(ruleFor('Edit', { file_path: '/hq/notes~1/a.md' }, '/hq', 'darwin')).toBe('Edit(/notes~1/a.md)');
+    });
+    it('toRulePath keeps a trailing dot on darwin', () => {
+      expect(toRulePath('/hq/secret./a', 'darwin')).toBe('/hq/secret./a');
+    });
   });
 });

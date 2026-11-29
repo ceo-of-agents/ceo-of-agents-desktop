@@ -9,6 +9,8 @@ export interface LocateOptions {
   isExecutable?: (p: string) => boolean;
   runner?: Runner;
   platform?: NodeJS.Platform;
+  /** Windows: the environment whose `Path` is scanned (tests). */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface LocateResult {
@@ -35,17 +37,24 @@ async function locateWindows(opts: LocateOptions, isExec: (p: string) => boolean
     if (isExec(exe)) return { path: exe, shimOnly: false };
     if (isExec(w.join(dir, 'claude.cmd'))) shim = true;
   }
-  const r = await (opts.runner ?? run)('where.exe', ['claude'], { timeoutMs: 5000 });
-  if (!r.error && r.code === 0) {
-    const lines = r.stdout.split(/\r?\n/).map((l) => l.trim());
-    const exe = lines.find((l) => w.isAbsolute(l) && l.toLowerCase().endsWith('.exe'));
-    if (exe && isExec(exe)) return { path: exe, shimOnly: false };
-    if (lines.some((l) => w.isAbsolute(l) && /\.(cmd|bat)$/i.test(l))) shim = true;
+  // Scan PATH ourselves: where.exe searches the current directory first, which could run a planted claude.exe.
+  const env = opts.env ?? process.env;
+  const key = Object.keys(env).find((k) => k.toLowerCase() === 'path');
+  const seen = new Set<string>();
+  for (const raw of (key ? env[key] ?? '' : '').split(';')) {
+    const dir = raw.trim().replace(/^"(.*)"$/, '$1').trim();
+    if (!dir || dir.startsWith('.') || !w.isAbsolute(dir)) continue;
+    const id = dir.toLowerCase();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const exe = w.join(dir, 'claude.exe');
+    if (isExec(exe)) return { path: exe, shimOnly: false };
+    if (isExec(w.join(dir, 'claude.cmd')) || isExec(w.join(dir, 'claude.bat'))) shim = true;
   }
   return { path: null, shimOnly: shim };
 }
 
-/** Finds the claude binary: dev override, usual folders, then the login shell's PATH (on Windows: `where.exe`). */
+/** Finds the claude binary: dev override, usual folders, then the login shell's PATH (on Windows: the absolute entries of `Path`, scanned here, never the current directory). */
 export async function locateClaudeDetailed(opts: LocateOptions = {}): Promise<LocateResult> {
   const isExec = opts.isExecutable ?? defaultIsExecutable;
   const dev = opts.devBin === undefined ? DEV.claudeBin : opts.devBin;

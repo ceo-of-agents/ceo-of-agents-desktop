@@ -1,5 +1,6 @@
 # Release (internal use): builds the ad-hoc signed macOS app (.dmg, `npm run package:mac`) and the unsigned Windows
 # installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
+# A failed Windows build does not block the release: the .dmg is published alone and the run shows a warning.
 # A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
 # A manual run (workflow_dispatch) only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
@@ -74,7 +75,7 @@ jobs:
   release:
     name: Publish the GitHub Release
     needs: [build, build-windows]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: ${{ always() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest # only downloads the artifacts and calls gh: no macOS minutes
     timeout-minutes: 10
     permissions:
@@ -84,18 +85,29 @@ jobs:
         with:
           name: CEO-of-Agents-${{ needs.build.outputs.version }}-dmg
           path: release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: needs.build-windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: CEO-of-Agents-${{ needs.build-windows.outputs.version }}-windows
+          name: CEO-of-Agents-${{ needs.build.outputs.version }}-windows
           path: release
-      - name: Create the release with the .dmg and the Setup.exe
+      - name: Create the release with the .dmg and, if it built, the Setup.exe
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
-        run: >-
-          gh release create "$TAG" "release/CEO-of-Agents-$VERSION.dmg" "release/CEO-of-Agents-$VERSION-Setup.exe"
-          --repo "$GITHUB_REPOSITORY"
-          --title "CEO of Agents $VERSION"
-          --generate-notes
-          --verify-tag
+          WIN_RESULT: ${{ needs.build-windows.result }}
+        run: |
+          files=("release/CEO-of-Agents-$VERSION.dmg")
+          if [ "$WIN_RESULT" = "success" ]; then
+            files+=("release/CEO-of-Agents-$VERSION-Setup.exe")
+            echo "Attached the .dmg and the Windows installer." >> "$GITHUB_STEP_SUMMARY"
+          else
+            msg="The Windows build result was \"$WIN_RESULT\", so only the .dmg was attached."
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::$msg"
+          fi
+          gh release create "$TAG" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "CEO of Agents $VERSION" \
+            --generate-notes \
+            --verify-tag

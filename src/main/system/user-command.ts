@@ -30,7 +30,7 @@ export interface RunningUserCommand {
   cancel(): void;
 }
 
-export type CommandProblem = 'empty' | 'long' | 'chars';
+export type CommandProblem = 'empty' | 'long' | 'chars' | 'newline';
 
 // Control characters other than tab and newline, bidi controls and zero-width characters: what the confirmation would
 // not show as typed.
@@ -38,9 +38,11 @@ export type CommandProblem = 'empty' | 'long' | 'chars';
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
 
 /** Why a command is refused before the confirmation, or null. */
-export function commandProblem(command: string): CommandProblem | null {
+export function commandProblem(command: string, platform: NodeJS.Platform = process.platform): CommandProblem | null {
   if (!command.trim()) return 'empty';
   if (command.length > USER_COMMAND_MAX_LENGTH) return 'long';
+  // cmd.exe would run only the first line while the confirmation shows all of them.
+  if (platform === 'win32' && /[\r\n]/.test(command)) return 'newline';
   if (HIDDEN.test(command)) return 'chars';
   return null;
 }
@@ -64,7 +66,7 @@ export function shellFor(
     const bash = root ? path.win32.join(root, 'Git', 'bin', 'bash.exe') : '';
     if (bash && isFile(bash)) return { file: bash, args: ['-c', command] };
   }
-  return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', command], windowsVerbatimArguments: true };
+  return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${command}"`], windowsVerbatimArguments: true };
 }
 
 /** The user's login shell from the environment when it is an absolute path to a file, else /bin/zsh. */
@@ -136,6 +138,11 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
   };
 
   const done = new Promise<UserCommandResult>((resolve) => {
+    if (platform === 'win32' && /[\r\n]/.test(command)) {
+      finished = true;
+      resolve({ outcome: 'error', exitCode: null, stdout: '', stderr: '', truncated: false, error: 'Multi-line commands are not supported on Windows.' });
+      return;
+    }
     const finish = (r: UserCommandResult) => {
       if (finished) return;
       finished = true;

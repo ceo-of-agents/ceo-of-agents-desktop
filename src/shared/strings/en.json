@@ -755,6 +755,7 @@
   "command.problem.empty": "Type a command after \"!\".",
   "command.problem.long": "The command is too long (at most 2,000 characters).",
   "command.problem.chars": "The command holds control or invisible characters; type it again.",
+  "command.problem.newline": "On Windows a command must fit on one line; run each line separately.",
   "command.problem.busy": "A command is already running in this chat. Stop it or wait for it to end.",
   "command.ranBy": "You ran a command in the hq folder",
   "command.running": "Running…",

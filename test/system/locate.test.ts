@@ -28,21 +28,34 @@ describe('locateClaude', () => {
       const r = await locateClaude({ ...win, isExecutable: (p) => p === 'C:\\u\\.local\\bin\\claude.exe' });
       expect(r).toBe('C:\\u\\.local\\bin\\claude.exe');
     });
-    it('falls back to where.exe: the first absolute .exe, CRLF lines', async () => {
-      const { runner, calls } = mockRunner(() => ok('C:\\x\\claude\r\nC:\\x\\claude.cmd\r\nC:\\y\\claude.exe\r\n'));
-      const r = await locateClaude({ ...win, isExecutable: (p) => p === 'C:\\y\\claude.exe', runner });
+    it('scans an absolute PATH entry for claude.exe, quotes and case-insensitive key', async () => {
+      const { runner, calls } = mockRunner(() => ok(''));
+      const env = { Path: '"C:\\x";C:\\y\\;;C:\\y' };
+      const r = await locateClaude({ ...win, env, isExecutable: (p) => p === 'C:\\y\\claude.exe', runner });
       expect(r).toBe('C:\\y\\claude.exe');
-      expect(calls[0]).toMatchObject({ cmd: 'where.exe', args: ['claude'] });
+      expect(calls).toHaveLength(0);
     });
-    it('a .cmd shim alone is not found, but is reported', async () => {
-      const { runner } = mockRunner(() => ok('C:\\u\\npm\\claude\r\nC:\\u\\npm\\claude.cmd\r\n'));
-      expect(await locateClaudeDetailed({ ...win, isExecutable: () => false, runner })).toEqual({ path: null, shimOnly: true });
-      expect(await locateClaude({ ...win, isExecutable: (p) => p.endsWith('claude.cmd'), runner: mockRunner(() => fail('', 1)).runner })).toBeNull();
-      expect(await locateClaudeDetailed({ ...win, isExecutable: (p) => p.endsWith('claude.cmd'), runner: mockRunner(() => fail('', 1)).runner })).toEqual({ path: null, shimOnly: true });
+    it('ignores relative PATH entries (the current directory is never searched)', async () => {
+      const { runner, calls } = mockRunner(() => ok(''));
+      const env = { Path: '.;bin;..\\x;C:\\z' };
+      const seen: string[] = [];
+      const r = await locateClaudeDetailed({ ...win, env, isExecutable: (p) => (seen.push(p), false), runner });
+      expect(r).toEqual({ path: null, shimOnly: false });
+      expect(seen.filter((p) => !p.startsWith('C:\\u\\'))).toEqual(['C:\\z\\claude.exe', 'C:\\z\\claude.cmd', 'C:\\z\\claude.bat']);
+      expect(calls).toHaveLength(0);
+    });
+    it('a .cmd or .bat shim alone is not found, but is reported', async () => {
+      const { runner, calls } = mockRunner(() => ok(''));
+      const env = { Path: 'C:\\p' };
+      expect(await locateClaudeDetailed({ ...win, env, isExecutable: (p) => p === 'C:\\p\\claude.cmd', runner })).toEqual({ path: null, shimOnly: true });
+      expect(await locateClaudeDetailed({ ...win, env, isExecutable: (p) => p === 'C:\\p\\claude.bat', runner })).toEqual({ path: null, shimOnly: true });
+      expect(await locateClaude({ ...win, env, isExecutable: (p) => p.endsWith('claude.cmd'), runner })).toBeNull();
+      expect(calls).toHaveLength(0);
     });
     it('nothing at all', async () => {
-      const { runner } = mockRunner(() => fail('', 1));
-      expect(await locateClaudeDetailed({ ...win, isExecutable: () => false, runner })).toEqual({ path: null, shimOnly: false });
+      const { runner, calls } = mockRunner(() => fail('', 1));
+      expect(await locateClaudeDetailed({ ...win, env: {}, isExecutable: () => false, runner })).toEqual({ path: null, shimOnly: false });
+      expect(calls).toHaveLength(0);
     });
   });
 });

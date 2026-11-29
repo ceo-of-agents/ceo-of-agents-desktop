@@ -1,6 +1,8 @@
 ; Per-user, unsigned installer for CEO of Agents (no administrator rights needed).
-; Built by scripts/package-win.mjs: makensis /DVERSION=... /DSRC_DIR=... /DOUT_FILE=... /DICON=... installer.nsi
-; Supports /S (silent) for install and uninstall. Keep this file ASCII.
+; Built by scripts/package-win.mjs: makensis /DVERSION=... /DSRC_DIR=... /DOUT_FILE=... /DICON=... /DUNINST_LIST=... installer.nsi
+; Supports /S (silent) for install and uninstall; a custom folder only through /D=<folder> (no folder page).
+; The uninstaller deletes only the files the installer wrote (the generated UNINST_LIST include), never the whole
+; folder, so files the user keeps next to the app survive. Keep this file ASCII.
 
 !ifndef VERSION
   !error "Pass /DVERSION=<version>"
@@ -13,6 +15,10 @@
 !endif
 !ifndef ICON
   !error "Pass /DICON=<icon.ico>"
+!endif
+
+!ifndef UNINST_LIST
+  !error "Pass /DUNINST_LIST=<generated include with Delete and RMDir lines>"
 !endif
 
 !define APP_NAME "CEO of Agents"
@@ -40,7 +46,6 @@ BrandingText "${APP_NAME} ${VERSION}"
 !define MUI_FINISHPAGE_RUN_TEXT "Run ${APP_NAME}"
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
@@ -90,7 +95,9 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
-  RMDir /r "$INSTDIR"
+  !include "${UNINST_LIST}"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\CEOOfAgents"
 SectionEnd

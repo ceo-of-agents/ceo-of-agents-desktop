@@ -26,13 +26,38 @@ const WIN_ABS = /^(?:[A-Za-z]:|\/|\\\\)/;
 const lc = (s: string, platform: Platform): string => (platform === 'win32' ? s.toLowerCase() : s);
 
 /**
+ * Windows reaches one file by many spellings: a `\\?\` or `\\.\` prefix, trailing dots and spaces on a segment, an NTFS
+ * alternate data stream (`a.txt:s`, `a.txt::$DATA`). Returns the path with forward slashes and those removed, so a deny
+ * rule cannot be bypassed with them. `.` and `..` segments stay (normalize resolves them).
+ */
+function cleanWinPath(p: string): string {
+  const s = p.replace(/\\/g, '/').replace(/^\/\/[?.]\/UNC\//i, '//').replace(/^\/\/[?.]\//, '');
+  return s
+    .split('/')
+    .map((seg, i) => {
+      if (seg === '.' || seg === '..') return seg;
+      let drive = '';
+      let rest = seg;
+      const m = i === 0 ? /^([A-Za-z]:)(.*)$/.exec(seg) : null;
+      if (m) [, drive, rest] = m;
+      return drive + rest.replace(/:.*$/, '').replace(/[. ]+$/, '');
+    })
+    .join('/');
+}
+
+/** True on Windows when a path segment looks like an 8.3 short name (`SECRET~1`): the real name cannot be told, so callers fail closed. */
+export function hasShortNameSegment(file: string, platform: Platform = process.platform): boolean {
+  return platform === 'win32' && file.split(/[\\/]/).some((seg) => /~\d/.test(seg));
+}
+
+/**
  * The POSIX form Claude Code matches rules against. On Windows `C:\Users\x` becomes `/c/Users/x` (drive letter lowercased,
  * backslashes to `/`), so an anchored rule reads `Tool(//c/Users/x/...)`. Elsewhere: the resolved path, unchanged.
  */
 export function toRulePath(abs: string, platform: Platform = process.platform): string {
   // A POSIX input under an injected non-Windows platform stays POSIX, whatever the host is.
   if (platform !== 'win32') return (abs.startsWith('/') ? path.posix.normalize(abs) : path.resolve(abs)).split(path.sep).join('/');
-  const p = abs.replace(/\\/g, '/');
+  const p = cleanWinPath(abs);
   const m = /^([A-Za-z]):(?:\/|$)(.*)$/.exec(p);
   return path.posix.normalize(m ? `/${m[1].toLowerCase()}/${m[2]}` : p);
 }
@@ -53,7 +78,7 @@ function insideRel(abs: string, base: string, platform: Platform): string | null
 /** The absolute path of `file` (relative to `cwd`), in rule form. */
 function absRule(cwd: string, file: string, platform: Platform): string {
   if (platform !== 'win32') return path.resolve(cwd, file).split(path.sep).join('/');
-  const f = file.replace(/\\/g, '/');
+  const f = cleanWinPath(file);
   return toRulePath(WIN_ABS.test(f) ? f : `${toRulePath(cwd, platform)}/${f}`, platform);
 }
 
@@ -377,7 +402,7 @@ export function ruleFor(toolName: string, input: unknown, cwd: string, platform:
   }
   if (EDIT_TOOLS.has(toolName)) {
     const p = editPath(i);
-    if (!p) return '';
+    if (!p || hasShortNameSegment(p, platform)) return '';
     let abs: string;
     let shown: string;
     if (platform === 'win32') {
@@ -540,6 +565,12 @@ function inputPath(toolName: string, i: Obj): string | null {
   return null;
 }
 
+/** True when the request's path tool names a path with an 8.3 short-name segment (Windows only). */
+export function requestHasShortName(toolName: string, input: unknown, platform: Platform = process.platform): boolean {
+  const p = inputPath(toolName, obj(input));
+  return !!p && hasShortNameSegment(p, platform);
+}
+
 function sameToolFamily(ruleTool: string, toolName: string): boolean {
   if (EDIT_TOOLS.has(ruleTool)) return EDIT_TOOLS.has(toolName);
   return ruleTool === toolName;
@@ -613,6 +644,15 @@ export function isDenied(rules: readonly string[], toolName: string, input: unkn
     const { parts } = parseBash(c);
     for (const r of rules) if (parts.some((p) => bashPartMatches(r, p, platform))) return r;
     return null;
+  }
+  // An 8.3 short name hides the real path: with any path deny rule for this tool, deny (fail closed).
+  const sp = inputPath(toolName, i);
+  if (platform === 'win32' && sp && hasShortNameSegment(sp, platform)) {
+    const hit = rules.find((r) => {
+      const m = RULE_SHAPE.exec(r.trim());
+      return !!m && m[2] !== undefined && sameToolFamily(m[1], toolName);
+    });
+    if (hit) return hit;
   }
   return rules.find((r) => nonBashMatches(r, toolName, i, cwd, { ...opts, platform })) ?? null;
 }
