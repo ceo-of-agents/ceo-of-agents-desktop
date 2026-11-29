@@ -121,6 +121,8 @@ export interface OrgView {
   initiatives: Initiative[];
   /** framework_version in org.yaml, null if missing. */
   frameworkVersion: string | null;
+  /** `org.id` of org.yaml: the prefix of the org's pending-item codes (`ACME` in `ACME-A12`). Empty when org.yaml has none. */
+  codePrefix: string;
   /** org.yaml cannot be read and no earlier good read is known (the panel says so; the chart shows the error plate). While an earlier good read is known, `departments` is that one, as in the chart. */
   orgUnreadable?: boolean;
 }

@@ -191,3 +191,13 @@
 .tip-next { padding: 0; border: 0; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
 .tip-dismiss:hover,
 .tip-next:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+/* a pending item on its own (WaitingItemView) and the card that opens it */
+.item.openable { cursor: pointer; }
+.w-head .code-open { padding: 0; border: 0; background: none; color: var(--text-2); cursor: pointer; }
+.w-head .code-open:hover { color: var(--text); text-decoration: underline; }
+.wiv-body { max-height: 70vh; overflow-y: auto; overflow-wrap: anywhere; }
+.wiv-body .fv-text { font-size: var(--fs-title); line-height: 24px; }
+.wiv-body .fv-card { margin-top: var(--sp-5); padding-top: var(--sp-5); }
+.wiv-note { margin: var(--sp-5) 0 0; }
+.wiv-title { font-family: var(--mono); }

@@ -1,9 +1,10 @@
-import { memo } from 'react';
+import { createContext, memo, useContext, useMemo, useRef } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from './api';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
+import { ITEM_CODE_ELEMENT, remarkItemCodes } from './item-codes';
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
 import { hastText, keepCellWhole } from './table-cells';
@@ -79,9 +80,37 @@ const plainLinkComponents: Components = {
 // Only inline elements; a block element (heading, list, table, quote, paragraph) shows as its own text.
 const INLINE_ELEMENTS = ['strong', 'em', 'code', 'del', 'a', 'img'];
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+/**
+ * The org's pending-item codes in rendered text: provided around the chat only, so assistant messages (and nothing else) show a code
+ * of this org (`prefix`) as a button that calls `onOpen(code)`. Without it, a code is plain text.
+ */
+export const ItemCodeContext = createContext<{ prefix: string; onOpen(code: string): void } | null>(null);
+
+export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
+  const ctx = useContext(ItemCodeContext);
+  const codes = itemCodes ? ctx : null;
+  const prefix = codes?.prefix ?? '';
+  // The latest callback, read at click time, so a new function each render never remounts the buttons (focus would be lost).
+  const onOpen = useRef(codes?.onOpen);
+  onOpen.current = codes?.onOpen;
+  const plugins = useMemo(() => (prefix ? [remarkGfm, [remarkItemCodes, { prefix }] as never] : [remarkGfm]), [prefix]);
+  const comps = useMemo<Components>(
+    () =>
+      prefix
+        ? ({
+            ...components,
+            // A button, never an <a href>: it does not go through openExternal and needs no safe-link check.
+            [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) => (
+              <button type="button" className="item-code" onClick={() => code && onOpen.current?.(code)}>
+                {code}
+              </button>
+            ),
+          } as Components)
+        : components,
+    [prefix],
+  );
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown remarkPlugins={plugins} components={comps}>
       {text}
     </ReactMarkdown>
   );
