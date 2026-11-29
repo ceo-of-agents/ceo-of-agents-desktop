@@ -54,6 +54,8 @@ interface Props {
   revealWaiting: number;
   /** The icon button of the Waiting header: opens the focus view. */
   onOpenFocus?(): void;
+  /** A click on a waiting card (not on one of its buttons or links): opens that item on its own. */
+  onOpenItem?(code: string): void;
   /** The org's current contextual tip (null: none; the box is then not rendered). */
   tip?: Tip | null;
   /** The tip text was clicked: the phrase goes to the chief of staff's message box (never sent). */
@@ -72,6 +74,7 @@ interface PanelCtx {
   toggle(section: PanelSection): void;
   expanded: Record<string, boolean>;
   toggleExpanded(key: string): void;
+  onOpenItem?(code: string): void;
 }
 
 // Created in SidePanel: sections read the org id, their open state and the expanded items from here.
@@ -133,7 +136,7 @@ function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): LeavingRow<T>[]
 
 /** The cards of one waiting item, each in its slot so it can collapse out when it leaves. */
 function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGroup>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded } = useContext(PanelContext);
+  const { expanded, toggleExpanded, onOpenItem } = useContext(PanelContext);
   const { item, children: kids } = r.item;
   return (
     <div className="card-slot" data-leaving={r.leaving}>
@@ -146,6 +149,7 @@ function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGrou
           onToggleExpanded={() => toggleExpanded(`w:${r.key}`)}
           leaving={r.leaving}
           onAnswer={onAnswer}
+          onOpen={onOpenItem}
           group={kids.length > 0 ? { count: kids.length, open: !!expanded[`g:${r.key}`], onToggle: () => toggleExpanded(`g:${r.key}`), children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
         />
       </div>
@@ -155,7 +159,7 @@ function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGrou
 
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
 function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem[]; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded } = useContext(PanelContext);
+  const { expanded, toggleExpanded, onOpenItem } = useContext(PanelContext);
   const rows = useLeavingRows(kids, keyOfItem);
   return (
     <>
@@ -170,6 +174,7 @@ function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem
               onToggleExpanded={() => toggleExpanded(`w:${r.key}`)}
               leaving={r.leaving}
               onAnswer={onAnswer}
+              onOpen={onOpenItem}
             />
           </div>
         </div>
@@ -373,6 +378,7 @@ export function SidePanel(p: Props) {
     // keyed by org, so a refresh of the same org keeps what is expanded
     expanded: Object.fromEntries(Object.entries(expanded).filter(([k]) => k.startsWith(`${p.orgId}|`)).map(([k, v]) => [k.slice(p.orgId.length + 1), v])),
     toggleExpanded: (key) => setExpanded((e) => ({ ...e, [`${p.orgId}|${key}`]: !e[`${p.orgId}|${key}`] })),
+    onOpenItem: p.onOpenItem,
   };
   return (
     <PanelContext.Provider value={ctx}>

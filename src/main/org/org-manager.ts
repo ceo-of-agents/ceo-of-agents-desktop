@@ -225,7 +225,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, initiatives: hq.initiatives, frameworkVersion: hq.org.frameworkVersion, ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, initiatives: hq.initiatives, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**

@@ -201,7 +201,7 @@ const departments: Department[] = [
 ];
 
 const emptyView = (org: OrgSummary, patch: Partial<OrgView> = {}): OrgView => ({
-  org, departments: [], waiting: [], initiatives: [], frameworkVersion: '0.20.0', ...patch,
+  org, departments: [], waiting: [], initiatives: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', ...patch,
 });
 
 const initiative = (slug: string, title: string, state: Initiative['state'], daysAgo: number, nextStep: string): Initiative => ({
