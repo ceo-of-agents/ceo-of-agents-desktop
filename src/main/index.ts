@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   // `quit` is created below; the button only works once the window is up.
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
-    packaged: isPackagedBuild({ isPackaged: app.isPackaged, defaultApp: process.defaultApp, execPath: process.execPath }),
+    packaged: isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged }),
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,

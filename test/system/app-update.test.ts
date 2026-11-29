@@ -11,21 +11,28 @@ import { fail, mockRunner, ok } from './helpers';
 const release = (tag: string, names: string[]) => JSON.stringify({ tagName: tag, assets: names.map((name) => ({ name })) });
 
 describe('isPackagedBuild', () => {
-  const bundle = '/Applications/CEO of Agents.app/Contents/MacOS/Electron';
-  const dev = '/work/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron';
-  it('treats the bundle that keeps the Electron executable name as packaged', () => {
-    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: bundle })).toBe(true);
+  const exe = '/Applications/MyApp.app/Contents/MacOS/Electron';
+  const res = '/Applications/MyApp.app/Contents/Resources';
+  it('treats an app running from its own bundle with the Electron executable name as packaged', () => {
+    expect(isPackagedBuild({ execPath: exe, appPath: `${res}/app.asar`, resourcesPath: res, isPackaged: false })).toBe(true);
   });
-  it('treats a dev run as not packaged', () => {
-    expect(isPackagedBuild({ isPackaged: false, defaultApp: true, execPath: dev })).toBe(false);
-    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: dev })).toBe(false);
-    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: 'C:\\work\\app\\node_modules\\electron\\dist\\electron.exe' })).toBe(false);
+  it('treats a dev build launched by a standalone Electron.app as not packaged', () => {
+    for (const execPath of ['/Applications/Electron.app/Contents/MacOS/Electron', '/work/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron']) {
+      const resourcesPath = execPath.replace('/MacOS/Electron', '/Resources');
+      expect(isPackagedBuild({ execPath, appPath: '/work/app', resourcesPath, isPackaged: false })).toBe(false);
+    }
   });
-  it('treats defaultApp anywhere as not packaged', () => {
-    expect(isPackagedBuild({ isPackaged: false, defaultApp: true, execPath: bundle })).toBe(false);
+  it('treats mismatched bundles as not packaged', () => {
+    expect(isPackagedBuild({ execPath: exe, appPath: '/Applications/Other.app/Contents/Resources/app.asar', resourcesPath: res, isPackaged: false })).toBe(false);
+    expect(isPackagedBuild({ execPath: exe, appPath: `${res}/app.asar`, resourcesPath: '/Applications/Other.app/Contents/Resources', isPackaged: false })).toBe(false);
+  });
+  it('falls back to isPackaged when the executable is not in a bundle', () => {
+    const o = { execPath: 'C:\\work\\app\\node_modules\\electron\\dist\\electron.exe', appPath: 'C:\\work\\app', resourcesPath: 'C:\\work\\electron\\resources' };
+    expect(isPackagedBuild({ ...o, isPackaged: false })).toBe(false);
+    expect(isPackagedBuild({ ...o, isPackaged: true })).toBe(true);
   });
   it('trusts isPackaged when true', () => {
-    expect(isPackagedBuild({ isPackaged: true, defaultApp: undefined, execPath: bundle })).toBe(true);
+    expect(isPackagedBuild({ execPath: exe, appPath: '/work/app', resourcesPath: res, isPackaged: true })).toBe(true);
   });
 });
 

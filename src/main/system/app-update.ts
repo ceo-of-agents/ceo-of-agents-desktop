@@ -17,10 +17,21 @@ const VIEW_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const STEP_TIMEOUT_MS = 2 * 60 * 1000;
 
-/** Pure: whether this is a packaged build. The bundle keeps the Electron executable name, so `app.isPackaged` is false there; a dev run passes an app folder (`defaultApp`) or runs from node_modules/electron/dist. */
-export function isPackagedBuild(o: { isPackaged: boolean; defaultApp: boolean | undefined; execPath: string }): boolean {
-  if (o.isPackaged) return true;
-  return o.defaultApp !== true && !/(^|[\\/])node_modules[\\/]electron[\\/]dist([\\/]|$)/.test(o.execPath);
+/**
+ * Pure: whether this is a packaged build. The bundle keeps the Electron executable name, so `app.isPackaged` can be false there.
+ * Positive check, because a wrong "packaged" would install a dmg over another app: report packaged only when the executable is
+ * `<X>.app/Contents/MacOS/<name>` AND the app runs from the SAME bundle, i.e. `resourcesPath` is exactly `<X>.app/Contents/Resources`
+ * and `appPath` (where the app code lives, normally `Resources/app.asar`) is under it. `resourcesPath` alone is not enough: a dev run
+ * launched by a standalone Electron.app has its resourcesPath inside that bundle, but its appPath is the project folder, outside it.
+ * In every other case defer to `isPackaged`.
+ */
+export function isPackagedBuild(o: { execPath: string; appPath: string; resourcesPath: string; isPackaged: boolean }): boolean {
+  const bundle = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(o.execPath);
+  if (bundle) {
+    const resources = `${bundle[1]}/Contents/Resources`;
+    if (o.resourcesPath === resources && (o.appPath === resources || o.appPath.startsWith(`${resources}/`))) return true;
+  }
+  return o.isPackaged;
 }
 
 export const assetName = (version: string): string => `CEO-of-Agents-${version}.dmg`;
