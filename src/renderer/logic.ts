@@ -194,6 +194,7 @@ export function pluginLabel(s: PluginStatus | null | undefined): string {
   if (!s.dev && s.updateAvailable && s.latest) return t('plugin.label.updatePlugin', { installed: s.installed, latest: s.latest });
   if (s.orgUpdateAvailable && hq) return t('plugin.label.updateHq', { org: hq, installed: s.installed });
   if (s.dev) return t('plugin.label.dev', { version: s.installed });
+  if (s.managed) return t('plugin.label.managed', { version: s.installed });
   if (s.latestCheckFailed) return t('plugin.label.latestUnknown', { installed: s.installed });
   return t('plugin.label', { version: s.installed });
 }
@@ -209,6 +210,8 @@ export function pluginActions(s: PluginStatus | null | undefined): { update: boo
 export interface PluginBadgeView {
   kind: 'label' | 'step' | 'done' | 'error';
   text: string;
+  /** For `error`: the failed command's output, shown behind "Details". */
+  detail?: string;
 }
 
 /** The running step in words (null when no step is known). */
@@ -223,7 +226,7 @@ export function pluginStepLabel(step: PluginActionState['step'], cosName: string
 export function pluginBadgeView(plugin: PluginStatus | null | undefined, action: PluginActionState | null | undefined, cosName: string, showDone: boolean): PluginBadgeView {
   const a = action?.action === 'update' ? action : null;
   if (a?.running) return { kind: 'step', text: pluginStepLabel(a.step, cosName) ?? t('plugin.updating') };
-  if (a?.error) return { kind: 'error', text: a.error };
+  if (a?.error) return { kind: 'error', text: a.error, ...(a.detail ? { detail: a.detail } : {}) };
   if (a?.done && showDone) return { kind: 'done', text: t('plugin.done') };
   return { kind: 'label', text: pluginLabel(plugin) };
 }

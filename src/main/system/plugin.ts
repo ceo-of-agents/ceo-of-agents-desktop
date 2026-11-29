@@ -4,12 +4,15 @@ import { parse as parseYaml } from 'yaml';
 import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
 import { run, type RunResult, type Runner } from './exec';
+import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
 import { compareVersions, parseVersion } from './version';
 import { t } from '../../shared/strings';
 
 export interface PluginActionResult {
   ok: boolean;
   error: string | null;
+  /** The failed command's own output (short), for the expandable Details. */
+  detail?: string | null;
 }
 
 export interface PluginStatusOptions {
@@ -154,21 +157,23 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
   }
   if (r.error || r.code !== 0 || !Array.isArray(list)) return base;
 
-  const hqReal = real(hqPath);
-  const entry = (list as PluginEntry[]).find(
-    (e) =>
-      e && e.id === PLUGIN_ID && e.enabled === true &&
-      (e.scope === 'user' || (typeof e.projectPath === 'string' && real(e.projectPath) === hqReal)),
-  );
+  // Several scopes can hold the plugin: the one that loads for this folder wins (see `loadedEntry`), and an update is
+  // offered when that one or any other scope of this folder is behind.
+  const entries = parsePluginList(list, PLUGIN_ID);
+  const entry = loadedEntry(entries, hqPath, real);
   if (!entry) {
     return { ...base, state: enabledInSettings(hqPath) ? 'enabled-not-installed' : 'missing' };
   }
-  const installed = parseVersion(typeof entry.version === 'string' ? entry.version : null);
+  const installed = entry.version;
+  const stale = staleScopes(entries, hqPath, latest, real);
+  // A managed install is set by an administrator and `plugin update` cannot change it: never offer Update for it.
+  const managed = entry.scope === 'managed';
   return {
     ...base,
     state: 'ok',
     installed,
-    updateAvailable: !!(installed && latest && compareVersions(installed, latest) < 0),
+    managed,
+    updateAvailable: !managed && (!!(installed && latest && compareVersions(installed, latest) < 0) || stale.length > 0),
     orgUpdateAvailable: !!(installed && hqVersion && compareVersions(hqVersion, installed) < 0),
     belowMinimum: installed ? compareVersions(installed, MIN_PLUGIN_VERSION) < 0 : false,
   };
@@ -236,7 +241,9 @@ function failure(message: string, stderr: string, stdout = ''): PluginActionResu
   return { ok: false, error: tail ? `${message}\n${tail}` : message };
 }
 
-const CONFIRM_RE = /confirm|-y\b|--yes|accept|TTY|marketplace-declared/i;
+// Claude Code's own wording when it needs a yes the app cannot give (a non-interactive run). Narrow on purpose: bare words
+// such as "accept" or "-y" also appear in unrelated errors (SSH host key text, git usage).
+const CONFIRM_RE = /confirmation required|requires? confirmation|\bconfirm\b.*(?:\(y\/n\)|\[y\/n\])|pass -y|--yes\b|not a TTY|no TTY|marketplace-declared/i;
 
 export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run): Promise<PluginActionResult> {
   const list = await runner(claudePath, ['plugin', 'marketplace', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
@@ -253,7 +260,7 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   }
   const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', 'project'], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
-    if (CONFIRM_RE.test(inst.stderr + inst.stdout)) {
+    if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
       return failure(t('plugin.err.installConfirm'), inst.stderr, inst.stdout);
     }
     return failure(t('plugin.err.install'), inst.stderr, inst.stdout);
@@ -261,15 +268,41 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   return { ok: true, error: null };
 }
 
-export async function updatePlugin(claudePath: string, hqPath: string, runner: Runner = run): Promise<PluginActionResult> {
-  const mk = await runner(claudePath, ['plugin', 'marketplace', 'update', PLUGIN_MARKETPLACE_NAME], { cwd: hqPath, timeoutMs: LONG });
-  if (mk.code !== 0 || mk.error) return failure(t('plugin.err.refreshSource'), mk.stderr, mk.stdout);
-  const up = await runner(claudePath, ['plugin', 'update', PLUGIN_ID, '--scope', 'project'], { cwd: hqPath, timeoutMs: LONG });
-  if (up.code !== 0 || up.error) {
-    if (CONFIRM_RE.test(up.stderr + up.stdout)) {
-      return failure(t('plugin.err.updateConfirm'), up.stderr, up.stdout);
-    }
-    return failure(t('plugin.err.update'), up.stderr, up.stdout);
+function stepResult(f: StepFailure): PluginActionResult {
+  const v = describeFailure(f);
+  return { ok: false, error: v.error, detail: v.detail || null };
+}
+
+/**
+ * Refreshes the marketplace, lists the installs and updates every scope of this folder that is behind (user, project,
+ * local), each with its own command. `latest` is the newest known version; without it the highest installed one counts.
+ * A failure says which step failed and the command to run by hand; the command's stderr is in `detail`.
+ */
+export async function updatePlugin(claudePath: string, hqPath: string, runner: Runner = run, latest: string | null = null): Promise<PluginActionResult> {
+  const mkArgs = ['plugin', 'marketplace', 'update', PLUGIN_MARKETPLACE_NAME];
+  const mk = await runner(claudePath, mkArgs, { cwd: hqPath, timeoutMs: LONG });
+  if (mk.code !== 0 || mk.error) return stepResult({ step: 'marketplace', command: `claude ${mkArgs.join(' ')}`, stderr: mk.stderr || mk.stdout || mk.error || '' });
+
+  const listArgs = ['plugin', 'list', '--json'];
+  const ls = await runner(claudePath, listArgs, { cwd: hqPath, timeoutMs: 30000 });
+  let list: unknown = null;
+  try {
+    list = JSON.parse(ls.stdout);
+  } catch {
+    list = null;
   }
-  return { ok: true, error: null };
+  if (ls.code !== 0 || ls.error || !Array.isArray(list)) return stepResult({ step: 'list', command: `claude ${listArgs.join(' ')}`, stderr: ls.stderr || ls.error || ls.stdout });
+
+  const scopes = staleScopes(parsePluginList(list, PLUGIN_ID), hqPath, latest, real) as UpdatableScope[];
+  // Without a known latest and with nothing behind the highest installed version, no command runs: say so, never report a success that did nothing.
+  if (scopes.length === 0 && latest === null) return { ok: false, error: t('plugin.err.latestUnknown') };
+  let first: PluginActionResult | null = null;
+  for (const scope of scopes) {
+    const args = ['plugin', 'update', PLUGIN_ID, '--scope', scope];
+    const up = await runner(claudePath, args, { cwd: hqPath, timeoutMs: LONG });
+    if (up.code === 0 && !up.error) continue;
+    const stderr = up.stderr || up.stdout || up.error || '';
+    first ??= stepResult({ step: 'update', scope, command: `claude ${args.join(' ')}`, stderr, confirm: !isSshFailure(up.stderr + up.stdout) && CONFIRM_RE.test(up.stderr + up.stdout) });
+  }
+  return first ?? { ok: true, error: null };
 }

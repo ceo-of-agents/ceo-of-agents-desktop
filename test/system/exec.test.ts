@@ -21,13 +21,13 @@ describe('usualBinDirs', () => {
 
 describe('childEnv', () => {
   it('macOS: colon-separated PATH, existing entries kept first', () => {
-    const e = childEnv({}, { platform: 'darwin', env: { PATH: '/a:/usr/bin' } });
+    const e = childEnv({}, { PATH: '/a:/usr/bin' }, () => null, 'darwin');
     expect(e.PATH?.startsWith('/a:/usr/bin:')).toBe(true);
     expect(e.PATH).toContain('/opt/homebrew/bin');
     expect(e.GIT_TERMINAL_PROMPT).toBe('0');
   });
   it('Windows: semicolon-separated, written back to the existing key, never two variants', () => {
-    const e = childEnv({}, { platform: 'win32', env: { ...winEnv, Path: 'C:\\Windows\\System32;C:\\Users\\x\\.local\\bin' } });
+    const e = childEnv({}, { ...winEnv, Path: 'C:\\Windows\\System32;C:\\Users\\x\\.local\\bin' }, () => null, 'win32');
     expect(Object.keys(e).filter((k) => k.toLowerCase() === 'path')).toEqual(['Path']);
     const parts = (e.Path ?? '').split(';');
     expect(parts[0]).toBe('C:\\Windows\\System32');
@@ -36,7 +36,7 @@ describe('childEnv', () => {
     expect(parts.some((p) => p.startsWith('/'))).toBe(false);
   });
   it('Windows: creates PATH when there is none', () => {
-    const e = childEnv({}, { platform: 'win32', env: winEnv });
+    const e = childEnv({}, winEnv, () => null, 'win32');
     expect(e.PATH).toContain('C:\\Users\\x\\.local\\bin');
   });
 });

@@ -64,6 +64,9 @@
 .chart-toggle[aria-pressed='true'] { background: var(--bg-selected); color: var(--text); }
 .plugin-badge { display: flex; align-items: center; gap: var(--sp-3); }
 .plugin-activity { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.plugin-details { position: relative; }
+.plugin-details summary { cursor: pointer; text-decoration: underline; }
+.plugin-details pre { position: absolute; right: 0; top: 100%; z-index: 20; margin: var(--sp-2) 0 0; padding: var(--sp-3); max-width: 480px; max-height: 200px; overflow: auto; white-space: pre-wrap; user-select: text; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border, var(--bg-press)); border-radius: 6px; }
 .usage { display: inline-flex; align-items: center; gap: var(--sp-2); border-radius: var(--r-pill); border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .usage[aria-busy='true'] { opacity: 0.6; cursor: progress; }
 .usage:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }

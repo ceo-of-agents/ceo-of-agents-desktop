@@ -10,7 +10,7 @@ const current = (over: Partial<PluginStatus> = {}) => plugin({ installed: '1.3.0
 type Throws = Partial<Record<'status' | 'updatePlugin' | 'restart' | 'sendToCos' | 'waitForCos', Error>>;
 
 /** Fakes only: no runner, no claude, no session process. `statuses` are returned by successive status() calls. */
-function setup(statuses: Array<PluginStatus | null>, update: { ok: boolean; error: string | null } = { ok: true, error: null }, throws: Throws = {}) {
+function setup(statuses: Array<PluginStatus | null>, update: { ok: boolean; error: string | null; detail?: string | null } = { ok: true, error: null }, throws: Throws = {}) {
   const calls: string[] = [];
   const events: PluginActionState[] = [];
   let i = 0;
@@ -80,7 +80,19 @@ describe('runOrgUpdate', () => {
     const s = setup([plugin({ orgUpdateAvailable: true })], { ok: false, error: 'Could not update the plugin.\nboom' });
     expect(await runOrgUpdate(s.deps)).toBe('plugin-failed');
     expect(s.calls).toEqual(['status', 'update']);
-    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'The plugin update failed: Could not update the plugin. boom. The hq update was not started.', step: null }]);
+    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'Could not update the plugin. boom The hq update was not started.', step: null }]);
+  });
+  it('update failure: the command output travels as detail', async () => {
+    const s = setup([plugin()], { ok: false, error: 'Step failed.', detail: 'stderr tail' });
+    await runOrgUpdate(s.deps);
+    expect(finals(s.events)[0]).toMatchObject({ error: 'Step failed. The hq update was not started.', detail: 'stderr tail' });
+  });
+  it('the update gets the latest known version', async () => {
+    let got: string | null = 'unset';
+    const s = setup([plugin(), current()]);
+    s.deps.updatePlugin = async (latest) => ((got = latest), { ok: true, error: null });
+    await runOrgUpdate(s.deps);
+    expect(got).toBe('1.3.0');
   });
   it('dev folder: skips the plugin step, still asks for the hq when it is behind', async () => {
     const s = setup([plugin({ dev: true, updateAvailable: false, orgUpdateAvailable: true }), current({ dev: true })]);

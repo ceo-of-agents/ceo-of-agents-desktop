@@ -41,6 +41,12 @@ describe('pluginStatus', () => {
     const s = await pluginStatus('/c', dir, { runner: listRunner(fixture('plugin-list-user.json')), fetchLatest: async () => '0.15.0' });
     expect(s).toMatchObject({ installed: '0.14.0', updateAvailable: true, orgUpdateAvailable: true, latestCheckFailed: false });
   });
+  it('managed install behind latest: no Update offered, flagged managed', async () => {
+    writeOrg('0.14.0');
+    const out = JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.14.0', scope: 'managed', enabled: true }]);
+    const s = await pluginStatus('/c', dir, { runner: listRunner(out), fetchLatest: async () => '0.15.0' });
+    expect(s).toMatchObject({ state: 'ok', installed: '0.14.0', managed: true, updateAvailable: false });
+  });
   it('all equal', async () => {
     writeOrg('0.14.0');
     const s = await pluginStatus('/c', dir, { runner: listRunner(fixture('plugin-list-user.json')), fetchLatest: async () => '0.14.0' });
@@ -61,6 +67,14 @@ describe('pluginStatus', () => {
   it('project entry for another folder is not installed here', async () => {
     const out = fixture('plugin-list-project.json').replace('__PROJECT__', '/somewhere/else');
     expect((await pluginStatus('/c', dir, { runner: listRunner(out) })).state).toBe('missing');
+  });
+  it('multi-scope: the project scope loads here, and the stale user scope still offers an update', async () => {
+    const e = (scope: string, version: string, projectPath?: string) => ({ id: 'ceo-of-agents@ceo-of-agents', version, scope, enabled: true, ...(projectPath ? { projectPath } : {}) });
+    const out = JSON.stringify([e('user', '0.20.0'), e('project', '0.23.0', dir)]);
+    const s = await pluginStatus('/c', dir, { runner: listRunner(out), fetchLatest: async () => '0.23.0' });
+    expect(s).toMatchObject({ state: 'ok', installed: '0.23.0', updateAvailable: true });
+    const reversed = JSON.stringify([e('project', '0.23.0', dir), e('user', '0.23.0')]);
+    expect((await pluginStatus('/c', dir, { runner: listRunner(reversed), fetchLatest: async () => '0.23.0' })).updateAvailable).toBe(false);
   });
   it('below minimum', async () => {
     const out = fixture('plugin-list-user.json').replace('0.14.0', '0.12.9');
@@ -149,21 +163,84 @@ describe('installPlugin / updatePlugin', () => {
     expect(r.ok).toBe(false);
     expect(r.error).toContain('boom');
   });
-  it('update never passes -y and refreshes the marketplace first', async () => {
-    const m = mockRunner(() => ok());
-    expect(await updatePlugin('/c', dir, m.runner)).toEqual({ ok: true, error: null });
+  const entry = (scope: string, version: string, projectPath?: string) => ({ id: 'ceo-of-agents@ceo-of-agents', version, scope, enabled: true, ...(projectPath ? { projectPath } : {}) });
+  const updateRunner = (list: unknown[], failOn?: { match: string; stderr: string }) =>
+    mockRunner((l) => {
+      if (l.includes('plugin list')) return ok(JSON.stringify(list));
+      if (failOn && l.includes(failOn.match)) return fail(failOn.stderr);
+      return ok();
+    });
+  it('update never passes -y, refreshes the marketplace first and updates the stale scope', async () => {
+    const m = updateRunner([entry('project', '0.20.0', dir)]);
+    expect(await updatePlugin('/c', dir, m.runner, '0.23.0')).toEqual({ ok: true, error: null });
     expect(m.calls.map((c) => c.args.join(' '))).toEqual([
       'plugin marketplace update ceo-of-agents',
+      'plugin list --json',
       'plugin update ceo-of-agents@ceo-of-agents --scope project',
     ]);
     for (const c of m.calls) {
       expect(c.args).not.toContain('-y');
       expect(c.args).not.toContain('--yes');
+      expect(c.cwd).toBe(dir);
     }
   });
+  it('multi-scope: updates only the stale user scope when the project scope is current', async () => {
+    const m = updateRunner([entry('user', '0.20.0'), entry('project', '0.23.0', dir)]);
+    expect(await updatePlugin('/c', dir, m.runner, '0.23.0')).toEqual({ ok: true, error: null });
+    expect(m.calls.map((c) => c.args.join(' ')).filter((l) => l.startsWith('plugin update'))).toEqual(['plugin update ceo-of-agents@ceo-of-agents --scope user']);
+  });
+  it('multi-scope: updates both stale scopes, and ignores a project of another folder', async () => {
+    const m = updateRunner([entry('user', '0.20.0'), entry('project', '0.21.0', dir), entry('project', '0.10.0', '/elsewhere')]);
+    await updatePlugin('/c', dir, m.runner, '0.23.0');
+    expect(m.calls.map((c) => c.args.join(' ')).filter((l) => l.startsWith('plugin update'))).toEqual([
+      'plugin update ceo-of-agents@ceo-of-agents --scope user',
+      'plugin update ceo-of-agents@ceo-of-agents --scope project',
+    ]);
+  });
+  it('without a known latest, the highest installed version is the target', async () => {
+    const m = updateRunner([entry('user', '0.20.0'), entry('project', '0.23.0', dir)]);
+    await updatePlugin('/c', dir, m.runner, null);
+    expect(m.calls.filter((c) => c.args[1] === 'update' && c.args[2] !== undefined && c.args.includes('--scope')).map((c) => c.args[4])).toEqual(['user']);
+  });
+  it('a failed scope names the step, the command to run, and keeps stderr as detail; the other scope is still updated', async () => {
+    const m = updateRunner([entry('user', '0.20.0'), entry('project', '0.21.0', dir)], { match: '--scope user', stderr: 'boom\nlast line' });
+    const r = await updatePlugin('/c', dir, m.runner, '0.23.0');
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain('user scope');
+    expect(r.error).toContain('claude plugin update ceo-of-agents@ceo-of-agents --scope user');
+    expect(r.detail).toBe('boom\nlast line');
+    expect(m.calls.some((c) => c.args.includes('project'))).toBe(true);
+  });
+  it('marketplace failure over SSH is explained', async () => {
+    const m = updateRunner([], { match: 'marketplace update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.' });
+    const r = await updatePlugin('/c', dir, m.runner, '0.23.0');
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/SSH/);
+    expect(r.error).toContain('claude plugin marketplace update ceo-of-agents');
+    expect(r.detail).toContain('Permission denied (publickey)');
+    expect(m.calls).toHaveLength(1);
+  });
+  it('latest unknown and nothing behind: not a success that did nothing', async () => {
+    const m = updateRunner([entry('project', '0.23.0', dir)]);
+    const r = await updatePlugin('/c', dir, m.runner, null);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/unknown/);
+    expect(m.calls.some((c) => c.args[1] === 'update' && c.args.includes('--scope'))).toBe(false);
+  });
+  it('a real SSH failure on update is not labelled a confirm prompt', async () => {
+    const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository. pass -y to accept' });
+    const r = await updatePlugin('/c', dir, runner, '0.23.0');
+    expect(r.error).toMatch(/SSH/);
+  });
+  it('a failing list stops with the list step', async () => {
+    const m = mockRunner((l) => (l.includes('plugin list') ? fail('nope') : ok()));
+    const r = await updatePlugin('/c', dir, m.runner, '0.23.0');
+    expect(r.error).toContain('installed plugins');
+    expect(r.detail).toBe('nope');
+  });
   it('update asking for confirmation says to use Terminal', async () => {
-    const { runner } = mockRunner((l) => (l.includes('plugin update') ? fail('Confirmation required: pass -y when not interactive') : ok()));
-    const r = await updatePlugin('/c', dir, runner);
+    const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'Confirmation required: pass -y when not interactive' });
+    const r = await updatePlugin('/c', dir, runner, '0.23.0');
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/terminal/);
   });

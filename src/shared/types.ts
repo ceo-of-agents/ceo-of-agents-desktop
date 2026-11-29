@@ -439,8 +439,10 @@ export interface PluginStatus {
   installed: string | null;
   /** Latest published release, null if unknown (offline). */
   latest: string | null;
-  /** installed < latest. */
+  /** installed < latest. Always false when the loaded install is managed. */
   updateAvailable: boolean;
+  /** The install that loads is set by an administrator (managed scope): the app cannot update it. */
+  managed?: boolean;
   /** framework_version in org.yaml. */
   hqFrameworkVersion: string | null;
   /** hqFrameworkVersion < installed. */
@@ -488,6 +490,8 @@ export type PluginActionState = {
   running: boolean;
   action: 'install' | 'update' | null;
   error: string | null;
+  /** The failed command's own output (short), shown behind "Details". */
+  detail?: string | null;
   /** The step of the one Update while it runs (null or absent otherwise). */
   step?: PluginUpdateStep | null;
   /** True on the final emit of a successful update. */

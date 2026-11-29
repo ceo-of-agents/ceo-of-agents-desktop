@@ -1,6 +1,6 @@
 // The only place that runs child processes for one-shot commands. Long-lived claude sessions use spawn in claude/session.ts;
 // a command the user runs from the chat with "!" uses system/user-command.ts.
-import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -45,23 +45,55 @@ export function usualBinDirs(home = os.homedir(), platform: NodeJS.Platform = pr
   ];
 }
 
-export interface ChildEnvOptions {
-  platform?: NodeJS.Platform;
-  /** The environment to start from (default: this process's). */
-  env?: NodeJS.ProcessEnv;
+type LaunchctlGetenv = () => string;
+const launchctlGetenv: LaunchctlGetenv = () =>
+  execFileSync('/bin/launchctl', ['getenv', 'SSH_AUTH_SOCK'], { timeout: 1000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+/**
+ * Looks up the SSH agent socket launchd knows (macOS). A Finder-launched app can miss it when the user set it up after
+ * login. Only a found socket is remembered: a null answer is looked up again next time (the agent may start later).
+ * `getenv` and `platform` are injectable for tests.
+ */
+export function makeLaunchdSshSock(getenv: LaunchctlGetenv = launchctlGetenv, platform: string = process.platform): () => string | null {
+  let found: string | null = null;
+  return () => {
+    if (found) return found;
+    if (platform !== 'darwin') return null;
+    try {
+      found = getenv().trim() || null;
+    } catch {
+      found = null;
+    }
+    return found;
+  };
 }
 
-/** Environment for child processes: the app's own environment plus the usual bin folders on PATH. */
-export function childEnv(extra: NodeJS.ProcessEnv = {}, o: ChildEnvOptions = {}): NodeJS.ProcessEnv {
-  const platform = o.platform ?? process.platform;
-  const base = { ...(o.env ?? process.env) };
+const launchdSshSock = makeLaunchdSshSock();
+
+/**
+ * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
+ * needs both) plus the usual bin folders on PATH. HOME and SSH_AUTH_SOCK are filled in when the app has none.
+ * On Windows the variable names are case-insensitive: PATH is written back to the key that exists (`Path`), never
+ * left as two variants. `base`, `sshSock` and `platform` are injectable for tests.
+ */
+export function childEnv(
+  extra: NodeJS.ProcessEnv = {},
+  base: NodeJS.ProcessEnv = process.env,
+  sshSock: () => string | null = launchdSshSock,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
   const win = platform === 'win32';
-  // Windows names are case-insensitive: write back to the key that exists (`Path`), never leave two variants.
   const key = (win && Object.keys(base).find((k) => k.toLowerCase() === 'path')) || 'PATH';
   const delimiter = win ? path.win32.delimiter : path.posix.delimiter;
   const parts = (base[key] || '').split(delimiter).filter(Boolean);
   for (const d of usualBinDirs(os.homedir(), platform, base)) if (!parts.includes(d)) parts.push(d);
-  return { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0', ...extra };
+  const env: NodeJS.ProcessEnv = { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0' };
+  if (!env.HOME) env.HOME = os.homedir();
+  if (!env.SSH_AUTH_SOCK) {
+    const sock = sshSock();
+    if (sock) env.SSH_AUTH_SOCK = sock;
+  }
+  return { ...env, ...extra };
 }
 
 export type Runner = (cmd: string, args: string[], opts?: RunOptions) => Promise<RunResult>;
