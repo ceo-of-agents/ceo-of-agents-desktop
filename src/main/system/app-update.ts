@@ -23,13 +23,14 @@ const STEP_TIMEOUT_MS = 2 * 60 * 1000;
  * `<X>.app/Contents/MacOS/<name>` AND the app runs from the SAME bundle, i.e. `resourcesPath` is exactly `<X>.app/Contents/Resources`
  * and `appPath` (where the app code lives, normally `Resources/app.asar`) is under it. `resourcesPath` alone is not enough: a dev run
  * launched by a standalone Electron.app has its resourcesPath inside that bundle, but its appPath is the project folder, outside it.
- * In every other case defer to `isPackaged`.
+ * A bare Electron.app running its own `default_app.asar` is not an app build either. In every other case defer to `isPackaged`.
  */
 export function isPackagedBuild(o: { execPath: string; appPath: string; resourcesPath: string; isPackaged: boolean }): boolean {
   const bundle = /^(.+\.app)\/Contents\/MacOS\/[^/]+$/.exec(o.execPath);
   if (bundle) {
     const resources = `${bundle[1]}/Contents/Resources`;
-    if (o.resourcesPath === resources && (o.appPath === resources || o.appPath.startsWith(`${resources}/`))) return true;
+    const defaultApp = o.appPath.split('/').includes('default_app.asar');
+    if (!defaultApp && o.resourcesPath === resources && (o.appPath === resources || o.appPath.startsWith(`${resources}/`))) return true;
   }
   return o.isPackaged;
 }

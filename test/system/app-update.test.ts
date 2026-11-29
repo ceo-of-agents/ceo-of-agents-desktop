@@ -22,6 +22,10 @@ describe('isPackagedBuild', () => {
       expect(isPackagedBuild({ execPath, appPath: '/work/app', resourcesPath, isPackaged: false })).toBe(false);
     }
   });
+  it('treats the Electron default app as not packaged', () => {
+    const resourcesPath = '/Applications/Electron.app/Contents/Resources';
+    expect(isPackagedBuild({ execPath: '/Applications/Electron.app/Contents/MacOS/Electron', appPath: `${resourcesPath}/default_app.asar`, resourcesPath, isPackaged: false })).toBe(false);
+  });
   it('treats mismatched bundles as not packaged', () => {
     expect(isPackagedBuild({ execPath: exe, appPath: '/Applications/Other.app/Contents/Resources/app.asar', resourcesPath: res, isPackaged: false })).toBe(false);
     expect(isPackagedBuild({ execPath: exe, appPath: `${res}/app.asar`, resourcesPath: '/Applications/Other.app/Contents/Resources', isPackaged: false })).toBe(false);
