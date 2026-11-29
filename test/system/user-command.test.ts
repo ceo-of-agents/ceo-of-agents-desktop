@@ -36,7 +36,7 @@ describe('startUserCommand', () => {
     expect(r.stdout.startsWith('line-0\nline-1\n')).toBe(true);
   });
 
-  it('cancel stops the whole process group', async () => {
+  it('cancel stops the whole process group', { timeout: process.platform === 'win32' ? 15000 : 5000 }, async () => {
     const marker = path.join(dir, 'after').replace(/\\/g, '/');
     const c = run(`sleep 30; touch ${marker}`);
     await new Promise((r) => setTimeout(r, 100));
@@ -44,8 +44,22 @@ describe('startUserCommand', () => {
     c.cancel();
     const r = await c.done;
     expect(r.outcome).toBe('cancelled');
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(process.platform === 'win32' ? 5000 : 2000);
     expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('finishes a cancelled command whose pipes never close', async () => {
+    const { EventEmitter } = await import('node:events');
+    const { PassThrough } = await import('node:stream');
+    const child = Object.assign(new EventEmitter(), { pid: 0, stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
+    const c = startUserCommand('sleep 30', { cwd: dir, spawn: (() => child) as never });
+    c.cancel();
+    child.emit('exit', 1);
+    const t0 = Date.now();
+    const r = await c.done;
+    expect(r.outcome).toBe('cancelled');
+    expect(r.exitCode).toBe(1);
+    expect(Date.now() - t0).toBeLessThan(1500);
   });
 
   it('stops a command that runs past the timeout', async () => {

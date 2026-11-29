@@ -117,6 +117,7 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
   let killTimer: NodeJS.Timeout | null = null;
   let finished = false;
   let timer: NodeJS.Timeout | undefined;
+  let exitTimer: NodeJS.Timeout | undefined;
 
   const killGroup = (signal: NodeJS.Signals) => {
     if (!child?.pid) return;
@@ -140,6 +141,7 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
       finished = true;
       if (timer) clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
+      if (exitTimer) clearTimeout(exitTimer);
       resolve(r);
     };
     try {
@@ -174,6 +176,15 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
     child.stdout?.on('data', take('out'));
     child.stderr?.on('data', take('err'));
     child.on('error', (e) => finish({ outcome: 'error', exitCode: null, stdout, stderr, truncated, error: String(e.message || e) }));
+    // A stopped command whose pipes stay open (a surviving grandchild on Windows): do not wait for 'close' forever.
+    child.on('exit', (code) => {
+      if (!stopped || finished) return;
+      exitTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish({ outcome: stopped!, exitCode: typeof code === 'number' ? code : null, stdout: cleanOutput(stdout), stderr: cleanOutput(stderr), truncated });
+      }, 500);
+    });
     child.on('close', (code) => {
       const outcome: UserCommandOutcome = stopped ?? (code === 0 ? 'done' : 'failed');
       finish({ outcome, exitCode: typeof code === 'number' ? code : null, stdout: cleanOutput(stdout), stderr: cleanOutput(stderr), truncated });

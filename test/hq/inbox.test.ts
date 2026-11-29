@@ -23,7 +23,7 @@ describe('readInboxNotes', () => {
     fs.writeFileSync(path.join(inbox, 'b.md'), '# Plain\n');
     fs.writeFileSync(path.join(inbox, 'a.md'), '---\nfrom: engineering\n---\n# Merge it\n');
     const notes = readInboxNotes(hq);
-    expect(notes.map((n) => n.path)).toEqual([path.join('inbox', 'a.md'), path.join('inbox', 'b.md')]);
+    expect(notes.map((n) => n.path)).toEqual(['inbox/a.md', 'inbox/b.md']);
     expect(notes[0].from).toBe('engineering');
     expect(notes[0].title).toBe('Merge it');
     expect(notes[1].from).toBeNull();
@@ -35,7 +35,7 @@ describe('readInboxNotes', () => {
     fs.writeFileSync(path.join(inbox, 'a.md'), '---\nfrom: engineering\nto: design-brand\n---\n# Not for the CoS\n');
     fs.writeFileSync(path.join(inbox, 'b.md'), '---\nfrom: engineering\nto: Ada\n---\n# By name\n');
     fs.writeFileSync(path.join(inbox, 'c.md'), '---\nfrom: engineering\nto: cos\n---\n# To cos\n');
-    expect(readInboxNotes(hq, ['cos', 'ada']).map((n) => n.path)).toEqual([path.join('inbox', 'b.md'), path.join('inbox', 'c.md')]);
-    expect(readInboxNotes(hq).map((n) => n.path)).toEqual([path.join('inbox', 'c.md')]);
+    expect(readInboxNotes(hq, ['cos', 'ada']).map((n) => n.path)).toEqual(['inbox/b.md', 'inbox/c.md']);
+    expect(readInboxNotes(hq).map((n) => n.path)).toEqual(['inbox/c.md']);
   });
 });

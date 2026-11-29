@@ -79,7 +79,13 @@ beforeEach(() => {
 afterEach(async () => {
   await manager.shutdown();
   // On Windows the killed fake claude may hold its working folder for a moment (EBUSY): retry.
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  try {
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  } catch (e) {
+    // A temp folder left behind on a Windows runner is harmless; elsewhere the failure stays.
+    const code = (e as NodeJS.ErrnoException).code;
+    if (process.platform !== 'win32' || (code !== 'EBUSY' && code !== 'EPERM')) throw e;
+  }
 });
 
 describe('SetupManager', () => {
