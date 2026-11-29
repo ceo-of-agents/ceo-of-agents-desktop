@@ -129,7 +129,7 @@ export function registerIpc(d: IpcDeps): void {
     if (!Object.values(answers).every((v) => typeof v === 'string')) return false;
     return d.broker.answer(requestId, answers);
   });
-  h('checkPrereqs', (orgId: OrgId | null) => d.orgs.refreshPrereqs(orgId));
+  h('checkPrereqs', (orgId: OrgId | null, force?: boolean) => d.orgs.refreshPrereqs(orgId, force === true));
   h('signIn', () => {
     const claude = d.orgs.lastPrereq()?.claude.path;
     if (!claude || signIn) return;

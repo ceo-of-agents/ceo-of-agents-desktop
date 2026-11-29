@@ -82,8 +82,8 @@ export function App() {
     api().getThread(orgId, threadId).then((info) => info && dispatch({ type: 'thread-loaded', info })).catch(() => undefined);
   }, []);
 
-  const refreshPrereqs = useCallback((orgId: OrgId | null) => {
-    api().checkPrereqs(orgId).then((status) => dispatch({ type: 'prereq', orgId, status })).catch(() => undefined);
+  const refreshPrereqs = useCallback((orgId: OrgId | null, force = false) => {
+    api().checkPrereqs(orgId, force).then((status) => dispatch({ type: 'prereq', orgId, status })).catch(() => undefined);
   }, []);
 
   const loadOrg = useCallback(
@@ -497,7 +497,7 @@ export function App() {
   } else if (!orgId || !orgSummary) {
     main = <Loading />;
   } else if (data?.prereq && isBlocking(data.prereq)) {
-    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId)} />;
+    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />;
   } else if (!data?.view && !viewFailed[orgId]) {
     main = <Loading name={orgSummary.name} />;
   } else {
@@ -516,7 +516,7 @@ export function App() {
           pluginAction={data?.pluginAction ?? null}
           usage={state.usage}
           cosName={cosName}
-          onRetryPlugin={() => refreshPrereqs(orgId)}
+          onRetryPlugin={() => refreshPrereqs(orgId, true)}
           panelHidden={panelHidden}
           waitingCount={askCount}
           onTogglePanel={togglePanel}
