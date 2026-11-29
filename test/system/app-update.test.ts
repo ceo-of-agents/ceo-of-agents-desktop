@@ -3,12 +3,31 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppUpdater, INSTALL_SCRIPT, assetName, classifyRelease, fetchLatestApp, helperArgs, isNewer, parseRelease, resolveBundle, stageUpdate, type BundleFs, type StageFs } from '../../src/main/system/app-update';
+import { AppUpdater, INSTALL_SCRIPT, assetName, classifyRelease, fetchLatestApp, helperArgs, isNewer, isPackagedBuild, parseRelease, resolveBundle, stageUpdate, type BundleFs, type StageFs } from '../../src/main/system/app-update';
 import type { Runner } from '../../src/main/system/exec';
 import type { AppUpdateStatus } from '../../src/shared/types';
 import { fail, mockRunner, ok } from './helpers';
 
 const release = (tag: string, names: string[]) => JSON.stringify({ tagName: tag, assets: names.map((name) => ({ name })) });
+
+describe('isPackagedBuild', () => {
+  const bundle = '/Applications/CEO of Agents.app/Contents/MacOS/Electron';
+  const dev = '/work/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron';
+  it('treats the bundle that keeps the Electron executable name as packaged', () => {
+    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: bundle })).toBe(true);
+  });
+  it('treats a dev run as not packaged', () => {
+    expect(isPackagedBuild({ isPackaged: false, defaultApp: true, execPath: dev })).toBe(false);
+    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: dev })).toBe(false);
+    expect(isPackagedBuild({ isPackaged: false, defaultApp: undefined, execPath: 'C:\\work\\app\\node_modules\\electron\\dist\\electron.exe' })).toBe(false);
+  });
+  it('treats defaultApp anywhere as not packaged', () => {
+    expect(isPackagedBuild({ isPackaged: false, defaultApp: true, execPath: bundle })).toBe(false);
+  });
+  it('trusts isPackaged when true', () => {
+    expect(isPackagedBuild({ isPackaged: true, defaultApp: undefined, execPath: bundle })).toBe(true);
+  });
+});
 
 describe('parseRelease', () => {
   it('reads the tag with or without a leading v', () => {

@@ -17,6 +17,12 @@ const VIEW_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const STEP_TIMEOUT_MS = 2 * 60 * 1000;
 
+/** Pure: whether this is a packaged build. The bundle keeps the Electron executable name, so `app.isPackaged` is false there; a dev run passes an app folder (`defaultApp`) or runs from node_modules/electron/dist. */
+export function isPackagedBuild(o: { isPackaged: boolean; defaultApp: boolean | undefined; execPath: string }): boolean {
+  if (o.isPackaged) return true;
+  return o.defaultApp !== true && !/(^|[\\/])node_modules[\\/]electron[\\/]dist([\\/]|$)/.test(o.execPath);
+}
+
 export const assetName = (version: string): string => `CEO-of-Agents-${version}.dmg`;
 
 export interface Release {

@@ -7,7 +7,7 @@ import { PermissionBroker, defaultSocketPath } from './claude/permissions';
 import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
-import { AppUpdater } from './system/app-update';
+import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   // `quit` is created below; the button only works once the window is up.
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
-    packaged: app.isPackaged,
+    packaged: isPackagedBuild({ isPackaged: app.isPackaged, defaultApp: process.defaultApp, execPath: process.execPath }),
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,
