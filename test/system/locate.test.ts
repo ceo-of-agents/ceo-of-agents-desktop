@@ -7,18 +7,18 @@ describe('locateClaude', () => {
     expect(await locateClaude({ devBin: '/dev/claude', isExecutable: () => false })).toBe('/dev/claude');
   });
   it('first usual dir', async () => {
-    const r = await locateClaude({ devBin: null, dirs: ['/a', '/b'], isExecutable: (p) => p === '/b/claude' || p === '/a/claude' });
+    const r = await locateClaude({ devBin: null, platform: 'darwin', dirs: ['/a', '/b'], isExecutable: (p) => p === '/b/claude' || p === '/a/claude' });
     expect(r).toBe('/a/claude');
   });
   it('falls back to login shell', async () => {
     const { runner, calls } = mockRunner(() => ok('/opt/x/claude\n'));
-    const r = await locateClaude({ devBin: null, dirs: ['/a'], isExecutable: (p) => p === '/opt/x/claude', runner });
+    const r = await locateClaude({ devBin: null, platform: 'darwin', dirs: ['/a'], isExecutable: (p) => p === '/opt/x/claude', runner });
     expect(r).toBe('/opt/x/claude');
     expect(calls[0]).toMatchObject({ cmd: '/bin/zsh', args: ['-lc', 'command -v claude'] });
   });
   it('null when nowhere', async () => {
     const { runner } = mockRunner(() => fail('', 1));
-    expect(await locateClaude({ devBin: null, dirs: ['/a'], isExecutable: () => false, runner })).toBeNull();
+    expect(await locateClaude({ devBin: null, platform: 'darwin', dirs: ['/a'], isExecutable: () => false, runner })).toBeNull();
   });
 
   describe('on Windows', () => {

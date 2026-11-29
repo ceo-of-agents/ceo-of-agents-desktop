@@ -36,8 +36,8 @@ export function usualBinDirs(home = os.homedir(), platform: NodeJS.Platform = pr
     return dirs;
   }
   return [
-    path.join(home, '.local', 'bin'),
-    path.join(home, '.claude', 'local'),
+    path.posix.join(home, '.local', 'bin'),
+    path.posix.join(home, '.claude', 'local'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
     '/usr/bin',

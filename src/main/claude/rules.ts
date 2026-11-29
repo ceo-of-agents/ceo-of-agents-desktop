@@ -30,7 +30,8 @@ const lc = (s: string, platform: Platform): string => (platform === 'win32' ? s.
  * backslashes to `/`), so an anchored rule reads `Tool(//c/Users/x/...)`. Elsewhere: the resolved path, unchanged.
  */
 export function toRulePath(abs: string, platform: Platform = process.platform): string {
-  if (platform !== 'win32') return path.resolve(abs).split(path.sep).join('/');
+  // A POSIX input under an injected non-Windows platform stays POSIX, whatever the host is.
+  if (platform !== 'win32') return (abs.startsWith('/') ? path.posix.normalize(abs) : path.resolve(abs)).split(path.sep).join('/');
   const p = abs.replace(/\\/g, '/');
   const m = /^([A-Za-z]):(?:\/|$)(.*)$/.exec(p);
   return path.posix.normalize(m ? `/${m[1].toLowerCase()}/${m[2]}` : p);

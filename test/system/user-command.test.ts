@@ -6,16 +6,21 @@ import { cleanOutput, commandContext, commandProblem, shellFor, startUserCommand
 
 let dir: string;
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-cmd-')));
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-cmd-')));
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-const run = (command: string, o: { timeoutMs?: number; maxOutput?: number } = {}) => startUserCommand(command, { cwd: dir, shell: '/bin/sh', killGraceMs: 200, ...o });
+const win = process.platform === 'win32';
+// On Windows the real shellFor picks Git Bash (installed on the CI runner); elsewhere /bin/sh.
+const run = (command: string, o: { timeoutMs?: number; maxOutput?: number } = {}) =>
+  startUserCommand(command, { cwd: dir, ...(win ? {} : { shell: '/bin/sh' }), killGraceMs: 200, ...o });
 
 describe('startUserCommand', () => {
   it('runs a plain command in the given folder', async () => {
-    const r = await run('echo hello; pwd').done;
-    expect(r).toMatchObject({ outcome: 'done', exitCode: 0, stdout: `hello\n${dir}\n`, stderr: '', truncated: false });
+    // Git Bash prints POSIX-style paths; `pwd -W` gives the Windows form (with `/`).
+    const r = await run(win ? 'echo hello; pwd -W' : 'echo hello; pwd').done;
+    const want = win ? dir.replace(/\\/g, '/') : dir;
+    expect(r).toMatchObject({ outcome: 'done', exitCode: 0, stdout: `hello\n${want}\n`, stderr: '', truncated: false });
   });
 
   it('reports a failing command with its exit code and stderr', async () => {
@@ -32,7 +37,7 @@ describe('startUserCommand', () => {
   });
 
   it('cancel stops the whole process group', async () => {
-    const marker = path.join(dir, 'after');
+    const marker = path.join(dir, 'after').replace(/\\/g, '/');
     const c = run(`sleep 30; touch ${marker}`);
     await new Promise((r) => setTimeout(r, 100));
     const t0 = Date.now();

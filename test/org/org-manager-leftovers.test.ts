@@ -49,7 +49,7 @@ function setup(alive: Set<number>) {
     if (sig !== 0) alive.delete(Math.abs(pid));
     else if (!alive.has(Math.abs(pid))) throw Object.assign(new Error('x'), { code: 'ESRCH' });
   });
-  const ledger = new ProcessLedger({ file, appPid: 9, runner, kill, sleep: async () => undefined });
+  const ledger = new ProcessLedger({ file, appPid: 9, runner, kill, sleep: async () => undefined, platform: 'linux' }); // the fake runner and kill speak `ps` and POSIX signals, on every host
   const manager = new OrgManager({ dataDir: path.join(root, 'data'), settings: { migrateLegacy: () => undefined } as never, broker: {} as never, serverScript: 's', nodePath: 'node', emit: (e) => events.push(e), ledger });
   return { ledger, manager, kill };
 }

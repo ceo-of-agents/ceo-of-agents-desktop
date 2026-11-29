@@ -139,6 +139,9 @@ describe('AutoPusher', () => {
 
   it('rebases and pushes once when another clone pushed a different commit', async () => {
     f = makeFixture();
+    // A successful rebase writes commits through the app's own git calls, which need an identity (a CI runner has none).
+    sh(f.hq, 'config', 'user.name', 'Test');
+    sh(f.hq, 'config', 'user.email', 'test@example.com');
     const g = gated(f.hq, { failureThreshold: 1 });
     ap = g.pusher;
     await ap.start();

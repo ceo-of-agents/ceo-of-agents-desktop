@@ -78,7 +78,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await manager.shutdown();
-  fs.rmSync(root, { recursive: true, force: true });
+  // On Windows the killed fake claude may hold its working folder for a moment (EBUSY): retry.
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 describe('SetupManager', () => {
@@ -106,7 +107,7 @@ describe('SetupManager', () => {
     expect(m).not.toBeNull();
     const file = (m as RegExpExecArray)[1];
     expect(path.basename(file)).toBe('answers.yaml');
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o777).toBe(0o600); // Windows does not honor file modes
     expect(parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ schema: 'setup-answers/1', org: { id: 'ME' } });
     // The first message is the skill call: it is not in the thread the CEO sees.
     expect(manager.thread(runId)?.entries.some((e) => 'text' in e && String(e.text).includes('init-fleet'))).toBe(false);

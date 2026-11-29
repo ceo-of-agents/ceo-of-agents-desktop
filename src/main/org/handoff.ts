@@ -13,7 +13,7 @@ function inInbox(hqPath: string, file: string): string | null {
   const rel = path.relative(path.join(hqPath, 'inbox'), abs);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) return null;
   if (!rel.endsWith('.md') || rel.toLowerCase() === 'readme.md') return null;
-  return path.join('inbox', rel);
+  return `inbox/${rel}`;
 }
 
 /** Snapshot of inbox/ (file name → mtime), taken before asking for the note. */
@@ -77,7 +77,7 @@ export function turnWrittenNotes(hqPath: string, tools: ReadonlyArray<{ name: st
       if (rel) out.add(rel);
     } else if (tl.name === 'Bash' && typeof input.command === 'string') {
       for (const m of input.command.matchAll(/inbox\/([^\s'"`;|&<>()\\/]+\.md)/g)) {
-        const rel = inInbox(hqPath, path.join('inbox', m[1]));
+        const rel = inInbox(hqPath, `inbox/${m[1]}`);
         if (rel) out.add(rel);
       }
     }
@@ -188,7 +188,7 @@ export function findInboxNote(hqPath: string, owner: NoteOwner, isCandidate: (na
   let best: { name: string; mtime: number } | null = null;
   for (const name of names) {
     if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
-    if (exclude.has(path.join('inbox', name))) continue;
+    if (exclude.has(`inbox/${name}`)) continue;
     const file = path.join(dir, name);
     let mtime: number;
     try {
@@ -204,7 +204,7 @@ export function findInboxNote(hqPath: string, owner: NoteOwner, isCandidate: (na
     if (head === null || !ownsNote(owner, noteFrom(head), name) || !toCos(noteTo(head), name, cosNames)) continue;
     best = { name, mtime };
   }
-  return best ? path.join('inbox', best.name) : null;
+  return best ? `inbox/${best.name}` : null;
 }
 
 /** A short title: the first line of "## Ask or finding", else the first heading, else the file name. */

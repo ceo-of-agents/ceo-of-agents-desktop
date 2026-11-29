@@ -30,7 +30,7 @@ describe('ClaudeSession.stop', () => {
   it('SIGTERM after the grace time, then SIGKILL when the child ignores it; resolves after the exit', async () => {
     vi.useFakeTimers();
     const { child, signals } = fakeChild(['SIGKILL']);
-    const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], spawner: (() => child) as unknown as Spawner });
+    const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], platform: 'darwin', spawner: (() => child) as unknown as Spawner });
     s.send('hi');
     let stopped = false;
     const p = s.stop().then(() => (stopped = true));
@@ -49,7 +49,7 @@ describe('ClaudeSession.stop', () => {
   it('no SIGKILL when the child exits on SIGTERM; grace 0 sends SIGTERM at once', async () => {
     vi.useFakeTimers();
     const { child, signals } = fakeChild(['SIGTERM']);
-    const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], spawner: (() => child) as unknown as Spawner });
+    const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], platform: 'darwin', spawner: (() => child) as unknown as Spawner });
     s.send('hi');
     const p = s.stop(0);
     await vi.advanceTimersByTimeAsync(0);
@@ -75,7 +75,7 @@ describe('ClaudeSession.stop kills the process group', () => {
         spawnOpts = o;
         return child;
       }) as unknown as Spawner;
-      const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], spawner });
+      const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], platform: 'darwin', spawner });
       s.send('hi');
       const p = s.stop(0);
       await vi.advanceTimersByTimeAsync(4000);
@@ -95,7 +95,7 @@ describe('ClaudeSession.stop kills the process group', () => {
       throw new Error('ESRCH');
     }) as typeof process.kill);
     try {
-      const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], spawner: (() => child) as unknown as Spawner });
+      const s = new ClaudeSession({ claudePath: 'claude', cwd: '.', args: [], platform: 'darwin', spawner: (() => child) as unknown as Spawner });
       s.send('hi');
       const p = s.stop(0);
       await vi.advanceTimersByTimeAsync(0);
@@ -123,7 +123,7 @@ describe.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('
     // The "claude" is a shell that starts a long background sleep and waits for it, like a long Bash tool.
     const spawner: Spawner = (_c, _a, opts) =>
       spawn('sh', ['-c', `sleep 30 & echo $! > "${pidFile}"; wait`], opts);
-    const s = new ClaudeSession({ claudePath: 'sh', cwd: dir, args: [], spawner });
+    const s = new ClaudeSession({ claudePath: 'sh', cwd: dir, args: [], platform: 'darwin', spawner });
     s.send('hi');
     const t0 = Date.now();
     while (!fs.existsSync(pidFile) || !fs.readFileSync(pidFile, 'utf8').trim()) {

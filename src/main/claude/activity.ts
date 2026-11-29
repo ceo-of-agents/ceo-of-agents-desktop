@@ -28,12 +28,12 @@ function shortPath(p: string, cwd: string): string {
   if (!p) return '';
   if (cwd && path.isAbsolute(p)) {
     const rel = path.relative(cwd, p);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel;
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
     return path.basename(p);
   }
   if (path.isAbsolute(p)) return path.basename(p);
   const norm = path.normalize(p);
-  return norm.startsWith('..') ? path.basename(p) : norm;
+  return norm.startsWith('..') ? path.basename(p) : norm.split(path.sep).join('/');
 }
 
 /** Removes leading `cd <dir> &&` and env assignments, so the first real command is left. */

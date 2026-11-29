@@ -8,7 +8,7 @@ import { fail, fixture, mockRunner, ok } from './helpers';
 let dir: string;
 beforeEach(() => {
   clearLatestCache();
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq-')));
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq-')));
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -50,7 +50,7 @@ describe('pluginStatus', () => {
     fs.symlinkSync(dir, link);
     try {
       writeOrg('0.13.2');
-      const out = fixture('plugin-list-project.json').replace('__PROJECT__', dir);
+      const out = fixture('plugin-list-project.json').replace("__PROJECT__", JSON.stringify(dir).slice(1, -1));
       const s = await pluginStatus('/c', link, { runner: listRunner(out) });
       expect(s).toMatchObject({ state: 'ok', installed: '0.13.2', latest: null, updateAvailable: false, orgUpdateAvailable: false });
     } finally {

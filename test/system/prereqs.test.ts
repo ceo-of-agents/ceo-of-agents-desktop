@@ -48,12 +48,12 @@ describe('checkSignedIn', () => {
 describe('checkGit', () => {
   it('never runs git when devtools are missing', async () => {
     const { runner, calls } = mockRunner((l) => (l.startsWith('xcode-select') ? fail('error') : ok('git version 2.0.0')));
-    expect(await checkGit(runner)).toEqual({ found: false, version: null, devToolsMissing: true });
+    expect(await checkGit(runner, 'darwin')).toEqual({ found: false, version: null, devToolsMissing: true });
     expect(calls.some((c) => c.cmd === 'git')).toBe(false);
   });
   it('finds git', async () => {
     const { runner } = mockRunner((l) => (l.startsWith('xcode-select') ? ok('/Library/Developer/CommandLineTools') : ok('git version 2.39.5 (Apple Git-154)')));
-    expect(await checkGit(runner)).toEqual({ found: true, version: '2.39.5', devToolsMissing: false });
+    expect(await checkGit(runner, 'darwin')).toEqual({ found: true, version: '2.39.5', devToolsMissing: false });
   });
 });
 

@@ -6,6 +6,9 @@ import path from 'node:path';
 import { MAX_ORG_ICON_FILE, MAX_ORG_ICON_UPLOAD, ORG_ICON_PATH, ORG_ICON_SIZE, orgIconStamp, pngSize, readOrgIcon, readOrgIconSource, removeOrgIcon, writeOrgIcon } from '../../src/main/hq/org-icon';
 import { classify } from '../../src/main/hq/watch';
 
+// Skipped on Windows: it relies on FIFOs (mkfifo), /dev/null and O_NOFOLLOW that Windows does not have.
+const posixOnly = process.platform === 'win32';
+
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** A PNG-shaped buffer: signature, an IHDR chunk of this size, then filler. Not a decodable image: main only checks the header. */
 const png = (w: number, h: number, tail = 'x'): Buffer => {
@@ -165,7 +168,7 @@ describe('reading: the window between the path checks and the open', () => {
       return r;
     }) as typeof fs.realpathSync);
   };
-  it('a link swapped in after the checks is not followed (O_NOFOLLOW): null', () => {
+  it.skipIf(posixOnly)('a link swapped in after the checks is not followed (O_NOFOLLOW): null', () => {
     fs.writeFileSync(iconFile(), PNG);
     const target = path.join(tmp, 'secret.png');
     fs.writeFileSync(target, PNG2);
@@ -175,7 +178,7 @@ describe('reading: the window between the path checks and the open', () => {
     });
     expect(readOrgIcon(hq)).toBeNull();
   });
-  it('a link swapped in after the checks gives no stamp either', () => {
+  it.skipIf(posixOnly)('a link swapped in after the checks gives no stamp either', () => {
     fs.writeFileSync(iconFile(), PNG);
     const target = path.join(tmp, 'secret.png');
     fs.writeFileSync(target, PNG2);
@@ -185,7 +188,7 @@ describe('reading: the window between the path checks and the open', () => {
     });
     expect(orgIconStamp(hq)).toBeNull();
   });
-  it('a FIFO swapped in after the checks does not hang or get read: null', () => {
+  it.skipIf(posixOnly)('a FIFO swapped in after the checks does not hang or get read: null', () => {
     fs.writeFileSync(iconFile(), PNG);
     swapAfterChecks(() => {
       fs.rmSync(iconFile());
@@ -234,7 +237,7 @@ describe('readOrgIconSource (the picked file)', () => {
   it('GIF, SVG, garbage and an empty file: unsupported (the extension does not matter)', () => {
     for (const b of [SRC_GIF, SRC_SVG, Buffer.from('garbage'), Buffer.alloc(0)]) expect(readOrgIconSource(put('x.png', b))).toEqual({ ok: false, error: 'unsupported' });
   });
-  it('a FIFO is refused as notAFile without being read (nothing ever writes to it)', () => {
+  it.skipIf(posixOnly)('a FIFO is refused as notAFile without being read (nothing ever writes to it)', () => {
     const fifo = path.join(tmp, 'pipe.png');
     execFileSync('mkfifo', [fifo]);
     expect(readOrgIconSource(fifo)).toEqual({ ok: false, error: 'notAFile' });
@@ -244,10 +247,10 @@ describe('readOrgIconSource (the picked file)', () => {
     fs.mkdirSync(dir);
     expect(readOrgIconSource(dir)).toEqual({ ok: false, error: 'notAFile' });
   });
-  it('a device is notAFile', () => {
+  it.skipIf(posixOnly)('a device is notAFile', () => {
     expect(readOrgIconSource('/dev/null')).toEqual({ ok: false, error: 'notAFile' });
   });
-  it('a link to a regular image is followed (the user chose it); a link to a FIFO is refused', () => {
+  it.skipIf(posixOnly)('a link to a regular image is followed (the user chose it); a link to a FIFO is refused', () => {
     const real = put('real.png', PNG);
     fs.symlinkSync(real, path.join(tmp, 'link.png'));
     expect(readOrgIconSource(path.join(tmp, 'link.png')).ok).toBe(true);

@@ -64,7 +64,8 @@ describe('OrgSession.runCommand', () => {
     expect(commandEntries(org)).toEqual([]);
   });
 
-  it('runs in the hq folder, shows the output as the user, and passes it to the chief of staff with the next message', async () => {
+  // /bin/sh and `sleep` are POSIX-only; the Windows shell choice is covered in test/system/user-command.test.ts.
+  it.skipIf(process.platform === 'win32')('runs in the hq folder, shows the output as the user, and passes it to the chief of staff with the next message', async () => {
     const { org, started } = setup();
     const sent = vi.spyOn(ClaudeSession.prototype, 'send');
     expect(await org.runCommand('cos', 'pwd; echo hi', async (c) => c.deniedBy === null)).toBe(true);
@@ -86,7 +87,8 @@ describe('OrgSession.runCommand', () => {
     expect(sent.mock.calls[1][0]).toBe('again');
   });
 
-  it('refuses a second command while one runs, and cancel stops it', async () => {
+  // /bin/sh and `sleep` are POSIX-only; the Windows shell choice is covered in test/system/user-command.test.ts.
+  it.skipIf(process.platform === 'win32')('refuses a second command while one runs, and cancel stops it', async () => {
     const { org } = setup();
     expect(await org.runCommand('cos', 'sleep 30', async () => true)).toBe(true);
     await expect(org.runCommand('cos', 'echo x', async () => true)).rejects.toThrow(/already running/);

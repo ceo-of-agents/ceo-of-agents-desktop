@@ -60,7 +60,7 @@ const orgs = [{ id: 'o1', path: '/hq/one' }, { id: 'o2', path: '/hq/two' }];
 
 function ledgerWith(runner: Runner, over: Partial<ConstructorParameters<typeof ProcessLedger>[0]> = {}) {
   // By default no other app instance is running (the pids in the entries are made up and may exist on this machine).
-  return new ProcessLedger({ file, appPid: 222, runner, now: () => NOW, appAlive: () => false, ...over });
+  return new ProcessLedger({ file, appPid: 222, runner, now: () => NOW, appAlive: () => false, platform: 'darwin', ...over });
 }
 
 describe('ps parsing', () => {
@@ -345,7 +345,7 @@ describe('quit and signals leave no child', () => {
 
   it('SIGTERM, SIGINT and SIGHUP close the ledger, stop the children and exit', () => {
     const kill = vi.fn();
-    const ledger = new ProcessLedger({ file, kill });
+    const ledger = new ProcessLedger({ file, kill, platform: 'darwin' });
     ledger.track(fakeChild(4801), { orgId: 'o1', hqPath: '/hq/one' });
     const proc = new EventEmitter();
     const exit = vi.fn();
@@ -361,7 +361,8 @@ describe('quit and signals leave no child', () => {
   });
 });
 
-describe('the real ps', () => {
+// Real `ps` does not exist on Windows (the PowerShell path is covered by the injected win32 tests below).
+describe.skipIf(process.platform === 'win32')('the real ps', () => {
   it('the runner and ps agree on a live fake child (etime parse on this machine)', async () => {
     const child = spawn(process.execPath, [FAKE_ORG, '-p', '--permission-prompt-tool', 'mcp__coa__permission_prompt'], { stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     spawned.push(child.pid!);

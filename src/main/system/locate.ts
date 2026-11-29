@@ -52,7 +52,7 @@ export async function locateClaudeDetailed(opts: LocateOptions = {}): Promise<Lo
   if (dev) return { path: dev, shimOnly: false };
   if ((opts.platform ?? process.platform) === 'win32') return locateWindows(opts, isExec);
   for (const dir of opts.dirs ?? usualBinDirs()) {
-    const p = path.join(dir, 'claude');
+    const p = path.posix.join(dir, 'claude');
     if (isExec(p)) return { path: p, shimOnly: false };
   }
   const r = await (opts.runner ?? run)('/bin/zsh', ['-lc', 'command -v claude'], { timeoutMs: 5000 });
