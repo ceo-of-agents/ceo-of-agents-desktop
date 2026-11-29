@@ -194,6 +194,7 @@ export function pluginLabel(s: PluginStatus | null | undefined): string {
   if (!s.dev && s.updateAvailable && s.latest) return t('plugin.label.updatePlugin', { installed: s.installed, latest: s.latest });
   if (s.orgUpdateAvailable && hq) return t('plugin.label.updateHq', { org: hq, installed: s.installed });
   if (s.dev) return t('plugin.label.dev', { version: s.installed });
+  if (s.managed) return t('plugin.label.managed', { version: s.installed });
   if (s.latestCheckFailed) return t('plugin.label.latestUnknown', { installed: s.installed });
   return t('plugin.label', { version: s.installed });
 }

@@ -40,6 +40,12 @@ describe('pluginStatus', () => {
     const s = await pluginStatus('/c', dir, { runner: listRunner(fixture('plugin-list-user.json')), fetchLatest: async () => '0.15.0' });
     expect(s).toMatchObject({ installed: '0.14.0', updateAvailable: true, orgUpdateAvailable: true, latestCheckFailed: false });
   });
+  it('managed install behind latest: no Update offered, flagged managed', async () => {
+    writeOrg('0.14.0');
+    const out = JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.14.0', scope: 'managed', enabled: true }]);
+    const s = await pluginStatus('/c', dir, { runner: listRunner(out), fetchLatest: async () => '0.15.0' });
+    expect(s).toMatchObject({ state: 'ok', installed: '0.14.0', managed: true, updateAvailable: false });
+  });
   it('all equal', async () => {
     writeOrg('0.14.0');
     const s = await pluginStatus('/c', dir, { runner: listRunner(fixture('plugin-list-user.json')), fetchLatest: async () => '0.14.0' });
@@ -212,6 +218,18 @@ describe('installPlugin / updatePlugin', () => {
     expect(r.error).toContain('claude plugin marketplace update ceo-of-agents');
     expect(r.detail).toContain('Permission denied (publickey)');
     expect(m.calls).toHaveLength(1);
+  });
+  it('latest unknown and nothing behind: not a success that did nothing', async () => {
+    const m = updateRunner([entry('project', '0.23.0', dir)]);
+    const r = await updatePlugin('/c', dir, m.runner, null);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/unknown/);
+    expect(m.calls.some((c) => c.args[1] === 'update' && c.args.includes('--scope'))).toBe(false);
+  });
+  it('a real SSH failure on update is not labelled a confirm prompt', async () => {
+    const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository. pass -y to accept' });
+    const r = await updatePlugin('/c', dir, runner, '0.23.0');
+    expect(r.error).toMatch(/SSH/);
   });
   it('a failing list stops with the list step', async () => {
     const m = mockRunner((l) => (l.includes('plugin list') ? fail('nope') : ok()));

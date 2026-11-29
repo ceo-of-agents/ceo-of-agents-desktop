@@ -4,7 +4,7 @@ import { parse as parseYaml } from 'yaml';
 import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
 import { run, type Runner } from './exec';
-import { describeFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
+import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
 import { compareVersions, parseVersion } from './version';
 import { t } from '../../shared/strings';
 
@@ -94,11 +94,14 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
   }
   const installed = entry.version;
   const stale = staleScopes(entries, hqPath, latest, real);
+  // A managed install is set by an administrator and `plugin update` cannot change it: never offer Update for it.
+  const managed = entry.scope === 'managed';
   return {
     ...base,
     state: 'ok',
     installed,
-    updateAvailable: !!(installed && latest && compareVersions(installed, latest) < 0) || stale.length > 0,
+    managed,
+    updateAvailable: !managed && (!!(installed && latest && compareVersions(installed, latest) < 0) || stale.length > 0),
     orgUpdateAvailable: !!(installed && hqVersion && compareVersions(hqVersion, installed) < 0),
     belowMinimum: installed ? compareVersions(installed, MIN_PLUGIN_VERSION) < 0 : false,
   };
@@ -166,7 +169,9 @@ function failure(message: string, stderr: string, stdout = ''): PluginActionResu
   return { ok: false, error: tail ? `${message}\n${tail}` : message };
 }
 
-const CONFIRM_RE = /confirm|-y\b|--yes|accept|TTY|marketplace-declared/i;
+// Claude Code's own wording when it needs a yes the app cannot give (a non-interactive run). Narrow on purpose: bare words
+// such as "accept" or "-y" also appear in unrelated errors (SSH host key text, git usage).
+const CONFIRM_RE = /confirmation required|requires? confirmation|\bconfirm\b.*(?:\(y\/n\)|\[y\/n\])|pass -y|--yes\b|not a TTY|no TTY|marketplace-declared/i;
 
 export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run): Promise<PluginActionResult> {
   const list = await runner(claudePath, ['plugin', 'marketplace', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
@@ -183,7 +188,7 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   }
   const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', 'project'], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
-    if (CONFIRM_RE.test(inst.stderr + inst.stdout)) {
+    if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
       return failure(t('plugin.err.installConfirm'), inst.stderr, inst.stdout);
     }
     return failure(t('plugin.err.install'), inst.stderr, inst.stdout);
@@ -216,13 +221,16 @@ export async function updatePlugin(claudePath: string, hqPath: string, runner: R
   }
   if (ls.code !== 0 || ls.error || !Array.isArray(list)) return stepResult({ step: 'list', command: `claude ${listArgs.join(' ')}`, stderr: ls.stderr || ls.error || ls.stdout });
 
+  const scopes = staleScopes(parsePluginList(list, PLUGIN_ID), hqPath, latest, real) as UpdatableScope[];
+  // Without a known latest and with nothing behind the highest installed version, no command runs: say so, never report a success that did nothing.
+  if (scopes.length === 0 && latest === null) return { ok: false, error: t('plugin.err.latestUnknown') };
   let first: PluginActionResult | null = null;
-  for (const scope of staleScopes(parsePluginList(list, PLUGIN_ID), hqPath, latest, real) as UpdatableScope[]) {
+  for (const scope of scopes) {
     const args = ['plugin', 'update', PLUGIN_ID, '--scope', scope];
     const up = await runner(claudePath, args, { cwd: hqPath, timeoutMs: LONG });
     if (up.code === 0 && !up.error) continue;
     const stderr = up.stderr || up.stdout || up.error || '';
-    first ??= stepResult({ step: 'update', scope, command: `claude ${args.join(' ')}`, stderr, confirm: CONFIRM_RE.test(up.stderr + up.stdout) });
+    first ??= stepResult({ step: 'update', scope, command: `claude ${args.join(' ')}`, stderr, confirm: !isSshFailure(up.stderr + up.stdout) && CONFIRM_RE.test(up.stderr + up.stdout) });
   }
   return first ?? { ok: true, error: null };
 }

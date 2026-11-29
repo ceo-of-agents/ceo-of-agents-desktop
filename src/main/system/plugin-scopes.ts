@@ -101,10 +101,10 @@ export function stderrTail(s: string, maxLines = 6, maxChars = 800): string {
 export function describeFailure(f: StepFailure): FailureView {
   const detail = stderrTail(f.stderr);
   const vars = { command: f.command, scope: f.scope ?? '' };
-  if (f.confirm) return { error: t('plugin.err.updateConfirm'), detail };
   const stepKey = f.step === 'update' ? 'plugin.err.step.update' : f.step === 'list' ? 'plugin.err.step.list' : 'plugin.err.step.marketplace';
   const step = t(stepKey, vars);
   if (isSshFailure(f.stderr)) return { error: t('plugin.err.ssh', { step, command: f.command }), detail };
+  if (f.confirm) return { error: t('plugin.err.updateConfirm'), detail };
   const hint = f.step === 'update' ? t(f.scope === 'user' ? 'plugin.err.hint.terminal' : 'plugin.err.hint.terminalFolder', vars) : t('plugin.err.hint.terminal', vars);
   return { error: `${step} ${hint}`, detail };
 }

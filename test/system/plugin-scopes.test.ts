@@ -77,6 +77,12 @@ describe('failure mapping', () => {
     expect(user.error).toBe('Updating the plugin in the user scope failed. To do it yourself, run `c1` in Terminal.');
     expect(describeFailure({ step: 'update', scope: 'project', command: 'c2', stderr: 'x' }).error).toContain('in the org folder');
   });
+  it('an SSH failure whose text also looks like a confirm prompt is classified as SSH', () => {
+    const stderr = "Cloning into '/x'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\nPlease make sure you have the correct access rights. Confirm and accept the host key, or pass -y";
+    const v = describeFailure({ step: 'marketplace', command: 'claude plugin marketplace update x', stderr, confirm: true });
+    expect(v.error).toMatch(/SSH/);
+    expect(v.error).not.toMatch(/confirmation/);
+  });
   it('list step, and confirmation', () => {
     expect(describeFailure({ step: 'list', command: 'c', stderr: '' }).error).toContain('installed plugins');
     expect(describeFailure({ step: 'update', scope: 'user', command: 'c', stderr: 'pass -y', confirm: true }).error).toMatch(/confirmation/);

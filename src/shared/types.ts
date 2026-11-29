@@ -433,8 +433,10 @@ export interface PluginStatus {
   installed: string | null;
   /** Latest published release, null if unknown (offline). */
   latest: string | null;
-  /** installed < latest. */
+  /** installed < latest. Always false when the loaded install is managed. */
   updateAvailable: boolean;
+  /** The install that loads is set by an administrator (managed scope): the app cannot update it. */
+  managed?: boolean;
   /** framework_version in org.yaml. */
   hqFrameworkVersion: string | null;
   /** hqFrameworkVersion < installed. */

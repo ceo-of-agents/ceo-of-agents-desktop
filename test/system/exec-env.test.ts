@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { childEnv } from '../../src/main/system/exec';
+import { childEnv, makeLaunchdSshSock } from '../../src/main/system/exec';
 
 describe('childEnv', () => {
   it('passes HOME, SSH_AUTH_SOCK and PATH through and adds the usual bin folders', () => {
@@ -23,5 +23,25 @@ describe('childEnv', () => {
   });
   it('extra wins', () => {
     expect(childEnv({ SSH_AUTH_SOCK: '/mine' }, { SSH_AUTH_SOCK: '/s' }).SSH_AUTH_SOCK).toBe('/mine');
+  });
+});
+
+describe('makeLaunchdSshSock', () => {
+  it('does not cache a null answer, and remembers a found socket', () => {
+    const answers: Array<string | Error> = [new Error('not set'), '', '/launchd/sock\n', '/other'];
+    let calls = 0;
+    const get = makeLaunchdSshSock(() => {
+      const a = answers[calls++];
+      if (a instanceof Error) throw a;
+      return a;
+    }, 'darwin');
+    expect(get()).toBeNull();
+    expect(get()).toBeNull();
+    expect(get()).toBe('/launchd/sock');
+    expect(get()).toBe('/launchd/sock');
+    expect(calls).toBe(3);
+  });
+  it('asks nobody off macOS', () => {
+    expect(makeLaunchdSshSock(() => '/x', 'linux')()).toBeNull();
   });
 });

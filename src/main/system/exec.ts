@@ -31,21 +31,30 @@ export function usualBinDirs(home = os.homedir()): string[] {
   ];
 }
 
-let launchdSock: string | null | undefined;
+type LaunchctlGetenv = () => string;
+const launchctlGetenv: LaunchctlGetenv = () =>
+  execFileSync('/bin/launchctl', ['getenv', 'SSH_AUTH_SOCK'], { timeout: 1000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
-/** The SSH agent socket launchd knows (macOS), looked up once. A Finder-launched app can miss it when the user set it up after login. */
-function launchdSshSock(): string | null {
-  if (launchdSock !== undefined) return launchdSock;
-  launchdSock = null;
-  if (process.platform === 'darwin') {
+/**
+ * Looks up the SSH agent socket launchd knows (macOS). A Finder-launched app can miss it when the user set it up after
+ * login. Only a found socket is remembered: a null answer is looked up again next time (the agent may start later).
+ * `getenv` and `platform` are injectable for tests.
+ */
+export function makeLaunchdSshSock(getenv: LaunchctlGetenv = launchctlGetenv, platform: string = process.platform): () => string | null {
+  let found: string | null = null;
+  return () => {
+    if (found) return found;
+    if (platform !== 'darwin') return null;
     try {
-      launchdSock = execFileSync('launchctl', ['getenv', 'SSH_AUTH_SOCK'], { timeout: 1000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+      found = getenv().trim() || null;
     } catch {
-      launchdSock = null;
+      found = null;
     }
-  }
-  return launchdSock;
+    return found;
+  };
 }
+
+const launchdSshSock = makeLaunchdSshSock();
 
 /**
  * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
