@@ -45,18 +45,27 @@ export class PluginListCache {
     const cur = this.entries.get(key);
     if (!force && cur && (!cur.settled || this.now() - cur.at < cur.ttl)) return cur.promise;
     const entry: ListEntry = { at: this.now(), ttl: PLUGIN_LIST_TTL_MS, settled: false, promise: Promise.resolve(null as unknown as RunResult) };
-    entry.promise = runner(claudePath, ['plugin', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 }).then((r) => {
-      entry.at = this.now();
-      entry.settled = true;
-      let list: unknown = null;
-      try {
-        list = JSON.parse(r.stdout);
-      } catch {
-        // not JSON: counted as a failure below
-      }
-      if (r.error || r.code !== 0 || !Array.isArray(list)) entry.ttl = PLUGIN_LIST_FAIL_TTL_MS;
-      return r;
-    });
+    entry.promise = runner(claudePath, ['plugin', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 }).then(
+      (r) => {
+        entry.at = this.now();
+        entry.settled = true;
+        let list: unknown = null;
+        try {
+          list = JSON.parse(r.stdout);
+        } catch {
+          // not JSON: counted as a failure below
+        }
+        if (r.error || r.code !== 0 || !Array.isArray(list)) entry.ttl = PLUGIN_LIST_FAIL_TTL_MS;
+        return r;
+      },
+      (e: unknown): RunResult => {
+        // A rejected runner must not leave the entry unsettled: retry after the short failure TTL.
+        entry.at = this.now();
+        entry.settled = true;
+        entry.ttl = PLUGIN_LIST_FAIL_TTL_MS;
+        return { code: null, stdout: '', stderr: '', error: e instanceof Error ? e.message : String(e) };
+      },
+    );
     this.entries.set(key, entry);
     return entry.promise;
   }

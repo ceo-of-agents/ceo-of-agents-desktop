@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import type { Runner } from '../../src/main/system/exec';
 import { fail, fixture, mockRunner, ok } from './helpers';
 
 let dir: string;
@@ -226,6 +227,20 @@ describe('plugin list cache', () => {
     t += PLUGIN_LIST_FAIL_TTL_MS;
     await pluginStatus('/c', dir, { runner, listCache });
     expect(listCalls(calls)).toBe(2);
+  });
+  it('retries after a runner that rejects, once the failure TTL has passed', async () => {
+    let n = 0;
+    const runner = (async () => {
+      n++;
+      throw new Error('spawn exploded');
+    }) as unknown as Runner;
+    const listCache = mk();
+    expect((await pluginStatus('/c', dir, { runner, listCache })).state).toBe('unknown');
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(n).toBe(1);
+    t += PLUGIN_LIST_FAIL_TTL_MS;
+    await pluginStatus('/c', dir, { runner, listCache });
+    expect(n).toBe(2);
   });
   it('still reads org.yaml on every call while the list comes from the cache', async () => {
     const { runner, calls } = mockRunner((l) => (l.includes('plugin list') ? ok(fixture('plugin-list-user.json')) : undefined));
