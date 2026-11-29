@@ -19,7 +19,7 @@ import { sessionDeny } from '../claude/session-deny';
 import { checkPrereqs } from '../system/prereqs';
 import { spawnProcess } from '../system/exec';
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
-import { devPluginStatus, installPlugin, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
+import { devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION } from '../config';
@@ -230,7 +230,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, initiatives: hq.initiatives, frameworkVersion: hq.org.frameworkVersion, ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, initiatives: hq.initiatives, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -396,9 +396,10 @@ export class OrgManager {
     return this.prereq;
   }
 
-  async refreshPrereqs(orgId: OrgId | null): Promise<PrereqStatus> {
+  /** `force`: read the plugin list again instead of using the cached one (user asked, or the plugin just changed). */
+  async refreshPrereqs(orgId: OrgId | null, force = false): Promise<PrereqStatus> {
     const hqPath = orgId ? (this.registry.get(orgId)?.path ?? null) : null;
-    const p = await checkPrereqs({ hqPath, fetchLatest: () => fetchLatestRelease() });
+    const p = await checkPrereqs({ hqPath, fetchLatest: () => fetchLatestRelease(), forcePlugin: force });
     this.claudePath = p.claude.path;
     if (p.plugin && DEV.pluginDir) p.plugin = devPluginStatus(p.plugin, DEV.pluginDir);
     this.prereq = p;
@@ -410,6 +411,15 @@ export class OrgManager {
     }
     this.d.emit({ type: 'prereq', orgId, status: p });
     return p;
+  }
+
+  /** The window got focus: when the active org's plugin list is old, read it again (a plugin changed from a terminal). */
+  refreshStalePlugin(): void {
+    const id = this.registry.activeId();
+    const hq = id ? this.registry.get(id)?.path : null;
+    if (!id || !hq) return;
+    const age = pluginListAge(hq);
+    if (age !== null && age > PLUGIN_LIST_FOCUS_MS) void this.refreshPrereqs(id, true);
   }
 
   async installPlugin(orgId: OrgId): Promise<void> {
@@ -427,7 +437,11 @@ export class OrgManager {
     try {
       const outcome = await runOrgUpdate({
         status: async () => (await this.refreshPrereqs(orgId)).plugin,
-        updatePlugin: () => updatePlugin(claude, e.path),
+        updatePlugin: async () => {
+          const res = await updatePlugin(claude, e.path);
+          invalidatePluginList(e.path); // the next status must read the list again
+          return res;
+        },
         restart: async () => {
           await this.rt.get(orgId)?.session?.restartSessions();
         },
@@ -528,7 +542,7 @@ export class OrgManager {
     } finally {
       this.installing.delete(orgId);
     }
-    await this.refreshPrereqs(orgId);
+    await this.refreshPrereqs(orgId, true);
     await this.refreshHealth(orgId, false);
   }
 

@@ -259,8 +259,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One item, large: meta row, text, status, link chips and, for a decide item, its card. */
-function SlideContent({ item, childCount, onOption }: { item: WaitingItem; childCount: number; onOption(key: string): void }) {
+/** One item, large: meta row, text, status, link chips and, for a decide item, its card. Without `onOption` the options are listed, not buttons (the read-only detail view). */
+export function SlideContent({ item, childCount, onOption }: { item: WaitingItem; childCount: number; onOption?(key: string): void }) {
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);
   const age = ageText(item.since);
@@ -296,7 +296,7 @@ function SlideContent({ item, childCount, onOption }: { item: WaitingItem; child
           )}
           {card.options.length > 0 && (
             <Section title={t('waiting.focus.options')}>
-              {options.length >= 2 ? (
+              {options.length >= 2 && onOption ? (
                 <div className="fv-options" role="group" aria-label={t('waiting.focus.options.label', { code: item.code })}>
                   {options.map((o) => (
                     <button key={o.key} className="btn you-outline fv-option" aria-label={t('waiting.option', { key: o.key, label: stripMarkdown(o.label) })} onClick={() => onOption(o.key)}>

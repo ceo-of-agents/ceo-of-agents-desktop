@@ -7,7 +7,7 @@ import { PermissionBroker, defaultSocketPath } from './claude/permissions';
 import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
-import { AppUpdater } from './system/app-update';
+import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
   // `quit` is created below; the button only works once the window is up.
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
-    packaged: app.isPackaged,
+    packaged: isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged }),
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,
@@ -165,6 +165,8 @@ async function main(): Promise<void> {
     }
     if (details.reason !== 'clean-exit' && win && !win.isDestroyed()) win.reload();
   });
+  // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts).
+  win.on('focus', () => orgs.refreshStalePlugin());
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());

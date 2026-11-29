@@ -26,6 +26,8 @@ import { Sidebar, Welcome } from './Sidebar';
 import { railNoticeText, removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
 import { WaitingFocus } from './WaitingFocus';
+import { WaitingItemView } from './WaitingItemView';
+import { ItemCodeContext } from './Markdown';
 import { ThreadView } from './ThreadView';
 import { Toasts } from './Toasts';
 import { TopBar } from './TopBar';
@@ -82,8 +84,8 @@ export function App() {
     api().getThread(orgId, threadId).then((info) => info && dispatch({ type: 'thread-loaded', info })).catch(() => undefined);
   }, []);
 
-  const refreshPrereqs = useCallback((orgId: OrgId | null) => {
-    api().checkPrereqs(orgId).then((status) => dispatch({ type: 'prereq', orgId, status })).catch(() => undefined);
+  const refreshPrereqs = useCallback((orgId: OrgId | null, force = false) => {
+    api().checkPrereqs(orgId, force).then((status) => dispatch({ type: 'prereq', orgId, status })).catch(() => undefined);
   }, []);
 
   const loadOrg = useCallback(
@@ -192,6 +194,11 @@ export function App() {
   const tabs = useMemo(() => data?.tabs ?? [], [data?.tabs]);
   // The org's parsed waiting items: the focus view's deck, and what enables its button and menu item.
   const waitingItems = useMemo(() => (data?.view?.waiting ?? []).filter(isWaitingItem), [data?.view?.waiting]);
+  // One pending item on its own (a card click or a code in the chat); `open` false lets the dialog animate out. Only for the org it was opened in.
+  const [itemView, setItemView] = useState<{ orgId: OrgId; code: string; open: boolean } | null>(null);
+  const openItem = useCallback((code: string) => orgId && setItemView({ orgId, code, open: true }), [orgId]);
+  const codePrefix = data?.view?.codePrefix ?? '';
+  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem }), [codePrefix, openItem]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
   const focusAvailable = !!orgId && askCount > 0;
   useEffect(() => {
@@ -497,7 +504,7 @@ export function App() {
   } else if (!orgId || !orgSummary) {
     main = <Loading />;
   } else if (data?.prereq && isBlocking(data.prereq)) {
-    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId)} />;
+    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />;
   } else if (!data?.view && !viewFailed[orgId]) {
     main = <Loading name={orgSummary.name} />;
   } else {
@@ -516,7 +523,7 @@ export function App() {
           pluginAction={data?.pluginAction ?? null}
           usage={state.usage}
           cosName={cosName}
-          onRetryPlugin={() => refreshPrereqs(orgId)}
+          onRetryPlugin={() => refreshPrereqs(orgId, true)}
           panelHidden={panelHidden}
           waitingCount={askCount}
           onTogglePanel={togglePanel}
@@ -587,6 +594,7 @@ export function App() {
                 onChat={(agent) => runChartAction({ kind: 'start', agent }, chart?.departments.find((x) => x.agent === agent)?.displayName ?? agent)}
               />
             ) : (
+            <ItemCodeContext.Provider value={itemCodes}>
             <ThreadView
               key={key}
               orgId={orgId}
@@ -610,6 +618,7 @@ export function App() {
               onSetSettings={(patch) => changeSettings(orgId, patch)}
               onOpenSettings={() => openSettings(orgId)}
             />
+            </ItemCodeContext.Provider>
             )}
           </div>
           <SidePanel
@@ -631,6 +640,7 @@ export function App() {
             dispatches={dispatches}
             revealWaiting={revealWaiting}
             onOpenFocus={() => setFocusOrg(orgId)}
+            onOpenItem={openItem}
             tip={tip}
             onUseTip={insertTipPhrase}
             onDismissTip={dismissTip}
@@ -696,6 +706,9 @@ export function App() {
           onClose={() => setFocusOrg(null)}
           onReply={answerFromFocus}
         />
+      )}
+      {orgId && itemView?.orgId === orgId && (
+        <WaitingItemView key={orgId} code={itemView.code} items={waitingItems} open={itemView.open} onClose={() => setItemView({ ...itemView, open: false })} />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
