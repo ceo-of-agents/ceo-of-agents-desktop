@@ -84,6 +84,8 @@ export class OrgManager {
   private timer: NodeJS.Timeout | null = null;
   /** Orgs with an Update running (held for the whole run, including the wait for the chief of staff). */
   private readonly updating = new Set<OrgId>();
+  /** Orgs with a plugin install running (its action state must not be overwritten by the hq lag warning). */
+  private readonly installing = new Set<OrgId>();
   /** Plan usage from every chat's `rate_limit_event` (app-wide: one Claude Code sign-in). */
   readonly usage: UsageTracker;
   /** Reads `claude -p /usage` (no model call) while every chat is idle, and on the user's Refresh. */
@@ -404,7 +406,7 @@ export class OrgManager {
       const r = this.runtime(orgId);
       r.plugin = p.plugin;
       if (p.plugin?.state === 'ok' && !p.plugin.orgUpdateAvailable) for (const fn of [...r.hqCurrentWaiters]) fn();
-      if (r.lagWatch && !this.updating.has(orgId) && p.plugin?.state === 'ok') this.refreshHqLagWarning(orgId, r, p.plugin);
+      if (r.lagWatch && !this.updating.has(orgId) && !this.installing.has(orgId) && p.plugin?.state === 'ok') this.refreshHqLagWarning(orgId, r, p.plugin);
     }
     this.d.emit({ type: 'prereq', orgId, status: p });
     return p;
@@ -512,13 +514,20 @@ export class OrgManager {
   private async pluginAction(orgId: OrgId, action: 'install', fn: (claude: string, hq: string) => Promise<{ ok: boolean; error: string | null }>): Promise<void> {
     const e = this.registry.get(orgId);
     if (!e || !this.claudePath) return;
+    if (this.installing.has(orgId)) return;
+    this.installing.add(orgId);
+    this.rt.get(orgId)?.lagWatch?.stop();
     this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action, error: null } });
-    const res = await fn(this.claudePath, e.path);
-    if (res.ok) {
-      // Load the new plugin: let turns in flight finish, then restart this org's processes.
-      await this.rt.get(orgId)?.session?.restartSessions();
+    try {
+      const res = await fn(this.claudePath, e.path);
+      if (res.ok) {
+        // Load the new plugin: let turns in flight finish, then restart this org's processes.
+        await this.rt.get(orgId)?.session?.restartSessions();
+      }
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action, error: res.ok ? null : res.error } });
+    } finally {
+      this.installing.delete(orgId);
     }
-    this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action, error: res.ok ? null : res.error } });
     await this.refreshPrereqs(orgId);
     await this.refreshHealth(orgId, false);
   }

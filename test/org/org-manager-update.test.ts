@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEvent, PluginActionState, PluginStatus, PrereqStatus } from '../../src/shared/types';
 import type { TurnResult } from '../../src/main/org/thread';
 
-const mocks = vi.hoisted(() => ({ checkPrereqs: vi.fn(), updatePlugin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ checkPrereqs: vi.fn(), updatePlugin: vi.fn(), installPlugin: vi.fn() }));
 vi.mock('../../src/main/system/prereqs', () => ({ checkPrereqs: mocks.checkPrereqs }));
-vi.mock('../../src/main/system/plugin', async (orig) => ({ ...(await orig<typeof import('../../src/main/system/plugin')>()), updatePlugin: mocks.updatePlugin, fetchLatestRelease: vi.fn() }));
+vi.mock('../../src/main/system/plugin', async (orig) => ({ ...(await orig<typeof import('../../src/main/system/plugin')>()), updatePlugin: mocks.updatePlugin, installPlugin: mocks.installPlugin, fetchLatestRelease: vi.fn() }));
 
 import { OrgManager } from '../../src/main/org/org-manager';
 
@@ -60,6 +60,7 @@ beforeEach(async () => {
   let i = 0;
   mocks.checkPrereqs.mockReset().mockImplementation(async () => prereq(statuses[Math.min(i++, statuses.length - 1)] ?? null));
   mocks.updatePlugin.mockReset().mockResolvedValue({ ok: true, error: null });
+  mocks.installPlugin.mockReset().mockResolvedValue({ ok: true, error: null });
   manager = new OrgManager({ dataDir: path.join(root, 'data'), settings: { set: (_o: string, _h: string, p: unknown) => { setCalls.push(p); return { ...(p as object) } as never; } } as never, broker: {} as never, serverScript: 's', nodePath: 'node', emit: (e) => events.push(e), cosPollMs: 20, updateRecheckMs: 5 });
   orgId = manager.registry.add(hqDir).id;
   const fakeSession = {
@@ -245,6 +246,21 @@ describe('OrgManager.updateOrg', () => {
       await manager.refreshPrereqs(orgId);
       expect(finals()).toEqual([{ running: false, action: 'update', error: null, step: null }]);
       expect(cos.listeners).toHaveLength(0);
+    });
+
+    it('a status refresh while an install runs does not overwrite its action state', async () => {
+      await endLagging();
+      let release!: () => void;
+      mocks.installPlugin.mockReturnValue(new Promise((r) => (release = () => r({ ok: true, error: null }))));
+      const install = manager.installPlugin(orgId);
+      await tick();
+      expect(cos.listeners).toHaveLength(0); // the install replaced the old warning
+      statuses = [lagging('1.2.0')];
+      await manager.refreshPrereqs(orgId);
+      expect(actions().map((a) => a.running)).toEqual([true]);
+      release();
+      await install;
+      expect(actions().map((a) => a.running)).toEqual([true, false]);
     });
 
     it('a new Update run resets the watch', async () => {
