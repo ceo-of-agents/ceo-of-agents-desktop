@@ -12,7 +12,7 @@ export function buildMenuTemplate(
 ): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = [];
   const checkItem: MenuItemConstructorOptions = { label: t('menu.checkForUpdates'), click: () => onCheckForUpdates() };
-  // The app menu is spelled out (not `role: 'appMenu'`) to add "Check for Updates…" after About; Quit stays the quit role (app.quit, which `before-quit` in index.ts routes through the usual quit path).
+  // The app menu is spelled out (not `role: 'appMenu'`) to add "Check for Updates…" after About (macOS only: the in-app update is hidden elsewhere); Quit stays the quit role (app.quit, which `before-quit` in index.ts routes through the usual quit path).
   if (isMac) {
     template.push({
       label: app.name,
@@ -26,6 +26,8 @@ export function buildMenuTemplate(
         { label: t('menu.settings'), accelerator: 'CmdOrCtrl+,', click: () => emit({ type: 'menu', command: 'settings' }) },
         { label: t('menu.orgChart'), accelerator: 'CmdOrCtrl+Shift+O', click: () => emit({ type: 'menu', command: 'org-chart' }) },
         { label: t('menu.closeTab'), accelerator: 'CmdOrCtrl+W', click: () => emit({ type: 'menu', command: 'close-tab' }) },
+        // Off macOS there is no app menu to quit from: File > Exit (the quit role is labelled Exit on Windows).
+        ...(isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),
       ],
     },
     {
@@ -54,7 +56,6 @@ export function buildMenuTemplate(
       submenu: [{ role: 'minimize' }, { role: 'zoom' }, { role: 'close', accelerator: 'CmdOrCtrl+Shift+W' }],
     },
   );
-  if (!isMac) template.push({ role: 'help', submenu: [checkItem] });
   return template;
 }
 

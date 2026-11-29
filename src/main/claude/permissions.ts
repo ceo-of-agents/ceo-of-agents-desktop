@@ -10,7 +10,7 @@ import { t } from '../../shared/strings';
 import type { PermissionDecision } from '../../shared/types';
 import { updateHqLocalSettings } from './local-settings';
 import { artifactSummary } from './artifact-actions';
-import { EDIT_TOOLS, editPath, isDenied, readHqPermissionRules, relPath, ruleFor, validateRule } from './rules';
+import { EDIT_TOOLS, editPath, isDenied, readHqPermissionRules, relPath, requestHasShortName, ruleFor, validateRule } from './rules';
 
 export { ruleFor };
 
@@ -63,7 +63,14 @@ export function addAlwaysAllowRule(hqPath: string, rule: string): void {
   });
 }
 
-export function defaultSocketPath(): string {
+const isPipe = (p: string): boolean => p.startsWith('\\\\.\\pipe\\');
+
+/**
+ * A Unix socket in the temp folder; on Windows a named pipe (there are no socket files, so no unlink or chmod either).
+ * The pipe uses the default security descriptor (Node exposes no DACL control); each request must carry the per-session random token.
+ */
+export function defaultSocketPath(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return `\\\\.\\pipe\\coa-perm-${process.pid}-${randomBytes(8).toString('hex')}`;
   return path.join(os.tmpdir(), `coa-perm-${process.pid}.sock`);
 }
 
@@ -115,7 +122,7 @@ export class PermissionBroker extends EventEmitter {
   start(socketPath: string): Promise<void> {
     this.socketPath = socketPath;
     try {
-      fs.unlinkSync(socketPath);
+      if (!isPipe(socketPath)) fs.unlinkSync(socketPath);
     } catch {
       // no stale file
     }
@@ -125,7 +132,7 @@ export class PermissionBroker extends EventEmitter {
       server.listen(socketPath, () => {
         server.off('error', reject);
         try {
-          fs.chmodSync(socketPath, 0o600);
+          if (!isPipe(socketPath)) fs.chmodSync(socketPath, 0o600);
         } catch {
           // best effort
         }
@@ -270,7 +277,7 @@ export class PermissionBroker extends EventEmitter {
     this.server = null;
     if (server) await new Promise<void>((r) => server.close(() => r()));
     try {
-      fs.unlinkSync(this.socketPath);
+      if (!isPipe(this.socketPath)) fs.unlinkSync(this.socketPath);
     } catch {
       // already gone
     }
@@ -324,7 +331,7 @@ export class PermissionBroker extends EventEmitter {
     // Claude Code only asks for what its own rules do not allow. The one thing allowed here without a prompt is an
     // exact repeat of a request the user already approved with "Always allow" in this run.
     // A question is never auto-allowed: allowing it without answers tells the model the user did not answer.
-    if (toolName !== ASK_USER_QUESTION && (this.approved.get(thread.cwd) ?? []).some((a) => a.toolName === toolName && isDeepStrictEqual(a.input, input))) {
+    if (toolName !== ASK_USER_QUESTION && !requestHasShortName(toolName, input, thread.cwd) && (this.approved.get(thread.cwd) ?? []).some((a) => a.toolName === toolName && isDeepStrictEqual(a.input, input))) {
       reply({ behavior: 'allow', updatedInput: input });
       return;
     }

@@ -4,6 +4,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import fs from 'node:fs';
 import path from 'node:path';
 import { childEnv } from './exec';
+import { killTree } from './kill-tree';
 
 /** Longest command accepted: the confirmation shows it whole. */
 export const USER_COMMAND_MAX_LENGTH = 2000;
@@ -29,7 +30,7 @@ export interface RunningUserCommand {
   cancel(): void;
 }
 
-export type CommandProblem = 'empty' | 'long' | 'chars';
+export type CommandProblem = 'empty' | 'long' | 'chars' | 'newline';
 
 // Control characters other than tab and newline, bidi controls and zero-width characters: what the confirmation would
 // not show as typed.
@@ -37,11 +38,35 @@ export type CommandProblem = 'empty' | 'long' | 'chars';
 const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/;
 
 /** Why a command is refused before the confirmation, or null. */
-export function commandProblem(command: string): CommandProblem | null {
+export function commandProblem(command: string, platform: NodeJS.Platform = process.platform): CommandProblem | null {
   if (!command.trim()) return 'empty';
   if (command.length > USER_COMMAND_MAX_LENGTH) return 'long';
+  // cmd.exe would run only the first line while the confirmation shows all of them.
+  if (platform === 'win32' && /[\r\n]/.test(command)) return 'newline';
   if (HIDDEN.test(command)) return 'chars';
   return null;
+}
+
+export interface ShellSpec {
+  file: string;
+  args: string[];
+  /** Windows cmd.exe: the command line is passed as typed. */
+  windowsVerbatimArguments?: boolean;
+}
+
+/** What runs `command`: the login shell with `-c` (macOS), Git Bash when installed (Windows), else cmd.exe. */
+export function shellFor(
+  command: string,
+  o: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; isFile?: (p: string) => boolean } = {},
+): ShellSpec {
+  const env = o.env ?? process.env;
+  if ((o.platform ?? process.platform) !== 'win32') return { file: userShell(env), args: ['-c', command] };
+  const isFile = o.isFile ?? ((p: string) => fs.existsSync(p));
+  for (const root of [env.ProgramFiles, env['ProgramFiles(x86)']]) {
+    const bash = root ? path.win32.join(root, 'Git', 'bin', 'bash.exe') : '';
+    if (bash && isFile(bash)) return { file: bash, args: ['-c', command] };
+  }
+  return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${command}"`], windowsVerbatimArguments: true };
 }
 
 /** The user's login shell from the environment when it is an absolute path to a file, else /bin/zsh. */
@@ -73,6 +98,9 @@ export interface StartOptions {
   /** Grace between SIGTERM and SIGKILL. */
   killGraceMs?: number;
   spawn?: (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
+  platform?: NodeJS.Platform;
+  /** Windows: whether Git Bash is at this path (tests). */
+  isFile?: (p: string) => boolean;
 }
 
 /**
@@ -81,6 +109,7 @@ export interface StartOptions {
  */
 export function startUserCommand(command: string, o: StartOptions): RunningUserCommand {
   const max = o.maxOutput ?? USER_COMMAND_MAX_OUTPUT;
+  const platform = o.platform ?? process.platform;
   let stdout = '';
   let stderr = '';
   let kept = 0;
@@ -90,17 +119,15 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
   let killTimer: NodeJS.Timeout | null = null;
   let finished = false;
   let timer: NodeJS.Timeout | undefined;
+  let exitTimer: NodeJS.Timeout | undefined;
 
   const killGroup = (signal: NodeJS.Signals) => {
     if (!child?.pid) return;
+    if (killTree(child.pid, signal, { platform })) return;
     try {
-      process.kill(-child.pid, signal);
+      child.kill(signal);
     } catch {
-      try {
-        child.kill(signal);
-      } catch {
-        // already gone
-      }
+      // already gone
     }
   };
   const stop = (why: 'timeout' | 'cancelled') => {
@@ -111,19 +138,29 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
   };
 
   const done = new Promise<UserCommandResult>((resolve) => {
+    if (platform === 'win32' && /[\r\n]/.test(command)) {
+      finished = true;
+      resolve({ outcome: 'error', exitCode: null, stdout: '', stderr: '', truncated: false, error: 'Multi-line commands are not supported on Windows.' });
+      return;
+    }
     const finish = (r: UserCommandResult) => {
       if (finished) return;
       finished = true;
       if (timer) clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
+      if (exitTimer) clearTimeout(exitTimer);
       resolve(r);
     };
     try {
-      child = (o.spawn ?? spawn)(o.shell ?? userShell(), ['-c', command], {
+      const sh = o.shell ? { file: o.shell, args: ['-c', command] } : shellFor(command, { platform, isFile: o.isFile });
+      child = (o.spawn ?? spawn)(sh.file, sh.args, {
         cwd: o.cwd,
         env: childEnv(),
         stdio: ['ignore', 'pipe', 'pipe'],
-        detached: true,
+        // A new process group on macOS; on Windows detached would open a console, and taskkill /T ends the tree.
+        detached: platform !== 'win32',
+        windowsHide: true,
+        ...(sh.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       });
     } catch (e) {
       finish({ outcome: 'error', exitCode: null, stdout: '', stderr: '', truncated: false, error: String((e as Error).message || e) });
@@ -146,6 +183,15 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
     child.stdout?.on('data', take('out'));
     child.stderr?.on('data', take('err'));
     child.on('error', (e) => finish({ outcome: 'error', exitCode: null, stdout, stderr, truncated, error: String(e.message || e) }));
+    // A stopped command whose pipes stay open (a surviving grandchild on Windows): do not wait for 'close' forever.
+    child.on('exit', (code) => {
+      if (!stopped || finished) return;
+      exitTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        finish({ outcome: stopped!, exitCode: typeof code === 'number' ? code : null, stdout: cleanOutput(stdout), stderr: cleanOutput(stderr), truncated });
+      }, 500);
+    });
     child.on('close', (code) => {
       const outcome: UserCommandOutcome = stopped ?? (code === 0 ? 'done' : 'failed');
       finish({ outcome, exitCode: typeof code === 'number' ? code : null, stdout: cleanOutput(stdout), stderr: cleanOutput(stderr), truncated });

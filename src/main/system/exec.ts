@@ -19,11 +19,25 @@ export interface RunOptions {
   input?: string;
 }
 
-/** Usual install folders. A Mac app started from Finder gets a minimal PATH, so we add these. */
-export function usualBinDirs(home = os.homedir()): string[] {
+/** Folders where the official installers and npm put Claude Code on Windows. */
+export function windowsClaudeDirs(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string[] {
+  const w = path.win32;
+  const dirs = [w.join(env.USERPROFILE || home, '.local', 'bin'), w.join(env.USERPROFILE || home, '.claude', 'local')];
+  if (env.APPDATA) dirs.push(w.join(env.APPDATA, 'npm'));
+  if (env.LOCALAPPDATA) dirs.push(w.join(env.LOCALAPPDATA, 'Programs', 'claude'));
+  return dirs;
+}
+
+/** Usual install folders. A Mac app started from Finder gets a minimal PATH, so we add these (on Windows: Claude Code, Git, GitHub CLI). */
+export function usualBinDirs(home = os.homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform === 'win32') {
+    const dirs = windowsClaudeDirs(env, home);
+    if (env.ProgramFiles) dirs.push(path.win32.join(env.ProgramFiles, 'Git', 'cmd'), path.win32.join(env.ProgramFiles, 'GitHub CLI'));
+    return dirs;
+  }
   return [
-    path.join(home, '.local', 'bin'),
-    path.join(home, '.claude', 'local'),
+    path.posix.join(home, '.local', 'bin'),
+    path.posix.join(home, '.claude', 'local'),
     '/opt/homebrew/bin',
     '/usr/local/bin',
     '/usr/bin',
@@ -59,12 +73,21 @@ const launchdSshSock = makeLaunchdSshSock();
 /**
  * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
  * needs both) plus the usual bin folders on PATH. HOME and SSH_AUTH_SOCK are filled in when the app has none.
- * `base` and `sshSock` are injectable for tests.
+ * On Windows the variable names are case-insensitive: PATH is written back to the key that exists (`Path`), never
+ * left as two variants. `base`, `sshSock` and `platform` are injectable for tests.
  */
-export function childEnv(extra: NodeJS.ProcessEnv = {}, base: NodeJS.ProcessEnv = process.env, sshSock: () => string | null = launchdSshSock): NodeJS.ProcessEnv {
-  const parts = (base.PATH || '').split(':').filter(Boolean);
-  for (const d of usualBinDirs()) if (!parts.includes(d)) parts.push(d);
-  const env: NodeJS.ProcessEnv = { ...base, PATH: parts.join(':'), GIT_TERMINAL_PROMPT: '0' };
+export function childEnv(
+  extra: NodeJS.ProcessEnv = {},
+  base: NodeJS.ProcessEnv = process.env,
+  sshSock: () => string | null = launchdSshSock,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const win = platform === 'win32';
+  const key = (win && Object.keys(base).find((k) => k.toLowerCase() === 'path')) || 'PATH';
+  const delimiter = win ? path.win32.delimiter : path.posix.delimiter;
+  const parts = (base[key] || '').split(delimiter).filter(Boolean);
+  for (const d of usualBinDirs(os.homedir(), platform, base)) if (!parts.includes(d)) parts.push(d);
+  const env: NodeJS.ProcessEnv = { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0' };
   if (!env.HOME) env.HOME = os.homedir();
   if (!env.SSH_AUTH_SOCK) {
     const sock = sshSock();
@@ -80,7 +103,7 @@ export const run: Runner = (cmd, args, opts = {}) =>
     const child = execFile(
       cmd,
       args,
-      { cwd: opts.cwd, timeout: opts.timeoutMs ?? 30000, env: opts.env ?? childEnv(), maxBuffer: 16 * 1024 * 1024 },
+      { cwd: opts.cwd, timeout: opts.timeoutMs ?? 30000, env: opts.env ?? childEnv(), maxBuffer: 16 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
         const e = err as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null;
         const code = e ? (typeof e.code === 'number' ? e.code : null) : 0;
@@ -92,4 +115,4 @@ export const run: Runner = (cmd, args, opts = {}) =>
   });
 
 export type Spawner = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;
-export const spawnProcess: Spawner = (cmd, args, opts) => spawn(cmd, args, { env: childEnv(), ...opts });
+export const spawnProcess: Spawner = (cmd, args, opts) => spawn(cmd, args, { env: childEnv(), windowsHide: true, ...opts });

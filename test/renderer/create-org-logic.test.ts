@@ -364,6 +364,17 @@ describe('validateStep', () => {
     d.policiesRepo.path = 'relative/path';
     d.policiesRepo.remote = emptyDraft().remoteHq;
     expect(validateStep('repos-attribution', d, data)).toEqual({ 'remote.hq': 'createOrg.err.url', 'policies_repo.path': 'createOrg.err.absolute', 'policies_repo.remote': 'createOrg.err.required' });
+    const pathErr = (p: string, windows: boolean) => {
+      const x = holdingDraft();
+      x.policiesRepo.path = p;
+      return validateStep('repos-attribution', x, data, windows)['policies_repo.path'];
+    };
+    for (const p of ['C:\\Users\\x\\policies', 'c:/Users/x/policies', '\\\\server\\share\\p']) {
+      expect(pathErr(p, true), p).toBeUndefined();
+      expect(pathErr(p, false), p).toBe('createOrg.err.absolute');
+    }
+    expect(pathErr('/Users/x/p', true)).toBeUndefined();
+    for (const p of ['relative\\p', 'C:', 'C:p', '\\\\server']) expect(pathErr(p, true), p).toBe('createOrg.err.absolute');
     const job = { ...emptyDraft(), purpose: 'job' as const, level: 'company' as const, remoteHq: { mode: 'none' as const, value: '' }, attribution: { mode: 'default' as const, commit: '', pr: '' }, repos: { mode: 'none' as const, items: [] }, roadmap: { mode: 'none' as const, url: '', statusField: '' } };
     expect(validateStep('repos-attribution', job, data)).toEqual({ 'remote.hosted_on': 'createOrg.err.required' });
   });

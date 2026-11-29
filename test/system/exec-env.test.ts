@@ -3,7 +3,7 @@ import { childEnv, makeLaunchdSshSock } from '../../src/main/system/exec';
 
 describe('childEnv', () => {
   it('passes HOME, SSH_AUTH_SOCK and PATH through and adds the usual bin folders', () => {
-    const env = childEnv({}, { HOME: '/h', SSH_AUTH_SOCK: '/s/agent', PATH: '/x' }, () => '/launchd/sock');
+    const env = childEnv({}, { HOME: '/h', SSH_AUTH_SOCK: '/s/agent', PATH: '/x' }, () => '/launchd/sock', 'darwin');
     expect(env.HOME).toBe('/h');
     expect(env.SSH_AUTH_SOCK).toBe('/s/agent');
     expect(env.PATH?.startsWith('/x:')).toBe(true);

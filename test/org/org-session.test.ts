@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
+import { toRulePath } from '../../src/main/claude/rules';
 import type { AppEvent, TabInfo } from '../../src/shared/types';
 import { SessionStore } from '../../src/main/claude/session-store';
 import { fakeFactory, waitFor } from './helpers';
@@ -608,7 +609,7 @@ describe('OrgSession files', () => {
   it('the chats may read the attachment folder without a card, and nothing else outside the hq', () => {
     const { org } = setup();
     const allow = (org as any).ruleDetail(null).allow as string[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(allow).toContain(`Read(/${path.join(data, 'files')}/**)`);
+    expect(allow).toContain(`Read(/${toRulePath(path.join(data, 'files'))}/**)`);
     expect(allow.filter((r) => r.startsWith('Read('))).toHaveLength(1);
   });
 

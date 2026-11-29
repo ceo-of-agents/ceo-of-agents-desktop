@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEV } from './config';
 import { PermissionBroker, defaultSocketPath } from './claude/permissions';
+import { runSmokeIfRequested } from './system/smoke';
 import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
@@ -47,6 +48,8 @@ const emit = (e: AppEvent) => {
 
 async function main(): Promise<void> {
   await app.whenReady();
+  // Windows groups taskbar entries and notifications by this id (the same bundle id the Mac build uses, see scripts/package-mac.mjs).
+  if (process.platform === 'win32') app.setAppUserModelId('io.github.iamgiolaga.ceo-of-agents');
   // Dev mode runs inside Electron.app: show our icon in the Dock. A packaged app gets it from its bundle.
   try {
     app.dock?.setIcon(path.join(__dirname, 'icon-1024.png'));
@@ -75,6 +78,7 @@ async function main(): Promise<void> {
     onRunningChange: () => guard?.changed(),
     notify,
   });
+  void runSmokeIfRequested(() => orgs.refreshPrereqs(null), { packaged: app.isPackaged }); // CI smoke test only (COA_SMOKE_FILE)
 
   // The "Create a new org" wizard: its own session in the new org's folder (see setup/setup-manager.ts).
   const setup = new SetupManager({
@@ -118,7 +122,8 @@ async function main(): Promise<void> {
   // `quit` is created below; the button only works once the window is up.
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
-    packaged: isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged }),
+    // The in-app update is macOS only: off elsewhere it reports a dev build and the UI hides it.
+    packaged: isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged }) && process.platform === 'darwin',
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,
@@ -150,8 +155,10 @@ async function main(): Promise<void> {
     minHeight: 600,
     title: 'CEO of Agents',
     backgroundColor: '#0F172A',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 16, y: 18 },
+    // macOS: content under the traffic lights. Elsewhere: the native frame, the app icon and a visible menu bar.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
+      : { icon: path.join(__dirname, 'icon-1024.png'), autoHideMenuBar: false }),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   // All state lives in the main process: if the renderer dies, note why and reload it.

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toRulePath } from '../../src/main/claude/rules';
 import { OrgSession } from '../../src/main/org/org-session';
 import type { Settings } from '../../src/shared/types';
 
@@ -134,7 +135,7 @@ const writeSettings = (file: string, v: unknown) => {
 };
 
 // Chats may read the folder of the attached files (outside the hq) without a card.
-const attachmentsRule = () => `Read(/${path.join(root, 'data', 'files')}/**)`;
+const attachmentsRule = () => `Read(/${toRulePath(path.join(root, 'data', 'files'))}/**)`;
 
 describe('rules passed to a process', () => {
   it('allow = the plugin skill rule + the hq allow rules, no baseline of the app', () => {
@@ -143,9 +144,9 @@ describe('rules passed to a process', () => {
     userDeny = ['Read(//home/u/.ssh/**)'];
     const a = argsOf('cos', null);
     const allow = list(a, '--allowedTools');
-    expect(allow).toEqual(['Skill(ceo-of-agents:*)', attachmentsRule(), `Edit(/${hq}/**)`, 'Bash(gh issue list *)', 'Bash(make test)']);
+    expect(allow).toEqual(['Skill(ceo-of-agents:*)', attachmentsRule(), `Edit(/${toRulePath(hq)}/**)`, 'Bash(gh issue list *)', 'Bash(make test)']);
     expect(allow.some((r) => /^(Read|Grep|Glob|LS)$/.test(r) || r.includes('git pull') || r.includes('cat'))).toBe(false);
-    expect(list(a, '--disallowedTools')).toEqual([`Read(/${hq}/secrets/**)`, 'Bash(git push *)', 'Read(//home/u/.ssh/**)']);
+    expect(list(a, '--disallowedTools')).toEqual([`Read(/${toRulePath(hq)}/secrets/**)`, 'Bash(git push *)', 'Read(//home/u/.ssh/**)']);
   });
 
   it('with no hq rules only the skill rule and the read rule for the attached files folder are passed', () => {

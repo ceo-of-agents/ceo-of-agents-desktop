@@ -39,6 +39,11 @@ describe('checkSetupFolder', () => {
     fs.writeFileSync(path.join(dir, '.claude', '.DS_Store'), 'x');
     expect(checkSetupFolder(dir)).toEqual({ ok: false, entries: ['.claude/.DS_Store'] });
   });
+  it('counts Windows folder files (Thumbs.db, desktop.ini) the same way: the wizard lists them too', () => {
+    fs.writeFileSync(path.join(dir, 'Thumbs.db'), 'x');
+    fs.writeFileSync(path.join(dir, 'desktop.ini'), 'x');
+    expect(checkSetupFolder(dir)).toEqual({ ok: false, entries: ['Thumbs.db', 'desktop.ini'] });
+  });
   it('refuses a symlinked folder, .claude, .git or settings.json', () => {
     const real = path.join(dir, 'real');
     fs.mkdirSync(real);

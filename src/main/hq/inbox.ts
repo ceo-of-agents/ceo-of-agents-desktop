@@ -36,7 +36,7 @@ export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['c
     const head = readHead(file);
     if (head === null) continue;
     if (!toCos(noteTo(head), name, cosNames)) continue;
-    const rel = path.join('inbox', name);
+    const rel = `inbox/${name}`;
     out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel) });
   }
   return out;

@@ -16,6 +16,9 @@ vi.mock('electron', () => ({
 import { registerIpc } from '../src/main/ipc';
 import { MAX_ORG_ICON_FILE, MAX_ORG_ICON_UPLOAD, ORG_ICON_SIZE } from '../src/main/hq/org-icon';
 
+// Skipped on Windows: it relies on FIFOs (mkfifo) that Windows does not have.
+const posixOnly = process.platform === 'win32';
+
 const call = (name: string, ...args: unknown[]) => handlers.get(name)!({}, ...args) as Promise<unknown>;
 const SRC = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64)]);
 const pngOf = (w: number, h: number, extra = 0): Buffer => {
@@ -79,7 +82,7 @@ describe('pickOrgIcon (reads the source for the renderer)', () => {
     dialogStub.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [f] });
     expect(await call('pickOrgIcon', 'o1')).toEqual({ ok: false, error: 'tooLarge' });
   });
-  it('a FIFO chosen in the dialog is refused with notAFile and never read', async () => {
+  it.skipIf(posixOnly)('a FIFO chosen in the dialog is refused with notAFile and never read', async () => {
     const fifo = path.join(tmp, 'pipe.png');
     execFileSync('mkfifo', [fifo]);
     dialogStub.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [fifo] });

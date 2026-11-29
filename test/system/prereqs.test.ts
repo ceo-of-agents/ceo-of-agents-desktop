@@ -48,12 +48,12 @@ describe('checkSignedIn', () => {
 describe('checkGit', () => {
   it('never runs git when devtools are missing', async () => {
     const { runner, calls } = mockRunner((l) => (l.startsWith('xcode-select') ? fail('error') : ok('git version 2.0.0')));
-    expect(await checkGit(runner)).toEqual({ found: false, version: null, devToolsMissing: true });
+    expect(await checkGit(runner, 'darwin')).toEqual({ found: false, version: null, devToolsMissing: true });
     expect(calls.some((c) => c.cmd === 'git')).toBe(false);
   });
   it('finds git', async () => {
     const { runner } = mockRunner((l) => (l.startsWith('xcode-select') ? ok('/Library/Developer/CommandLineTools') : ok('git version 2.39.5 (Apple Git-154)')));
-    expect(await checkGit(runner)).toEqual({ found: true, version: '2.39.5', devToolsMissing: false });
+    expect(await checkGit(runner, 'darwin')).toEqual({ found: true, version: '2.39.5', devToolsMissing: false });
   });
 });
 
@@ -77,5 +77,32 @@ describe('checkPrereqs', () => {
     const s = await checkPrereqs({ hqPath: '/x', runner, claudePath: null });
     expect(s.signedIn).toBeNull();
     expect(s.plugin).toBeNull();
+  });
+});
+
+describe('checkGit on other platforms', () => {
+  it('does not run xcode-select off macOS', async () => {
+    const { runner, calls } = mockRunner(() => ok('git version 2.43.0'));
+    expect(await checkGit(runner, 'linux')).toMatchObject({ found: true, version: '2.43.0' });
+    expect(calls.map((c) => c.cmd)).toEqual(['git']);
+  });
+  it('Windows: git on PATH', async () => {
+    const { runner, calls } = mockRunner(() => ok('git version 2.43.0.windows.1\r\n'));
+    expect(await checkGit(runner, 'win32', {})).toEqual({ found: true, version: '2.43.0', devToolsMissing: false });
+    expect(calls.map((c) => c.cmd)).toEqual(['git']);
+  });
+  it('Windows: falls back to Program Files, then reports Git for Windows missing', async () => {
+    const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)' };
+    const found = mockRunner((l) => (l.startsWith('C:\\Program Files\\Git') ? ok('git version 2.40.0.windows.1') : fail('not found')));
+    expect(await checkGit(found.runner, 'win32', env)).toMatchObject({ found: true, version: '2.40.0' });
+    const none = mockRunner(() => fail('not found'));
+    expect(await checkGit(none.runner, 'win32', env)).toEqual({ found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true });
+    expect(none.calls.map((c) => c.cmd)).toEqual(['git', 'C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files (x86)\\Git\\cmd\\git.exe']);
+  });
+});
+
+describe('checkClaude shim', () => {
+  it('carries the shimOnly reason when nothing spawnable was found', async () => {
+    expect(await checkClaude(null, mockRunner(() => ok()).runner, true)).toMatchObject({ found: false, shimOnly: true });
   });
 });

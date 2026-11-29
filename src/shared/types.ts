@@ -419,6 +419,8 @@ export interface ClaudeStatus {
   supported: boolean;
   /** Human-readable supported range, for example ">=2.1.326 <2.2.0". */
   range: string;
+  /** Windows: only an npm script shim (claude.cmd) was found, which the app cannot start. */
+  shimOnly?: boolean;
 }
 
 export interface GitStatus {
@@ -426,6 +428,8 @@ export interface GitStatus {
   version: string | null;
   /** xcode-select -p failed: the developer tools are missing. */
   devToolsMissing: boolean;
+  /** Windows: git was not found (Git for Windows is missing). */
+  gitForWindowsMissing?: boolean;
 }
 
 export type PluginInstallState = 'ok' | 'missing' | 'enabled-not-installed' | 'unknown';

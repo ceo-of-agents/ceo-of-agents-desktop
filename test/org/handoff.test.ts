@@ -183,7 +183,7 @@ describe('findInboxNote', () => {
   const any = () => true;
   it('finds a note of the owner as inbox/<name>', () => {
     put('inbox/2026-01-01-engineering-to-cos-x.md', fm('engineering'));
-    expect(findInboxNote(hq, owner, any)).toBe(path.join('inbox', '2026-01-01-engineering-to-cos-x.md'));
+    expect(findInboxNote(hq, owner, any)).toBe('inbox/2026-01-01-engineering-to-cos-x.md');
   });
   it('null when there is no inbox folder or no note', () => {
     expect(findInboxNote(hq, owner, any)).toBeNull();
@@ -211,9 +211,9 @@ describe('findInboxNote', () => {
     expect(findInboxNote(hq, owner, any)).toBeNull();
     put('inbox/b.md', '---\nfrom: max\nto: Ada\n---\n');
     expect(findInboxNote(hq, owner, any)).toBeNull();
-    expect(findInboxNote(hq, owner, any, new Set(), ['cos', 'Ada'])).toBe(path.join('inbox', 'b.md'));
+    expect(findInboxNote(hq, owner, any, new Set(), ['cos', 'Ada'])).toBe('inbox/b.md');
     put('inbox/c.md', '---\nfrom: max\n---\n', Date.now() - 5000);
-    expect(findInboxNote(hq, owner, any)).toBe(path.join('inbox', 'c.md'));
+    expect(findInboxNote(hq, owner, any)).toBe('inbox/c.md');
   });
   it('ownInboxNote refuses a note the chat wrote for another department', () => {
     put('inbox/a.md', '---\nfrom: max\nto: design-brand\n---\n');
@@ -228,24 +228,24 @@ describe('findInboxNote', () => {
   it('a note with no frontmatter counts by its file name', () => {
     put('inbox/2026-01-01-engineering-to-cos-x.md', '# plain');
     put('inbox/2026-01-01-other-to-cos-x.md', '# plain');
-    expect(findInboxNote(hq, owner, any)).toBe(path.join('inbox', '2026-01-01-engineering-to-cos-x.md'));
+    expect(findInboxNote(hq, owner, any)).toBe('inbox/2026-01-01-engineering-to-cos-x.md');
   });
   it('exclude holds names as inbox/<name>', () => {
     put('inbox/a.md', fm('max'));
     put('inbox/b.md', fm('max'), Date.now() - 5000);
-    expect(findInboxNote(hq, owner, any, new Set([path.join('inbox', 'a.md')]))).toBe(path.join('inbox', 'b.md'));
-    expect(findInboxNote(hq, owner, any, new Set(['a.md']))).toBe(path.join('inbox', 'a.md'));
+    expect(findInboxNote(hq, owner, any, new Set(['inbox/a.md']))).toBe('inbox/b.md');
+    expect(findInboxNote(hq, owner, any, new Set(['a.md']))).toBe('inbox/a.md');
   });
   it('the newest by mtime wins', () => {
     put('inbox/old.md', fm('max'), Date.now() - 60_000);
     put('inbox/new.md', fm('max'), Date.now() - 1000);
     put('inbox/mid.md', fm('max'), Date.now() - 30_000);
-    expect(findInboxNote(hq, owner, any)).toBe(path.join('inbox', 'new.md'));
+    expect(findInboxNote(hq, owner, any)).toBe('inbox/new.md');
   });
   it('a newer note of another department does not hide an older one of the owner', () => {
     put('inbox/mine.md', fm('max'), Date.now() - 60_000);
     put('inbox/theirs.md', fm('bea'), Date.now() - 1000);
-    expect(findInboxNote(hq, owner, any)).toBe(path.join('inbox', 'mine.md'));
+    expect(findInboxNote(hq, owner, any)).toBe('inbox/mine.md');
   });
   it('only candidates count: changedSince a snapshot, writtenSince a moment', () => {
     const t0 = Date.now() - 10_000;
@@ -253,10 +253,10 @@ describe('findInboxNote', () => {
     const snap = inboxSnapshot(hq);
     expect(findInboxNote(hq, owner, changedSince(snap))).toBeNull();
     put('inbox/a.md', fm('max'), t0 + 5000); // changed
-    expect(findInboxNote(hq, owner, changedSince(snap))).toBe(path.join('inbox', 'a.md'));
+    expect(findInboxNote(hq, owner, changedSince(snap))).toBe('inbox/a.md');
     put('inbox/b.md', fm('max'), t0 + 1000); // new, but older than the moment
     expect(findInboxNote(hq, owner, writtenSince(t0 + 5500))).toBeNull();
-    expect(findInboxNote(hq, owner, writtenSince(t0 + 4000))).toBe(path.join('inbox', 'a.md'));
+    expect(findInboxNote(hq, owner, writtenSince(t0 + 4000))).toBe('inbox/a.md');
   });
   it('reads only the first 8 KB: a from after them is not seen', () => {
     put('inbox/a.md', '---\n' + 'x: ' + 'y'.repeat(9000) + '\nfrom: max\n---\n');
@@ -269,7 +269,7 @@ describe('findInboxNote', () => {
     try {
       const r = findInboxNote(hq, owner, any);
       // running as root can still read it: then a.md (newest) is found
-      expect([path.join('inbox', 'b.md'), path.join('inbox', 'a.md')]).toContain(r);
+      expect(['inbox/b.md', 'inbox/a.md']).toContain(r);
     } finally {
       fs.chmodSync(path.join(hq, 'inbox', 'a.md'), 0o644);
     }

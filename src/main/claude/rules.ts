@@ -21,12 +21,88 @@ const PATH_TOOLS = new Set(['Read', 'Grep', 'Glob', ...EDIT_TOOLS]);
 /** Tools that read: no "Always allow" proposal (a bare rule would allow every path). */
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS', 'NotebookRead']);
 
+type Platform = NodeJS.Platform;
+const WIN_ABS = /^(?:[A-Za-z]:|\/|\\\\)/;
+const lc = (s: string, platform: Platform): string => (platform === 'win32' ? s.toLowerCase() : s);
+
+/**
+ * Windows reaches one file by many spellings: a `\\?\` or `\\.\` prefix, trailing dots and spaces on a segment, an NTFS
+ * alternate data stream (`a.txt:s`, `a.txt::$DATA`). Returns the path with forward slashes and those removed, so a deny
+ * rule cannot be bypassed with them. `.` and `..` segments stay (normalize resolves them).
+ */
+function cleanWinPath(p: string): string {
+  const s = p.replace(/\\/g, '/').replace(/^\/\/[?.]\/UNC\//i, '//').replace(/^\/\/[?.]\//, '');
+  return s
+    .split('/')
+    .map((seg, i) => {
+      if (seg === '.' || seg === '..') return seg;
+      let drive = '';
+      let rest = seg;
+      const m = i === 0 ? /^([A-Za-z]:)(.*)$/.exec(seg) : null;
+      if (m) [, drive, rest] = m;
+      return drive + rest.replace(/:.*$/, '').replace(/[. ]+$/, '');
+    })
+    .join('/');
+}
+
+/** True on Windows when a path segment looks like an 8.3 short name (`SECRET~1`): the real name cannot be told, so callers fail closed. */
+export function hasShortNameSegment(file: string, platform: Platform = process.platform): boolean {
+  return platform === 'win32' && file.split(/[\\/]/).some((seg) => /~\d/.test(seg));
+}
+
+/**
+ * Like hasShortNameSegment, but a short name in the cwd itself (a temp or profile folder such as `RUNNER~1`) is fine:
+ * when the file is inside the cwd only the part below it is checked, else the whole absolute path.
+ */
+export function suspectShortName(file: string, cwd: string, platform: Platform = process.platform): boolean {
+  if (platform !== 'win32') return false;
+  const abs = absRule(cwd, file, platform);
+  const rel = insideRel(abs, toRulePath(cwd, platform), platform);
+  return hasShortNameSegment(rel ?? abs, platform);
+}
+
+/**
+ * The POSIX form Claude Code matches rules against. On Windows `C:\Users\x` becomes `/c/Users/x` (drive letter lowercased,
+ * backslashes to `/`), so an anchored rule reads `Tool(//c/Users/x/...)`. Elsewhere: the resolved path, unchanged.
+ */
+export function toRulePath(abs: string, platform: Platform = process.platform): string {
+  // A POSIX input under an injected non-Windows platform stays POSIX, whatever the host is.
+  if (platform !== 'win32') return (abs.startsWith('/') ? path.posix.normalize(abs) : path.resolve(abs)).split(path.sep).join('/');
+  const p = cleanWinPath(abs);
+  const m = /^([A-Za-z]):(?:\/|$)(.*)$/.exec(p);
+  return path.posix.normalize(m ? `/${m[1].toLowerCase()}/${m[2]}` : p);
+}
+
+/** The inverse of toRulePath on Windows (`/c/Users/x` to `C:\Users\x`), for the file system. */
+function fromRulePath(p: string, platform: Platform): string {
+  const m = platform === 'win32' ? /^\/([a-z])(\/.*)?$/.exec(p) : null;
+  return m ? `${m[1].toUpperCase()}:${(m[2] ?? '\\').replace(/\//g, '\\')}` : p;
+}
+
+/** `abs` relative to `base` (both in rule form) when inside it, else null. */
+function insideRel(abs: string, base: string, platform: Platform): string | null {
+  const b = lc(base.replace(/\/+$/, ''), platform);
+  const a = lc(abs, platform);
+  return a.startsWith(b + '/') ? abs.slice(b.length + 1) : null;
+}
+
+/** The absolute path of `file` (relative to `cwd`), in rule form. */
+function absRule(cwd: string, file: string, platform: Platform): string {
+  if (platform !== 'win32') return path.resolve(cwd, file).split(path.sep).join('/');
+  const f = cleanWinPath(file);
+  return toRulePath(WIN_ABS.test(f) ? f : `${toRulePath(cwd, platform)}/${f}`, platform);
+}
+
 export function editPath(input: Obj): string | null {
   return str(input.file_path) ?? str(input.notebook_path) ?? str(input.path);
 }
 
 /** The path relative to cwd when the file is inside it, else the path unchanged. */
-export function relPath(file: string, cwd: string): string {
+export function relPath(file: string, cwd: string, platform: Platform = process.platform): string {
+  if (platform === 'win32') {
+    if (!WIN_ABS.test(file)) return file;
+    return insideRel(toRulePath(file, platform), toRulePath(cwd, platform), platform) ?? file;
+  }
   if (!path.isAbsolute(file)) return file;
   const rel = path.relative(cwd, file);
   return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file;
@@ -135,10 +211,17 @@ function words(part: string): string[] {
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
 /** For deny matching: drops leading VAR=value words and strips the path from the program (matches more). */
-function normalizeWords(part: string): string[] {
+function normalizeWords(part: string, platform: Platform = process.platform): string[] {
   const w = words(part);
   while (w.length > 0 && ASSIGN.test(w[0])) w.shift();
-  if (w.length > 0) w[0] = path.posix.basename(w[0]);
+  if (w.length > 0) {
+    if (platform === 'win32') {
+      // `words` reads a backslash as an escape: take the program from the raw first word (`C:\x\git.exe` is `git`).
+      const raw = part.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '').split(/\s+/)[0].replace(/^["']|["']$/g, '');
+      const src = /[\\]/.test(raw) ? raw : w[0];
+      w[0] = path.win32.basename(src.replace(/\//g, '\\')).replace(/\.exe$/i, '');
+    } else w[0] = path.posix.basename(w[0]);
+  }
   return w;
 }
 
@@ -217,7 +300,12 @@ function isExactOnlyWords(w: string[]): boolean {
 }
 
 /** True when a path argument is outside the hq: absolute outside it, `~`, or with a `..` segment. Without a cwd, absolute counts as outside. */
-function outsideHq(arg: string, cwd?: string): boolean {
+function outsideHq(arg: string, cwd?: string, platform: Platform = process.platform): boolean {
+  if (platform === 'win32') {
+    if (arg.startsWith('~') || arg.split(/[\\/]/).includes('..')) return true;
+    if (!WIN_ABS.test(arg)) return false;
+    return !cwd || insideRel(toRulePath(arg, platform), toRulePath(cwd, platform), platform) === null;
+  }
   if (arg.startsWith('~') || arg.split('/').includes('..')) return true;
   if (!path.isAbsolute(arg)) return false;
   if (!cwd) return true;
@@ -229,23 +317,23 @@ function outsideHq(arg: string, cwd?: string): boolean {
  * True for a path no rule is proposed for: `.mcp.json`, `CLAUDE.md`, `AGENTS.md` anywhere, and any dotfile or dot folder
  * outside the hq (a path segment starting with `.`, other than `.` and `..`).
  */
-function sensitivePath(p: string, cwd?: string): boolean {
+function sensitivePath(p: string, cwd?: string, platform: Platform = process.platform): boolean {
   const segs = p.split(/[\\/]/).filter(Boolean);
   const base = (segs[segs.length - 1] ?? '').toLowerCase();
   if (SENSITIVE_NAMES.has(base)) return true;
-  if (!outsideHq(p, cwd) && !p.startsWith('~')) return false;
+  if (!outsideHq(p, cwd, platform) && !p.startsWith('~')) return false;
   return segs.some((x) => x.startsWith('.') && x !== '.' && x !== '..');
 }
 
 /** Checks the path-like words (not flags) of every command part: `[sensitive, readerOutside]`. */
-function scanBashArgs(parts: string[][], cwd?: string): { sensitive: boolean; readerOutside: boolean } {
+function scanBashArgs(parts: string[][], cwd?: string, platform: Platform = process.platform): { sensitive: boolean; readerOutside: boolean } {
   let sensitive = false;
   let readerOutside = false;
   for (const w of parts) {
     for (const a of w.slice(1)) {
       if (a.startsWith('-')) continue;
-      if (sensitivePath(a, cwd)) sensitive = true;
-      if (PATH_READERS.has(w[0]) && outsideHq(a, cwd)) readerOutside = true;
+      if (sensitivePath(a, cwd, platform)) sensitive = true;
+      if (PATH_READERS.has(w[0]) && outsideHq(a, cwd, platform)) readerOutside = true;
     }
   }
   return { sensitive, readerOutside };
@@ -298,10 +386,11 @@ function runsCodeLater(p: string): boolean {
 }
 
 /** No Edit rule for configuration or a file that runs code later (`shown` is hq-relative inside the hq), nor for a sensitive path (see sensitivePath); `abs` is the absolute path. */
-const noEditRule = (shown: string, abs: string, cwd?: string): boolean => configPath(shown) || runsCodeLater(shown) || sensitivePath(abs, cwd);
+const noEditRule = (shown: string, abs: string, cwd?: string, platform: Platform = process.platform): boolean =>
+  configPath(shown) || runsCodeLater(shown) || sensitivePath(abs, cwd, platform);
 
 /** The permission rule "Always allow" would propose for this call, or '' when none is safe. Never a glob. */
-export function ruleFor(toolName: string, input: unknown, cwd: string): string {
+export function ruleFor(toolName: string, input: unknown, cwd: string, platform: Platform = process.platform): string {
   const i = obj(input);
   if (toolName === 'Bash') {
     const c = str(i.command);
@@ -324,13 +413,20 @@ export function ruleFor(toolName: string, input: unknown, cwd: string): string {
   }
   if (EDIT_TOOLS.has(toolName)) {
     const p = editPath(i);
-    if (!p) return '';
-    const abs = path.resolve(cwd, p);
-    const rel = path.relative(cwd, abs);
-    const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-    // Inside the hq: "/relative/path". Outside: "//absolute/path" (the absolute path already starts with a slash).
-    const shown = (inside ? rel : abs).split(path.sep).join('/');
-    if (noEditRule(shown, abs, cwd) || GLOB_CHARS.test(shown) || /[\r\n]/.test(shown)) return '';
+    if (!p || suspectShortName(p, cwd, platform)) return '';
+    let abs: string;
+    let shown: string;
+    if (platform === 'win32') {
+      abs = absRule(cwd, p, platform);
+      shown = insideRel(abs, toRulePath(cwd, platform), platform) ?? abs;
+    } else {
+      abs = path.resolve(cwd, p);
+      const rel = path.relative(cwd, abs);
+      const inside = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+      // Inside the hq: "/relative/path". Outside: "//absolute/path" (the absolute path already starts with a slash).
+      shown = (inside ? rel : abs).split(path.sep).join('/');
+    }
+    if (noEditRule(shown, abs, cwd, platform) || GLOB_CHARS.test(shown) || /[\r\n]/.test(shown)) return '';
     return `Edit(/${shown})`;
   }
   if (READ_TOOLS.has(toolName)) return '';
@@ -347,7 +443,7 @@ export function ruleFor(toolName: string, input: unknown, cwd: string): string {
 
 const RULE_SHAPE = /^([A-Za-z][A-Za-z0-9_:.-]*)(?:\((.+)\))?$/;
 
-function validBashRule(arg: string, cwd?: string): boolean {
+function validBashRule(arg: string, cwd?: string, platform: Platform = process.platform): boolean {
   let body = arg.trim();
   if (!body || body.length > MAX_LINE) return false;
   let prefix = false;
@@ -362,7 +458,7 @@ function validBashRule(arg: string, cwd?: string): boolean {
   const w = body.split(/\s+/);
   const prog = w[0];
   if (prog !== '.' && !/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(prog)) return false;
-  const scan = scanBashArgs([w], cwd);
+  const scan = scanBashArgs([w], cwd, platform);
   if (scan.sensitive) return false;
   if (prefix) {
     if (isDangerousProgram(prog) || isExactOnlyWords(w) || scan.readerOutside) return false;
@@ -371,7 +467,7 @@ function validBashRule(arg: string, cwd?: string): boolean {
   return true;
 }
 
-function validEditRule(arg: string, cwd?: string): boolean {
+function validEditRule(arg: string, cwd?: string, platform: Platform = process.platform): boolean {
   const a = arg.trim();
   if (!a || GLOB_CHARS.test(a) || a.startsWith('~') || a.endsWith('/') || /[\r\n]/.test(a)) return false;
   if (a.split('/').includes('..')) return false;
@@ -379,11 +475,12 @@ function validEditRule(arg: string, cwd?: string): boolean {
   const n = path.posix.normalize(abs ? a.slice(1) : a);
   if (n === '/' || n === '.') return false;
   // An absolute rule inside the hq is checked on its hq-relative part, so the hq's own location never matters.
-  const shown = abs && cwd && inHq(n, cwd) ? path.posix.relative(hqBase(cwd), n) : n;
+  const shown = abs && cwd && inHq(n, cwd, platform) ? path.posix.relative(hqBase(cwd, platform), n) : n;
   if (configPath(shown) || runsCodeLater(shown)) return false;
-  if (sensitivePath(abs ? n : cwd ? path.join(cwd, n) : n, cwd)) return false;
+  const joined = platform === 'win32' ? path.posix.join(toRulePath(cwd ?? '/', platform), n) : cwd ? path.join(cwd, n) : n;
+  if (sensitivePath(abs ? n : cwd ? joined : n, cwd, platform)) return false;
   if (cwd) {
-    const target = abs ? n : path.join(cwd, n);
+    const target = fromRulePath(abs ? n : joined, platform);
     try {
       if (fs.statSync(target).isDirectory()) return false;
     } catch {
@@ -394,7 +491,7 @@ function validEditRule(arg: string, cwd?: string): boolean {
 }
 
 /** True when `rule` is acceptable as an edited "Always allow" rule for a request of `toolName`: nothing a proposal could not be. */
-export function validateRule(rule: unknown, toolName: string, cwd?: string): rule is string {
+export function validateRule(rule: unknown, toolName: string, cwd?: string, platform: Platform = process.platform): rule is string {
   if (typeof rule !== 'string') return false;
   const r = rule.trim();
   if (!r || /[\r\n]/.test(r)) return false;
@@ -404,10 +501,10 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string): rul
   const arg = m[2];
   if (EDIT_TOOLS.has(toolName)) {
     if (!EDIT_TOOLS.has(ruleTool)) return false;
-    return arg !== undefined && validEditRule(arg, cwd);
+    return arg !== undefined && validEditRule(arg, cwd, platform);
   }
   if (ruleTool !== toolName) return false;
-  if (ruleTool === 'Bash') return arg !== undefined && validBashRule(arg, cwd);
+  if (ruleTool === 'Bash') return arg !== undefined && validBashRule(arg, cwd, platform);
   if (ruleTool === 'Artifact') return SAFE_ARTIFACT_ACTIONS.some((a) => artifactRuleFor(a) === r);
   if (READ_TOOLS.has(ruleTool)) return false;
   return true;
@@ -419,19 +516,19 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string): rul
  * In a settings file `Tool(/x)` is relative to the file's folder; on the command line its meaning is not guaranteed.
  * Rewrites a path rule whose argument starts with a single `/` into `Tool(//<baseDir>/x)`. Everything else is unchanged.
  */
-export function anchorPathRule(rule: string, baseDir: string): string {
+export function anchorPathRule(rule: string, baseDir: string, platform: Platform = process.platform): string {
   const m = RULE_SHAPE.exec(rule.trim());
   if (!m) return rule;
   const [, tool, arg] = m;
   if (!PATH_TOOLS.has(tool) || arg === undefined) return rule;
   if (!arg.startsWith('/') || arg.startsWith('//')) return rule;
-  const base = path.resolve(baseDir).split(path.sep).join('/').replace(/\/+$/, '');
+  const base = hqBase(baseDir, platform);
   return `${tool}(/${base}${arg})`;
 }
 
 // ---------- matching deny rules ----------
 
-function globToRegex(glob: string): RegExp {
+function globToRegex(glob: string, platform: Platform = process.platform): RegExp {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -446,29 +543,31 @@ function globToRegex(glob: string): RegExp {
     } else if (c === '?') re += '[^/]';
     else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${re}$`, platform === 'win32' ? 'i' : '');
 }
 
-function pathMatches(pattern: string, file: string, cwd: string): boolean {
+function pathMatches(pattern: string, file: string, cwd: string, platform: Platform = process.platform, home: string = os.homedir()): boolean {
   let pat = pattern.trim();
+  if (platform === 'win32' && /^[A-Za-z]:/.test(pat)) pat = toRulePath(pat, platform);
+  const cwdP = platform === 'win32' ? toRulePath(cwd, platform) : cwd;
+  const abs = absRule(cwd, file, platform);
   let target: string;
   if (pat.startsWith('//')) {
     pat = pat.slice(1);
-    target = path.resolve(cwd, file);
+    target = abs;
   } else if (pat.startsWith('~/')) {
-    pat = os.homedir().split(path.sep).join('/') + pat.slice(1);
-    target = path.resolve(cwd, file);
-  } else if (pat.startsWith('/') && !pat.startsWith(cwd.endsWith('/') ? cwd : cwd + '/')) {
+    pat = toRulePath(home, platform) + pat.slice(1);
+    target = abs;
+  } else if (pat.startsWith('/') && !lc(pat, platform).startsWith(lc(cwdP.endsWith('/') ? cwdP : cwdP + '/', platform))) {
     // "/x" is relative to the hq root; a real absolute path inside the hq is also accepted below
     pat = pat.slice(1);
-    target = relPath(path.resolve(cwd, file), cwd);
+    target = relPath(abs, cwd, platform);
   } else {
     if (pat.startsWith('./')) pat = pat.slice(2);
-    target = relPath(path.resolve(cwd, file), cwd);
-    if (path.isAbsolute(pat)) target = path.resolve(cwd, file);
+    target = relPath(abs, cwd, platform);
+    if (platform === 'win32' ? pat.startsWith('/') : path.isAbsolute(pat)) target = abs;
   }
-  target = target.split(path.sep).join('/');
-  return globToRegex(pat).test(target);
+  return globToRegex(pat, platform).test(target);
 }
 
 function inputPath(toolName: string, i: Obj): string | null {
@@ -477,29 +576,35 @@ function inputPath(toolName: string, i: Obj): string | null {
   return null;
 }
 
+/** True when the request's path tool names a path with an 8.3 short-name segment (Windows only). */
+export function requestHasShortName(toolName: string, input: unknown, cwd: string, platform: Platform = process.platform): boolean {
+  const p = inputPath(toolName, obj(input));
+  return !!p && suspectShortName(p, cwd, platform);
+}
+
 function sameToolFamily(ruleTool: string, toolName: string): boolean {
   if (EDIT_TOOLS.has(ruleTool)) return EDIT_TOOLS.has(toolName);
   return ruleTool === toolName;
 }
 
 /** Does `rule` match one Bash command part (already split)? */
-function bashPartMatches(rule: string, part: string): boolean {
+function bashPartMatches(rule: string, part: string, platform: Platform = process.platform): boolean {
   const m = RULE_SHAPE.exec(rule.trim());
   if (!m || m[1] !== 'Bash') return false;
   if (m[2] === undefined) return true;
   let inner = m[2].trim();
-  const w = normalizeWords(part);
+  const w = normalizeWords(part, platform);
   if (w.length === 0) return false;
   const text = w.join(' ');
   if (inner.endsWith(':*')) inner = inner.slice(0, -2).trimEnd();
   else if (inner.endsWith(' *')) inner = inner.slice(0, -2).trimEnd();
-  else return text === inner || normalizeWords(inner).join(' ') === text;
+  else return text === inner || normalizeWords(inner, platform).join(' ') === text;
   if (!inner) return false;
-  const pre = normalizeWords(inner).join(' ');
+  const pre = normalizeWords(inner, platform).join(' ');
   return text === pre || text.startsWith(pre + ' ');
 }
 
-function nonBashMatches(rule: string, toolName: string, input: Obj, cwd: string): boolean {
+function nonBashMatches(rule: string, toolName: string, input: Obj, cwd: string, opts: MatchOpts): boolean {
   const m = RULE_SHAPE.exec(rule.trim());
   if (!m) return false;
   const [, ruleTool, arg] = m;
@@ -531,20 +636,36 @@ function nonBashMatches(rule: string, toolName: string, input: Obj, cwd: string)
     return arg.endsWith(':*') ? s.startsWith(arg.slice(0, -1)) : s === arg;
   }
   const p = inputPath(toolName, input);
-  return p ? pathMatches(arg, p, cwd) : false;
+  return p ? pathMatches(arg, p, cwd, opts.platform, opts.home) : false;
+}
+
+/** Test hooks: the platform whose path rules apply and the home folder `~/` stands for. */
+export interface MatchOpts {
+  platform?: Platform;
+  home?: string;
 }
 
 /** Is this call hit by a deny rule? For Bash one matching part is enough. Returns the rule or null. */
-export function isDenied(rules: readonly string[], toolName: string, input: unknown, cwd: string): string | null {
+export function isDenied(rules: readonly string[], toolName: string, input: unknown, cwd: string, opts: MatchOpts = {}): string | null {
   const i = obj(input);
+  const platform = opts.platform ?? process.platform;
   if (toolName === 'Bash') {
     const c = str(i.command);
     if (!c) return null;
     const { parts } = parseBash(c);
-    for (const r of rules) if (parts.some((p) => bashPartMatches(r, p))) return r;
+    for (const r of rules) if (parts.some((p) => bashPartMatches(r, p, platform))) return r;
     return null;
   }
-  return rules.find((r) => nonBashMatches(r, toolName, i, cwd)) ?? null;
+  // An 8.3 short name hides the real path: with any path deny rule for this tool, deny (fail closed).
+  const sp = inputPath(toolName, i);
+  if (platform === 'win32' && sp && suspectShortName(sp, cwd, platform)) {
+    const hit = rules.find((r) => {
+      const m = RULE_SHAPE.exec(r.trim());
+      return !!m && m[2] !== undefined && sameToolFamily(m[1], toolName);
+    });
+    if (hit) return hit;
+  }
+  return rules.find((r) => nonBashMatches(r, toolName, i, cwd, { ...opts, platform })) ?? null;
 }
 
 // ---------- rules from settings files ----------
@@ -582,15 +703,15 @@ export function readHqPermissionRules(hqPath: string): HqRules {
  */
 const PLUGIN_READ_RULE = 'Read(~/.claude/plugins/cache/ceo-of-agents/**)';
 
-const hqBase = (hqPath: string): string => path.resolve(hqPath).split(path.sep).join('/').replace(/\/+$/, '');
+const hqBase = (hqPath: string, platform: Platform = process.platform): string => toRulePath(hqPath, platform).replace(/\/+$/, '');
 
-function inHq(abs: string, hqPath: string): boolean {
-  const p = path.posix.normalize(abs);
-  const base = hqBase(hqPath);
+function inHq(abs: string, hqPath: string, platform: Platform = process.platform): boolean {
+  const p = lc(path.posix.normalize(abs), platform);
+  const base = lc(hqBase(hqPath, platform), platform);
   return p === base || p.startsWith(base + '/');
 }
 
-function allowRuleOk(rule: string, hqPath: string): boolean {
+function allowRuleOk(rule: string, hqPath: string, platform: Platform = process.platform): boolean {
   const r = rule.trim();
   if (r === PLUGIN_READ_RULE) return true;
   const m = RULE_SHAPE.exec(r);
@@ -603,17 +724,17 @@ function allowRuleOk(rule: string, hqPath: string): boolean {
   if (tool === 'Bash') {
     // `gh ... -R owner/*` (a repo owner pattern) is the one wildcard allowed inside a command, and only for gh.
     const plain = /^gh\s/.test(arg) ? arg.replace(/(-R [A-Za-z0-9_.-]+\/)\*(?=\s|$)/, '$1X') : arg;
-    return validBashRule(plain, hqPath);
+    return validBashRule(plain, hqPath, platform);
   }
   if (tool === 'WebFetch') return /^domain:[A-Za-z0-9][A-Za-z0-9.-]*$/.test(arg);
   if (tool === 'Skill') return /^[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?(?::\*)?$/.test(arg);
   if (PATH_TOOLS.has(tool)) {
-    const a = anchorPathRule(r, hqPath).slice(tool.length + 1, -1).trim();
+    const a = anchorPathRule(r, hqPath, platform).slice(tool.length + 1, -1).trim();
     if (a.startsWith('~') || a.split('/').includes('..')) return false;
-    if (a.startsWith('//') && !inHq(a.slice(1), hqPath)) return false;
+    if (a.startsWith('//') && !inHq(a.slice(1), hqPath, platform)) return false;
     if (!a.startsWith('//') && a.startsWith('/')) return false;
     // Same check as an edited rule: never configuration, and for edits never a file that runs code later.
-    const shown = a.startsWith('//') ? path.posix.relative(hqBase(hqPath), path.posix.normalize(a.slice(1))) : a;
+    const shown = a.startsWith('//') ? path.posix.relative(hqBase(hqPath, platform), path.posix.normalize(a.slice(1))) : a;
     if (configPath(shown)) return false;
     return !(EDIT_TOOLS.has(tool) && runsCodeLater(shown));
   }
@@ -626,10 +747,10 @@ function allowRuleOk(rule: string, hqPath: string): boolean {
  * without a domain, path rules outside the hq or naming configuration, and edit rules for files that run code later.
  * The plugin's read rule for its own files passes; no Bash rule is exempt.
  */
-export function filterAllowRules(rules: readonly string[], hqPath: string): { kept: string[]; dropped: string[] } {
+export function filterAllowRules(rules: readonly string[], hqPath: string, platform: Platform = process.platform): { kept: string[]; dropped: string[] } {
   const kept: string[] = [];
   const dropped: string[] = [];
-  for (const r of rules) (allowRuleOk(r, hqPath) ? kept : dropped).push(r);
+  for (const r of rules) (allowRuleOk(r, hqPath, platform) ? kept : dropped).push(r);
   return { kept, dropped };
 }
 
@@ -646,9 +767,9 @@ function dangerousExactBash(rule: string): boolean {
 }
 
 /** filterAllowRules over both hq files: rules only in the committed file also lose exact rules of dangerous programs. */
-export function filterHqAllowRules(hq: HqRules, hqPath: string): { kept: string[]; dropped: string[] } {
+export function filterHqAllowRules(hq: HqRules, hqPath: string, platform: Platform = process.platform): { kept: string[]; dropped: string[] } {
   const shared = new Set(hq.sharedOnlyAllow ?? []);
-  const { kept, dropped } = filterAllowRules(hq.allow, hqPath);
+  const { kept, dropped } = filterAllowRules(hq.allow, hqPath, platform);
   const out = { kept: [] as string[], dropped: [...dropped] };
   for (const r of kept) (shared.has(r) && dangerousExactBash(r) ? out.dropped : out.kept).push(r);
   return out;

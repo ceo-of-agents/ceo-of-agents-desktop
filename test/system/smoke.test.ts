@@ -1,0 +1,62 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PrereqStatus } from '../../src/shared/types';
+import { runSmokeIfRequested, writeSmokeReport } from '../../src/main/system/smoke';
+
+const status: PrereqStatus = {
+  claude: { found: true, path: '/x/claude', version: '2.1.326', supported: true, range: '>=2.1.326 <2.2.0' },
+  signedIn: true,
+  git: { found: true, version: '2.43.0', devToolsMissing: false },
+  plugin: null,
+  checkedAt: '2027-01-01T00:00:00Z',
+};
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-smoke-'));
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('writeSmokeReport', () => {
+  it('writes only the agreed fields, atomically', () => {
+    const file = path.join(dir, 'smoke.json');
+    expect(writeSmokeReport(status, { env: { COA_SMOKE_FILE: file }, platform: 'win32', packaged: true })).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      ok: true,
+      platform: 'win32',
+      packaged: true,
+      claude: { found: true, path: '/x/claude', version: '2.1.326', supported: true },
+      git: { found: true, version: '2.43.0' },
+    });
+    expect(fs.readdirSync(dir)).toEqual(['smoke.json']); // no temp file left
+  });
+  it('does nothing without the variable or with a relative path', () => {
+    expect(writeSmokeReport(status, { env: {}, packaged: false })).toBe(false);
+    expect(writeSmokeReport(status, { env: { COA_SMOKE_FILE: 'rel.json' }, packaged: false })).toBe(false);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+  it('never throws on an unwritable path', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(writeSmokeReport(status, { env: { COA_SMOKE_FILE: path.join(dir, 'no', 'such', 'f.json') }, packaged: false })).toBe(false);
+  });
+});
+
+describe('runSmokeIfRequested', () => {
+  it('runs the check once and writes, only when asked', async () => {
+    const check = vi.fn(async () => status);
+    expect(await runSmokeIfRequested(check, { env: {}, packaged: false })).toBe(false);
+    expect(check).not.toHaveBeenCalled();
+    const file = path.join(dir, 's.json');
+    expect(await runSmokeIfRequested(check, { env: { COA_SMOKE_FILE: file }, packaged: false })).toBe(true);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(file)).toBe(true);
+  });
+  it('a failing check writes nothing', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const file = path.join(dir, 's.json');
+    expect(await runSmokeIfRequested(async () => { throw new Error('x'); }, { env: { COA_SMOKE_FILE: file }, packaged: false })).toBe(false);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+});

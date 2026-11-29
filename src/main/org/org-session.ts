@@ -20,7 +20,7 @@ import { agentToolsLine } from '../hq/connectors';
 import { agentEffort } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
 import { ALLOWED_TOOLS, DEV } from '../config';
-import { anchorPathRule, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
+import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
 import { commandProblem, startUserCommand, type CommandProblem, type RunningUserCommand } from '../system/user-command';
 import { childEnv, type Spawner } from '../system/exec';
 import { Thread, type TurnResult } from './thread';
@@ -676,7 +676,7 @@ export class OrgSession {
     else {
       const mine = r ? turnWrittenNotes(this.hqPath, r.tools, r.subTools ?? []) : new Set<string>();
       const changed = changedSince(snap);
-      candidate = (name, mtime) => mine.has(path.join('inbox', name)) && changed(name, mtime);
+      candidate = (name, mtime) => mine.has(`inbox/${name}`) && changed(name, mtime);
     }
     const found = findInboxNote(this.hqPath, this.noteOwner(rec), candidate, this.claimedNotes(rec), cos);
     if (!found) return null;
@@ -839,7 +839,7 @@ export class OrgSession {
    * Writes and any other folder still go through the usual cards.
    */
   private attachmentsReadRule(): string {
-    return `Read(/${this.files.dir.split(path.sep).join('/')}/**)`;
+    return `Read(/${toRulePath(this.files.dir)}/**)`;
   }
 
   /**

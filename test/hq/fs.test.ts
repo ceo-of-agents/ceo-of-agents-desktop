@@ -18,7 +18,7 @@ function mkHq(dir: string): string {
 }
 
 beforeEach(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq-')));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq-')));
 });
 afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });

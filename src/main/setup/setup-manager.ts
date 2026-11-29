@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildClaudeArgs } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
+import { toRulePath } from '../claude/rules';
 import { ClaudeSession } from '../claude/session';
 import { ALLOWED_TOOLS, DEV } from '../config';
 import { isHq } from '../hq/read';
@@ -94,7 +95,7 @@ export function readRules(dir: string): string[] {
   } catch {
     // keep the given path only
   }
-  return [...paths].map((p) => `Read(/${p}/**)`);
+  return [...paths].map((p) => `Read(/${toRulePath(p)}/**)`);
 }
 
 export class SetupManager {

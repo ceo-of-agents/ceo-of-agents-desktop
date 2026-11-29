@@ -153,9 +153,9 @@ function pendingKind(v: unknown): { kind: PendingFact['action']; min: number } |
   return { kind: v.kind as PendingFact['action'], min: v.min };
 }
 
-/** A path inside the hq: relative, no `..`. */
+/** A path inside the hq: relative (no POSIX, drive-letter or UNC absolute form), no `..`. */
 function safeRelative(v: unknown): v is string {
-  return nonEmpty(v) && !v.startsWith('/') && !v.split(/[\\/]/).includes('..');
+  return nonEmpty(v) && !v.startsWith('/') && !v.startsWith('\\') && !/^[A-Za-z]:/.test(v) && !v.split(/[\\/]/).includes('..');
 }
 
 /**

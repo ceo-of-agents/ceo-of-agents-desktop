@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { PermissionBroker, type BrokerRequest } from '../../src/main/claude/permissions';
+import { PermissionBroker, defaultSocketPath, type BrokerRequest } from '../../src/main/claude/permissions';
 import { handleMessage } from '../../src/mcp/permission-server';
 
 let tmp: string;
@@ -96,8 +96,9 @@ describe('broker + MCP server', () => {
 
   beforeEach(async () => {
     hq = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hq-'));
-    socketPath = path.join(tmp, `s${Math.random().toString(36).slice(2, 8)}.sock`);
-    fs.writeFileSync(socketPath, 'stale');
+    // Windows has no socket files: a named pipe there (no stale file either).
+    socketPath = process.platform === 'win32' ? defaultSocketPath() : path.join(tmp, `s${Math.random().toString(36).slice(2, 8)}.sock`);
+    if (process.platform !== 'win32') fs.writeFileSync(socketPath, 'stale');
     userDeny = [];
     broker = new PermissionBroker({ userDeny: () => userDeny });
     requests.length = 0;

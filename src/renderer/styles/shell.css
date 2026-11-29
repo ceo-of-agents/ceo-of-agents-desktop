@@ -11,6 +11,10 @@
    window buttons (they sit at x 16, y 18 in that strip). The strip above stays one clear area, as in native apps. */
 .sidebar::after { content: ''; position: absolute; top: var(--h-topbar); bottom: 0; right: 0; width: 1px; background: var(--line); pointer-events: none; }
 .sidebar-top { height: var(--h-topbar); width: 100%; flex: none; -webkit-app-region: drag; }
+/* Windows: the native title bar already sits above the window, so the empty strip for the macOS window buttons goes. */
+[data-platform='win32'] .sidebar-top { display: none; }
+[data-platform='win32'] .sidebar { padding-top: var(--sp-3); }
+[data-platform='win32'] .sidebar::after { top: 0; }
 .sidebar-title { margin: 0; height: var(--h-control-s); flex: none; width: 100%; text-align: center; color: var(--muted); font: 600 var(--fs-label) / var(--lh-label) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 /* The list scrolls when many orgs do not fit, so the bottom group never moves. The 4 px on top leave room for the waiting badge above the first tile. */
 .sidebar-orgs { position: relative; width: 100%; flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-3); align-items: center; }

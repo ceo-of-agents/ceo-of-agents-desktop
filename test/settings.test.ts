@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveSettings, SettingsStore, userSettingsFile, type ResolveInput } from '../src/main/settings';
+import { toRulePath } from '../src/main/claude/rules';
 
 const input = (over: Partial<ResolveInput> = {}): ResolveInput => ({ hqLocal: {}, hq: {}, user: {}, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, orgYamlModel: null, modelTiers: [], ...over });
 
@@ -332,7 +333,7 @@ describe('userArtifactSettings', () => {
 describe('userDenyRules', () => {
   it('reads only permissions.deny of the user file, anchoring single-slash path rules to its folder', () => {
     fs.writeFileSync(userFile, JSON.stringify({ model: 'x', permissions: { allow: ['Bash(ls)'], deny: ['Bash(rm *)', 'Read(~/.ssh/**)', 'Edit(/secrets/**)', 'Read(//etc/**)'] } }));
-    const base = root.split(path.sep).join('/');
+    const base = toRulePath(root);
     expect(store().userDenyRules()).toEqual(['Bash(rm *)', 'Read(~/.ssh/**)', `Edit(/${base}/secrets/**)`, 'Read(//etc/**)']);
   });
   it('is empty without a file or without deny rules', () => {
