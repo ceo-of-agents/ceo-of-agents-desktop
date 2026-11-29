@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { ClampText } from './ClampText';
@@ -23,6 +23,8 @@ interface Props {
   /** The card is on its way out (the item left the list): it keeps its last look while it collapses. */
   leaving: boolean;
   onAnswer(code: string | null, text?: string): void;
+  /** Opens the item on its own (a click on the card outside its buttons, links and text, or on its code). */
+  onOpen?(code: string): void;
   /** A parent with children (plugin "Parent and child items"): how many, whether they are shown, the toggle and the child cards. A card without them is a plain item. */
   group?: { count: number; open: boolean; onToggle(): void; children: ReactNode };
 }
@@ -47,7 +49,7 @@ function ActionButton({ spec, onClick, asText }: { spec: ActionSpec; onClick(): 
 }
 
 /** One waiting item (5.9): what it asks (kind chip), how urgent and old it is, its text, and the actions of its kind. */
-export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, leaving, onAnswer, group }: Props) {
+export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, leaving, onAnswer, onOpen, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
   // While the card collapses out, the item is gone and so is its pending state: keep the last one it showed.
   const last = useRef<Pending | undefined>();
@@ -70,13 +72,28 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
   };
   const moreOptions = rest.length > 0;
 
+  // A click on the card opens it, except on a button, a link, the text (it expands) or while text is selected.
+  const openFromCard = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    // A child card inside a parent's group handles its own click.
+    if (!onOpen || target.closest('button, a, input, .item-text') || target.closest('.item') !== e.currentTarget) return;
+    if (window.getSelection()?.toString()) return;
+    onOpen(item.code);
+  };
+
   return (
-    <div className={`item waiting${untagged || heading ? ' neutral' : ''}${item.parent ? ' child' : ''}`}>
+    <div className={`item waiting${onOpen ? ' openable' : ''}${untagged || heading ? ' neutral' : ''}${item.parent ? ' child' : ''}`} onClick={openFromCard}>
       <div className="w-head">
         {kindKey && <span className={`chip${heading ? '' : ' kind'}`}>{t(kindKey)}</span>}
         {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
         {item.urgency === 'low' && <span className="muted">{t('waiting.urgency.low')}</span>}
-        <code className="code">{item.code}</code>
+        {onOpen ? (
+          <button type="button" className="code code-open" aria-label={t('waiting.item.open', { code: item.code })} onClick={() => onOpen(item.code)}>
+            {item.code}
+          </button>
+        ) : (
+          <code className="code">{item.code}</code>
+        )}
         {age && (
           <Tooltip label={since ? t('waiting.since', { date: since }) : ''} placement="top">
             <span className="age tnum">{age}</span>

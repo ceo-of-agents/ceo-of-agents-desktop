@@ -234,7 +234,7 @@ function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, o
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {activity && <TurnSummary entry={activity} fresh={fresh} />}
           <div className="text md">
-            <Markdown text={entry.text} />
+            <Markdown text={entry.text} itemCodes />
           </div>
           {entry.text && (
             <div className="msg-actions">
@@ -1001,7 +1001,7 @@ export function ThreadView(p: Props) {
                     />}
                   {thread.streaming && (
                     <div className="text md">
-                      <Markdown text={thread.streaming} />
+                      <Markdown text={thread.streaming} itemCodes />
                     </div>
                   )}
                 </div>

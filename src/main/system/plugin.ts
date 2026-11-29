@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
-import { run, type Runner } from './exec';
+import { run, type RunResult, type Runner } from './exec';
 import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
 import { compareVersions, parseVersion } from './version';
 import { t } from '../../shared/strings';
@@ -18,7 +18,76 @@ export interface PluginActionResult {
 export interface PluginStatusOptions {
   runner?: Runner;
   fetchLatest?: () => Promise<string | null>;
+  /** Cache of the `plugin list` run. Default: the app-wide cache, used only when no runner is injected (tests pass their own). */
+  listCache?: PluginListCache;
+  /** Read the list again now, whatever the cache holds (the user asked, or the plugin just changed). */
+  force?: boolean;
 }
+
+/** How long a good `claude plugin list --json` run is reused, per folder. */
+export const PLUGIN_LIST_TTL_MS = 5 * 60 * 1000;
+/** A failed run is reused this long (a burst of refreshes must not respawn it), then retried. */
+export const PLUGIN_LIST_FAIL_TTL_MS = 10 * 1000;
+/** On window focus, a list older than this is read again (a plugin changed from a terminal). */
+export const PLUGIN_LIST_FOCUS_MS = 30 * 1000;
+
+interface ListEntry {
+  at: number;
+  ttl: number;
+  promise: Promise<RunResult>;
+  settled: boolean;
+}
+
+/** Per folder (Claude path + hq path): the last `plugin list --json` run, with one run in flight at most. */
+export class PluginListCache {
+  private entries = new Map<string, ListEntry>();
+  constructor(private now: () => number = Date.now) {}
+
+  get(claudePath: string, hqPath: string, runner: Runner, force = false): Promise<RunResult> {
+    const key = `${claudePath}\0${hqPath}`;
+    const cur = this.entries.get(key);
+    if (!force && cur && (!cur.settled || this.now() - cur.at < cur.ttl)) return cur.promise;
+    const entry: ListEntry = { at: this.now(), ttl: PLUGIN_LIST_TTL_MS, settled: false, promise: Promise.resolve(null as unknown as RunResult) };
+    entry.promise = runner(claudePath, ['plugin', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 }).then(
+      (r) => {
+        entry.at = this.now();
+        entry.settled = true;
+        let list: unknown = null;
+        try {
+          list = JSON.parse(r.stdout);
+        } catch {
+          // not JSON: counted as a failure below
+        }
+        if (r.error || r.code !== 0 || !Array.isArray(list)) entry.ttl = PLUGIN_LIST_FAIL_TTL_MS;
+        return r;
+      },
+      (e: unknown): RunResult => {
+        // A rejected runner must not leave the entry unsettled: retry after the short failure TTL.
+        entry.at = this.now();
+        entry.settled = true;
+        entry.ttl = PLUGIN_LIST_FAIL_TTL_MS;
+        return { code: null, stdout: '', stderr: '', error: e instanceof Error ? e.message : String(e) };
+      },
+    );
+    this.entries.set(key, entry);
+    return entry.promise;
+  }
+
+  /** Forget the runs of this folder (all folders without an argument). */
+  invalidate(hqPath?: string): void {
+    for (const key of [...this.entries.keys()]) if (!hqPath || key.endsWith(`\0${hqPath}`)) this.entries.delete(key);
+  }
+
+  /** Age in ms of the finished run for this folder, null when there is none. */
+  age(hqPath: string): number | null {
+    for (const [key, e] of this.entries) if (e.settled && key.endsWith(`\0${hqPath}`)) return this.now() - e.at;
+    return null;
+  }
+}
+
+const defaultListCache = new PluginListCache();
+export const invalidatePluginList = (hqPath?: string): void => defaultListCache.invalidate(hqPath);
+export const pluginListAge = (hqPath: string): number | null => defaultListCache.age(hqPath);
 
 export interface PluginEntry {
   id?: unknown;
@@ -76,7 +145,10 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
     latestCheckFailed: !!opts.fetchLatest && latest === null,
     dev: false,
   };
-  const r = await runner(claudePath, ['plugin', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
+  const listCache = opts.listCache ?? (opts.runner ? undefined : defaultListCache);
+  const r = listCache
+    ? await listCache.get(claudePath, hqPath, runner, opts.force)
+    : await runner(claudePath, ['plugin', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
   let list: unknown;
   try {
     list = JSON.parse(r.stdout);
