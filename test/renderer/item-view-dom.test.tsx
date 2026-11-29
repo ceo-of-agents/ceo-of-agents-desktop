@@ -22,7 +22,7 @@ function Chat({ text }: { text: string }) {
   const [open, setOpen] = useState<{ code: string; open: boolean } | null>(null);
   return (
     <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: (code) => setOpen({ code, open: true }) }}>
-      <Markdown text={text} />
+      <Markdown text={text} itemCodes />
       {open && <WaitingItemView code={open.code} items={ITEMS} open={open.open} onClose={() => setOpen({ ...open, open: false })} />}
     </ItemCodeContext.Provider>
   );
@@ -55,6 +55,32 @@ describe('codes in chat', () => {
     expect(buttons).toEqual(['ACME-A12', 'ACME-D3']);
     expect(host.querySelector('a')).toBeNull();
     expect(host.querySelectorAll('code').length).toBe(2);
+  });
+  it('is plain text where the message is not an assistant reply (user text, permission cards, tool output)', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: () => undefined }}>
+        <Markdown text="ACME-A12" />
+      </ItemCodeContext.Provider>,
+    );
+    expect(host.querySelector('button')).toBeNull();
+    expect(host.textContent).toContain('ACME-A12');
+  });
+  it('returns focus to the latest opener when the view is opened again from another button', () => {
+    render(<Chat text="ACME-A12 and ACME-D3" />);
+    const a = codeBtn('ACME-A12');
+    const b = codeBtn('ACME-D3');
+    const closeIt = () => {
+      act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+      act(() => vi.advanceTimersByTime(200));
+    };
+    a.focus();
+    click(a);
+    closeIt();
+    expect(document.activeElement).toBe(a);
+    b.focus();
+    click(b);
+    closeIt();
+    expect(document.activeElement).toBe(b);
   });
   it('is plain text without the provider', () => {
     render(<Markdown text="ACME-A12" />);

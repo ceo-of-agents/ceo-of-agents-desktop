@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { t } from '../shared/strings';
 import type { WaitingItem } from '../shared/types';
 import { childCountOf } from './focus-logic';
@@ -16,14 +16,19 @@ export function WaitingItemView({ code, items, open, onClose }: { code: string; 
   const found = resolveItemCode(code, items);
   // Where the user was. `useFocusTrap` also gives focus back, but React puts it on the dialog's button again in the same commit
   // (it restores the focus it saw before the commit), so the opener is focused once more after the commit.
-  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  // Captured each time `open` turns true (the view can stay mounted and open again from another element).
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current) openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  wasOpen.current = open;
   useEffect(() => {
     if (open) return;
     const id = setTimeout(() => {
+      const opener = openerRef.current;
       if (opener?.isConnected) opener.focus();
     }, 0);
     return () => clearTimeout(id);
-  }, [open, opener]);
+  }, [open]);
   return (
     <Modal open={open} onClose={onClose} label={code}>
       <div className="iv-head">

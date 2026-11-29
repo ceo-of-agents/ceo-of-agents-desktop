@@ -20,6 +20,12 @@ describe('findItemCodes', () => {
     expect(codes('OTHER-A1 and ACME-X1 and acme-A1')).toEqual([]);
     expect(codes('ACME-A12x ACME-A ACME-A1_ XACME-A1 ACME-ACME-A1 1ACME-A1')).toEqual([]);
   });
+  it('does not take a code followed by a hyphen and more characters, but keeps normal endings', () => {
+    expect(codes('XYZ-A1-2', 'XYZ')).toEqual([]);
+    expect(codes('XYZ-A1-b', 'XYZ')).toEqual([]);
+    expect(codes('XYZ-A1, XYZ-A2. (XYZ-A3) XYZ-A4: XYZ-A5 - ok XYZ-A6-', 'XYZ')).toEqual(['XYZ-A1', 'XYZ-A2', 'XYZ-A3', 'XYZ-A4', 'XYZ-A5', 'XYZ-A6']);
+    expect(codes('end XYZ-D7', 'XYZ')).toEqual(['XYZ-D7']);
+  });
   it('takes the prefix literally', () => {
     expect(codes('A.B-A1 and AXB-A1', 'A.B')).toEqual(['A.B-A1']);
     expect(codes('ACME-A1', '')).toEqual([]);

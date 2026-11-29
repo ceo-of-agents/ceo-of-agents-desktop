@@ -86,8 +86,9 @@ const INLINE_ELEMENTS = ['strong', 'em', 'code', 'del', 'a', 'img'];
  */
 export const ItemCodeContext = createContext<{ prefix: string; onOpen(code: string): void } | null>(null);
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  const codes = useContext(ItemCodeContext);
+export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
+  const ctx = useContext(ItemCodeContext);
+  const codes = itemCodes ? ctx : null;
   const prefix = codes?.prefix ?? '';
   // The latest callback, read at click time, so a new function each render never remounts the buttons (focus would be lost).
   const onOpen = useRef(codes?.onOpen);
