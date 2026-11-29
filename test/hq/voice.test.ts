@@ -19,7 +19,7 @@ describe('cleanRelativePath', () => {
   it('accepts a relative path and refuses the rest', () => {
     expect(cleanRelativePath('company/ceo-voice.md')).toBe('company/ceo-voice.md');
     expect(cleanRelativePath(' ./company//voice.md ')).toBe('company/voice.md');
-    for (const bad of ['', '/etc/passwd', '~/x', '../x', 'a/../../x', '.git/config', 'a\\b', 'a\u0000b', 'x'.repeat(201), 42, null]) expect(cleanRelativePath(bad)).toBeNull();
+    for (const bad of ['', '/etc/passwd', '~/x', '../x', 'a/../../x', '.git/config', 'a\\b', 'C:\\x\\v.md', 'C:/x/v.md', 'c:v.md', '\\\\server\\share\\v.md', 'a\u0000b', 'x'.repeat(201), 42, null]) expect(cleanRelativePath(bad)).toBeNull();
   });
 });
 

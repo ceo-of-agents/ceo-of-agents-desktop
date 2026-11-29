@@ -23,12 +23,12 @@ export function versionOf(content: Buffer | null): string {
 }
 const MISSING = 'missing';
 
-/** A relative path inside the hq: no absolute path, no `..`, no `.git`, no empty or control-character parts; null otherwise. */
+/** A relative path inside the hq: no absolute path (POSIX, drive letter or UNC), no backslash, no `..`, no `.git`, no empty or control-character parts; null otherwise. */
 export function cleanRelativePath(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
   // eslint-disable-next-line no-control-regex
-  if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f]/.test(raw) || raw.startsWith('/') || raw.startsWith('~') || raw.includes('\\')) return null;
+  if (!raw || raw.length > 200 || /[\u0000-\u001f\u007f]/.test(raw) || raw.startsWith('/') || raw.startsWith('~') || raw.includes('\\') || /^[A-Za-z]:/.test(raw)) return null;
   const parts = raw.split('/').filter((p) => p !== '.' && p !== '');
   if (parts.length === 0 || parts.some((p) => p === '..' || p === '.git')) return null;
   return parts.join('/');

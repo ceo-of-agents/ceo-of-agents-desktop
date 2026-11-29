@@ -163,3 +163,6 @@
 .co-details { display: flex; flex-direction: column; }
 .co-fold-body { display: flex; flex-direction: column; gap: var(--sp-5); padding-top: var(--sp-3); }
 .co-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+
+/* Windows has a native title bar: no room to leave for the macOS window buttons. */
+[data-platform='win32'] .co-strip { padding-left: var(--sp-6); }

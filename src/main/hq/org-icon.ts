@@ -15,6 +15,10 @@ export const MAX_ORG_ICON_UPLOAD = 10 * 1024 * 1024;
 /** Source formats the renderer decodes (Electron's nativeImage cannot decode WebP on macOS; Chromium can). */
 export const ORG_ICON_SOURCE_TYPES: readonly ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp'];
 
+// Windows has no O_NOFOLLOW or O_NONBLOCK: 0 there, and the lstat and realpath checks still apply.
+const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+const NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** True when the bytes start with the full 8-byte PNG signature. */
@@ -48,7 +52,7 @@ function openIcon(hqPath: string): (IconFile & { fd: number }) | null {
     if (!fs.lstatSync(file).isFile()) return null;
     if (!fs.realpathSync(file).startsWith(realHq + path.sep)) return null;
     // O_NOFOLLOW: a link swapped in after the checks above fails the open. O_NONBLOCK: a FIFO swapped in cannot hang it.
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK);
     // fstat of the open descriptor is what is read, whatever the path points to now.
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_ORG_ICON_FILE) {
@@ -184,7 +188,7 @@ export function removeOrgIcon(hqPath: string): { ok: boolean } {
 export function readOrgIconSource(file: string): OrgIconPick {
   let fd = -1;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | NONBLOCK);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return { ok: false, error: 'notAFile' };
     if (stat.size > MAX_ORG_ICON_UPLOAD) return { ok: false, error: 'tooLarge' };

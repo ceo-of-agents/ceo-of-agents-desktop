@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeSession, type TurnEnd } from '../../src/main/claude/session';
-import { installSignalHandlers, parseEtime, parsePs, ProcessLedger, trackedSpawner, type LedgerEntry } from '../../src/main/claude/process-ledger';
+import { installSignalHandlers, parseCim, parseCimDate, parseEtime, parsePs, ProcessLedger, trackedSpawner, type LedgerEntry } from '../../src/main/claude/process-ledger';
 import { run, type RunResult, type Runner, type Spawner } from '../../src/main/system/exec';
 import { FAKE_ORG, waitFor } from '../org/helpers';
 
@@ -369,5 +369,70 @@ describe('the real ps', () => {
     const row = parsePs(res.stdout).get(child.pid!);
     expect(row?.ours).toBe(true);
     expect(row!.elapsedMs).toBeLessThan(10_000);
+  });
+});
+
+describe('Windows', () => {
+  const startMs = NOW - 300_000;
+  const cim = (...rows: Array<{ pid: number; created: unknown; cmd: string | null }>): RunResult => {
+    const list = rows.map((r) => ({ ProcessId: r.pid, CreationDate: r.created, CommandLine: r.cmd }));
+    return { code: 0, stdout: JSON.stringify(list.length === 1 ? list[0] : list) + '\r\n', stderr: '', error: null };
+  };
+  const winCmd = `"C:\\Users\\x\\.local\\bin\\claude.exe" -p --input-format stream-json ${SIG} --setting-sources project,local`;
+
+  it('parses CreationDate as /Date(ms)/, with an offset, and as ISO', () => {
+    expect(parseCimDate('/Date(1800000000000)/')).toBe(1_800_000_000_000);
+    expect(parseCimDate('/Date(1800000000000+0100)/')).toBe(1_800_000_000_000);
+    expect(parseCimDate('2027-01-15T08:00:00.000Z')).toBe(Date.parse('2027-01-15T08:00:00.000Z'));
+    expect(parseCimDate({ value: '/Date(5)/' })).toBe(5);
+    expect(parseCimDate('nonsense')).toBeNull();
+    expect(parseCimDate(null)).toBeNull();
+  });
+
+  it('parses one object or an array, tests the command line and drops it', () => {
+    const one = parseCim('{"ProcessId":10,"CreationDate":"\\/Date(1800000000000)\\/","CommandLine":' + JSON.stringify(winCmd) + '}\r\n');
+    expect(one.get(10)).toEqual({ pid: 10, startedAt: 1_800_000_000_000, ours: true });
+    const many = parseCim(JSON.stringify([{ ProcessId: 11, CreationDate: '/Date(1)/', CommandLine: 'notepad.exe' }, { ProcessId: 12, CreationDate: 'x', CommandLine: null }]));
+    expect([...many.keys()]).toEqual([11]);
+    expect(many.get(11)?.ours).toBe(false);
+    expect(parseCim('').size).toBe(0);
+    expect(parseCim('not json').size).toBe(0);
+  });
+
+  it('asks PowerShell (not ps) and applies the signature and start-time checks', async () => {
+    const runner = vi.fn(async () => cim({ pid: 4401, created: `/Date(${startMs + 2000})/`, cmd: winCmd }, { pid: 4402, created: `/Date(${startMs})/`, cmd: 'C:\\x\\vim.exe' }));
+    const ledger = ledgerWith(runner, { platform: 'win32' });
+    writeEntries([entry(4401), entry(4402), entry(4403)]);
+    const found = await ledger.findLeftovers(orgs);
+    expect(found.get('o1')).toEqual([{ pid: 4401, startedAt: startMs + 2000 }]);
+    expect(entries().map((e) => e.pid)).toEqual([4401]); // 4402 is not ours, 4403 is gone: pruned
+    const [cmd, args] = runner.mock.calls[0] as unknown as [string, string[]];
+    expect(cmd).toBe('powershell.exe');
+    expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
+    expect(args[3]).toContain("-Filter 'ProcessId=4401 OR ProcessId=4402 OR ProcessId=4403'");
+  });
+
+  it('prunes a reused pid on Windows too', async () => {
+    const ledger = ledgerWith(async () => cim({ pid: 4501, created: `/Date(${NOW - 20_000})/`, cmd: winCmd }), { platform: 'win32' });
+    writeEntries([entry(4501)]);
+    expect((await ledger.findLeftovers(orgs)).size).toBe(0);
+    expect(entries()).toEqual([]);
+  });
+
+  it('stops a leftover with taskkill and probes only the pid', async () => {
+    const probes: number[] = [];
+    let dead = false;
+    const taskkill = vi.fn(() => void (dead = true));
+    const kill = (pid: number, sig: NodeJS.Signals | 0) => {
+      if (sig === 0) {
+        probes.push(pid);
+        if (dead) throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+      }
+    };
+    const ledger = ledgerWith(async () => cim({ pid: 4601, created: `/Date(${startMs})/`, cmd: winCmd }), { platform: 'win32', taskkill, kill, sleep: async () => undefined });
+    writeEntries([entry(4601)]);
+    expect(await ledger.stopLeftover('o1', 4601, orgs)).toBe(true);
+    expect(taskkill).toHaveBeenCalledWith(4601);
+    expect(probes.every((p) => p === 4601)).toBe(true);
   });
 });

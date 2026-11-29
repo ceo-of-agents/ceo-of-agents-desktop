@@ -1,17 +1,17 @@
 <p align="center">
   <img src="docs/media/logo-lockup.svg" width="380" alt="ceo-of-agents logo: an org tree, you at the top, then the chief of staff, whose three branches land as commits on a git line, next to the name ceo-of-agents">
 </p>
-<h1 align="center">CEO of Agents for Mac</h1>
+<h1 align="center">CEO of Agents</h1>
 
 <p align="center">
   <b>The desktop app for ceo-of-agents: talk to your chief of staff, approve what waits on you and watch your departments work.<br>One window, on your own Claude Code.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ceo-of-agents/ceo-of-agents-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/ceo-of-agents/ceo-of-agents-desktop?label=Download%20for%20Mac&style=for-the-badge&labelColor=0F172A&color=A78BFA" alt="Download CEO of Agents for Mac"></a>
+  <a href="https://github.com/ceo-of-agents/ceo-of-agents-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/ceo-of-agents/ceo-of-agents-desktop?label=Download&style=for-the-badge&labelColor=0F172A&color=A78BFA" alt="Download CEO of Agents"></a>
 </p>
 <p align="center">
-  <sub>macOS 13+ (Apple silicon) · Claude Code 2.1.326 or later · free and open source (MIT)</sub>
+  <sub>macOS 13+ (Apple silicon) · Windows 10/11 (early) · Claude Code 2.1.326 or later · free and open source (MIT)</sub>
 </p>
 
 <p align="center">
@@ -37,7 +37,11 @@ https://github.com/user-attachments/assets/cf888fe1-a718-4663-a71d-be61ef01f2c1
 
 ## Install
 
-1. **[Download CEO of Agents](https://github.com/ceo-of-agents/ceo-of-agents-desktop/releases/latest)** (`CEO-of-Agents-<version>.dmg`).
+**[Download CEO of Agents](https://github.com/ceo-of-agents/ceo-of-agents-desktop/releases/latest)** from the Releases page: `CEO-of-Agents-<version>.dmg` for macOS, `CEO-of-Agents-<version>-Setup.exe` for Windows.
+
+### macOS
+
+1. Download the `.dmg`.
 2. Open the `.dmg` and drag **CEO of Agents** into Applications. The first time you open it, macOS blocks it because the app isn't notarized by Apple yet: click **Done**, then go to **System Settings › Privacy & Security**, scroll to Security and click **Open Anyway** next to "CEO of Agents". From then on it opens normally.
    Prefer the Terminal? A copy downloaded with the GitHub CLI opens without this step:
    ```sh
@@ -50,7 +54,16 @@ https://github.com/user-attachments/assets/cf888fe1-a718-4663-a71d-be61ef01f2c1
 3. Sign in to Claude Code (`claude`, then `/login`) if you haven't.
 4. Open your hq folder, or create a new org from the app.
 
-**Updates.** When a new version is out, an **Update app** button appears in the top bar (it uses the GitHub CLI, `gh`, signed in). You can also download the new `.dmg` from the latest release.
+### Windows (early)
+
+Windows support is new: it is tested in CI only so far. Please [report issues](https://github.com/ceo-of-agents/ceo-of-agents-desktop/issues).
+
+1. Download and run the `Setup.exe`. It installs for your user only, no administrator rights needed. The installer is not signed, so Windows may show "Windows protected your PC": click **More info**, then **Run anyway**.
+2. Install Claude Code (the native build) in PowerShell: `irm https://claude.ai/install.ps1 | iex`, then sign in (`claude`, then `/login`).
+3. Install [Git for Windows](https://git-scm.com/download/win) if you don't have it.
+4. Open your hq folder, or create a new org from the app.
+
+**Updates (macOS).** When a new version is out, an **Update app** button appears in the top bar (it uses the GitHub CLI, `gh`, signed in). You can also download the new `.dmg` from the latest release. In-app update is macOS only for now; on Windows, download the new `Setup.exe` and run it over the old install.
 
 ---
 
@@ -117,16 +130,17 @@ Open a chat with one department for longer work. Chats with different department
 
 ## Requirements
 
-- A Mac with Apple silicon, macOS 13 (Ventura) or later. This minimum comes from the Electron version the app is built on (Electron 44 and later need macOS 13); older versions are not tested.
+- macOS: a Mac with Apple silicon, macOS 13 (Ventura) or later. This minimum comes from the Electron version the app is built on (Electron 44 and later need macOS 13); older versions are not tested.
 - Claude Code, installed and signed in with your own account, version 2.1.326 or later. The app checks the version at launch and tells you if yours is outside the supported range.
-- git (Apple's command line tools: `xcode-select --install`).
+- Windows (early): Windows 10 or 11, the native Claude Code build and [Git for Windows](https://git-scm.com/download/win).
+- git (on macOS, Apple's command line tools: `xcode-select --install`).
 - An hq set up with the [ceo-of-agents plugin](https://github.com/ceo-of-agents/ceo-of-agents-core), or create a new org from the app.
 - Optional: the GitHub CLI (`gh`), signed in, for in-app updates.
 
 ## Your account and your data
 
 - **Your Claude Code, your sign-in.** The app drives the Claude Code you already use. It never asks for a password or an API key, never reads your credentials and never calls the Claude API itself. Your plan, your limits and your permission rules stay as they are.
-- **Local.** Chats and settings stay on your Mac. The app changes your hq only through your chats and, if you turn it on, an automatic push of the hq.
+- **Local.** Chats and settings stay on your computer. The app changes your hq only through your chats and, if you turn it on, an automatic push of the hq.
 - **Independent.** CEO of Agents is an independent open-source project. It is not made by, affiliated with or endorsed by Anthropic. Claude Code is a product of Anthropic.
 
 ## Part of ceo-of-agents
@@ -144,7 +158,7 @@ npm install
 npm start
 ```
 
-To build a local app and disk image (unsigned): `npm run package:mac`, output in `out/`.
+To build a local app and disk image (unsigned): `npm run package:mac`, output in `out/`. On Windows, `npm run package:win` builds the installer (needs NSIS).
 
 See [CLAUDE.md](CLAUDE.md) for the architecture and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
 

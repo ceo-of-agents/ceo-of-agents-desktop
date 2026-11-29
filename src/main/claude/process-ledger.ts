@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import { run, type Runner, type Spawner } from '../system/exec';
+import { killTree } from '../system/kill-tree';
 import { t } from '../../shared/strings';
 
 /** What one process of an earlier run looks like on the command line: only these substrings are tested, the rest is never kept. */
@@ -52,6 +53,10 @@ export interface LedgerOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Wait between SIGTERM and SIGKILL when stopping a leftover (default 4 s). */
   termGraceMs?: number;
+  /** Default: this process's platform (tests inject `win32`). */
+  platform?: NodeJS.Platform;
+  /** Windows: ends the process tree of a pid (default `taskkill /pid <pid> /T /F`; tests). */
+  taskkill?: (pid: number) => void;
 }
 
 /** `ps` elapsed time `[[dd-]hh:]mm:ss` in ms, or null when it does not parse. */
@@ -69,17 +74,52 @@ interface PsRow {
   ours: boolean;
 }
 
+/** Windows: a start time is the epoch ms in a `/Date(ms)/` string (Windows PowerShell 5.1) or an ISO string (PowerShell 7). */
+export function parseCimDate(v: unknown): number | null {
+  const raw = typeof v === 'object' && v !== null ? (v as { value?: unknown }).value : v;
+  if (typeof raw !== 'string') return null;
+  const m = /^\/Date\((-?\d+)(?:[+-]\d{4})?\)\/$/.exec(raw.trim());
+  if (m) return Number(m[1]);
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+interface CimRow {
+  pid: number;
+  startedAt: number;
+  ours: boolean;
+}
+
+const isOurs = (command: string): boolean => command.includes('claude') && command.split(/\s+/).includes('-p') && command.includes(SIGNATURE);
+
+/** Reads the JSON of `Get-CimInstance Win32_Process | Select ProcessId,CreationDate,CommandLine | ConvertTo-Json` (one object or an array). The command line is only tested, never kept. */
+export function parseCim(stdout: string): Map<number, CimRow> {
+  const rows = new Map<number, CimRow>();
+  let v: unknown;
+  try {
+    v = JSON.parse(stdout.trim() || '[]');
+  } catch {
+    return rows;
+  }
+  for (const r of Array.isArray(v) ? v : [v]) {
+    if (typeof r !== 'object' || r === null) continue;
+    const { ProcessId, CreationDate, CommandLine } = r as { ProcessId?: unknown; CreationDate?: unknown; CommandLine?: unknown };
+    const startedAt = parseCimDate(CreationDate);
+    if (typeof ProcessId !== 'number' || !Number.isInteger(ProcessId) || startedAt === null) continue;
+    rows.set(ProcessId, { pid: ProcessId, startedAt, ours: typeof CommandLine === 'string' && isOurs(CommandLine) });
+  }
+  return rows;
+}
+
 /** Reads the lines of `ps -o pid=,etime=,command=`. The command line (it holds an mcp-config with a token) is only tested, never kept. */
 export function parsePs(stdout: string): Map<number, PsRow> {
   const rows = new Map<number, PsRow>();
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     const m = /^\s*(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (!m) continue;
     const elapsedMs = parseEtime(m[2]);
     if (elapsedMs === null) continue;
-    const command = m[3];
-    const words = command.split(/\s+/);
-    rows.set(Number(m[1]), { pid: Number(m[1]), elapsedMs, ours: command.includes('claude') && words.includes('-p') && command.includes(SIGNATURE) });
+    rows.set(Number(m[1]), { pid: Number(m[1]), elapsedMs, ours: isOurs(m[3]) });
   }
   return rows;
 }
@@ -95,18 +135,15 @@ function defaultAppAlive(pid: number): boolean {
   }
 }
 
-function signalGroup(kill: NonNullable<LedgerOptions['kill']>, pid: number, signal: NodeJS.Signals): boolean {
+function signalGroup(kill: NonNullable<LedgerOptions['kill']>, pid: number, signal: NodeJS.Signals, tree: Pick<LedgerOptions, 'platform' | 'taskkill'> = {}): boolean {
   if (!validPid(pid)) return false;
+  // The process group the child leads (it was spawned detached); on Windows its whole tree.
+  if (killTree(pid, signal, { platform: tree.platform, kill, taskkill: tree.taskkill })) return true;
   try {
-    kill(-pid, signal); // the process group the child leads (it was spawned detached)
+    kill(pid, signal);
     return true;
   } catch {
-    try {
-      kill(pid, signal);
-      return true;
-    } catch {
-      return false;
-    }
+    return false;
   }
 }
 
@@ -119,6 +156,8 @@ export class ProcessLedger {
   private readonly appAlive: (pid: number) => boolean;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly termGraceMs: number;
+  private readonly platform: NodeJS.Platform;
+  private readonly taskkill?: (pid: number) => void;
   /** The children of THIS run that are still alive. */
   private readonly live = new Map<number, ChildProcess>();
   private _closed = false;
@@ -132,6 +171,12 @@ export class ProcessLedger {
     this.appAlive = o.appAlive ?? defaultAppAlive;
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.termGraceMs = o.termGraceMs ?? 4000;
+    this.platform = o.platform ?? process.platform;
+    this.taskkill = o.taskkill;
+  }
+
+  private tree(): Pick<LedgerOptions, 'platform' | 'taskkill'> {
+    return { platform: this.platform, taskkill: this.taskkill };
   }
 
   /** After close() no new process is started (the app is ending). */
@@ -164,7 +209,7 @@ export class ProcessLedger {
   killAllSync(signal: NodeJS.Signals): void {
     for (const [pid, child] of this.live) {
       if (child.exitCode !== null || child.signalCode !== null) continue;
-      signalGroup(this.kill, pid, signal);
+      signalGroup(this.kill, pid, signal, this.tree());
     }
   }
 
@@ -194,14 +239,13 @@ export class ProcessLedger {
     const out = new Map<string, Leftover[]>();
     const foreign = this.read().filter((e) => this.isForeign(e));
     if (foreign.length === 0) return out;
-    const res = await this.runner('ps', ['-ww', '-o', 'pid=,etime=,command=', '-p', foreign.map((e) => e.pid).join(',')], { timeoutMs: 5000 });
-    if (res.error) return out;
-    const rows = parsePs(res.stdout);
     const now = this.now();
+    const rows = await this.lookup(foreign.map((e) => e.pid), now);
+    if (!rows) return out;
     const stale: LedgerEntry[] = [];
     for (const e of foreign) {
       const row = rows.get(e.pid);
-      const startedAt = row ? now - row.elapsedMs : 0;
+      const startedAt = row ? row.startedAt : 0;
       if (!row || !row.ours || Math.abs(startedAt - e.spawnedAt) > START_TOLERANCE_MS) {
         stale.push(e);
         continue;
@@ -215,6 +259,22 @@ export class ProcessLedger {
     return out;
   }
 
+  /** The start time and ownership of each pid that is still running, from `ps` (or PowerShell on Windows); null when it cannot be run. */
+  private async lookup(pids: number[], now: number): Promise<Map<number, { startedAt: number; ours: boolean }> | null> {
+    if (this.platform === 'win32') {
+      const ids = pids.filter((p) => Number.isInteger(p));
+      const filter = ids.map((p) => `ProcessId=${p}`).join(' OR ');
+      const command = `Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress`;
+      const res = await this.runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { timeoutMs: 15000 });
+      return res.error ? null : parseCim(res.stdout);
+    }
+    const res = await this.runner('ps', ['-ww', '-o', 'pid=,etime=,command=', '-p', pids.join(',')], { timeoutMs: 5000 });
+    if (res.error) return null;
+    const rows = new Map<number, { startedAt: number; ours: boolean }>();
+    for (const [pid, r] of parsePs(res.stdout)) rows.set(pid, { startedAt: now - r.elapsedMs, ours: r.ours });
+    return rows;
+  }
+
   /**
    * Stops one leftover of `orgId`: SIGTERM to its group, SIGKILL after the grace time when it is still alive, then the record goes.
    * Checks again, just now, that `pid` is a current leftover of that org; anything else is refused (false).
@@ -223,11 +283,11 @@ export class ProcessLedger {
     if (!validPid(pid)) return false;
     const found = (await this.findLeftovers(orgs)).get(orgId)?.some((l) => l.pid === pid);
     if (!found) return false;
-    signalGroup(this.kill, pid, 'SIGTERM');
+    signalGroup(this.kill, pid, 'SIGTERM', this.tree());
     const t0 = this.now();
     while (this.alive(pid) && this.now() - t0 < this.termGraceMs) await this.sleep(100);
     if (this.alive(pid)) {
-      signalGroup(this.kill, pid, 'SIGKILL');
+      signalGroup(this.kill, pid, 'SIGKILL', this.tree());
       await this.sleep(300);
     }
     if (this.alive(pid)) return false;
@@ -237,7 +297,8 @@ export class ProcessLedger {
 
   /** The process, or the group it leads, still exists. */
   private alive(pid: number): boolean {
-    for (const target of [pid, -pid]) {
+    // Windows has no process groups: only the pid itself can be probed.
+    for (const target of this.platform === 'win32' ? [pid] : [pid, -pid]) {
       try {
         this.kill(target, 0);
         return true;

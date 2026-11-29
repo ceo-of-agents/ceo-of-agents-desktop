@@ -71,6 +71,11 @@ describe('addAlwaysAllowRule', () => {
 });
 
 describe('defaultSocketPath', () => {
+  it('is a named pipe on Windows', () => {
+    const a = defaultSocketPath('win32');
+    expect(a).toMatch(/^\\\\\.\\pipe\\coa-perm-\d+-[0-9a-f]{16}$/);
+    expect(defaultSocketPath('win32')).not.toBe(a);
+  });
   it('stays short', () => {
     expect(defaultSocketPath()).toContain('coa-perm-');
     expect(defaultSocketPath().length).toBeLessThan(104);

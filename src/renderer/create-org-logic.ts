@@ -4,6 +4,7 @@
 // module holds no question wording: it returns i18n keys (`createOrg.q.<schemaKey>`, `createOrg.h.<schemaKey>`, `createOrg.err.*`, `createOrg.o.*`).
 import type { GateTier, ModelTier, OrgLevel, OrgPurpose, SetupAnswers, SetupData, SetupDepartment, SetupRepo } from '../shared/setup';
 import { cleanAnswers, SETUP_SCHEMA } from '../shared/setup';
+import { isWindows } from './platform';
 
 // ---------- the draft ----------
 
@@ -374,7 +375,9 @@ function deferrable(errors: Errors, key: string, v: Deferrable, check?: (value: 
 }
 
 const urlCheck = (v: string): string | null => (/\s/.test(v) ? ERR.url : null);
-const absoluteCheck = (v: string): string | null => (v.startsWith('/') ? null : ERR.absolute);
+/** A POSIX path, or on Windows also `C:\x`, `C:/x` and `\\server\share`. */
+const absoluteCheck = (v: string, windows: boolean): string | null =>
+  v.startsWith('/') || (windows && /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/]+[^\\/])/.test(v)) ? null : ERR.absolute;
 
 function validateOwned(errors: Errors, key: string, list: DraftOwned[]): void {
   if (list.length === 0) errors[key] = ERR.required;
@@ -516,12 +519,12 @@ function validatePolicy(d: Draft, errors: Errors): void {
   }
 }
 
-function validateRepos(d: Draft, errors: Errors): void {
+function validateRepos(d: Draft, errors: Errors, windows: boolean): void {
   const a = applicability(d);
   deferrable(errors, 'remote.hq', d.remoteHq, urlCheck);
   if (a.policiesRepo) {
     if (blank(d.policiesRepo.path)) errors['policies_repo.path'] = ERR.required;
-    else if (absoluteCheck(d.policiesRepo.path.trim())) errors['policies_repo.path'] = ERR.absolute;
+    else if (absoluteCheck(d.policiesRepo.path.trim(), windows)) errors['policies_repo.path'] = ERR.absolute;
     deferrable(errors, 'policies_repo.remote', d.policiesRepo.remote, urlCheck);
   }
   if (a.hostedOn && d.hostedOn === null) errors['remote.hosted_on'] = ERR.required;
@@ -564,7 +567,7 @@ function validateAttribution(d: Draft, errors: Errors): void {
 }
 
 /** The errors on a step as field key to `createOrg.err.*` key; empty when the step is fine. Back never calls this. */
-export function validateStep(step: StepId, d: Draft, data: SetupData): Record<string, string> {
+export function validateStep(step: StepId, d: Draft, data: SetupData, windows: boolean = isWindows()): Record<string, string> {
   const errors: Errors = {};
   switch (step) {
     case 'language-profile':
@@ -606,7 +609,7 @@ export function validateStep(step: StepId, d: Draft, data: SetupData): Record<st
       validatePolicy(d, errors);
       break;
     case 'repos-attribution':
-      validateRepos(d, errors);
+      validateRepos(d, errors, windows);
       validateAttribution(d, errors);
       break;
     case 'summary':

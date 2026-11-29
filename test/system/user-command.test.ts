@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanOutput, commandContext, commandProblem, startUserCommand, USER_COMMAND_MAX_LENGTH } from '../../src/main/system/user-command';
+import { cleanOutput, commandContext, commandProblem, shellFor, startUserCommand, USER_COMMAND_MAX_LENGTH } from '../../src/main/system/user-command';
 
 let dir: string;
 beforeEach(() => {
@@ -79,5 +79,43 @@ describe('output for the model', () => {
       '<bash-input>x</bash-input>\n<bash-stdout></bash-stdout><bash-stderr>bad\n[exit code 2]\n[output truncated]</bash-stderr>',
     );
     expect(commandContext('x', { outcome: 'cancelled', exitCode: null, stdout: '', stderr: '', truncated: false })).toContain('[stopped by the user]');
+  });
+});
+
+describe('shellFor', () => {
+  const env = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', ComSpec: 'C:\\Windows\\System32\\cmd.exe' };
+  it('macOS: the login shell with -c', () => {
+    expect(shellFor('ls', { platform: 'darwin', env: { SHELL: '/nonexistent' } })).toEqual({ file: '/bin/zsh', args: ['-c', 'ls'] });
+  });
+  it('Windows: Git Bash when present, 64-bit first', () => {
+    expect(shellFor('ls', { platform: 'win32', env, isFile: () => true })).toEqual({ file: 'C:\\Program Files\\Git\\bin\\bash.exe', args: ['-c', 'ls'] });
+    expect(shellFor('ls', { platform: 'win32', env, isFile: (p) => p.startsWith('C:\\Program Files (x86)') }).file).toBe('C:\\Program Files (x86)\\Git\\bin\\bash.exe');
+  });
+  it('Windows: cmd.exe with verbatim arguments otherwise', () => {
+    expect(shellFor('dir', { platform: 'win32', env, isFile: () => false })).toEqual({ file: 'C:\\Windows\\System32\\cmd.exe', args: ['/d', '/s', '/c', 'dir'], windowsVerbatimArguments: true });
+    expect(shellFor('dir', { platform: 'win32', env: {}, isFile: () => false }).file).toBe('cmd.exe');
+  });
+});
+
+describe('startUserCommand on Windows', () => {
+  it('does not detach, hides the window and ends the tree with taskkill', async () => {
+    const { EventEmitter } = await import('node:events');
+    const child = Object.assign(new EventEmitter(), { pid: 4321, stdout: null, stderr: null, kill: () => true });
+    let opts: Record<string, unknown> = {};
+    const r = startUserCommand('dir', {
+      cwd: dir,
+      platform: 'win32',
+      isFile: () => false,
+      timeoutMs: 20,
+      killGraceMs: 10,
+      spawn: (_cmd, _args, o) => {
+        opts = o as Record<string, unknown>;
+        return child as never;
+      },
+    });
+    await new Promise((res) => setTimeout(res, 60));
+    child.emit('close', null);
+    expect((await r.done).outcome).toBe('timeout');
+    expect(opts).toMatchObject({ detached: false, windowsHide: true, windowsVerbatimArguments: true });
   });
 });

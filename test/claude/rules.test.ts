@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { anchorPathRule, filterAllowRules, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, validateRule } from '../../src/main/claude/rules';
+import { anchorPathRule, filterAllowRules, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
 
 const HQ = '/tmp/hq';
 const bash = (command: string) => ({ command });
@@ -399,5 +399,55 @@ describe('no Always allow for files that run code later', () => {
 describe('ruleFor (AskUserQuestion)', () => {
   it('never proposes a rule', () => {
     expect(ruleFor('AskUserQuestion', { questions: [{ question: 'Q?', options: [{ label: 'A' }] }] }, HQ)).toBe('');
+  });
+});
+
+describe('Windows paths (injected platform)', () => {
+  const W = { platform: 'win32' as const };
+  const WHQ = 'C:\\Users\\x\\hq';
+
+  it('toRulePath gives the POSIX form with a lowercase drive letter', () => {
+    expect(toRulePath('C:\\Users\\x\\hq', 'win32')).toBe('/c/Users/x/hq');
+    expect(toRulePath('D:/a/b', 'win32')).toBe('/d/a/b');
+    expect(toRulePath('/tmp/hq', 'linux')).toBe('/tmp/hq');
+  });
+  it('anchors a path rule at //c/...', () => {
+    expect(anchorPathRule('Read(/.env)', WHQ, 'win32')).toBe('Read(//c/Users/x/hq/.env)');
+    expect(anchorPathRule('Read(//c/other/**)', WHQ, 'win32')).toBe('Read(//c/other/**)');
+    expect(anchorPathRule('Read(/.env)', '/tmp/hq', 'darwin')).toBe('Read(//tmp/hq/.env)');
+  });
+  it('matches deny rules on backslash targets, case-insensitively', () => {
+    const hit = (rule: string, file: string, home?: string) => isDenied([rule], 'Read', { file_path: file }, WHQ, { ...W, home });
+    expect(hit('Read(//c/Users/x/hq/.env)', 'C:\\Users\\x\\hq\\.env')).toBe('Read(//c/Users/x/hq/.env)');
+    expect(hit('Read(//c/Users/x/hq/.env)', 'c:\\users\\X\\HQ\\.ENV')).not.toBeNull();
+    expect(hit('Read(/secrets/**)', 'C:\\Users\\x\\hq\\secrets\\a.txt')).not.toBeNull();
+    expect(hit('Read(/secrets/**)', 'secrets\\a.txt')).not.toBeNull();
+    expect(hit('Read(//c/Users/x/hq/.env)', 'C:\\Users\\x\\other\\.env')).toBeNull();
+    expect(hit('Read(~/.ssh/**)', 'C:\\Users\\bob\\.ssh\\id', 'C:\\Users\\bob')).not.toBeNull();
+    expect(hit('Read(~/.ssh/**)', 'C:\\Users\\eve\\.ssh\\id', 'C:\\Users\\bob')).toBeNull();
+  });
+  it('reads a Windows program path as the bare program', () => {
+    const denied = (cmd: string) => isDenied(['Bash(git push *)'], 'Bash', { command: cmd }, WHQ, W);
+    expect(denied('C:\\x\\git.exe push origin')).not.toBeNull();
+    expect(denied('"C:\\Program Files\\Git\\bin\\GIT.EXE" push')).toBeNull();
+    expect(denied('git.exe push origin')).not.toBeNull();
+  });
+  it('proposes an edit rule inside and outside the hq', () => {
+    expect(ruleFor('Edit', { file_path: 'C:\\Users\\x\\hq\\notes\\a.md' }, WHQ, 'win32')).toBe('Edit(/notes/a.md)');
+    expect(ruleFor('Edit', { file_path: 'C:\\Users\\x\\hq\\.claude\\settings.json' }, WHQ, 'win32')).toBe('');
+    expect(ruleFor('Edit', { file_path: 'D:\\other\\a.md' }, WHQ, 'win32')).toBe('Edit(//d/other/a.md)');
+  });
+  it('validates and filters rules with the drive form', () => {
+    expect(validateRule('Edit(//c/Users/x/hq/notes/a.md)', 'Edit', WHQ, 'win32')).toBe(true);
+    expect(validateRule('Edit(//c/Users/x/hq/.claude/a.json)', 'Edit', WHQ, 'win32')).toBe(false);
+    expect(validateRule('Edit(~/a.md)', 'Edit', WHQ, 'win32')).toBe(false);
+    const { kept, dropped } = filterAllowRules(['Read(//c/Users/x/hq/notes/**)', 'Read(//c/Users/y/**)', 'Read(/notes/**)'], WHQ, 'win32');
+    expect(kept).toEqual(['Read(//c/Users/x/hq/notes/**)', 'Read(/notes/**)']);
+    expect(dropped).toEqual(['Read(//c/Users/y/**)']);
+  });
+  it('treats a drive path outside the hq as outside for readers', () => {
+    expect(validateRule('Bash(cat D:\\x\\a *)', 'Bash', WHQ, 'win32')).toBe(false);
+    expect(validateRule('Bash(cat D:/x/a *)', 'Bash', WHQ, 'win32')).toBe(false);
+    expect(validateRule('Bash(cat C:/Users/x/hq/a.md *)', 'Bash', WHQ, 'win32')).toBe(true);
   });
 });

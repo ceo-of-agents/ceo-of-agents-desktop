@@ -63,7 +63,11 @@ export function addAlwaysAllowRule(hqPath: string, rule: string): void {
   });
 }
 
-export function defaultSocketPath(): string {
+const isPipe = (p: string): boolean => p.startsWith('\\\\.\\pipe\\');
+
+/** A Unix socket in the temp folder; on Windows a named pipe (there are no socket files, so no unlink or chmod either). */
+export function defaultSocketPath(platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return `\\\\.\\pipe\\coa-perm-${process.pid}-${randomBytes(8).toString('hex')}`;
   return path.join(os.tmpdir(), `coa-perm-${process.pid}.sock`);
 }
 
@@ -115,7 +119,7 @@ export class PermissionBroker extends EventEmitter {
   start(socketPath: string): Promise<void> {
     this.socketPath = socketPath;
     try {
-      fs.unlinkSync(socketPath);
+      if (!isPipe(socketPath)) fs.unlinkSync(socketPath);
     } catch {
       // no stale file
     }
@@ -125,7 +129,7 @@ export class PermissionBroker extends EventEmitter {
       server.listen(socketPath, () => {
         server.off('error', reject);
         try {
-          fs.chmodSync(socketPath, 0o600);
+          if (!isPipe(socketPath)) fs.chmodSync(socketPath, 0o600);
         } catch {
           // best effort
         }
@@ -270,7 +274,7 @@ export class PermissionBroker extends EventEmitter {
     this.server = null;
     if (server) await new Promise<void>((r) => server.close(() => r()));
     try {
-      fs.unlinkSync(this.socketPath);
+      if (!isPipe(this.socketPath)) fs.unlinkSync(this.socketPath);
     } catch {
       // already gone
     }

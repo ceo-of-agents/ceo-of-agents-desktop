@@ -116,3 +116,6 @@
 .voice-entry-head { display: flex; align-items: center; gap: var(--sp-3); }
 .voice-entry-head .input { flex: 1; min-width: 0; font-weight: 600; }
 .voice-actions { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* Windows has a native title bar: no room to leave for the macOS window buttons. */
+[data-platform='win32'] .settings-strip { padding-left: var(--sp-6); }

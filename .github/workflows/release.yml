@@ -1,8 +1,10 @@
-# Mac release (internal use): builds the ad-hoc signed app and the unsigned .dmg with `npm run package:mac`.
-# A pushed tag vX.Y.Z (must equal package.json "version") builds and publishes a GitHub Release with the .dmg.
-# A manual run (workflow_dispatch) only builds: the .dmg is a workflow artifact, nothing is published.
+# Release (internal use): builds the ad-hoc signed macOS app (.dmg, `npm run package:mac`) and the unsigned Windows
+# installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
+# A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
+# A manual run (workflow_dispatch) only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
-name: Mac release
+# (The Windows build has its own pull_request trigger in build-windows.yml.)
+name: Release
 
 on:
   push:
@@ -13,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-release-${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -63,11 +65,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-windows:
+    name: Build the Windows installer
+    uses: ./.github/workflows/build-windows.yml
+    permissions:
+      contents: read
+
   release:
     name: Publish the GitHub Release
-    needs: build
+    needs: [build, build-windows]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest # only downloads the artifact and calls gh: no macOS minutes
+    runs-on: ubuntu-latest # only downloads the artifacts and calls gh: no macOS minutes
     timeout-minutes: 10
     permissions:
       contents: write
@@ -76,13 +84,17 @@ jobs:
         with:
           name: CEO-of-Agents-${{ needs.build.outputs.version }}-dmg
           path: release
-      - name: Create the release with the .dmg
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CEO-of-Agents-${{ needs.build-windows.outputs.version }}-windows
+          path: release
+      - name: Create the release with the .dmg and the Setup.exe
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
         run: >-
-          gh release create "$TAG" "release/CEO-of-Agents-$VERSION.dmg"
+          gh release create "$TAG" "release/CEO-of-Agents-$VERSION.dmg" "release/CEO-of-Agents-$VERSION-Setup.exe"
           --repo "$GITHUB_REPOSITORY"
           --title "CEO of Agents $VERSION"
           --generate-notes

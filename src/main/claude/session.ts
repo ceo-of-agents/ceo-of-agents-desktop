@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { spawnProcess, type Spawner } from '../system/exec';
+import { killTree } from '../system/kill-tree';
 import { StreamParser, type ClaudeEvent } from './stream';
 import type { DocumentAttachment, ImageAttachment } from '../../shared/types';
 import type { RateLimitInfo } from '../../shared/usage';
@@ -97,17 +98,10 @@ export function userLine(text: string, images?: ImageAttachment[], uuid?: string
 /** How long after SIGTERM a process that is still alive gets SIGKILL. */
 const KILL_AFTER_MS = 4000;
 
-/** Signals the child's whole process group (the child is spawned detached, so its pid is the group id); falls back to the child alone. */
+/** Signals the child's whole process group (the child is spawned detached, so its pid is the group id; on Windows its tree is ended); falls back to the child alone. */
 function killGroup(child: ChildProcess, sig: NodeJS.Signals): void {
   const pid = child.pid;
-  if (pid && pid > 1) {
-    try {
-      process.kill(-pid, sig);
-      return;
-    } catch {
-      // no such group (already gone) or not allowed: signal the child itself
-    }
-  }
+  if (pid && killTree(pid, sig)) return; // else: no such group (already gone) or not allowed: signal the child itself
   try {
     child.kill(sig);
   } catch {
@@ -266,8 +260,8 @@ export class ClaudeSession extends EventEmitter {
         cwd: this.o.cwd,
         env: this.o.env,
         stdio: ['pipe', 'pipe', 'pipe'],
-        // Its own process group, so stop() can end the tools it started too.
-        detached: true,
+        // Its own process group, so stop() can end the tools it started too. Not on Windows: detached opens a console there, and taskkill /T ends the tree.
+        detached: process.platform !== 'win32',
       });
     } catch (e) {
       this._lastStderr = String(e instanceof Error ? e.message : e).slice(-2048);

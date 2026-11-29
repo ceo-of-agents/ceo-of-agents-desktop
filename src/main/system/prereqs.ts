@@ -1,14 +1,15 @@
 import type { ClaudeStatus, GitStatus, PrereqStatus } from '../../shared/types';
 import { ALLOW_UNSUPPORTED_ENV, SUPPORTED_CLAUDE } from '../config';
 import { run, type Runner } from './exec';
-import { locateClaude } from './locate';
+import path from 'node:path';
+import { locateClaudeDetailed } from './locate';
 import { pluginStatus } from './plugin';
 import { inRange, parseVersion, rangeLabel } from './version';
 
 const range = rangeLabel(SUPPORTED_CLAUDE.min, SUPPORTED_CLAUDE.maxExclusive);
 
-export async function checkClaude(claudePath: string | null, runner: Runner = run): Promise<ClaudeStatus> {
-  if (!claudePath) return { found: false, path: null, version: null, supported: false, range };
+export async function checkClaude(claudePath: string | null, runner: Runner = run, shimOnly = false): Promise<ClaudeStatus> {
+  if (!claudePath) return { found: false, path: null, version: null, supported: false, range, ...(shimOnly ? { shimOnly } : {}) };
   const r = await runner(claudePath, ['--version'], { timeoutMs: 15000 });
   const version = r.code === 0 && !r.error ? parseVersion(r.stdout) : null;
   if (!version) return { found: true, path: claudePath, version: null, supported: false, range };
@@ -29,9 +30,20 @@ export async function checkSignedIn(claudePath: string, runner: Runner = run): P
   }
 }
 
-export async function checkGit(runner: Runner = run): Promise<GitStatus> {
-  const xc = await runner('xcode-select', ['-p'], { timeoutMs: 10000 });
-  if (xc.code !== 0 || xc.error) return { found: false, version: null, devToolsMissing: true };
+export async function checkGit(runner: Runner = run, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): Promise<GitStatus> {
+  if (platform === 'win32') {
+    // Git for Windows may be installed but not on this app's PATH: try its usual folders too.
+    const candidates = ['git', ...[env.ProgramFiles, env['ProgramFiles(x86)']].filter((d): d is string => !!d).map((d) => path.win32.join(d, 'Git', 'cmd', 'git.exe'))];
+    for (const git of candidates) {
+      const r = await runner(git, ['--version'], { timeoutMs: 10000 });
+      if (r.code === 0 && !r.error) return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
+    }
+    return { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true };
+  }
+  if (platform === 'darwin') {
+    const xc = await runner('xcode-select', ['-p'], { timeoutMs: 10000 });
+    if (xc.code !== 0 || xc.error) return { found: false, version: null, devToolsMissing: true };
+  }
   const r = await runner('git', ['--version'], { timeoutMs: 10000 });
   if (r.code !== 0 || r.error) return { found: false, version: null, devToolsMissing: false };
   return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
@@ -46,8 +58,9 @@ export interface PrereqOptions {
 
 export async function checkPrereqs(opts: PrereqOptions): Promise<PrereqStatus> {
   const runner = opts.runner ?? run;
-  const claudePath = opts.claudePath !== undefined ? opts.claudePath : await locateClaude({ runner });
-  const claude = await checkClaude(claudePath, runner);
+  const located = opts.claudePath !== undefined ? { path: opts.claudePath, shimOnly: false } : await locateClaudeDetailed({ runner });
+  const claudePath = located.path;
+  const claude = await checkClaude(claudePath, runner, located.shimOnly);
   const git = await checkGit(runner);
   const signedIn = claude.found && claudePath ? await checkSignedIn(claudePath, runner) : null;
   const plugin =

@@ -114,6 +114,7 @@ describe('conditions', () => {
     expect(conditionHolds('file_missing', 'company/state.md', f)).toBe(false);
     expect(conditionHolds('file_missing', '../outside', facts({ exists: () => false }))).toBe(false);
     expect(conditionHolds('file_missing', '/etc/passwd', facts({ exists: () => false }))).toBe(false);
+    for (const bad of ['C:\\x\\v.md', 'C:/x/v.md', '\\\\server\\share', 'a\\..\\b']) expect(conditionHolds('file_missing', bad, facts({ exists: () => false })), bad).toBe(false);
   });
   it('app-side keys: always and org_icon_missing', () => {
     expect(conditionHolds('always', true, facts())).toBe(true);

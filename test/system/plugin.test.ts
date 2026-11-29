@@ -164,6 +164,6 @@ describe('installPlugin / updatePlugin', () => {
     const { runner } = mockRunner((l) => (l.includes('plugin update') ? fail('Confirmation required: pass -y when not interactive') : ok()));
     const r = await updatePlugin('/c', dir, runner);
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/Terminal/);
+    expect(r.error).toMatch(/terminal/);
   });
 });

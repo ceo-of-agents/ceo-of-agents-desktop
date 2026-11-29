@@ -4,6 +4,7 @@ import { t } from '../shared/strings';
 import { api } from './api';
 import { Check, X } from './icons';
 import { type PrereqId } from './logic';
+import { isWindows } from './platform';
 import { prereqMark, prereqMarkKey, type PrereqMark } from './panel-logic';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
@@ -68,7 +69,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
   const words = (m: PrereqMark, id?: PrereqId) => (id === 'signin' && m === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(prereqMarkKey(m)));
 
   const claudeText = !claude.found
-    ? t('claude.missing')
+    ? t(claude.shimOnly ? 'claude.shimOnly' : 'claude.missing')
     : !claude.supported
       ? t('claude.unsupported', { version: claude.version ?? '?', range: claude.range })
       : t('prereq.claude.ok', { version: claude.version ?? '?' });
@@ -106,7 +107,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
           actions={
             signIn.running ? (
               <div className="check-actions">
-                <Button small onClick={() => void api().openTerminal()}>{t('prereq.signIn.openTerminal')}</Button>
+                <Button small onClick={() => void api().openTerminal()}>{t(isWindows() ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal')}</Button>
                 <Button small variant="quiet" onClick={() => void api().cancelSignIn()}>{t('prereq.cancel')}</Button>
               </div>
             ) : (
@@ -132,7 +133,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
               ) : (
                 <span className="muted">{t('prereq.signIn.starting')}</span>
               )}
-              <p className="hint">{t('signin.pasteCodeHint')}</p>
+              <p className="hint">{t(isWindows() ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint')}</p>
             </>
           ) : (
             <>
@@ -146,7 +147,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
           mark={mGit}
           words={words(mGit)}
         >
-          <div>{!git.found ? t('prereq.git.missing') : t('prereq.git.ok', { version: git.version ?? '?' })}</div>
+          <div>{!git.found ? t(git.gitForWindowsMissing ? 'prereq.git.missingWindows' : 'prereq.git.missing') : t('prereq.git.ok', { version: git.version ?? '?' })}</div>
           {git.devToolsMissing && <div className="hint">{t('git.devToolsMissing')}</div>}
         </Row>
 

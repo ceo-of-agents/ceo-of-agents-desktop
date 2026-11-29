@@ -10,6 +10,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "package:mac": "node scripts/package-mac.mjs",
+    "package:win": "node scripts/package-win.mjs",
     "icon": "node scripts/render-icon.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint . && npm run typecheck",
@@ -41,6 +42,7 @@
     "globals": "^17.14.0",
     "jsdom": "^26.1.0",
     "playwright-core": "^1.65.1",
+    "rcedit": "^5.0.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.73.0",
     "vitest": "^3.2.7"

@@ -88,11 +88,20 @@ describe('application menu', () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
-  it('other platforms get the item under Help', () => {
+  it('other platforms have no update item and no Help menu, and File ends with Exit', () => {
     const check = vi.fn();
     const tpl = buildMenuTemplate(vi.fn(), false, false, check);
-    const help = tpl.find((m) => m.role === 'help');
-    (help?.submenu as Array<{ label: string; click: () => void }>)[0].click();
-    expect(check).toHaveBeenCalledTimes(1);
+    expect(tpl.some((m) => m.role === 'help')).toBe(false);
+    const labels = JSON.stringify(tpl.map((m) => (Array.isArray(m.submenu) ? m.submenu.map((i) => (i as { label?: string }).label ?? '') : [])));
+    expect(labels).not.toContain('Check for Updates');
+    expect(tpl[0].label).toBe('File');
+    const file = tpl[0].submenu as Array<{ label?: string; role?: string; type?: string }>;
+    expect(file.slice(-2).map((i) => i.type ?? i.role)).toEqual(['separator', 'quit']);
+  });
+
+  it('the Mac File menu has no Exit item', () => {
+    const file = buildMenuTemplate(vi.fn(), true).find((m) => m.label === 'File')?.submenu as Array<{ role?: string }>;
+    expect(file.some((i) => i.role === 'quit')).toBe(false);
+    expect(file).toHaveLength(3);
   });
 });
