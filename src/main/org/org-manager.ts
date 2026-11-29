@@ -437,8 +437,8 @@ export class OrgManager {
     try {
       const outcome = await runOrgUpdate({
         status: async () => (await this.refreshPrereqs(orgId)).plugin,
-        updatePlugin: async () => {
-          const res = await updatePlugin(claude, e.path);
+        updatePlugin: async (latest) => {
+          const res = await updatePlugin(claude, e.path, undefined, latest);
           invalidatePluginList(e.path); // the next status must read the list again
           return res;
         },

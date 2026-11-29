@@ -114,7 +114,7 @@ describe('OrgManager.updateOrg', () => {
     mocks.updatePlugin.mockResolvedValue({ ok: false, error: 'boom' });
     statuses = [plugin()];
     await manager.updateOrg(orgId);
-    expect(finals()).toEqual([{ running: false, action: 'update', error: 'The plugin update failed: boom. The hq update was not started.', step: null }]);
+    expect(finals()).toEqual([{ running: false, action: 'update', error: 'boom The hq update was not started.', step: null }]);
     expect(restarts).toBe(0);
   });
 

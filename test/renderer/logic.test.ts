@@ -72,6 +72,11 @@ describe('pluginLabel and pluginActions', () => {
     expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v1.2.0 → v1.3.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
+  it('managed install behind latest: says it is managed, no Update', () => {
+    const s = plugin({ managed: true, updateAvailable: false, latest: '1.3.0' });
+    expect(pluginLabel(s)).toBe('ceo-of-agents · v1.2.0 · managed by your administrator');
+    expect(pluginActions(s)).toEqual({ update: false, retry: false });
+  });
   it('hq behind: Update', () => {
     const s = plugin({ hqFrameworkVersion: '1.1.0', orgUpdateAvailable: true });
     expect(pluginLabel(s)).toBe('ceo-of-agents · update available (hq v1.1.0 → v1.2.0)');
@@ -307,6 +312,9 @@ describe('pluginStepLabel and pluginBadgeView', () => {
   });
   it('error: the error text', () => {
     expect(pluginBadgeView(behind, { running: false, action: 'update', error: 'It broke.', step: null }, 'Ada', true)).toEqual({ kind: 'error', text: 'It broke.' });
+  });
+  it('error with details: the output goes in detail', () => {
+    expect(pluginBadgeView(behind, { running: false, action: 'update', error: 'It broke.', detail: 'stderr tail', step: null }, 'Ada', true)).toEqual({ kind: 'error', text: 'It broke.', detail: 'stderr tail' });
   });
   it('done: "Updated" only while showDone, then the normal label', () => {
     const done = { running: false, action: 'update' as const, error: null, step: null, done: true };
