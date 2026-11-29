@@ -828,7 +828,8 @@ export interface CoaApi {
   respondPermission(requestId: string, decision: PermissionDecision, rule?: string): Promise<void>;
   /** Answers a pending AskUserQuestion card: one value per question, keyed by the question text. False when the answers do not fit. */
   answerQuestion(requestId: string, answers: Record<string, string>): Promise<boolean>;
-  checkPrereqs(orgId: OrgId | null): Promise<PrereqStatus>;
+  /** `force`: read the plugin list again instead of the cached one (the user pressed a check-again button). */
+  checkPrereqs(orgId: OrgId | null, force?: boolean): Promise<PrereqStatus>;
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
   installPlugin(orgId: OrgId): Promise<void>;

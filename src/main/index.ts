@@ -165,6 +165,8 @@ async function main(): Promise<void> {
     }
     if (details.reason !== 'clean-exit' && win && !win.isDestroyed()) win.reload();
   });
+  // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts).
+  win.on('focus', () => orgs.refreshStalePlugin());
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
