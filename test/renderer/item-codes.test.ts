@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findItemCodes, resolveItemCode } from '../../src/renderer/item-codes';
+import { findItemCodes, ITEM_CODE_ELEMENT, remarkItemCodes, resolveItemCode } from '../../src/renderer/item-codes';
 import type { WaitingItem } from '../../src/shared/types';
 
 const codes = (text: string, prefix = 'ACME') => findItemCodes(text, prefix).map((m) => m.code);
@@ -26,9 +26,46 @@ describe('findItemCodes', () => {
     expect(codes('XYZ-A1, XYZ-A2. (XYZ-A3) XYZ-A4: XYZ-A5 - ok XYZ-A6-', 'XYZ')).toEqual(['XYZ-A1', 'XYZ-A2', 'XYZ-A3', 'XYZ-A4', 'XYZ-A5', 'XYZ-A6']);
     expect(codes('end XYZ-D7', 'XYZ')).toEqual(['XYZ-D7']);
   });
+  it('matches next to punctuation', () => {
+    expect(codes('In lista restano XYZ-A1 (foo) e XYZ-A51.', 'XYZ')).toEqual(['XYZ-A1', 'XYZ-A51']);
+    for (const s of ['XYZ-A1(', 'XYZ-A1)', 'XYZ-A1;', 'XYZ-A1!', 'XYZ-A1?']) expect(codes(s, 'XYZ')).toEqual(['XYZ-A1']);
+  });
   it('takes the prefix literally', () => {
     expect(codes('A.B-A1 and AXB-A1', 'A.B')).toEqual(['A.B-A1']);
     expect(codes('ACME-A1', '')).toEqual([]);
+  });
+});
+
+describe('remarkItemCodes', () => {
+  type N = { type: string; value?: string; children?: N[]; data?: { hName?: string; hProperties?: Record<string, string> } };
+  const run = (inner: N, wrap?: string) => {
+    const para: N = { type: 'paragraph', children: [{ type: 'text', value: 'Left ' }, inner, { type: 'text', value: '.' }] };
+    const tree: N = { type: 'root', children: [wrap ? { type: 'paragraph', children: [{ type: wrap, children: [inner] }] } : para] };
+    remarkItemCodes({ prefix: 'ACME' })(tree);
+    return tree;
+  };
+  const kids = (t: N) => t.children![0].children!;
+  it('turns an inline code that is exactly one code into an item-code node', () => {
+    const k = kids(run({ type: 'inlineCode', value: 'ACME-A1' }));
+    expect(k[1]).toEqual({ type: 'text', value: 'ACME-A1', data: { hName: ITEM_CODE_ELEMENT, hProperties: { code: 'ACME-A1' } } });
+  });
+  it('trims the inline code value', () => {
+    const k = kids(run({ type: 'inlineCode', value: ' ACME-A1 ' }));
+    expect(k[1].data?.hProperties?.code).toBe('ACME-A1');
+    expect(k[1].value).toBe('ACME-A1');
+  });
+  it.each(['ACME-A1 and more', 'see ACME-A1', 'OTHER-A1', 'ACME-A1-2', 'ACME-A1x'])('leaves inline code %j unchanged', (v) => {
+    const k = kids(run({ type: 'inlineCode', value: v }));
+    expect(k[1]).toEqual({ type: 'inlineCode', value: v });
+  });
+  it('leaves a fenced code node unchanged', () => {
+    const tree: N = { type: 'root', children: [{ type: 'code', value: 'ACME-A1' }] };
+    remarkItemCodes({ prefix: 'ACME' })(tree);
+    expect(tree.children![0]).toEqual({ type: 'code', value: 'ACME-A1' });
+  });
+  it('leaves inline code inside a link unchanged', () => {
+    const tree = run({ type: 'inlineCode', value: 'ACME-A1' }, 'link');
+    expect(tree.children![0].children![0].children![0]).toEqual({ type: 'inlineCode', value: 'ACME-A1' });
   });
 });
 
