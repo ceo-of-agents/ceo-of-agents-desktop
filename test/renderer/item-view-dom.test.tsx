@@ -52,9 +52,16 @@ describe('codes in chat', () => {
   it('renders the org codes as buttons, in lists and tables, never in code or for another org', () => {
     render(<Chat text={'- ACME-A12 waits\n\n| c |\n|---|\n| ACME-D3 |\n\n`ACME-A12` and OTHER-A1 and XACME-A1\n\n```\nACME-T4\n```'} />);
     const buttons = Array.from(host.querySelectorAll('button.item-code')).map((b) => b.textContent);
-    expect(buttons).toEqual(['ACME-A12', 'ACME-D3']);
+    expect(buttons).toEqual(['ACME-A12', 'ACME-D3', 'ACME-A12']);
     expect(host.querySelector('a')).toBeNull();
-    expect(host.querySelectorAll('code').length).toBe(2);
+    expect(host.querySelectorAll('code').length).toBe(1);
+  });
+  it('makes an inline code that is exactly one code a button, and keeps other code as code', () => {
+    render(<Chat text={'In lista restano `ACME-A1` (x) e `ACME-A51`. Also `ACME-A1 plus text`, `OTHER-A1`, and\n\n```\nACME-T4\n```'} />);
+    expect(Array.from(host.querySelectorAll('button.item-code')).map((b) => b.textContent)).toEqual(['ACME-A1', 'ACME-A51']);
+    const codeEls = Array.from(host.querySelectorAll('code'));
+    expect(codeEls.map((c) => c.textContent?.trim())).toEqual(['ACME-A1 plus text', 'OTHER-A1', 'ACME-T4']);
+    for (const c of codeEls) expect(c.querySelector('button')).toBeNull();
   });
   it('is plain text where the message is not an assistant reply (user text, permission cards, tool output)', () => {
     render(
