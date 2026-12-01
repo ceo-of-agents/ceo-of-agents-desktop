@@ -1,29 +1,43 @@
 // @vitest-environment jsdom
-// Pending-item codes in chat and the item detail view, in a real DOM.
-import { act, useState } from 'react';
+// Opening a pending item from a code in chat or a card of the panel: both land in the focus view, which always closes.
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ItemCodeContext, Markdown } from '../../src/renderer/Markdown';
-import { WaitingItemView } from '../../src/renderer/WaitingItemView';
 import { WaitingCard } from '../../src/renderer/WaitingCard';
+import { WaitingFocus } from '../../src/renderer/WaitingFocus';
+import { useFocusView } from '../../src/renderer/useFocusOrg';
+import { pendingStore } from '../../src/renderer/pending-send';
 import type { CoaApi, WaitingItem } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const item = (code: string, patch: Partial<WaitingItem> = {}): WaitingItem => ({ code, kind: 'A', urgency: 'normal', text: `Text of ${code}`, since: null, escalate: false, action: 'ok', ...patch });
+const OPTIONS = [{ key: 'a', label: 'Free tier' }, { key: 'b', label: 'Paid tier' }];
 const D3 = item('ACME-D3', {
-  kind: 'D', action: 'decide', text: 'Which plan?',
-  options: [{ key: 'a', label: 'Free tier' }, { key: 'b', label: 'Paid tier' }],
-  card: { context: 'Long context here', recommendation: 'Pick b', options: [{ key: 'a', label: 'Free tier' }, { key: 'b', label: 'Paid tier' }], proposedBy: null, escalate: false },
+  kind: 'D', action: 'decide', text: 'Which plan?', options: OPTIONS,
+  card: { context: 'Long context here', recommendation: 'Pick b', options: OPTIONS, proposedBy: null, escalate: false },
 });
-const ITEMS = [item('ACME-A12'), D3];
+const HEAD = item('ACME-A20', { action: 'wait' as WaitingItem['action'] });
+const KID = item('ACME-A21', { parent: 'ACME-A20' });
+const ITEMS = [item('ACME-A12'), D3, HEAD, KID];
 
-function Chat({ text }: { text: string }) {
-  const [open, setOpen] = useState<{ code: string; open: boolean } | null>(null);
+// The wiring of App: one `useFocusView`, handed to the chat codes, the panel cards, the header button and the menu.
+let menu: () => void = () => undefined;
+let notices: string[] = [];
+function Wiring({ items = ITEMS }: { items?: WaitingItem[] }) {
+  const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView('org1', items, (code) => notices.push(code));
+  menu = () => openFocus();
   return (
-    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: (code) => setOpen({ code, open: true }) }}>
-      <Markdown text={text} itemCodes />
-      {open && <WaitingItemView code={open.code} items={ITEMS} open={open.open} onClose={() => setOpen({ ...open, open: false })} />}
+    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openFocus }}>
+      <div id="chat">
+        <Markdown text="Please look at ACME-D3, ACME-A12, ACME-A99 and ACME-A20." itemCodes />
+      </div>
+      <div id="panel">
+        <button id="header" onClick={() => openFocus()}>Focus</button>
+        <WaitingCard item={D3} orgId="org1" cosName="Ada" expanded={false} onToggleExpanded={() => undefined} leaving={false} onAnswer={() => undefined} onOpen={openFocus} />
+      </div>
+      <WaitingFocus open={focusOrg === 'org1'} orgId="org1" items={items} startAt={focusStart} onClose={closeFocus} onReply={() => undefined} />
     </ItemCodeContext.Provider>
   );
 }
@@ -32,112 +46,129 @@ let host: HTMLDivElement;
 let root: Root;
 const render = (el: React.ReactElement) => act(() => root.render(el));
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const codeBtn = (code: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('button.item-code')).find((b) => b.textContent === code)!;
-const dialog = () => document.querySelector('[role="dialog"]');
+const codeBtn = (code: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('#chat button.item-code')).find((b) => b.textContent === code)!;
+const cardOf = () => host.querySelector<HTMLElement>('#panel .w-head')!;
+const dialogs = () => document.querySelectorAll('[role="dialog"]');
+const slideLabel = () => document.querySelector('[aria-roledescription="slide"]')?.getAttribute('aria-label');
+const buttonTexts = () => Array.from(document.querySelectorAll('.fv-actions button, .fv-options button')).map((b) => b.textContent?.trim());
+const esc = () => act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+const settle = () => act(() => vi.advanceTimersByTime(300));
+const closeX = () => click(document.querySelector('.fv-sheet button[aria-label="Close"]')!);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  (window as unknown as { coa: Partial<CoaApi> }).coa = { openExternal: vi.fn() } as unknown as Partial<CoaApi>;
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  (window as unknown as { coa: Partial<CoaApi> }).coa = { openExternal: vi.fn(), send: vi.fn().mockResolvedValue(undefined) } as unknown as Partial<CoaApi>;
+  notices = [];
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
+  render(<Wiring />);
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  pendingStore.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-describe('codes in chat', () => {
-  it('renders the org codes as buttons, in lists and tables, never in code or for another org', () => {
-    render(<Chat text={'- ACME-A12 waits\n\n| c |\n|---|\n| ACME-D3 |\n\n`ACME-A12` and OTHER-A1 and XACME-A1\n\n```\nACME-T4\n```'} />);
-    const buttons = Array.from(host.querySelectorAll('button.item-code')).map((b) => b.textContent);
-    expect(buttons).toEqual(['ACME-A12', 'ACME-D3', 'ACME-A12']);
-    expect(host.querySelector('a')).toBeNull();
-    expect(host.querySelectorAll('code').length).toBe(1);
+describe('one view for every way in', () => {
+  it('a code in chat opens the focus view on that item, with the same actions as a card click', () => {
+    click(codeBtn('ACME-D3'));
+    expect(dialogs().length).toBe(1);
+    expect(dialogs()[0].getAttribute('aria-label')).toBe('Waiting on you, focus view');
+    expect(slideLabel()).toContain('ACME-D3');
+    expect(document.querySelector('.fv-sheet')?.textContent).toContain('Long context here');
+    const fromCode = { actions: buttonTexts(), html: document.querySelector('.fv-sheet')!.innerHTML };
+    expect(fromCode.actions).toEqual(expect.arrayContaining(['aFree tier', 'bPaid tier', 'Reply']));
+    closeX();
+    settle();
+    expect(dialogs().length).toBe(0);
+
+    click(cardOf());
+    expect(slideLabel()).toContain('ACME-D3');
+    expect(buttonTexts()).toEqual(fromCode.actions);
+    expect(document.querySelector('.fv-sheet')!.innerHTML.replace(/\s+/g, ' ')).toBe(fromCode.html.replace(/\s+/g, ' '));
   });
-  it('makes an inline code that is exactly one code a button, and keeps other code as code', () => {
-    render(<Chat text={'In lista restano `ACME-A1` (x) e `ACME-A51`. Also `ACME-A1 plus text`, `OTHER-A1`, and\n\n```\nACME-T4\n```'} />);
-    expect(Array.from(host.querySelectorAll('button.item-code')).map((b) => b.textContent)).toEqual(['ACME-A1', 'ACME-A51']);
-    const codeEls = Array.from(host.querySelectorAll('code'));
-    expect(codeEls.map((c) => c.textContent?.trim())).toEqual(['ACME-A1 plus text', 'OTHER-A1', 'ACME-T4']);
-    for (const c of codeEls) expect(c.querySelector('button')).toBeNull();
+
+  it('the code button of a card opens the same view on that item', () => {
+    click(host.querySelector('#panel button.code-open')!);
+    expect(dialogs().length).toBe(1);
+    expect(slideLabel()).toContain('ACME-D3');
   });
-  it('is plain text where the message is not an assistant reply (user text, permission cards, tool output)', () => {
-    render(
-      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: () => undefined }}>
-        <Markdown text="ACME-A12" />
-      </ItemCodeContext.Provider>,
-    );
-    expect(host.querySelector('button')).toBeNull();
-    expect(host.textContent).toContain('ACME-A12');
-  });
-  it('returns focus to the latest opener when the view is opened again from another button', () => {
-    render(<Chat text="ACME-A12 and ACME-D3" />);
-    const a = codeBtn('ACME-A12');
-    const b = codeBtn('ACME-D3');
-    const closeIt = () => {
-      act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-      act(() => vi.advanceTimersByTime(200));
-    };
-    a.focus();
-    click(a);
-    closeIt();
-    expect(document.activeElement).toBe(a);
-    b.focus();
-    click(b);
-    closeIt();
-    expect(document.activeElement).toBe(b);
-  });
-  it('is plain text without the provider', () => {
-    render(<Markdown text="ACME-A12" />);
-    expect(host.querySelector('button')).toBeNull();
-    expect(host.textContent).toContain('ACME-A12');
-  });
-  it('opens the item from the keyboard, shows a decision card in full, and Esc closes and restores focus', () => {
-    render(<Chat text="Please decide ACME-D3 now" />);
-    const b = codeBtn('ACME-D3');
-    b.focus();
-    // a button is natively activated by Enter; the click is what the browser sends
-    click(b);
-    expect(dialog()?.getAttribute('aria-label')).toBe('ACME-D3');
-    expect(dialog()?.textContent).toContain('Long context here');
-    expect(dialog()?.textContent).toContain('Paid tier');
-    expect(dialog()?.textContent).toContain('Pick b');
-    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    act(() => vi.advanceTimersByTime(200));
-    expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(b);
-  });
-  it('says a code is no longer pending', () => {
-    render(<Chat text="Done: ACME-A99" />);
-    click(codeBtn('ACME-A99'));
-    expect(dialog()?.textContent).toContain('ACME-A99 is no longer pending.');
-  });
-  it('the close button closes it', () => {
-    render(<Chat text="ACME-A12" />);
+
+  it('the actions work from a code click (Approve starts the pending action)', () => {
     click(codeBtn('ACME-A12'));
-    click(document.querySelector('button[aria-label="Close"]')!);
-    act(() => vi.advanceTimersByTime(200));
-    expect(dialog()).toBeNull();
+    click(Array.from(document.querySelectorAll('.fv-actions button')).find((b) => b.textContent === 'Approve')!);
+    expect(pendingStore.list('org1').map((x) => x.code)).toEqual(['ACME-A12']);
+  });
+
+  it('a {wait} heading opens on its first child', () => {
+    click(codeBtn('ACME-A20'));
+    expect(slideLabel()).toContain('ACME-A21');
+  });
+
+  it('a code that is no longer pending shows a notice and opens nothing', () => {
+    click(codeBtn('ACME-A99'));
+    expect(notices).toEqual(['ACME-A99']);
+    expect(dialogs().length).toBe(0);
+    // acted on and in the undo window: also gone from the deck
+    click(codeBtn('ACME-A12'));
+    click(Array.from(document.querySelectorAll('.fv-actions button')).find((b) => b.textContent === 'Approve')!);
+    closeX();
+    settle();
+    click(codeBtn('ACME-A12'));
+    expect(notices).toEqual(['ACME-A99', 'ACME-A12']);
+    expect(dialogs().length).toBe(0);
   });
 });
 
-describe('card click', () => {
-  const card = (onOpen: (c: string) => void) =>
-    render(<WaitingCard item={item('ACME-A12')} orgId="o" cosName="Ada" expanded={false} onToggleExpanded={() => undefined} leaving={false} onAnswer={() => undefined} onOpen={onOpen} />);
-  it('opens on a click on the card or on its code, not on an action button', () => {
-    const onOpen = vi.fn();
-    card(onOpen);
-    click(host.querySelector('.w-head')!);
-    expect(onOpen).toHaveBeenCalledWith('ACME-A12');
-    onOpen.mockClear();
-    click(host.querySelector('button.code-open')!);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    onOpen.mockClear();
-    const approve = Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'Approve');
-    expect(approve).toBeTruthy();
-    click(approve!);
-    expect(onOpen).not.toHaveBeenCalled();
+describe('Esc and the close button always close it', () => {
+  const entries: Array<[string, () => void, () => HTMLElement]> = [
+    ['a code in chat', () => click(codeBtn('ACME-D3')), () => codeBtn('ACME-D3')],
+    ['a card click (mouse, focus stays on the page)', () => click(cardOf()), () => document.body],
+    ['the code button of a card', () => click(host.querySelector('#panel button.code-open')!), () => host.querySelector<HTMLElement>('#panel button.code-open')!],
+    ['the header button', () => click(host.querySelector('#header')!), () => host.querySelector<HTMLElement>('#header')!],
+    ['the menu', () => act(() => menu()), () => document.body],
+  ];
+  for (const [name, open, opener] of entries) {
+    for (const how of ['Esc', 'X'] as const) {
+      it(`${how} closes the view opened from ${name}, leaves nothing open and returns focus`, () => {
+        const el = opener();
+        if (el !== document.body) el.focus();
+        open();
+        expect(dialogs().length).toBe(1);
+        if (how === 'Esc') esc();
+        else closeX();
+        settle();
+        expect(dialogs().length).toBe(0);
+        expect(document.querySelector('.modal-backdrop')).toBeNull();
+        if (el !== document.body) expect(document.activeElement).toBe(el);
+      });
+    }
+  }
+
+  it('opening another item while the view is leaving or on screen moves it there, and one Esc still closes it', () => {
+    click(codeBtn('ACME-D3'));
+    esc();
+    act(() => vi.advanceTimersByTime(50));
+    click(codeBtn('ACME-A12'));
+    settle();
+    expect(dialogs().length).toBe(1);
+    expect(slideLabel()).toContain('ACME-A12');
+    act(() => menu());
+    esc();
+    settle();
+    expect(dialogs().length).toBe(0);
+  });
+
+  it('opening from the menu while it is open does not stack a second overlay', () => {
+    click(cardOf());
+    act(() => menu());
+    expect(dialogs().length).toBe(1);
+    closeX();
+    settle();
+    expect(dialogs().length).toBe(0);
   });
 });

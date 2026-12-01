@@ -26,14 +26,13 @@ import { Sidebar, Welcome } from './Sidebar';
 import { railNoticeText, removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
 import { WaitingFocus } from './WaitingFocus';
-import { WaitingItemView } from './WaitingItemView';
 import { ItemCodeContext } from './Markdown';
 import { ThreadView } from './ThreadView';
 import { Toasts } from './Toasts';
 import { TopBar } from './TopBar';
 import { closeChart, currentChat, isChartOpen, openChart, tabOrder, toggleChart, type ChartOpen } from './view-logic';
 import { useDispatchAck } from './useDispatchAck';
-import { useFocusOrg } from './useFocusOrg';
+import { useFocusView } from './useFocusOrg';
 import { Button } from './ui/Button';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
@@ -169,8 +168,6 @@ export function App() {
   };
 
   const orgId = state.activeOrgId;
-  // The focus view of "Waiting on you": the org it is open for, null when closed; closed on any org change.
-  const [focusOrg, setFocusOrg] = useFocusOrg(orgId);
   const data = orgId ? state.orgData[orgId] : undefined;
   // Clears a pending "Ask to fix" when the chief of staff turn that handles it ends (or it never starts: grace time).
   useEffect(() => {
@@ -194,9 +191,10 @@ export function App() {
   const tabs = useMemo(() => data?.tabs ?? [], [data?.tabs]);
   // The org's parsed waiting items: the focus view's deck, and what enables its button and menu item.
   const waitingItems = useMemo(() => (data?.view?.waiting ?? []).filter(isWaitingItem), [data?.view?.waiting]);
-  // One pending item on its own (a card click or a code in the chat); `open` false lets the dialog animate out. Only for the org it was opened in.
-  const [itemView, setItemView] = useState<{ orgId: OrgId; code: string; open: boolean } | null>(null);
-  const openItem = useCallback((code: string) => orgId && setItemView({ orgId, code, open: true }), [orgId]);
+  // The focus view of "Waiting on you": the org it is open for, null when closed (closed on any org change); the one way in is `openFocus`.
+  const onMissing = useCallback((code: string) => orgId && dispatch({ type: 'notice', orgId, text: t('waiting.item.missing', { code }) }), [orgId]);
+  const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView(orgId, waitingItems, onMissing);
+  const openItem = openFocus;
   const codePrefix = data?.view?.codePrefix ?? '';
   const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem }), [codePrefix, openItem]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
@@ -373,7 +371,7 @@ export function App() {
   };
   const menuFocusWaiting = useRef<() => void>(() => undefined);
   menuFocusWaiting.current = () => {
-    if (orgId && askCount > 0 && !settingsOpen) setFocusOrg(orgId);
+    if (orgId && askCount > 0 && !settingsOpen) openFocus();
   };
   const menuNewSession = useRef<() => void>(() => undefined);
   menuNewSession.current = () => {
@@ -431,7 +429,7 @@ export function App() {
   const showWaiting = () => {
     // With something waiting, the CEO node opens the focus view; with nothing, it reveals the panel section.
     if (orgId && askCount > 0) {
-      setFocusOrg(orgId);
+      openFocus();
       return;
     }
     if (panelHidden) togglePanel();
@@ -441,7 +439,7 @@ export function App() {
   // Reply and Answer open the chief of staff tab with the item as a chip in the composer; the draft is kept.
   const answerFromFocus = (code: string | null, text?: string) => {
     // The focus view closes first; the composer takes focus once its own focus return is done.
-    setFocusOrg(null);
+    closeFocus();
     setTimeout(() => answer(code, text), 0);
   };
   const answer = (code: string | null, text?: string) => {
@@ -639,7 +637,7 @@ export function App() {
             looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
             dispatches={dispatches}
             revealWaiting={revealWaiting}
-            onOpenFocus={() => setFocusOrg(orgId)}
+            onOpenFocus={() => openFocus()}
             onOpenItem={openItem}
             tip={tip}
             onUseTip={insertTipPhrase}
@@ -701,14 +699,12 @@ export function App() {
         <WaitingFocus
           key={orgId}
           open={focusOrg === orgId}
+          startAt={focusStart}
           orgId={orgId}
           items={waitingItems}
-          onClose={() => setFocusOrg(null)}
+          onClose={closeFocus}
           onReply={answerFromFocus}
         />
-      )}
-      {orgId && itemView?.orgId === orgId && (
-        <WaitingItemView key={orgId} code={itemView.code} items={waitingItems} open={itemView.open} onClose={() => setItemView({ ...itemView, open: false })} />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>

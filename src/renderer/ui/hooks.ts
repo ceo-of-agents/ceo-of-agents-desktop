@@ -71,7 +71,14 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active: boolean, opts:
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      if (previous?.isConnected) previous.focus();
+      if (!previous?.isConnected) return;
+      previous.focus();
+      // React puts focus back on the element it saw focused before this commit (inside the closing view) right after the cleanup,
+      // so the opener is focused once more after the commit, unless the user has moved focus elsewhere meanwhile.
+      setTimeout(() => {
+        const now = document.activeElement;
+        if (previous.isConnected && (!now || now === document.body || el.contains(now))) previous.focus();
+      }, 0);
     };
   }, [ref, active, trap]);
 }
