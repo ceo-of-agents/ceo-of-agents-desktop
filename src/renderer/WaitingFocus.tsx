@@ -25,6 +25,8 @@ interface Props {
   /** The org's waiting items (parsed ones only), in any order. */
   items: WaitingItem[];
   onClose(): void;
+  /** Start on this item (a card click, a code in the chat). A new `nonce` moves a view that is still on screen to it as well. */
+  startAt?: { code: string; nonce: number } | null;
   /** Reply and Answer: the view closes and the chief of staff tab opens with the item as a chip in the composer. */
   onReply(code: string | null, text?: string): void;
 }
@@ -42,7 +44,7 @@ type Dir = 'next' | 'previous';
 
 const ACTION_LABEL: Record<string, string> = { approve: 'waiting.approve', decline: 'waiting.decline', done: 'waiting.done', answer: 'waiting.answer', reply: 'waiting.reply' };
 
-function FocusBody({ state, orgId, items, onClose, onReply }: Props & { state: 'open' | 'closed' }) {
+function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const sheet = useRef<HTMLDivElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
@@ -57,7 +59,14 @@ function FocusBody({ state, orgId, items, onClose, onReply }: Props & { state: '
 
   // Where the view stands: kept by the item's code, so a re-read of the hq never moves it.
   const nav = useRef<FocusPosition | null>(null);
-  if (nav.current === null) nav.current = openingPosition(deck, rememberedCode(orgId));
+  const appliedStart = useRef<number | null>(null);
+  if (nav.current === null) {
+    nav.current = openingPosition(deck, startAt?.code ?? rememberedCode(orgId));
+    appliedStart.current = startAt?.nonce ?? null;
+  } else if (startAt && startAt.nonce !== appliedStart.current) {
+    nav.current = openingPosition(deck, startAt.code);
+    appliedStart.current = startAt.nonce;
+  }
   const pos = resolveFocus(deck, nav.current);
   nav.current = pos;
   const cur = deck.length > 0 ? deck[pos.index] : null;
@@ -259,7 +268,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One item, large: meta row, text, status, link chips and, for a decide item, its card. Without `onOption` the options are listed, not buttons (the read-only detail view). */
+/** One item, large: meta row, text, status, link chips and, for a decide item, its card. Without `onOption` the options are listed, not buttons. */
 export function SlideContent({ item, childCount, onOption }: { item: WaitingItem; childCount: number; onOption?(key: string): void }) {
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);

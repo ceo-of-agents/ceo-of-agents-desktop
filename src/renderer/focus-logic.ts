@@ -70,6 +70,18 @@ export function openingPosition(deck: readonly WaitingItem[], code: string | nul
   return resolveFocus(deck, { code, index: 0 });
 }
 
+/**
+ * The code the view should start on for a request to open `code` (a code in the chat, a card of the panel): the item itself when it is
+ * in the deck, the first child in the deck for a `{wait}` group heading (it has no slide), else null (done, acted on, or not in the list).
+ */
+export function startCodeFor(items: WaitingItem[], pendingCodes: ReadonlySet<string>, code: string): string | null {
+  const deck = buildDeck(items, pendingCodes);
+  if (deck.some((i) => i.code === code)) return code;
+  const heading = items.find((i) => i.code === code);
+  if (heading && !asksTheCeo(heading)) return deck.find((i) => i.parent === code)?.code ?? null;
+  return null;
+}
+
 // ---------- the decision card ----------
 
 /** The option the Recommendation names: the first "(a)"-style key in its text that is one of the options. */
