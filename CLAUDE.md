@@ -6,7 +6,7 @@ This file owns the repo's technical facts. Keep it current when the stack, comma
 
 ## Stack
 - Electron 45, TypeScript (strict), React 18 for the renderer, plain CSS.
-- esbuild bundles four entry points (`scripts/build.mjs`): main process, preload, renderer, and the MCP permission server.
+- esbuild bundles five entry points (`scripts/build.mjs`): main process, preload, renderer, the MCP permission server, and `icon-set.js` (the Lucide icon set, kept out of `renderer.js` and injected by `renderer/look-icon.tsx` on first use).
 - Runtime dependencies besides React: `yaml`, `@tanstack/react-virtual` (virtual list of a long chat), and `react-markdown` with `remark-gfm` (assistant messages render GitHub-flavored Markdown; no raw HTML, https links only, images never loaded; rules in `src/renderer/markdown-safety.ts`).
 - Tests: vitest (node environment). Lint: eslint 9 flat config with typescript-eslint, plus `tsc --noEmit`.
 
