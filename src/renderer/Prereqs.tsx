@@ -1,34 +1,42 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
-import { t } from '../shared/strings';
+import { t, tn } from '../shared/strings';
 import { api } from './api';
+import { writeClipboard } from './copy-logic';
 import { Check, X } from './icons';
-import { type PrereqId } from './logic';
 import { isWindows } from './platform';
-import { prereqMark, prereqMarkKey, type PrereqMark } from './panel-logic';
+import { type PrereqMark } from './panel-logic';
+import { requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
 
 interface Props {
-  orgId: string;
+  /** The open org, or null before one exists (the create wizard). */
+  orgId: string | null;
   prereq: PrereqStatus;
   signIn: SignInState;
   pluginAction: PluginActionState | null;
   onRecheck(): void;
+  /** Without an org: whether the plugin's catalog could be read (null while it is being read). Absent: the open org's plugin status is used. */
+  pluginReady?: PluginReady | null;
+  title?: string;
+  subtitle?: string;
 }
 
 /** Longest wait for a recheck before the rows stop saying "Checking…" (a failed check never changes the status). */
 const RECHECK_MAX_MS = 8000;
 
+type Shown = PrereqMark | 'optional';
+
 /** The 20 px status mark of a row (5.14). Pops in (240 ms) when a row turns done; never on the first paint. */
-function Mark({ mark }: { mark: PrereqMark }) {
-  const before = useRef<PrereqMark | null>(null);
+function Mark({ mark }: { mark: Shown }) {
+  const before = useRef<Shown | null>(null);
   const pop = mark === 'done' && before.current !== null && before.current !== 'done';
   useEffect(() => {
     before.current = mark;
   }, [mark]);
   return (
-    <span className={`mark20 ${mark}${pop ? ' pop' : ''}`} key={mark} role="img" aria-label={t(prereqMarkKey(mark))}>
+    <span className={`mark20 ${mark}${pop ? ' pop' : ''}`} key={mark} role="img" aria-label={t(`prereq.status.${mark}`)}>
       {mark === 'done' && <Check size={12} strokeWidth={3} />}
       {mark === 'action' && <span className="bang">!</span>}
       {mark === 'failed' && <X size={12} strokeWidth={3} />}
@@ -37,11 +45,12 @@ function Mark({ mark }: { mark: PrereqMark }) {
   );
 }
 
-function Row({ mark, words, children, actions }: { mark: PrereqMark; words: string; children: ReactNode; actions?: ReactNode }) {
+function Row({ mark, words, purpose, children, actions }: { mark: Shown; words: string; purpose: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <li>
       <Mark mark={mark} />
       <div className="check-body">
+        <div className="check-purpose">{purpose}</div>
         {children}
         <div className={`check-state ${mark}`}>{words}</div>
       </div>
@@ -50,8 +59,13 @@ function Row({ mark, words, children, actions }: { mark: PrereqMark; words: stri
   );
 }
 
-export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Props) {
+/** The text of a failed install, for "Copy details". */
+const failureText = (a: PluginActionState): string => [a.error, a.detail].filter(Boolean).join('\n');
+
+export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, pluginReady, title, subtitle }: Props) {
   const [rechecking, setRechecking] = useState(false);
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const windows = isWindows();
   // A recheck shows "Checking…" on the rows that are not done until the new status arrives.
   useEffect(() => setRechecking(false), [prereq.checkedAt]);
   useEffect(() => {
@@ -63,56 +77,43 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
     setRechecking(true);
     onRecheck();
   };
-  const { claude, git, plugin } = prereq;
   const installing = pluginAction?.running && pluginAction.action === 'install';
-  const mark = (id: PrereqId) => prereqMark(id, prereq, signIn, pluginAction, rechecking);
-  const words = (m: PrereqMark, id?: PrereqId) => (id === 'signin' && m === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(prereqMarkKey(m)));
+  const rows = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, pluginReady });
+  const left = requirementsLeft(rows).length;
+  const words = (r: Requirement) => (r.id === 'signin' && r.mark === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(`prereq.status.${r.mark}`));
+  const text = (r: Requirement) => t(r.textKey, r.textVars);
+  const linkOf = (r: Requirement) =>
+    r.link && (
+      <a
+        href={r.link.url}
+        className="link"
+        onClick={(e) => {
+          e.preventDefault();
+          void api().openExternal(r.link?.url as string);
+        }}
+      >
+        {t(r.link.labelKey)}
+      </a>
+    );
+  const copy = (text: string) => void writeClipboard(text).then((ok) => setCopied(ok ? 'copied' : 'failed'));
 
-  const claudeText = !claude.found
-    ? t(claude.shimOnly ? 'claude.shimOnly' : 'claude.missing')
-    : !claude.supported
-      ? t('claude.unsupported', { version: claude.version ?? '?', range: claude.range })
-      : t('prereq.claude.ok', { version: claude.version ?? '?' });
-
-  const pluginText = !plugin
-    ? t('prereq.plugin.none')
-    : plugin.state === 'ok'
-      ? t(plugin.source === 'bundled' ? 'prereq.plugin.bundled' : 'prereq.plugin.ok')
-      : plugin.state === 'missing'
-        ? t('prereq.plugin.missing')
-        : plugin.state === 'enabled-not-installed'
-          ? t('prereq.plugin.enabledNotInstalled')
-          : t('prereq.plugin.unknown');
-
-  const mClaude = mark('claude');
-  const mSignin = mark('signin');
-  const mGit = mark('git');
-  const mPlugin = mark('plugin');
-
-  return (
-    <div className="prereqs">
-      <h1>{t('prereq.title')}</h1>
-      <p className="muted">{t('prereq.subtitle')}</p>
-      <ul className="checklist">
+  const rowFor = (r: Requirement) => {
+    if (r.id === 'signin') {
+      return (
         <Row
-          mark={mClaude}
-          words={words(mClaude)}
-        >
-          <div>{claudeText}</div>
-        </Row>
-
-        <Row
-          mark={mSignin}
-          words={words(mSignin, 'signin')}
+          key={r.id}
+          mark={r.mark}
+          words={words(r)}
+          purpose={t(r.purposeKey)}
           actions={
             signIn.running ? (
               <div className="check-actions">
-                <Button small onClick={() => void api().openTerminal()}>{t(isWindows() ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal')}</Button>
+                <Button small onClick={() => void api().openTerminal()}>{t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal')}</Button>
                 <Button small variant="quiet" onClick={() => void api().cancelSignIn()}>{t('prereq.cancel')}</Button>
               </div>
             ) : (
               prereq.signedIn === false && (
-                <Button variant="primary" small onClick={() => void api().signIn()}>{t('prereq.signIn')}</Button>
+                <Button variant="primary" small onClick={() => void api().signIn()}>{t(signIn.error ? 'prereq.signIn.again' : 'prereq.signIn')}</Button>
               )
             )
           }
@@ -133,44 +134,73 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
               ) : (
                 <span className="muted">{t('prereq.signIn.starting')}</span>
               )}
-              <p className="hint">{t(isWindows() ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint')}</p>
+              <p className="hint">{t(windows ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint')}</p>
             </>
           ) : (
             <>
-              <div>{prereq.signedIn === true ? t('prereq.signedIn.ok') : prereq.signedIn === false ? t('prereq.signedIn.no') : t('prereq.signedIn.unknown')}</div>
+              <div>{text(r)}</div>
               {signIn.error && <div className="error-text">{signIn.error}</div>}
             </>
           )}
         </Row>
-
+      );
+    }
+    if (r.id === 'plugin') {
+      const failed = pluginAction?.error && !pluginAction.background ? pluginAction : null;
+      const plugin = prereq.plugin;
+      return (
         <Row
-          mark={mGit}
-          words={words(mGit)}
-        >
-          <div>{!git.found ? t(git.gitForWindowsMissing ? 'prereq.git.missingWindows' : 'prereq.git.missing') : t('prereq.git.ok', { version: git.version ?? '?' })}</div>
-          {git.devToolsMissing && <div className="hint">{t('git.devToolsMissing')}</div>}
-        </Row>
-
-        <Row
-          mark={mPlugin}
-          words={words(mPlugin)}
+          key={r.id}
+          mark={r.mark}
+          words={words(r)}
+          purpose={t(r.purposeKey)}
           actions={
+            orgId &&
             plugin &&
             plugin.state !== 'ok' && (
-              <Button variant="primary" small loading={installing} loadingLabel={t('prereq.plugin.installing')} onClick={() => void api().installPlugin(orgId)}>
-                {t('prereq.plugin.install')}
-              </Button>
+              <div className="check-actions">
+                <Button variant="primary" small loading={installing} loadingLabel={t('prereq.plugin.installing')} onClick={() => void api().installPlugin(orgId)}>
+                  {t(failed ? 'prereq.plugin.tryAgain' : 'prereq.plugin.install')}
+                </Button>
+              </div>
             )
           }
         >
-          <div>{pluginText}</div>
+          <div>{text(r)}</div>
           {plugin?.installed && <div className="hint">{t('prereq.plugin.version', { version: plugin.installed })}</div>}
           {plugin?.belowMinimum && <div className="hint">{t('prereq.plugin.minimum', { minimum: plugin.minimum })}</div>}
-          {pluginAction?.error && !pluginAction.background && <div className="error-text">{pluginAction.error}</div>}
+          {pluginReady && !pluginReady.ok && pluginReady.error && <div className="error-text">{pluginReady.error}</div>}
+          {failed && (
+            <>
+              <div className="error-text">{failed.error}</div>
+              <div className="check-actions">
+                <Button small variant="quiet" onClick={() => copy(failureText(failed))}>
+                  {t(copied === 'copied' ? 'prereq.plugin.copied' : copied === 'failed' ? 'copy.failed' : 'prereq.plugin.copyDetails')}
+                </Button>
+              </div>
+            </>
+          )}
         </Row>
-      </ul>
+      );
+    }
+    return (
+      <Row key={r.id} mark={r.mark} words={r.optional ? t('prereq.status.optional') : words(r)} purpose={t(r.purposeKey)}>
+        <div>{text(r)}</div>
+        {linkOf(r)}
+      </Row>
+    );
+  };
+
+  return (
+    <div className="prereqs">
+      <h1>{title ?? t('prereq.title')}</h1>
+      <p className="muted">{subtitle ?? t('prereq.subtitle')}</p>
+      <ul className="checklist">{rows.map(rowFor)}</ul>
       {/* One "Check again" for the whole list: the rows that need you carry their own primary (Sign in, Install). */}
       <div className="prereqs-foot">
+        <span className="muted check-left" role="status">
+          {left > 0 ? tn('req.left', left) : t('req.allReady')}
+        </span>
         <Button onClick={recheck}>{t('prereq.checkAgain')}</Button>
       </div>
     </div>

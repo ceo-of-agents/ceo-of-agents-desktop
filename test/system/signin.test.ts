@@ -83,7 +83,7 @@ describe('SignInFlow', () => {
     flow.start('/c');
     await vi.advanceTimersByTimeAsync(600000);
     expect(flow.getState().running).toBe(false);
-    expect(flow.getState().error).toMatch(/timed out/);
+    expect(flow.getState().error).toMatch(/did not finish in 10 minutes/);
     expect(done()).toBe(1);
   });
   it('process exit: keeps polling 30 s then errors', async () => {

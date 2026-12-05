@@ -1,8 +1,8 @@
 import { Spinner } from './Spinner';
 
-export type StatusState = 'ok' | 'syncing' | 'attention' | 'degraded' | 'error';
+export type StatusState = 'ok' | 'syncing' | 'neutral' | 'attention' | 'degraded' | 'error';
 
-/** The marks of 5.4: ok dot, syncing arc, attention ring, degraded half ring, error disc with "!". Always with its label (colour is never alone). */
+/** The marks of 5.4: ok dot, neutral dot (a normal state with nothing to do), syncing arc, attention ring, degraded half ring, error disc with "!". Always with its label (colour is never alone). */
 export function StatusMark({ state, label }: { state: StatusState; label: string }) {
   return (
     <span className="status-mark" data-state={state}>

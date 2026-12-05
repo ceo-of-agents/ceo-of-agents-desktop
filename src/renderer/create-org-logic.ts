@@ -2,6 +2,7 @@
 // what a purpose or level change drops, the answers file, the to-dos the CLI wizard would add and the summary rows.
 // The questions, their order and their rules come from the plugin (skills/init-fleet/SKILL.md, schemas/setup-answers.yaml); this
 // module holds no question wording: it returns i18n keys (`createOrg.q.<schemaKey>`, `createOrg.h.<schemaKey>`, `createOrg.err.*`, `createOrg.o.*`).
+import { languageName, systemLanguage } from '../shared/languages';
 import type { GateTier, ModelTier, OrgLevel, OrgPurpose, SetupAnswers, SetupData, SetupDepartment, SetupRepo } from '../shared/setup';
 import { cleanAnswers, SETUP_SCHEMA } from '../shared/setup';
 import { isWindows } from './platform';
@@ -330,6 +331,23 @@ export function deriveOrgId(name: string): string {
 export function renameOrg(d: Draft, name: string): void {
   if (d.id === deriveOrgId(d.name)) d.id = deriveOrgId(name);
   d.name = name;
+}
+
+/**
+ * A valid id to offer when the one typed is not valid: what the name derives; else the typed text made valid
+ * (capital letters and digits only, leading digits dropped, cut to 8). Empty when nothing usable is left.
+ */
+export function suggestOrgId(typed: string, name: string): string {
+  const fromName = deriveOrgId(name);
+  if (fromName) return fromName;
+  const cleaned = typed.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '').slice(0, 8);
+  return cleaned.length >= 2 ? cleaned : '';
+}
+
+/** The draft with both languages preselected from the system's locales when they are still blank (the person can change them). Pure: returns a copy. */
+export function withSystemLanguage(d: Draft, locales: readonly (string | null | undefined)[]): Draft {
+  const code = systemLanguage(locales);
+  return { ...d, language: { chat: d.language.chat || code, files: d.language.files || code } };
 }
 
 /** The agent name a department gets: the id when the display name equals the role name (ignoring case), else the persona slug. Null when nothing usable is left. */
@@ -849,11 +867,11 @@ export function summaryRows(d: Draft, data: SetupData): SummaryBlock[] {
   const add = (step: StepId, rows: SummaryRow[]) => {
     if (rows.length > 0) blocks.push({ step, rows });
   };
-  add('language-profile', [row('language.chat', d.language.chat.trim(), { mono: true }), ...(d.profile ? [choice('ceo.profile', 'profile', d.profile)] : [])]);
+  add('language-profile', [row('language.chat', languageName(d.language.chat.trim())), ...(d.profile ? [choice('ceo.profile', 'profile', d.profile)] : [])]);
   add('purpose-level', [...(d.purpose ? [choice('org.purpose', 'purpose', d.purpose)] : []), ...(d.purpose === 'company' && d.level ? [choice('org.level', 'level', d.level)] : [])]);
   add('name-id', [row('org.name', d.name.trim()), row('org.id', d.id.trim(), { mono: true })]);
   add('about', [row(`about.what.${v}`, d.about.what.trim()), row(`about.why.${v}`, d.about.why.trim()), ...(d.about.stage ? [row(`about.stage.${v}`, d.about.stage, { valueKey: stageKey(d.about.stage) })] : [])]);
-  add('file-language', [row('language.files', d.language.files.trim(), { mono: true })]);
+  add('file-language', [row('language.files', languageName(d.language.files.trim()))]);
   const entries = departmentEntries(d, data);
   add('departments', [entries.length > 0 ? row('departments', entries.map((e) => `${e.role} (${e.id})`).join('\n'), { mono: false }) : d.noDepartments ? row('departments', 'none', { valueKey: 'createOrg.o.none' }) : row('departments', '')]);
   const agents = agentNames(d, data);

@@ -67,3 +67,35 @@ describe('answers and checks', () => {
     expect(fieldId('departments.custom.0.id')).toBe('co-departments-custom-0-id');
   });
 });
+
+import { STAGES, STAGE_MINUTES, currentStage, stageLabelKey, stageStateOf, stageTimeKey, stepUnlockKey } from '../../src/renderer/create-org-flow';
+
+describe('stage bar', () => {
+  it('has the four stages in order, each with a label', () => {
+    expect(STAGES).toEqual(['ready', 'describe', 'build', 'meet']);
+    for (const s of STAGES) expect(table[stageLabelKey(s)], s).toBeTruthy();
+  });
+  it('only the stages with an estimate have a time string', () => {
+    for (const s of STAGES) expect(stageTimeKey(s) === null, s).toBe(STAGE_MINUTES[s] === null);
+    expect(table['createOrg.stage.time']).toContain('{minutes}');
+  });
+  it('picks the stage from the requirements and the run', () => {
+    expect(currentStage({ ready: false, running: false, phase: null })).toBe('ready');
+    expect(currentStage({ ready: true, running: false, phase: null })).toBe('describe');
+    expect(currentStage({ ready: true, running: true, phase: 'working' })).toBe('build');
+    expect(currentStage({ ready: true, running: true, phase: 'failed' })).toBe('build');
+    expect(currentStage({ ready: true, running: true, phase: 'done' })).toBe('meet');
+  });
+  it('marks earlier stages done and later ones to do', () => {
+    expect(STAGES.map((s) => stageStateOf(s, 'build'))).toEqual(['done', 'done', 'current', 'todo']);
+  });
+  it('every step, and the folder, says what it unlocks', () => {
+    for (const s of STEP_IDS) expect(table[stepUnlockKey(s)], s).toBeTruthy();
+  });
+  it('starting languages do not count as answers', async () => {
+    const { withSystemLanguage } = await import('../../src/renderer/create-org-logic');
+    const start = withSystemLanguage(emptyDraft(), ['it-IT']);
+    expect(hasAnswers(start)).toBe(true);
+    expect(hasAnswers(start, start)).toBe(false);
+  });
+});

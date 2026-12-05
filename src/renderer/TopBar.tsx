@@ -14,7 +14,7 @@ import { Tooltip } from './ui/Tooltip';
 import { appUpdateView, healthLabel, leftoverOnly, pluginActions, pluginBadgeView, pluginInstallRetry, shortDateTime } from './logic';
 import { usageView } from './usage-view';
 
-const MARKS: Record<HealthStatus['color'], StatusState> = { green: 'ok', yellow: 'attention', orange: 'degraded', red: 'error' };
+const MARKS: Record<HealthStatus['color'], StatusState> = { green: 'ok', yellow: 'attention', orange: 'neutral', red: 'error' };
 
 function Health({ orgId, health, cosName, askFixPending, onAskFix }: { orgId: string; health: HealthStatus | null; cosName: string; askFixPending: boolean; onAskFix(): void }) {
   const [open, setOpen] = useState(false);

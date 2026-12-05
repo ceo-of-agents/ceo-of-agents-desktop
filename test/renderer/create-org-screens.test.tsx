@@ -7,7 +7,7 @@ import { RunView } from '../../src/renderer/create-org/RunView';
 import { StepList } from '../../src/renderer/create-org/StepList';
 import { AddOrgMenu } from '../../src/renderer/AddOrgMenu';
 import { Welcome } from '../../src/renderer/Sidebar';
-import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, STEP_IDS, type Draft, type StepId } from '../../src/renderer/create-org-logic';
+import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, STEP_IDS, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
 import { EMPTY_FACTS, type SetupData } from '../../src/shared/setup';
 import { t } from '../../src/shared/strings';
 
@@ -62,6 +62,26 @@ describe('controls', () => {
     expect(html).toContain('aria-expanded="true"');
     expect(html).toContain(t('createOrg.q.org.id'));
     expect(html).toContain(t('createOrg.err.orgIdNone'));
+  });
+  it('an id that does not pass comes with a valid one made from the name', () => {
+    const html = render('name-id', { ...emptyDraft(), name: 'Acme Rocket Labs', id: 'acme!!' }, { 'org.id': 'createOrg.err.orgId' });
+    expect(html).toContain(t('createOrg.idSuggest', { id: 'ARL' }));
+    expect(html).toContain(t('createOrg.idUse', { id: 'ARL' }));
+  });
+  it('the id that follows the name is shown in plain words while Advanced options is closed', () => {
+    const html = render('name-id', { ...emptyDraft(), name: 'Acme Labs', id: 'AL' });
+    expect(html).toContain(t('createOrg.idPreview', { id: 'AL' }));
+  });
+  it('both languages are picked from a list of names in their own language, with the system one selected', () => {
+    const d = withSystemLanguage(emptyDraft(), ['it-IT']);
+    for (const step of ['language-profile', 'file-language'] as const) {
+      const html = render(step, d);
+      expect(html, step).toContain('<select');
+      expect(html, step).toContain('>Italiano</option>');
+      expect(html, step).toContain('>Deutsch</option>');
+      expect(html, step).toMatch(/<option value="it" selected="">Italiano<\/option>/);
+      expect(html, step).not.toMatch(/maxLength="2"/);
+    }
   });
   it('personal departments carry the SUGGESTED chip, none of them ticked', () => {
     const html = render('departments', changePurposeOrLevel(emptyDraft(), { purpose: 'personal' }).draft);

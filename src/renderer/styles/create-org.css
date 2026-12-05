@@ -167,3 +167,15 @@
 
 /* Windows has a native title bar: no room to leave for the macOS window buttons. */
 [data-platform='win32'] .co-strip { padding-left: var(--sp-6); }
+
+/* ---------- the stage bar: Get ready, Describe your company, Build, Meet your chief of staff ---------- */
+.co-stages { flex: none; list-style: none; margin: 0; padding: var(--sp-3) var(--sp-5); display: flex; gap: var(--sp-6); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.co-stage { display: flex; align-items: baseline; gap: var(--sp-2); white-space: nowrap; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+.co-stage-n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--connector); font: 600 11px / 1 var(--sans); }
+.co-stage.current { color: var(--text); font-weight: 600; }
+.co-stage.current .co-stage-n { border-color: var(--teal); color: var(--teal); }
+.co-stage.done .co-stage-n { border-color: var(--status-ok); background: var(--status-ok); color: var(--ink); }
+.co-stage-time { color: var(--text-2); font-weight: 400; }
+.co-unlock { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-2); margin-top: calc(-1 * var(--sp-5)); }
+.co-suggest { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+.co-note { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
