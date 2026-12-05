@@ -82,6 +82,15 @@ const writeOldNote = (file: string, text: string): void => {
   const old = new Date(Date.now() - 3_600_000);
   fs.utimesSync(path.join(hq, file), old, old);
 };
+/**
+ * Writes an inbox note during a chat, dated a second after the chat opened. On Windows a file's modified time can lag
+ * the clock by a timer tick (about 16 ms), so a note written right after startTab could look older than the chat.
+ */
+const writeChatNote = (rec: TabInfo, file: string, text: string): void => {
+  fs.writeFileSync(path.join(hq, file), text);
+  const t = new Date(Date.parse(rec.openedAt) + 1000);
+  fs.utimesSync(path.join(hq, file), t, t);
+};
 
 describe('OrgSession tabs', () => {
   it('startTab records persona and role from the hq and persists tabs.json', () => {
@@ -304,7 +313,7 @@ describe('OrgSession hand-over', { timeout: 30_000 }, () => {
     it('it was written earlier in this chat (the hand-over turn writes nothing)', async () => {
       const { org } = setup((n) => ({ FAKE_REPLY: n === 0 ? NOTE : 'processed', FAKE_SID: `S${n}` }));
       const rec = org.startTab('max');
-      fs.writeFileSync(path.join(hq, NOTE), NOTE_ENG); // after the chat opened
+      writeChatNote(rec, NOTE, NOTE_ENG); // after the chat opened
       await org.handOver(rec.tabId);
       expect(await endState(org, rec.tabId)).toMatchObject({ status: 'closed', notePath: NOTE });
     });
@@ -312,7 +321,7 @@ describe('OrgSession hand-over', { timeout: 30_000 }, () => {
     it('the handoff card says "earlier note" when the note was written before the hand-over turn', async () => {
       const early = setup((n) => ({ FAKE_REPLY: n === 0 ? NOTE : 'processed', FAKE_SID: `S${n}` }));
       const rec = early.org.startTab('max');
-      fs.writeFileSync(path.join(hq, NOTE), NOTE_ENG);
+      writeChatNote(rec, NOTE, NOTE_ENG);
       await early.org.handOver(rec.tabId);
       await endState(early.org, rec.tabId);
       await waitFor(() => early.org.cos.info().entries.some((e) => e.kind === 'handoff'));
@@ -375,7 +384,7 @@ describe('OrgSession hand-over', { timeout: 30_000 }, () => {
       const { org } = setup({ FAKE_REPLY: 'done' });
       const bea = org.startTab('bea');
       const max = org.startTab('max');
-      fs.writeFileSync(path.join(hq, NOTE), NOTE_ENG);
+      writeChatNote(max, NOTE, NOTE_ENG);
       (org as any).records.find((r: TabInfo) => r.tabId === bea.tabId).notePath = NOTE; // eslint-disable-line @typescript-eslint/no-explicit-any
       await org.handOver(max.tabId);
       const th = org.thread(`tab:${max.tabId}`)!;
@@ -386,7 +395,7 @@ describe('OrgSession hand-over', { timeout: 30_000 }, () => {
     it('a note of another department is never taken', async () => {
       const { org } = setup({ FAKE_REPLY: 'done' });
       const rec = org.startTab('max');
-      fs.writeFileSync(path.join(hq, NOTE), NOTE_BEA);
+      writeChatNote(rec, NOTE, NOTE_BEA);
       await org.handOver(rec.tabId);
       expect(await endState(org, rec.tabId)).toMatchObject({ status: 'open', notePath: null });
     });
