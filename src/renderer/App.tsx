@@ -709,7 +709,7 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
         />
       )}
-      <CreateOrgView open={createOpen} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => void orgCreated(org, openCos)} />
+      <CreateOrgView open={createOpen} signIn={state.signIn} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => void orgCreated(org, openCos)} />
       {closeAsk && closeAsk.orgId === orgId && askTab && (
         <CloseChatDialog
           open

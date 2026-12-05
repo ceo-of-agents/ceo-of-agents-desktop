@@ -106,6 +106,7 @@
 .status-mark[data-state='ok'] .mark { width: 8px; height: 8px; background: var(--status-ok); }
 .status-mark[data-state='attention'] .mark { width: 8px; height: 8px; border: 2px solid var(--status-attention); }
 .status-mark[data-state='degraded'] .mark { width: 8px; height: 8px; border: 1.5px solid var(--status-degraded); background: linear-gradient(to right, var(--status-degraded) 50%, transparent 50%); }
+.status-mark[data-state='neutral'] .mark { width: 8px; height: 8px; background: var(--connector); }
 .status-mark[data-state='error'] .mark { width: 14px; height: 14px; background: var(--status-error); color: var(--ink); font: 700 10px / 14px var(--sans); text-align: center; }
 .status-mark .mark-label { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); white-space: nowrap; }
 .status-mark[data-state='attention'] .mark-label { color: var(--status-attention); }

@@ -4,6 +4,7 @@ import type { SetupFacts } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { INSTALL_COMMAND, initFleetCommand } from '../create-org-run';
 import { Check, ChevronRight, X } from '../icons';
+import { isWindows } from '../platform';
 import { Markdown } from '../Markdown';
 import { Button } from '../ui/Button';
 import { Fold } from '../ui/Fold';
@@ -132,7 +133,7 @@ export function FailedView({ created, text, answersFile, folder, steps, canRetry
         <>
           <p className="co-help">{t('createOrg.answersFile')}</p>
           <code className="co-path">{answersFile}</code>
-          <p className="muted">{t('createOrg.terminal', { folder })}</p>
+          <p className="muted">{t(isWindows() ? 'createOrg.terminalWindows' : 'createOrg.terminal', { folder })}</p>
           <pre className="co-code">{initFleetCommand(answersFile)}</pre>
         </>
       )}

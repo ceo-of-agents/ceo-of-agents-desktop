@@ -686,3 +686,47 @@ describe('QUESTION_KEYS', () => {
     expect(table['createOrg.step']).toBe('Step {n} of {total}');
   });
 });
+
+import { suggestOrgId, withSystemLanguage } from '../../src/renderer/create-org-logic';
+
+describe('suggestOrgId', () => {
+  it('derives the id from the name first', () => {
+    expect(suggestOrgId('acme!', 'Acme Rocket Labs')).toBe('ARL');
+    expect(suggestOrgId('1', 'Bluebird')).toBe('BLUEBIRD');
+  });
+  it('makes the typed text valid when the name gives nothing', () => {
+    expect(suggestOrgId('acme-co', '')).toBe('ACMECO');
+    expect(suggestOrgId('42 widgets', '')).toBe('WIDGETS');
+    expect(suggestOrgId('averyverylongid', '')).toBe('AVERYVER');
+  });
+  it('returns nothing when nothing usable is left', () => {
+    expect(suggestOrgId('a', '')).toBe('');
+    expect(suggestOrgId('123', '')).toBe('');
+    expect(suggestOrgId('', '')).toBe('');
+  });
+  it('always suggests an id that passes the check', () => {
+    for (const [typed, name] of [['x y', 'Café Roma'], ['--', 'Studio 9'], ['ab_c', '']] as const) {
+      const id = suggestOrgId(typed, name);
+      expect(id, `${typed}/${name}`).toMatch(/^[A-Z][A-Z0-9]{1,7}$/);
+    }
+  });
+});
+
+describe('withSystemLanguage', () => {
+  it('preselects both languages from the system locales without touching the rest', () => {
+    const d = withSystemLanguage(emptyDraft(), ['de-AT', 'en']);
+    expect(d.language).toEqual({ chat: 'de', files: 'de' });
+    expect(d.name).toBe('');
+  });
+  it('falls back to English and keeps a language already chosen', () => {
+    expect(withSystemLanguage(emptyDraft(), ['xx']).language).toEqual({ chat: 'en', files: 'en' });
+    const d = emptyDraft();
+    d.language.chat = 'fr';
+    expect(withSystemLanguage(d, ['it']).language).toEqual({ chat: 'fr', files: 'it' });
+  });
+  it('does not change the draft it was given', () => {
+    const d = emptyDraft();
+    withSystemLanguage(d, ['it']);
+    expect(d.language).toEqual({ chat: '', files: '' });
+  });
+});

@@ -2,6 +2,7 @@
 // No process, no file access: `plugin.ts` feeds it the output of `claude plugin list --json`.
 import path from 'node:path';
 import { t } from '../../shared/strings';
+import { terminalName } from './terminal-name';
 import { compareVersions, parseVersion } from './version';
 
 /** Scopes the app can update by command. `managed` (set by an administrator) is read, never updated. */
@@ -98,13 +99,14 @@ export function stderrTail(s: string, maxLines = 6, maxChars = 800): string {
   return tail.length > maxChars ? `…${tail.slice(-maxChars)}` : tail;
 }
 
-export function describeFailure(f: StepFailure): FailureView {
+export function describeFailure(f: StepFailure, platform: NodeJS.Platform = process.platform): FailureView {
   const detail = stderrTail(f.stderr);
-  const vars = { command: f.command, scope: f.scope ?? '' };
+  const terminal = terminalName(platform);
+  const vars = { command: f.command, scope: f.scope ?? '', terminal };
   const stepKey = f.step === 'update' ? 'plugin.err.step.update' : f.step === 'list' ? 'plugin.err.step.list' : 'plugin.err.step.marketplace';
   const step = t(stepKey, vars);
-  if (isSshFailure(f.stderr)) return { error: t('plugin.err.ssh', { step, command: f.command }), detail };
-  if (f.confirm) return { error: t('plugin.err.updateConfirm'), detail };
+  if (isSshFailure(f.stderr)) return { error: t('plugin.err.ssh', { step, command: f.command, terminal }), detail };
+  if (f.confirm) return { error: t('plugin.err.updateConfirm', { terminal }), detail };
   const hint = f.step === 'update' ? t(f.scope === 'user' ? 'plugin.err.hint.terminal' : 'plugin.err.hint.terminalFolder', vars) : t('plugin.err.hint.terminal', vars);
   return { error: `${step} ${hint}`, detail };
 }

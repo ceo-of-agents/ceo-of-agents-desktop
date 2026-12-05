@@ -136,7 +136,7 @@ describe('bundled plugin in the top bar', () => {
     expect(pluginInstallRetry(bundled, running)).toBe(false);
     const failed: PluginActionState = { running: false, action: 'install', error: 'Could not install', detail: 'network down', background: true };
     const view = pluginBadgeView(bundled, failed, 'Ada', false);
-    expect(view).toMatchObject({ kind: 'error', text: 'The plugin is not set up for Claude Code in a terminal yet. The app keeps working.' });
+    expect(view).toMatchObject({ kind: 'error', text: 'The add-on is not set up for Claude Code outside this app yet. The app keeps working.' });
     expect(view.detail).toBe('Could not install\nnetwork down');
     expect(pluginInstallRetry(bundled, failed)).toBe(true);
     // the manual retry: a step while it runs (and the button stays, loading)

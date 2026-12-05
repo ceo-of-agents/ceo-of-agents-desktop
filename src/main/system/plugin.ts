@@ -5,6 +5,7 @@ import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
 import { run, type RunResult, type Runner } from './exec';
 import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
+import { terminalName } from './terminal-name';
 import { compareVersions, newest, parseVersion } from './version';
 import { t } from '../../shared/strings';
 
@@ -293,7 +294,7 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', 'project'], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
     if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
-      return failure(t('plugin.err.installConfirm'), inst.stderr, inst.stdout);
+      return failure(t('plugin.err.installConfirm', { terminal: terminalName() }), inst.stderr, inst.stdout);
     }
     return failure(t('plugin.err.install'), inst.stderr, inst.stdout);
   }
