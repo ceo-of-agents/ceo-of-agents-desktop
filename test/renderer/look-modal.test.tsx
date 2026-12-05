@@ -148,7 +148,10 @@ describe('tabs', () => {
 
 describe('icon tab', () => {
   it('shows a skeleton first, then the suggested row with the role default first and a grid', async () => {
-    await act(async () => root.render(<LookModal orgId="o" target={dept} displayName="Sam" slot={slot({ roleDefault: { icon: 'scale', colour: 'steel' } })} onClose={onClose} onSaved={onSaved} renderIcon={renderIcon} />));
+    // Synchronous act flushes effects but not the 0 ms timer, so the skeleton is still there.
+    act(() => {
+      root.render(<LookModal orgId="o" target={dept} displayName="Sam" slot={slot({ roleDefault: { icon: 'scale', colour: 'steel' } })} onClose={onClose} onSaved={onSaved} renderIcon={renderIcon} />);
+    });
     expect(q('[data-testid="look-icon-skeleton"]')).not.toBeNull();
     await settle();
     expect(q('[data-testid="look-icon-skeleton"]')).toBeNull();
