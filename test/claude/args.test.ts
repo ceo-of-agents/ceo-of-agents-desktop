@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import en from '../../src/shared/strings/en.json';
 import { buildClaudeArgs } from '../../src/main/claude/args';
 import { APP_SESSION_ENV, APP_SESSION_PROMPT, appSessionEnv } from '../../src/main/config';
 
@@ -120,12 +121,21 @@ describe('buildClaudeArgs', () => {
 });
 
 describe('app session signal', () => {
+  it('names the UI labels as they are in en.json', () => {
+    const labels = en as Record<string, string>;
+    const keys = ['plugin.update', 'settings.apply', 'menu.chat', 'menu.newSession', 'orgchart.menu.chat', 'settings.section.connectors'];
+    for (const k of keys) {
+      expect(labels[k], k).toBeTruthy();
+      expect(APP_SESSION_PROMPT, k).toContain(labels[k]);
+    }
+  });
+
   it('passes the exact append-system-prompt text once, whatever the other options', () => {
     const a = buildClaudeArgs({ permissionMode: 'plan', effort: 'low', mcpConfigJson: '{}', allowedTools: ['A'], agent: 'x', resumeSessionId: 's' });
     expect(a.filter((x) => x === '--append-system-prompt')).toHaveLength(1);
     expect(a[a.indexOf('--append-system-prompt') + 1]).toBe(APP_SESSION_PROMPT);
     expect(APP_SESSION_PROMPT).toBe(
-      '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>).',
+      '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.',
     );
     expect(APP_SESSION_PROMPT.startsWith('[ceo-of-agents] app session')).toBe(true);
   });

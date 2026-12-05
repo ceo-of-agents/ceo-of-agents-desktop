@@ -35,9 +35,11 @@ export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]:
 /**
  * Passed with `--append-system-prompt` on every chat session the app starts. The plugin recognises the line by its prefix
  * `[ceo-of-agents] app session`, so keep the prefix as it is. Never changes between messages, so it never restarts a session.
+ * The text names UI labels from `src/shared/strings/en.json` (plugin.update "Update", settings.apply "Apply now", menu.newSession "New Session",
+ * orgchart.menu.chat "Open chat", settings.section.connectors) and must change when they change; a test keeps them in sync.
  */
 export const APP_SESSION_PROMPT =
-  '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>).';
+  '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.';
 
 /** Development overrides, read from the environment. */
 export const DEV = {
