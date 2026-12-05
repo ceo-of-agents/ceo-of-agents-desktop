@@ -16,8 +16,18 @@
 [data-platform='win32'] .sidebar { padding-top: var(--sp-3); }
 [data-platform='win32'] .sidebar::after { top: 0; }
 .sidebar-title { margin: 0; height: var(--h-control-s); flex: none; width: 100%; text-align: center; color: var(--muted); font: 600 var(--fs-label) / var(--lh-label) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
-/* The list scrolls when many orgs do not fit, so the bottom group never moves. The 4 px on top leave room for the waiting badge above the first tile. */
-.sidebar-orgs { position: relative; width: 100%; flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-3); align-items: center; }
+/* The list takes the height left between the title and the bottom group and scrolls on its own (flex-basis 0 and min-height 0 let it shrink below its content),
+   so it never depends on what the bottom group holds. The 4 px on top leave room for the waiting badge above the first tile. The scrollbar is hidden (it would push
+   the tiles off-centre in the 72 px rail): wheel, trackpad and keyboard still scroll, and the fade below is the cue. */
+.sidebar-orgs {
+  --rail-fade: var(--sp-9);
+  position: relative; width: 100%; flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: var(--sp-2);
+  scroll-padding: var(--sp-2) 0 var(--rail-fade);
+  display: flex; flex-direction: column; gap: var(--sp-3); align-items: center;
+}
+.sidebar-orgs::-webkit-scrollbar { display: none; }
+/* More tiles below: they fade out above the divider instead of being cut. Absent at the end of the list, so the last tile is fully opaque. */
+.sidebar-orgs[data-fade-bottom] { mask-image: linear-gradient(to bottom, black calc(100% - var(--rail-fade)), transparent); }
 .rail-item { display: contents; }
 .sidebar-bottom { margin-top: auto; flex: none; width: 100%; display: flex; flex-direction: column; align-items: center; }
 .sidebar-divider { width: 40px; height: 1px; margin: var(--sp-3) 0; border: 0; background: var(--line); }
