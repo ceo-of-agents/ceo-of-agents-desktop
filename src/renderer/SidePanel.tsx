@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Department, DepartmentLook, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
+import type { ResolvedLook } from '../shared/looks';
+import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { DeptTile } from './DeptTile';
@@ -43,8 +44,8 @@ interface Props {
   onChat(agent: string): void;
   /** Opens the Org chart view (in place of the thread). */
   onOpenChart(): void;
-  /** The tile of each department from `app-look.yaml`, by department id (missing: initials). */
-  looks: Record<string, DepartmentLook | null>;
+  /** The resolved look of each department, by department id (missing: neutral initials). */
+  looks: Record<string, ResolvedLook | null>;
   /** The chief of staff's dispatches of this org (running ones and ended ones not yet seen); shown under each department's row. */
   dispatches?: Dispatch[];
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */

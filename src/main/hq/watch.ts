@@ -10,6 +10,7 @@ export function classify(relPath: string): HqChange | null {
   if (p === 'org.yaml' || p === 'CLAUDE.md') return 'org';
   if (p === '.claude/agents' || p.startsWith('.claude/agents/')) return 'agents';
   if (/^departments\/[^/]+\/app-look\.yaml$/.test(p)) return 'look';
+  if (p === 'company/looks.yaml' || p === 'company/avatars' || p.startsWith('company/avatars/')) return 'look';
   if (p === '.claude/settings.json' || p === '.claude/settings.local.json') return 'settings';
   if (p === 'inbox' || p.startsWith('inbox/')) return 'inbox';
   return null;

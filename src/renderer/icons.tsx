@@ -39,6 +39,9 @@ import {
   ShieldCheck as LShieldCheck,
   Users as LUsers,
   Wallet as LWallet,
+  Workflow as LWorkflow,
+  HeartPulse as LHeartPulse,
+  PiggyBank as LPiggyBank,
   Wrench as LWrench,
   MessageSquare as LMessageSquare,
   PanelRight as LPanelRight,
@@ -87,7 +90,7 @@ export const FolderPlus = withDefaults(LFolderPlus);
 export const FolderOpen = withDefaults(LFolderOpen);
 export const Info = withDefaults(LInfo);
 
-/** The icons a department tile may use (`app-look.yaml`, `DEPARTMENT_ICONS` in `src/shared/app-look.ts`). */
+/** The icons a tile can draw for now: the old list and the role defaults. Any other allowed icon (`look-icons.ts`) shows initials until the full set is loaded (the picker's phase). */
 export const DEPARTMENT_ICON_COMPONENTS: Record<string, ComponentType<LucideProps>> = {
   code: withDefaults(LCode),
   'pen-tool': withDefaults(LPenTool),
@@ -105,4 +108,8 @@ export const DEPARTMENT_ICON_COMPONENTS: Record<string, ComponentType<LucideProp
   search: withDefaults(LSearch),
   'flask-conical': withDefaults(LFlaskConical),
   headphones: withDefaults(LHeadphones),
+  workflow: withDefaults(LWorkflow),
+  'heart-pulse': withDefaults(LHeartPulse),
+  'piggy-bank': withDefaults(LPiggyBank),
+  'folder-open': withDefaults(LFolderOpen),
 };

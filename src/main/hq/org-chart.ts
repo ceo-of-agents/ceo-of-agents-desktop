@@ -4,10 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { own } from '../../shared/own';
 import { t } from '../../shared/strings';
 import type { HqChange } from './watch';
 import { parseOrgYaml } from './parse';
-import { parseAppLook, pickLookFile, type LookFile } from './app-look';
+import { defaultLooksState, looksContextOf, parseLooks, readLooksSource, type LooksSource } from './looks';
 import type { OrgChart, OrgChartWorker } from '../../shared/types';
 
 export interface AgentFile {
@@ -20,7 +21,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 export function emptyChart(error: string | null = null): OrgChart {
-  return { ceo: { roleId: 'ceo', displayName: '' }, cos: { displayName: t('cos.role'), model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error, staleError: null, readAt: null };
+  const cos = { displayName: t('cos.role'), model: null };
+  const ceo = { roleId: 'ceo', displayName: '' };
+  return { ceo, cos, departments: [], looks: defaultLooksState(looksContextOf({ ceo, cos, departments: [] })), workers: { rule: null, types: [] }, tiers: [], problems: [], error, staleError: null, readAt: null };
 }
 
 /** The YAML between the first two `---` lines (CRLF, a BOM and extra keys are fine). `ok` is false when the header is not valid YAML. */
@@ -88,10 +91,10 @@ interface AgentInfo {
 }
 
 /**
- * `lookFiles` are the `departments/<id>/app-look.yaml` files that exist; `warn` gets one list of reasons when the look
- * file (or part of it) is not used. `readAt` is set by `readOrgChart`; this function is pure.
+ * `looks` is what `readLooksSource` found on disk (null: defaults); `warn` gets one list of reasons when a look file (or part
+ * of it) is not used. `readAt` is set by `readOrgChart`; this function is pure.
  */
-export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], lookFiles: LookFile[] = [], warn?: (reasons: string[]) => void): OrgChart {
+export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], looks: LooksSource | null = null, warn?: (reasons: string[]) => void): OrgChart {
   if (!orgYamlText.trim()) return emptyChart(t('orgChart.err.empty'));
   let doc: unknown;
   try {
@@ -128,10 +131,6 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
   };
   const helpers = [...agents.entries()].filter(([stem]) => !departmentAgents.has(stem)).map(([stem]) => stem);
 
-  const ids = org.departments.map((d) => d.id);
-  const lookResult = parseAppLook(pickLookFile(ids, lookFiles), ids);
-  if (lookResult.warnings.length) warn?.(lookResult.warnings);
-
   const departments = org.departments.map((d) => {
     const a = agents.get(d.agent);
     if (!d.displayName) problems.push(t('orgChart.problem.noDisplayName', { id: d.id }));
@@ -149,17 +148,21 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
       agentFile: { found: !!a, name: a?.name ?? null, model: a?.model ?? null },
       agentPath: `.claude/agents/${a?.file ?? `${d.agent}.md`}`,
       workers: names.map((n) => worker(n, model)),
-      look: lookResult.look.get(d.id) ?? null,
     };
   });
 
   const types = helpers.map((stem) => worker(stem, org.models.cos)).sort((a, b) => a.name.localeCompare(b.name));
 
   const ceo = obj(root.ceo);
+  const ceoNode = { roleId: str(ceo.role_id) || 'ceo', displayName: str(ceo.display_name) };
+  const cosNode = { displayName: org.cosName, model: org.models.cos };
+  const lookResult = parseLooks(looks, looksContextOf({ ceo: ceoNode, cos: cosNode, departments }));
+  if (lookResult.warnings.length) warn?.(lookResult.warnings);
   return {
-    ceo: { roleId: str(ceo.role_id) || 'ceo', displayName: str(ceo.display_name) },
-    cos: { displayName: org.cosName, model: org.models.cos },
-    departments,
+    ceo: ceoNode,
+    cos: cosNode,
+    departments: departments.map((d) => ({ ...d, look: own(lookResult.state.departments, d.id)!.resolved })),
+    looks: lookResult.state,
     workers: { rule, types },
     tiers: org.models.tiers,
     problems,
@@ -169,7 +172,7 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
   };
 }
 
-/** A file over this size is not read for the chart (org.yaml: an error; an agent file: a problem; app-look.yaml: initials). */
+/** A file over this size is not read for the chart (org.yaml: an error; an agent file: a problem). */
 export const MAX_FILE_BYTES = 256 * 1024;
 
 /** The text of a file, or `null` when it is over `MAX_FILE_BYTES` (never reads more than the cap plus one byte). Throws like `readFileSync` otherwise. */
@@ -190,10 +193,7 @@ export function readCapped(file: string): string | null {
   }
 }
 
-/** A folder name from org.yaml that is safe to join to a path. */
-const safeSegment = (s: string): boolean => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..';
-
-/** Reads org.yaml, `.claude/agents/*.md` and `departments/<id>/app-look.yaml` of an hq. Never throws: a failure is `error` on an empty chart. */
+/** Reads org.yaml, `.claude/agents/*.md`, the look files and the look pictures of an hq. Never throws: a failure is `error` on an empty chart. */
 export function readOrgChart(hqPath: string, now: Date = new Date()): OrgChart {
   let text: string;
   try {
@@ -221,18 +221,8 @@ export function readOrgChart(hqPath: string, now: Date = new Date()): OrgChart {
   } catch {
     // no agents folder: every department then reports a missing agent file
   }
-  const looks: LookFile[] = [];
-  for (const d of parseOrgYaml(text).departments) {
-    if (!safeSegment(d.id) || looks.some((l) => l.department === d.id)) continue;
-    try {
-      const body = readCapped(path.join(hqPath, 'departments', d.id, 'app-look.yaml'));
-      if (body === null) console.warn(`departments/${d.id}/app-look.yaml is over ${MAX_FILE_BYTES / 1024} KB: not used`);
-      else looks.push({ department: d.id, text: body });
-    } catch {
-      // no look file for this department
-    }
-  }
-  const chart = parseOrgChart(text, files, looks, (reasons) => console.warn(`app-look.yaml not fully used: ${reasons.join('; ')}`));
+  const looks = readLooksSource(hqPath, parseOrgYaml(text).departments.map((d) => d.id));
+  const chart = parseOrgChart(text, files, looks, (reasons) => console.warn(`look files not fully used: ${reasons.join('; ')}`));
   if (chart.error) return chart;
   for (const f of unreadable) chart.problems.push(t('orgChart.problem.agentUnreadable', { file: f }));
   for (const f of tooBig) chart.problems.push(t('orgChart.problem.agentTooBig', { file: f, kb: MAX_FILE_BYTES / 1024 }));

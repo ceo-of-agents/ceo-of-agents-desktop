@@ -2,6 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PlanUsage } from './usage';
+import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
 import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupFolderPick, SetupState } from './setup';
 
@@ -136,14 +137,6 @@ export interface OrgChartWorker {
   description: string;
 }
 
-/** The tile of a department, from the optional `app-look.yaml` (spec section 6). */
-export type DepartmentColour = 'neutral' | 'blue' | 'pink';
-export interface DepartmentLook {
-  /** A Lucide name from the allowed list, or null: the tile shows initials. */
-  icon: string | null;
-  colour: DepartmentColour;
-}
-
 export interface OrgChartDepartment {
   id: string;
   /** Agent name: the persona in lowercase, or the id (`agent` in org.yaml). */
@@ -160,8 +153,8 @@ export interface OrgChartDepartment {
   agentPath: string;
   /** The worker types named in `Agent(...)` on the `tools:` line of its agent file. Empty: no `Agent` tool, no chips. */
   workers: OrgChartWorker[];
-  /** From `app-look.yaml`; null: initials on the plain tile. */
-  look: DepartmentLook | null;
+  /** What its tile shows (`looks.departments[id].resolved`): picture, icon or initials on a colour. */
+  look: ResolvedLook;
 }
 
 /** The static shape of an org, read from org.yaml and `.claude/agents/`. Live status is `OrgChartLive`. */
@@ -169,6 +162,8 @@ export interface OrgChart {
   ceo: { roleId: string; displayName: string };
   cos: { displayName: string; model: string | null };
   departments: OrgChartDepartment[];
+  /** The looks (icon, colour, picture) of the CEO, the chief of staff and every department, resolved. Refreshed when a look file or picture changes. */
+  looks: LooksState;
   /** `rule` is `models.workers` (for example "one-down"); `types` are the agent files that are not a department's (the chief of staff's helpers). */
   workers: { rule: string | null; types: OrgChartWorker[] };
   tiers: string[];
@@ -879,6 +874,20 @@ export interface CoaApi {
   saveOrgIcon(orgId: OrgId, png: string): Promise<OrgIconResult>;
   /** Deletes the org's icon file; ok also when there was none. */
   removeOrgIcon(orgId: OrgId): Promise<{ ok: boolean }>;
+  /** The looks of the org read from disk right now (fresh, not the chart's copy): entries as stored, defaults, pictures, resolved looks and file problems. Null for an unknown org. The same state is on `OrgChart.looks` and refreshes with the chart. */
+  getLooks(orgId: OrgId): Promise<LooksState | null>;
+  /** Saves the whole entry of one target in `company/looks.yaml` (one entry only; comments and other entries survive; atomic). `opts.expected` is the entry the editor started from (`LookSlot.entry`): another entry on disk is a `conflict` carrying it, unless `opts.force`. The app never commits or pushes it. */
+  saveLook(orgId: OrgId, target: LookTarget, entry: LookEntry, opts: LookWriteOptions): Promise<LookSaveResult>;
+  /** Reset to default: removes the target's entry from `company/looks.yaml` and deletes its picture file. Same `opts` as `saveLook`. */
+  resetLook(orgId: OrgId, target: LookTarget, opts: LookWriteOptions): Promise<LookSaveResult>;
+  /** Opens a picker (PNG, JPEG or WebP) and returns the bytes of the choice (regular file, at most 10 MB, type by first bytes) for the renderer to decode and crop; null when cancelled. Nothing is written. */
+  pickPictureSource(orgId: OrgId): Promise<OrgIconPick | null>;
+  /** Writes the 256 x 256 PNG the renderer made (base64, no prefix) to the target's picture path after validating it (PNG signature, at most 1 MB, exact size). Does not change the entry: set `picture: true` with `saveLook`. */
+  savePicture(orgId: OrgId, target: LookTarget, png: string): Promise<OrgIconResult>;
+  /** Deletes the target's picture file; ok also when there was none. Does not change the entry. */
+  removePicture(orgId: OrgId, target: LookTarget): Promise<{ ok: boolean }>;
+  /** The target's picture as a `data:` URL (null when there is none or it is not usable). Cache it by `ResolvedLook.pictureStamp`. */
+  getLookPicture(orgId: OrgId, target: LookTarget): Promise<string | null>;
   /** The CEO's voice file in the hq (`ceo.voice` of org.yaml, default `company/ceo-voice.md`). Never throws; `exists` is false when there is none. */
   getVoice(orgId: OrgId): Promise<VoiceInfo>;
   /** Writes the voice file in the hq (atomic; creates the folders). Refused with `conflict` when the file changed since `expectedVersion` (the token `getVoice` gave). The app never commits or pushes it. */

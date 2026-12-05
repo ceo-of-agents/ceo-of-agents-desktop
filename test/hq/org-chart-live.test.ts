@@ -39,6 +39,17 @@ describe('classify', () => {
     expect(classify('departments/design-brand/charter.md')).toBeNull();
     expect(classify('departments/a/b/app-look.yaml')).toBeNull();
   });
+  it('the looks file and the avatars are look changes', () => {
+    expect(classify('company/looks.yaml')).toBe('look');
+    expect(classify('company\\looks.yaml')).toBe('look');
+    expect(classify('company/avatars')).toBe('look');
+    expect(classify('company/avatars/ceo.png')).toBe('look');
+    expect(classify('company/avatars/departments/legal.png')).toBe('look');
+    expect(classify('company\\avatars\\departments\\legal.png')).toBe('look');
+    expect(classify('company/looks.yaml.bak')).toBeNull();
+    expect(classify('company/avatars-old/ceo.png')).toBeNull();
+    expect(classify('company/icon.png')).toBe('icon');
+  });
   it('only org, agents and look changes affect the chart', () => {
     expect(['state', 'org', 'agents', 'look', 'inbox'].filter((k) => affectsChart(k as never))).toEqual(['org', 'agents', 'look']);
   });
@@ -85,7 +96,26 @@ describe('last good chart', () => {
     const tr = new ChartTracker(hq);
     tr.read();
     fs.writeFileSync(path.join(hq, 'departments', 'design-brand', 'app-look.yaml'), 'version: 1\ndepartments:\n  engineering: {icon: wrench, colour: pink}\n');
-    expect(tr.changed()?.departments[0].look).toEqual({ icon: 'wrench', colour: 'pink' });
+    expect(tr.changed()?.departments[0].look).toMatchObject({ icon: 'wrench', fill: '#F472B6' });
+  });
+
+  it('a change to company/looks.yaml or to a picture is a chart change, and the new file wins over the old one', () => {
+    const tr = new ChartTracker(hq);
+    tr.read();
+    fs.mkdirSync(path.join(hq, 'company', 'avatars'), { recursive: true });
+    fs.writeFileSync(path.join(hq, 'company', 'looks.yaml'), 'schema: looks/1\ncos:\n  colour: "#112233"\n');
+    expect(tr.changed()?.looks.cos.resolved.fill).toBe('#112233');
+    expect(tr.changed()).toBeNull();
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(25)]);
+    png.writeUInt32BE(13, 8);
+    png.write('IHDR', 12, 'ascii');
+    png.writeUInt32BE(256, 16);
+    png.writeUInt32BE(256, 20);
+    fs.writeFileSync(path.join(hq, 'company', 'avatars', 'ceo.png'), png);
+    const withPicture = tr.changed();
+    expect(withPicture?.looks.ceo.picture).toMatchObject({ exists: true, valid: true });
+    fs.writeFileSync(path.join(hq, 'company', 'avatars', 'ceo.png'), Buffer.concat([png, Buffer.from('more')]));
+    expect(tr.changed()?.looks.ceo.picture.stamp).not.toBe(withPicture?.looks.ceo.picture.stamp);
   });
 });
 
@@ -145,6 +175,33 @@ describe('live chart updates (temp hq copy, real watcher)', () => {
       w.close();
     }
   }, 40000);
+});
+
+describe('looks refresh without a new session (real watcher)', () => {
+  const waitFor = async (cond: () => boolean, ms: number) => {
+    const end = Date.now() + ms;
+    while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  };
+
+  it('writing company/looks.yaml or a picture emits the chart with the new looks within a second', async () => {
+    const tr = new ChartTracker(hq);
+    tr.read();
+    const emitted: OrgChart[] = [];
+    const w = watchHq(hq, (k) => {
+      if (!affectsChart(k)) return;
+      const c = tr.changed();
+      if (c) emitted.push(c);
+    }, 100);
+    try {
+      await new Promise((r) => setTimeout(r, 400)); // macOS starts a recursive watch asynchronously
+      fs.mkdirSync(path.join(hq, 'company', 'avatars', 'departments'), { recursive: true });
+      fs.writeFileSync(path.join(hq, 'company', 'looks.yaml'), 'schema: looks/1\nceo:\n  colour: lime\n');
+      await waitFor(() => emitted.some((c) => c.looks.ceo.resolved.fill === '#A3E635'), 1000);
+      expect(emitted.some((c) => c.looks.ceo.resolved.fill === '#A3E635')).toBe(true);
+    } finally {
+      w.close();
+    }
+  }, 20000);
 });
 
 describe('a normal save never flashes the stale-chart error (default 200 ms debounce, real watcher)', () => {

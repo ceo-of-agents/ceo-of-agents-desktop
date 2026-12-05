@@ -2,13 +2,15 @@
 // departments Max and Lena). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type {
-  AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, DepartmentLook, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { readOrgChart } from '../../src/main/hq/org-chart';
+import { defaultLooksState } from '../../src/main/hq/looks';
+import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared/looks';
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 
@@ -1053,20 +1055,21 @@ export function buildScenes(): Scene[] {
   const helper = (name: string, description: string, model: string | null = 'sonnet'): OrgChartWorker => ({ name, model, description });
   const reader = helper('reader', 'Read-only helper for bulk reading and research.');
   const worker = helper('worker', 'Hands-on helper for edits, commands and drafts.');
+  const lookOf = (icon: string | null, colour: string): ResolvedLook =>
+    resolveLook({ subject: 'department', name: '', entry: icon ? { icon, colour } : { colour }, roleDefault: CUSTOM_DEFAULT, picture: null });
   const chartDept = (id: string, agent: string, name: string, patch: Partial<OrgChartDepartment> = {}): OrgChartDepartment => ({
     id, agent, displayName: name, catalogRole: id, model: 'opus', agentFile: { found: true, name: agent, model: 'opus' },
-    agentPath: `.claude/agents/${agent}.md`, workers: [reader], look: null, ...patch,
+    agentPath: `.claude/agents/${agent}.md`, workers: [reader], look: lookOf(null, 'neutral'), ...patch,
   });
-  const lookOf = (icon: string | null, colour: DepartmentLook['colour']): DepartmentLook => ({ icon, colour });
   const max = chartDept('engineering', 'max', 'Max', { workers: [reader, worker], look: lookOf('code', 'blue') });
   const lena = chartDept('design-brand', 'lena', 'Lena', { look: lookOf('pen-tool', 'pink') });
-  const extra: Array<[string, string, string, string, OrgChartDepartment['workers'], DepartmentLook | null]> = [
+  const extra: Array<[string, string, string, string, OrgChartDepartment['workers'], ResolvedLook]> = [
     ['legal', 'nora', 'Nora', 'Legal', [], lookOf('scale', 'neutral')],
     ['finance', 'otto', 'Otto', 'Finance', [], lookOf('wallet', 'neutral')],
     ['marketing', 'pia', 'Pia', 'Marketing', [reader], lookOf('megaphone', 'pink')],
     ['support', 'rex', 'Rex', 'Support', [reader, worker], lookOf('headphones', 'blue')],
     ['research', 'sam', 'Sam', 'Research', [reader], lookOf('flask-conical', 'neutral')],
-    ['people', 'tia', 'Tia', 'People', [reader], null],
+    ['people', 'tia', 'Tia', 'People', [reader], lookOf(null, 'neutral')],
   ];
   const moreDepts = extra.map(([id, agent, name, , workers, look]) => chartDept(id, agent, name, { workers, look }));
   const moreRoles = extra.map(([id, agent, name, role]) => ({ id, agent, persona: name, role }) as Department);
@@ -1074,6 +1077,7 @@ export function buildScenes(): Scene[] {
     ceo: { roleId: 'ceo', displayName: '' },
     cos: { displayName: 'Ada', model: 'opus' },
     departments: depts,
+    looks: defaultLooksState({ ceoName: 'You', cosName: 'Ada', departments: depts.map((d) => ({ id: d.id, name: d.displayName, catalogRole: d.catalogRole })) }),
     workers: { rule: 'one-down', types: [reader, worker] },
     tiers: ['opus', 'sonnet', 'haiku'],
     problems: [],

@@ -7,6 +7,7 @@ import type { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID, setupThreadId, type ExpressAnswers, type SetupAnswers } from '../shared/setup';
 import { t } from '../shared/strings';
 import { MAX_ORG_ICON_FILE, readOrgIcon, readOrgIconSource, removeOrgIcon, writeOrgIcon } from './hq/org-icon';
+import { isLookTarget, readLooks, readPicture, removePicture, resetLook, saveLookEntry, writePicture, MAX_PICTURE_FILE } from './hq/looks';
 import { readVoice, writeVoice } from './hq/voice';
 import { threadKey } from './org/org-session';
 import type { AppUpdater } from './system/app-update';
@@ -16,6 +17,7 @@ import { run } from './system/exec';
 import { SignInFlow } from './system/signin';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
+import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
 import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId, VoiceInfo, VoiceSaveResult } from '../shared/types';
 
 export interface IpcDeps {
@@ -115,6 +117,68 @@ export function registerIpc(d: IpcDeps): void {
     const r = removeOrgIcon(hq);
     if (r.ok) d.orgs.emitOrgs();
     return r;
+  });
+  // ---- Looks (icon, colour, picture) of the CEO, the chief of staff and the departments. The renderer is not trusted:
+  // the org, the target and the options are checked here, paths are built in `hq/looks.ts` from the key only.
+  const looksFor = (orgId: unknown, target?: unknown): { hq: string; ctx: LooksContext } | null => {
+    const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;
+    const ctx = hq ? d.orgs.looksContext(orgId as string) : null;
+    if (!hq || !ctx) return null;
+    if (target !== undefined && !isLookTarget(target)) return null;
+    return { hq, ctx };
+  };
+  const writeOpts = (o: unknown): LookWriteOptions | null => {
+    if (!o || typeof o !== 'object') return null;
+    const { expected, force } = o as { expected?: unknown; force?: unknown };
+    if (expected !== null && (typeof expected !== 'object' || Array.isArray(expected))) return null;
+    return { expected: expected as LookEntry | null, force: force === true };
+  };
+  h('getLooks', (orgId: OrgId): LooksState | null => {
+    const l = looksFor(orgId);
+    return l ? readLooks(l.hq, l.ctx) : null;
+  });
+  h('saveLook', (orgId: OrgId, target: LookTarget, entry: LookEntry, opts: LookWriteOptions): LookSaveResult => {
+    const l = looksFor(orgId, target);
+    const o = writeOpts(opts);
+    if (!l || !o) return { ok: false, error: 'writeFailed' };
+    const r = saveLookEntry(l.hq, l.ctx, target, entry, o);
+    if (r.ok) d.orgs.refreshLooks(orgId);
+    return r;
+  });
+  h('resetLook', (orgId: OrgId, target: LookTarget, opts: LookWriteOptions): LookSaveResult => {
+    const l = looksFor(orgId, target);
+    const o = writeOpts(opts);
+    if (!l || !o) return { ok: false, error: 'writeFailed' };
+    const r = resetLook(l.hq, l.ctx, target, o);
+    d.orgs.refreshLooks(orgId); // the entry may be gone even when the picture could not be deleted
+    return r;
+  });
+  h('pickPictureSource', async (orgId: OrgId): Promise<OrgIconPick | null> => {
+    if (!looksFor(orgId)) return { ok: false, error: 'writeFailed' };
+    const opts = { properties: ['openFile' as const], filters: [{ name: t('looks.picture.filter'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }] };
+    const w = d.win();
+    const r = w && !w.isDestroyed() ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts);
+    if (r.canceled || !r.filePaths[0]) return null;
+    return readOrgIconSource(r.filePaths[0]);
+  });
+  h('savePicture', (orgId: OrgId, target: LookTarget, png: string): OrgIconResult => {
+    const l = looksFor(orgId, target);
+    if (!l || typeof png !== 'string') return { ok: false, error: 'writeFailed' };
+    if (png.length > Math.ceil((MAX_PICTURE_FILE * 4) / 3) + 4) return { ok: false, error: 'tooLarge' };
+    const r = writePicture(l.hq, l.ctx, target, Buffer.from(png, 'base64'));
+    if (r.ok) d.orgs.refreshLooks(orgId);
+    return r;
+  });
+  h('removePicture', (orgId: OrgId, target: LookTarget) => {
+    const l = looksFor(orgId, target);
+    if (!l) return { ok: false };
+    const r = removePicture(l.hq, l.ctx, target);
+    if (r.ok) d.orgs.refreshLooks(orgId);
+    return r;
+  });
+  h('getLookPicture', (orgId: OrgId, target: LookTarget): string | null => {
+    const l = looksFor(orgId, target);
+    return l ? readPicture(l.hq, target) : null;
   });
   h('getVoice', (orgId: OrgId): VoiceInfo => {
     const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;

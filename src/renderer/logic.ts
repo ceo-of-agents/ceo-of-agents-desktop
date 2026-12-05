@@ -4,6 +4,7 @@ import type {
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
   EffortLevel, PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
 } from '../shared/types';
+import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
 import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
@@ -561,12 +562,7 @@ export function permissionsFor(s: AppState, orgId: OrgId, threadId: ThreadId): P
   return s.permissions.filter((p) => p.orgId === orgId && p.threadId === threadId);
 }
 
-export function initials(name: string): string {
-  const words = name.trim().split(/[\s_-]+/).filter(Boolean);
-  if (words.length === 0) return '?';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
-}
+export const initials = initialsOf;
 
 export type WaitingButton = 'approve' | 'decline' | 'done' | 'answer' | 'reply' | `option:${string}`;
 
@@ -655,6 +651,16 @@ export function fixHqMessage(kind: 'diverged' | 'files'): string {
 /** The request an org's chief of staff gets for an unreadable org.yaml (`detail` is the parser's reason). */
 export function fixOrgYamlMessage(detail: string): string {
   return t('cos.msg.fixOrgYaml', { detail });
+}
+
+/** The request for an entry of `company/looks.yaml` with problems (`problems` are the sentences of `lookProblemText`, joined). */
+export function fixLookMessage(name: string, problems: string[]): string {
+  return t('cos.msg.fixLook', { name, problems: problems.join('; ') });
+}
+
+/** The request for a look file with a problem (`problems` are the sentences of `lookFileProblemText`, joined). */
+export function fixLooksFileMessage(problems: string[]): string {
+  return t('cos.msg.fixLooksFile', { problems: problems.join('; ') });
 }
 
 /** The request for a department whose agent file is missing. */

@@ -1,9 +1,9 @@
-// `departments/<id>/app-look.yaml`: an optional file from a design department that gives the department tiles an icon
-// and a glyph colour (org chart spec section 6). Pure parsing; never throws. A bad item falls back to initials on its
-// own and adds a warning; the user sees no error.
+// The old look file `departments/<id>/app-look.yaml` (org chart spec section 6), still read when `company/looks.yaml`
+// is absent. Pure parsing; never throws. A bad item is left out and adds a warning. Colours `neutral`, `blue` and `pink`
+// are swatch names of the new palette; an icon must pass the same allow test as in the new file.
 import { parse as parseYaml } from 'yaml';
-import { DEPARTMENT_COLOURS, DEPARTMENT_ICONS } from '../../shared/app-look';
-import type { DepartmentColour, DepartmentLook } from '../../shared/types';
+import { isIconAllowed } from '../../shared/look-icons';
+import type { LookEntry } from '../../shared/looks';
 
 export interface LookFile {
   /** The department whose folder holds the file. */
@@ -11,12 +11,15 @@ export interface LookFile {
   text: string;
 }
 
-export interface LookResult {
-  /** By department id (a Map: ids such as `constructor` are plain keys); a department missing here shows paper initials. */
-  look: Map<string, DepartmentLook>;
-  /** Why something fell back, for one console warning. */
+export interface LegacyLookResult {
+  /** By department id, in file order (a Map: ids such as `constructor` are plain keys). Only the fields the file gave. */
+  entries: Map<string, LookEntry>;
+  /** Why something was left out, for one console warning. */
   warnings: string[];
 }
+
+/** The colours the old file knew. */
+export const LEGACY_COLOURS: readonly string[] = ['neutral', 'blue', 'pink'];
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 /** A named field of a parsed YAML mapping, own properties only. */
@@ -31,8 +34,8 @@ export function pickLookFile(departmentIds: string[], files: LookFile[]): LookFi
   return null;
 }
 
-export function parseAppLook(file: LookFile | null, departmentIds: string[]): LookResult {
-  const out: LookResult = { look: new Map(), warnings: [] };
+export function parseLegacyLook(file: LookFile | null, departmentIds: string[]): LegacyLookResult {
+  const out: LegacyLookResult = { entries: new Map(), warnings: [] };
   if (!file) return out;
   const where = `departments/${file.department}/app-look.yaml`;
   let doc: unknown;
@@ -56,16 +59,19 @@ export function parseAppLook(file: LookFile | null, departmentIds: string[]): Lo
     const rawIcon = field(entry, 'icon');
     const rawColour = field(entry, 'colour');
     const icon = rawIcon === undefined || rawIcon === null ? null : String(rawIcon).trim();
-    const colour = rawColour === undefined || rawColour === null ? 'neutral' : String(rawColour).trim();
-    if (icon !== null && !(DEPARTMENT_ICONS as readonly string[]).includes(icon)) {
+    const colour = rawColour === undefined || rawColour === null ? null : String(rawColour).trim();
+    if (icon !== null && !isIconAllowed(icon)) {
       out.warnings.push(`${where}: unknown icon "${icon}" for ${id}`);
       continue;
     }
-    if (!(DEPARTMENT_COLOURS as readonly string[]).includes(colour)) {
+    if (colour !== null && !LEGACY_COLOURS.includes(colour)) {
       out.warnings.push(`${where}: unknown colour "${colour}" for ${id}`);
       continue;
     }
-    out.look.set(id, { icon, colour: colour as DepartmentColour });
+    const e: LookEntry = {};
+    if (icon !== null) e.icon = icon;
+    if (colour !== null) e.colour = colour;
+    out.entries.set(id, e);
   }
   return out;
 }

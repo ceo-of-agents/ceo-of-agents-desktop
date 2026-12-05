@@ -1,8 +1,8 @@
 // The org's icon: `company/icon.png` in the hq folder (a fixed path, no org.yaml key). It travels with git, but the
 // app never commits or pushes it: it only writes and deletes the file in the working tree. Nothing is kept in userData.
 import fs from 'node:fs';
-import path from 'node:path';
 import { hasImageMagic } from '../../shared/images';
+import { hasPngSignature, openHqFile, pngSize, readOpenFile, removeHqFile, stampOf, writeHqPng } from './hq-image';
 import type { ImageMediaType, OrgIconPick, OrgIconResult } from '../../shared/types';
 
 export const ORG_ICON_PATH = 'company/icon.png';
@@ -15,94 +15,27 @@ export const MAX_ORG_ICON_UPLOAD = 10 * 1024 * 1024;
 /** Source formats the renderer decodes (Electron's nativeImage cannot decode WebP on macOS; Chromium can). */
 export const ORG_ICON_SOURCE_TYPES: readonly ImageMediaType[] = ['image/png', 'image/jpeg', 'image/webp'];
 
-// Windows has no O_NOFOLLOW or O_NONBLOCK: 0 there, and the lstat and realpath checks still apply.
-const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+// Windows has no O_NONBLOCK: 0 there, and the fstat check still applies.
 const NONBLOCK = fs.constants.O_NONBLOCK ?? 0;
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+export { pngSize };
 
-/** True when the bytes start with the full 8-byte PNG signature. */
-function hasPngSignature(b: Uint8Array): boolean {
-  return b.length >= 8 && PNG_SIGNATURE.every((v, i) => b[i] === v);
-}
-
-/** The width and height in the PNG's IHDR chunk (always the first chunk), or null when the header is not one. */
-export function pngSize(b: Uint8Array): { width: number; height: number } | null {
-  if (!hasPngSignature(b) || b.length < 24) return null;
-  const type = String.fromCharCode(b[12], b[13], b[14], b[15]);
-  if (type !== 'IHDR') return null;
-  const u32 = (o: number) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
-  return { width: u32(16), height: u32(20) };
-}
-
-interface IconFile {
-  file: string;
-  stat: fs.Stats;
-}
-
-/** The icon file, opened read-only and non-blocking without following a link at the last step, with its fstat; the caller closes `fd`. Null on any problem. Never throws. */
-function openIcon(hqPath: string): (IconFile & { fd: number }) | null {
-  let fd = -1;
-  try {
-    if (typeof hqPath !== 'string' || !hqPath) return null;
-    const realHq = fs.realpathSync(hqPath);
-    const dir = path.join(realHq, 'company');
-    const file = path.join(dir, 'icon.png');
-    if (!fs.lstatSync(dir).isDirectory()) return null; // lstat: a link is not a directory
-    if (!fs.lstatSync(file).isFile()) return null;
-    if (!fs.realpathSync(file).startsWith(realHq + path.sep)) return null;
-    // O_NOFOLLOW: a link swapped in after the checks above fails the open. O_NONBLOCK: a FIFO swapped in cannot hang it.
-    fd = fs.openSync(file, fs.constants.O_RDONLY | NOFOLLOW | NONBLOCK);
-    // fstat of the open descriptor is what is read, whatever the path points to now.
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_ORG_ICON_FILE) {
-      fs.closeSync(fd);
-      return null;
-    }
-    return { file, stat, fd };
-  } catch {
-    if (fd >= 0) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // already closed
-      }
-    }
-    return null;
-  }
-}
+const ICON_PARTS = ['company', 'icon.png'] as const;
 
 /** `<mtimeMs>-<size>` of a usable icon file, else null. The renderer refetches the icon when it changes. */
 export function orgIconStamp(hqPath: string): string | null {
-  const f = openIcon(hqPath);
+  const f = openHqFile(hqPath, ICON_PARTS, MAX_ORG_ICON_FILE);
   if (!f) return null;
   fs.closeSync(f.fd);
-  return `${Math.round(f.stat.mtimeMs)}-${f.stat.size}`;
+  return stampOf(f.stat);
 }
 
 /** The icon as a `data:image/png;base64,` URL, or null when there is none or it is not a usable PNG. */
 export function readOrgIcon(hqPath: string): string | null {
-  const f = openIcon(hqPath);
+  const f = openHqFile(hqPath, ICON_PARTS, MAX_ORG_ICON_FILE);
   if (!f) return null;
-  try {
-    const bytes = Buffer.alloc(f.stat.size);
-    let got = 0;
-    while (got < bytes.length) {
-      const n = fs.readSync(f.fd, bytes, got, bytes.length - got, got);
-      if (n <= 0) break;
-      got += n;
-    }
-    if (got !== bytes.length || !hasPngSignature(bytes)) return null;
-    return `data:image/png;base64,${bytes.toString('base64')}`;
-  } catch {
-    return null;
-  } finally {
-    try {
-      fs.closeSync(f.fd);
-    } catch {
-      // already closed
-    }
-  }
+  const bytes = readOpenFile(f);
+  return bytes && hasPngSignature(bytes) ? `data:image/png;base64,${bytes.toString('base64')}` : null;
 }
 
 /**
@@ -110,74 +43,12 @@ export function readOrgIcon(hqPath: string): string | null {
  * full PNG signature, at most MAX_ORG_ICON_FILE, and an IHDR of exactly ORG_ICON_SIZE x ORG_ICON_SIZE; nothing else is written.
  */
 export function writeOrgIcon(hqPath: string, png: Buffer): OrgIconResult {
-  try {
-    if (!Buffer.isBuffer(png) || png.length === 0) return { ok: false, error: 'unsupported' };
-    if (png.length > MAX_ORG_ICON_FILE) return { ok: false, error: 'tooLarge' };
-    const size = pngSize(png);
-    if (!size || size.width !== ORG_ICON_SIZE || size.height !== ORG_ICON_SIZE) return { ok: false, error: 'unsupported' };
-
-    const realHq = fs.realpathSync(hqPath);
-    const dir = path.join(realHq, 'company');
-    let dirStat: fs.Stats | null = null;
-    try {
-      dirStat = fs.lstatSync(dir);
-    } catch {
-      dirStat = null;
-    }
-    if (dirStat) {
-      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) return { ok: false, error: 'writeFailed' };
-    } else {
-      fs.mkdirSync(dir);
-    }
-    const file = path.join(dir, 'icon.png');
-    try {
-      if (fs.lstatSync(file).isSymbolicLink()) return { ok: false, error: 'writeFailed' };
-    } catch {
-      // no icon yet
-    }
-    const tmp = `${file}.${process.pid}.tmp`;
-    try {
-      fs.writeFileSync(tmp, png);
-      fs.renameSync(tmp, file);
-    } catch {
-      try {
-        fs.rmSync(tmp, { force: true });
-      } catch {
-        // nothing to clean
-      }
-      return { ok: false, error: 'writeFailed' };
-    }
-    return { ok: true };
-  } catch {
-    return { ok: false, error: 'writeFailed' };
-  }
+  return writeHqPng(hqPath, ICON_PARTS, png, ORG_ICON_SIZE, MAX_ORG_ICON_FILE);
 }
 
 /** Deletes the icon file when it is a regular file (never a link's target). A missing file counts as done. */
 export function removeOrgIcon(hqPath: string): { ok: boolean } {
-  try {
-    const realHq = fs.realpathSync(hqPath);
-    const dir = path.join(realHq, 'company');
-    const file = path.join(dir, 'icon.png');
-    let dirStat: fs.Stats;
-    try {
-      dirStat = fs.lstatSync(dir);
-    } catch {
-      return { ok: true };
-    }
-    if (!dirStat.isDirectory()) return { ok: false };
-    let stat: fs.Stats;
-    try {
-      stat = fs.lstatSync(file);
-    } catch {
-      return { ok: true };
-    }
-    if (!stat.isFile()) return { ok: false };
-    fs.unlinkSync(file);
-    return { ok: true };
-  } catch {
-    return { ok: false };
-  }
+  return removeHqFile(hqPath, ICON_PARTS);
 }
 
 /**
