@@ -9,7 +9,7 @@ import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
-import { initBundledPlugin } from './system/bundled-plugin';
+import { bundledPlugin, initBundledPlugin } from './system/bundled-plugin';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     onRunningChange: () => guard?.changed(),
     notify,
   });
-  void runSmokeIfRequested(() => orgs.refreshPrereqs(null), { packaged: app.isPackaged }); // CI smoke test only (COA_SMOKE_FILE)
+  void runSmokeIfRequested(() => orgs.refreshPrereqs(null), { packaged: app.isPackaged, bundledPlugin }); // CI smoke test only (COA_SMOKE_FILE)
 
   // The "Create a new org" wizard: its own session in the new org's folder (see setup/setup-manager.ts).
   const setup = new SetupManager({

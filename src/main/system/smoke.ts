@@ -1,5 +1,6 @@
 // CI smoke hook: when COA_SMOKE_FILE names an absolute path, the first prerequisite check at startup is written there as a small JSON report.
 // Only the fields below are written: no account data, no paths other than the claude binary's.
+// Fields: ok, platform, packaged, claude { found, path, version, supported }, git { found, version }, bundledPlugin { found, version }.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -11,18 +12,27 @@ export interface SmokeOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   packaged: boolean;
+  /** The plugin bundled in the app (null when none); only its version is reported. */
+  bundledPlugin?: () => { version: string } | null;
 }
 
 /** Writes the report (tmp file, then rename) when the env asks for it. Returns whether it wrote. Never throws. */
 export function writeSmokeReport(status: PrereqStatus, o: SmokeOptions): boolean {
   const file = (o.env ?? process.env)[SMOKE_FILE_ENV];
   if (!file || !path.isAbsolute(file)) return false;
+  let bundled: { version: string } | null = null;
+  try {
+    bundled = o.bundledPlugin?.() ?? null;
+  } catch {
+    bundled = null;
+  }
   const report = {
     ok: true,
     platform: o.platform ?? process.platform,
     packaged: o.packaged,
     claude: { found: status.claude.found, path: status.claude.path, version: status.claude.version, supported: status.claude.supported },
     git: { found: status.git.found, version: status.git.version },
+    bundledPlugin: { found: bundled !== null, version: bundled?.version ?? null },
   };
   try {
     const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;

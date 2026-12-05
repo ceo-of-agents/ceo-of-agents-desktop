@@ -26,12 +26,28 @@ describe('findBundledPlugin', () => {
     writePlugin(path.join(root, 'p'), '0.28.0');
     expect(findBundledPlugin({ env: { [BUNDLED_PLUGIN_ENV]: path.join(root, 'p') }, app: null })).toEqual({ dir: path.join(root, 'p'), version: '0.28.0' });
   });
-  it('uses Resources/plugin/ceo-of-agents of a packaged build', () => {
-    const resources = path.join(root, 'CEO of Agents.app', 'Contents', 'Resources');
+  it('finds the plugin in a macOS app bundle, whether or not Electron reports it packaged', () => {
+    // Forward-slash paths: the bundle detection of a macOS build only sees those (fs accepts them on Windows too).
+    const posixRoot = root.replaceAll('\\', '/');
+    const resources = path.posix.join(posixRoot, 'CEO of Agents.app', 'Contents', 'Resources');
     const dir = path.join(resources, 'plugin', 'ceo-of-agents');
     writePlugin(dir, '0.28.0');
-    const app = { execPath: path.join(root, 'CEO of Agents.app', 'Contents', 'MacOS', 'CEO of Agents'), appPath: path.join(resources, 'app'), resourcesPath: resources, isPackaged: false };
+    const app = { execPath: path.posix.join(posixRoot, 'CEO of Agents.app', 'Contents', 'MacOS', 'CEO of Agents'), appPath: path.posix.join(resources, 'app'), resourcesPath: resources };
+    expect(findBundledPlugin({ env: {}, app: { ...app, isPackaged: false } })).toEqual({ dir, version: '0.28.0' });
+    expect(findBundledPlugin({ env: {}, app: { ...app, isPackaged: true } })).toEqual({ dir, version: '0.28.0' });
+  });
+  it('finds the plugin in a Windows install (the renamed exe makes Electron report packaged)', () => {
+    const resources = path.join(root, 'CEO of Agents', 'resources');
+    const dir = path.join(resources, 'plugin', 'ceo-of-agents');
+    writePlugin(dir, '0.28.0');
+    const app = { execPath: path.join(root, 'CEO of Agents', 'CEO of Agents.exe'), appPath: path.join(resources, 'app'), resourcesPath: resources, isPackaged: true };
     expect(findBundledPlugin({ env: {}, app })).toEqual({ dir, version: '0.28.0' });
+  });
+  it('finds nothing in a Windows development run (electron.exe, not packaged)', () => {
+    const resources = path.join(root, 'CEO of Agents', 'resources');
+    writePlugin(path.join(resources, 'plugin', 'ceo-of-agents'), '0.28.0');
+    const app = { execPath: path.join(root, 'CEO of Agents', 'electron.exe'), appPath: path.join(resources, 'app'), resourcesPath: resources, isPackaged: false };
+    expect(findBundledPlugin({ env: {}, app })).toBeNull();
   });
   it('finds nothing in an unpackaged run, or without a manifest version', () => {
     const resources = path.join(root, 'res');
