@@ -74,7 +74,7 @@ describe('Thread holdRestart', () => {
     nextDay();
     await say('two', 2);
     expect(factory.sessions).toHaveLength(1);
-    const held = 'Work is still running in the background: the new session starts with your first message after it has ended.';
+    const held = 'A new session is due, but work is still running in the background, so this message goes to the current session. The new session starts with your first message after that work has ended.';
     expect(th.info().entries.filter((e) => e.kind === 'system').map((e) => e.text)).toEqual([held]);
     hold = false;
     await say('three', 3);
@@ -147,5 +147,34 @@ describe('Thread awaitingReport', () => {
     // the first turn had ended (idle) when the notification arrived, and the report was already pending
     expect(atNotification).toEqual([{ busy: false, awaiting: true }]);
     expect(th.awaitingReport).toBe(false);
+  });
+});
+
+describe('Thread messageStates', () => {
+  it('reports a user message as queued, then taken, from Claude Code lifecycle events, and nothing once answered', async () => {
+    const lifecycle = path.join(__dirname, '..', 'fixtures', 'claude', 'fake-claude-lifecycle.mjs');
+    const spawner: Spawner = (_c, _a, opts) => spawn(process.execPath, [lifecycle], { ...opts, env: { ...process.env, FAKE_SCENARIO: 'queued-behind-long', FAKE_SLOW_MS: '300' } });
+    const states: Array<Record<string, string>> = [];
+    const { th } = make({
+      makeSession: () => new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner, holdMs: 60 }),
+      emit: (e) => {
+        if (e.type === 'thread-state') states.push({ ...e.state.messageStates });
+      },
+    });
+    th.enqueue('question', 'user', { kind: 'user', author: 'You', text: 'question' });
+    const id = th.info().entries.find((e) => e.kind === 'user')!.id;
+    await waitFor(() => states.some((s) => s[id] === 'queued'));
+    await waitFor(() => states.some((s) => s[id] === 'taken'));
+    await waitFor(() => !th.busy);
+    expect(states.map((s) => s[id]).filter(Boolean)[0]).toBe('queued');
+    expect(th.state().messageStates).toEqual({});
+  });
+
+  it('shows no tick for a message when Claude Code sends no lifecycle events (nothing is invented)', async () => {
+    const states: Array<Record<string, string>> = [];
+    const { th, say } = make({ emit: (e) => { if (e.type === 'thread-state') states.push({ ...e.state.messageStates }); } });
+    await say('hello', 1);
+    expect(states.every((s) => Object.keys(s).length === 0)).toBe(true);
+    expect(th.state().messageStates).toEqual({});
   });
 });

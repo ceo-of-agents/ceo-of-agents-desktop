@@ -433,7 +433,7 @@ describe('Thread fresh sessions (the chief of staff)', () => {
     th.enqueue('three', 'user', user('three'));
     await idle(th);
     expect(factory.sessions).toHaveLength(1);
-    expect(sys(th)).toEqual(['Work is still running in the background: the new session starts with your first message after it has ended.']);
+    expect(sys(th)).toEqual(['A new session is due, but work is still running in the background, so this message goes to the current session. The new session starts with your first message after that work has ended.']);
     expect(dividers(th)).toHaveLength(1);
     expect(wire()).toEqual(['START', 'one', 'two', 'three']);
     hold = false;
@@ -446,7 +446,7 @@ describe('Thread fresh sessions (the chief of staff)', () => {
     th.requestNewSession();
     th.enqueue('five', 'user', user('five'));
     await idle(th);
-    expect(sys(th).filter((x) => x.startsWith('Work is still running'))).toHaveLength(2);
+    expect(sys(th).filter((x) => x.startsWith('A new session is due, but work is still running'))).toHaveLength(2);
   });
 
   it('a hold does not apply without a live process', async () => {
@@ -629,7 +629,7 @@ describe('Thread fresh sessions (the chief of staff)', () => {
       o.th.enqueue('d', 'user', user('d'));
       await idle(o.th);
       expect(factory.sessions).toHaveLength(1);
-      expect(sys(o.th)).toEqual(['Work is still running in the background: the new session starts with your first message after it has ended.']);
+      expect(sys(o.th)).toEqual(['A new session is due, but work is still running in the background, so this message goes to the current session. The new session starts with your first message after that work has ended.']);
       expect(wire()).toEqual(['START', 'a', 'b', 'c', 'd']);
       expect(dividers(o.th)).toHaveLength(1);
       hold = false;

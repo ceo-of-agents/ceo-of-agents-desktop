@@ -146,6 +146,9 @@ describe('Thread.onSessionExit', () => {
     sessionId = 'sid';
     reportPending = false;
     lastStderr = '';
+    messageState(): null {
+      return null;
+    }
     constructor(readonly name: string) {
       super();
     }

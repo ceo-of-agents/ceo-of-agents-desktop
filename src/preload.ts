@@ -3,7 +3,7 @@ import type { AppEvent, CoaApi } from './shared/types';
 
 // Each API method maps to one ipcMain.handle channel of the same name (see src/main/ipc.ts).
 const methods = [
-  'listOrgs', 'openOrgDialog', 'activateOrg', 'getOrgView', 'getOrgChart', 'getThread', 'send', 'runCommand', 'cancelCommand', 'getImage', 'getOrgIcon', 'pickOrgIcon', 'saveOrgIcon', 'removeOrgIcon', 'getVoice', 'saveVoice', 'listTabs', 'startTab', 'handOver',
+  'listOrgs', 'openOrgDialog', 'activateOrg', 'getOrgView', 'getOrgChart', 'getThread', 'send', 'runCommand', 'cancelCommand', 'withdrawQueued', 'getImage', 'getOrgIcon', 'pickOrgIcon', 'saveOrgIcon', 'removeOrgIcon', 'getVoice', 'saveVoice', 'listTabs', 'startTab', 'handOver',
   'closeTab',
   'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
   'applySettings',

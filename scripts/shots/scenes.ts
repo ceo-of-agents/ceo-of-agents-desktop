@@ -480,6 +480,21 @@ export function buildScenes(): Scene[] {
   });
 
   scenes.push({
+    name: 'thread-ticks',
+    state: thread(cosThread({
+      entries: [
+        entry('k1', 'user', 'Summarise the open items.', 4 * MIN),
+        entry('k2', 'assistant', 'Two items are open: the release notes and the login typo.', 3 * MIN),
+        entry('k3', 'user', 'Also check the login typo.', 2 * MIN),
+        entry('k4', 'user', 'And tell me when engineering is done.', 1 * MIN),
+      ],
+      busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
+      ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
+    })),
+    steps: [{ waitFor: '.ticks' }],
+  });
+
+  scenes.push({
     name: 'thread-table',
     state: thread(cosThread({ entries: [entry('t1', 'user', 'List the open items.', 3 * MIN), entry('t2', 'assistant', tablesMd, 2 * MIN)] })),
     steps: [{ wait: 400 }],

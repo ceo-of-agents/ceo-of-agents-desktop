@@ -43,6 +43,11 @@
 .msg.user { align-self: flex-end; max-width: 85%; }
 .msg.user .name-line { justify-content: flex-end; }
 .msg.user .when.hover { right: 100%; margin-right: var(--sp-3); }
+.ticks-line { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-2); margin-top: 2px; }
+.ticks { display: inline-flex; color: var(--text-2); line-height: 0; }
+.ticks.taken { color: var(--text); }
+.ticks.withdrawn { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); font-style: italic; }
+.withdraw-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--bg-raised); }
 .plate-user { background: var(--bg-raised); border-radius: var(--r-l) var(--r-l) var(--sp-2) var(--r-l); padding: var(--sp-3) var(--sp-4); white-space: pre-wrap; text-align: left; }
 /* A command the user ran with "!": the user's side, set apart from messages by a mono face and a violet edge. */
 .msg.user.command { width: 85%; }

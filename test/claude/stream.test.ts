@@ -39,9 +39,9 @@ describe('StreamParser', () => {
         line({ type: 'system', subtype: 'init', session_id: 's3', model: ' claude-opus-5-5[1m] ' }) + line({ type: 'system', subtype: 'hook_started', session_id: 's4', model: 'x' }),
     );
     expect(ev).toEqual([
-      { kind: 'init', sessionId: 's1', model: null, mcpFailed: [], mcpServers: [] },
-      { kind: 'init', sessionId: 's2', model: null, mcpFailed: [], mcpServers: [] },
-      { kind: 'init', sessionId: 's3', model: 'claude-opus-5-5[1m]', mcpFailed: [], mcpServers: [] },
+      { kind: 'init', sessionId: 's1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] },
+      { kind: 'init', sessionId: 's2', model: null, mcpFailed: [], mcpServers: [], capabilities: [] },
+      { kind: 'init', sessionId: 's3', model: 'claude-opus-5-5[1m]', mcpFailed: [], mcpServers: [], capabilities: [] },
     ]);
   });
 
@@ -351,5 +351,14 @@ describe('StreamParser sub-agent tool calls', () => {
       { kind: 'sub-activity', parentToolUseId: 'toolu_x' },
       { kind: 'sub-tool-use', parentToolUseId: 'toolu_x', name: 'Write', input: { file_path: 'inbox/a.md' } },
     ]);
+  });
+});
+
+describe('control_response and capabilities', () => {
+  it('reads the capabilities of an init message and the cancelled uuids of a control_response', () => {
+    const feed = (o: unknown) => new StreamParser().feed(JSON.stringify(o) + '\n');
+    expect(feed({ type: 'system', subtype: 'init', session_id: 's', capabilities: ['interrupt_cancel_queued_v1', 7] })).toMatchObject([{ kind: 'init', capabilities: ['interrupt_cancel_queued_v1'] }]);
+    expect(feed({ type: 'control_response', response: { subtype: 'success', request_id: 'r1', response: { still_queued: [], cancelled: ['u1', 'u2'] } } })).toEqual([{ kind: 'control-response', requestId: 'r1', ok: true, cancelled: ['u1', 'u2'] }]);
+    expect(feed({ type: 'control_response', response: { subtype: 'error', request_id: 'r2', error: 'no' } })).toEqual([{ kind: 'control-response', requestId: 'r2', ok: false, cancelled: [] }]);
   });
 });

@@ -367,6 +367,11 @@ export class OrgSession {
     this.thread(threadId)?.cancelCommand(id);
   }
 
+  /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in (see `Thread.withdrawQueued`). */
+  withdrawQueued(threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null> {
+    return this.thread(threadId)?.withdrawQueued() ?? Promise.resolve(null);
+  }
+
   /** An image of a thread entry as a data: URL, or null (see ImageStore.get). */
   getImage(id: string): string | null {
     return this.images.get(id);
