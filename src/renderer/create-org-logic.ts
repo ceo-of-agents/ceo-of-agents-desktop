@@ -82,6 +82,10 @@ export interface Draft {
   roadmap: { mode: 'none' | 'later' | 'board' | null; url: string; statusField: string };
   attribution: { mode: 'default' | 'none' | 'later' | 'custom' | null; commit: string; pr: string };
   enablePlugin: boolean | null;
+  /** The way chosen after the requirements screen: express (four questions, then defaults) or advanced (the full wizard). Null: not chosen yet. */
+  mode: 'express' | 'advanced' | null;
+  /** Express only: the suggested departments of the purpose, or a pick from the list. Null: not answered. */
+  expressDepartments: 'suggested' | 'pick' | null;
 }
 
 const blankDeferrable = (): Deferrable => ({ mode: null, value: '' });
@@ -114,6 +118,8 @@ export function emptyDraft(): Draft {
     roadmap: { mode: null, url: '', statusField: '' },
     attribution: { mode: null, commit: '', pr: '' },
     enablePlugin: null,
+    mode: null,
+    expressDepartments: null,
   };
 }
 
@@ -124,7 +130,14 @@ export const blankRepo = (): DraftRepo => ({ slug: '', role: '', visibility: nul
 // ---------- steps ----------
 
 export const STEP_IDS = ['language-profile', 'purpose-level', 'name-id', 'about', 'file-language', 'departments', 'names', 'gates', 'models', 'policy', 'repos-attribution', 'summary', 'folder'] as const;
-export type StepId = (typeof STEP_IDS)[number];
+/** The steps of the full wizard (Advanced). */
+export type AdvancedStepId = (typeof STEP_IDS)[number];
+/** The express path: its four questions, then its summary of defaults (Folder is shared with the full wizard). */
+export const EXPRESS_STEP_IDS = ['x-language', 'x-purpose', 'x-name', 'x-departments', 'x-summary', 'folder'] as const;
+/** Screens only express uses: the choice of way, and the plugin question opened from "Edit" on the express summary. */
+export type ExpressOnlyStepId = 'mode' | 'x-language' | 'x-purpose' | 'x-name' | 'x-departments' | 'x-summary' | 'x-plugin';
+export type StepId = AdvancedStepId | ExpressOnlyStepId;
+export const isAdvancedStep = (s: StepId): s is AdvancedStepId => (STEP_IDS as readonly string[]).includes(s);
 
 /** The personal-life catalog entries: offered, and kept, only with purpose personal. */
 export const PERSONAL_ONLY: readonly string[] = ['health', 'money', 'paperwork'];
@@ -178,7 +191,7 @@ export const helpKey = (schemaKey: string): string => `createOrg.h.${schemaKey}`
 export const stageKey = (stage: string): string => `createOrg.o.stage.${stage.replace(/\s+/g, '-')}`;
 
 /** The schema keys asked on each step, in the wizard's order. The label of each is `createOrg.q.<key>` and its help `createOrg.h.<key>`. */
-export const QUESTION_KEYS: Record<StepId, string[]> = {
+export const QUESTION_KEYS: Record<AdvancedStepId, string[]> = {
   'language-profile': ['language.chat', 'ceo.profile'],
   'purpose-level': ['org.purpose', 'org.level'],
   'name-id': ['org.name', 'org.id'],
@@ -231,7 +244,7 @@ export const QUESTION_KEYS: Record<StepId, string[]> = {
 };
 
 /** The questions of a step that apply to this draft (a variant or part that does not apply is left out). */
-export function questionsFor(step: StepId, d: Draft): string[] {
+export function questionsFor(step: AdvancedStepId, d: Draft): string[] {
   const a = applicability(d);
   const all = QUESTION_KEYS[step];
   if (step === 'about') {
@@ -642,7 +655,8 @@ export function validateStep(step: StepId, d: Draft, data: SetupData, windows: b
     case 'summary':
       if (d.enablePlugin === null) errors.enable_plugin = ERR.required;
       break;
-    case 'folder':
+    default:
+      // The folder and the screens only express uses (see create-org-express.ts) have no wizard question to check here.
       break;
   }
   return errors;

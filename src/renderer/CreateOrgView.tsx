@@ -13,7 +13,8 @@ import { StageBar } from './create-org/StageBar';
 import { StepList } from './create-org/StepList';
 import { Prereqs } from './Prereqs';
 import { currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber, stepUnlockKey } from './create-org-flow';
-import { changePurposeOrLevel, emptyDraft, stepsFor, todos, toAnswers, validateStep, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
+import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
+import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
 import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
 import { X } from './icons';
 import { initialState, isBlocking, reducer, threadKey } from './logic';
@@ -65,10 +66,10 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   // Both languages start on the system's language (the person can change them).
   const startDraft = useMemo(() => withSystemLanguage(emptyDraft(), navigator.languages?.length ? navigator.languages : [navigator.language]), []);
   const [draft, setDraft] = useState<Draft>(startDraft);
-  const [current, setCurrent] = useState<StepId>('language-profile');
+  const [current, setCurrent] = useState<StepId>('mode');
   const [done, setDone] = useState<StepId[]>([]);
   const [attention, setAttention] = useState<StepId[]>([]);
-  const [visited, setVisited] = useState<StepId[]>(['language-profile']);
+  const [visited, setVisited] = useState<StepId[]>(['mode']);
   const [notes, setNotes] = useState<Partial<Record<StepId, string>>>({});
   const [errors, setErrors] = useState<Errors>({});
   const [fromSummary, setFromSummary] = useState(false);
@@ -88,7 +89,11 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   const runId = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
 
-  const steps = useMemo(() => stepsFor(draft), [draft]);
+  const steps = useMemo(() => flowSteps(draft), [draft]);
+  // The list and the step count leave out the choice of way; the summary is the express one or the full wizard's.
+  const listed = useMemo(() => listedSteps(draft), [draft]);
+  const express = draft.mode === 'express';
+  const summaryId = summaryStepOf(draft);
 
   // ---- prerequisites: before step 1 the app checks what the run needs, so no answer is wasted
   // Claude Code, sign-in and Git come from the check; the plugin is judged by whether its catalog can be read (the app's own copy counts).
@@ -168,7 +173,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
       setNotes((n) => ({ ...n, [failedStep]: t('createOrg.problemStep') }));
     }
     await stopRun();
-    setCurrent('summary');
+    setCurrent(summaryId);
     setFromSummary(false);
   };
 
@@ -225,20 +230,38 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
 
   const changePurpose = (patch: PurposePatch) => {
     const r = changePurposeOrLevel(draft, patch);
-    const listed = stepsFor(r.draft);
+    const now = flowSteps(r.draft);
     setDraft(r.draft);
     setErrors({});
-    setDone((d) => keepListed(d, listed));
-    setVisited((v) => keepListed(v, listed));
-    setAttention((a) => keepListed(r.affected && !a.includes(r.affected) ? [...a, r.affected] : a, listed));
+    setDone((d) => keepListed(d, now));
+    setVisited((v) => keepListed(v, now));
+    setAttention((a) => keepListed(r.affected && !a.includes(r.affected) ? [...a, r.affected] : a, now));
     if (r.affected) setNotes((n) => ({ ...n, [r.affected as StepId]: t('createOrg.purposeChanged') }));
-    if (listed.length !== steps.length) setAnnounce((a) => ({ text: t('createOrg.stepsChanged', { total: listed.length }), n: a.n + 1 }));
+    if (now.length !== steps.length) setAnnounce((a) => ({ text: t('createOrg.stepsChanged', { total: now.length - 1 }), n: a.n + 1 }));
+  };
+
+  /** Edit from the express summary: the defaults become the draft's answers (so the question shows them), then that question opens. */
+  const editFromSummary = (step: StepId) => {
+    if (express && data) setDraft((d) => withExpressDefaults(d, data));
+    setFromSummary(true);
+    go(step);
+  };
+
+  /** A new way chosen after answers exist keeps them; the steps already passed are not marked done for the other way. */
+  const chooseMode = (fn: (d: Draft) => void) => {
+    const before = draft.mode;
+    update(fn);
+    setDone([]);
+    setAttention([]);
+    setVisited(['mode']);
+    setNotes({});
+    if (before !== null) setAnnounce((a) => ({ text: t('createOrg.modeChanged'), n: a.n + 1 }));
   };
 
   const next = () => {
     if (!data || leaving) return;
     if (current === 'folder') return void create();
-    const errs = validateStep(current, draft, data);
+    const errs = validateFlowStep(current, draft, data);
     const count = Object.keys(errs).length;
     if (count > 0) {
       setErrors(errs);
@@ -249,12 +272,12 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
     setDone((d) => (d.includes(current) ? d : [...d, current]));
     setAttention((a) => a.filter((s) => s !== current));
     setNotes((n) => ({ ...n, [current]: undefined }));
-    if (fromSummary && current !== 'summary') {
+    if (fromSummary && current !== summaryId) {
       setFromSummary(false);
-      return go('summary');
+      return go(summaryId);
     }
-    if (current === 'summary') {
-      const bad = firstInvalid(draft, data);
+    if (current === summaryId) {
+      const bad = express ? firstInvalidExpress(draft, data) : firstInvalid(draft, data);
       if (bad) {
         setAttention((a) => (a.includes(bad.step) ? a : [...a, bad.step]));
         setFromSummary(true);
@@ -268,7 +291,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   };
 
   const back = () => {
-    const to = fromSummary ? 'summary' : prevStep(steps, current);
+    const to = fromSummary ? summaryId : prevStep(steps, current);
     setFromSummary(false);
     if (to) go(to);
   };
@@ -292,7 +315,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
       focusFirstInvalid();
       return;
     }
-    const bad = firstInvalid(draft, data);
+    const bad = express ? firstInvalidExpress(draft, data) : firstInvalid(draft, data);
     if (bad) {
       setAttention((a) => (a.includes(bad.step) ? a : [...a, bad.step]));
       go(bad.step);
@@ -302,7 +325,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
     setStarting(true);
     setStartError(null);
     const r = await api()
-      .startSetup(toAnswers(draft), pick.path)
+      .startSetup(express ? toExpressAnswers(draft, data) : toAnswers(draft), pick.path)
       .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
     setStarting(false);
     if ('error' in r) {
@@ -356,11 +379,12 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
     }
   };
 
-  const total = steps.length;
+  const total = listed.length;
   const name = facts?.orgName ?? draft.name.trim() ?? '';
   const stepFolder = pick?.path ?? '';
-  const todoCount = todos(draft).length;
+  const todoCount = todos(express && data ? withExpressDefaults(draft, data) : draft).length;
   const showSteps = ready;
+  const showList = ready && draft.mode !== null;
   const stage = currentStage({ ready, running: run !== null, phase: phase ?? null });
 
   let main;
@@ -413,12 +437,14 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
       <RunView name={name} phase="working" startedAt={run.startedAt} facts={facts ?? { orgYaml: false, decisionRecord: false, state: false, settings: false, pluginEnabled: false, commit: null, orgName: null, cosName: null }} thread={thread} message={null} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />
     );
   } else {
-    const title = current === 'summary' ? t('createOrg.summaryTitle') : current === 'folder' ? t('createOrg.folderTitle') : t(stepLabelKey(current));
+    const title = current === 'summary' || current === 'x-summary' ? t('createOrg.summaryTitle') : current === 'folder' ? t('createOrg.folderTitle') : t(stepLabelKey(current));
     main = (
       <div className={`co-step${leaving ? ' leaving' : ''}`} key={current}>
-        <p className="co-stepcount" aria-live="polite">
-          {t('createOrg.step', { n: stepNumber(steps, current), total })}
-        </p>
+        {listed.includes(current) ? (
+          <p className="co-stepcount" aria-live="polite">
+            {t('createOrg.step', { n: stepNumber(listed, current), total })}
+          </p>
+        ) : null}
         <h2 className="co-title" tabIndex={-1} ref={titleRef}>
           {title}
         </h2>
@@ -428,10 +454,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
         {current === 'folder' ? (
           <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} />
         ) : (
-          <CreateOrgStep step={current} draft={draft} data={data} errors={errors} update={update} changePurpose={changePurpose} onEdit={(s) => {
-            setFromSummary(true);
-            go(s);
-          }} />
+          <CreateOrgStep step={current} draft={draft} data={data} errors={errors} update={current === 'mode' ? chooseMode : update} changePurpose={changePurpose} onEdit={editFromSummary} />
         )}
       </div>
     );
@@ -447,9 +470,9 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
       </header>
       <StageBar current={stage} />
       <div className="co-body">
-        {showSteps && <StepList steps={steps} current={current} done={done} attention={failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}
+        {showList && <StepList steps={listed} current={current} done={done} attention={failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}
         <div className="co-main" ref={mainRef} onKeyDown={onKey}>
-          <div className={`co-col${showSteps ? '' : ' alone'}`}>{main}</div>
+          <div className={`co-col${showList ? '' : ' alone'}`}>{main}</div>
         </div>
       </div>
       <span className="sr-only" aria-live="polite" key={announce.n}>

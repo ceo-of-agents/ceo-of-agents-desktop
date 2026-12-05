@@ -48,8 +48,9 @@ export const keepListed = (list: readonly StepId[], steps: readonly StepId[]): S
 
 /** The footer's primary label: "Back to summary" while an Edit from the summary is open, else Next (Choose a folder on the summary, Create org on the folder). */
 export function nextLabelKey(step: StepId, fromSummary: boolean): string {
-  if (fromSummary && step !== 'summary' && step !== 'folder') return 'createOrg.backToSummary';
-  if (step === 'summary') return 'createOrg.chooseFolder';
+  const summary = step === 'summary' || step === 'x-summary';
+  if (fromSummary && !summary && step !== 'folder') return 'createOrg.backToSummary';
+  if (summary) return 'createOrg.chooseFolder';
   if (step === 'folder') return 'createOrg.create';
   return 'createOrg.next';
 }

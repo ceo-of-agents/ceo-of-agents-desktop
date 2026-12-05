@@ -4,7 +4,7 @@ import type { PermissionBroker } from './claude/permissions';
 import type { OrgManager } from './org/org-manager';
 import type { RunGuard } from './org/run-guard';
 import type { SetupManager } from './setup/setup-manager';
-import { SETUP_ORG_ID, setupThreadId, type SetupAnswers } from '../shared/setup';
+import { SETUP_ORG_ID, setupThreadId, type ExpressAnswers, type SetupAnswers } from '../shared/setup';
 import { t } from '../shared/strings';
 import { MAX_ORG_ICON_FILE, readOrgIcon, readOrgIconSource, removeOrgIcon, writeOrgIcon } from './hq/org-icon';
 import { readVoice, writeVoice } from './hq/voice';
@@ -203,7 +203,7 @@ export function registerIpc(d: IpcDeps): void {
   h('signInConnector', (orgId: OrgId, name: string) => connectors.signIn(orgId, name));
   h('setupData', () => d.setup.data());
   h('pickSetupFolder', () => d.setup.pickFolder(d.win()));
-  h('startSetup', (answers: SetupAnswers, folder: string) =>
+  h('startSetup', (answers: SetupAnswers | ExpressAnswers, folder: string) =>
     answers && typeof answers === 'object' && typeof folder === 'string' ? d.setup.start(answers, folder) : { error: t('setup.err.noRun') },
   );
   h('sendSetup', (runId: string, text: string) => {

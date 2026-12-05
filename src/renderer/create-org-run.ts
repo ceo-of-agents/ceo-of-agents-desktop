@@ -2,7 +2,7 @@
 // its questions cannot be parsed, so everything here reads only the folder facts (SetupState) and the wizard's own words.
 import type { SetupFacts, SetupState } from '../shared/setup';
 import type { ThreadInfo } from '../shared/types';
-import { QUESTION_KEYS, type StepId } from './create-org-logic';
+import { isAdvancedStep, QUESTION_KEYS, type StepId } from './create-org-logic';
 
 export type RunPhase = 'working' | 'asking' | 'done' | 'failed';
 
@@ -62,7 +62,7 @@ export function problemStep(text: string, steps: readonly StepId[]): StepId | nu
     const parts = token.replace(/\[\d+\]/g, '').split('.');
     for (let n = parts.length; n >= 1; n--) {
       const key = parts.slice(0, n).join('.');
-      const step = steps.find((st) => st !== 'folder' && QUESTION_KEYS[st].includes(key));
+      const step = steps.find((st) => isAdvancedStep(st) && QUESTION_KEYS[st].includes(key));
       if (step) return step;
     }
   }

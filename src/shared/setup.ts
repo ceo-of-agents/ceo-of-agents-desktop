@@ -78,6 +78,36 @@ export interface SetupAnswers {
   enable_plugin: boolean;
 }
 
+/**
+ * The express answers file (`mode: express`): the four answers plus only the defaults the person edited. A key left out takes the
+ * plugin's documented default, so nothing here is guessed by the app.
+ */
+export interface ExpressAnswers {
+  schema: typeof SETUP_SCHEMA;
+  mode: 'express';
+  language: { chat: string; files?: string };
+  /** `id` only when it differs from what the name derives. */
+  org: { purpose: OrgPurpose; name: string; id?: string };
+  /** `suggested`, or a list (empty: no department). */
+  departments: 'suggested' | SetupDepartment[];
+  ceo?: SetupAnswers['ceo'];
+  about?: Partial<SetupAnswers['about']>;
+  names?: Partial<SetupAnswers['names']>;
+  gates?: GatesAnswer;
+  destructive?: 'deny' | 'ask';
+  models?: SetupAnswers['models'];
+  policy?: SetupAnswers['policy'];
+  employer_rules?: string;
+  remote?: SetupAnswers['remote'];
+  repos?: SetupAnswers['repos'];
+  issues_home?: string;
+  roadmap?: SetupAnswers['roadmap'];
+  attribution?: SetupAnswers['attribution'];
+  enable_plugin?: boolean;
+}
+
+export const isExpressAnswers = (a: SetupAnswers | ExpressAnswers): a is ExpressAnswers => (a as { mode?: unknown }).mode === 'express';
+
 // ---------- plugin data shown by the wizard screens ----------
 
 export interface CatalogEntry {
@@ -209,21 +239,62 @@ function ordered(a: SetupAnswers): Record<string, unknown> {
   put('names', { cos: a.names.cos, ceo: a.names.ceo, departments: { ...a.names.departments } });
   put('gates', gates(a.gates));
   put('destructive', a.destructive);
-  const m = a.models;
-  put('models', {
+  put('models', modelsOut(a.models));
+  put('policy', policyOut(a.policy));
+  put('employer_rules', a.employer_rules);
+  put('remote', { hq: a.remote.hq, ...(a.remote.hosted_on ? { hosted_on: a.remote.hosted_on } : {}) });
+  put('policies_repo', a.policies_repo ? { path: a.policies_repo.path, remote: a.policies_repo.remote } : undefined);
+  put('repos', reposOut(a.repos));
+  put('issues_home', a.issues_home);
+  put('roadmap', roadmapOut(a.roadmap));
+  put('attribution', attributionOut(a.attribution));
+  put('enable_plugin', a.enable_plugin);
+  return o;
+}
+
+function modelsOut(m: SetupAnswers['models']): Record<string, unknown> {
+  return {
     cos: m.cos,
     departments: m.departments,
     ...(m.overrides && Object.keys(m.overrides).length > 0 ? { overrides: { ...m.overrides } } : {}),
     ...(m.top_workers && m.top_workers.length > 0 ? { top_workers: [...m.top_workers] } : {}),
-  });
-  put('policy', typeof a.policy === 'object' && a.policy ? { repo: a.policy.repo, local: a.policy.local, pin: a.policy.pin } : a.policy);
+  };
+}
+const policyOut = (p: SetupAnswers['policy']): unknown => (typeof p === 'object' && p ? { repo: p.repo, local: p.local, pin: p.pin } : p);
+const reposOut = (r: SetupAnswers['repos']): unknown => (Array.isArray(r) ? r.map((x) => ({ slug: x.slug, role: x.role, visibility: x.visibility, protected: x.protected, exists: x.exists })) : r);
+const roadmapOut = (r: SetupAnswers['roadmap']): unknown => (typeof r === 'object' && r ? { url: r.url, status_field: r.status_field } : r);
+const attributionOut = (a: SetupAnswers['attribution']): unknown => (typeof a === 'object' ? { commit: a.commit, pr: a.pr } : a);
+
+/** Keys of the express file: schema, mode, the four answers, then each edited default in the schema's order; a key with no value is left out. */
+function orderedExpress(a: ExpressAnswers): Record<string, unknown> {
+  const o: Record<string, unknown> = {};
+  const put = (k: string, v: unknown) => {
+    if (v !== undefined) o[k] = v;
+  };
+  put('schema', SETUP_SCHEMA);
+  put('mode', 'express');
+  put('language', { chat: a.language.chat, ...(a.language.files !== undefined ? { files: a.language.files } : {}) });
+  put('org', { purpose: a.org.purpose, ...(a.org.id !== undefined ? { id: a.org.id } : {}), name: a.org.name });
+  put('ceo', a.ceo ? { profile: a.ceo.profile } : undefined);
+  put('about', a.about && Object.keys(a.about).length > 0 ? { ...(a.about.what !== undefined ? { what: a.about.what } : {}), ...(a.about.why !== undefined ? { why: a.about.why } : {}), ...(a.about.stage !== undefined ? { stage: a.about.stage } : {}) } : undefined);
+  put('departments', a.departments === 'suggested' ? 'suggested' : a.departments.map(department));
+  if (a.names && Object.keys(a.names).length > 0) {
+    put('names', {
+      ...(a.names.cos !== undefined ? { cos: a.names.cos } : {}),
+      ...(a.names.ceo !== undefined ? { ceo: a.names.ceo } : {}),
+      ...(a.names.departments !== undefined ? { departments: { ...a.names.departments } } : {}),
+    });
+  }
+  put('gates', a.gates === undefined ? undefined : gates(a.gates));
+  put('destructive', a.destructive);
+  put('models', a.models ? modelsOut(a.models) : undefined);
+  put('policy', policyOut(a.policy));
   put('employer_rules', a.employer_rules);
-  put('remote', { hq: a.remote.hq, ...(a.remote.hosted_on ? { hosted_on: a.remote.hosted_on } : {}) });
-  put('policies_repo', a.policies_repo ? { path: a.policies_repo.path, remote: a.policies_repo.remote } : undefined);
-  put('repos', Array.isArray(a.repos) ? a.repos.map((r) => ({ slug: r.slug, role: r.role, visibility: r.visibility, protected: r.protected, exists: r.exists })) : a.repos);
+  put('remote', a.remote ? { hq: a.remote.hq, ...(a.remote.hosted_on ? { hosted_on: a.remote.hosted_on } : {}) } : undefined);
+  put('repos', reposOut(a.repos));
   put('issues_home', a.issues_home);
-  put('roadmap', typeof a.roadmap === 'object' && a.roadmap ? { url: a.roadmap.url, status_field: a.roadmap.status_field } : a.roadmap);
-  put('attribution', typeof a.attribution === 'object' ? { commit: a.attribution.commit, pr: a.attribution.pr } : a.attribution);
+  put('roadmap', roadmapOut(a.roadmap));
+  put('attribution', a.attribution === undefined ? undefined : attributionOut(a.attribution));
   put('enable_plugin', a.enable_plugin);
   return o;
 }
@@ -269,7 +340,16 @@ function department(d: SetupDepartment): Record<string, unknown> {
  * It parses back to the same data (with `yaml`'s `parse`).
  */
 export function toAnswersYaml(a: SetupAnswers): string {
-  const doc = new Document(ordered(a));
+  return renderYaml(ordered(a));
+}
+
+/** The express answers file: `mode: express`, the four answers and the edited defaults only. Same quoting rules as `toAnswersYaml`. */
+export function toExpressYaml(a: ExpressAnswers): string {
+  return renderYaml(orderedExpress(a));
+}
+
+function renderYaml(data: Record<string, unknown>): string {
+  const doc = new Document(data);
   visit(doc, {
     Scalar(_key, node: Scalar) {
       if (typeof node.value !== 'string') return;

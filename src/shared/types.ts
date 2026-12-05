@@ -3,7 +3,7 @@
 
 import type { PlanUsage } from './usage';
 export type { PlanUsage, UsageWindow } from './usage';
-import type { SetupAnswers, SetupData, SetupFolderPick, SetupState } from './setup';
+import type { ExpressAnswers, SetupAnswers, SetupData, SetupFolderPick, SetupState } from './setup';
 
 export type OrgId = string;
 
@@ -954,7 +954,7 @@ export interface CoaApi {
   /** Folder picker for the new org (can create a folder); null when cancelled. `ok` is false when the folder holds more than `.git` and `.claude/settings.json`. */
   pickSetupFolder(): Promise<SetupFolderPick | null>;
   /** Starts the setup wizard in `folder` with these answers (installs the plugin first when it is missing). Events: `thread-entry`, `thread-delta`, `thread-state` (org id `setup`, thread id `setup:<runId>`), `setup-state`, `permission`. */
-  startSetup(answers: SetupAnswers, folder: string): Promise<{ runId: string } | { error: string }>;
+  startSetup(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }>;
   /** A message to the wizard (queued while it replies). */
   sendSetup(runId: string, text: string): Promise<void>;
   /** Ends the run: stops the process, forgets the answers file. The folder is left as it is. */
