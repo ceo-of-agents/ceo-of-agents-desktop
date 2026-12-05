@@ -8,7 +8,6 @@ import { SETUP_ORG_ID, setupThreadId, type ExpressAnswers, type SetupAnswers } f
 import { t } from '../shared/strings';
 import { MAX_ORG_ICON_FILE, readOrgIcon, readOrgIconSource, removeOrgIcon, writeOrgIcon } from './hq/org-icon';
 import { isLookTarget, readLooks, readPicture, removePicture, resetLook, saveLookEntry, writePicture, MAX_PICTURE_FILE } from './hq/looks';
-import { readVoice, writeVoice } from './hq/voice';
 import { threadKey } from './org/org-session';
 import type { AppUpdater } from './system/app-update';
 import { ConnectorEditor } from './org/connector-editor';
@@ -18,7 +17,7 @@ import { SignInFlow } from './system/signin';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
-import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId, VoiceInfo, VoiceSaveResult } from '../shared/types';
+import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 export interface IpcDeps {
   win: () => BrowserWindow | null;
@@ -179,14 +178,6 @@ export function registerIpc(d: IpcDeps): void {
   h('getLookPicture', (orgId: OrgId, target: LookTarget): string | null => {
     const l = looksFor(orgId, target);
     return l ? readPicture(l.hq, target) : null;
-  });
-  h('getVoice', (orgId: OrgId): VoiceInfo => {
-    const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;
-    return hq ? readVoice(hq) : { path: '', exists: false, text: '', version: 'missing', error: 'unreadable' };
-  });
-  h('saveVoice', (orgId: OrgId, text: string, expectedVersion: string): VoiceSaveResult => {
-    const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;
-    return hq && typeof expectedVersion === 'string' ? writeVoice(hq, text, expectedVersion) : { ok: false, error: 'writeFailed' };
   });
   h('getImage', (orgId: OrgId, id: string) => d.orgs.session(orgId).getImage(id));
   h('setThreadRun', (orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }) =>
