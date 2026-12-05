@@ -30,6 +30,15 @@ describe('languages', () => {
     expect(systemLanguage(['xx'])).toBe(DEFAULT_LANGUAGE);
     expect(systemLanguage([])).toBe('en');
   });
+  it('falls back to the default language for locales that are not in the list or are missing', () => {
+    expect(systemLanguage(['pt-BR'])).toBe('pt');
+    expect(systemLanguage(['zh-Hans'])).toBe('zh');
+    expect(systemLanguage([''])).toBe(DEFAULT_LANGUAGE);
+    expect(systemLanguage(['', undefined, null])).toBe(DEFAULT_LANGUAGE);
+    expect(systemLanguage(['sw-KE', 'is-IS'])).toBe(DEFAULT_LANGUAGE);
+    expect(systemLanguage(undefined)).toBe(DEFAULT_LANGUAGE);
+    expect(systemLanguage(null)).toBe(DEFAULT_LANGUAGE);
+  });
   it('knownLanguage only accepts codes of the list', () => {
     expect(knownLanguage(' ES ')).toBe('es');
     expect(knownLanguage('zz')).toBeNull();

@@ -52,8 +52,9 @@ export function languageOfLocale(locale: string | null | undefined): string | nu
   return knownLanguage(ALIASES[first] ?? first);
 }
 
-/** The first locale of the system's list that has a language in ours; English when none has. */
-export function systemLanguage(locales: readonly (string | null | undefined)[]): string {
+/** The first locale of the system's list that has a language in ours; English when none has (or the list is missing or empty). */
+export function systemLanguage(locales: readonly (string | null | undefined)[] | null | undefined): string {
+  if (!Array.isArray(locales)) return DEFAULT_LANGUAGE;
   for (const l of locales) {
     const code = languageOfLocale(l);
     if (code) return code;
