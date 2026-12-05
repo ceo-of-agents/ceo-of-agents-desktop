@@ -6,7 +6,7 @@ import {
   buildDeck, childCountOf, linkChipsOf, moveAnnouncement, moveForKey, moveIndex, newItemCount, newItemsAnnouncement, openingPosition, pendingAnnouncement, pendingStripText,
   positionText, recommendedKey, rememberCode, rememberedCode, resolveFocus, slideLabel, type FocusMove, type FocusPosition,
 } from './focus-logic';
-import { Check, ChevronLeft, ChevronRight, CircleDot, ExternalLink, GitPullRequest, X } from './icons';
+import { Check, ChevronLeft, ChevronRight, CircleDot, ExternalLink, GitPullRequest } from './icons';
 import { ageText } from './logic';
 import { InlineMarkdown, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
@@ -14,6 +14,7 @@ import { dayLabel, pendingLabelKeyOf, waitingActionSpecs, waitingKindKey, type A
 import { pendingStore, type Pending } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
 import { asksTheCeo } from '../shared/waiting';
+import { BackButton } from './ui/BackButton';
 import { Button } from './ui/Button';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
@@ -160,7 +161,10 @@ function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & {
     <div className="modal-backdrop fv-backdrop" data-state={state} onClick={onClose}>
       <div ref={sheet} className="fv-sheet" role="dialog" aria-modal="true" aria-label={t('waiting.focus.label')} onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
         <header className="fv-head">
-          <span className="fv-title">{t('waiting.title')}</span>
+          <div className="fv-lead">
+            <BackButton onClick={onClose} />
+            <span className="fv-title">{t('waiting.title')}</span>
+          </div>
           <div className="fv-nav">
             {cur && (
               <>
@@ -177,11 +181,6 @@ function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & {
                 </Tooltip>
               </>
             )}
-            <Tooltip label={t('waiting.focus.close')}>
-              <button className="icon-btn" aria-label={t('waiting.focus.close')} onClick={onClose}>
-                <X />
-              </button>
-            </Tooltip>
           </div>
         </header>
         <div className="fv-body" ref={bodyRef} data-tagged={tagged}>

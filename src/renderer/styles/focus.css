@@ -12,6 +12,7 @@
 
 .fv-head { display: flex; align-items: center; justify-content: space-between; flex: none; height: 52px; padding: 0 var(--sp-5) 0 var(--sp-7); border-bottom: 1px solid var(--line); }
 .fv-title { color: var(--violet); font: 600 var(--fs-label) / var(--lh-label) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.fv-lead { display: flex; align-items: center; gap: var(--sp-4); }
 .fv-nav { display: flex; align-items: center; gap: var(--sp-3); }
 .fv-position { min-width: 72px; text-align: center; color: var(--text-2); font-size: var(--fs-ui); line-height: var(--lh-ui); }
 
