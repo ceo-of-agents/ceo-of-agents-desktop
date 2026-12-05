@@ -1,5 +1,6 @@
 // The body of one question step: picks the step's component. The folder step has its own props and is rendered by the view.
 import type { StepId } from '../create-org-logic';
+import { ExpressDepartmentsStep, ExpressLanguageStep, ExpressNameStep, ExpressPluginStep, ExpressPurposeStep, ExpressSummaryStep, ModeStep } from './steps-express';
 import { SummaryStep } from './SummaryStep';
 import { DepartmentsStep, NamesStep } from './steps-departments';
 import { GatesStep, ModelsStep } from './steps-gates-models';
@@ -33,5 +34,19 @@ export function CreateOrgStep({ step, onEdit, ...p }: { step: Exclude<StepId, 'f
       return <ReposAttributionStep {...p} />;
     case 'summary':
       return <SummaryStep {...p} onEdit={onEdit} />;
+    case 'mode':
+      return <ModeStep {...p} />;
+    case 'x-language':
+      return <ExpressLanguageStep {...p} />;
+    case 'x-purpose':
+      return <ExpressPurposeStep {...p} />;
+    case 'x-name':
+      return <ExpressNameStep {...p} />;
+    case 'x-departments':
+      return <ExpressDepartmentsStep {...p} />;
+    case 'x-summary':
+      return <ExpressSummaryStep {...p} onEdit={onEdit} />;
+    case 'x-plugin':
+      return <ExpressPluginStep {...p} />;
   }
 }

@@ -15,7 +15,7 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, setupThreadId, toAnswersYaml, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import type { AppEvent, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
@@ -136,7 +136,7 @@ export class SetupManager {
     return { path: picked, ok: c.ok, entries: c.entries, ...(c.symlink ? { symlink: true } : {}) };
   }
 
-  async start(answers: SetupAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
+  async start(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
     if (this.current || this.starting) return { error: t('setup.err.running') };
     this.starting = true;
     try {
@@ -146,7 +146,7 @@ export class SetupManager {
     }
   }
 
-  private async startRun(answers: SetupAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
+  private async startRun(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
     const blocked = this.d.canStart();
     if (blocked) return { error: blocked };
     const claudePath = this.d.claudePath();
@@ -156,7 +156,7 @@ export class SetupManager {
     if (check.symlink) return { error: t('setup.err.folderSymlink') };
     if (!check.ok) return { error: t('setup.err.folderNotEmpty', { entries: check.entries.join(', ') }) };
     // A holding's policies repo is written by the wizard too: it must be a place of its own, not the picked folder or inside it, and empty.
-    const policies = answers.policies_repo?.path?.trim();
+    const policies = isExpressAnswers(answers) ? undefined : answers.policies_repo?.path?.trim();
     if (policies) {
       const problem = checkPoliciesPath(folder, policies);
       if (problem === 'inside') return { error: t('setup.err.policiesInside') };
@@ -173,7 +173,7 @@ export class SetupManager {
     try {
       answersDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-setup-'));
       answersFile = path.join(answersDir, 'answers.yaml');
-      fs.writeFileSync(answersFile, toAnswersYaml(cleanAnswers(answers)), { mode: 0o600 });
+      fs.writeFileSync(answersFile, isExpressAnswers(answers) ? toExpressYaml(answers) : toAnswersYaml(cleanAnswers(answers)), { mode: 0o600 });
     } catch (e) {
       return { error: t('setup.err.answers', { reason: String((e as Error).message || e) }) };
     }
