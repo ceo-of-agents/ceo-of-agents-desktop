@@ -727,7 +727,7 @@ export function ipcReason(e: unknown): string {
 /** The file a settings change is written to, for an error message: the hq's local Claude Code settings, or the app's own file for auto push. */
 export function settingsTarget(patch: SettingsPatch): string {
   const keys = Object.keys(patch);
-  return keys.length > 0 && keys.every((k) => k === 'autoPush' || k === 'newSessionAfterMinutes' || k === 'renewSessionAtTokens' || k === 'tips') ? t('settings.file.app') : '.claude/settings.local.json';
+  return keys.length > 0 && keys.every((k) => k === 'autoPush' || k === 'newSessionAfterMinutes' || k === 'renewSessionAtTokens' || k === 'tips' || k === 'chartShowSkills') ? t('settings.file.app') : '.claude/settings.local.json';
 }
 
 // ---------- ignored permission rules (health popover) ----------

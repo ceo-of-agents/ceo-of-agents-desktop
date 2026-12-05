@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 
 const dir = 'src/renderer';
-const files = [...readdirSync(dir), ...readdirSync(`${dir}/ui`).map((f) => `ui/${f}`), ...readdirSync(`${dir}/skills`).map((f) => `skills/${f}`)].filter((f) => f.endsWith('.tsx') || f === 'logic.ts' || f === 'skills/skills-logic.ts');
+const files = [...readdirSync(dir), ...readdirSync(`${dir}/ui`).map((f) => `ui/${f}`), ...readdirSync(`${dir}/skills`).map((f) => `skills/${f}`)].filter((f) => f.endsWith('.tsx') || f === 'logic.ts' || f === 'skills/skills-logic.ts' || f === 'skills/role-panel-logic.ts' || f === 'org-chart-skills-logic.ts');
 const table = en as Record<string, string>;
 
 describe('renderer strings', () => {

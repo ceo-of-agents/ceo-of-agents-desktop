@@ -622,6 +622,8 @@ export interface Settings {
   renewSessionAtTokens: number;
   /** Contextual tips on for this org (a switch in Settings > General; saved by the app, not in the hq). */
   tips: boolean;
+  /** The org chart shows the skills under the departments (the "Show skills" switch of the chart; saved by the app, not in the hq; off by default). */
+  chartShowSkills: boolean;
 }
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */
@@ -633,6 +635,7 @@ export interface SettingsPatch {
   newSessionAfterMinutes?: number;
   renewSessionAtTokens?: number;
   tips?: boolean;
+  chartShowSkills?: boolean;
 }
 
 /** The contextual tip to show above the composer: in the chat language, placeholders filled. */

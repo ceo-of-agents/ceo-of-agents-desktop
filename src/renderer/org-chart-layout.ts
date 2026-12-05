@@ -25,8 +25,10 @@ export const COS_CHIPS_GAP = 24;
 export const TRUNK_OFFSET = 12;
 export const CORNER = 8;
 export const CHIP_H = 18;
-/** A stub runs from the node down to the middle of the first chip line. */
-const STUB = CHIPS_TOP + CHIP_H / 2;
+/** Room reserved under every node row for the skill count label (spec 11.1: the label sits 4 px below the node). */
+export const LABEL_H = 20;
+/** The chief of staff's skills row (and the helper chips) sit this far right of the node or of the chips. */
+export const COS_SKILLS_GAP = 24;
 
 /** Department nodes per row: floor((W + 16) / 216), at least 1. */
 export function columnsFor(width: number): number {
@@ -55,6 +57,10 @@ export interface LayoutInput {
   chipHeights?: number[];
   /** Natural width of the CoS chip block (measured; 0: none). */
   cosChipsWidth?: number;
+  /** Room reserved below each node row for the skill count labels (`LABEL_H`, or 0 when no label is drawn). It also lengthens the stem under the chief of staff. */
+  labelHeight?: number;
+  /** Width of the chief of staff's own skills row, drawn right of the chips (0 or missing: none). */
+  cosSkillsWidth?: number;
   /** Height of the "No departments yet" placeholder (measured; its text is longer than 72 px allows). */
   emptyHeight?: number;
 }
@@ -95,6 +101,10 @@ export interface ChartLayout {
   cos: { x: number; y: number };
   /** Where the CoS chip block starts and the widest it may be. */
   cosChips: { x: number; y: number; maxWidth: number } | null;
+  /** Where the chief of staff's own skills row may start (24 px right of the node or of its chips), and the line's start. */
+  cosSkillsX: number;
+  /** Extra height under each node row (the label room). */
+  labelHeight: number;
   cells: Cell[];
   /** Placeholder when there are no departments and no add cell. */
   empty: { x: number; y: number } | null;
@@ -108,6 +118,7 @@ const line = (x1: number, y1: number, x2: number, y2: number): string => `M${f(x
 
 export function layoutChart(input: LayoutInput): ChartLayout {
   const W = Math.max(NODE_W, input.width);
+  const labelH = input.labelHeight ?? 0;
   const n = input.departments + (input.addCell ? 1 : 0);
   const chipH = (i: number): number => input.chipHeights?.[i] ?? 0;
   const k = columnsFor(W);
@@ -117,22 +128,25 @@ export function layoutChart(input: LayoutInput): ChartLayout {
   // Spine: centred, shifted left until the CoS chips fit to its right.
   const chipsW = input.cosChipsWidth ?? 0;
   let spineX = W / 2;
-  if (chipsW > 0) spineX = Math.max(NODE_W / 2, Math.min(spineX, W - NODE_W / 2 - COS_CHIPS_GAP - chipsW));
+  const skillsW = input.cosSkillsWidth ?? 0;
+  const rightNeed = (chipsW > 0 ? COS_CHIPS_GAP + chipsW : 0) + (skillsW > 0 ? COS_SKILLS_GAP + skillsW : 0);
+  if (rightNeed > 0) spineX = Math.max(NODE_W / 2, Math.min(spineX, W - NODE_W / 2 - rightNeed));
   const ceoY = 0;
   const cosY = NODE_H + SPINE_STEM;
   const cosBottom = cosY + NODE_H;
-  const busY0 = cosBottom + BUS_STEM;
+  const busY0 = cosBottom + BUS_STEM + labelH;
   const ceo = { x: spineX - NODE_W / 2, y: ceoY };
   const cos = { x: spineX - NODE_W / 2, y: cosY };
 
   const edges: Edge[] = [{ id: 'spine', d: line(spineX, ceoY + NODE_H, spineX, cosY) }];
   const chipsX = spineX + NODE_W / 2 + COS_CHIPS_GAP;
   const cosChips = chipsW > 0 ? { x: chipsX, y: cosY + NODE_H / 2 - CHIP_H / 2, maxWidth: Math.max(0, W - chipsX) } : null;
+  const cosSkillsX = (cosChips ? chipsX + chipsW : spineX + NODE_W / 2) + COS_SKILLS_GAP;
   if (cosChips) edges.push({ id: 'cos-helpers', d: line(spineX + NODE_W / 2, cosY + NODE_H / 2, chipsX, cosY + NODE_H / 2), dashed: true });
 
   if (n === 0) {
     edges.push({ id: 'stem', d: line(spineX, cosBottom, spineX, busY0), dashed: true });
-    return { mode, k, rows, width: W, height: busY0 + Math.max(NODE_H, input.emptyHeight ?? NODE_H), spineX, ceo, cos, cosChips, cells: [], empty: { x: spineX - NODE_W / 2, y: busY0 }, edges, legendX: ceo.x };
+    return { mode, k, rows, width: W, height: busY0 + Math.max(NODE_H, input.emptyHeight ?? NODE_H), spineX, ceo, cos, cosChips, cosSkillsX, labelHeight: labelH, cells: [], empty: { x: spineX - NODE_W / 2, y: busY0 }, edges, legendX: ceo.x };
   }
 
   // Columns: tree mode centres the one row; grid mode centres the widest row's columns.
@@ -153,7 +167,7 @@ export function layoutChart(input: LayoutInput): ChartLayout {
       if (chipH(index) > 0) block = Math.max(block, CHIPS_TOP + chipH(index));
       row.push({ index, row: r, col: c, x: rowLeft(r) + c * (NODE_W + GAP), y: 0, chipX: 0, chipY: 0, chipMaxWidth: 0, add: !!input.addCell && index === n - 1 });
     }
-    busY[r] = r === 0 ? busY0 : tops[r - 1] + NODE_H + chipBlock[r - 1] + ROW_GAP;
+    busY[r] = r === 0 ? busY0 : tops[r - 1] + NODE_H + labelH + chipBlock[r - 1] + ROW_GAP;
     tops[r] = busY[r] + DROP;
     chipBlock[r] = block;
     rowCells.push(row);
@@ -165,9 +179,9 @@ export function layoutChart(input: LayoutInput): ChartLayout {
     // The stub hangs 12 px from the node's left; the chips start 6 px right of it and stay inside the node's column.
     const stubX = cell.x + STUB_LEFT;
     cell.chipX = stubX + CHIPS_LEFT;
-    cell.chipY = cell.y + NODE_H + CHIPS_TOP;
+    cell.chipY = cell.y + NODE_H + labelH + CHIPS_TOP;
     cell.chipMaxWidth = NODE_W - STUB_LEFT - CHIPS_LEFT;
-    if (chipH(cell.index) > 0 && !cell.add) edges.push({ id: `stub-${cell.index}`, d: line(stubX, cell.y + NODE_H, stubX, cell.y + NODE_H + STUB), dashed: true });
+    if (chipH(cell.index) > 0 && !cell.add) edges.push({ id: `stub-${cell.index}`, d: line(stubX, cell.y + NODE_H, stubX, cell.y + NODE_H + labelH + CHIPS_TOP + CHIP_H / 2), dashed: true });
   }
 
   // Edges. The stem comes down the spine to the first bus; a bus ends in a rounded corner on its last drop.
@@ -213,5 +227,5 @@ export function layoutChart(input: LayoutInput): ChartLayout {
   const lastRow = rows.length - 1;
   // Tree: the first node (the CEO and CoS nodes when they are further left, for one department); grid: the trunk.
   const legendX = mode === 'grid' ? left - TRUNK_OFFSET : Math.min(ceo.x, ...cells.map((c) => c.x));
-  return { mode, k, rows, width: W, height: tops[lastRow] + NODE_H + chipBlock[lastRow], spineX, ceo, cos, cosChips, cells, empty: null, edges, legendX };
+  return { mode, k, rows, width: W, height: tops[lastRow] + NODE_H + labelH + chipBlock[lastRow], spineX, ceo, cos, cosChips, cosSkillsX, labelHeight: labelH, cells, empty: null, edges, legendX };
 }

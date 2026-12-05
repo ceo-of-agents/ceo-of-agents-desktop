@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t } from '../../shared/strings';
-import { ChevronDown, ChevronRight } from '../icons';
+import { ChevronDown, ChevronRight, LibraryBig } from '../icons';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { OrgTile, RoleAvatar, SkillChips } from './parts';
@@ -40,7 +40,7 @@ function CheckRow({ checked, onChange, children, count, disabled }: { checked: b
   );
 }
 
-function ConnectedIn({ orgs, filters, onFilters, disabled }: { orgs: readonly OrgData[]; filters: SkillFilters; onFilters(f: SkillFilters): void; disabled: boolean }) {
+function ConnectedIn({ orgs, filters, onFilters, disabled, onOpenRole }: { orgs: readonly OrgData[]; filters: SkillFilters; onFilters(f: SkillFilters): void; disabled: boolean; onOpenRole?(orgId: string, roleId: string): void }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (orgs.length === 0) return null;
   return (
@@ -71,10 +71,17 @@ function ConnectedIn({ orgs, filters, onFilters, disabled }: { orgs: readonly Or
             {expanded && (
               <div className="skills-roles" role="group" aria-label={t('skills.filter.roles', { org: o.name })}>
                 {roles.map((r) => (
-                  <CheckRow key={r.roleId} checked={filters.roles.includes(roleKey(o.id, r.roleId))} disabled={disabled} onChange={() => onFilters({ ...filters, roles: toggled(filters.roles, roleKey(o.id, r.roleId)) })}>
-                    <RoleAvatar role={r} />
-                    <span className="skills-ellipsis">{r.name}</span>
-                  </CheckRow>
+                  <div key={r.roleId} className="skills-org-line">
+                    <CheckRow checked={filters.roles.includes(roleKey(o.id, r.roleId))} disabled={disabled} onChange={() => onFilters({ ...filters, roles: toggled(filters.roles, roleKey(o.id, r.roleId)) })}>
+                      <RoleAvatar role={r} />
+                      <span className="skills-ellipsis">{r.name}</span>
+                    </CheckRow>
+                    {onOpenRole && (
+                      <button type="button" className="icon-btn skills-disclose" aria-label={r.isCos ? t('skills.role.openCos') : t('skills.role.open', { role: r.name })} onClick={() => onOpenRole(o.id, r.roleId)}>
+                        <LibraryBig />
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -85,7 +92,7 @@ function ConnectedIn({ orgs, filters, onFilters, disabled }: { orgs: readonly Or
   );
 }
 
-export function SkillsFilters({ items, orgs, filters, onFilters }: { items: readonly SkillItem[]; orgs: readonly OrgData[]; filters: SkillFilters; onFilters(f: SkillFilters): void }) {
+export function SkillsFilters({ items, orgs, filters, onFilters, onOpenRole }: { items: readonly SkillItem[]; orgs: readonly OrgData[]; filters: SkillFilters; onFilters(f: SkillFilters): void; onOpenRole?(orgId: string, roleId: string): void }) {
   const counts = groupCounts(items);
   const groups: Array<{ id: string; label: React.ReactNode }> = [
     { id: 'personal', label: t('skills.filter.src.personal') },
@@ -125,7 +132,7 @@ export function SkillsFilters({ items, orgs, filters, onFilters }: { items: read
         {radio('any', t('skills.filter.connected.any'))}
         {radio('some', t('skills.filter.connected.some'))}
         {radio('none', t('skills.filter.connected.none'))}
-        <ConnectedIn orgs={orgs} filters={filters} onFilters={onFilters} disabled={filters.connected === 'none'} />
+        <ConnectedIn orgs={orgs} filters={filters} onFilters={onFilters} disabled={filters.connected === 'none'} onOpenRole={onOpenRole} />
       </fieldset>
       <fieldset className="skills-fieldset">
         <legend>{t('skills.filter.needs')}</legend>
