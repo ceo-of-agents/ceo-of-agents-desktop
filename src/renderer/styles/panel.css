@@ -79,7 +79,6 @@
 
 /* cards (5.9, 5.11) */
 .item { position: relative; overflow: hidden; background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); padding: 10px var(--sp-4); }
-.item.initiative { margin-bottom: var(--sp-3); }
 .item.unparsed { margin-bottom: var(--sp-3); overflow-wrap: anywhere; }
 .item-title { font-weight: 500; overflow-wrap: anywhere; }
 .item.waiting:not(.neutral) { box-shadow: inset 3px 0 0 var(--violet); }
@@ -117,28 +116,12 @@
 .show-more { display: block; margin-top: var(--sp-2); padding: 0; background: none; border: 0; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); cursor: pointer; }
 .show-more:hover { color: var(--text); }
 
-/* initiatives (5.11): the actions appear on hover and keyboard focus; the confirm row slides open */
-.i-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--h-control-s); }
-.i-meta > span:first-child { white-space: nowrap; }
-.i-actions { display: flex; gap: 6px; opacity: 0; transition: opacity var(--fade-fast) var(--ease-draw); }
-.item.initiative:hover .i-actions, .item.initiative:focus-within .i-actions, .item.initiative.confirming .i-actions { opacity: 1; }
-/* "Initiatives": the explainer under the header, the title as a button, the goal on one line, the stale marker with its always-visible button */
-.panel-explainer { margin: 0 var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.i-title {
-  display: block; max-width: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: inherit;
-  font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere;
-}
-.i-title:hover { text-decoration: underline; text-underline-offset: 2px; }
-.i-goal { margin-top: 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.i-stale { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-height: var(--h-control-s); }
-.i-stale .btn.quiet { margin-left: -10px; }
-.i-stale-text { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
-/* The status page of an initiative in a dialog: wider than a question dialog, the text scrolls inside the box. */
+.dv-summary { margin: 0 0 var(--sp-3); color: var(--text-2); font-weight: 600; }
+/* The dialog of a decision record: wider than a question dialog, the text scrolls inside the box. */
 .modal:has(.iv-head) { width: 640px; gap: var(--sp-3); }
 .iv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .iv-head h2 { min-width: 0; overflow-wrap: anywhere; }
 .iv-body > h1:first-child { display: none; } /* the page's own title is the dialog's heading */
-.dv-summary { margin: 0 0 var(--sp-3); color: var(--text-2); font-weight: 600; }
 .iv-body { font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .confirm { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); }
 .confirm .row { margin-top: 0; }

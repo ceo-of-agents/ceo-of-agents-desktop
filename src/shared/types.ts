@@ -113,24 +113,10 @@ export interface UnparsedLine {
 
 export type WaitingEntry = WaitingItem | UnparsedLine;
 
-export type InitiativeState = 'active' | 'paused' | 'done' | 'dropped' | 'unknown';
-
-export interface Initiative {
-  slug: string;
-  title: string;
-  state: InitiativeState;
-  updated: string | null;
-  goal: string;
-  /** First paragraph of the `## State` section (prose); the lifecycle enum is `state`. */
-  stateText: string;
-  nextStep: string;
-}
-
 export interface OrgView {
   org: OrgSummary;
   departments: Department[];
   waiting: WaitingEntry[];
-  initiatives: Initiative[];
   /** framework_version in org.yaml, null if missing. */
   frameworkVersion: string | null;
   /** `org.id` of org.yaml: the prefix of the org's pending-item codes (`ACME` in `ACME-A12`). Empty when org.yaml has none. */
@@ -931,8 +917,6 @@ export interface CoaApi {
   getAbout(orgId: OrgId): Promise<AboutInfo>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
-  /** The body of `initiatives/<slug>/status.md` without its frontmatter, for the readable view. Null for a bad slug, a missing, linked or oversize file. Never throws. */
-  readInitiative(orgId: OrgId, slug: string): Promise<string | null>;
   /** One decision record by number (1 to 6 digits, padded to 4); null on any problem (missing, unreadable, too big, a link). */
   readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
   openExternal(url: string): Promise<void>;

@@ -122,7 +122,7 @@ const panel = (waiting: WaitingEntry[]) =>
   act(() =>
     root.render(
       <SidePanel
-        orgId="o1" cosName="Ada" waiting={waiting} initiatives={[]} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false}
+        orgId="o1" cosName="Ada" waiting={waiting} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false}
         onAnswer={onAnswer} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={noop}
       />,
     ),

@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   buildDepartments,
   departmentModel,
-  parseInitiativeStatus,
   parseOrgYaml,
   parseRoutingTable,
   parseTodo,
@@ -193,50 +192,6 @@ describe('routing table and departments', () => {
     const md = '| Role | Agent |\n|---|---|\n| Legal | `lex` |\n';
     expect(parseRoutingTable(md).get('lex')).toBe('Legal');
     expect(parseRoutingTable('no table').size).toBe(0);
-  });
-});
-
-describe('parseInitiativeStatus', () => {
-  it('reads sample versions', () => {
-    const a = parseInitiativeStatus('mobile-client', read('initiatives', 'status-sample-1.md'));
-    expect(a).toMatchObject({
-      slug: 'mobile-client',
-      title: 'Mobile client',
-      state: 'active',
-      updated: '2026-11-17',
-    });
-    expect(a.goal.startsWith('A small mobile client')).toBe(true);
-    expect(a.nextStep).toBe(
-      'Engineering runs the spike and leaves a handoff; then the CoS writes a decision card on whether and how to build the client.',
-    );
-    expect(a.stateText.startsWith('Idea raised by the CEO on 2026-11-17.')).toBe(true);
-    expect(a.stateText).not.toContain('Next step');
-    expect(a.stateText).not.toContain('\n');
-    const c = parseInitiativeStatus('x', read('initiatives', 'status-sample-2.md'));
-    expect(c.stateText.startsWith('Idea raised by the CEO on 2026-11-17.')).toBe(true);
-    expect(c.nextStep.startsWith('Engineering builds the MVP in https://github.com/example-owner/')).toBe(true);
-    const b = parseInitiativeStatus('x', read('initiatives', 'status-sample-3.md'));
-    expect(b.nextStep.startsWith('The CoS records the decision')).toBe(true);
-    expect(b.stateText.length).toBeGreaterThan(0);
-  });
-
-  it('reads paused and done (synthetic) and keeps only the first paragraph', () => {
-    const p = parseInitiativeStatus('p', read('initiatives', 'status-synthetic-paused.md'));
-    expect(p.state).toBe('paused');
-    expect(p.updated).toBe('2026-10-20');
-    expect(p.goal).toBe('First paragraph of the goal. It continues on a second line.');
-    expect(p.stateText).toBe(''); // no "## State" section
-    expect(parseInitiativeStatus('s', '# T\n\n## State\nFirst line\nsecond line.\n\nSecond paragraph.\n\n## Next step\nGo.').stateText).toBe('First line second line.');
-    expect(parseInitiativeStatus('d', read('initiatives', 'status-synthetic-done.md')).state).toBe('done');
-  });
-
-  it('never throws and gives unknown for bad input', () => {
-    expect(parseInitiativeStatus('a', '')).toEqual({
-      slug: 'a', title: '', state: 'unknown', updated: null, goal: '', stateText: '', nextStep: '',
-    });
-    expect(parseInitiativeStatus('a', '---\nstate: weird\n: : :\n---\n# T').state).toBe('unknown');
-    expect(parseInitiativeStatus('a', '---\nstate: weird\n---\n# T')).toMatchObject({ state: 'unknown', title: 'T' });
-    expect(parseInitiativeStatus('a', '# Only title').title).toBe('Only title');
   });
 });
 

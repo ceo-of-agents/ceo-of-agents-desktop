@@ -1,5 +1,5 @@
 import { parse as parseYaml } from 'yaml';
-import type { Department, Initiative, InitiativeState, Urgency, WaitingAction, WaitingEntry } from '../../shared/types';
+import type { Department, Urgency, WaitingAction, WaitingEntry } from '../../shared/types';
 
 export interface ParsedDepartment {
   id: string;
@@ -284,51 +284,3 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
   });
 }
 
-const STATES: InitiativeState[] = ['active', 'paused', 'done', 'dropped'];
-
-function firstParagraph(lines: string[], heading: RegExp): string {
-  const i = lines.findIndex((l) => heading.test(l));
-  if (i < 0) return '';
-  const para: string[] = [];
-  for (let j = i + 1; j < lines.length; j++) {
-    const l = lines[j];
-    if (/^#{1,6}\s/.test(l)) break;
-    if (!l.trim()) {
-      if (para.length) break;
-      continue;
-    }
-    para.push(l.trim());
-  }
-  return para.join(' ');
-}
-
-export function parseInitiativeStatus(slug: string, md: string): Initiative {
-  const result: Initiative = { slug, title: '', state: 'unknown', updated: null, goal: '', stateText: '', nextStep: '' };
-  try {
-    const lines = md.split(/\r?\n/);
-    let body = lines;
-    if (lines[0]?.trim() === '---') {
-      const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-      if (end > 0) {
-        try {
-          const fm = obj(parseYaml(lines.slice(1, end).join('\n')));
-          const st = str(fm.state).toLowerCase() as InitiativeState;
-          if (STATES.includes(st)) result.state = st;
-          const up = fm.updated instanceof Date ? fm.updated.toISOString().slice(0, 10) : str(fm.updated);
-          result.updated = up || null;
-        } catch {
-          // keep defaults
-        }
-        body = lines.slice(end + 1);
-      }
-    }
-    const h1 = body.find((l) => /^#\s+\S/.test(l));
-    if (h1) result.title = h1.replace(/^#\s+/, '').trim();
-    result.goal = firstParagraph(body, /^##\s+Goal\s*$/);
-    result.stateText = firstParagraph(body, /^##\s+State\s*$/);
-    result.nextStep = firstParagraph(body, /^##\s+Next step\s*$/);
-  } catch {
-    // never throw
-  }
-  return result;
-}

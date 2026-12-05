@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { DecisionRecord, Department, Initiative, WaitingEntry } from '../../shared/types';
+import type { DecisionRecord, Department, WaitingEntry } from '../../shared/types';
 import { parseDecisionCards } from './decisions';
 import {
   buildDepartments,
   emptyOrg,
   orgYamlReadable,
-  parseInitiativeStatus,
   parseOrgYaml,
   parseRoutingTable,
   parseTodo,
@@ -22,20 +21,11 @@ export interface LoadedHq {
   orgReadable: boolean;
   departments: Department[];
   waiting: WaitingEntry[];
-  initiatives: Initiative[];
 }
 
 function isFile(p: string): boolean {
   try {
     return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
-function isDir(p: string): boolean {
-  try {
-    return fs.statSync(p).isDirectory();
   } catch {
     return false;
   }
@@ -53,56 +43,12 @@ export function isHq(dir: string): boolean {
   return isFile(path.join(dir, 'org.yaml')) && isFile(path.join(dir, 'CLAUDE.md'));
 }
 
-export function loadInitiatives(hqPath: string): Initiative[] {
-  const root = path.join(hqPath, 'initiatives');
-  let names: string[] = [];
-  try {
-    names = fs.readdirSync(root);
-  } catch {
-    return [];
-  }
-  const list: Initiative[] = [];
-  for (const name of names) {
-    const dir = path.join(root, name);
-    const file = path.join(dir, 'status.md');
-    if (!isDir(dir) || !isFile(file)) continue;
-    list.push(parseInitiativeStatus(name, readText(file)));
-  }
-  return list.sort((a, b) => (b.updated ?? '').localeCompare(a.updated ?? '') || a.slug.localeCompare(b.slug));
-}
-
-const SLUG_RE = /^[A-Za-z0-9._-]+$/;
-
 /** The text of a Markdown file without its leading `---` frontmatter block. */
 export function stripFrontmatter(md: string): string {
   const lines = md.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') return md;
   const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
   return end > 0 ? lines.slice(end + 1).join('\n').replace(/^\s*\n/, '') : md;
-}
-
-/**
- * The body of `<hq>/initiatives/<slug>/status.md` (frontmatter removed), for the readable view in the side panel.
- * Null on any problem and never throws: a slug that is not a plain folder name, a missing file, a link anywhere on the
- * path (the hq's own folder may be one, nothing under it), a path that leaves `initiatives/`, or a file over 256 KB.
- */
-export function readInitiativeStatus(hqPath: string, slug: string): string | null {
-  try {
-    if (typeof slug !== 'string' || !SLUG_RE.test(slug) || slug === '.' || slug === '..') return null;
-    const realHq = fs.realpathSync(hqPath);
-    const root = path.join(realHq, 'initiatives');
-    const dir = path.join(root, slug);
-    const file = path.join(dir, 'status.md');
-    if (!fs.lstatSync(root).isDirectory() || !fs.lstatSync(dir).isDirectory()) return null;
-    if (!fs.lstatSync(file).isFile()) return null;
-    const realRoot = fs.realpathSync(root);
-    const realFile = fs.realpathSync(file);
-    if (!realFile.startsWith(realRoot + path.sep)) return null;
-    const text = readCapped(realFile);
-    return text === null ? null : stripFrontmatter(text);
-  } catch {
-    return null;
-  }
 }
 
 /** A decision number as a link carries it: 1 to 6 digits. */
@@ -180,7 +126,6 @@ export function loadHq(hqPath: string): LoadedHq {
     orgReadable: orgYamlReadable(orgText),
     departments: buildDepartments(org, roles),
     waiting,
-    initiatives: loadInitiatives(hqPath),
   };
 }
 
