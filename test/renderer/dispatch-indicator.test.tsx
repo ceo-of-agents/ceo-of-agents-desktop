@@ -32,7 +32,8 @@ describe('DepartmentDispatches (side panel lines)', () => {
     expect(h).toContain('aria-label="Tasks dispatched to Max"');
     expect(h).toContain('tab-dot dp-pulse');
     expect(text(h)).toBe('Working: Fix the CI · 2 min 5 s');
-    expect(h).toContain('aria-expanded="false"'); // the line is a button: a click or Enter shows it whole
+    expect(h).toContain('class="dp-line"'); // the line is a button: a click or Enter opens the full view
+    expect(h).not.toContain('aria-expanded');
   });
   it('done: a static mark (no pulse) and the duration', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'done', endedAt: at(30), startedAt: at(105) })]} name="Max" cosName="Ada" />);

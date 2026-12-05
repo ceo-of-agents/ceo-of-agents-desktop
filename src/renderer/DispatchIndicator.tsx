@@ -1,6 +1,6 @@
 // Department liveness: what the chief of staff has dispatched, shown on the org chart node, under the department's row in
 // the side panel, and (helpers) in a block of their own. It opens no transcript and no chat. A side panel line wraps to two
-// lines, shows its full text on hover and focus, and a click or Enter expands it in place.
+// lines, shows its full text on hover and focus, and a click or Enter opens it in a full view (`DispatchFocus`).
 import { useEffect, useState } from 'react';
 import type { Dispatch } from '../shared/types';
 import { t } from '../shared/strings';
@@ -34,16 +34,15 @@ function LineText({ parts }: { parts: LineParts }) {
   );
 }
 
-/** One dispatch under a department row (or in the helpers block) of the side panel: its summary wraps to two lines; hover or focus shows it whole, a click or Enter expands it in place. */
-function Row({ dispatch, now, cosName }: { dispatch: Dispatch; now: number; cosName: string }) {
-  const [open, setOpen] = useState(false);
+/** One dispatch under a department row (or in the helpers block) of the side panel: its summary wraps to two lines; hover or focus shows it whole, a click or Enter opens it in a full view (`DispatchFocus`). */
+function Row({ dispatch, now, cosName, onOpen }: { dispatch: Dispatch; now: number; cosName: string; onOpen?(d: Dispatch): void }) {
   const tip = dispatchTip(dispatch, now, cosName);
   const label = [dispatchPanelWords(dispatch), tip].filter(Boolean).join('\n');
   return (
-    <li className="dp-row" data-state={dispatch.state} data-open={open}>
+    <li className="dp-row" data-state={dispatch.state}>
       <Mark state={dispatch.state} />
       <Tooltip label={label} placement="top">
-        <button type="button" className="dp-line" aria-expanded={open} aria-label={dispatchPanelWords(dispatch)} onClick={() => setOpen((o) => !o)}>
+        <button type="button" className="dp-line" aria-label={dispatchPanelWords(dispatch)} onClick={() => onOpen?.(dispatch)}>
           {dispatchPanelText(dispatch, now)}
         </button>
       </Tooltip>
@@ -52,13 +51,13 @@ function Row({ dispatch, now, cosName }: { dispatch: Dispatch; now: number; cosN
 }
 
 /** The dispatches of one department in the side panel (nothing when there are none). Ticks once per second while one runs. */
-export function DepartmentDispatches({ dispatches, name, cosName }: { dispatches: Dispatch[]; name: string; cosName: string }) {
+export function DepartmentDispatches({ dispatches, name, cosName, onOpen }: { dispatches: Dispatch[]; name: string; cosName: string; onOpen?(d: Dispatch): void }) {
   const now = useNow(dispatches.some(isRunning));
   if (dispatches.length === 0) return null;
   return (
     <ul className="dp-list" aria-label={t('dispatch.list.label', { name })}>
       {[...dispatches].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).map((d) => (
-        <Row key={d.id} dispatch={d} now={now} cosName={cosName} />
+        <Row key={d.id} dispatch={d} now={now} cosName={cosName} onOpen={onOpen} />
       ))}
     </ul>
   );
@@ -107,7 +106,7 @@ export function DispatchTip({ dispatches, named }: { dispatches: Dispatch[]; nam
  * staff is visible without a click: "Ada: 2 helpers working" and one summary per helper. A finished or failed helper
  * stays a few seconds, then goes. Nothing when none is running or just ended.
  */
-export function HelpersBlock({ dispatches, cosName }: { dispatches: Dispatch[]; cosName: string }) {
+export function HelpersBlock({ dispatches, cosName, onOpen }: { dispatches: Dispatch[]; cosName: string; onOpen?(d: Dispatch): void }) {
   const [, bump] = useState(0);
   const running = runningHelpers(dispatches).length > 0;
   const now = useNow(running);
@@ -124,7 +123,7 @@ export function HelpersBlock({ dispatches, cosName }: { dispatches: Dispatch[]; 
       </div>
       <ul className="dp-list dp-helpers-list">
         {shown.map((d) => (
-          <Row key={d.id} dispatch={d} now={now} cosName={cosName} />
+          <Row key={d.id} dispatch={d} now={now} cosName={cosName} onOpen={onOpen} />
         ))}
       </ul>
     </section>

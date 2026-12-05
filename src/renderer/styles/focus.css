@@ -75,3 +75,11 @@
 .fv-hint { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
 .fv-strip { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; animation: coa-fade-in var(--fade-fast) var(--ease-draw); }
 .fv-undo-bar { top: 0; bottom: auto; }
+
+/* Running-work full view (DispatchFocus.tsx): the sheet and head of the focus view, one task. */
+.dpf-head { justify-content: flex-start; gap: var(--sp-5); padding-left: var(--sp-5); }
+.dpf-task { margin: 0; max-width: 64ch; color: var(--text); font: 400 var(--fs-display) / 30px var(--sans); overflow-wrap: anywhere; white-space: pre-wrap; }
+.dpf-now { margin: 0; max-width: 64ch; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.dpf-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-5); margin: var(--sp-7) 0 0; }
+.dpf-facts dt { margin: 0 0 var(--sp-1); color: var(--text-2); font: 600 var(--fs-label) / var(--lh-label) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; }
+.dpf-facts dd { margin: 0; color: var(--text); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }

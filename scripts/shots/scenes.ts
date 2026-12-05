@@ -1479,7 +1479,7 @@ export function buildScenes(): Scene[] {
     running('r2', 'worker', null, 'worker', 'Write the record for the approved decision', 'Updating decisions/0042.md', { startedAt: ago(25_000) }),
     running('r3', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Running the tests', { startedAt: ago(2 * MIN + 5000) }),
   ];
-  for (const [suffix, width] of [['', undefined], ['-narrow', 960], ['-departments', undefined]] as const) {
+  for (const [suffix, width] of [['', undefined], ['-narrow', 960], ['-departments', undefined], ['-view', undefined]] as const) {
     scenes.push({
       name: `running-work${suffix}`,
       state: {
@@ -1494,7 +1494,8 @@ export function buildScenes(): Scene[] {
         tabs: { [ORG]: [], bolt: [], kite: [] },
       },
       events: [{ type: 'dispatches', orgId: 'bolt', dispatches: [running('b1', 'reader', null, 'reader', 'Read the roadmap notes', 'Reading roadmap.md')] }],
-      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.org-busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []), { wait: 400 }],
+      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.org-busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []),
+        ...(suffix === '-view' ? [{ click: { selector: '.dp-helpers .dp-line', index: 0 } } as Step, { waitFor: '.dpf-sheet' } as Step] : []), { wait: 400 }],
       ...(width ? { width } : {}),
     });
   }
