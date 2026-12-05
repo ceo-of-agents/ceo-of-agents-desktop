@@ -1,6 +1,5 @@
 # Fixture: a copy of the ceo-of-agents plugin's answers-file schema, used only by test/renderer/express-schema-drift.test.ts.
-# Source: schemas/setup-answers.yaml in the ceo-of-agents plugin repository (ceo-of-agents/ceo-of-agents), the version that
-# introduces `mode: express`. Copied below this header, with one example persona name changed. When the plugin changes its express defaults, refresh this
+# Source: schemas/setup-answers.yaml at tag v0.34.0 of the ceo-of-agents plugin repository (ceo-of-agents/ceo-of-agents-core). Copied below this header, with one example persona name changed. When the plugin changes its express defaults, refresh this
 # copy and update the app's defaults (src/renderer/create-org-express.ts); the test fails until both agree.
 #
 # Schema: setup answers file (`setup-answers/1`)
@@ -58,6 +57,7 @@
 #     attribution             default
 #     enable_plugin           true
 #     services                no, as always
+#     existing                absent: start fresh
 #   `departments: suggested` stands for the suggested set of the purpose, all taken from the
 #   catalog as they are (catalog/README.md, "Express suggested sets", which follows "Suggestions
 #   by purpose" and keeps only the unconditional entries):
@@ -96,13 +96,27 @@
 # Allowed values and rules
 #   schema                  exactly "setup-answers/1"
 #   mode                    optional: express | full. Absent means full. See "Express path"
-#   language.chat           ISO 639-1 code (the file keeps codes; the interactive wizard asks for a
-#                           language name and maps it itself): the language the wizard and the CoS use with the CEO, and of
-#                           the lines shown to the CEO (pending list, decision cards, initiative summaries)
+#   language.chat           ISO 639-1 code: the language the wizard and the CoS use with the CEO, and of
+#                           the lines shown to the CEO (pending list, decision cards, summaries of ongoing work)
 #   language.files          ISO 639-1 code: the language of every other file in hq
+#                           (the interactive wizard asks for a language name, for chat and files, and maps it to the code itself)
 #   org.purpose             job | product | startup | company | personal
 #   org.level               company | holding. holding requires purpose company; job, product,
 #                           startup and personal require company
+#   existing                optional. The answer to the wizard's first choice, "Start fresh" or
+#                           "I already have a system". Absent or `false`: start fresh. `true`, or
+#                           a mapping: "I already have a system". The mapping has one optional
+#                           key, `notes_path`: the notes folder a front-end already picked with
+#                           the system folder picker (the desktop app passes it), an absolute
+#                           path (starts with / or a drive letter such as C:\), or `none` for no
+#                           notes folder. `later` is not allowed and an empty mapping is an
+#                           error (write `true`). A file never starts the scan of the user's own
+#                           system: the wizard still tells the user what will be read, asks for a
+#                           yes per group and handles a denied read in the chat; it reads names,
+#                           structure and counts only, never note contents. `existing` is not
+#                           part of the generated hq, and a dry run never scans. Express and
+#                           full files both accept it. A notes path is kept only in the
+#                           git-ignored `accounts.local.yaml` of the user's computer
 #   services                [later is not allowed] `no`, or absent. Reading the services the CEO
 #                           already uses needs the CEO's confirmation per service in the chat,
 #                           so a file never starts it
@@ -240,6 +254,8 @@ org:
   id: ACME
   name: Acme
 services: no
+existing:
+  notes_path: /Users/me/Notes
 ceo:
   profile: technical
 about:
@@ -400,6 +416,8 @@ enable_plugin: true
 #     startup and personal require level company. language codes are two lowercase letters.
 #   - about.stage is allowed for the purpose and level; about.what and about.why are non-empty.
 #   - services is no or absent. later appears only where marked [later].
+#   - existing is absent, a boolean, or a mapping whose only key is notes_path (an absolute path
+#     or none, never later); an empty mapping is an error.
 #   - Department ids are unique; catalog ids are known; health, money and paperwork appear
 #     only with purpose personal; every item has the keys of its way and no other.
 #   - Changes: only WebSearch and WebFetch can be added or dropped; drops are in the catalog
