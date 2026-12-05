@@ -22,7 +22,7 @@
 .co-view[data-state='open'] { animation: coa-enter var(--fade) var(--ease-appear) both; }
 .co-view[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; pointer-events: none; }
 .co-strip {
-  flex: none; display: flex; align-items: center; justify-content: space-between; height: var(--h-topbar); padding: 0 var(--sp-4) 0 88px;
+  flex: none; display: flex; align-items: center; height: var(--h-topbar); padding: 0 var(--sp-4) 0 88px; gap: var(--sp-4);
   border-bottom: 1px solid var(--line); -webkit-app-region: drag;
 }
 .co-strip h2 { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
 import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
-import { ChevronRight, X } from './icons';
+import { ChevronRight } from './icons';
 import { OrgIconOrInitials } from './OrgIcon';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
@@ -15,6 +15,7 @@ import { SettingsVoice } from './SettingsVoice';
 import { nextSection, type SectionProps } from './settings-logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
+import { BackButton } from './ui/BackButton';
 import { Button } from './ui/Button';
 
 const efforts: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -52,8 +53,8 @@ interface Props {
 
 /**
  * Settings of every org, in a full-window view like Claude desktop's: a side list of sections (and the org switcher) on the
- * left, the section on the right. It replaces the window's content below the 52 px drag strip. Escape and the close button
- * close it, Tab stays inside, focus goes back to where it was.
+ * left, the section on the right. It replaces the window's content below the 52 px drag strip. Escape and the Back button
+ * leave it, Tab stays inside, focus goes back to where it was.
  */
 export function SettingsView({ open, ...rest }: Props) {
   return (
@@ -89,10 +90,8 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
   return (
     <div ref={ref} className="settings-view" data-state={state} role="dialog" aria-modal="true" aria-label={t('settings.heading')} tabIndex={-1}>
       <header className="settings-strip">
+        <BackButton onClick={onClose} />
         <h2>{t('settings.heading')}</h2>
-        <button className="icon-btn" aria-label={t('settings.closeView')} onClick={onClose}>
-          <X />
-        </button>
       </header>
       <div className="settings-body">
         <aside className="settings-side">

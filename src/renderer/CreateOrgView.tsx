@@ -16,6 +16,7 @@ import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } f
 import { X } from './icons';
 import { initialState, reducer, threadKey } from './logic';
 import { Button } from './ui/Button';
+import { BackButton } from './ui/BackButton';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Modal } from './ui/Modal';
 import { Presence } from './ui/Presence';
@@ -403,10 +404,8 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
     <>
     <div ref={ref} className="co-view" data-state={state} role="dialog" aria-modal="true" aria-label={t('createOrg.title')} tabIndex={-1}>
       <header className="co-strip">
+        <BackButton onClick={requestClose} />
         <h2>{t('createOrg.title')}</h2>
-        <button className="icon-btn" aria-label={t('createOrg.close')} onClick={requestClose}>
-          <X />
-        </button>
       </header>
       <div className="co-body">
         {showSteps && <StepList steps={steps} current={current} done={done} attention={failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}

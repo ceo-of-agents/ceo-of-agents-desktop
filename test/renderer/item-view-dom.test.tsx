@@ -53,7 +53,7 @@ const slideLabel = () => document.querySelector('[aria-roledescription="slide"]'
 const buttonTexts = () => Array.from(document.querySelectorAll('.fv-actions button, .fv-options button')).map((b) => b.textContent?.trim());
 const esc = () => act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
 const settle = () => act(() => vi.advanceTimersByTime(300));
-const closeX = () => click(document.querySelector('.fv-sheet button[aria-label="Close"]')!);
+const closeX = () => click(Array.from(document.querySelectorAll<HTMLButtonElement>('.fv-sheet .fv-head button')).find((b) => b.textContent?.trim() === 'Back to app')!);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -124,7 +124,7 @@ describe('one view for every way in', () => {
   });
 });
 
-describe('Esc and the close button always close it', () => {
+describe('Esc and the Back button always close it', () => {
   const entries: Array<[string, () => void, () => HTMLElement]> = [
     ['a code in chat', () => click(codeBtn('ACME-D3')), () => codeBtn('ACME-D3')],
     ['a card click (mouse, focus stays on the page)', () => click(cardOf()), () => document.body],
