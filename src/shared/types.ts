@@ -753,6 +753,27 @@ export interface LoadedConnector {
   block: { kind: 'all' | 'some'; rule: string } | null;
 }
 
+/** A connector to add at local scope (this computer only). stdio: `command`, `args`, `env`; http and sse: `url`, `headers`. Validated again in main. */
+export interface ConnectorSpec {
+  name: string;
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  args?: string[];
+  env?: Array<{ key: string; value: string }>;
+  url?: string;
+  headers?: Array<{ name: string; value: string }>;
+}
+
+/** A local-scope server as listed: the name, the transport and what it runs or where it connects (a command, or a URL without query). Never env, headers or arguments. */
+export interface LocalConnector {
+  name: string;
+  transport: string;
+  target: string;
+}
+
+/** What an add, a remove or a sign-in did. `restart`: `done` (the org's chats restarted), `queued` (they restart when their work ends) or `skipped` (the user chose not to interrupt; the change applies at the next start). */
+export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string };
+
 /** The connectors of one org for the Settings window: grants per department, the forbidden list, what this hq offers. Read only. */
 export interface ConnectorsInfo {
   departments: ConnectorDepartment[];
@@ -768,6 +789,8 @@ export interface ConnectorsInfo {
   available: AvailableConnector[];
   /** Servers of the `.mcp.json` that cannot be granted because their name has a `.` (Claude Code rewrites it in tool names), minus the forbidden ones. */
   notGrantable: string[];
+  /** Servers at local scope for this folder (names, transport and target only), from Claude Code's config on this computer. */
+  local: LocalConnector[];
   /** What the org's chats load, from the init message of their processes (memory only). */
   session: {
     /** Some chat of the org has had an init, so `loaded` is real. */
@@ -917,6 +940,12 @@ export interface CoaApi {
   getAbout(orgId: OrgId): Promise<AboutInfo>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
+  /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */
+  addConnector(orgId: OrgId, spec: ConnectorSpec): Promise<ConnectorEditResult>;
+  /** Removes a local-scope server (`claude mcp remove --scope local`), then restarts the org's chats. */
+  removeConnector(orgId: OrgId, name: string): Promise<ConnectorEditResult>;
+  /** Runs Claude Code's sign-in for a server (`claude mcp login`): the browser opens, the call ends when the sign-in does. */
+  signInConnector(orgId: OrgId, name: string): Promise<ConnectorEditResult>;
   /** One decision record by number (1 to 6 digits, padded to 4); null on any problem (missing, unreadable, too big, a link). */
   readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
   openExternal(url: string): Promise<void>;

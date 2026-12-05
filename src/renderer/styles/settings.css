@@ -119,3 +119,6 @@
 
 /* Windows has a native title bar: no room to leave for the macOS window buttons. */
 [data-platform='win32'] .settings-strip { padding-left: var(--sp-6); }
+.conn-field textarea.input { resize: vertical; font-family: var(--mono); font-size: var(--fs-meta); }
+.conn-confirm { display: flex; flex-direction: column; gap: var(--sp-3); }
+.conn-confirm-list { margin: 0; padding-left: var(--sp-5); font: 400 var(--fs-meta) / var(--lh-meta) var(--mono); overflow-wrap: anywhere; }
