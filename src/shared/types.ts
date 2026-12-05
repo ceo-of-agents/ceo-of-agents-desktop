@@ -313,6 +313,9 @@ export interface ActivityStep {
   failed?: boolean;
 }
 
+/** Where a message is: `queued` and `taken` come from Claude Code's lifecycle events, `withdrawn` after "Stop and replace" (Claude Code listed it as cancelled). */
+export type MessageState = 'queued' | 'taken' | 'withdrawn';
+
 export interface ThreadState {
   orgId: OrgId;
   threadId: ThreadId;
@@ -325,6 +328,13 @@ export interface ThreadState {
   activity?: ThreadActivity | null;
   /** A background agent ended and the turn that reports on it has not ended yet (CoS thread; see ClaudeSession.reportPending). */
   reportPending?: boolean;
+  /**
+   * User messages Claude Code has not answered yet, by entry id: `queued` (waiting in its queue) or `taken` (the running
+   * turn absorbed it, or its own turn started). Only what Claude Code reported; a message with no report is absent.
+   */
+  messageStates?: Record<string, MessageState>;
+  /** "Stop and replace" is offered (see `Thread.canWithdraw`). */
+  canWithdraw?: boolean;
   /** Model (null: Claude Code default) and effort the next turn runs on. Set by the main process when known. */
   model?: string | null;
   effort?: EffortLevel;
@@ -368,6 +378,8 @@ export interface ThreadActivity {
 }
 
 export interface ThreadInfo extends ThreadState {
+  /** Renderer only: the last state seen of each message sent in this run, kept after it was answered (a `taken` one stays `taken`). */
+  ticks?: Record<string, MessageState>;
   /** "<CoS name> (Chief of Staff)" or "<Persona> (<Role>)". */
   title: string;
   /** Name shown before each assistant message. */
@@ -816,6 +828,8 @@ export interface CoaApi {
   runCommand(orgId: OrgId, threadId: ThreadId, command: string): Promise<boolean>;
   /** Stops a running command (id from `ThreadState.commands`). */
   cancelCommand(orgId: OrgId, threadId: ThreadId, id: string): Promise<void>;
+  /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in. The messages it lists are marked withdrawn; their text is returned for the composer. Null: not offered, or no answer (nothing changed). */
+  withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null>;
   /** An image of a thread entry as a `data:` URL, or null when the id is not valid or the file is gone. */
   getImage(orgId: OrgId, id: string): Promise<string | null>;
   /** The org's icon (`company/icon.png` in its hq) as a `data:` URL, or null when there is none or it is not usable. */

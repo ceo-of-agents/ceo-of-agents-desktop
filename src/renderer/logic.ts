@@ -5,7 +5,7 @@ import type {
   EffortLevel, PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
 } from '../shared/types';
 import { t } from '../shared/strings';
-import { clock } from './thread-logic';
+import { clock, nextTicks } from './thread-logic';
 import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
 
 export const threadKey = (orgId: OrgId, threadId: ThreadId | string): string => `${orgId}|${threadId}`;
@@ -508,6 +508,7 @@ export function reducer(s: AppState, a: Action): AppState {
         handoffTabs: a.state.handoffTabs,
         activity: a.state.activity ?? null,
         reportPending: !!a.state.reportPending,
+        ticks: nextTicks(old.ticks, a.state.messageStates),
         commands: a.state.commands ?? [],
         ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, seenModels: a.state.seenModels } : {}),
         ...(a.state.resolvedModel ? { resolvedModel: a.state.resolvedModel } : {}),

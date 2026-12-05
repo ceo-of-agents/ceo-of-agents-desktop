@@ -5,7 +5,7 @@ import type { Aside, ClaudeSession, LimitStop, TurnEnd } from '../claude/session
 import type { ClaudeEvent, McpServerInfo } from '../claude/stream';
 import { ThreadLog, newEntryId } from '../claude/thread-log';
 import { localDay } from '../claude/session-store';
-import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState } from '../../shared/types';
+import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState, MessageState } from '../../shared/types';
 import { commandContext, type RunningUserCommand } from '../system/user-command';
 import { t } from '../../shared/strings';
 import { HANDOFF_TAG } from '../../shared/org-chart-live';
@@ -141,7 +141,11 @@ export class Thread {
   speaker: string;
   private readonly log: ThreadLog;
   /** The messages sent (or about to be) and not answered yet, in order; `uuid` is null until the session has them. */
-  private readonly unanswered: Array<{ item: QueueItem; uuid: string | null }> = [];
+  private readonly unanswered: Array<{ item: QueueItem; uuid: string | null; entryId?: string; shownText?: string }> = [];
+  /** Entry ids of the messages withdrawn in this run (shown as withdrawn, never as waiting). */
+  private readonly withdrawn = new Set<string>();
+  /** When the user stopped the step to withdraw queued messages (ms): the error result that ends that turn is not shown as a failure. */
+  private interruptedAt: number | null = null;
   /** `flush` is running (it writes the messages with no uuid yet, one after the other). */
   private flushing = false;
   /** A message is being written to the session: a turn end it causes at once is handled after its uuid is known. */
@@ -314,8 +318,58 @@ export class Thread {
     return this.session?.sessionId ?? null;
   }
 
+  /** The state of each shown user message that is written and not answered, from Claude Code's lifecycle events (see `ClaudeSession.messageState`). */
+  private messageStates(): Record<string, MessageState> {
+    const out: Record<string, MessageState> = {};
+    for (const u of this.unanswered) {
+      if (!u.entryId || !u.uuid) continue;
+      const st = this.session?.messageState(u.uuid);
+      if (st) out[u.entryId] = st;
+    }
+    for (const id of this.withdrawn) out[id] = 'withdrawn';
+    return out;
+  }
+
+  /**
+   * "Stop and replace" can be offered: the process says it can withdraw queued messages, at least one shown message
+   * waits in its queue, and nothing else would be lost with it: no message of the app's own (only shown user messages
+   * are queued), none not written yet, no background work running and no report pending (the same guards as a quiet restart).
+   */
+  canWithdraw(): boolean {
+    const s = this.session;
+    if (!s || !s.canCancelQueued || this.disposed || this.o.holdRestart?.() || s.reportPending) return false;
+    if (this.unanswered.some((u) => u.uuid === null)) return false;
+    const queued = this.unanswered.filter((u) => u.uuid !== null && s.messageState(u.uuid) === 'queued');
+    return queued.length > 0 && queued.every((u) => !!u.entryId);
+  }
+
+  /**
+   * Stops the current step and withdraws every message Claude Code has not taken in (an interrupt that cancels the
+   * queue; the process keeps running). Only a message that Claude Code's answer lists as cancelled is marked withdrawn;
+   * its text is returned so the composer can take it back. Null when it is not offered or got no answer: nothing changed.
+   */
+  async withdrawQueued(): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null> {
+    const s = this.session;
+    if (!s || !this.canWithdraw()) return null;
+    const queued = this.unanswered
+      .filter((u) => u.uuid !== null && u.entryId && s.messageState(u.uuid) === 'queued')
+      .map((u) => ({ uuid: u.uuid as string, id: u.entryId as string, text: u.shownText ?? u.item.text }));
+    this.interruptedAt = this.now().getTime();
+    const cancelled = await s.cancelQueued();
+    if (!cancelled) return null;
+    const withdrawn = queued.filter((q) => cancelled.includes(q.uuid));
+    for (const q of withdrawn) {
+      const at = this.unanswered.findIndex((u) => u.uuid === q.uuid);
+      if (at >= 0) this.unanswered.splice(at, 1);
+      this.withdrawn.add(q.id);
+    }
+    if (withdrawn.length > 0) this.append('system', '', t(withdrawn.length === 1 ? 'thread.withdrawn.one' : 'thread.withdrawn.many', { count: withdrawn.length }));
+    this.emitState();
+    return { withdrawn: withdrawn.map(({ id, text }) => ({ id, text })) };
+  }
+
   state(): ThreadState {
-    return { orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, reportPending: !!this.session?.reportPending, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
+    return { canWithdraw: this.canWithdraw(), messageStates: this.messageStates(), orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, reportPending: !!this.session?.reportPending, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
   }
 
   private activity(): ThreadActivity | null {
@@ -345,7 +399,7 @@ export class Thread {
     if (this.disposed) return;
     const recent = this.decideFresh();
     const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}) }) : null;
-    this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null });
+    this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();
   }
@@ -499,7 +553,7 @@ export class Thread {
   }
 
   /** Sends one message. Returns false when the loop must stop (disposed, or the thread was stopped meanwhile). */
-  private async writeOne(entry: { item: QueueItem; uuid: string | null }): Promise<boolean> {
+  private async writeOne(entry: { item: QueueItem; uuid: string | null; entryId?: string; shownText?: string }): Promise<boolean> {
     const next = entry.item;
     const reason = this.o.canStart?.() ?? null;
     if (reason) {
@@ -562,6 +616,8 @@ export class Thread {
     } finally {
       this.writing = false;
     }
+    // A message written behind others is queued as soon as lifecycle events flow: the ticks may change now.
+    if (entry.entryId) this.emitState();
     return true;
   }
 
@@ -616,7 +672,8 @@ export class Thread {
     this.resumedWith = resumeId;
     this.turnsInSession = 0;
     s.on('state', () => {
-      if (this.session === s) this.o.onBusyChange?.();
+      // emitState also tells the busy listener; a lifecycle change moves the ticks of the messages.
+      if (this.session === s) this.emitState();
     });
     const mcpReported = new Set<string>();
     s.on('init', (id: string, model?: string | null, mcpFailed?: string[], mcpServers?: McpServerInfo[]) => {
@@ -717,6 +774,13 @@ export class Thread {
       this.lastActive = this.now();
       this.o.onStream?.(ev);
     });
+    s.on('cancelled', (uuid: string) => {
+      // Withdrawn while it waited: it will get no turn, so it is no longer unanswered (`withdrawQueued` marks it).
+      if (this.session !== s) return;
+      const at = this.unanswered.findIndex((u) => u.uuid === uuid);
+      if (at >= 0) this.unanswered.splice(at, 1);
+      this.emitState();
+    });
     s.on('report-pending', () => {
       // The renderer reads it from the thread state.
       if (this.session === s) this.emitState();
@@ -792,6 +856,9 @@ export class Thread {
     if (r.isError && r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()));
+    } else if (r.isError && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000) {
+      // The step the user stopped to withdraw messages: the system line says it, no error plate.
+      this.interruptedAt = null;
     } else if (r.isError) {
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
       const msg = lastLine(r.resultText) || lastLine(s.lastStderr) || t('thread.processExited');

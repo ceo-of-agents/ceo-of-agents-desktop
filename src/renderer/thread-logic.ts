@@ -1,5 +1,5 @@
 // Pure helpers of the thread view: grouping, step normalizing, clocks, the reply message, the composer hint counter.
-import type { ActivityStep, CommandRun, ThreadEntry } from '../shared/types';
+import type { ActivityStep, CommandRun, MessageState, ThreadEntry } from '../shared/types';
 import { t } from '../shared/strings';
 import type { ThreadRow } from './logic';
 
@@ -254,3 +254,23 @@ export function bumpSentCount(store: Store | null): number {
 
 /** The "Enter to send" hint shows until the user has sent three messages. */
 export const showHint = (sent: number): boolean => sent < HINT_AFTER;
+
+// ---------- message ticks ----------
+
+/**
+ * The ticks of the messages sent in this run: what Claude Code reported now (`reported`, the thread state's
+ * `messageStates`) over what was seen before. A message no longer reported was answered: one that was `taken` stays
+ * `taken` (two ticks). One last seen `queued` that vanished was dropped without an answer (stopped, failed): no tick,
+ * never a guess.
+ */
+export function nextTicks(old: Record<string, MessageState> | undefined, reported: Record<string, MessageState> | undefined): Record<string, MessageState> {
+  const out: Record<string, MessageState> = {};
+  for (const [id, st] of Object.entries(old ?? {})) if (st === 'taken' || st === 'withdrawn') out[id] = st;
+  for (const [id, st] of Object.entries(reported ?? {})) out[id] = st;
+  return out;
+}
+
+/** The tooltip of a message's ticks, in plain words. */
+export function tickLabel(state: MessageState): string {
+  return t(state === 'queued' ? 'thread.tick.queued' : state === 'withdrawn' ? 'thread.tick.withdrawn' : 'thread.tick.taken');
+}

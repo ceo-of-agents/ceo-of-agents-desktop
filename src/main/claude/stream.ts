@@ -13,7 +13,9 @@ const MCP_TEXT_MAX = 200;
 const MCP_SERVERS_MAX = 200;
 
 export type ClaudeEvent =
-  | { kind: 'init'; sessionId: string; /** The resolved model id Claude Code runs on (`model` of the init message), null when absent. */ model: string | null; /** Names of the MCP servers that failed to start (`mcp_servers` with status `failed`), empty when none. */ mcpFailed: string[]; /** Every server of the init message's `mcp_servers` (the app's own `coa` included), cleaned and capped. */ mcpServers: McpServerInfo[] }
+  | { kind: 'init'; sessionId: string; /** The resolved model id Claude Code runs on (`model` of the init message), null when absent. */ model: string | null; /** Names of the MCP servers that failed to start (`mcp_servers` with status `failed`), empty when none. */ mcpFailed: string[]; /** Every server of the init message's `mcp_servers` (the app's own `coa` included), cleaned and capped. */ mcpServers: McpServerInfo[]; /** The `capabilities` list of the init message (strings only), empty when absent. */ capabilities: string[] }
+  /** The answer to a control request this app wrote (`control_response`): `cancelled`: uuids of the queued messages the interrupt withdrew. */
+  | { kind: 'control-response'; requestId: string; ok: boolean; cancelled: string[] }
   | { kind: 'text-delta'; text: string }
   | { kind: 'assistant-text'; text: string }
   | { kind: 'tool-use'; id: string; name: string; input: unknown }
@@ -186,6 +188,12 @@ export class StreamParser {
       case 'command_lifecycle':
         if (typeof msg.command_uuid === 'string' && typeof msg.state === 'string') return [{ kind: 'command', uuid: msg.command_uuid, state: msg.state }];
         return [];
+      case 'control_response': {
+        const r = isObj(msg.response) ? msg.response : null;
+        if (!r || typeof r.request_id !== 'string') return [];
+        const body = isObj(r.response) ? r.response : null;
+        return [{ kind: 'control-response', requestId: r.request_id, ok: r.subtype === 'success', cancelled: Array.isArray(body?.cancelled) ? body.cancelled.filter((u): u is string => typeof u === 'string') : [] }];
+      }
       case 'result': {
         const contextTokens = contextOf(msg.usage, this.lastAssistantTokens);
         this.lastAssistantTokens = null;
@@ -215,7 +223,7 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
   switch (msg.subtype) {
     case 'init':
       if (typeof msg.session_id !== 'string') return [];
-      return [{ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : null, mcpFailed: failedServers(msg.mcp_servers), mcpServers: mcpServersOf(msg.mcp_servers) }];
+      return [{ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : null, mcpFailed: failedServers(msg.mcp_servers), mcpServers: mcpServersOf(msg.mcp_servers), capabilities: Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [] }];
     case 'task_started':
       // Nested work (a sub-agent's shell command, a task owned by another) is not a dispatch.
       if ((msg.task_type !== undefined && msg.task_type !== 'local_agent') || msg.owned_by_subagent === true || msg.parent_task_id != null) return [];

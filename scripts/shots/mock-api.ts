@@ -53,6 +53,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     send: done,
     runCommand: () => Promise.resolve(false),
     cancelCommand: done,
+    withdrawQueued: () => Promise.resolve(null),
     getImage: (_orgId, id) => Promise.resolve(s.images?.[id] ?? null),
     getOrgIcon: (orgId) => Promise.resolve(s.orgIcons?.[orgId] ?? null),
     pickOrgIcon: () => Promise.resolve(null),

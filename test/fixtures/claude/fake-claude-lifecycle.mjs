@@ -31,6 +31,11 @@
 //     completed). The recorded command uuids are replaced by the uuids the session wrote, in order.
 //   rp-one, rp-two, rp-keepalive, rp-fold, rp-queued-own, rp-queued-completed, rp-queued-never: pending reports (see reportScenario below;
 //     env FAKE_BG=false makes the launched agents foreground, FAKE_STATUS, FAKE_OWN, FAKE_EXIT, FAKE_BEATS, FAKE_BEAT_MS).
+//   cancel-queued: as Claude Code 2.1.337 behaves (checked live with haiku, 2026-12-05): the init lists the capability
+//     `interrupt_cancel_queued_v1` (not with FAKE_NOCAP=1). The 1st message: queued, started, init, then a long tool (silence)
+//     until an interrupt; every later message is only queued. A `control_request` interrupt with `cancel_queued` answers:
+//     `cancelled` lifecycle for each queued message, a control_response listing them (cancelled, still_queued: [];
+//     FAKE_NORESPONSE=1: no response), the error result of the stopped turn, then `cancelled` (idle) for the 1st message.
 //   Later messages (all scenarios): a normal turn answering "next".
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -46,7 +51,7 @@ const text = (t) => {
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: t }] }, session_id: sid, parent_tool_use_id: null });
 };
 const result = (t, turns = 1) => out({ type: 'result', subtype: 'success', is_error: false, result: t, num_turns: turns, session_id: sid });
-const init = () => out({ type: 'system', subtype: 'init', session_id: sid, model: 'claude-haiku-5-5' });
+const init = () => out({ type: 'system', subtype: 'init', session_id: sid, model: 'claude-haiku-5-5', ...(scenario === 'cancel-queued' && process.env.FAKE_NOCAP !== '1' ? { capabilities: ['interrupt_receipt_v1', 'interrupt_cancel_queued_v1'] } : {}) });
 const notice = () => out({ type: 'system', subtype: 'task_notification', task_id: 't1', status: 'stopped', session_id: sid });
 const normal = (uuid, reply) => {
   life(uuid, 'queued');
@@ -180,11 +185,34 @@ const raceWritten = [];
 let n = 0;
 let chain = Promise.resolve();
 const rl = readline.createInterface({ input: process.stdin });
+const cq = { first: '', queued: [], stop: () => {} };
+const interrupted = new Promise((r) => (cq.stop = r));
 rl.on('line', (line) => {
   if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, line + '\n');
-  const uuid = JSON.parse(line).uuid;
+  const msg = JSON.parse(line);
+  if (msg.type === 'control_request') {
+    if (msg.request?.subtype === 'interrupt' && msg.request.cancel_queued) {
+      const cancelled = [...cq.queued];
+      cq.queued = [];
+      for (const u of cancelled) life(u, 'cancelled');
+      if (process.env.FAKE_NORESPONSE !== '1') out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { still_queued: [], cancelled } } });
+      out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '', num_turns: 1, session_id: sid });
+      out({ type: 'command_lifecycle', command_uuid: cq.first, state: 'cancelled', idle: true, uuid: 'lc-cancelled', session_id: sid });
+      cq.stop();
+    }
+    return;
+  }
+  const uuid = msg.uuid;
   const idx = n++;
   const first = idx === 0;
+  if (scenario === 'cancel-queued') {
+    if (first) cq.first = uuid;
+    else {
+      cq.queued.push(uuid);
+      life(uuid, 'queued');
+      return;
+    }
+  }
   chain = chain.then(async () => {
     if (scenario === 'race-recorded' && idx < 2) {
       raceWritten[idx] = uuid;
@@ -201,6 +229,12 @@ rl.on('line', (line) => {
     if (scenario.startsWith('rp-')) return reportScenario(scenario, uuid, idx);
     if (!first) return normal(uuid, 'next');
     switch (scenario) {
+      case 'cancel-queued':
+        life(uuid, 'queued');
+        life(uuid, 'started');
+        init();
+        await Promise.race([interrupted, sleep(15000)]);
+        return;
       case 'resume-notice':
         notice();
         life(uuid, 'queued');

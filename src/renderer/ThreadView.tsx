@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo } from '../shared/types';
+import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
 import { t } from '../shared/strings';
@@ -22,7 +22,7 @@ import { InlineMarkdown, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, answeredMessages, sessionDividerLabel, showHint, stepDuration, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, sessionDividerLabel, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
 } from './thread-logic';
 import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
@@ -213,6 +213,11 @@ interface EntryProps {
   /** The user messages this reply answers (left out when the reply follows its only message). */
   quotes?: AnsweredMessage[];
   onGo(id: string): void;
+  /** User entries: where Claude Code has the message (one tick queued, two taken in); none when it reported nothing. */
+  tick?: MessageState;
+  /** "Stop and replace" is offered for this message (it still waits in Claude Code's queue). */
+  canWithdraw?: boolean;
+  onWithdraw?(): void;
   onRetry(): void;
   onStart(): void;
   onAskNote(): void;
@@ -242,7 +247,23 @@ function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: stri
   );
 }
 
-function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, onRetry, onStart, onAskNote }: EntryProps) {
+/** One tick: waiting in Claude Code's queue. Two: taken in. The tooltip says it in words. */
+export function Ticks({ state }: { state: MessageState }) {
+  const label = tickLabel(state);
+  if (state === 'withdrawn') return <span className="ticks withdrawn" data-state={state}>{t('thread.withdrawnMark')}</span>;
+  return (
+    <Tooltip label={label} placement="top">
+      <span className={`ticks ${state}`} role="img" aria-label={label} data-state={state}>
+        <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M1.5 5.5 4.5 8.5 10 1.5" />
+          {state === 'taken' && <path d="M6.5 7.5 7.5 8.5 13 1.5" />}
+        </svg>
+      </span>
+    </Tooltip>
+  );
+}
+
+function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote }: EntryProps) {
   const enter = fresh ? ' enter' : '';
   switch (entry.kind) {
     case 'user':
@@ -252,6 +273,12 @@ function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, q
           {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
           {entry.files && entry.files.length > 0 && <MessageFiles files={entry.files} />}
           {entry.text && <div className="plate-user">{entry.text}</div>}
+          {tick && (
+            <div className="ticks-line">
+              {tick === 'queued' && canWithdraw && onWithdraw && <Button variant="quiet" small onClick={onWithdraw}>{t('thread.withdraw.button')}</Button>}
+              <Ticks state={tick} />
+            </div>
+          )}
         </div>
       );
     case 'assistant':
@@ -363,6 +390,11 @@ interface MessageListProps {
   /** "Try again" is offered (the last message is the user's and the chat is idle). */
   retryOffered: boolean;
   canAskNote: boolean;
+  /** The ticks of the messages sent in this run, by entry id. */
+  ticks: Record<string, MessageState> | undefined;
+  /** "Stop and replace" is offered (the thread says so); the click asks first. */
+  canWithdraw: boolean;
+  onWithdraw(): void;
   isFresh(id: string): boolean;
   onRetry(): void;
   onStart(): void;
@@ -399,6 +431,9 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         draft={p.drafts.get(r.entry.id)}
         quotes={p.quotes.get(r.entry.id)}
         onGo={p.onGo}
+        tick={r.entry.kind === 'user' ? p.ticks?.[r.entry.id] : undefined}
+        canWithdraw={p.canWithdraw}
+        onWithdraw={p.onWithdraw}
         // Only the latest error in a thread carries the action ("Try again" / "Start again"): an older error plate has none, whatever its text.
         action={action === 'askNote' && !p.canAskNote ? null : action}
         onRetry={p.onRetry}
@@ -936,8 +971,32 @@ export function ThreadView(p: Props) {
     void api().send(p.orgId, p.threadId, t('dept.msg.askNote', { cosName: p.cosName }));
   };
   // The message list is memoized: it gets these callbacks as stable functions that call the latest closures.
-  const latest = useRef({ retry, askNote });
-  latest.current = { retry, askNote };
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const withdrawOffered = !!thread?.canWithdraw;
+  // The offer can go away while the question is open (the message was taken in, background work started).
+  useEffect(() => {
+    if (!withdrawOffered) setConfirmWithdraw(false);
+  }, [withdrawOffered]);
+  const withdraw = () => {
+    setConfirmWithdraw(false);
+    void api()
+      .withdrawQueued(p.orgId, p.threadId)
+      .then((res) => {
+        if (!res || res.withdrawn.length === 0) {
+          setImgError(t('thread.withdraw.failed'));
+          return;
+        }
+        // The withdrawn messages' text goes back into the box, in order, before whatever is typed there.
+        const back = res.withdrawn.map((w) => w.text).filter(Boolean).join('\n\n');
+        const typed = draftText.get(draftKey);
+        draftText.set(draftKey, typed.trim() ? `${back}\n\n${typed}` : back);
+        inputRef.current?.focus();
+      })
+      .catch((e: unknown) => setImgError(ipcErrorText(e)));
+  };
+  const latest = useRef({ retry, askNote, withdraw: () => setConfirmWithdraw(true) });
+  latest.current = { retry, askNote, withdraw: () => setConfirmWithdraw(true) };
+  const onWithdraw = useCallback(() => latest.current.withdraw(), []);
   const onRetry = useCallback(() => latest.current.retry(), []);
   const onAskNote = useCallback(() => latest.current.askNote(), []);
   const onStart = useCallback(() => inputRef.current?.focus(), []);
@@ -1047,6 +1106,9 @@ export function ThreadView(p: Props) {
               lastId={lastEntry?.id}
               retryOffered={retryText !== null}
               canAskNote={canAskNote}
+              ticks={thread?.ticks}
+              canWithdraw={withdrawOffered}
+              onWithdraw={onWithdraw}
               isFresh={isFresh}
               onRetry={onRetry}
               onStart={onStart}
@@ -1115,6 +1177,13 @@ export function ThreadView(p: Props) {
       <InboxBanner notes={inbox} cosName={p.cosName} disabled={!canWrite} busy={!!thread?.busy} onAsk={askInbox} />
 
       <div className="composer-wrap">
+        {confirmWithdraw && withdrawOffered && (
+          <div className="withdraw-confirm" role="alertdialog" aria-label={t('thread.withdraw.confirm')}>
+            <span>{t('thread.withdraw.confirm')}</span>
+            <Button onClick={withdraw}>{t('thread.withdraw.yes')}</Button>
+            <Button variant="quiet" onClick={() => setConfirmWithdraw(false)}>{t('thread.withdraw.no')}</Button>
+          </div>
+        )}
         <div
           className={`composer${canWrite ? '' : ' disabled'}${dragOver ? ' dragover' : ''}`}
           onPaste={(e) => {

@@ -172,7 +172,7 @@ describe('OrgSession tabs', () => {
     await waitFor(() => org.cos.info().entries.filter((e) => e.kind === 'assistant').length === 2);
     expect(factory.sessions).toHaveLength(1);
     expect(org.cos.info().entries.filter((e) => e.kind === 'session')).toHaveLength(1);
-    expect(org.cos.info().entries.some((e) => e.kind === 'system' && e.text.startsWith('Work is still running'))).toBe(true);
+    expect(org.cos.info().entries.some((e) => e.kind === 'system' && e.text.startsWith('A new session is due, but work is still running'))).toBe(true);
     // the report never comes and is given up: the next message starts the new session
     await waitFor(() => !org.cos.awaitingReport, 3000);
     org.send('cos', 'three');

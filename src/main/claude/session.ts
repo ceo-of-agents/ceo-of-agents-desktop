@@ -147,6 +147,10 @@ export class ClaudeSession extends EventEmitter {
   private reportTimer: ReturnType<typeof setTimeout> | null = null;
   /** Answers the messages that never got a lifecycle state after a fallback turn end (see `ABSORBED_MS`). */
   private absorbedTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The init message lists `interrupt_cancel_queued_v1`: an interrupt can withdraw the messages still queued (see `cancelQueued`). */
+  private cancelQueuedOk = false;
+  /** Control requests written and not answered yet, by request id. */
+  private readonly controlWaiters = new Map<string, (cancelled: string[] | null) => void>();
   private exitWaiters: Array<() => void> = [];
   private idleWaiters: Array<() => void> = [];
 
@@ -161,6 +165,44 @@ export class ClaudeSession extends EventEmitter {
   /** The last lifecycle state of a pending message (null: none seen yet); undefined when the message is not pending. */
   stateOf(uuid: string): string | null | undefined {
     return this.pending.find((p) => p.uuid === uuid)?.state;
+  }
+  /**
+   * Where a pending message is, from Claude Code's own `command_lifecycle` events only: `queued` (waiting in its queue),
+   * `taken` (the running turn absorbed it, or its own turn started). null when the message is not pending or Claude Code
+   * has said nothing about it (an older version sends no lifecycle events): never guessed.
+   */
+  messageState(uuid: string): 'queued' | 'taken' | null {
+    const p = this.pending.find((x) => x.uuid === uuid);
+    if (!p) return null;
+    if (p.state === 'started' || p.state === 'completed') return 'taken';
+    if (p.state === 'queued') return 'queued';
+    // Written, no event yet: queued once lifecycle events are known to flow for this process (see `allQueued`).
+    return p.state === null && this.pending.some((x) => x.state !== null) ? 'queued' : null;
+  }
+  /** This process says it can withdraw queued messages (`interrupt_cancel_queued_v1` in its init capabilities). */
+  get canCancelQueued(): boolean {
+    return this.cancelQueuedOk && this.child !== null;
+  }
+  /**
+   * Interrupts the running turn and withdraws every message still waiting in Claude Code's queue (a stream-json
+   * `control_request` of subtype `interrupt` with `cancel_queued`). Never restarts the process. Resolves with the uuids
+   * Claude Code's `control_response` lists as cancelled, or null when it cannot be asked or no answer came in time.
+   */
+  cancelQueued(timeoutMs = 5000): Promise<string[] | null> {
+    const stdin = this.child?.stdin;
+    if (!this.canCancelQueued || !stdin) return Promise.resolve(null);
+    const requestId = randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.controlWaiters.delete(requestId);
+        resolve(null);
+      }, timeoutMs);
+      this.controlWaiters.set(requestId, (cancelled) => {
+        clearTimeout(timer);
+        resolve(cancelled);
+      });
+      stdin.write(JSON.stringify({ type: 'control_request', request_id: requestId, request: { subtype: 'interrupt', cancel_queued: true } }) + '\n');
+    });
   }
   get sessionId(): string | null {
     return this._sessionId;
@@ -469,6 +511,7 @@ export class ClaudeSession extends EventEmitter {
           this.turnOpen = true;
           this._sessionId = ev.sessionId;
           if (ev.model) this._model = ev.model;
+          this.cancelQueuedOk = ev.capabilities.includes('interrupt_cancel_queued_v1');
           this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers);
           break;
         case 'text-delta':
@@ -516,9 +559,22 @@ export class ClaudeSession extends EventEmitter {
           this.emit('stream', ev);
           if (this.busy) this.emit('tool-result', ev.id, ev.isError);
           break;
+        case 'control-response': {
+          const done = this.controlWaiters.get(ev.requestId);
+          this.controlWaiters.delete(ev.requestId);
+          done?.(ev.ok ? ev.cancelled : null);
+          break;
+        }
         case 'command': {
           const msg = this.pending.find((p) => p.uuid === ev.uuid);
           if (!msg) break;
+          // Withdrawn while it still waited: it leaves at once and never gets a turn (one that Claude Code had started ends with the interrupted turn's result).
+          if (ev.state === 'cancelled' && msg.state !== 'started' && msg.state !== 'completed') {
+            this.pending = this.pending.filter((p) => p !== msg);
+            this.emit('cancelled', ev.uuid);
+            this.emitState();
+            break;
+          }
           const changed = msg.state !== ev.state;
           msg.state = ev.state;
           // Claude Code started the message: a held result was a turn of its own. It finished it: the held result was its.
@@ -585,6 +641,11 @@ export class ClaudeSession extends EventEmitter {
     if (this.child !== child) return;
     this.handleEvents(this.parser.flush());
     this.child = null;
+    this.cancelQueuedOk = false;
+    for (const [id, done] of this.controlWaiters) {
+      this.controlWaiters.delete(id);
+      done(null);
+    }
     if (this.reports.size > 0 || this.reportTimer) this.updateReports(() => this.reports.clear());
     const duringTurn = this.busy;
     if (duringTurn) {
