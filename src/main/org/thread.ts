@@ -26,6 +26,8 @@ interface QueueItem {
   wire?: string;
   /** First message of a continued new session: the last messages of the chat, put before it in `wire` (see `continuation.ts`). */
   recent?: RecentMessage[];
+  /** The id of the thread entry shown for this message (absent when it shows nothing): a reply records it in `answers`. */
+  entryId?: string;
 }
 
 export interface ToolUse {
@@ -326,7 +328,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'earlierNote'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'earlierNote' | 'answers'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -342,8 +344,8 @@ export class Thread {
   enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
     const recent = this.decideFresh();
-    if (display) this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}) });
-    this.unanswered.push({ item: { text, kind, tag, images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null });
+    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}) }) : null;
+    this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null });
     this.emitState();
     void this.flush();
   }
@@ -785,7 +787,8 @@ export class Thread {
       const steps = finishSteps(turn.steps, this.now().getTime(), r.isError);
       this.append('activity', '', t(count === 1 ? 'activity.summaryOne' : 'activity.summary', { count, time: formatDuration(durationMs) }), { steps, durationMs });
     }
-    if (r.text) this.append('assistant', this.speaker, r.text);
+    const answers = answered.map((u) => u.item.entryId).filter((id): id is string => id !== undefined);
+    if (r.text) this.append('assistant', this.speaker, r.text, answers.length > 0 ? { answers } : undefined);
     if (r.isError && r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()));

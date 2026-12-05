@@ -56,6 +56,20 @@
 /* A static teal caret ends the text while it streams (never blinks, VI 1.6). */
 .msg.streaming .md > :last-child::after { content: ''; display: inline-block; width: 2px; height: 14px; margin-left: 2px; background: var(--teal); vertical-align: text-bottom; }
 
+/* The messages a reply answers: a compact quote at the top of the reply; a click goes to the message, which flashes. */
+.reply-quotes { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); margin-bottom: var(--sp-3); min-width: 0; max-width: 100%; }
+.reply-quote { display: block; max-width: 100%; min-width: 0; padding: 0 0 0 var(--sp-3); border: 0; border-left: 2px solid var(--violet); border-radius: var(--r-xs); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-meta); text-align: left; cursor: pointer; }
+.reply-quote:hover { color: var(--text); background: var(--bg-hover); }
+.reply-quote:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.reply-quote-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-quote-fold { border-left-color: var(--connector); }
+.row-wrap.flash .plate-user, .row-wrap.flash .plate-command { animation: coa-flash 1.8s var(--ease-draw) both; }
+@keyframes coa-flash { 0% { box-shadow: var(--glow-violet); background: var(--chip-violet); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  /* No movement or fade: a steady outline for as long as the row is marked. */
+  .row-wrap.flash .plate-user, .row-wrap.flash .plate-command { animation: none; box-shadow: var(--glow-violet); background: var(--chip-violet); }
+}
+
 .line { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); overflow-wrap: anywhere; }
 .line.system { text-align: center; margin: 0; }
 .day-sep { display: flex; align-items: center; gap: var(--sp-4); color: var(--text-2); font: 600 var(--fs-label) / var(--lh-label) var(--mono); letter-spacing: 0.06em; text-transform: uppercase; margin: var(--sp-7) 0; }

@@ -92,6 +92,53 @@ export function groupRows(rows: ThreadRow[]): GroupedRow[] {
   return out;
 }
 
+// ---------- reply quotes ----------
+
+/** One user message a reply answers: what the quote shows (the first line, capped), and the full text for the tooltip (capped). */
+export interface AnsweredMessage {
+  id: string;
+  line: string;
+  full: string;
+}
+
+const QUOTE_LINE_MAX = 160;
+const QUOTE_FULL_MAX = 600;
+const capText = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/**
+ * The user messages each assistant reply answers, by the reply's entry id (`ThreadEntry.answers`: the entry ids the thread recorded
+ * when the turn ended). Only user entries count: an unknown id (an entry no longer in the log), a handoff and a repeated id are dropped,
+ * and a reply left with none (logs from before the field, asides) has no key. The messages come in the order of the thread. When a reply
+ * answers exactly one message and no other message (user, assistant, handoff or command) lies between the two, the quote adds nothing and
+ * is left out; activity, system and permission lines do not count as in between. Several answered messages are always listed.
+ */
+export function answeredMessages(entries: ThreadEntry[]): Map<string, AnsweredMessage[]> {
+  const out = new Map<string, AnsweredMessage[]>();
+  const index = new Map<string, number>();
+  entries.forEach((e, i) => index.set(e.id, i));
+  const talk = new Set(['user', 'assistant', 'handoff', 'command']);
+  entries.forEach((reply, at) => {
+    if (reply.kind !== 'assistant' || !reply.answers?.length) return;
+    const found = [...new Set(reply.answers)]
+      .map((id) => index.get(id))
+      .filter((i): i is number => i !== undefined && i < at && entries[i].kind === 'user')
+      .sort((a, b) => a - b);
+    if (found.length === 0) return;
+    if (found.length === 1 && !entries.slice(found[0] + 1, at).some((e) => talk.has(e.kind))) return;
+    out.set(
+      reply.id,
+      found.map((i) => {
+        const e = entries[i];
+        const text = e.text.trim();
+        const first = text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
+        const attachment = t('thread.quote.attachment');
+        return { id: e.id, line: capText(first || attachment, QUOTE_LINE_MAX), full: capText(text || attachment, QUOTE_FULL_MAX) };
+      }),
+    );
+  });
+  return out;
+}
+
 /**
  * A draft that starts with "!" is a command the user runs in the hq folder (like Claude Code's bash mode): the text
  * after the "!", trimmed. Null for any other draft.

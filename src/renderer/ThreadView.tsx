@@ -22,7 +22,7 @@ import { InlineMarkdown, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, sessionDividerLabel, showHint, stepDuration, type GroupedRow, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, sessionDividerLabel, showHint, stepDuration, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
 } from './thread-logic';
 import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
@@ -210,12 +210,39 @@ interface EntryProps {
   action: 'retry' | 'start' | 'askNote' | null;
   /** The draft this assistant message holds (the answer to a Draft request): it gets Copy buttons. */
   draft?: DraftResult;
+  /** The user messages this reply answers (left out when the reply follows its only message). */
+  quotes?: AnsweredMessage[];
+  onGo(id: string): void;
   onRetry(): void;
   onStart(): void;
   onAskNote(): void;
 }
 
-function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, onRetry, onStart, onAskNote }: EntryProps) {
+/**
+ * The user messages a reply answers, as quotes at the top of the reply: the first line of each, cut by CSS, the whole text in the
+ * tooltip; a click goes to that message. Up to two are listed; more fold into "N messages" that opens the list.
+ */
+function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: string): void }) {
+  const [open, setOpen] = useState(false);
+  const fold = quotes.length > QUOTE_LISTED;
+  const item = (q: AnsweredMessage) => (
+    <button key={q.id} type="button" className="reply-quote" title={q.full} aria-label={t('thread.quote.open', { text: q.line })} onClick={() => onGo(q.id)}>
+      <span className="reply-quote-text">{q.line}</span>
+    </button>
+  );
+  if (!fold) return <div className="reply-quotes">{quotes.map(item)}</div>;
+  const count = quotes.length;
+  return (
+    <div className="reply-quotes">
+      <button type="button" className="reply-quote reply-quote-fold" aria-expanded={open} aria-label={t(open ? 'thread.quote.manyClose' : 'thread.quote.manyOpen', { count })} onClick={() => setOpen((o) => !o)}>
+        <span className="reply-quote-text">{t('thread.quote.many', { count })}</span>
+      </button>
+      {open && quotes.map(item)}
+    </div>
+  );
+}
+
+function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, onRetry, onStart, onAskNote }: EntryProps) {
   const enter = fresh ? ' enter' : '';
   switch (entry.kind) {
     case 'user':
@@ -232,6 +259,7 @@ function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, o
         // With a summary the swap from the live line is the summary's own 180 ms fade; the text was already on screen.
         <div className={`msg assistant${first ? '' : ' cont'}${activity ? '' : enter}`}>
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
+          {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
           {activity && <TurnSummary entry={activity} fresh={fresh} />}
           <div className="text md">
             <Markdown text={entry.text} itemCodes />
@@ -309,6 +337,10 @@ function CommandEntry({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) 
 /** Above this many rows the list renders only the rows near the viewport; a shorter chat renders them all. */
 export const VIRTUAL_MIN_ROWS = 80;
 const VIRTUAL_OVERSCAN = 8;
+/** A reply that answers more messages than this shows "N messages" that opens the list. */
+const QUOTE_LISTED = 2;
+/** How long the message a quote led to stays highlighted. */
+const FLASH_MS = 1800;
 
 const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
 const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
@@ -317,6 +349,13 @@ interface MessageListProps {
   rows: GroupedRow[];
   /** The Draft answers by entry id (they get Copy buttons). */
   drafts: Map<string, DraftResult>;
+  /** The messages each reply answers, by reply entry id (`answeredMessages`). */
+  quotes: Map<string, AnsweredMessage[]>;
+  /** Go to a message a reply quotes (scroll to it and highlight it). */
+  onGo(id: string): void;
+  /** The entry shown highlighted (a quote led to it), and the last request to scroll to one (a new nonce each click). */
+  flashId: string | null;
+  reveal: { id: string; nonce: number } | null;
   orgId: string;
   speaker: string;
   /** The last entry of the thread: only it carries an error's action. */
@@ -349,7 +388,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   }
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered) : null;
   return (
-    <div className={`row-wrap ${r.gap}`} data-kind={r.entry.kind}>
+    <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id}>
       <Entry
         entry={r.entry}
         orgId={p.orgId}
@@ -358,6 +397,8 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         fresh={p.isFresh(r.entry.id)}
         activity={r.activity}
         draft={p.drafts.get(r.entry.id)}
+        quotes={p.quotes.get(r.entry.id)}
+        onGo={p.onGo}
         // Only the latest error in a thread carries the action ("Try again" / "Start again"): an older error plate has none, whatever its text.
         action={action === 'askNote' && !p.canAskNote ? null : action}
         onRetry={p.onRetry}
@@ -381,6 +422,15 @@ function VirtualRows(p: MessageListProps) {
     initialOffset: () => (p.scrollEl ? p.scrollEl.scrollTop : rows.reduce((n, r) => n + estimateRow(r), 0)),
     getItemKey: (i) => rowKey(rows[i]),
   });
+  // A quote was clicked: the row may not be in the DOM, so scroll by index through the virtualizer.
+  const revealNonce = p.reveal?.nonce;
+  useEffect(() => {
+    const id = p.reveal?.id;
+    if (!id) return;
+    const at = rows.findIndex((r) => r.type === 'entry' && r.entry.id === id);
+    if (at >= 0) virt.scrollToIndex(at, { align: 'center' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls, not a changed list
+  }, [revealNonce]);
   const lastRow = rows[rows.length - 1];
   return (
     <div className="vlist" style={{ height: virt.getTotalSize() }} data-last={lastRow?.type === 'entry' ? lastRow.entry.kind : undefined}>
@@ -406,7 +456,17 @@ function VirtualRows(p: MessageListProps) {
 
 /** The thread's rows. Memoized: its props stay the same while the user types, so a keystroke renders no message. */
 const MessageList = memo(function MessageList(p: MessageListProps) {
-  if (p.rows.length > VIRTUAL_MIN_ROWS) return <VirtualRows {...p} />;
+  const virtual = p.rows.length > VIRTUAL_MIN_ROWS;
+  // A short chat has every row in the DOM: scroll the box to the message a quote led to.
+  const revealNonce = p.reveal?.nonce;
+  useEffect(() => {
+    const id = p.reveal?.id;
+    if (virtual || !id || !p.scrollEl) return;
+    const el = Array.from(p.scrollEl.querySelectorAll<HTMLElement>('[data-entry-id]')).find((e) => e.dataset.entryId === id);
+    el?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls
+  }, [revealNonce]);
+  if (virtual) return <VirtualRows {...p} />;
   return (
     <>
       {p.rows.map((r) => (
@@ -619,6 +679,7 @@ export function ThreadView(p: Props) {
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
   const rows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
   const drafts = useMemo(() => draftResults(entries), [entries]);
+  const quotes = useMemo(() => answeredMessages(entries), [entries]);
   const [draftOpen, setDraftOpen] = useState(false);
   const handingOver = p.tabStatus === 'handing-over';
   const speaker = stripMarkdown(thread?.speaker || p.speakerFallback);
@@ -753,6 +814,21 @@ export function ThreadView(p: Props) {
     });
     settleFrames.current = [first];
   };
+  // A clicked quote: unpin like a reader going up (so the content settling around the jump does not pull the view back to the end),
+  // scroll to the message it quotes and highlight it for a moment. The handler is stable: the list is memoized.
+  const [reveal, setReveal] = useState<{ id: string; nonce: number } | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
+  const goRef = useRef<(id: string) => void>(() => undefined);
+  goRef.current = (id) => {
+    intentUp();
+    setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }));
+    setFlashId(id);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS);
+  };
+  const onGo = useCallback((id: string) => goRef.current(id), []);
   const intentDown = () => act((m) => { stick.onUserIntentDown(m); return null; });
   const intent = (i: Intent | null) => {
     if (i === 'up') intentUp();
@@ -962,6 +1038,10 @@ export function ThreadView(p: Props) {
             <MessageList
               rows={rows}
               drafts={drafts}
+              quotes={quotes}
+              onGo={onGo}
+              flashId={flashId}
+              reveal={reveal}
               orgId={p.orgId}
               speaker={speaker}
               lastId={lastEntry?.id}

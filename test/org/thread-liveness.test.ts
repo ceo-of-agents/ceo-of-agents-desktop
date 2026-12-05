@@ -277,4 +277,18 @@ describe('Thread over the live capture of a message written during a tool call',
     expect(th.info().entries.filter((e) => e.kind === 'user' || e.kind === 'assistant').map((e) => e.text)).toEqual(['A', 'B', 'ALPHA\nBETA']);
     expect(th.hasTag('tag-a') || th.hasTag('tag-b')).toBe(false);
   });
+
+  it('the reply records the entries of both messages it answers', async () => {
+    const { th } = setup({ fake: FAKE_REPLAY, env: () => ({ FAKE_FIXTURE: path.join(FIX, 'midturn-s1-absorbed.jsonl') }) });
+    const results: TurnResult[] = [];
+    th.onTurnEnd((r) => results.push(r));
+    th.enqueue('A', 'user', { kind: 'user', author: 'You', text: 'A' });
+    th.enqueue('B', 'user', { kind: 'user', author: 'You', text: 'B' });
+    await waitFor(() => results.length === 1 && !th.busy);
+    const entries = th.info().entries;
+    const ids = entries.filter((e) => e.kind === 'user').map((e) => e.id);
+    expect(ids).toHaveLength(2);
+    expect(entries.find((e) => e.kind === 'assistant')?.answers).toEqual(ids);
+    expect(entries.filter((e) => e.kind === 'user').every((e) => e.answers === undefined)).toBe(true);
+  });
 });
