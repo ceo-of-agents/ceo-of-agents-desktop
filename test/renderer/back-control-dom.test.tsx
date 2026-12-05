@@ -45,7 +45,7 @@ const views: Record<string, (onClose: () => void) => React.ReactElement> = {
     <SettingsView open orgs={[org]} orgId="o1" activeOrgId="o1" settings={null} pending={false} applying={false}
       onOrg={noop} onChange={noop} onApply={noop} onSessionChange={noop} onError={noop} onClose={onClose} />
   ),
-  'Create a new org': (onClose) => <CreateOrgView open onClose={onClose} onFinished={noop} />,
+  'Create a new org': (onClose) => <CreateOrgView open signIn={{ running: false, url: null, error: null }} onClose={onClose} onFinished={noop} />,
   'Waiting on you': (onClose) => <WaitingFocus open orgId="o1" items={waiting} onClose={onClose} onReply={noop} />,
 };
 

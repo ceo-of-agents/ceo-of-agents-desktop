@@ -1,6 +1,7 @@
 // The controls of the "Create a new org" steps (spec sections 4 and 5): a field with its label, help and error line, radio cards,
 // checkbox cards, text inputs, "Answer later" and repeating entries. Nothing here preselects an answer.
 import type { ReactNode } from 'react';
+import { LANGUAGES } from '../../shared/languages';
 import { t } from '../../shared/strings';
 import { AlertCircle, ChevronRight, Info } from '../icons';
 import { fieldId } from '../create-org-flow';
@@ -229,6 +230,11 @@ export function SelectField({ k, q = k, errors, value, onChange, options, canWai
       </span>
     </Field>
   );
+}
+
+/** A language chosen from a list of names (each in its own language); the value is the two-letter code. Reusable wherever a language is asked. */
+export function LanguageField({ k, q = k, errors, value, onChange }: { k: string; q?: string; errors: Errors; value: string; onChange(code: string): void }) {
+  return <SelectField k={k} q={q} errors={errors} value={value} onChange={onChange} options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))} />;
 }
 
 /** A notice from the wizard: surface block with an Info icon. */

@@ -28,9 +28,9 @@ export function prevStep(steps: readonly StepId[], current: StepId): StepId | nu
 /** 1-based position of a step in the listed steps; 0 when it is not listed. */
 export const stepNumber = (steps: readonly StepId[], step: StepId): number => steps.indexOf(step) + 1;
 
-/** True once at least one answer exists (any change from the blank draft): Close then asks before discarding. */
-export function hasAnswers(d: Draft): boolean {
-  return JSON.stringify(d) !== JSON.stringify(emptyDraft());
+/** True once at least one answer exists (any change from the starting draft, which may have its languages preselected): Close then asks before discarding. */
+export function hasAnswers(d: Draft, start: Draft = emptyDraft()): boolean {
+  return JSON.stringify(d) !== JSON.stringify(start);
 }
 
 /** The first listed step (before Summary and Folder) whose answers do not validate, with its errors; null when all pass. */
@@ -64,3 +64,30 @@ export function shortList(entries: readonly string[], max = 5): { shown: string[
 
 /** A field key as a DOM id. */
 export const fieldId = (key: string): string => `co-${key.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+
+// ---------- the stage bar: where the person is in the whole journey ----------
+
+export const STAGES = ['ready', 'describe', 'build', 'meet'] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Rough minutes per stage, shown as "about N min"; null: no estimate (the last stage is the chat itself). */
+export const STAGE_MINUTES: Record<Stage, number | null> = { ready: 2, describe: 5, build: 2, meet: null };
+
+export type StageState = 'done' | 'current' | 'todo';
+
+/**
+ * The stage now: Get ready until every requirement is met, Describe your company while the questions are open,
+ * Build while the setup runs (or reports a problem), Meet your chief of staff once it is done.
+ */
+export function currentStage(i: { ready: boolean; running: boolean; phase: 'working' | 'asking' | 'failed' | 'done' | null }): Stage {
+  if (!i.ready) return 'ready';
+  if (!i.running) return 'describe';
+  return i.phase === 'done' ? 'meet' : 'build';
+}
+
+export const stageStateOf = (stage: Stage, current: Stage): StageState => (stage === current ? 'current' : STAGES.indexOf(stage) < STAGES.indexOf(current) ? 'done' : 'todo');
+
+/** The i18n key of a stage's label, of its time estimate (when it has one) and of the line saying what a wizard step unlocks. */
+export const stageLabelKey = (s: Stage): string => `createOrg.stage.${s}`;
+export const stageTimeKey = (s: Stage): string | null => (STAGE_MINUTES[s] === null ? null : 'createOrg.stage.time');
+export const stepUnlockKey = (step: StepId | 'ready'): string => `createOrg.unlock.${step}`;

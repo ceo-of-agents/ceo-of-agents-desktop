@@ -215,7 +215,7 @@ describe('installPlugin / updatePlugin', () => {
     const m = updateRunner([], { match: 'marketplace update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.' });
     const r = await updatePlugin('/c', dir, m.runner, '0.23.0');
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/SSH/);
+    expect(r.error).toMatch(/sign-in based connection/);
     expect(r.error).toContain('claude plugin marketplace update ceo-of-agents');
     expect(r.detail).toContain('Permission denied (publickey)');
     expect(m.calls).toHaveLength(1);
@@ -230,7 +230,7 @@ describe('installPlugin / updatePlugin', () => {
   it('a real SSH failure on update is not labelled a confirm prompt', async () => {
     const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository. pass -y to accept' });
     const r = await updatePlugin('/c', dir, runner, '0.23.0');
-    expect(r.error).toMatch(/SSH/);
+    expect(r.error).toMatch(/sign-in based connection/);
   });
   it('a failing list stops with the list step', async () => {
     const m = mockRunner((l) => (l.includes('plugin list') ? fail('nope') : ok()));
@@ -242,7 +242,7 @@ describe('installPlugin / updatePlugin', () => {
     const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'Confirmation required: pass -y when not interactive' });
     const r = await updatePlugin('/c', dir, runner, '0.23.0');
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/terminal/);
+    expect(r.error).toMatch(/Terminal|command window/);
   });
 });
 
