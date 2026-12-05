@@ -5,12 +5,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Dispatch, OrgChart as Chart, OrgChartDepartment, OrgChartLive, OrgChartWorker, TabInfo } from '../shared/types';
 import { own } from '../shared/own';
+import { lookFileProblemText, lookProblemText } from '../shared/look-texts';
+import type { LookTarget, LooksFileProblem, ResolvedLook } from '../shared/looks';
 import { t } from '../shared/strings';
-import { DeptTile } from './DeptTile';
+import { LookAvatar } from './LookAvatar';
+import { useLooksContext } from './look-context';
 import { DepartmentDispatchLine, DispatchTip, HelpersDispatchLine } from './DispatchIndicator';
 import { departmentNodeDispatch, dispatchesOfDepartment, helpersNodeDispatch, NO_DISPATCHES, runningHelpers } from './dispatch-logic';
 import { ArrowRightLeft, Ellipsis, Plus } from './icons';
-import { fixAgentFileMessage, fixOrgYamlMessage } from './logic';
+import { fixAgentFileMessage, fixLookMessage, fixLooksFileMessage, fixOrgYamlMessage } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { fitChips, fitRoleModel } from './org-chart-chips';
 import { layoutChart, NODE_W, type Cell, type ChartLayout } from './org-chart-layout';
@@ -227,18 +230,25 @@ function Node(p: NodeProps) {
   );
 }
 
-/** The menu of a department node: its chat (starts one, or focuses the open one), or the fix for a broken one. */
+/**
+ * The menu of a node: for a department its chat (starts one, or focuses the open one) or the fix for a broken one; for every
+ * node "Change look" (opens the look modal) and, when its look has a problem, what is wrong and "Ask the chief of staff to fix".
+ */
 function NodeMenu(p: {
-  dept: OrgChartDepartment;
   name: string;
   cosName: string;
-  broken: boolean;
   open: boolean;
   onClose(): void;
   container: RefObject<HTMLElement>;
-  onChat(agent: string): void;
-  onFix(): void;
+  /** A department with its agent file missing: the first item is the fix for it. */
+  broken?: boolean;
+  onChat?(): void;
+  onFix?(): void;
   fixPending: boolean;
+  onChangeLook?(): void;
+  /** The sentences of the look's problems; empty: the look is fine. */
+  lookProblems: string[];
+  onFixLook(): void;
 }) {
   const run = (fn: () => void) => () => {
     p.onClose();
@@ -247,14 +257,31 @@ function NodeMenu(p: {
   return (
     <Popover open={p.open} onClose={p.onClose} container={p.container} className="oc-menu" label={t('orgchart.menu.button', { name: p.name })}>
       <div className="oc-menu-list" role="menu">
-        {p.broken ? (
+        {p.broken && p.onFix ? (
           <button role="menuitem" className="oc-menu-item" disabled={p.fixPending} onClick={run(p.onFix)}>
             {t('orgchart.fix', { cosName: p.cosName })}
           </button>
         ) : (
-          <button role="menuitem" className="oc-menu-item" onClick={run(() => p.onChat(p.dept.agent))}>
-            {t('orgchart.menu.chat')}
+          p.onChat && (
+            <button role="menuitem" className="oc-menu-item" onClick={run(p.onChat)}>
+              {t('orgchart.menu.chat')}
+            </button>
+          )
+        )}
+        {p.onChangeLook && (
+          <button role="menuitem" className="oc-menu-item" onClick={run(p.onChangeLook)}>
+            {t('looks.menu.change')}
           </button>
+        )}
+        {p.lookProblems.length > 0 && (
+          <>
+            <div className="oc-menu-note" role="note">
+              {p.lookProblems.join('; ')}
+            </div>
+            <button role="menuitem" className="oc-menu-item" disabled={p.fixPending} onClick={run(p.onFixLook)}>
+              {t('looks.menu.askFix')}
+            </button>
+          </>
         )}
       </div>
     </Popover>
@@ -307,11 +334,34 @@ function ErrorPlate({ detail, stale, readAt, cosName, pending, onFix }: { detail
   );
 }
 
+/** The look file has a problem (or an old file was ignored): a note under the chart at attention level, with the ask-fix action. A `note` severity (old file ignored) is softer. */
+function LooksFileNote({ problems, cosName, pending, onFix }: { problems: LooksFileProblem[]; cosName: string; pending: boolean; onFix(sentences: string[]): void }) {
+  if (problems.length === 0) return null;
+  const sentences = problems.map(lookFileProblemText);
+  const soft = problems.every((x) => x.severity === 'note');
+  return (
+    <div className={`plate attention oc-plate look-note${soft ? ' soft' : ''}`} role="status" data-look-file={soft ? 'note' : 'problem'}>
+      <span className="err-mark" aria-hidden="true">
+        !
+      </span>
+      <div className="plate-text">
+        {sentences.map((x) => (
+          <span key={x}>{x}</span>
+        ))}
+      </div>
+      <Button variant="quiet" small loading={pending} loadingLabel={t('waiting.sent', { cosName })} onClick={() => onFix(sentences)}>
+        {t('looks.file.askFix')}
+      </Button>
+    </div>
+  );
+}
+
 // ---------- the chart ----------
 
 type DeptRow = LeavingRow<OrgChartDepartment>;
 const NO_DEPARTMENTS: OrgChartDepartment[] = [];
 const NO_WORKERS: OrgChartWorker[] = [];
+const NO_FILE_PROBLEMS: LooksFileProblem[] = [];
 
 export function OrgChart(p: OrgChartProps) {
   const { chart, live, cosName } = p;
@@ -322,7 +372,8 @@ export function OrgChart(p: OrgChartProps) {
   const [cosChipsWidth, setCosChipsWidth] = useState(0);
   const [emptyHeight, setEmptyHeight] = useState(72);
   const [focusId, setFocusId] = useState<ChartNodeId>('cos');
-  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuFor, setMenuFor] = useState<ChartNodeId | null>(null);
+  const { openLook } = useLooksContext();
   const [message, setMessage] = useState('');
   const nodeRefs = useRef(new Map<ChartNodeId, HTMLDivElement>());
   const chipRefs = useRef(new Map<string, HTMLDivElement>());
@@ -450,7 +501,16 @@ export function OrgChart(p: OrgChartProps) {
   const ceoName = chart.ceo.displayName || t('orgchart.ceo.name');
   const waitingText = p.waitingCount > 0 ? t('orgchart.waiting', { count: p.waitingCount }) : t('orgchart.waiting.none');
   const mono = (path: string) => <div className="tt-mono">{path}</div>;
-  const initial = (name: string) => stripMarkdown(name).trim().charAt(0).toUpperCase();
+
+  // The look part of a node menu: "Change look", and for a look with a problem what is wrong and the ask-fix action.
+  const lookMenu = (target: LookTarget, name: string, look: ResolvedLook | null | undefined) => {
+    const lookProblems = (look?.problems ?? []).map(lookProblemText);
+    return {
+      onChangeLook: openLook ? () => openLook(target) : undefined,
+      lookProblems,
+      onFixLook: () => p.onAskFix(fixLookMessage(name, lookProblems)),
+    };
+  };
 
   const deptNodes = shown.map((r, index) => {
     const d = r.item;
@@ -498,25 +558,25 @@ export function OrgChart(p: OrgChartProps) {
           setRef={setNodeRef}
           onFocusNode={setFocusId}
           onActivate={() => !broken && p.onDepartment({ id: d.id, agent: d.agent })}
-          onMenu={() => setMenuFor((cur) => (cur === d.id ? null : d.id))}
-          menuOpen={menuFor === d.id}
+          onMenu={() => setMenuFor((cur) => (cur === id ? null : id))}
+          menuOpen={menuFor === id}
           menuButtonLabel={t('orgchart.menu.button', { name })}
           menu={(container) => (
             <NodeMenu
-              dept={d}
               name={name}
               cosName={cosName}
               broken={broken}
-              open={menuFor === d.id}
+              open={menuFor === id}
               onClose={() => setMenuFor(null)}
               container={container}
-              onChat={p.onChat}
+              onChat={() => p.onChat(d.agent)}
               onFix={() => p.onAskFix(fixAgentFileMessage(name, d.agentPath))}
               fixPending={p.askFixPending}
+              {...lookMenu({ kind: 'department', id: d.id }, name, d.look)}
             />
           )}
         >
-          <DeptTile name={name} look={d.look} size="chart" />
+          <LookAvatar look={d.look} name={name} target={{ kind: 'department', id: d.id }} size={28} tabIndex={-1} />
           <div className="oc-text">
             <div className="oc-name">{name}</div>
             <div className="oc-sub">
@@ -577,10 +637,14 @@ export function OrgChart(p: OrgChartProps) {
           setRef={setNodeRef}
           onFocusNode={setFocusId}
           onActivate={p.onCeo}
+          onMenu={() => setMenuFor((cur) => (cur === 'ceo' ? null : 'ceo'))}
+          menuOpen={menuFor === 'ceo'}
+          menuButtonLabel={t('orgchart.menu.button', { name: ceoName })}
+          menu={(container) => (
+            <NodeMenu name={ceoName} cosName={cosName} open={menuFor === 'ceo'} onClose={() => setMenuFor(null)} container={container} fixPending={p.askFixPending} {...lookMenu({ kind: 'ceo' }, ceoName, chart.looks?.ceo.resolved)} />
+          )}
         >
-          <span className="oc-avatar ceo" aria-hidden="true">
-            {chart.ceo.displayName ? initial(chart.ceo.displayName) : ''}
-          </span>
+          <LookAvatar look={chart.looks?.ceo.resolved} name={ceoName} target={{ kind: 'ceo' }} size={28} tabIndex={-1} />
           <div className="oc-text">
             <div className="oc-name">{ceoName}</div>
             <div className="oc-sub">
@@ -612,10 +676,14 @@ export function OrgChart(p: OrgChartProps) {
           setRef={setNodeRef}
           onFocusNode={setFocusId}
           onActivate={p.onCos}
+          onMenu={() => setMenuFor((cur) => (cur === 'cos' ? null : 'cos'))}
+          menuOpen={menuFor === 'cos'}
+          menuButtonLabel={t('orgchart.menu.button', { name: cosName })}
+          menu={(container) => (
+            <NodeMenu name={cosName} cosName={cosName} open={menuFor === 'cos'} onClose={() => setMenuFor(null)} container={container} fixPending={p.askFixPending} {...lookMenu({ kind: 'cos' }, cosName, chart.looks?.cos.resolved)} />
+          )}
         >
-          <span className="oc-avatar cos" aria-hidden="true">
-            {initial(cosName)}
-          </span>
+          <LookAvatar look={chart.looks?.cos.resolved} name={cosName} target={{ kind: 'cos' }} size={28} tabIndex={-1} />
           <div className="oc-text">
             <div className="oc-name">{cosName}</div>
             <div className="oc-sub">
@@ -643,6 +711,8 @@ export function OrgChart(p: OrgChartProps) {
           </button>
         )}
       </div>
+
+      <LooksFileNote problems={chart.looks?.fileProblems ?? NO_FILE_PROBLEMS} cosName={cosName} pending={p.askFixPending} onFix={(sentences) => p.onAskFix(fixLooksFileMessage(sentences))} />
 
       {/* Natural size, off screen: the CoS chips decide how far the spine may sit from the right edge. */}
       {cosWorkers.length > 0 && (

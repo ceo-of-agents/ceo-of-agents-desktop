@@ -3,7 +3,7 @@ import type { ResolvedLook } from '../shared/looks';
 import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
-import { DeptTile } from './DeptTile';
+import { LookAvatar } from './LookAvatar';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
 import { Check, ChevronRight, Maximize2, Network } from './icons';
@@ -275,7 +275,7 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
           return (
             <div className="dept" key={d.id}>
               <div className="dept-row">
-                <DeptTile name={stripMarkdown(d.persona)} look={own(looks, d.id)} size="panel" />
+                <LookAvatar name={stripMarkdown(d.persona)} look={own(looks, d.id)} target={{ kind: 'department', id: d.id }} size={24} />
                 <span className="dept-name">
                   <InlineMarkdown text={title} noLinks />
                 </span>

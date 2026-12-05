@@ -24,7 +24,7 @@ const PNG = png(PICTURE_SIZE, PICTURE_SIZE, 'one');
 const PNG2 = png(PICTURE_SIZE, PICTURE_SIZE, 'two-longer');
 
 const CTX: LooksContext = {
-  ceoName: 'Giulia',
+  ceoName: 'Sam',
   cosName: 'Ada',
   departments: [
     { id: 'engineering', name: 'Max', catalogRole: 'engineering' },
@@ -85,7 +85,7 @@ describe('reading company/looks.yaml', () => {
     const s = state();
     expect(s.source).toBe('none');
     expect(s.fileProblems).toEqual([]);
-    expect(s.ceo.resolved).toMatchObject({ kind: 'initials', fill: '#A78BFA', initials: 'G' });
+    expect(s.ceo.resolved).toMatchObject({ kind: 'initials', fill: '#A78BFA', initials: 'S' });
     expect(s.cos.resolved).toMatchObject({ kind: 'initials', fill: '#2DD4BF', initials: 'A' });
     expect(s.departments.engineering.resolved).toMatchObject({ kind: 'icon', icon: 'code', fill: '#60A5FA' });
     expect(s.departments.engineering.roleDefault).toEqual({ icon: 'code', colour: 'blue' });
@@ -595,11 +595,11 @@ describe('pictures', () => {
 
 describe('the chart carries the looks read from the hq', () => {
   it('readOrgChart: resolved looks, pictures and the context names', () => {
-    fs.writeFileSync(path.join(hq, 'org.yaml'), 'ceo:\n  display_name: Giulia\ncos:\n  display_name: Ada\ndepartments:\n  - {id: engineering, agent: max, display_name: Max, from_catalog: engineering}\n  - {id: legal, agent: nora, display_name: Nora}\n');
+    fs.writeFileSync(path.join(hq, 'org.yaml'), 'ceo:\n  display_name: Sam\ncos:\n  display_name: Ada\ndepartments:\n  - {id: engineering, agent: max, display_name: Max, from_catalog: engineering}\n  - {id: legal, agent: nora, display_name: Nora}\n');
     writeLooks('schema: looks/1\nceo: {colour: lime}\ndepartments:\n  legal: {picture: true}\n');
     writePicture(hq, CTX, LEGAL, PNG);
     const c = readOrgChart(hq);
-    expect(c.looks.ceo.resolved).toMatchObject({ fill: '#A3E635', initials: 'G' });
+    expect(c.looks.ceo.resolved).toMatchObject({ fill: '#A3E635', initials: 'S' });
     expect(c.looks.cos.resolved.initials).toBe('A');
     expect(c.departments.map((d) => d.look.kind)).toEqual(['icon', 'picture']);
     expect(c.departments[1].look.pictureStamp).toBe(c.looks.departments.legal.picture.stamp);

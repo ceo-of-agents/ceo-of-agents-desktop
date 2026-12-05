@@ -28,7 +28,7 @@ const pngOf = (w: number, h: number, extra = 0): Buffer => {
 };
 const PNG = pngOf(PICTURE_SIZE, PICTURE_SIZE, 8);
 const b64 = (b: Buffer) => b.toString('base64');
-const CTX: LooksContext = { ceoName: 'Giulia', cosName: 'Ada', departments: [{ id: 'legal', name: 'Nora', catalogRole: 'legal' }, { id: 'engineering', name: 'Max', catalogRole: 'engineering' }] };
+const CTX: LooksContext = { ceoName: 'Sam', cosName: 'Ada', departments: [{ id: 'legal', name: 'Nora', catalogRole: 'legal' }, { id: 'engineering', name: 'Max', catalogRole: 'engineering' }] };
 const LEGAL = { kind: 'department', id: 'legal' };
 
 let tmp: string;

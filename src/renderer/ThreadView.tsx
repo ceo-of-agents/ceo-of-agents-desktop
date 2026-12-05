@@ -4,6 +4,8 @@ import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode,
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
 import { t } from '../shared/strings';
+import type { LookTarget, ResolvedLook } from '../shared/looks';
+import { LookAvatar } from './LookAvatar';
 import { api } from './api';
 import { ComposerFiles, MessageFiles, hasVideo } from './ComposerFiles';
 import { ComposerThumbs, MessageImages } from './ComposerImages';
@@ -99,6 +101,26 @@ function NameLine({ name, time, you, model }: { name: string; time: string; you:
       {time && <time className="when">{time}</time>}
     </div>
   );
+}
+
+/** Who a chat avatar shows: the display name (accessible name), the resolved look and whose look it is (a click opens it). */
+export interface ChatAvatar {
+  name: string;
+  look: ResolvedLook | null | undefined;
+  /** Whose look it is; a click on the avatar opens it. Absent: the avatar is not clickable. */
+  target?: LookTarget;
+}
+
+/** The avatars of a chat: the CEO's for user messages, and the one of whoever answers here (the chief of staff, or the department of this chat). */
+export interface ChatAvatars {
+  you: ChatAvatar;
+  self: ChatAvatar;
+}
+
+/** The 24 px avatar in the column left of a message (see `.msg-av` in thread.css); nothing without an avatar to show. */
+function MsgAvatar({ who, name }: { who: ChatAvatar | undefined; name: string }) {
+  if (!who) return null;
+  return <LookAvatar className="msg-av" look={who.look} name={name || who.name} target={who.target} size={24} />;
 }
 
 /** The Hand over button: disabled, with a tooltip that says why, until the department has done some work. */
@@ -221,6 +243,7 @@ interface EntryProps {
   onRetry(): void;
   onStart(): void;
   onAskNote(): void;
+  avatars?: ChatAvatars;
 }
 
 /**
@@ -263,12 +286,13 @@ export function Ticks({ state }: { state: MessageState }) {
   );
 }
 
-function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars }: EntryProps) {
   const enter = fresh ? ' enter' : '';
   switch (entry.kind) {
     case 'user':
       return (
-        <div className={`msg user${first ? '' : ' cont'}${enter}`}>
+        <div className={`msg user${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${enter}`}>
+          <MsgAvatar who={avatars?.you} name={entry.author} />
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
           {entry.files && entry.files.length > 0 && <MessageFiles files={entry.files} />}
@@ -284,7 +308,8 @@ function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, q
     case 'assistant':
       return (
         // With a summary the swap from the live line is the summary's own 180 ms fade; the text was already on screen.
-        <div className={`msg assistant${first ? '' : ' cont'}${activity ? '' : enter}`}>
+        <div className={`msg assistant${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${activity ? '' : enter}`}>
+          <MsgAvatar who={avatars?.self} name={entry.author || speaker} />
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
           {activity && <TurnSummary entry={activity} fresh={fresh} />}
@@ -302,7 +327,8 @@ function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, q
     case 'activity':
       // A turn that wrote no message (it failed or said nothing): the summary still sits under the name line.
       return (
-        <div className={`msg assistant${enter}`}>
+        <div className={`msg assistant${avatars ? ' has-av' : ''}${enter}`}>
+          <MsgAvatar who={avatars?.self} name={speaker} />
           <NameLine name={speaker} time={clockTime(entry.time)} you={false} model={entry.model} />
           <TurnSummary entry={entry} fresh={fresh} />
         </div>
@@ -401,6 +427,7 @@ interface MessageListProps {
   onAskNote(): void;
   /** The scroll box the virtual list measures against (null until it is mounted). */
   scrollEl: HTMLElement | null;
+  avatars?: ChatAvatars;
 }
 
 function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
@@ -439,6 +466,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onRetry={p.onRetry}
         onStart={p.onStart}
         onAskNote={p.onAskNote}
+        avatars={p.avatars}
       />
     </div>
   );
@@ -697,6 +725,8 @@ interface Props {
   onOpenSettings(): void;
   /** Writes an org setting (the footer's mode select); App handles a failure with a toast. */
   onSetSettings(patch: SettingsPatch): void;
+  /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
+  avatars?: ChatAvatars;
 }
 
 function storage(): Storage | null {
@@ -1114,6 +1144,7 @@ export function ThreadView(p: Props) {
               onStart={onStart}
               onAskNote={onAskNote}
               scrollEl={bodyEl}
+              avatars={p.avatars}
             />
             {thread?.commands?.map((c) => (
               <div key={c.id} className="row-wrap new">
@@ -1134,7 +1165,8 @@ export function ThreadView(p: Props) {
             ))}
             {(thread?.busy || thread?.streaming) && (
               <div className="row-wrap new live-row">
-                <div className={`msg assistant${thread.streaming ? ' streaming' : ''}`}>
+                <div className={`msg assistant${thread.streaming ? ' streaming' : ''}${p.avatars ? ' has-av' : ''}`}>
+                  <MsgAvatar who={p.avatars?.self} name={speaker} />
                   <NameLine name={speaker} time="" you={false} />
                   {thread.busy && <LiveLine
                       thread={thread}

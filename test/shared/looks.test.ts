@@ -190,7 +190,7 @@ describe('resolveLook', () => {
     expect(resolveLook(input({ roleDefault: CUSTOM_DEFAULT }))).toMatchObject({ kind: 'initials', icon: null, fill: '#1E293B', glyphColour: PAPER, initials: 'LP' });
   });
   it('the CEO and the chief of staff: one letter on violet and teal', () => {
-    expect(resolveLook(input({ subject: 'ceo', name: 'giulia', roleDefault: CEO_DEFAULT }))).toMatchObject({ kind: 'initials', fill: '#A78BFA', initials: 'G' });
+    expect(resolveLook(input({ subject: 'ceo', name: 'sam', roleDefault: CEO_DEFAULT }))).toMatchObject({ kind: 'initials', fill: '#A78BFA', initials: 'S' });
     expect(resolveLook(input({ subject: 'cos', name: 'Ada', roleDefault: COS_DEFAULT }))).toMatchObject({ kind: 'initials', fill: '#2DD4BF', initials: 'A' });
   });
   it('an entry: its icon (canonical name) on its colour, a custom hex normalised', () => {
