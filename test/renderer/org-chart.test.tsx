@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import path from 'node:path';
 import { OrgChart, clockTime, type OrgChartProps } from '../../src/renderer/OrgChart';
-import { DeptTile } from '../../src/renderer/DeptTile';
+import { LookAvatar } from '../../src/renderer/LookAvatar';
+import { preloadIcons } from '../../src/renderer/look-icon';
 import { readOrgChart } from '../../src/main/hq/org-chart';
+import { CUSTOM_DEFAULT, resolveLook } from '../../src/shared/looks';
 import type { OrgChartLive } from '../../src/shared/types';
 
 const chart = readOrgChart(path.join(__dirname, '..', 'fixtures', 'org-chart', 'coa'), new Date('2026-11-18T10:42:00'));
@@ -113,9 +115,12 @@ describe('OrgChart', () => {
     expect(html({ waitingCount: 0 })).toContain('Nothing waiting');
   });
 
-  it('the CEO avatar holds the initial only when the display name is set', () => {
-    expect(html()).toContain('<span class="oc-avatar ceo" aria-hidden="true"></span>');
-    expect(html({ chart: { ...chart, ceo: { roleId: 'ceo', displayName: 'Zoe' } } })).toContain('<span class="oc-avatar ceo" aria-hidden="true">Z</span>');
+  it('the CEO and the chief of staff are circles that show their resolved looks (initial on violet and teal by default)', () => {
+    const h = html();
+    expect(h).toMatch(/aria-label="You"[^>]*>.*?background:#A78BFA/);
+    expect(h).toMatch(/class="look-avatar ci s28"/);
+    expect((h.match(/look-avatar ci s28/g) ?? []).length).toBe(2);
+    expect(html({ chart: { ...chart, looks: { ...chart.looks, ceo: { ...chart.looks.ceo, resolved: { ...chart.looks.ceo.resolved, initials: 'Z' } } } } })).toContain('>Z</span>');
   });
 });
 
@@ -127,15 +132,21 @@ describe('clockTime', () => {
   });
 });
 
-describe('DeptTile', () => {
-  it('icon and colour from the look file, initials otherwise', () => {
-    const icon = renderToStaticMarkup(<DeptTile name="Lena" look={{ icon: 'pen-tool', colour: 'pink' }} size="chart" />);
-    expect(icon).toContain('data-colour="pink"');
+describe('LookAvatar in the chart', () => {
+  beforeAll(() => preloadIcons(['pen-tool']));
+  const look = (icon: string | null, colour: string) => resolveLook({ subject: 'department', name: 'Lena', entry: icon ? { icon, colour } : { colour }, roleDefault: CUSTOM_DEFAULT, picture: null });
+  it('icon on the look fill with the glyph colour, initials otherwise', () => {
+    const icon = renderToStaticMarkup(<LookAvatar name="Lena" look={look('pen-tool', 'pink')} size={28} />);
+    expect(icon).toContain('background:#F472B6');
+    expect(icon).toContain('color:#0F172A');
     expect(icon).toContain('<svg');
     expect(icon).not.toContain('>LE<');
-    const plain = renderToStaticMarkup(<DeptTile name="Lena" look={null} size="panel" />);
-    expect(plain).toContain('data-colour="neutral"');
+    const plain = renderToStaticMarkup(<LookAvatar name="Lena" look={null} size={24} />);
+    expect(plain).toContain('background:#1E293B');
     expect(plain).toContain('>LE<');
-    expect(renderToStaticMarkup(<DeptTile name="Lena" look={{ icon: null, colour: 'blue' }} size="chart" />)).toContain('data-colour="blue"');
+    const dark = renderToStaticMarkup(<LookAvatar name="Lena" look={look(null, 'navy')} size={28} />);
+    expect(dark).toContain('background:#1E40AF');
+    expect(dark).toContain('color:#F8FAFC');
+    expect(dark).toContain('>LE<');
   });
 });

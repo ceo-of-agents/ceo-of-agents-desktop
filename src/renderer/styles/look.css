@@ -1,0 +1,31 @@
+/* Looks (icon, colour, picture) of the CEO, the chief of staff and the departments: one avatar for every surface (LookAvatar).
+   The face carries the shape, the border and the clip; the attention dot sits on the corner outside the clip. */
+.look-avatar { position: relative; display: inline-grid; flex: none; box-sizing: border-box; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; line-height: 1; vertical-align: middle; }
+.la-face { display: grid; place-items: center; box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; font-family: var(--sans); font-weight: 600; line-height: 1; }
+.la-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.look-avatar.ci .la-face { border-radius: 50%; }
+.look-avatar.sq .la-face { border: 1px solid var(--line); }
+.look-avatar.s20 { width: 20px; height: 20px; }
+.look-avatar.s24 { width: 24px; height: 24px; }
+.look-avatar.s28 { width: 28px; height: 28px; }
+.look-avatar.s96 { width: 96px; height: 96px; }
+.look-avatar.sq.s20 .la-face { border-radius: var(--r-xs); font-size: 9px; }
+.look-avatar.sq.s24 .la-face, .look-avatar.sq.s28 .la-face { border-radius: var(--r-s); font-size: var(--fs-label); }
+.look-avatar.sq.s96 .la-face { border-radius: 20px; font-size: 34px; }
+.look-avatar.ci.s20 .la-face { font-size: 10px; }
+.look-avatar.ci.s24 .la-face, .look-avatar.ci.s28 .la-face { font-size: var(--fs-ui); }
+.look-avatar.ci.s96 .la-face { font-size: 38px; }
+button.look-avatar { cursor: pointer; }
+button.look-avatar:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+button.look-avatar:hover .la-face { filter: brightness(1.12); }
+.la-dot { position: absolute; top: -2px; right: -2px; box-sizing: border-box; width: 8px; height: 8px; border-radius: 50%; background: var(--status-attention); border: 1px solid var(--bg); }
+.look-avatar.s96 .la-dot { top: 0; right: 0; width: 14px; height: 14px; border-width: 2px; }
+
+/* The look file note under the org chart: the error plate at attention level; the "old file ignored" note is softer. */
+.plate.attention { display: flex; align-items: center; gap: var(--sp-3); background: rgba(250, 204, 21, 0.1); border-radius: var(--r-m); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text); }
+.plate.attention .err-mark { background: var(--status-attention); }
+.plate.attention .btn { flex: none; }
+.plate.attention.soft { background: var(--bg-raised); color: var(--text-2); }
+.plate.attention.soft .err-mark { background: var(--text-2); }
+.oc-menu-note { padding: var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); overflow-wrap: anywhere; }
+.look-note { margin-top: var(--sp-5); margin-bottom: var(--sp-5); }

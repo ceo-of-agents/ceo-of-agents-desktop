@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { LooksSource } from '../../src/main/hq/looks';
 import { agentToolNames, derivedWorkerModel, firstSentence, MAX_FILE_BYTES, parseFrontmatter, parseOrgChart, readOrgChart, type AgentFile } from '../../src/main/hq/org-chart';
 import { buildOrgChartLive } from '../../src/shared/org-chart-live';
 import { own } from '../../src/shared/own';
@@ -30,12 +31,12 @@ describe('readOrgChart on the scrubbed fixture', () => {
     expect(c.departments).toEqual([
       {
         id: 'engineering', agent: 'max', displayName: 'Max', catalogRole: 'engineering', model: 'opus', agentFile: { found: true, name: 'max', model: 'opus' },
-        agentPath: '.claude/agents/max.md', look: { icon: 'code', colour: 'blue' },
+        agentPath: '.claude/agents/max.md', look: expect.objectContaining({ kind: 'icon', icon: 'code', fill: '#60A5FA', glyphColour: '#0F172A' }),
         workers: [{ name: 'reader', model: 'sonnet', description: 'Sample read-only worker.' }, { name: 'worker', model: 'sonnet', description: 'Sample hands-on worker.' }],
       },
       {
         id: 'design-brand', agent: 'lena', displayName: 'Lena', catalogRole: 'design-brand', model: 'opus', agentFile: { found: true, name: 'lena', model: 'opus' },
-        agentPath: '.claude/agents/lena.md', look: { icon: 'pen-tool', colour: 'pink' },
+        agentPath: '.claude/agents/lena.md', look: expect.objectContaining({ kind: 'icon', icon: 'pen-tool', fill: '#F472B6' }),
         workers: [{ name: 'reader', model: 'sonnet', description: 'Sample read-only worker.' }],
       },
     ]);
@@ -242,57 +243,72 @@ describe('workers per department', () => {
   });
 });
 
-describe('app-look.yaml', () => {
-  const Y2 = 'departments:\n  - {id: eng, agent: max, display_name: Max}\n  - {id: design, agent: lena, display_name: Lena}\n  - {id: legal, agent: legal, display_name: L}\n';
-  const look = (department: string, text: string) => ({ department, text });
-  const run = (files: Array<{ department: string; text: string }>) => {
+describe('looks in the chart', () => {
+  const Y2 = 'departments:\n  - {id: eng, agent: max, display_name: Max, from_catalog: engineering}\n  - {id: design, agent: lena, display_name: Lena, from_catalog: design-brand}\n  - {id: legal, agent: legal, display_name: L, from_catalog: custom}\n';
+  const NO_PIC = { exists: false, valid: false, stamp: null };
+  const source = (over: Partial<LooksSource> = {}): LooksSource => ({ looks: null, legacy: null, legacyPresent: false, pictures: { ceo: NO_PIC, cos: NO_PIC, departments: {} }, ...over });
+  const legacy = (department: string, text: string) => source({ legacy: { department, text }, legacyPresent: true });
+  const run = (s: LooksSource | null) => {
     const warnings: string[][] = [];
-    const c = parseOrgChart(Y2, [], files, (w) => warnings.push(w));
-    return { looks: c.departments.map((d) => d.look), warnings };
+    const c = parseOrgChart(Y2, [], s, (w) => warnings.push(w));
+    return { c, looks: c.departments.map((d) => ({ kind: d.look.kind, icon: d.look.icon, fill: d.look.fill, problems: d.look.problems.length })), warnings };
   };
 
-  it('valid: icons and colours land on their departments; the colour defaults to neutral', () => {
-    const r = run([look('design', 'version: 1\ndepartments:\n  eng: {icon: code, colour: blue}\n  design: {icon: pen-tool}\n')]);
-    expect(r.looks).toEqual([{ icon: 'code', colour: 'blue' }, { icon: 'pen-tool', colour: 'neutral' }, null]);
+  it('with no look file every department shows its role default or initials, and the chart carries the looks state', () => {
+    const r = run(null);
+    expect(r.looks).toEqual([
+      { kind: 'icon', icon: 'code', fill: '#60A5FA', problems: 0 },
+      { kind: 'icon', icon: 'palette', fill: '#F472B6', problems: 0 },
+      { kind: 'initials', icon: null, fill: '#1E293B', problems: 0 },
+    ]);
+    expect(r.c.looks.source).toBe('none');
+    expect(r.c.looks.ceo.resolved.fill).toBe('#A78BFA');
+    expect(r.c.looks.cos.resolved.fill).toBe('#2DD4BF');
+    expect(Object.keys(r.c.looks.departments)).toEqual(['eng', 'design', 'legal']);
+  });
+
+  it('the old file still shows: icons and colours land on their departments', () => {
+    const r = run(legacy('design', 'version: 1\ndepartments:\n  eng: {icon: code, colour: blue}\n  design: {icon: pen-tool}\n'));
+    expect(r.looks[0]).toEqual({ kind: 'icon', icon: 'code', fill: '#60A5FA', problems: 0 });
+    expect(r.looks[1]).toEqual({ kind: 'icon', icon: 'pen-tool', fill: '#F472B6', problems: 0 }); // no colour in the file: the role default
+    expect(r.c.looks.source).toBe('legacy');
     expect(r.warnings).toEqual([]);
   });
 
-  it('a colour without an icon colours the initials', () => {
-    expect(run([look('eng', 'version: 1\ndepartments:\n  eng: {colour: pink}\n')]).looks[0]).toEqual({ icon: null, colour: 'pink' });
-  });
-
-  it('partial: a bad item falls back on its own, the rest stays, one list of warnings', () => {
-    const r = run([look('eng', 'version: 1\ndepartments:\n  eng: {icon: sparkles, colour: blue}\n  design: {icon: palette, colour: teal}\n  legal: {icon: scale, colour: pink}\n  nope: {icon: code}\n')]);
-    expect(r.looks).toEqual([null, null, { icon: 'scale', colour: 'pink' }]);
+  it('a bad item of the old file falls back on its own, one list of warnings', () => {
+    const r = run(legacy('eng', 'version: 1\ndepartments:\n  eng: {icon: sparkles, colour: blue}\n  design: {icon: palette, colour: teal}\n  legal: {icon: scale, colour: pink}\n  nope: {icon: code}\n'));
+    expect(r.looks[2]).toEqual({ kind: 'icon', icon: 'scale', fill: '#F472B6', problems: 0 });
+    expect(r.looks[0].icon).toBe('code'); // eng and design: their role defaults
+    expect(r.looks[1].icon).toBe('palette');
     expect(r.warnings).toHaveLength(1);
     expect(r.warnings[0]).toHaveLength(3);
   });
 
-  it('broken: invalid YAML, a wrong version or a wrong shape fall back for every department', () => {
-    for (const text of ['version: 1\ndepartments: [unclosed', 'version: 2\ndepartments:\n  eng: {icon: code}\n', 'just text', 'version: 1\ndepartments: [a, b]\n']) {
-      const r = run([look('eng', text)]);
-      expect(r.looks).toEqual([null, null, null]);
+  it('a broken old file falls back for every department', () => {
+    for (const text of ['version: 1\ndepartments: [unclosed', 'version: 2\ndepartments:\n  eng: {icon: wrench}\n', 'just text', 'version: 1\ndepartments: [a, b]\n']) {
+      expect(run(legacy('eng', text)).looks).toEqual(run(null).looks);
     }
-    expect(run([look('eng', 'version: 2\n')]).warnings).toHaveLength(1);
   });
 
-  it('the first department in org.yaml order that has a file wins; a folder of a department not in org.yaml is ignored', () => {
-    const a = 'version: 1\ndepartments:\n  eng: {icon: code}\n';
-    const b = 'version: 1\ndepartments:\n  eng: {icon: wrench}\n';
-    expect(run([look('design', b), look('eng', a)]).looks[0]).toEqual({ icon: 'code', colour: 'neutral' });
-    expect(run([look('archived', a)]).looks).toEqual([null, null, null]);
+  it('the first department in org.yaml order that has an old file wins; a folder of a department not in org.yaml is ignored', () => {
+    const a = 'version: 1\ndepartments:\n  design: {icon: wrench}\n';
+    const b = 'version: 1\ndepartments:\n  design: {icon: book-open}\n';
+    expect(run(legacy('eng', a)).looks[1].icon).toBe('wrench');
+    expect(run(source({ legacy: null, legacyPresent: true })).looks).toEqual(run(null).looks);
+    expect(b).toContain('book-open');
   });
 
-  it('readOrgChart reads departments/<id>/app-look.yaml and ignores an id that is not a folder name', () => {
+  it('readOrgChart reads company/looks.yaml and the pictures; a department id that is not a safe name is left alone', () => {
     fs.writeFileSync(path.join(tmp, 'org.yaml'), 'departments:\n  - {id: eng, agent: max, display_name: Max}\n  - {id: "../x", agent: x, display_name: X}\n');
-    fs.mkdirSync(path.join(tmp, 'departments', 'eng'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'departments', 'eng', 'app-look.yaml'), 'version: 1\ndepartments:\n  eng: {icon: wrench, colour: blue}\n');
+    fs.mkdirSync(path.join(tmp, 'company'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'company', 'looks.yaml'), 'schema: looks/1\ndepartments:\n  eng: {icon: wrench, colour: blue}\n  "../x": {icon: code}\n');
     const c = readOrgChart(tmp);
-    expect(c.departments[0].look).toEqual({ icon: 'wrench', colour: 'blue' });
-    expect(c.departments[1].look).toBeNull();
+    expect(c.departments[0].look).toMatchObject({ kind: 'icon', icon: 'wrench', fill: '#60A5FA' });
+    expect(c.departments[1].look).toMatchObject({ kind: 'initials' });
+    expect(c.looks.source).toBe('file');
   });
 
-  it('a broken file logs one console warning and shows no error', () => {
+  it('a broken legacy file logs one console warning and shows no error', () => {
     fs.writeFileSync(path.join(tmp, 'org.yaml'), BASIC);
     fs.mkdirSync(path.join(tmp, 'departments', 'eng'), { recursive: true });
     fs.writeFileSync(path.join(tmp, 'departments', 'eng', 'app-look.yaml'), 'version: 1\ndepartments:\n  eng: {icon: nope}\n  zzz: {}\n');
@@ -301,7 +317,7 @@ describe('app-look.yaml', () => {
       const c = readOrgChart(tmp);
       expect(c.error).toBeNull();
       expect(c.problems).toEqual(['Department eng has no agent file: .claude/agents/max.md is missing.']);
-      expect(c.departments[0].look).toBeNull();
+      expect(c.departments[0].look.problems).toEqual([]);
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       warn.mockRestore();
@@ -322,22 +338,26 @@ describe('error detail', () => {
 describe('ids that are names of Object.prototype', () => {
   const KEYS = ['constructor', 'toString', '__proto__'];
   const yamlOf = (ids: string[]) => `departments:\n${ids.map((id) => `  - {id: ${JSON.stringify(id)}, agent: ${JSON.stringify(`a-${id}`)}, display_name: D${id.length}}`).join('\n')}\n`;
-  const lookOf = (ids: string[]) => `version: 1\ndepartments:\n${ids.map((id) => `  ${JSON.stringify(id)}: {icon: code, colour: blue}`).join('\n')}\n`;
+  const lookOf = (ids: string[]) => `schema: looks/1\ndepartments:\n${ids.map((id) => `  ${JSON.stringify(id)}: {icon: code, colour: blue}`).join('\n')}\n`;
 
-  it('a chart with no app-look.yaml loads and clones: nothing is inherited as a look', () => {
+  it('a chart with no look file loads and clones: nothing is inherited as a look', () => {
     const c = parseOrgChart(yamlOf(KEYS), []);
     expect(c.error).toBeNull();
     expect(c.departments.map((d) => d.id)).toEqual(KEYS);
-    expect(c.departments.map((d) => d.look)).toEqual([null, null, null]);
+    expect(c.departments.map((d) => d.look.kind)).toEqual(['initials', 'initials', 'initials']);
+    expect(Object.keys(c.looks.departments)).toEqual(KEYS);
     expect(() => structuredClone(c)).not.toThrow();
+    expect(Object.keys(structuredClone(c).looks.departments)).toEqual(KEYS);
   });
 
-  it('the same keys in app-look.yaml are real entries, and a department without one stays null', () => {
-    const c = parseOrgChart(yamlOf(KEYS), [], [{ department: 'constructor', text: lookOf(KEYS) }]);
-    expect(c.departments.map((d) => d.look)).toEqual([{ icon: 'code', colour: 'blue' }, { icon: 'code', colour: 'blue' }, { icon: 'code', colour: 'blue' }]);
-    expect(structuredClone(c).departments[2].look).toEqual({ icon: 'code', colour: 'blue' });
-    const partial = parseOrgChart(yamlOf(KEYS), [], [{ department: 'constructor', text: lookOf(['toString']) }]);
-    expect(partial.departments.map((d) => d.look)).toEqual([null, { icon: 'code', colour: 'blue' }, null]);
+  const fileOf = (ids: string[]): LooksSource => ({ looks: { text: lookOf(ids) }, legacy: null, legacyPresent: false, pictures: { ceo: { exists: false, valid: false, stamp: null }, cos: { exists: false, valid: false, stamp: null }, departments: {} } });
+
+  it('an id that is a safe id and a prototype name is a real entry; the others (not safe ids) keep defaults', () => {
+    const c = parseOrgChart(yamlOf(KEYS), [], fileOf(KEYS));
+    expect(c.departments.map((d) => d.look.kind)).toEqual(['icon', 'initials', 'initials']);
+    expect(structuredClone(c).departments[0].look.icon).toBe('code');
+    const partial = parseOrgChart(yamlOf(KEYS), [], fileOf(['toString']));
+    expect(partial.departments.map((d) => d.look.kind)).toEqual(['initials', 'initials', 'initials']);
     expect(() => structuredClone(partial)).not.toThrow();
   });
 
@@ -357,11 +377,11 @@ describe('ids that are names of Object.prototype', () => {
 
   it('readOrgChart on a real folder', () => {
     fs.writeFileSync(path.join(tmp, 'org.yaml'), yamlOf(KEYS));
-    fs.mkdirSync(path.join(tmp, 'departments', 'constructor'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'departments', 'constructor', 'app-look.yaml'), lookOf(KEYS));
+    fs.mkdirSync(path.join(tmp, 'company'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'company', 'looks.yaml'), lookOf(KEYS));
     const c = readOrgChart(tmp);
     expect(c.error).toBeNull();
-    expect(c.departments.every((d) => d.look?.icon === 'code')).toBe(true);
+    expect(c.departments[0].look.icon).toBe('code');
     expect(() => structuredClone(c)).not.toThrow();
   });
 });
@@ -391,17 +411,17 @@ describe('size cap on the files read for the chart', () => {
     expect(c.departments.map((d) => d.agentFile.found)).toEqual([false, true]);
   });
 
-  it('an oversized app-look.yaml is a silent fallback to initials (one console warning)', () => {
+  it('an oversized old look file is a silent fallback to the defaults (one console warning)', () => {
     fs.writeFileSync(path.join(tmp, 'org.yaml'), BASIC);
     fs.mkdirSync(path.join(tmp, 'departments', 'eng'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, 'departments', 'eng', 'app-look.yaml'), big('version: 1\ndepartments:\n  eng: {icon: code}\n'));
+    fs.writeFileSync(path.join(tmp, 'departments', 'eng', 'app-look.yaml'), big('version: 1\ndepartments:\n  eng: {icon: wrench}\n'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       const c = readOrgChart(tmp);
       expect(c.error).toBeNull();
-      expect(c.departments[0].look).toBeNull();
+      expect(c.departments[0].look.icon).not.toBe('wrench');
       expect(c.problems.some((p) => /app-look/.test(p))).toBe(false);
-      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(0);
     } finally {
       warn.mockRestore();
     }

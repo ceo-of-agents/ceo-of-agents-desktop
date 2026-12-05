@@ -27,6 +27,13 @@
 .vrow[data-first] > .day-sep { margin-top: var(--sp-3); }
 .vrow[data-after='activity'] > .row-wrap, .vlist[data-last='activity'] + .row-wrap { margin-top: var(--sp-3); }
 
+/* Chat avatars: every row keeps a 24 px column plus an 8 px gap on its left. A message from the CEO, the chief of staff or a department
+   puts its 24 px avatar there, top-aligned with the message; tool, system and status lines leave it empty so the text columns line up. */
+.row-wrap, .vrow > .turn-activity, .thread-content > .line.system { padding-left: 32px; }
+.msg > .msg-av { position: absolute; top: 0; left: -32px; }
+.msg.user.has-av .name-line { justify-content: flex-start; }
+.msg.user.has-av .when.hover { margin-right: 40px; }
+
 /* Messages */
 .msg { position: relative; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; min-width: 0; }
 .msg.enter, .card.enter { animation: coa-enter var(--fade) var(--ease-appear) both; --enter-y: var(--shift-msg); }

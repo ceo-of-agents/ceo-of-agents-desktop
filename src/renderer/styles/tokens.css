@@ -9,9 +9,6 @@
   --muted: #94A3B8;
   --teal: #2DD4BF;
   --violet: #A78BFA;
-  /* Glyph colours of a department tile (app-look.yaml); nothing else uses them. */
-  --dept-blue: #60A5FA;
-  --dept-pink: #F472B6;
 
   /* 3.1 status */
   --status-ok: #4ADE80;

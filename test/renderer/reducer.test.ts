@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PermissionRequest, TabInfo, ThreadEntry, ThreadInfo } from '../../src/shared/types';
+import { defaultLooksState } from '../../src/main/hq/looks';
 import { initialState, permissionsFor, reducer, threadKey, type Action, type AppState } from '../../src/renderer/logic';
 
 const run = (actions: Action[], from: AppState = initialState) => actions.reduce(reducer, from);
@@ -141,7 +142,7 @@ describe('thread-state run fields', () => {
 
 describe('org chart event', () => {
   it('stores the chart per org', () => {
-    const chart = { ceo: { roleId: 'ceo', displayName: '' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null, readAt: null };
+    const chart = { ceo: { roleId: 'ceo', displayName: '' }, cos: { displayName: 'Ada', model: null }, departments: [], looks: defaultLooksState({ ceoName: '', cosName: 'Ada', departments: [] }), workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null, readAt: null };
     const s = reducer(initialState, { type: 'org-chart', orgId: 'o', chart });
     expect(s.orgData.o.chart).toBe(chart);
     expect(initialState.orgData.o).toBeUndefined();

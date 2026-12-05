@@ -29,7 +29,12 @@ import type { OrgIconNotice } from './settings-logic';
 import { DispatchFocus } from './DispatchFocus';
 import { WaitingFocus } from './WaitingFocus';
 import { ItemCodeContext } from './Markdown';
-import { ThreadView } from './ThreadView';
+import { ThreadView, type ChatAvatars } from './ThreadView';
+import { LooksContext } from './look-context';
+import { lookIconNames, preloadIcons, renderLookIcon } from './look-icon';
+import { LookModal } from './looks/LookModal';
+import { own } from '../shared/own';
+import type { LookTarget } from '../shared/looks';
 import { Toasts } from './Toasts';
 import { TopBar } from './TopBar';
 import { closeChart, currentChat, isChartOpen, openChart, tabOrder, toggleChart, type ChartOpen } from './view-logic';
@@ -79,6 +84,8 @@ export function App() {
   const [viewFailed, setViewFailed] = useState<Record<OrgId, boolean>>({});
   // The CEO node asks the side panel to open "Waiting on you" and scroll to it.
   const [revealWaiting, setRevealWaiting] = useState(0);
+  // The look modal's subject: set by `openLook` (a click on any avatar, or "Change look" in a node menu); null when it is closed.
+  const [lookTarget, setLookTarget] = useState<{ orgId: OrgId; target: LookTarget } | null>(null);
   const [panelHiddenState, setPanelHiddenState] = useState<Record<OrgId, boolean>>({});
 
   const loadThread = useCallback((orgId: OrgId, threadId: ThreadId) => {
@@ -285,6 +292,41 @@ export function App() {
     () => (orgId && chart ? buildOrgChartLive(chart.departments, tabs, (id) => state.threads[threadKey(orgId, id)]) : null),
     [orgId, chart, tabs, state.threads],
   );
+
+  // Looks: the icons of the chart's looks are loaded before they are drawn, so a tile never shows initials first.
+  const chartLooks = chart?.looks;
+  useEffect(() => {
+    if (chartLooks) void preloadIcons(lookIconNames(chartLooks));
+  }, [chartLooks]);
+  const openLook = useCallback(
+    (target: LookTarget) => {
+      if (orgId) setLookTarget({ orgId, target });
+    },
+    [orgId],
+  );
+  // The modal's subject read from the current chart (so a chart refresh hands it the fresh slot; the modal keeps its draft).
+  const lookModal = useMemo(() => {
+    if (!lookTarget || lookTarget.orgId !== orgId || !chart?.looks) return null;
+    const { target } = lookTarget;
+    const slot = target.kind === 'department' ? own(chart.looks.departments, target.id) : chart.looks[target.kind];
+    if (!slot) return null;
+    const displayName =
+      target.kind === 'ceo' ? chart.ceo.displayName || t('orgchart.ceo.name') : target.kind === 'cos' ? cosName : chart.departments.find((d) => d.id === target.id)?.displayName ?? target.id;
+    return { ...lookTarget, displayName, slot };
+  }, [lookTarget, orgId, chart, cosName]);
+  const looksCtx = useMemo(() => ({ orgId, openLook }), [orgId, openLook]);
+  // The avatars beside the chat's messages: the CEO's (user messages) and the one of whoever answers here.
+  const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
+  const chatAvatars: ChatAvatars | undefined = useMemo(() => {
+    if (!chart) return undefined;
+    const dept = chatTab ? chart.departments.find((d) => d.agent === chatTab.agent) : undefined;
+    return {
+      you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: chart.looks?.ceo.resolved, target: { kind: 'ceo' } },
+      self: chatTab
+        ? { name: chatTab.persona, look: dept?.look, target: dept ? { kind: 'department', id: dept.id } : undefined }
+        : { name: cosName, look: chart.looks?.cos.resolved, target: { kind: 'cos' } },
+    };
+  }, [chart, chatTab, cosName]);
 
   // Arrow keys, Home and End move between tabs (the selected tab is the one in the tab order).
   const onTabKey = (e: React.KeyboardEvent) => {
@@ -637,6 +679,7 @@ export function App() {
               onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
               onSetSettings={(patch) => changeSettings(orgId, patch)}
               onOpenSettings={() => openSettings(orgId)}
+              avatars={chatAvatars}
             />
             </ItemCodeContext.Provider>
             )}
@@ -673,6 +716,7 @@ export function App() {
   }
 
   return (
+    <LooksContext.Provider value={looksCtx}>
     <div className="app">
       <Sidebar
         orgs={state.orgs}
@@ -733,7 +777,20 @@ export function App() {
         <DecisionView record={decisionView.record} open={decisionView.open} onClose={() => setDecisionView({ ...decisionView, open: false })} />
       )}
       <DispatchFocus open={!!dispatchView && dispatchView.orgId === orgId} dispatch={shownDispatch} onClose={() => setDispatchView(null)} />
+      {lookModal && (
+        <LookModal
+          key={`${lookModal.orgId}:${lookModal.target.kind}:${lookModal.target.kind === 'department' ? lookModal.target.id : ''}`}
+          orgId={lookModal.orgId}
+          target={lookModal.target}
+          displayName={lookModal.displayName}
+          slot={lookModal.slot}
+          onClose={() => setLookTarget(null)}
+          onSaved={() => dispatch({ type: 'notice', orgId: lookModal.orgId, text: t('looks.toast.saved') })}
+          renderIcon={renderLookIcon}
+        />
+      )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
+    </LooksContext.Provider>
   );
 }

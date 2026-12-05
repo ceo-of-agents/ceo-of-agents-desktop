@@ -31,6 +31,8 @@ import { runOrgUpdate } from './update-org';
 import type { TurnResult } from './thread';
 import { t, tn } from '../../shared/strings';
 import { emptyChart } from '../hq/org-chart';
+import { looksContextOf } from '../hq/looks';
+import type { LooksContext } from '../../shared/looks';
 import { endedNotificationText } from './dispatches';
 import { UsageTracker } from '../claude/usage-tracker';
 import { UsageRefresher } from '../claude/usage-refresh';
@@ -377,6 +379,17 @@ export class OrgManager {
   orgChart(orgId: OrgId): { chart: OrgChart; live: OrgChartLive } {
     const chart = this.chartTracker(orgId)?.read() ?? emptyChart(t('orgChart.err.missing'));
     return { chart, live: this.session(orgId).chartLive(chart.departments) };
+  }
+
+  /** The names and departments of the org for resolving its looks, from the chart's last good read; null for an unknown org. */
+  looksContext(orgId: OrgId): LooksContext | null {
+    const e = this.registry.get(orgId);
+    return e ? looksContextOf(this.chartTracker(orgId)?.read() ?? emptyChart(t('orgChart.err.missing'))) : null;
+  }
+
+  /** After the app wrote a look file or picture: tells the renderer now instead of when the watcher fires (the watcher still does, with no second event: the chart did not change again). */
+  refreshLooks(orgId: OrgId): void {
+    this.emitChart(orgId);
   }
 
   /** Emits `org-chart` when the chart now differs from the last one read. */

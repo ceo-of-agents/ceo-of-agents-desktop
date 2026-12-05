@@ -132,11 +132,6 @@
 .dept { margin-bottom: var(--sp-2); }
 .dept-row { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-3); border-radius: var(--r-m); transition: background-color var(--dur-fast) var(--ease-draw); }
 .dept-row:hover { background: var(--bg-hover); }
-.dept-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-s); background: var(--bg-raised); color: var(--text); font: 600 var(--fs-label) / 1 var(--sans); }
-/* The chart's tile (28 px, ink fill, 1 px line). The glyph colour comes from app-look.yaml and nothing else uses it. */
-.dept-tile.chart { width: 28px; height: 28px; background: var(--bg); border: 1px solid var(--line); }
-.dept-tile[data-colour='blue'] { color: var(--dept-blue); }
-.dept-tile[data-colour='pink'] { color: var(--dept-pink); }
 .dept-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dept-chat { margin-left: auto; }
 
