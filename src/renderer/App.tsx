@@ -31,7 +31,9 @@ import { WaitingFocus } from './WaitingFocus';
 import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
 import { LooksContext } from './look-context';
-import { lookIconNames, preloadIcons } from './look-icon';
+import { lookIconNames, preloadIcons, renderLookIcon } from './look-icon';
+import { LookModal } from './looks/LookModal';
+import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
 import { Toasts } from './Toasts';
 import { TopBar } from './TopBar';
@@ -302,6 +304,16 @@ export function App() {
     },
     [orgId],
   );
+  // The modal's subject read from the current chart (so a chart refresh hands it the fresh slot; the modal keeps its draft).
+  const lookModal = useMemo(() => {
+    if (!lookTarget || lookTarget.orgId !== orgId || !chart?.looks) return null;
+    const { target } = lookTarget;
+    const slot = target.kind === 'department' ? own(chart.looks.departments, target.id) : chart.looks[target.kind];
+    if (!slot) return null;
+    const displayName =
+      target.kind === 'ceo' ? chart.ceo.displayName || t('orgchart.ceo.name') : target.kind === 'cos' ? cosName : chart.departments.find((d) => d.id === target.id)?.displayName ?? target.id;
+    return { ...lookTarget, displayName, slot };
+  }, [lookTarget, orgId, chart, cosName]);
   const looksCtx = useMemo(() => ({ orgId, openLook }), [orgId, openLook]);
   // The avatars beside the chat's messages: the CEO's (user messages) and the one of whoever answers here.
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
@@ -765,8 +777,18 @@ export function App() {
         <DecisionView record={decisionView.record} open={decisionView.open} onClose={() => setDecisionView({ ...decisionView, open: false })} />
       )}
       <DispatchFocus open={!!dispatchView && dispatchView.orgId === orgId} dispatch={shownDispatch} onClose={() => setDispatchView(null)} />
-      {/* LookModal is mounted here: it takes `lookTarget` (set by `openLook`) and closes with `setLookTarget(null)`. */}
-      {lookTarget && lookTarget.orgId === orgId && null}
+      {lookModal && (
+        <LookModal
+          key={`${lookModal.orgId}:${lookModal.target.kind}:${lookModal.target.kind === 'department' ? lookModal.target.id : ''}`}
+          orgId={lookModal.orgId}
+          target={lookModal.target}
+          displayName={lookModal.displayName}
+          slot={lookModal.slot}
+          onClose={() => setLookTarget(null)}
+          onSaved={() => dispatch({ type: 'notice', orgId: lookModal.orgId, text: t('looks.toast.saved') })}
+          renderIcon={renderLookIcon}
+        />
+      )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
     </LooksContext.Provider>

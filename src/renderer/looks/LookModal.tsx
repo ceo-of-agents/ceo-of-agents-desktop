@@ -6,7 +6,8 @@ import { api } from '../api';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { ColourTab } from './ColourTab';
-import { defaultRenderIcon, type RenderIcon } from './icon-render';
+import { renderLookIcon } from '../look-icon';
+import type { RenderIcon } from './icon-render';
 import { IconTab } from './IconTab';
 import { exportCropPng } from './look-image';
 import { LookTile } from './LookTile';
@@ -43,7 +44,7 @@ export interface LookModalProps {
   onClose(): void;
   /** Called after a successful save, before the modal closes: the caller shows the `looks.toast.saved` toast. */
   onSaved(): void;
-  /** How an icon is drawn; defaults to Lucide loaded on demand. */
+  /** How an icon is drawn; defaults to the shared `LookIcon` loader. */
   renderIcon?: RenderIcon;
 }
 
@@ -55,7 +56,7 @@ export function LookModal(props: LookModalProps) {
   );
 }
 
-function LookModalBody({ orgId, target, displayName, slot, onClose, onSaved, renderIcon = defaultRenderIcon }: LookModalProps) {
+function LookModalBody({ orgId, target, displayName, slot, onClose, onSaved, renderIcon = renderLookIcon }: LookModalProps) {
   const circle = target.kind !== 'department';
   const [baseline, setBaseline] = useState<LookEntry | null>(slot.entry);
   const [draft, setDraft] = useState<Draft>(() => toDraft(slot.entry));

@@ -5,16 +5,35 @@
 // loading draws `LookIcon`'s same-size placeholder (nothing, in the tile's fill colour), never initials. Only an icon that
 // cannot be loaded (`iconFailed`) falls back to initials.
 //
-// esbuild bundles every icon into the one renderer script (the build is an IIFE without chunks); each icon module is only
-// evaluated when it is first asked for.
-import { useEffect, useReducer } from 'react';
+// The icon set is not in renderer.js (the build is an IIFE without chunks, so it would inline every icon): it is a second
+// script, `icon-set.js` (`icon-set.ts`), injected once the first time an icon is needed; it publishes the loaders on
+// `window.__coaIconSet`. A script that fails to load marks every icon failed (initials). Tests have no built script and
+// import the Lucide module directly; the build constant `__ICON_SET_SCRIPT__` selects the branch, so esbuild drops the import.
+import { useEffect, useReducer, type ReactNode } from 'react';
 import { Icon, type LucideIconData } from 'lucide-react';
-import { dynamicIconImports } from 'lucide-react/dynamic';
 import { canonicalIconName, isIconAllowed } from '../shared/look-icons';
 import type { LooksState } from '../shared/looks';
 
+declare const __ICON_SET_SCRIPT__: boolean | undefined;
+
 type Loader = () => Promise<{ __iconData?: LucideIconData }>;
-const loaders = dynamicIconImports as unknown as Record<string, Loader>;
+type Loaders = Record<string, Loader>;
+
+let loadersPromise: Promise<Loaders | null> | undefined;
+/** The icon loaders, fetched once: the injected `icon-set.js` in the built app, the Lucide module in tests. Null when they cannot be loaded. */
+function getLoaders(): Promise<Loaders | null> {
+  loadersPromise ??=
+    typeof __ICON_SET_SCRIPT__ !== 'undefined' && __ICON_SET_SCRIPT__
+      ? new Promise<Loaders | null>((resolve) => {
+          const el = document.createElement('script');
+          el.src = 'icon-set.js';
+          el.onload = () => resolve((window.__coaIconSet as Loaders | undefined) ?? null);
+          el.onerror = () => resolve(null);
+          document.head.appendChild(el);
+        })
+      : import('lucide-react/dynamic').then((m) => m.dynamicIconImports as unknown as Loaders).catch(() => null);
+  return loadersPromise;
+}
 
 const loaded = new Map<string, LucideIconData>();
 const failed = new Set<string>();
@@ -24,7 +43,7 @@ const pending = new Map<string, Promise<void>>();
 function keyOf(name: string | null | undefined): string | null {
   if (!name || !isIconAllowed(name)) return null;
   const canonical = canonicalIconName(name);
-  return canonical && Object.hasOwn(loaders, canonical) ? canonical : null;
+  return canonical ?? null;
 }
 
 /** True when the icon is loaded and drawable right now. */
@@ -43,9 +62,10 @@ export function iconFailed(name: string | null | undefined): boolean {
 function load(key: string): Promise<void> {
   const hit = pending.get(key);
   if (hit) return hit;
-  const p = loaders[key]()
+  const p = getLoaders()
+    .then((loaders) => (loaders && Object.hasOwn(loaders, key) ? loaders[key]() : undefined))
     .then((m) => {
-      if (m.__iconData) loaded.set(key, m.__iconData);
+      if (m?.__iconData) loaded.set(key, m.__iconData);
       else failed.add(key);
     })
     .catch(() => {
@@ -96,3 +116,6 @@ export function lookIconNames(looks: LooksState): string[] {
   for (const slot of [looks.ceo, looks.cos, ...Object.values(looks.departments)]) if (slot.resolved.icon) out.add(slot.resolved.icon);
   return [...out];
 }
+
+/** How the change-look modal draws an icon: the same loader and cache as every tile. */
+export const renderLookIcon = (name: string, size: number, colour: string): ReactNode => <LookIcon name={name} size={size} color={colour} />;
