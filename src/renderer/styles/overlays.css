@@ -54,9 +54,3 @@
 .select-wrap select.input { width: 100%; padding-right: 30px; appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis; }
 .select-chev { position: absolute; right: var(--sp-3); top: 50%; margin-top: -6px; color: var(--text-2); pointer-events: none; transform: rotate(90deg); }
 
-/* Draft form and the copy buttons under a draft */
-.draft-form { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.draft-field { display: flex; flex-direction: column; gap: var(--sp-1); }
-.draft-field .select-wrap { display: block; }
-.draft-message { height: auto; padding: var(--sp-2) var(--sp-3); resize: vertical; font: var(--fs-ui) / var(--lh-ui) var(--sans); }
-.draft-copy { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); }
