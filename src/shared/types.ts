@@ -60,6 +60,8 @@ export interface WaitingItem {
   code: string;
   kind: 'A' | 'D' | 'T';
   urgency: Urgency | null;
+  /** The short title the line starts with (`**Title**: text`), or for a D item the title of its decision card; absent on older lines. `text` is what follows it. */
+  title?: string;
   text: string;
   /** T items (company/todo.md): the free-text status after ". Status:", null when absent. */
   status?: string | null;
@@ -78,6 +80,8 @@ export interface WaitingItem {
 
 /** A decision card of `company/decision-queue.md`. Context and recommendation are Markdown source, empty when the card lacks the section. */
 export interface DecisionCard {
+  /** The `- title:` field of the card, absent when the card has none. */
+  title?: string;
   context: string;
   /** Every lettered option of the card (a card with one is still listed here). */
   options: DecisionOption[];
@@ -85,6 +89,14 @@ export interface DecisionCard {
   proposedBy: string | null;
   /** `escalate: holding` on the card. */
   escalate: boolean;
+}
+
+/** One decision record (`decisions/NNNN-<slug>.md`) for the read-only view: the title of its heading, its `- Summary:` line (null in older records) and the rest as Markdown source. */
+export interface DecisionRecord {
+  number: string;
+  title: string;
+  summary: string | null;
+  body: string;
 }
 
 export interface DecisionOption {
@@ -889,6 +901,8 @@ export interface CoaApi {
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** The body of `initiatives/<slug>/status.md` without its frontmatter, for the readable view. Null for a bad slug, a missing, linked or oversize file. Never throws. */
   readInitiative(orgId: OrgId, slug: string): Promise<string | null>;
+  /** One decision record by number (1 to 6 digits, padded to 4); null on any problem (missing, unreadable, too big, a link). */
+  readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
   openExternal(url: string): Promise<void>;
   /** The catalog and approval gates of the installed plugin, for the "Create a new org" screens; `error` when the plugin is not installed or unreadable. */
   setupData(): Promise<SetupData | { error: string }>;

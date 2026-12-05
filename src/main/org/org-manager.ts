@@ -8,7 +8,7 @@ import { buildPermissionRules, removeSavedAllowRule } from '../claude/rule-lists
 import { parseOrgYaml } from '../hq/parse';
 import { buildAbout } from './about';
 import { orgIconStamp } from '../hq/org-icon';
-import { isHq, loadHq, readInitiativeStatus, type LoadedHq } from '../hq/read';
+import { isHq, loadHq, readDecisionRecord, readInitiativeStatus, type LoadedHq } from '../hq/read';
 import { findHqs, scanUsualPlaces } from '../hq/discover';
 import { OrgRegistry } from '../hq/registry';
 import { watchHq } from '../hq/watch';
@@ -36,7 +36,7 @@ import { UsageRefresher } from '../claude/usage-refresh';
 import { findPluginDir } from '../setup/plugin-data';
 import { PluginTipsSource } from '../tips/plugin-tips';
 import { TipsService } from '../tips/service';
-import type { Tip, AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
+import type { Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countAsks } from '../../shared/waiting';
 
 interface OrgRuntime {
@@ -747,6 +747,12 @@ export class OrgManager {
   readInitiative(orgId: OrgId, slug: string): string | null {
     const e = this.registry.get(orgId);
     return e ? readInitiativeStatus(e.path, slug) : null;
+  }
+
+  /** One decision record of the org by number; null on any problem (see `readDecisionRecord`), also for an unknown org. */
+  readDecision(orgId: OrgId, number: string): DecisionRecord | null {
+    const e = this.registry.get(orgId);
+    return e ? readDecisionRecord(e.path, number) : null;
   }
 
   /** The hq folder of a known org, null for an unknown one. */

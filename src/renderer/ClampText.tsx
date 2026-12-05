@@ -8,13 +8,15 @@ const FOLD_MS = 220;
  * and the clamped text is clickable too. The height animates between the clamped and the full height (a measured max-height,
  * 220 ms); `-webkit-line-clamp` only applies while the text is at rest, collapsed. The caller owns `open`.
  */
-export function ClampText({ open, onToggle, lines, className, text, children }: {
+export function ClampText({ open, onToggle, lines, className, text, clickToToggle = true, children }: {
   open: boolean;
   onToggle(): void;
   lines: 2 | 3;
   className?: string;
   /** The source text: the measure runs again when it changes. */
   text: string;
+  /** The clamped text itself toggles on a click (default). Off where a click on the text means something else; the "Show more" button stays. */
+  clickToToggle?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -61,7 +63,7 @@ export function ClampText({ open, onToggle, lines, className, text, children }: 
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const onClick = (e: MouseEvent) => {
-    if (!cut || open || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
+    if (!clickToToggle || !cut || open || (e.target as HTMLElement).closest('a') || window.getSelection()?.toString()) return;
     onToggle();
   };
   return (

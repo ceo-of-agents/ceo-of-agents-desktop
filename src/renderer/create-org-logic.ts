@@ -286,6 +286,7 @@ export const ERR = {
   issuesHomeHq: 'createOrg.err.issuesHomeHq',
   boardUrl: 'createOrg.err.boardUrl',
   stage: 'createOrg.err.stage',
+  orgIdNone: 'createOrg.err.orgIdNone',
 } as const;
 export const ERROR_KEYS: string[] = Object.values(ERR);
 
@@ -310,17 +311,25 @@ export function lines(s: string): string[] {
     .filter((x) => x !== '');
 }
 
-/** An uppercase id suggestion that matches the id rule, or null. Never filled in for the CEO. */
-export function suggestedId(name: string): string | null {
-  const words = name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .split(/[^A-Za-z0-9]+/)
-    .filter((w) => w !== '');
-  const clean = (s: string) => s.toUpperCase().replace(/^[0-9]+/, '');
-  const first = clean(words[0] ?? '').slice(0, 8);
-  const candidate = first.length >= 2 ? first : clean(words.map((w) => w[0]).join('')).slice(0, 8);
-  return ORG_ID.test(candidate) ? candidate : null;
+/**
+ * The org id derived from the org name (the plugin uses the same algorithm):
+ * 1) remove accents (NFKD, drop combining marks) and uppercase; 2) words = runs of A-Z and 0-9, every other character separates;
+ * 3) two or more words: the first character of each, joined; one word: the word; 4) drop leading digits, cut to 8 characters;
+ * 5) fewer than 2 characters left: all words joined, leading digits dropped, cut to 8; 6) still fewer than 2: '' (no derivation).
+ */
+export function deriveOrgId(name: string): string {
+  const words = name.normalize('NFKD').replace(/\p{M}/gu, '').toUpperCase().match(/[A-Z0-9]+/g) ?? [];
+  const clean = (s: string) => s.replace(/^[0-9]+/, '').slice(0, 8);
+  const first = clean(words.length >= 2 ? words.map((w) => w[0]).join('') : (words[0] ?? ''));
+  if (first.length >= 2) return first;
+  const joined = clean(words.join(''));
+  return joined.length >= 2 ? joined : '';
+}
+
+/** Sets the org name; the id follows the name (derived) until the CEO has changed it by hand, that is while it still equals what the old name derives. */
+export function renameOrg(d: Draft, name: string): void {
+  if (d.id === deriveOrgId(d.name)) d.id = deriveOrgId(name);
+  d.name = name;
 }
 
 /** The agent name a department gets: the id when the display name equals the role name (ignoring case), else the persona slug. Null when nothing usable is left. */
@@ -580,7 +589,7 @@ export function validateStep(step: StepId, d: Draft, data: SetupData, windows: b
       break;
     case 'name-id':
       if (blank(d.name)) errors['org.name'] = ERR.required;
-      if (blank(d.id)) errors['org.id'] = ERR.required;
+      if (blank(d.id)) errors['org.id'] = blank(d.name) ? ERR.required : ERR.orgIdNone;
       else if (!ORG_ID.test(d.id.trim())) errors['org.id'] = ERR.orgId;
       break;
     case 'about': {

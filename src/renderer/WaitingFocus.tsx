@@ -134,7 +134,7 @@ function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & {
   };
   const act = (item: WaitingItem, s: ActionSpec) => {
     if (s.id === 'answer') onReply(item.code);
-    else if (s.id === 'reply') onReply(item.code, item.text);
+    else if (s.id === 'reply') onReply(item.code, item.text || item.title);
     else start(item, s.id === 'option' ? 'option' : s.id, s.optionKey);
   };
 
@@ -281,13 +281,16 @@ export function SlideContent({ item, childCount, onOption }: { item: WaitingItem
         {kindKey && <span className="chip kind">{t(kindKey)}</span>}
         {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
         {item.urgency === 'low' && <span className="muted fv-low">{t('waiting.urgency.low')}</span>}
-        <code className="fv-code">{item.code}</code>
+        <code className={`fv-code${item.title ? ' tag' : ''}`}>{item.code}</code>
         {day && <span className="fv-since tnum">{t('waiting.focus.since', { date: day, age })}</span>}
       </div>
+      {item.title && <h2 className="fv-title">{item.title}</h2>}
       {item.parent && <p className="muted fv-meta-line">{t('waiting.focus.partOf', { code: item.parent })}</p>}
-      <div className="fv-text">
-        <InlineMarkdown text={item.text} />
-      </div>
+      {(item.text || !item.title) && (
+        <div className={`fv-text${item.title ? ' with-title' : ''}`}>
+          <InlineMarkdown text={item.text} />
+        </div>
+      )}
       {childCount > 0 && <p className="muted fv-meta-line">{tn('waiting.focus.children', childCount)}</p>}
       {item.status && <p className="muted fv-status">{t('waiting.status', { status: item.status })}</p>}
       {item.action === null && <p className="muted fv-meta-line">{t('waiting.untaggedHint')}</p>}

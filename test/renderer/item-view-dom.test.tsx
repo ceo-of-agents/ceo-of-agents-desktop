@@ -26,12 +26,12 @@ const ITEMS = [item('ACME-A12'), D3, HEAD, KID];
 let menu: () => void = () => undefined;
 let notices: string[] = [];
 function Wiring({ items = ITEMS }: { items?: WaitingItem[] }) {
-  const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView('org1', items, (code) => notices.push(code));
+  const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView('org1', items, (code, title) => notices.push(title ? `${code}|${title}` : code));
   menu = () => openFocus();
   return (
     <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openFocus }}>
       <div id="chat">
-        <Markdown text="Please look at ACME-D3, ACME-A12, ACME-A99 and ACME-A20." itemCodes />
+        <Markdown text="Please look at ACME-D3, ACME-A12, ACME-A99 and ACME-A20. [Pick the plan](coa:item/ACME-D3) [Gone item](coa:item/ACME-A98)" itemCodes />
       </div>
       <div id="panel">
         <button id="header" onClick={() => openFocus()}>Focus</button>
@@ -102,6 +102,18 @@ describe('one view for every way in', () => {
     click(codeBtn('ACME-A12'));
     click(Array.from(document.querySelectorAll('.fv-actions button')).find((b) => b.textContent === 'Approve')!);
     expect(pendingStore.list('org1').map((x) => x.code)).toEqual(['ACME-A12']);
+  });
+
+  it('a title link opens exactly that item, like its code; a gone one shows the notice with its title', () => {
+    const link = (title: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('#chat button.item-code')).find((b) => b.textContent === title)!;
+    click(link('Pick the plan'));
+    expect(slideLabel()).toContain('ACME-D3');
+    expect(document.querySelector('.fv-sheet')?.textContent).toContain('Long context here');
+    closeX();
+    settle();
+    click(link('Gone item'));
+    expect(notices).toEqual(['ACME-A98|Gone item']);
+    expect(dialogs().length).toBe(0);
   });
 
   it('a {wait} heading opens on its first child', () => {

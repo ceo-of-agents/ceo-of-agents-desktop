@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildClaudeArgs } from '../../src/main/claude/args';
+import { APP_SESSION_ENV, APP_SESSION_PROMPT, appSessionEnv } from '../../src/main/config';
 
 describe('buildClaudeArgs', () => {
   it('builds the base arguments', () => {
@@ -10,6 +11,7 @@ describe('buildClaudeArgs', () => {
       '--output-format', 'stream-json',
       '--verbose',
       '--include-partial-messages',
+      '--append-system-prompt', APP_SESSION_PROMPT,
       '--permission-mode', 'default',
       '--permission-prompt-tool', 'mcp__coa__permission_prompt',
       '--mcp-config', '{"mcpServers":{}}',
@@ -103,11 +105,10 @@ describe('buildClaudeArgs', () => {
     expect(withModel.slice(-4)).toEqual(['--model', 'opus', '--effort', 'max']);
   });
 
-  it('never passes --append-system-prompt, and an option always follows the variadic rule lists', () => {
+  it('an option always follows the variadic rule lists', () => {
     const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: ['A', 'B'], disallowedTools: ['Bash(rm:*)', 'mcp__x__*'] };
     for (const agent of [undefined, 'max']) {
       const a = buildClaudeArgs({ ...base, agent });
-      expect(a).not.toContain('--append-system-prompt');
       for (const flag of ['--allowedTools', '--disallowedTools']) {
         const j = a.indexOf(flag);
         const next = a.findIndex((x, k) => k > j && x.startsWith('--'));
@@ -115,5 +116,27 @@ describe('buildClaudeArgs', () => {
         expect(a.slice(j + 1, next).every((x) => !x.startsWith('--'))).toBe(true);
       }
     }
+  });
+});
+
+describe('app session signal', () => {
+  it('passes the exact append-system-prompt text once, whatever the other options', () => {
+    const a = buildClaudeArgs({ permissionMode: 'plan', effort: 'low', mcpConfigJson: '{}', allowedTools: ['A'], agent: 'x', resumeSessionId: 's' });
+    expect(a.filter((x) => x === '--append-system-prompt')).toHaveLength(1);
+    expect(a[a.indexOf('--append-system-prompt') + 1]).toBe(APP_SESSION_PROMPT);
+    expect(APP_SESSION_PROMPT).toBe(
+      '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>).',
+    );
+    expect(APP_SESSION_PROMPT.startsWith('[ceo-of-agents] app session')).toBe(true);
+  });
+
+  it('is the same on every call (a constant, so it never triggers a restart)', () => {
+    const o = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: ['A'] };
+    expect(buildClaudeArgs(o)).toEqual(buildClaudeArgs({ ...o }));
+  });
+
+  it('sets CEO_OF_AGENTS_APP=1 in the session env', () => {
+    expect(APP_SESSION_ENV).toBe('CEO_OF_AGENTS_APP');
+    expect(appSessionEnv()).toEqual({ CEO_OF_AGENTS_APP: '1' });
   });
 });

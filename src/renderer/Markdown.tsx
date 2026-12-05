@@ -1,33 +1,35 @@
-import { createContext, memo, useContext, useMemo, useRef } from 'react';
+import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from './api';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
-import { ITEM_CODE_ELEMENT, remarkItemCodes } from './item-codes';
+import { coaUrlTransform, ITEM_CODE_ELEMENT, parseCoaHref, remarkItemCodes } from './item-codes';
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
 import { hastText, keepCellWhole } from './table-cells';
 
 // No rehype-raw: raw HTML in a message is shown as text, never run. Links open in the browser (https only);
 // images are never loaded from the network.
+function DefaultLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const safe = safeHref(href);
+  if (!safe) return <span>{children}</span>;
+  return (
+    <a
+      href={safe}
+      title={linkTitle(safe)}
+      onClick={(e) => {
+        e.preventDefault();
+        void api().openExternal(safe);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
 export const components: Components = {
-  a({ href, children }) {
-    const safe = safeHref(href);
-    if (!safe) return <span>{children}</span>;
-    return (
-      <a
-        href={safe}
-        title={linkTitle(safe)}
-        onClick={(e) => {
-          e.preventDefault();
-          void api().openExternal(safe);
-        }}
-      >
-        {children}
-      </a>
-    );
-  },
+  a: DefaultLink,
   img({ src, alt }) {
     const safe = safeHref(src);
     const text = imageText(alt, src);
@@ -84,7 +86,13 @@ const INLINE_ELEMENTS = ['strong', 'em', 'code', 'del', 'a', 'img'];
  * The org's pending-item codes in rendered text: provided around the chat only, so assistant messages (and nothing else) show a code
  * of this org (`prefix`) as a button that calls `onOpen(code)`. Without it, a code is plain text.
  */
-export const ItemCodeContext = createContext<{ prefix: string; onOpen(code: string): void } | null>(null);
+export const ItemCodeContext = createContext<{
+  prefix: string;
+  /** A code, or a title link to that item (`title` is its link text, for the notice when the item is gone). */
+  onOpen(code: string, title?: string): void;
+  /** A title link to a decision record (`coa:decision/<number>`). */
+  onOpenDecision?(number: string, title: string): void;
+} | null>(null);
 
 export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
   const ctx = useContext(ItemCodeContext);
@@ -93,12 +101,32 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
   // The latest callback, read at click time, so a new function each render never remounts the buttons (focus would be lost).
   const onOpen = useRef(codes?.onOpen);
   onOpen.current = codes?.onOpen;
+  const onOpenDecision = useRef(codes?.onOpenDecision);
+  onOpenDecision.current = codes?.onOpenDecision;
   const plugins = useMemo(() => (prefix ? [remarkGfm, [remarkItemCodes, { prefix }] as never] : [remarkGfm]), [prefix]);
   const comps = useMemo<Components>(
     () =>
       prefix
         ? ({
             ...components,
+            // A title link `[Title](coa:item/<code>)` or `[Summary](coa:decision/<number>)`: only the title shows, as a button
+            // (never an <a href>); any other target falls back to the normal link rule (https only, else plain text).
+            a(props) {
+              const link = parseCoaHref(props.href, prefix);
+              if (!link) return <DefaultLink {...props} />;
+              const title = hastText(props.node).trim();
+              const label = title || (link.kind === 'item' ? link.code : t('md.decision.fallback', { number: link.number }));
+              return (
+                <button
+                  type="button"
+                  className="item-code item-title"
+                  title={link.kind === 'item' ? link.code : t('md.decision.tip', { number: link.number })}
+                  onClick={() => (link.kind === 'item' ? onOpen.current?.(link.code, title || undefined) : onOpenDecision.current?.(link.number, label))}
+                >
+                  {props.children}
+                </button>
+              );
+            },
             // A button, never an <a href>: it does not go through openExternal and needs no safe-link check.
             [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) => (
               <button type="button" className="item-code" onClick={() => code && onOpen.current?.(code)}>
@@ -109,8 +137,9 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
         : components,
     [prefix],
   );
+  const urlTransform = useMemo(() => (prefix ? coaUrlTransform(prefix) : undefined), [prefix]);
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={comps}>
+    <ReactMarkdown remarkPlugins={plugins} components={comps} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   );

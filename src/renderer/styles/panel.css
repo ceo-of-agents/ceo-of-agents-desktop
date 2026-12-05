@@ -94,6 +94,7 @@
 .w-head .age { margin-left: auto; color: var(--text-2); white-space: nowrap; }
 .chip.kind { color: var(--violet); background: var(--wash-violet); border-color: transparent; }
 .chip.high { color: var(--status-degraded); background: var(--chip-degraded); border-color: transparent; }
+.w-title { margin: 6px 0 0; color: var(--text); font: 600 var(--fs-title) / var(--lh-title) var(--sans); overflow-wrap: anywhere; }
 .w-status { margin: 4px 0 0; overflow-wrap: anywhere; }
 .w-actions-wrap { margin-top: 10px; }
 .w-actions { display: flex; flex-wrap: wrap; gap: 6px; animation: coa-fade-in var(--fade-fast) var(--ease-draw); }
@@ -137,6 +138,7 @@
 .iv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .iv-head h2 { min-width: 0; overflow-wrap: anywhere; }
 .iv-body > h1:first-child { display: none; } /* the page's own title is the dialog's heading */
+.dv-summary { margin: 0 0 var(--sp-3); color: var(--text-2); font-weight: 600; }
 .iv-body { font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .confirm { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); }
 .confirm .row { margin-top: 0; }

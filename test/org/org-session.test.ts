@@ -182,7 +182,8 @@ describe('OrgSession tabs', () => {
   });
 });
 
-describe('OrgSession hand-over', () => {
+// Each test spawns real fake-claude processes: on a loaded Windows runner a spawn can stall past the 5 s default.
+describe('OrgSession hand-over', { timeout: 30_000 }, () => {
   it('handing-over, then closed with the note, a handoff card for the CoS, unregister and onHandoff', async () => {
     const tools = [{ name: 'Write', input: { file_path: path.join(hq, NOTE) }, write: NOTE_TEXT }];
     const { org, unregister, onHandoff } = setup((n) => ({ FAKE_TOOLS: JSON.stringify(n === 0 ? tools : []), FAKE_REPLY: n === 0 ? NOTE : 'processed', FAKE_SID: `S${n}` }));

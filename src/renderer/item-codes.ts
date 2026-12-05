@@ -1,5 +1,6 @@
 // Pending-item codes in chat (`<ORG>-A<n>`, `<ORG>-D<n>`, `<ORG>-T<n>`): detection at render time and lookup. Pure, so it is tested without a browser.
 
+import { defaultUrlTransform } from 'react-markdown';
 import type { WaitingItem } from '../shared/types';
 
 export interface CodeMatch {
@@ -75,4 +76,33 @@ export type ItemCodeResolution = { kind: 'item'; item: WaitingItem } | { kind: '
 export function resolveItemCode(code: string, items: readonly WaitingItem[]): ItemCodeResolution {
   const item = items.find((i) => i.code === code);
   return item ? { kind: 'item', item } : { kind: 'missing', code };
+}
+
+// ---------- title links written by the chief of staff in app sessions ----------
+
+/** A decision record number in a link: 1 to 6 digits. */
+export const DECISION_LINK_RE = /^coa:decision\/(\d{1,6})$/;
+
+/** The pattern of an item link for the org with this prefix: `coa:item/<PREFIX>-A|D|T<n>`. Exact, case-sensitive, nothing around it. */
+export function itemLinkRe(prefix: string): RegExp {
+  return new RegExp(`^coa:item/(${escapeRe(prefix)}-[ADT]\\d+)$`);
+}
+
+export type CoaLink = { kind: 'item'; code: string } | { kind: 'decision'; number: string };
+
+/** What a `coa:` link target means for the org with this prefix, or null: any other `coa:` form, a code of another prefix, a malformed value, or no prefix. */
+export function parseCoaHref(href: unknown, prefix: string): CoaLink | null {
+  if (typeof href !== 'string' || !prefix) return null;
+  const item = itemLinkRe(prefix).exec(href);
+  if (item) return { kind: 'item', code: item[1] };
+  const decision = DECISION_LINK_RE.exec(href);
+  return decision ? { kind: 'decision', number: decision[1] } : null;
+}
+
+/**
+ * The react-markdown `urlTransform` for text where title links are allowed (assistant messages): a valid `coa:` href of this org is kept,
+ * everything else goes through the default transform (which drops `coa:` and any other unknown scheme, so it shows as plain text).
+ */
+export function coaUrlTransform(prefix: string): (url: string, key: string) => string {
+  return (url, key) => (key === 'href' && parseCoaHref(url, prefix) ? url : defaultUrlTransform(url));
 }

@@ -18,14 +18,14 @@ export function useFocusOrg(orgId: OrgId | null): [OrgId | null, Dispatch<SetSta
 /**
  * The one way in to the focus view, for every entry path (header button, menu, org chart CEO node, a card click, a code in the chat).
  * `openFocus()` opens where the view was; `openFocus(code)` starts on that item (a new nonce makes a view that is still on screen
- * jump to it too) and, when the code is no longer pending, opens nothing and calls `onMissing(code)`.
+ * jump to it too) and, when the code is no longer pending, opens nothing and calls `onMissing(code, title)` (`title` is the link text when a title link was used).
  */
-export function useFocusView(orgId: OrgId | null, items: WaitingItem[], onMissing: (code: string) => void) {
+export function useFocusView(orgId: OrgId | null, items: WaitingItem[], onMissing: (code: string, title?: string) => void) {
   const [focusOrg, setFocusOrg] = useFocusOrg(orgId);
   const [focusStart, setFocusStart] = useState<{ orgId: OrgId; code: string; nonce: number } | null>(null);
   const nonce = useRef(0);
   const openFocus = useCallback(
-    (code?: string) => {
+    (code?: string, title?: string) => {
       if (!orgId) return;
       if (code === undefined) {
         setFocusStart(null);
@@ -34,7 +34,7 @@ export function useFocusView(orgId: OrgId | null, items: WaitingItem[], onMissin
       }
       const start = startCodeFor(items, new Set(pendingStore.list(orgId).map((x) => x.code)), code);
       if (start === null) {
-        onMissing(code);
+        onMissing(code, title);
         return;
       }
       setFocusStart({ orgId, code: start, nonce: ++nonce.current });

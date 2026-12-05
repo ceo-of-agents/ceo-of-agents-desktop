@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId } from '../shared/types';
+import type { DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId } from '../shared/types';
 import { t } from '../shared/strings';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
@@ -18,6 +18,7 @@ import { stripMarkdown } from './markdown-safety';
 import { isPanelShortcut, loadPanelHidden, savePanelHidden } from './panel-logic';
 import { Prereqs } from './Prereqs';
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
+import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
 import { TabItem } from './TabItem';
 import { useTip } from './TipCard';
@@ -192,11 +193,26 @@ export function App() {
   // The org's parsed waiting items: the focus view's deck, and what enables its button and menu item.
   const waitingItems = useMemo(() => (data?.view?.waiting ?? []).filter(isWaitingItem), [data?.view?.waiting]);
   // The focus view of "Waiting on you": the org it is open for, null when closed (closed on any org change); the one way in is `openFocus`.
-  const onMissing = useCallback((code: string) => orgId && dispatch({ type: 'notice', orgId, text: t('waiting.item.missing', { code }) }), [orgId]);
+  const onMissing = useCallback(
+    (code: string, title?: string) => orgId && dispatch({ type: 'notice', orgId, text: title ? t('waiting.item.missingTitle', { title }) : t('waiting.item.missing', { code }) }),
+    [orgId],
+  );
   const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView(orgId, waitingItems, onMissing);
   const openItem = openFocus;
   const codePrefix = data?.view?.codePrefix ?? '';
-  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem }), [codePrefix, openItem]);
+  // A decision record opened from a title link in chat: read first, so an unreadable one shows a notice instead of an empty dialog. Closed on any org change.
+  const [decisionView, setDecisionView] = useState<{ orgId: string; record: DecisionRecord; open: boolean } | null>(null);
+  const openDecision = useCallback(
+    (number: string, title: string) => {
+      if (!orgId) return;
+      const unreadable = () => dispatch({ type: 'notice', orgId, text: t('decision.unreadable', { title }) });
+      api()
+        .readDecision(orgId, number)
+        .then((record) => (record ? setDecisionView({ orgId, record, open: true }) : unreadable()), unreadable);
+    },
+    [orgId],
+  );
+  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision }), [codePrefix, openItem, openDecision]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
   const focusAvailable = !!orgId && askCount > 0;
   useEffect(() => {
@@ -705,6 +721,9 @@ export function App() {
           onClose={closeFocus}
           onReply={answerFromFocus}
         />
+      )}
+      {decisionView && decisionView.orgId === orgId && (
+        <DecisionView record={decisionView.record} open={decisionView.open} onClose={() => setDecisionView({ ...decisionView, open: false })} />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>

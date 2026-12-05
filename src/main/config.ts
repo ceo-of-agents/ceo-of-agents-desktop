@@ -28,6 +28,17 @@ export const ALLOWED_TOOLS = ['Skill(ceo-of-agents:*)'];
 // Undocumented Claude Code variable that turns on the artifact tools in `claude -p`; checked with Claude Code 2.1.328, re-check on every `SUPPORTED_CLAUDE` move.
 export const ARTIFACT_ENV = 'CLAUDE_CODE_ARTIFACT';
 
+/** Env set on every chat session the app starts (not the `/usage` refresher): tells the plugin it runs inside the desktop app. */
+export const APP_SESSION_ENV = 'CEO_OF_AGENTS_APP';
+/** The env entry for an app chat session. */
+export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]: '1' });
+/**
+ * Passed with `--append-system-prompt` on every chat session the app starts. The plugin recognises the line by its prefix
+ * `[ceo-of-agents] app session`, so keep the prefix as it is. Never changes between messages, so it never restarts a session.
+ */
+export const APP_SESSION_PROMPT =
+  '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>).';
+
 /** Development overrides, read from the environment. */
 export const DEV = {
   /** Path to the claude binary. */

@@ -14,6 +14,8 @@ import { Fold } from './ui/Fold';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
 
+const INTERACTIVE = 'button, a, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable="true"]';
+
 interface Props {
   item: WaitingItem;
   orgId: string;
@@ -23,7 +25,7 @@ interface Props {
   /** The card is on its way out (the item left the list): it keeps its last look while it collapses. */
   leaving: boolean;
   onAnswer(code: string | null, text?: string): void;
-  /** Opens the item on its own (a click on the card outside its buttons, links and text, or on its code). */
+  /** Opens the item on its own (a click on the card outside its buttons, links and controls, or on its code). */
   onOpen?(code: string): void;
   /** A parent with children (plugin "Parent and child items"): how many, whether they are shown, the toggle and the child cards. A card without them is a plain item. */
   group?: { count: number; open: boolean; onToggle(): void; children: ReactNode };
@@ -67,17 +69,19 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
 
   const act = (s: ActionSpec) => {
     if (s.id === 'answer') return onAnswer(item.code);
-    if (s.id === 'reply') return onAnswer(item.code, item.text);
+    if (s.id === 'reply') return onAnswer(item.code, item.text || item.title);
     startWaitingAction(orgId, item.code, s.id === 'option' ? 'option' : s.id, s.optionKey);
   };
   const moreOptions = rest.length > 0;
 
-  // A click on the card opens it, except on a button, a link, the text (it expands) or while text is selected.
+  // A click anywhere on the card opens it (title and text included), except on a button, a link or another control (they keep
+  // their own action), on a child card (it handles its own click), after a double click (`detail > 1`, a word selection) or
+  // while text of this card is selected (a drag that selected). A selection that lives elsewhere does not block.
   const openFromCard = (e: MouseEvent<HTMLDivElement>) => {
     const target = e.target as Element;
-    // A child card inside a parent's group handles its own click.
-    if (!onOpen || target.closest('button, a, input, .item-text') || target.closest('.item') !== e.currentTarget) return;
-    if (window.getSelection()?.toString()) return;
+    if (!onOpen || e.detail > 1 || target.closest(INTERACTIVE) || target.closest('.item') !== e.currentTarget) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
     onOpen(item.code);
   };
 
@@ -100,9 +104,12 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
           </Tooltip>
         )}
       </div>
-      <ClampText open={expanded} onToggle={onToggleExpanded} lines={3} text={item.text} className="item-text">
-        <InlineMarkdown text={item.text} />
-      </ClampText>
+      {item.title && <h5 className="w-title">{item.title}</h5>}
+      {(item.text || !item.title) && (
+        <ClampText open={expanded} onToggle={onToggleExpanded} lines={3} text={item.text} clickToToggle={!onOpen} className="item-text">
+          <InlineMarkdown text={item.text} />
+        </ClampText>
+      )}
       {item.status && <p className="muted small w-status">{t('waiting.status', { status: item.status })}</p>}
       {optionsAsText && (
         <ul className="w-options">

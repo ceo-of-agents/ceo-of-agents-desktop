@@ -10,7 +10,7 @@ import { buildClaudeArgs } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
 import { toRulePath } from '../claude/rules';
 import { ClaudeSession } from '../claude/session';
-import { ALLOWED_TOOLS, DEV } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV } from '../config';
 import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
@@ -254,7 +254,7 @@ export class SetupManager {
       pluginDir: run.pluginDir,
     });
     run.exited = false;
-    return new ClaudeSession({ claudePath: run.claudePath, cwd: run.folder, args, env: childEnv(), spawner: this.d.spawner });
+    return new ClaudeSession({ claudePath: run.claudePath, cwd: run.folder, args, env: childEnv(appSessionEnv()), spawner: this.d.spawner });
   }
 
   /** Detects the facts again (folder only) and emits the state. Never throws. */
