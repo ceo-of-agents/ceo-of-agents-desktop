@@ -10,6 +10,8 @@ export interface ClaudeArgsOptions {
   strictMcp?: boolean;
   resumeSessionId?: string | null;
   agent?: string | null;
+  /** JSON for `--agents`: a user-level agent the chat cannot load itself (see hq/user-agent.ts), only when set. */
+  agentsJson?: string | null;
   model?: string | null;
   /** Reasoning effort, always passed. */
   effort: EffortLevel;
@@ -49,6 +51,7 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
   if (o.allowedTools.length > 0) args.push('--allowedTools', ...o.allowedTools);
   if (o.disallowedTools && o.disallowedTools.length > 0) args.push('--disallowedTools', ...o.disallowedTools);
   if (o.resumeSessionId) args.push('--resume', o.resumeSessionId);
+  if (o.agentsJson) args.push('--agents', o.agentsJson);
   if (o.agent) args.push('--agent', o.agent);
   if (o.model) args.push('--model', o.model);
   // Single-value flag, always pushed after the variadic --allowedTools/--disallowedTools (a `--` option follows them).

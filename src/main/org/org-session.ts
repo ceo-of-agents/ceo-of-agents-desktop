@@ -16,7 +16,8 @@ import type { PermissionBroker } from '../claude/permissions';
 import { loadHq } from '../hq/read';
 import { departmentModel, parseOrgYaml } from '../hq/parse';
 import { coversPermissionPrompt, mcpLaunch, serverBlock } from '../hq/forbidden-connectors';
-import { agentToolsLine } from '../hq/connectors';
+import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors';
+import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
 import { agentEffort } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
 import { ALLOWED_TOOLS, appSessionEnv, DEV } from '../config';
@@ -840,6 +841,7 @@ export class OrgSession {
       strictMcp: locked,
       resumeSessionId: resumeId || null,
       agent,
+      agentsJson: agent === null ? null : userAgentsJson(agent, this.userAgentText(agent) ?? ''),
       model: run.model,
       effort: run.effort,
       pluginDir,
@@ -872,6 +874,12 @@ export class OrgSession {
     return `Read(/${toRulePath(this.files.dir)}/**)`;
   }
 
+  /** The text of a user-level agent file, only when the hq has no agent file of that name (the hq's wins, as in Claude Code). */
+  private userAgentText(agent: string): string | null {
+    if (readAgentFile(this.hqPath, agent) !== null) return null;
+    return readUserAgentFile(agent);
+  }
+
   /**
    * The rules the next process would get: the plugin skill rule plus the hq's own allow rules that pass the strict filter (filterAllowRules), and the deny rules:
    * the hq's, the user's and the forbidden connectors' (`sessionDeny`). Path rules are anchored to the hq folder (see anchorPathRule). The app adds no baseline of its own.
@@ -883,7 +891,8 @@ export class OrgSession {
     const hq = readHqPermissionRules(this.hqPath);
     const allow = filterHqAllowRules(hq, this.hqPath).kept;
     const d = sessionDeny(this.hqPath, this.deps.userDeny?.() ?? []);
-    const toolsLock = agent === null ? null : agentToolsLine(this.hqPath, agent).lock;
+    const userAgent = agent === null ? null : this.userAgentText(agent);
+    const toolsLock = agent === null ? null : userAgent !== null ? toolsLineOfText(userAgent).lock : agentToolsLine(this.hqPath, agent).lock;
     const pluginRule = this.pluginReadRule();
     return {
       allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath))])],
