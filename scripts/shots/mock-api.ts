@@ -97,6 +97,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     readDecision: () => Promise.resolve(null),
     openExternal: done,
     setupData: () => Promise.resolve(s.setup?.dataError ? { error: s.setup.dataError } : SETUP_DATA_SAMPLE),
+    pickNotesFolder: () => Promise.resolve({ path: '/Users/me/Notes', ok: true }),
     pickSetupFolder: () => Promise.resolve(s.setup?.pick ?? { path: '/Users/me/Orgs/acme-hq', ok: true, entries: [] }),
     startSetup: () => Promise.resolve({ runId: 'r1' }),
     sendSetup: done,

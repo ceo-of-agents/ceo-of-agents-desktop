@@ -17,6 +17,8 @@ export interface ClaudeArgsOptions {
   effort: EffortLevel;
   pluginDir?: string | null;
   allowedTools: string[];
+  /** Extra folders Claude Code may read (`--add-dir`), each its own argument. */
+  addDirs?: string[];
   /** Rules Claude Code must refuse (from the hq's permissions.deny). */
   disallowedTools?: string[];
 }
@@ -54,6 +56,8 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
   if (o.agentsJson) args.push('--agents', o.agentsJson);
   if (o.agent) args.push('--agent', o.agent);
   if (o.model) args.push('--model', o.model);
+  // Variadic as well: the `--effort` option below always follows it.
+  if (o.addDirs && o.addDirs.length > 0) args.push('--add-dir', ...o.addDirs);
   // Single-value flag, always pushed after the variadic --allowedTools/--disallowedTools (a `--` option follows them).
   args.push('--effort', o.effort);
   if (o.pluginDir) args.push('--plugin-dir', o.pluginDir);

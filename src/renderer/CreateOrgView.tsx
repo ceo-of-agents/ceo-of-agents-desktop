@@ -6,6 +6,7 @@ import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
 import { api } from './api';
 import { CreateOrgStep } from './create-org/CreateOrgStep';
 import { FolderStep } from './create-org/FolderStep';
+import { ExistingStep, type NotesProblem } from './create-org/steps-existing';
 import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
@@ -66,10 +67,10 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   // Both languages start on the system's language (the person can change them).
   const startDraft = useMemo(() => withSystemLanguage(emptyDraft(), navigator.languages?.length ? navigator.languages : [navigator.language]), []);
   const [draft, setDraft] = useState<Draft>(startDraft);
-  const [current, setCurrent] = useState<StepId>('mode');
+  const [current, setCurrent] = useState<StepId>('start');
   const [done, setDone] = useState<StepId[]>([]);
   const [attention, setAttention] = useState<StepId[]>([]);
-  const [visited, setVisited] = useState<StepId[]>(['mode']);
+  const [visited, setVisited] = useState<StepId[]>(['start']);
   const [notes, setNotes] = useState<Partial<Record<StepId, string>>>({});
   const [errors, setErrors] = useState<Errors>({});
   const [fromSummary, setFromSummary] = useState(false);
@@ -77,6 +78,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   const [announce, setAnnounce] = useState({ text: '', n: 0 });
   const [confirm, setConfirm] = useState<'discard' | 'stop' | null>(null);
   const [pick, setPick] = useState<SetupFolderPick | null>(null);
+  const [notesProblem, setNotesProblem] = useState<NotesProblem | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   // ---- the run
@@ -296,6 +298,20 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
     if (to) go(to);
   };
 
+  /** The notes folder of "I already have a system": the system picker, then a read of the folder (which is where macOS asks). A cancel or an unreadable folder is shown with Try again and Skip. */
+  const chooseNotes = async () => {
+    const r = await api().pickNotesFolder().catch(() => ({ path: '', ok: false }));
+    if (!r) return setNotesProblem('cancelled');
+    if (!r.ok) return setNotesProblem('unreadable');
+    setNotesProblem(null);
+    update((d) => void (d.notes = { mode: 'picked', path: r.path }));
+    requestAnimationFrame(() => document.getElementById('co-notes-choose')?.focus());
+  };
+  const skipNotes = () => {
+    setNotesProblem(null);
+    update((d) => void (d.notes = { mode: 'none', path: '' }));
+  };
+
   const chooseFolder = async () => {
     const r = await api().pickSetupFolder();
     if (!r) return;
@@ -453,6 +469,8 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
         {notes[current] && <Notice>{notes[current]}</Notice>}
         {current === 'folder' ? (
           <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} />
+        ) : current === 'existing' ? (
+          <ExistingStep mode={draft.notes.mode} path={draft.notes.path} problem={notesProblem} errors={errors} onChoose={() => void chooseNotes()} onNone={skipNotes} />
         ) : (
           <CreateOrgStep step={current} draft={draft} data={data} errors={errors} update={current === 'mode' ? chooseMode : update} changePurpose={changePurpose} onEdit={editFromSummary} />
         )}

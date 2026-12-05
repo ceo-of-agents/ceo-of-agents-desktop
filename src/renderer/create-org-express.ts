@@ -39,14 +39,22 @@ export const defaultStage = (purpose: OrgPurpose | null): string => (purpose ===
 export const ABOUT_DEFAULT = 'not decided yet';
 export const COS_DEFAULT = 'Chief of staff';
 
-/** The steps of the flow: the choice of way first, then the express questions or the full wizard's steps. */
+/**
+ * The steps of the flow: "Start fresh" or "I already have a system" first, the intro and notes folder when there is a system, then the
+ * choice of way, then the express questions or the full wizard's steps.
+ */
 export function flowSteps(d: Draft): StepId[] {
-  if (d.mode === null) return ['mode'];
-  return ['mode', ...(d.mode === 'express' ? EXPRESS_STEP_IDS : stepsFor(d))];
+  if (d.existing === null && d.mode === null) return ['start'];
+  const lead: StepId[] = d.existing === 'existing' ? ['start', 'existing', 'mode'] : ['start', 'mode'];
+  if (d.mode === null) return lead;
+  return [...lead, ...(d.mode === 'express' ? EXPRESS_STEP_IDS : stepsFor(d))];
 }
 
-/** The steps shown in the list (the choice of way is not one of them). */
-export const listedSteps = (d: Draft): StepId[] => flowSteps(d).filter((s) => s !== 'mode');
+/** The screens before the questions; the step list and the step count leave them out. */
+const LEAD_STEPS: readonly StepId[] = ['start', 'existing', 'mode'];
+
+/** The steps shown in the list (the first choices are not part of it). */
+export const listedSteps = (d: Draft): StepId[] => flowSteps(d).filter((s) => !LEAD_STEPS.includes(s));
 
 /** The summary screen of the chosen way. */
 export const summaryStepOf = (d: Draft): StepId => (d.mode === 'express' ? 'x-summary' : 'summary');
@@ -129,6 +137,10 @@ export function expressSummary(d: Draft, data: SetupData): ExpressSummary {
  */
 export function validateFlowStep(step: StepId, d: Draft, data: SetupData): Record<string, string> {
   switch (step) {
+    case 'start':
+      return d.existing === null ? { 'setup.start': 'createOrg.err.required' } : {};
+    case 'existing':
+      return d.notes.mode === null || (d.notes.mode === 'picked' && d.notes.path.trim() === '') ? { 'existing.notes': 'createOrg.err.notesNeeded' } : {};
     case 'mode':
       return d.mode === null ? { 'setup.mode': 'createOrg.err.required' } : {};
     case 'x-language': {
@@ -216,5 +228,6 @@ export function toExpressAnswers(d: Draft, data?: SetupData): ExpressAnswers {
   if (!same(a.roadmap, b.roadmap)) out.roadmap = a.roadmap;
   if (!same(a.attribution, b.attribution)) out.attribution = a.attribution;
   if (a.enable_plugin !== b.enable_plugin) out.enable_plugin = a.enable_plugin;
+  if (a.existing !== undefined) out.existing = a.existing;
   return out;
 }

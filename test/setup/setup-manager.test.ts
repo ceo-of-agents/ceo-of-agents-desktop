@@ -8,7 +8,8 @@ import type { Runner, Spawner } from '../../src/main/system/exec';
 import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
-import { SetupManager, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
+import { dialog } from 'electron';
+import { SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
@@ -161,6 +162,46 @@ describe('SetupManager', () => {
     const r = await manager.start({ schema: 'setup-answers/1', mode: 'express', language: { chat: 'en' }, org: { purpose: 'job', name: 'Job' }, departments: [] }, folder);
     expect(r).toEqual({ error: expect.stringContaining('x.txt') });
     expect(spawns).toBe(0);
+  });
+
+  describe('notes folder of "I already have a system"', () => {
+    const argsOf = () => JSON.parse((logged().split('\n').find((l) => l.startsWith('ARGS ')) as string).slice(5)) as string[];
+    const pickDialog = (p: string | null) => {
+      (dialog as unknown as { showOpenDialog: unknown }).showOpenDialog = async () => ({ canceled: p === null, filePaths: p === null ? [] : [p] });
+    };
+
+    it('adds only the picked folder with --add-dir, and refuses edits there', async () => {
+      const notes = path.join(root, 'notes');
+      fs.mkdirSync(notes);
+      pickDialog(notes);
+      expect(await manager.pickNotesFolder(null)).toEqual({ path: notes, ok: true });
+      const r = await manager.start({ ...answers(), existing: { notes_path: notes } }, folder);
+      expect('runId' in r).toBe(true);
+      await waitFor(() => logged().includes('ARGS ') && logged().includes('init-fleet'));
+      const args = argsOf();
+      expect(args[args.indexOf('--add-dir') + 1]).toBe(notes);
+      expect(args.filter((a) => a === '--add-dir')).toHaveLength(1);
+      expect(args.slice(args.indexOf('--disallowedTools') + 1)).toEqual(expect.arrayContaining(editDenyRules(notes)));
+      expect(editDenyRules(notes)[0]).toMatch(/^Edit\(\/\/.*\/\*\*\)$/);
+      const file = (JSON.parse(logged().split('\n').find((l) => l.includes('init-fleet')) as string).message.content as string | Array<{ text: string }>);
+      const text = typeof file === 'string' ? file : file[0].text;
+      expect(parse(fs.readFileSync(text.split(' ')[1], 'utf8'))).toMatchObject({ existing: { notes_path: notes } });
+    });
+
+    it('adds nothing for a path that was not picked, for no notes folder, or for a fresh start', async () => {
+      const notes = path.join(root, 'notes');
+      fs.mkdirSync(notes);
+      expect('runId' in (await manager.start({ ...answers(), existing: { notes_path: notes } }, folder))).toBe(true);
+      await waitFor(() => logged().includes('ARGS '));
+      expect(argsOf()).not.toContain('--add-dir');
+    });
+
+    it('reports a cancelled picker as null and an unreadable folder as not ok', async () => {
+      pickDialog(null);
+      expect(await manager.pickNotesFolder(null)).toBeNull();
+      pickDialog(path.join(root, 'missing'));
+      expect(await manager.pickNotesFolder(null)).toEqual({ path: path.join(root, 'missing'), ok: false });
+    });
   });
 
   it('refuses a second start while one runs, and a concurrent one', async () => {
