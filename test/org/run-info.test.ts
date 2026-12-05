@@ -39,6 +39,7 @@ let org: OrgSession;
 let userDeny: string[];
 let userArtifact: unknown;
 let denyPending: ReturnType<typeof vi.fn>;
+let pluginDirNow: string | null;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-run-'));
@@ -50,8 +51,10 @@ beforeEach(() => {
   userDeny = [];
   userArtifact = {};
   denyPending = vi.fn(() => 0);
+  pluginDirNow = null;
   org = new OrgSession('o1', hq, path.join(root, 'data'), {
     claudePath: () => 'claude',
+    pluginDir: () => pluginDirNow,
     settings: () => settings as Settings,
     userDeny: () => userDeny,
     userArtifactSettings: () => userArtifact,
@@ -153,6 +156,27 @@ describe('rules passed to a process', () => {
   it('with no hq rules only the skill rule and the read rule for the attached files folder are passed', () => {
     expect(list(argsOf('cos', null), '--allowedTools')).toEqual(['Skill(ceo-of-agents:*)', attachmentsRule()]);
     expect(argsOf('cos', null)).not.toContain('--disallowedTools');
+  });
+
+  it('the plugin folder in use goes to --plugin-dir with a Read rule, and a change restarts at the next message', () => {
+    const args = argsOf('cos', null);
+    expect(args).not.toContain('--plugin-dir');
+    expect(list(args, '--allowedTools')).toEqual(['Skill(ceo-of-agents:*)', attachmentsRule()]);
+    expect(org.getThread('cos')?.runPending).toBe(false);
+    // the bundled copy becomes the one in use: the next process gets it, the running one is stale
+    pluginDirNow = path.join(root, 'bundled', 'ceo-of-agents');
+    expect(org.getThread('cos')?.runPending).toBe(true);
+    const withPlugin = argsOf('cos', null);
+    expect(pair(withPlugin, '--plugin-dir')).toBe(pluginDirNow);
+    expect(list(withPlugin, '--allowedTools')).toContain(`Read(/${toRulePath(pluginDirNow)}/**)`);
+    expect(org.getThread('cos')?.runPending).toBe(false);
+    // an installed copy took over (a background install ended): the next process drops it, no second copy
+    pluginDirNow = null;
+    expect(org.getThread('cos')?.runPending).toBe(true);
+    const after = argsOf('cos', null);
+    expect(after).not.toContain('--plugin-dir');
+    expect(list(after, '--allowedTools')).toEqual(['Skill(ceo-of-agents:*)', attachmentsRule()]);
+    expect(org.getThread('cos')?.runPending).toBe(false);
   });
 
   it('a rule added after the process started makes the next turn restart (allow, deny, user deny)', () => {

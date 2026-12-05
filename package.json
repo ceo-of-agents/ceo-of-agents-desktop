@@ -11,6 +11,7 @@
     "start": "npm run build && electron .",
     "package:mac": "node scripts/package-mac.mjs",
     "package:win": "node scripts/package-win.mjs",
+    "fetch-plugin": "node scripts/fetch-plugin.mjs",
     "icon": "node scripts/render-icon.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint . && npm run typecheck",

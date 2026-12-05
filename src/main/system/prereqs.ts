@@ -56,6 +56,8 @@ export interface PrereqOptions {
   claudePath?: string | null;
   /** Read the plugin list again, ignoring the cache. */
   forcePlugin?: boolean;
+  /** Version of the plugin copy bundled with this build (null or absent: none). */
+  bundledVersion?: string | null;
 }
 
 export async function checkPrereqs(opts: PrereqOptions): Promise<PrereqStatus> {
@@ -67,7 +69,7 @@ export async function checkPrereqs(opts: PrereqOptions): Promise<PrereqStatus> {
   const signedIn = claude.found && claudePath ? await checkSignedIn(claudePath, runner) : null;
   const plugin =
     opts.hqPath && claude.found && claudePath
-      ? await pluginStatus(claudePath, opts.hqPath, { runner: opts.runner, fetchLatest: opts.fetchLatest, force: opts.forcePlugin })
+      ? await pluginStatus(claudePath, opts.hqPath, { runner: opts.runner, fetchLatest: opts.fetchLatest, force: opts.forcePlugin, bundledVersion: opts.bundledVersion })
       : null;
   return { claude, signedIn, git, plugin, checkedAt: new Date().toISOString() };
 }

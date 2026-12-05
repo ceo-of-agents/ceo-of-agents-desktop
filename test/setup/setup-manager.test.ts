@@ -7,6 +7,7 @@ import { parse } from 'yaml';
 import type { Runner, Spawner } from '../../src/main/system/exec';
 import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
+import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
 import { SetupManager, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { OrgSummary } from '../../src/shared/types';
@@ -182,6 +183,44 @@ describe('SetupManager', () => {
     expect(installs).toBe(0);
     expect(spawns).toBe(0);
     expect(fs.readdirSync(folder)).toEqual([]);
+  });
+
+  it('falls back to the plugin bundled with the app when none is installed (no hq exists yet), and prefers an installed one', async () => {
+    const bundled = path.join(root, 'bundled-plugin');
+    fs.cpSync(PLUGIN, bundled, { recursive: true });
+    fs.mkdirSync(path.join(bundled, '.claude-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(bundled, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '0.28.0' }));
+    process.env[BUNDLED_PLUGIN_ENV] = bundled;
+    initBundledPlugin(null);
+    try {
+      let installs = 0;
+      const none: Runner = (cmd, args, opts) => {
+        if (args[0] === 'plugin' && args[1] === 'install') installs++;
+        if (args[0] === 'plugin') return Promise.resolve({ code: 0, stdout: '[]', stderr: '', error: null });
+        return run(cmd, args, opts);
+      };
+      const m = make({ runner: none });
+      expect(await m.data()).not.toHaveProperty('error');
+      const r = await m.start(answers(), folder);
+      expect('runId' in r).toBe(true);
+      await waitFor(() => logged().includes('ARGS '));
+      const args = JSON.parse((logged().split('\n').find((l) => l.startsWith('ARGS ')) as string).slice(5)) as string[];
+      expect(args[args.indexOf('--plugin-dir') + 1]).toBe(bundled);
+      expect(installs).toBe(0);
+      await m.shutdown();
+      // an installed copy is kept over the bundled one
+      fs.rmSync(log, { force: true });
+      const second = path.join(root, 'second');
+      fs.mkdirSync(second);
+      const r2 = await make().start(answers(), second);
+      expect('runId' in r2).toBe(true);
+      await waitFor(() => logged().includes('ARGS '));
+      const args2 = JSON.parse((logged().split('\n').find((l) => l.startsWith('ARGS ')) as string).slice(5)) as string[];
+      expect(args2[args2.indexOf('--plugin-dir') + 1]).toBe(PLUGIN);
+    } finally {
+      delete process.env[BUNDLED_PLUGIN_ENV];
+      initBundledPlugin(null);
+    }
   });
 
   it('refuses a symlinked folder, and a symlinked .claude', async () => {

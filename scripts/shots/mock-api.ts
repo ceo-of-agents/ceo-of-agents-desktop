@@ -35,7 +35,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
   };
   const defaultAbout = (orgId: string): AboutInfo => ({
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
-    pluginLatest: s.prereq.plugin?.latest ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
+    pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
   });
 
   const api: MockApi = {

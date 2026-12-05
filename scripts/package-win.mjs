@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
+import { ensurePlugin } from './fetch-plugin.mjs';
 
 if (process.platform !== 'win32') {
   console.error('package-win.mjs runs on Windows only (it edits a .exe and runs NSIS). On macOS use: npm run package:mac');
@@ -51,6 +52,8 @@ writeFileSync(
   join(appRes, 'package.json'),
   JSON.stringify({ name: pkg.name, productName: pkg.productName ?? APP_NAME, version: pkg.version, main: pkg.main }, null, 2) + '\n',
 );
+// The plugin at the pinned version (plugin-pin.json), copied before the uninstall list is built from this tree.
+cpSync(ensurePlugin(), join(unpacked, 'resources', 'plugin', 'ceo-of-agents'), { recursive: true });
 const exe = join(unpacked, `${APP_NAME}.exe`);
 renameSync(join(unpacked, 'electron.exe'), exe);
 

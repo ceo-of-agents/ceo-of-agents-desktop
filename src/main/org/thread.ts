@@ -88,6 +88,8 @@ export interface ThreadOptions {
   logFile: string;
   /** Builds a new process; `resumeId` is null for a fresh session. */
   makeSession: (resumeId: string | null) => ClaudeSession;
+  /** Awaited at the start of every session start, before the restart check: what the next process needs is known by then (the plugin copy to load). */
+  beforeStart?: () => Promise<void>;
   /** Where the session id is kept (a thread without `fresh` resumes what is stored). */
   sessions?: {
     get: () => { sessionId: string; day: string } | null;
@@ -635,6 +637,11 @@ export class Thread {
   }
 
   private async ensureSession(): Promise<void> {
+    // Only when there is something to wait for: an await always costs a tick, and the code below counts on its timing.
+    if (this.o.beforeStart) {
+      await this.o.beforeStart();
+      if (this.disposed) return;
+    }
     const hold = !!this.o.holdRestart?.();
     // Say once per hold that a restart waits, so a new model, effort or rule does not seem ignored.
     if (!hold) this.restartHeldNoted = false;

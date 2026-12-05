@@ -5,7 +5,7 @@ import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
 import { run, type RunResult, type Runner } from './exec';
 import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
-import { compareVersions, parseVersion } from './version';
+import { compareVersions, newest, parseVersion } from './version';
 import { t } from '../../shared/strings';
 
 export interface PluginActionResult {
@@ -22,6 +22,8 @@ export interface PluginStatusOptions {
   listCache?: PluginListCache;
   /** Read the list again now, whatever the cache holds (the user asked, or the plugin just changed). */
   force?: boolean;
+  /** Version of the copy bundled with this build (null: none). An installed copy older than it is offered the Update. */
+  bundledVersion?: string | null;
 }
 
 /** How long a good `claude plugin list --json` run is reused, per folder. */
@@ -144,6 +146,9 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
     minimum: MIN_PLUGIN_VERSION,
     latestCheckFailed: !!opts.fetchLatest && latest === null,
     dev: false,
+    source: null,
+    bundledVersion: opts.bundledVersion ?? null,
+    updateTarget: newest(latest, opts.bundledVersion ?? null),
   };
   const listCache = opts.listCache ?? (opts.runner ? undefined : defaultListCache);
   const r = listCache
@@ -165,7 +170,9 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
     return { ...base, state: enabledInSettings(hqPath) ? 'enabled-not-installed' : 'missing' };
   }
   const installed = entry.version;
-  const stale = staleScopes(entries, hqPath, latest, real);
+  // The target of an update is the newer of the latest release and the bundled copy: without a latest, the bundled version still counts.
+  const target = base.updateTarget;
+  const stale = staleScopes(entries, hqPath, target, real);
   // A managed install is set by an administrator and `plugin update` cannot change it: never offer Update for it.
   const managed = entry.scope === 'managed';
   return {
@@ -173,9 +180,32 @@ export async function pluginStatus(claudePath: string, hqPath: string, opts: Plu
     state: 'ok',
     installed,
     managed,
-    updateAvailable: !managed && (!!(installed && latest && compareVersions(installed, latest) < 0) || stale.length > 0),
+    source: 'installed',
+    updateAvailable: !managed && (!!(installed && target && compareVersions(installed, target) < 0) || stale.length > 0),
     orgUpdateAvailable: !!(installed && hqVersion && compareVersions(hqVersion, installed) < 0),
     belowMinimum: installed ? compareVersions(installed, MIN_PLUGIN_VERSION) < 0 : false,
+  };
+}
+
+/**
+ * With a copy bundled in the app and none installed for this folder, the bundled copy is the plugin in use (loaded with
+ * `--plugin-dir`): report it as ok. Only for 'missing' and 'enabled-not-installed': with 'unknown' we cannot tell whether a
+ * copy is installed, and loading the bundled one next to it would give two copies. Any other status is returned as it is.
+ */
+export function bundledPluginStatus(p: PluginStatus, bundled: { dir: string; version: string } | null): PluginStatus {
+  if (!bundled || (p.state !== 'missing' && p.state !== 'enabled-not-installed')) return p;
+  const hq = p.hqFrameworkVersion;
+  return {
+    ...p,
+    state: 'ok',
+    installed: bundled.version,
+    updateAvailable: false,
+    managed: false,
+    updateTarget: null,
+    orgUpdateAvailable: !!(hq && compareVersions(hq, bundled.version) < 0),
+    belowMinimum: compareVersions(bundled.version, MIN_PLUGIN_VERSION) < 0,
+    source: 'bundled',
+    bundledVersion: bundled.version,
   };
 }
 
@@ -195,9 +225,11 @@ export function devPluginStatus(p: PluginStatus, pluginDir: string): PluginStatu
     state: 'ok',
     installed,
     updateAvailable: false,
+    updateTarget: null,
     orgUpdateAvailable: !!(hq && installed && compareVersions(hq, installed) < 0),
     belowMinimum: !!(installed && compareVersions(installed, MIN_PLUGIN_VERSION) < 0),
     dev: true,
+    source: 'dev',
   };
 }
 

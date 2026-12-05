@@ -21,6 +21,8 @@ export function buildAbout(i: AboutInput): AboutInfo {
     claudeRange: claude?.range || null,
     pluginInstalled: i.plugin?.installed ?? null,
     pluginLatest: i.plugin?.latest ?? null,
+    pluginSource: i.plugin?.source ?? null,
+    pluginBundled: i.plugin?.bundledVersion ?? null,
     frameworkVersion: i.frameworkVersion,
     hqPath: i.hqPath,
   };

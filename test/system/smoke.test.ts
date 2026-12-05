@@ -29,8 +29,17 @@ describe('writeSmokeReport', () => {
       packaged: true,
       claude: { found: true, path: '/x/claude', version: '2.1.326', supported: true },
       git: { found: true, version: '2.43.0' },
+      bundledPlugin: { found: false, version: null },
     });
     expect(fs.readdirSync(dir)).toEqual(['smoke.json']); // no temp file left
+  });
+  it('reports the bundled plugin version, or not found', () => {
+    const file = path.join(dir, 'b.json');
+    const env = { COA_SMOKE_FILE: file };
+    expect(writeSmokeReport(status, { env, packaged: true, bundledPlugin: () => ({ version: '0.30.0' }) })).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).bundledPlugin).toEqual({ found: true, version: '0.30.0' });
+    expect(writeSmokeReport(status, { env, packaged: true, bundledPlugin: () => null })).toBe(true);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).bundledPlugin).toEqual({ found: false, version: null });
   });
   it('does nothing without the variable or with a relative path', () => {
     expect(writeSmokeReport(status, { env: {}, packaged: false })).toBe(false);

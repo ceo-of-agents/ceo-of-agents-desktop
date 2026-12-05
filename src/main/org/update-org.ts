@@ -5,7 +5,7 @@ import { t } from '../../shared/strings';
 export interface UpdateOrgDeps {
   /** Reads the plugin status for this org (fresh: called before and after each step). */
   status(): Promise<PluginStatus | null>;
-  /** The plugin update (Claude Code's own commands, every scope of the folder that is behind). `latest` is the newest known version. On failure `error` names the step and `detail` is the command's output. */
+  /** The plugin update (Claude Code's own commands, every scope of the folder that is behind). `latest` is the version to update to: the newer of the latest release and the bundled copy. On failure `error` names the step and `detail` is the command's output. */
   updatePlugin(latest: string | null): Promise<{ ok: boolean; error: string | null; detail?: string | null }>;
   /** Lets turns in flight finish, then restarts the org's chats so they load the new plugin. */
   restart(): Promise<void>;
@@ -55,7 +55,7 @@ export async function runOrgUpdate(d: UpdateOrgDeps): Promise<UpdateOrgOutcome> 
     }
     if (!status.dev && status.updateAvailable) {
       emit('plugin');
-      const res = await d.updatePlugin(status.latest);
+      const res = await d.updatePlugin(status.updateTarget ?? status.latest);
       if (!res.ok) {
         outcome = fail('plugin-failed', t('plugin.err.updateFailed', { error: oneLine(res.error ?? '') }), res.detail ?? null);
         return outcome;

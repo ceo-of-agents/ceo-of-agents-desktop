@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import { bundledPluginStatus, PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
 import type { Runner } from '../../src/main/system/exec';
 import { fail, fixture, mockRunner, ok } from './helpers';
 
@@ -327,5 +327,59 @@ describe('plugin list cache', () => {
     writeOrg('0.14.0');
     expect(await pluginStatus('/c', dir, { runner, listCache })).toMatchObject({ hqFrameworkVersion: '0.14.0', orgUpdateAvailable: false });
     expect(listCalls(calls)).toBe(1);
+  });
+});
+
+describe('bundled copy', () => {
+  const emptyList = () => listRunner('[]');
+  const bundled = { dir: '/app/plugin', version: '0.28.0' };
+  const installedAt = (v: string) => listRunner(JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: v, scope: 'user', enabled: true }]));
+
+  it('is the plugin in use when no copy is installed (missing and enabled-not-installed)', async () => {
+    writeOrg('0.27.0');
+    const missing = await pluginStatus('/c', dir, { runner: emptyList(), fetchLatest: async () => '0.28.0', bundledVersion: bundled.version });
+    expect(missing.state).toBe('missing');
+    expect(bundledPluginStatus(missing, bundled)).toMatchObject({ state: 'ok', installed: '0.28.0', source: 'bundled', bundledVersion: '0.28.0', updateAvailable: false, orgUpdateAvailable: true, belowMinimum: false });
+    fs.mkdirSync(path.join(dir, '.claude'));
+    fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'ceo-of-agents@ceo-of-agents': true } }));
+    const enabled = await pluginStatus('/c', dir, { runner: emptyList(), bundledVersion: bundled.version });
+    expect(enabled.state).toBe('enabled-not-installed');
+    expect(bundledPluginStatus(enabled, bundled)).toMatchObject({ state: 'ok', source: 'bundled' });
+  });
+  it('is not applied when the state is unknown, when a copy is installed, or when the build has none', async () => {
+    const unknown = await pluginStatus('/c', dir, { runner: mockRunner(() => undefined).runner, bundledVersion: bundled.version });
+    expect(unknown.state).toBe('unknown');
+    expect(bundledPluginStatus(unknown, bundled)).toBe(unknown);
+    const installed = await pluginStatus('/c', dir, { runner: installedAt('0.28.0'), bundledVersion: bundled.version });
+    expect(installed).toMatchObject({ state: 'ok', source: 'installed', bundledVersion: '0.28.0' });
+    expect(bundledPluginStatus(installed, bundled)).toBe(installed);
+    const missing = await pluginStatus('/c', dir, { runner: emptyList() });
+    expect(bundledPluginStatus(missing, null)).toBe(missing);
+    expect(missing.source).toBeNull();
+  });
+  it('an installed copy older than the bundled one is offered the Update, even when the latest check failed', async () => {
+    const s = await pluginStatus('/c', dir, { runner: installedAt('0.20.0'), fetchLatest: async () => null, bundledVersion: '0.28.0' });
+    expect(s).toMatchObject({ updateAvailable: true, updateTarget: '0.28.0', latest: null, source: 'installed' });
+  });
+  it('the update target is the newer of the latest release and the bundled copy', async () => {
+    const newer = await pluginStatus('/c', dir, { runner: installedAt('0.20.0'), fetchLatest: async () => '0.30.0', bundledVersion: '0.28.0' });
+    expect(newer.updateTarget).toBe('0.30.0');
+    const older = await pluginStatus('/c', dir, { runner: installedAt('0.20.0'), fetchLatest: async () => '0.25.0', bundledVersion: '0.28.0' });
+    expect(older.updateTarget).toBe('0.28.0');
+  });
+  it('never downgrades: an installed copy newer than (or equal to) the bundled one offers nothing', async () => {
+    const newer = await pluginStatus('/c', dir, { runner: installedAt('0.30.0'), fetchLatest: async () => null, bundledVersion: '0.28.0' });
+    expect(newer.updateAvailable).toBe(false);
+    const same = await pluginStatus('/c', dir, { runner: installedAt('0.28.0'), fetchLatest: async () => '0.28.0', bundledVersion: '0.28.0' });
+    expect(same.updateAvailable).toBe(false);
+  });
+  it('a managed copy older than the bundled one is not offered the Update', async () => {
+    const out = JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.20.0', scope: 'managed', enabled: true }]);
+    const s = await pluginStatus('/c', dir, { runner: listRunner(out), bundledVersion: '0.28.0' });
+    expect(s).toMatchObject({ managed: true, updateAvailable: false });
+  });
+  it('the dev folder wins and is marked as such', () => {
+    const base = { state: 'missing', installed: null, latest: null, updateAvailable: false, hqFrameworkVersion: null, orgUpdateAvailable: false, belowMinimum: false, minimum: '0.13.0', latestCheckFailed: false, dev: false, source: null, bundledVersion: null, updateTarget: null } as const;
+    expect(devPluginStatus({ ...base }, path.join(dir, 'nodev'))).toMatchObject({ source: 'dev', state: 'ok', dev: true });
   });
 });

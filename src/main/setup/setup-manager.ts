@@ -20,7 +20,8 @@ import { t } from '../../shared/strings';
 import type { AppEvent, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { checkPoliciesPath, checkSetupFolder } from './folder';
-import { findPluginDir, readSetupData } from './plugin-data';
+import { findPluginDirOrBundled } from '../system/bundled-plugin';
+import { readSetupData } from './plugin-data';
 
 export interface SetupManagerDeps {
   /** The app's data folder: the thread log of a run lives in `<dataDir>/setup/` while it runs. */
@@ -117,7 +118,7 @@ export class SetupManager {
     const claude = this.d.claudePath();
     if (!claude) return { error: t('claude.missing') };
     try {
-      const found = await findPluginDir(claude, this.d.runner);
+      const found = await findPluginDirOrBundled(claude, this.d.runner);
       if (!found) return { error: t('setup.err.noPlugin') };
       return readSetupData(found.dir);
     } catch (e) {
@@ -162,8 +163,8 @@ export class SetupManager {
       if (problem === 'notEmpty') return { error: t('setup.err.policiesNotEmpty') };
     }
 
-    // The app never installs the plugin on its own: the wizard asks the CEO first and installs only after the CEO's yes.
-    const plugin = await findPluginDir(claudePath, this.d.runner);
+    // The wizard loads the installed plugin when there is one, else the copy bundled with the app (`--plugin-dir`; no hq exists yet, so no project copy can conflict). The install into the new org still waits for the CEO's yes.
+    const plugin = await findPluginDirOrBundled(claudePath, this.d.runner);
     if (!plugin) return { error: t('setup.err.noPlugin') };
 
     const runId = randomBytes(8).toString('hex');

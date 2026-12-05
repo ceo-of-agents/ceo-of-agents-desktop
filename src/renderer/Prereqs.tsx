@@ -77,7 +77,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
   const pluginText = !plugin
     ? t('prereq.plugin.none')
     : plugin.state === 'ok'
-      ? t('prereq.plugin.ok')
+      ? t(plugin.source === 'bundled' ? 'prereq.plugin.bundled' : 'prereq.plugin.ok')
       : plugin.state === 'missing'
         ? t('prereq.plugin.missing')
         : plugin.state === 'enabled-not-installed'
@@ -166,7 +166,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck }: Prop
           <div>{pluginText}</div>
           {plugin?.installed && <div className="hint">{t('prereq.plugin.version', { version: plugin.installed })}</div>}
           {plugin?.belowMinimum && <div className="hint">{t('prereq.plugin.minimum', { minimum: plugin.minimum })}</div>}
-          {pluginAction?.error && <div className="error-text">{pluginAction.error}</div>}
+          {pluginAction?.error && !pluginAction.background && <div className="error-text">{pluginAction.error}</div>}
         </Row>
       </ul>
       {/* One "Check again" for the whole list: the rows that need you carry their own primary (Sign in, Install). */}

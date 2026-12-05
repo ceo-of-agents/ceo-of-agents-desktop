@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { HealthColor, Initiative, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
-import { chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, groupInitiatives, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
+import type { HealthColor, Initiative, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
+import { chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, groupInitiatives, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
 
 const entry = (id: string, d: Date, kind: ThreadEntry['kind'] = 'user'): ThreadEntry => ({ id, kind, author: 'x', text: id, time: d.toISOString() });
 
@@ -32,7 +32,7 @@ describe('groupInitiatives', () => {
 });
 
 const plugin = (over: Partial<PluginStatus> = {}): PluginStatus => ({
-  state: 'ok', installed: '1.2.0', latest: '1.2.0', updateAvailable: false, hqFrameworkVersion: '1.2.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, ...over,
+  state: 'ok', installed: '1.2.0', latest: '1.2.0', updateAvailable: false, hqFrameworkVersion: '1.2.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, source: 'installed', bundledVersion: null, updateTarget: null, ...over,
 });
 const prereq = (over: Partial<PrereqStatus> = {}): PrereqStatus => ({
   claude: { found: true, path: '/x', version: '2.1.330', supported: true, range: '>=2.1.326' },
@@ -111,6 +111,44 @@ describe('pluginLabel and pluginActions', () => {
     expect(pluginLabel(plugin({ installed: null }))).toContain('version unknown');
     expect(pluginLabel(null)).toBe('');
     expect(pluginActions(null)).toEqual({ update: false, retry: false });
+  });
+});
+
+describe('bundled plugin in the top bar', () => {
+  const bundled = plugin({ source: 'bundled', installed: '0.28.0', latest: null, latestCheckFailed: true, updateAvailable: false });
+  it('label says bundled; no latest-version retry', () => {
+    expect(pluginLabel(bundled)).toBe('plugin v0.28.0 (bundled)');
+    expect(pluginActions(bundled)).toEqual({ update: false, retry: false });
+  });
+  it('an installed copy behind the bundled one reads as an update to the bundled version, even without a latest', () => {
+    const s = plugin({ installed: '0.20.0', latest: null, updateTarget: '0.28.0', updateAvailable: true, latestCheckFailed: true });
+    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v0.20.0 → v0.28.0)');
+    expect(pluginActions(s)).toEqual({ update: true, retry: false });
+  });
+  it('a failed first plugin check shows its notice, with or without a status', () => {
+    const notice: PluginActionState = { running: false, action: null, error: 'The plugin check failed, so this chat started without the plugin.', recheck: true };
+    expect(pluginBadgeView(null, notice, 'Ada', false)).toEqual({ kind: 'error', text: notice.error });
+    expect(pluginBadgeView(bundled, { ...notice, error: null }, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });
+  });
+  it('the background install is quiet while it runs and plain when it fails, with a Retry', () => {
+    const running: PluginActionState = { running: true, action: 'install', error: null, background: true };
+    expect(pluginBadgeView(bundled, running, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });
+    expect(pluginInstallRetry(bundled, running)).toBe(false);
+    const failed: PluginActionState = { running: false, action: 'install', error: 'Could not install', detail: 'network down', background: true };
+    const view = pluginBadgeView(bundled, failed, 'Ada', false);
+    expect(view).toMatchObject({ kind: 'error', text: 'The plugin is not set up for Claude Code in a terminal yet. The app keeps working.' });
+    expect(view.detail).toBe('Could not install\nnetwork down');
+    expect(pluginInstallRetry(bundled, failed)).toBe(true);
+    // the manual retry: a step while it runs (and the button stays, loading)
+    const retrying: PluginActionState = { running: true, action: 'install', error: null };
+    expect(pluginBadgeView(bundled, retrying, 'Ada', false)).toEqual({ kind: 'step', text: 'Installing…' });
+    expect(pluginInstallRetry(bundled, retrying)).toBe(true);
+    // not for an installed copy
+    expect(pluginInstallRetry(plugin(), failed)).toBe(false);
+    expect(pluginBadgeView(plugin(), failed, 'Ada', false).kind).toBe('label');
+  });
+  it('does not block (state ok) and has no Install button state', () => {
+    expect(isBlocking(prereq({ plugin: bundled }))).toBe(false);
   });
 });
 

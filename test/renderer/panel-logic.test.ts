@@ -179,6 +179,12 @@ describe('prereqMark (5.14)', () => {
     expect(prereqMark('git', status(), idle, noAction)).toBe('done');
     expect(prereqMark('plugin', status(), idle, noAction)).toBe('done');
   });
+  it('a background install of the bundled plugin does not turn the plugin row into a check in progress, nor a failure of it into an error', () => {
+    const bg = (error: string | null, running: boolean): PluginActionState => ({ running, action: 'install', error, background: true });
+    expect(prereqMark('plugin', status(), idle, bg(null, true))).toBe('done');
+    expect(prereqMark('plugin', status(), idle, bg('x', false))).toBe('done');
+    expect(prereqMark('plugin', status({ plugin: plugin('missing') as never }), idle, { running: true, action: 'install', error: null })).toBe('checking');
+  });
   it('needs your action when something is missing', () => {
     const st = status({ claude: { found: false, path: null, version: null, supported: false, range: '>=1' }, signedIn: false, git: { found: false, version: null, devToolsMissing: false }, plugin: plugin('missing') as never });
     expect(prereqMark('claude', st, idle, noAction)).toBe('action');

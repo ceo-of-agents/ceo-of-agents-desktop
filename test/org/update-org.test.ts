@@ -3,7 +3,7 @@ import { runOrgUpdate, type UpdateOrgDeps } from '../../src/main/org/update-org'
 import type { PluginActionState, PluginStatus } from '../../src/shared/types';
 
 const plugin = (over: Partial<PluginStatus> = {}): PluginStatus => ({
-  state: 'ok', installed: '1.2.0', latest: '1.3.0', updateAvailable: true, hqFrameworkVersion: '1.1.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, ...over,
+  state: 'ok', installed: '1.2.0', latest: '1.3.0', updateAvailable: true, hqFrameworkVersion: '1.1.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, source: 'installed', bundledVersion: null, updateTarget: null, ...over,
 });
 const current = (over: Partial<PluginStatus> = {}) => plugin({ installed: '1.3.0', updateAvailable: false, hqFrameworkVersion: '1.3.0', orgUpdateAvailable: false, ...over });
 
@@ -90,6 +90,13 @@ describe('runOrgUpdate', () => {
   it('the update gets the latest known version', async () => {
     let got: string | null = 'unset';
     const s = setup([plugin(), current()]);
+    s.deps.updatePlugin = async (latest) => ((got = latest), { ok: true, error: null });
+    await runOrgUpdate(s.deps);
+    expect(got).toBe('1.3.0');
+  });
+  it('the update target is the newer of the latest release and the bundled copy, so a failed latest check falls back to the bundled version', async () => {
+    let got: string | null = 'unset';
+    const s = setup([plugin({ latest: null, updateTarget: '1.3.0' }), current()]);
     s.deps.updatePlugin = async (latest) => ((got = latest), { ok: true, error: null });
     await runOrgUpdate(s.deps);
     expect(got).toBe('1.3.0');
