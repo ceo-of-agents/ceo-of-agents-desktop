@@ -67,6 +67,8 @@ export interface WaitingItem {
   /** T items (company/todo.md): the free-text status after ". Status:", null when absent. */
   status?: string | null;
   since: string | null;
+  /** A items: the raw owner marker of the line, `(since 2026-12-01; by engineering)` gives `engineering` (a department id or `cos`, not checked here). Absent without a marker. */
+  owner?: string;
   /** Text after " [escalate: holding]" and similar tags is kept in text; this flags the tag. */
   escalate: boolean;
   /** Kind tag after the urgency (plugin 0.14.0+): {ok} approval, {do} a task for the user, {decide} a decision, {wait} a group heading. Null on older lines. */
