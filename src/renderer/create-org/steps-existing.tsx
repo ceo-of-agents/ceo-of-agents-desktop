@@ -52,6 +52,7 @@ export function ExistingStep({ mode, path, problem, errors, onChoose, onNone }: 
       <p className="co-help">{t('createOrg.existing.why')}</p>
       <p className="co-help">{t('createOrg.existing.never')}</p>
       <p className="co-help">{t('createOrg.existing.chatAsks')}</p>
+      <p className="co-help">{t('createOrg.existing.protect')}</p>
       <section className="co-sum" aria-labelledby="co-existing-access">
         <h3 id="co-existing-access">{t('createOrg.existing.access.title')}</h3>
         <p className="co-help">{t('createOrg.existing.access')}</p>

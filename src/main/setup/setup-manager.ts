@@ -53,7 +53,7 @@ interface Run {
   logFile: string;
   claudePath: string;
   pluginDir: string;
-  /** The notes folder of "I already have a system": read-only for the session (`--add-dir`, with a deny rule for edits). Null: none. */
+  /** The notes folder of "I already have a system": meant to be read only: it is added with `--add-dir` and `Edit` deny rules (file-editing tools) refuse changes there. Shell commands are not covered by those rules, so this is not a hard lock. Null: none. */
   notesDir: string | null;
   sessionId: string | null;
   exited: boolean;
@@ -280,7 +280,7 @@ export class SetupManager {
       effort: 'medium',
       // The answers file is readable, and nothing more: a Read rule for its folder instead of `--add-dir` (which would allow writes there too).
       allowedTools: [...ALLOWED_TOOLS, ...readRules(run.answersDir)],
-      // The notes folder is added so it is read without a question per file, and edits there are refused: the scan only reads.
+      // The notes folder is added so it is read without a question per file, and the file-editing tools are refused there (`Edit` deny rules; shell commands are not blocked, so the folder is not locked).
       ...(run.notesDir ? { addDirs: [run.notesDir], disallowedTools: editDenyRules(run.notesDir) } : {}),
       mcpConfigJson,
       resumeSessionId: resumeId,
