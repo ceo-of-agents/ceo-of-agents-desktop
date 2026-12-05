@@ -3,7 +3,7 @@ import type { Department, DepartmentLook, Dispatch, Initiative, TabInfo, Tip, Wa
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { DeptTile } from './DeptTile';
-import { DepartmentDispatches } from './DispatchIndicator';
+import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { InitiativeCard } from './InitiativeCard';
 import { InitiativeView } from './InitiativeView';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -52,6 +52,8 @@ interface Props {
   dispatches?: Dispatch[];
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */
   revealWaiting: number;
+  /** A click on a running-work line (a helper or a department task): opens its full view. */
+  onOpenDispatch?(d: Dispatch): void;
   /** The icon button of the Waiting header: opens the focus view. */
   onOpenFocus?(): void;
   /** A click on a waiting card (not on one of its buttons or links): opens that item on its own. */
@@ -298,7 +300,7 @@ function Initiatives({ cosName, initiatives }: Pick<Props, 'cosName' | 'initiati
   );
 }
 
-function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenChart }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenChart'>) {
+function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenChart' | 'onOpenDispatch'>) {
   return (
     <section className="panel-section">
       <SectionHead
@@ -332,7 +334,7 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
                 )}
                 <Button small className="dept-chat" onClick={() => onChat(d.agent)}>{t('departments.chat')}</Button>
               </div>
-              <DepartmentDispatches dispatches={dispatchesOfDepartment(dispatches, d.id)} name={stripMarkdown(d.persona)} cosName={cosName} />
+              <DepartmentDispatches dispatches={dispatchesOfDepartment(dispatches, d.id)} name={stripMarkdown(d.persona)} cosName={cosName} onOpen={onOpenDispatch} />
             </div>
           );
         })}
@@ -384,6 +386,7 @@ export function SidePanel(p: Props) {
     <PanelContext.Provider value={ctx}>
       <div className="panel-shell" data-hidden={p.hidden} id="side-panel">
         <aside className="side-panel" aria-label={t('panel.label')}>
+          <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
           <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
           <Initiatives key={`i-${p.orgId}`} cosName={p.cosName} initiatives={p.initiatives} />
           <Departments
@@ -397,6 +400,7 @@ export function SidePanel(p: Props) {
             cosName={p.cosName}
             onChat={p.onChat}
             onOpenChart={p.onOpenChart}
+            onOpenDispatch={p.onOpenDispatch}
           />
           {p.tip && <TipCard key={`t-${p.orgId}`} tip={p.tip} onUse={(phrase) => p.onUseTip?.(phrase)} onDismiss={(id) => p.onDismissTip?.(id)} onNext={() => p.onNextTip?.()} many={(p.tipCount ?? 1) > 1} />}
         </aside>

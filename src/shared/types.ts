@@ -665,6 +665,8 @@ export interface Dispatch {
   startedAt: string;
   /** The latest sign of work: a sub-agent message or a progress event. */
   lastActivityAt: string;
+  /** What it is doing now, one short plain line (Claude Code's progress text, or the app's own line for the sub-agent's latest tool call). Only while running; absent otherwise and in older lists. */
+  latest?: string;
   /** When it ended; null while running and for `unknown`. */
   endedAt: string | null;
   /** Claude Code's agent id (`task_id` of `task_started`): what a SendMessage resume of this agent is matched by. */

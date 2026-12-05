@@ -9,10 +9,13 @@ import { OrgRailMenu } from './OrgRailMenu';
 import { Button } from './ui/Button';
 import { LogoMark } from './ui/LogoMark';
 import { Tooltip } from './ui/Tooltip';
+import { railBusyText } from './dispatch-logic';
 
 interface Props {
   orgs: OrgSummary[];
   activeOrgId: string | null;
+  /** Running dispatches per org id (the chief of staff's helpers, departments, department chats' sub-agents): a busy mark on the org's icon. Missing: none. */
+  running?: Record<string, number>;
   onSelect(orgId: string): void;
   /** Open an existing org. */
   onAdd(): void;
@@ -28,7 +31,7 @@ interface Props {
 // The org list starts 4 px below its top edge (room for the waiting badge, which sticks out above the first tile), so the marker (20 px) centred on a 40 px tile sits at 4 + 10.
 const RAIL_MARKER_OFFSET = 14;
 
-export function Sidebar({ orgs, activeOrgId, onSelect, onAdd, onCreate, onSettings, onAbout, onSetIcon, onRemoveIcon }: Props) {
+export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate, onSettings, onAbout, onSetIcon, onRemoveIcon }: Props) {
   const [menu, setMenu] = useState<{ orgId: string; x: number; y: number } | null>(null);
   const menuOrg = menu ? orgs.find((o) => o.id === menu.orgId) : undefined;
   // One marker slides between tiles: tiles are 40 px tall with an 8 px gap, the marker is 20 px tall.
@@ -45,12 +48,14 @@ export function Sidebar({ orgs, activeOrgId, onSelect, onAdd, onCreate, onSettin
         <span className="rail-marker" aria-hidden="true" style={{ transform: `translateY(${Math.max(activeIndex, 0) * 48 + RAIL_MARKER_OFFSET}px)`, opacity: activeIndex < 0 ? 0 : 1 }} />
         {orgs.map((o) => {
           const name = stripMarkdown(o.name);
-          const tip = [o.available ? name : t('sidebar.unavailable', { name }), o.waitingCount > 0 ? t('sidebar.waiting', { count: o.waitingCount }) : ''].filter(Boolean).join('\n');
+          const busy = railBusyText(running?.[o.id] ?? 0);
+          const tip = [o.available ? name : t('sidebar.unavailable', { name }), o.waitingCount > 0 ? t('sidebar.waiting', { count: o.waitingCount }) : '', busy].filter(Boolean).join('\n');
           return (
             <div key={o.id} role="listitem" className="rail-item">
               <Tooltip label={tip} placement="right">
-                <button className={`org-icon${o.id === activeOrgId ? ' active' : ''}${o.available ? '' : ' unavailable'}`} aria-label={name} aria-current={o.id === activeOrgId ? 'true' : undefined} onClick={() => onSelect(o.id)} onContextMenu={(e) => { e.preventDefault(); setMenu({ orgId: o.id, x: e.clientX, y: e.clientY }); }}>
+                <button className={`org-icon${o.id === activeOrgId ? ' active' : ''}${o.available ? '' : ' unavailable'}`} aria-label={busy ? t('dispatch.rail.label', { name, busy }) : name} aria-current={o.id === activeOrgId ? 'true' : undefined} onClick={() => onSelect(o.id)} onContextMenu={(e) => { e.preventDefault(); setMenu({ orgId: o.id, x: e.clientX, y: e.clientY }); }}>
                   <OrgIconOrInitials orgId={o.id} iconStamp={o.iconStamp} name={name} />
+                  {busy && <span className="org-busy" aria-hidden="true" />}
                   {o.waitingCount > 0 && (
                     <span className="badge" key={o.waitingCount}>
                       {o.waitingCount}

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Dispatch } from '../../src/shared/types';
 import {
-  ACK_AFTER_MS, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchText, dispatchTip, dispatchTipLines,
+  ACK_AFTER_MS, SHOW_ENDED_MS, dispatchPanelText, dispatchPanelWords, dispatchSummary, helpersPanelHeader, nextHideDelayMs, railBusyText, runningCount, scheduleHide, shownHelpers, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchText, dispatchTip, dispatchTipLines,
   dispatchWords, helpersNodeDispatch, nextAckDelayMs, runningHelpers, syncAckMemory, tabHasRunningDispatches, type AckContext,
 } from '../../src/renderer/dispatch-logic';
 import { initialState, reducer, type AppState } from '../../src/renderer/logic';
@@ -277,5 +277,94 @@ describe('reducer: dispatches', () => {
     expect(reducer(withOrgs, { type: 'dispatch-ended', orgId: 'o1', dispatch: d('a') }).notices).toEqual([]);
     const plain = reducer(withOrgs, { type: 'notice', orgId: 'o1', text: 'hello' }).notices[0];
     expect(plain.action).toBeUndefined();
+  });
+});
+
+describe('dispatchSummary', () => {
+  it('task and latest progress while running: two short sentences', () => {
+    expect(dispatchSummary(d('a', { latest: 'Reading the logs' }))).toBe('Fix the CI. Now: Reading the logs');
+    expect(dispatchSummary(d('a', { description: 'Fix the CI.', latest: 'Reading the logs.' }))).toBe('Fix the CI. Now: Reading the logs');
+  });
+  it('missing fields: task alone, latest alone, or nothing', () => {
+    expect(dispatchSummary(d('a'))).toBe('Fix the CI');
+    expect(dispatchSummary(d('a', { description: '', latest: 'Reading the logs' }))).toBe('Reading the logs');
+    expect(dispatchSummary(d('a', { description: ' ', latest: ' ' }))).toBe('');
+    expect(dispatchSummary(d('a', { latest: 'fix the ci' }))).toBe('Fix the CI');
+  });
+  it('an ended or unknown dispatch ignores the old progress line', () => {
+    expect(dispatchSummary(ended('a', 'done', 3, { latest: 'Reading the logs' }))).toBe('Fix the CI');
+    expect(dispatchSummary(d('a', { state: 'unknown', latest: 'x' }))).toBe('Fix the CI');
+  });
+  it('a sub-agent of a department chat names its agent', () => {
+    const by = { threadId: 'tab:1', departmentId: 'engineering', name: 'Max' };
+    expect(dispatchSummary(d('a', { agent: 'worker', by, latest: 'Searching the code' }))).toBe('→ worker Fix the CI. Now: Searching the code');
+  });
+  it('long text is kept whole (the view wraps it, nothing is cut here)', () => {
+    const long = 'x '.repeat(100).trim();
+    expect(dispatchSummary(d('a', { description: long, latest: long.slice(0, 50) }))).toContain(long);
+  });
+  it('panel text adds state and time; words leave the time out', () => {
+    const x = d('a', { latest: 'Reading the logs' });
+    expect(dispatchPanelText(x, NOW)).toBe('Working: Fix the CI. Now: Reading the logs · 2 min 5 s');
+    expect(dispatchPanelWords(x)).toBe('Working: Fix the CI. Now: Reading the logs');
+    expect(dispatchPanelText(d('a', { description: '' }), NOW)).toBe('Working · 2 min 5 s');
+    expect(dispatchPanelText(d('a', { state: 'unknown' }), NOW)).toBe('Unknown: Fix the CI');
+  });
+});
+
+describe('helpers in the side panel', () => {
+  const h = (id: string, patch: Partial<Dispatch> = {}): Dispatch => d(id, { agent: 'worker', departmentId: null, name: 'worker', ...patch });
+  it('shows running helpers and just-ended ones, oldest first; never departments or department chats', () => {
+    const list = [
+      h('late', { startedAt: at(10) }), h('early', { startedAt: at(50) }), h('done', { state: 'done', endedAt: at(2) }), h('old', { state: 'done', endedAt: at(60) }),
+      h('unk', { state: 'unknown' }), d('dept'), h('tab', { by: { threadId: 'tab:1', departmentId: null, name: 'Max' } }),
+    ];
+    expect(shownHelpers(list, NOW).map((x) => x.id).sort()).toEqual(['done', 'early', 'late']);
+    expect(shownHelpers(list, NOW)[0].id).toBe('done'); // started 125 s ago, before the others
+  });
+  it('the header counts running helpers, says finished once none runs, and is null when empty', () => {
+    expect(helpersPanelHeader([h('a'), h('b')], 'Ada')).toBe('Ada: 2 helpers working');
+    expect(helpersPanelHeader([h('a')], 'Ada')).toBe('Ada: 1 helper working');
+    expect(helpersPanelHeader([h('a', { state: 'failed', endedAt: at(1) })], 'Ada')).toBe('Ada: helpers finished');
+    expect(helpersPanelHeader([], 'Ada')).toBeNull();
+  });
+  it('an ended helper goes after SHOW_ENDED_MS', () => {
+    const e = h('a', { state: 'done', endedAt: at(0) });
+    expect(shownHelpers([e], NOW + SHOW_ENDED_MS - 1)).toHaveLength(1);
+    expect(shownHelpers([e], NOW + SHOW_ENDED_MS)).toHaveLength(0);
+    expect(nextHideDelayMs([e], NOW + 1000)).toBe(SHOW_ENDED_MS - 1000);
+    expect(nextHideDelayMs([h('r')], NOW)).toBeNull();
+    expect(nextHideDelayMs([e], NOW + SHOW_ENDED_MS)).toBeNull();
+  });
+  it('scheduleHide fires once the next ended helper is due (fake timers) and can be cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      const e = h('a', { state: 'done', endedAt: new Date(Date.now() - 1000).toISOString() });
+      const fired = vi.fn();
+      scheduleHide([e], Date.now(), fired);
+      vi.advanceTimersByTime(SHOW_ENDED_MS - 1000 - 1);
+      expect(fired).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(30);
+      expect(fired).toHaveBeenCalledTimes(1);
+      const cancelled = vi.fn();
+      scheduleHide([h('b', { state: 'failed', endedAt: new Date().toISOString() })], Date.now(), cancelled)();
+      vi.advanceTimersByTime(SHOW_ENDED_MS + 100);
+      expect(cancelled).not.toHaveBeenCalled();
+      const none = vi.fn();
+      scheduleHide([h('r')], Date.now(), none);
+      vi.advanceTimersByTime(60_000);
+      expect(none).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('rail busy text', () => {
+  it('counts running dispatches of any kind, with plural forms', () => {
+    expect(runningCount([d('a'), d('b', { by: { threadId: 'tab:1', departmentId: null, name: 'x' } }), ended('c', 'done', 1)])).toBe(2);
+    expect(railBusyText(0)).toBe('');
+    expect(railBusyText(1)).toBe('1 task working');
+    expect(railBusyText(3)).toBe('3 tasks working');
   });
 });

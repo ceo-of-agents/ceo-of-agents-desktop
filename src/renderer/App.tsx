@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId } from '../shared/types';
+import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId } from '../shared/types';
 import { t } from '../shared/strings';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, nextTabId, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
-import { NO_DISPATCHES, tabHasRunningDispatches } from './dispatch-logic';
+import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
@@ -26,6 +26,7 @@ import { phraseInsertion } from './tip-logic';
 import { Sidebar, Welcome } from './Sidebar';
 import { railNoticeText, removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
+import { DispatchFocus } from './DispatchFocus';
 import { WaitingFocus } from './WaitingFocus';
 import { ItemCodeContext } from './Markdown';
 import { ThreadView } from './ThreadView';
@@ -267,6 +268,11 @@ export function App() {
 
   // Ended dispatches leave the list once the user has seen the chief of staff's report (see dispatch-logic.ts).
   const dispatches = data?.dispatches ?? NO_DISPATCHES;
+  // The full view of one running-work line: the dispatch's id and the last copy seen (an ended helper leaves the list while the view is open). Closed on any org change.
+  const [dispatchView, setDispatchView] = useState<{ orgId: string; dispatch: Dispatch } | null>(null);
+  useEffect(() => setDispatchView(null), [orgId]);
+  const liveDispatch = dispatchView ? dispatches.find((x) => x.id === dispatchView.dispatch.id) : undefined;
+  const shownDispatch = liveDispatch ?? dispatchView?.dispatch ?? null;
   const mainShowsThread = !!data && !(data.prereq && isBlocking(data.prereq)) && (!!data.view || !!(orgId && viewFailed[orgId]));
   // A finished dispatch waits for the report on it too (a turn Claude Code starts by itself, shown as an aside), at most
   // REPORT_WAIT_MS: a report that never comes does not block the ack. It counts as seen in the thread that made it, when that thread is shown (the org chart view shows none).
@@ -654,6 +660,7 @@ export function App() {
             dispatches={dispatches}
             revealWaiting={revealWaiting}
             onOpenFocus={() => openFocus()}
+            onOpenDispatch={(d) => orgId && setDispatchView({ orgId, dispatch: d })}
             onOpenItem={openItem}
             tip={tip}
             onUseTip={insertTipPhrase}
@@ -671,6 +678,7 @@ export function App() {
       <Sidebar
         orgs={state.orgs}
         activeOrgId={orgId}
+        running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
         onSelect={(id) => void loadOrg(id)}
         onAdd={() => void addOrg()}
         onCreate={() => setCreateOpen(true)}
@@ -725,6 +733,7 @@ export function App() {
       {decisionView && decisionView.orgId === orgId && (
         <DecisionView record={decisionView.record} open={decisionView.open} onClose={() => setDecisionView({ ...decisionView, open: false })} />
       )}
+      <DispatchFocus open={!!dispatchView && dispatchView.orgId === orgId} dispatch={shownDispatch} onClose={() => setDispatchView(null)} />
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
   );

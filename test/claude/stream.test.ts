@@ -291,7 +291,7 @@ describe('StreamParser dispatch events (recorded fixtures)', () => {
       { kind: 'task-started', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', taskId: 'a75d2788ce3611bd4', agent: 'max', description: 'Count to three', background: true },
     ]);
     expect(ev.find((e) => e.kind === 'tool-result')).toMatchObject({ isError: false, async: true });
-    expect(ev.filter((e) => e.kind === 'task-progress')).toHaveLength(1);
+    expect(ev.filter((e) => e.kind === 'task-progress')).toEqual([{ kind: 'task-progress', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', description: 'Running Sleep for 20 seconds' }]);
     expect(ev.filter((e) => e.kind === 'result')).toHaveLength(2);
     expect(ev.filter((e) => e.kind === 'assistant-text').map((e) => (e as { text: string }).text)).toEqual(['dispatched.', 'The background agent finished and replied "pong" after its 20-second sleep.']);
   });

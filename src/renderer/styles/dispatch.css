@@ -20,6 +20,25 @@
 
 /* side panel: one line per dispatch, indented under the department row */
 .dp-list { list-style: none; margin: 0 0 var(--sp-2); padding: 0 var(--sp-3) 0 calc(var(--sp-3) + 24px + var(--sp-3)); display: flex; flex-direction: column; gap: var(--sp-1); }
-.dp-row { display: flex; align-items: center; gap: 6px; min-height: var(--lh-meta); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.dp-row { display: flex; align-items: flex-start; gap: 6px; min-height: var(--lh-meta); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .dp-row[data-state='failed'] { color: var(--status-error); }
 .dp-row .dp-text { flex: 1; }
+
+/* summaries (side panel): wrap to two lines, full text on hover or after a click; the mark stays on the first line */
+.dp-row .dp-mark { margin-top: calc((var(--lh-meta) - 12px) / 2); }
+.dp-line {
+  flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.dp-line:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); border-radius: var(--r-s); }
+.dp-helpers { padding-bottom: var(--sp-2); }
+.dp-helpers-head { display: flex; align-items: flex-start; gap: 6px; padding: var(--sp-3) var(--sp-3) var(--sp-1); color: var(--text); font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 600; }
+.dp-helpers-head .dp-mark { margin-top: calc((var(--lh-meta) - 12px) / 2); }
+.dp-helpers-title { min-width: 0; overflow-wrap: anywhere; }
+.dp-helpers-list { padding-left: calc(var(--sp-3) + 12px + 6px); margin-bottom: 0; }
+
+/* org rail: a busy mark on the icon of an org with running work (bottom right: the waiting badge is top right) */
+.org-busy { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 2px var(--bg); animation: dp-pulse 1600ms var(--ease-draw) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .org-busy { animation: none; }
+}
