@@ -9,6 +9,7 @@ import { AddOrgMenu } from '../../src/renderer/AddOrgMenu';
 import { Welcome } from '../../src/renderer/Sidebar';
 import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, STEP_IDS, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
 import { EMPTY_FACTS, type SetupData } from '../../src/shared/setup';
+import { isWindows } from '../../src/renderer/platform';
 import { t } from '../../src/shared/strings';
 
 const gate = (id: string, tier: 'free' | 'notice' | 'ok', locked = false) => ({ id, tier, meaning: `${id} meaning`, example: id, locked });
@@ -180,7 +181,7 @@ describe('folder, done and failed screens', () => {
     const props = { created: false, text: 'It broke at /tmp/x', answersFile: '/tmp/a.yaml', folder: '/x', steps: [], onRetry: noop, onBack: noop };
     const yes = renderToStaticMarkup(<FailedView {...props} canRetry />);
     expect(yes).toContain('It broke at /tmp/x');
-    expect(yes).toContain(t('createOrg.terminal', { folder: '/x' }));
+    expect(yes).toContain(t(isWindows() ? 'createOrg.terminalWindows' : 'createOrg.terminal', { folder: '/x' }));
     expect(yes).toContain('<pre class="co-code">/ceo-of-agents:init-fleet /tmp/a.yaml</pre>');
     expect(yes).toContain(t('createOrg.tryAgain'));
     expect(renderToStaticMarkup(<FailedView {...props} canRetry={false} />)).not.toContain(t('createOrg.tryAgain'));
