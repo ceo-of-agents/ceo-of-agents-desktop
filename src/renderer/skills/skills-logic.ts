@@ -2,7 +2,8 @@
 // chips and markers, the connect dialog's tree (tri-state checks, suffixes, the plan to apply and its summary) and plain texts.
 // No React and no window.coa here, so it is tested without a DOM.
 import { COS_ROLE, MAX_SKILLS_PER_ROLE, parseRef, type CheckReason, type ForkState, type SkillFile, type SkillSource } from '../../shared/skills';
-import type { AssignedSkill, ConnectionPlan, OrgCopy, OrgSkills, SkillView, SourceSkills } from '../../shared/skills-api';
+import type { AddedSkill, AssignedSkill, ConnectionPlan, DirectoryState, DiscoverResult, ImportCandidate, OrgCopy, OrgSkills, SkillView, SkipReason, SourceSkills } from '../../shared/skills-api';
+import { filterDiscover, type AccountProblem } from '../../shared/skills-import';
 import { suggestRoles, type Suggestion, type SuggestRole } from '../../shared/skills-suggest';
 import type { ResolvedLook } from '../../shared/looks';
 import { own } from '../../shared/own';
@@ -594,3 +595,57 @@ export function checkReasonTexts(reasons: readonly CheckReason[]): string[] {
     return t(`skills.check.r3.${r.why}`);
   });
 }
+
+// ---- Checks, imports and Discover ----------------------------------------------------------------------------------
+
+/** Where a check can be run from the detail: a skill that needs one and is not already in an org. */
+export function canRunCheck(item: Pick<SkillItem, 'skill' | 'source'>): boolean {
+  return ['personal', 'personal-pending', 'computer', 'plugin'].includes(item.source.kind) && item.skill.check.reasons.length > 0 && item.skill.problems.length === 0;
+}
+
+export const checkErrorText = (reason: string): string => t(`skills.checkErr.${reason}`);
+
+/** Why a download, an unpacking or a folder import was refused, in plain words. */
+export const importReasonText = (reason: string): string => t(`skills.dl.${reason}`);
+
+const ACCOUNT_ORDER: AccountProblem[] = ['name', 'description', 'keys'];
+/** The account rules a skill breaks, as one line (empty for none). */
+export function accountProblemsText(list: readonly AccountProblem[]): string {
+  return ACCOUNT_ORDER.filter((p) => list.includes(p)).map((p) => t(`skills.account.problem.${p}`)).join('; ');
+}
+
+/** A skill of a checklist can be ticked when it has no problems and no skill of that name is already waiting. */
+export const candidateSelectable = (c: Pick<ImportCandidate, 'problems' | 'exists'>): boolean => c.problems.length === 0 && !c.exists;
+
+/** What the checklist starts with: every skill that can be added, ticked. */
+export const initialPick = (cs: readonly ImportCandidate[]): Set<string> => new Set(cs.filter(candidateSelectable).map((c) => c.id));
+
+export function skippedText(skipped: ReadonlyArray<{ name: string; reason: SkipReason }>): string {
+  return skipped.map((s) => t(`skills.skip.${s.reason}`, { name: s.name })).join(', ');
+}
+
+export const addedLine = (added: readonly AddedSkill[]): string => (added.length === 0 ? t('skills.import.done.none') : tn('skills.import.done', added.length));
+
+/** A directory that could not be reached, as the plate's reason. */
+export function discoverReason(error: NonNullable<DirectoryState['error']>): string {
+  const known = ['network', 'timeout', 'notFound', 'badStatus', 'tooLarge', 'badFile', 'commandFailed', 'redirect'];
+  return t(known.includes(error.code) ? `skills.discover.reason.${error.code}` : 'skills.discover.reason.unknown', { status: error.status ?? '' });
+}
+
+export const DISCOVER_SHOWN = 50;
+
+/** The results the tab draws: filtered locally by the query, the first `limit`, and how many there were. */
+export function discoverView(results: readonly DiscoverResult[], query: string, limit = DISCOVER_SHOWN): { shown: DiscoverResult[]; total: number } {
+  const all = filterDiscover(results, query);
+  return { shown: all.slice(0, limit), total: all.length };
+}
+
+/** The count line of the Discover tab. */
+export function discoverCountLine(total: number, shown: number, query: string): string {
+  const base = query.trim() ? tn('skills.discover.found', total) : tn('skills.discover.available', total);
+  return !query.trim() || shown >= total ? base : `${base}. ${t('skills.discover.showing', { shown })}`;
+}
+
+/** The check chip text of a result: the provider's own marketplace or "Needs a check". */
+export const discoverCheckLabel = (r: Pick<DiscoverResult, 'check'>): string => t(r.check === 'provider' ? 'skills.chip.provider' : 'skills.chip.needed');
+

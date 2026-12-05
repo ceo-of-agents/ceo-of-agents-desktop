@@ -14,6 +14,7 @@ import type { AppUpdater } from './system/app-update';
 import { ConnectorEditor } from './org/connector-editor';
 import { readLocalConnectors } from './hq/local-connectors';
 import { run } from './system/exec';
+import { DEV } from './config';
 import { SkillsService } from './skills/service';
 import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
@@ -63,7 +64,13 @@ export function registerIpc(d: IpcDeps): void {
     if (!orgCache || Date.now() - orgCache.at > 1500) orgCache = { at: Date.now(), list: d.orgs.summaries().filter((s) => s.available).map((s) => ({ id: s.id, name: s.name, hqPath: s.path })) };
     return orgCache.list;
   };
-  const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude')) : null);
+  // The folder dialog of "Import from a folder…" is native and belongs to main; the renderer only ever gets the skills found, never a path.
+  const pickSkillsFolder = async (): Promise<string | null> => {
+    const w = d.win();
+    const r = w && !w.isDestroyed() ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : await dialog.showOpenDialog({ properties: ['openDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  };
+  const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude'), { pickFolder: pickSkillsFolder, model: () => DEV.model }) : null);
   const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
 
   h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
@@ -219,6 +226,14 @@ export function registerIpc(d: IpcDeps): void {
     h('setRoleSkillMode', (orgId: OrgId, roleId: string, mode: RoleMode) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.setRoleSkillMode(orgId, roleId, mode) : noOrg));
     h('applySkillConnections', (plan: ConnectionPlan[]) => skills.applySkillConnections(Array.isArray(plan) ? plan : []));
     h('fixSkillDrift', (orgId: OrgId, roleId: string) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.fixSkillDrift(orgId, roleId) : noOrg));
+    h('runSkillCheck', (sourceId: string, name: string) => skills.runSkillCheck(sourceId, name));
+    h('allowSkillAnyway', (sourceId: string, name: string) => skills.allowSkillAnyway(sourceId, name));
+    h('importSkillsFromFolder', () => skills.importSkillsFromFolder());
+    h('importSkillsFromLink', (url: string) => skills.importSkillsFromLink(url));
+    h('commitSkillImport', (stage: string, ids: string[]) => skills.commitSkillImport(stage, Array.isArray(ids) ? ids : []));
+    h('cancelSkillImport', (stage: string) => skills.cancelSkillImport(stage));
+    h('getDiscover', (refresh?: string[]) => skills.getDiscover(Array.isArray(refresh) ? refresh : []));
+    h('addDiscoveredSkill', (key: string) => skills.addDiscoveredSkill(key));
   }
   h('getImage', (orgId: OrgId, id: string) => d.orgs.session(orgId).getImage(id));
   h('setThreadRun', (orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }) =>

@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
-import { ChevronDown, ExternalLink, MessageSquare, Plus, Search } from '../icons';
+import { ipcReason } from '../logic';
+import { ChevronDown, ExternalLink, FolderOpen, Link, MessageSquare, Plus, Search } from '../icons';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
@@ -10,9 +11,11 @@ import { Presence } from '../ui/Presence';
 import { useFocusTrap } from '../ui/hooks';
 import { AskDraftDialog } from './AskDraftDialog';
 import { ConnectDialog } from './ConnectDialog';
+import { DiscoverTab } from './DiscoverTab';
+import { DoneDialog, LinkDialog, PickDialog, type DoneInfo, type StagedImport } from './ImportDialogs';
 import { SkillDetail } from './SkillDetail';
 import { SkillsFilters, SkillsList } from './SkillsList';
-import { NO_FILTERS, accountLine, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import { NO_FILTERS, accountLine, candidateSelectable, importReasonText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 interface Props {
@@ -37,6 +40,29 @@ export function SkillsView({ open, ...rest }: Props) {
 }
 
 type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean };
+type Tab = 'list' | 'discover';
+const pendingKey = (name: string): string => `personal-pending|${name}`;
+
+/** The two views next to each other: your skills, and Discover. Arrow keys move between them. */
+function SkillsTabs({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
+  const tabs: Tab[] = ['list', 'discover'];
+  const key = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const next = tabs[(tabs.indexOf(tab) + 1) % tabs.length];
+    onTab(next);
+    requestAnimationFrame(() => document.getElementById(`skills-tab-${next}`)?.focus());
+  };
+  return (
+    <div className="skills-tabs" role="tablist" aria-label={t('skills.tabs')} onKeyDown={key}>
+      {tabs.map((id) => (
+        <button key={id} id={`skills-tab-${id}`} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className="skills-tab" onClick={() => onTab(id)}>
+          {t(`skills.tab.${id}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
@@ -53,6 +79,12 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
   const [connectKey, setConnectKey] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>('list');
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [staged, setStaged] = useState<StagedImport | null>(null);
+  const [done, setDone] = useState<DoneInfo | null>(null);
+  /** Skills just added, waiting to be connected one after the other ("Connect…" in the summary). */
+  const [queue, setQueue] = useState<string[]>([]);
   const menuBox = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, open);
 
@@ -67,6 +99,45 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
   const connectItem = connectKey ? data.items.find((i) => i.key === connectKey) : undefined;
 
   const backToList = () => setRoute({ kind: 'list' });
+
+  // ---- Imports (folder, link, Discover) ----
+  const finishImport = (info: DoneInfo) => {
+    setStaged(null);
+    setLinkOpen(false);
+    setDone(info);
+    data.reloadSource('personal-pending');
+  };
+  const importFolder = async () => {
+    try {
+      const r = await api().importSkillsFromFolder();
+      if (!r.ok) {
+        if (r.reason !== 'canceled') onNotify(importReasonText(r.reason));
+        return;
+      }
+      // One skill that can be added needs no checklist.
+      if (r.candidates.length === 1 && candidateSelectable(r.candidates[0])) {
+        const c = await api().commitSkillImport(r.stage, [r.candidates[0].id]);
+        if (c.ok) finishImport({ added: c.added, skipped: c.skipped });
+        else onNotify(importReasonText(c.reason));
+      } else setStaged({ stage: r.stage, label: r.origin.label, kind: 'folder', candidates: r.candidates });
+    } catch (e) {
+      onNotify(ipcReason(e));
+    }
+  };
+  const cancelStaged = () => {
+    if (staged) void api().cancelSkillImport(staged.stage).catch(() => undefined);
+    setStaged(null);
+  };
+  const startConnectQueue = (names: string[]) => {
+    setDone(null);
+    setQueue(names);
+    setConnectKey(names.length ? pendingKey(names[0]) : null);
+  };
+  const closeConnect = () => {
+    const rest = queue.slice(1);
+    setQueue(rest);
+    setConnectKey(rest.length ? pendingKey(rest[0]) : null);
+  };
   // A skill that is gone (a draft just added or deleted) sends the detail back to the list.
   useEffect(() => {
     if (route.kind === 'detail' && loaded && !detailItem) setRoute({ kind: 'list' });
@@ -122,7 +193,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
           <>
             <label className="skills-search">
               <Search size={14} aria-hidden="true" />
-              <input ref={searchRef} className="input" type="search" aria-label={t('skills.search')} placeholder={t('skills.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+              <input ref={searchRef} className="input" type="search" aria-label={t('skills.search')} placeholder={tab === 'discover' ? t('skills.discover.placeholder') : t('skills.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
             <div className="skills-add" ref={menuBox}>
               <Button variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
@@ -131,6 +202,18 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
               </Button>
               <Popover open={menuOpen} onClose={() => setMenuOpen(false)} container={menuBox} className="skills-add-menu" label={t('skills.add')}>
                 <div role="menu" aria-label={t('skills.add')}>
+                  <button role="menuitem" className="add-menu-item" onClick={pick(() => void importFolder())}>
+                    <FolderOpen className="add-menu-icon" />
+                    <span className="add-menu-text">
+                      <span className="add-menu-title">{t('skills.add.folder')}</span>
+                    </span>
+                  </button>
+                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setLinkOpen(true))}>
+                    <Link className="add-menu-icon" />
+                    <span className="add-menu-text">
+                      <span className="add-menu-title">{t('skills.add.link')}</span>
+                    </span>
+                  </button>
                   <button role="menuitem" className="add-menu-item" onClick={pick(() => setAskOpen(true))}>
                     <MessageSquare className="add-menu-icon" />
                     <span className="add-menu-text">
@@ -150,28 +233,48 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
           </>
         )}
       </header>
-      {connectItem && <ConnectDialog key={connectItem.key} item={connectItem} data={data} onClose={() => setConnectKey(null)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
+      {connectItem && <ConnectDialog key={connectItem.key} item={connectItem} data={data} onClose={closeConnect} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
+      {linkOpen && (
+        <LinkDialog
+          onClose={() => setLinkOpen(false)}
+          onStaged={(st) => {
+            setLinkOpen(false);
+            setStaged(st);
+          }}
+        />
+      )}
+      {staged && <PickDialog staged={staged} onCancel={cancelStaged} onDone={finishImport} />}
+      {done && <DoneDialog info={done} onClose={() => setDone(null)} onConnect={startConnectQueue} />}
       {askOpen && <AskDraftDialog orgs={data.orgs} onClose={() => setAskOpen(false)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
       <div className="settings-body">
-        {!inDetail && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} />}
+        {!inDetail && tab === 'list' && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} />}
         <div className="settings-scroll skills-scroll" ref={scrollRef}>
           <div className="skills-column">
             {inDetail && detailItem && route.kind === 'detail' ? (
               <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} />
             ) : (
               <>
-                {line && <p className="skills-follow muted">{t('skills.account.follow')}</p>}
-                <SkillsList
-                  data={data}
-                  filters={filters}
-                  query={query}
-                  sort={sort}
-                  onSort={setSort}
-                  onClearAll={clearAll}
-                  onOpen={(i) => openItem(i)}
-                  onConnect={(i) => setConnectKey(i.key)}
-                  onCheckFirst={(i) => openItem(i, true)}
-                />
+                <SkillsTabs tab={tab} onTab={setTab} />
+                {tab === 'discover' ? (
+                  <DiscoverTab query={query} onAdded={(r) => finishImport({ added: r.added, skipped: r.skipped })} onNotify={onNotify} />
+                ) : (
+                  <>
+                    {line && <p className="skills-follow muted">{t('skills.account.follow')}</p>}
+                    <SkillsList
+                      data={data}
+                      filters={filters}
+                      query={query}
+                      sort={sort}
+                      onSort={setSort}
+                      onClearAll={clearAll}
+                      onOpen={(i) => openItem(i)}
+                      onConnect={(i) => setConnectKey(i.key)}
+                      onCheckFirst={(i) => openItem(i, true)}
+                      onImportFolder={() => void importFolder()}
+                      onImportLink={() => setLinkOpen(true)}
+                    />
+                  </>
+                )}
               </>
             )}
           </div>

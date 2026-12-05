@@ -220,8 +220,9 @@ describe('the list', () => {
     await mount(makeData({ lists: [['personal', []], ['personal-pending', []], ['computer', [view('computer', 'x')]]], sources: SOURCES.slice(0, 3), orgs: [] }));
     expect(text()).toContain('Your personal area is empty.');
     expect(text()).toContain('Skills you add on your account page appear here after the next sync.');
-    // the buttons for folder and link import come in a later change: none is offered
-    expect(buttonByText('Import from a folder…')).toBeUndefined();
+    // the empty personal area offers the two imports
+    expect(host.querySelector('.skills-plate')?.textContent).toContain('Import from a folder…');
+    expect(host.querySelector('.skills-plate')?.textContent).toContain('Import from a link…');
   });
   it('a source that fails shows a plate with Try again; the others still show', async () => {
     const data = makeData({ bySource: { ...bySource(...lists()), computer: { sourceId: 'computer', skills: [], error: 'unreadable' } } });
@@ -239,20 +240,20 @@ describe('the list', () => {
     expect(rowNames()).toContain('brand-review');
     expect(rowNames()).not.toContain('pdf-tools');
   });
-  it('the Add skill menu has only the two live items', async () => {
+  it('the Add skill menu: the two imports first, then the draft request and the account page (no "Write a new skill" yet)', async () => {
     await mount();
     click(buttonByText('Add skill'));
     await flush();
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((e) => e.textContent?.trim());
-    expect(items).toEqual(['Ask a chief of staff to draft one…', 'Open your account page']);
-    click(document.querySelectorAll('[role="menuitem"]')[1]);
+    expect(items).toEqual(['Import from a folder…', 'Import from a link…', 'Ask a chief of staff to draft one…', 'Open your account page']);
+    click(document.querySelectorAll('[role="menuitem"]')[3]);
     expect(coa.openExternal).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/claude\.ai\//));
   });
   it('asking a chief of staff for a draft sends one message to that org and writes nothing', async () => {
     await mount();
     click(buttonByText('Add skill'));
     await flush();
-    click(document.querySelectorAll('[role="menuitem"]')[0]);
+    click(document.querySelectorAll('[role="menuitem"]')[2]);
     await flush();
     typeInto(document.querySelector<HTMLTextAreaElement>('textarea')!, 'How we review a pull request');
     click(buttonByText('Send'));
@@ -332,14 +333,15 @@ describe('the detail', () => {
     expect(host.querySelector('.skills-file-view pre')?.textContent).toBe('echo hi');
     expect(host.querySelector('.skills-file-view textarea')).toBeNull();
   });
-  it('check: a skill that needs one shows why, the plain line about the account and no button to run it', async () => {
+  it('check: a skill that needs one shows why, the plain line about the account and the Run check button', async () => {
     await mount();
     await openDetail('pdf-tools');
     const section = host.querySelector('section[aria-labelledby="skill-check"]')!;
     expect(section.textContent).toContain('Needs a check');
     expect(section.textContent).toContain('scripts/convert.sh'.slice(0, 0) + 'It has scripts');
     expect(section.textContent).toContain('The check reads the skill with your account. It does not run it.');
-    expect(section.querySelector('button')).toBeNull();
+    expect(buttonByText('Run check', section)).toBeTruthy();
+    expect(buttonByText('Allow anyway', section)).toBeUndefined();
     expect(host.querySelector('.skills-actions .btn.primary')?.textContent).toBe('Check first');
   });
   it('check: a stored record shows the status, date, who checked, the summary and the findings', async () => {

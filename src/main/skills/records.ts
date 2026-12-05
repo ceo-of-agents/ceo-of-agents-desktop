@@ -1,5 +1,7 @@
 // What the app keeps about skills on this computer, in `<userData>/skills/` (never in an hq, never uploaded):
 //   checks.json         results of checks of originals, keyed by provider, reference and fingerprint
+//   pending-meta.json   where each skill waiting to be added to the account came from (a link, a folder or a directory), by name
+//   discover-cache/     the marketplace files Discover read, with their time
 //   origins-local.json  the full folder path of an original that came from a folder, keyed by org id and skill name
 //                       (the origin record in the hq keeps only the folder name, so this computer can still compare)
 // Both files are written atomically and read defensively: a damaged file reads as empty.
@@ -10,6 +12,25 @@ import { readJsonFile, writeFileAtomic } from './safe-fs';
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const text = (v: unknown, max = 4000): string | undefined => (typeof v === 'string' && v !== '' ? v.slice(0, max) : undefined);
+
+/** Where a skill waiting to be added to the account came from. It decides the check rules (a link is R3, a plugin of an unofficial marketplace is R3) and the origin record of an org copy. */
+export interface PendingMeta {
+  kind: 'link' | 'folder' | 'plugin';
+  /** `link/<url>`, `folder/<folder name>` or `plugin/<plugin>/<name>`. */
+  ref: string;
+  /** The commit (or file fingerprint) a download is pinned to. */
+  version?: string;
+  plugin?: string;
+  marketplace?: string;
+  official?: boolean;
+  /** The content fingerprint of the skill as imported: with `version` (the commit) it is the pin of a link or directory import. */
+  fingerprint?: string;
+  /** `YYYY-MM-DD`. */
+  added: string;
+}
+
+/** The key of `origins-local.json` under which a folder import keeps its full path until the skill is copied into an org. */
+export const PENDING_ORIGIN_KEY = '$pending';
 
 export const checkKey = (provider: string, ref: string, fingerprint: string): string => `${provider}|${ref}|${fingerprint}`;
 
@@ -24,6 +45,12 @@ export class SkillRecords {
   }
   get originsFile(): string {
     return path.join(this.dir, 'origins-local.json');
+  }
+  get pendingMetaFile(): string {
+    return path.join(this.dir, 'pending-meta.json');
+  }
+  get discoverCacheDir(): string {
+    return path.join(this.dir, 'discover-cache');
   }
   /** `<userData>/skills/pending`: skills waiting to be added to the account. */
   get pendingDir(): string {
@@ -85,5 +112,33 @@ export class SkillRecords {
     else mine[skillName] = folder;
     origins[orgId] = mine;
     return writeFileAtomic(this.originsFile, JSON.stringify({ version: 1, origins }, null, 2));
+  }
+
+  getPendingMeta(name: string): PendingMeta | undefined {
+    const raw = obj(own(obj(own(obj(readJsonFile<unknown>(this.pendingMetaFile, null)), 'skills')), name));
+    const kind = own(raw, 'kind');
+    const ref = text(own(raw, 'ref'), 2048);
+    const added = text(own(raw, 'added'), 40);
+    if ((kind !== 'link' && kind !== 'folder' && kind !== 'plugin') || !ref || !added) return undefined;
+    const meta: PendingMeta = { kind, ref, added };
+    const version = text(own(raw, 'version'), 200);
+    if (version) meta.version = version;
+    const plugin = text(own(raw, 'plugin'), 200);
+    if (plugin) meta.plugin = plugin;
+    const marketplace = text(own(raw, 'marketplace'), 200);
+    if (marketplace) meta.marketplace = marketplace;
+    if (own(raw, 'official') === true) meta.official = true;
+    const fingerprint = own(raw, 'fingerprint');
+    if (isFingerprint(fingerprint)) meta.fingerprint = fingerprint;
+    return meta;
+  }
+
+  setPendingMeta(name: string, meta: PendingMeta | null): boolean {
+    const all = obj(own(obj(readJsonFile<unknown>(this.pendingMetaFile, null)), 'skills'));
+    const skills = dict<unknown>();
+    for (const [k, v] of Object.entries(all)) skills[k] = v;
+    if (meta === null) delete skills[name];
+    else skills[name] = meta;
+    return writeFileAtomic(this.pendingMetaFile, JSON.stringify({ version: 1, skills }, null, 2));
   }
 }
