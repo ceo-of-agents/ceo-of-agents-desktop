@@ -96,7 +96,8 @@ export class DispatchTracker {
       case 'task-ended': {
         // A resumed agent's notification carries the SendMessage id: the task id finds the dispatch.
         const x = (ev.toolUseId ? this.find(ev.toolUseId, thread) : undefined) ?? this.find(this.byTask.get(taskKey(thread, ev.taskId)) ?? '', thread);
-        if (x && x.state === 'running') this.end(x, mapStatus(ev.status));
+        // A final notification is authoritative also for one marked unknown: the app lost sight of it, the task did not.
+        if (x && (x.state === 'running' || x.state === 'unknown')) this.end(x, mapStatus(ev.status));
         break;
       }
       case 'result': {

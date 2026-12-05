@@ -191,6 +191,25 @@ describe('DispatchTracker rules', () => {
     expect(tr.list().map((d) => d.state)).toEqual(['done', 'failed']);
   });
 
+  it('a final task notification ends a dispatch already marked unknown, with its real state and one onEnded', () => {
+    const { tr, feed, ended } = make();
+    feed([start('t1', { run_in_background: true }), taskStarted('t1', 'k1', true)]);
+    tr.sessionExited();
+    expect(tr.list()[0].state).toBe('unknown');
+    feed([{ kind: 'task-ended', toolUseId: 't1', taskId: 'k1', status: 'completed', notification: true, topLevel: true, background: true }]);
+    expect(tr.list()).toMatchObject([{ id: 't1', state: 'done' }]);
+    expect(tr.list()[0].endedAt).not.toBeNull();
+    expect(ended).toMatchObject([{ id: 't1', state: 'done' }]);
+  });
+
+  it('a tool result does not end an unknown dispatch', () => {
+    const { tr, feed } = make();
+    feed([start('t1', { run_in_background: true })]);
+    tr.sessionExited();
+    feed([{ kind: 'tool-result', id: 't1', isError: false, async: false }]);
+    expect(tr.list()[0].state).toBe('unknown');
+  });
+
   it('sessionExited turns every running dispatch into unknown', () => {
     const { tr, feed, ended } = make();
     feed([start('a'), start('b', { run_in_background: true })]);
@@ -540,6 +559,7 @@ describe('department chat dispatches', () => {
     clock.advance(16 * 60_000);
     expect(tr.hasRunningBackground('tab:t1')).toBe(false); // silent for too long
     expect(tr.hasRunningBackground('tab:t1', 60 * 60_000)).toBe(true);
+    expect(tr.hasRunningBackground('tab:t1', Infinity)).toBe(true); // however long it has been silent
     const stopped = tr.stopRunning();
     expect(stopped.map((d) => [d.id, d.state, d.by?.threadId])).toEqual([['c', 'stopped', undefined], ['wb', 'stopped', 'tab:t1']]);
   });
