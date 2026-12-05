@@ -619,6 +619,22 @@ export function buildScenes(): Scene[] {
   });
 
   scenes.push({
+    name: 'thread-reply-quotes',
+    state: thread(cosThread({
+      entries: [
+        entry('q1', 'user', 'Which launch date did we agree on?\nI need it for the announcement.', 9 * MIN),
+        entry('q2', 'user', 'Also, who owns the press list?', 8 * MIN),
+        entry('q3', 'assistant', 'We agreed on the first Tuesday of March. The press list is owned by Lena.', 7 * MIN, { answers: ['q1', 'q2'] }),
+        entry('q4', 'user', 'Draft the announcement title.', 6 * MIN),
+        entry('q5', 'user', 'Keep it under ten words.', 5 * MIN),
+        entry('q6', 'user', 'And no exclamation marks.', 4 * MIN),
+        entry('q7', 'assistant', 'Title: "Launching in March, built for small teams".', 3 * MIN, { answers: ['q4', 'q5', 'q6'] }),
+      ],
+    })),
+    steps: [{ wait: 300 }],
+  });
+
+  scenes.push({
     name: 'thread-empty',
     state: thread(cosThread()),
     steps: [],

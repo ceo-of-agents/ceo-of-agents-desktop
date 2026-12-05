@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ThreadEntry } from '../../src/shared/types';
 import { withDaySeparators } from '../../src/renderer/logic';
 import {
-  HINT_AFTER, HINT_KEY, activitySummary, bumpSentCount, clock, commandOf, errorAction, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps,
+  HINT_AFTER, HINT_KEY, activitySummary, answeredMessages, bumpSentCount, clock, commandOf, errorAction, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps,
   errorReason, readSentCount, replyMessage, sessionDividerLabel, showHint, stepDuration,
 } from '../../src/renderer/thread-logic';
 
@@ -189,5 +189,60 @@ describe('sessionDividerLabel', () => {
   it('is "New session (continued), read from hq at <time>" for a continued session', () => {
     const time = '2026-11-18T10:05:00.000Z';
     expect(sessionDividerLabel({ time, continued: true })).toBe(`New session (continued), read from hq at ${new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`);
+  });
+});
+
+describe('answeredMessages', () => {
+  it('lists the message a reply answers when another message lies between them', () => {
+    const entries = [e('u1', 'user', { text: 'First question\nwith a second line' }), e('a0', 'assistant'), e('u2', 'user'), e('a1', 'assistant', { answers: ['u1'] })];
+    const m = answeredMessages(entries);
+    expect(m.get('a1')).toEqual([{ id: 'u1', line: 'First question', full: 'First question\nwith a second line' }]);
+    expect(m.has('a0')).toBe(false);
+  });
+
+  it('lists several messages absorbed into one turn, in thread order', () => {
+    const entries = [e('u1', 'user'), e('u2', 'user'), e('u3', 'user'), e('a1', 'assistant', { answers: ['u3', 'u1', 'u2', 'u1'] })];
+    expect(answeredMessages(entries).get('a1')?.map((q) => q.id)).toEqual(['u1', 'u2', 'u3']);
+  });
+
+  it('leaves the quote out when the reply follows its only message', () => {
+    expect(answeredMessages([e('u1', 'user'), e('a1', 'assistant', { answers: ['u1'] })]).size).toBe(0);
+  });
+
+  it('does not count activity, system or permission lines as in between', () => {
+    const entries = [e('u1', 'user'), e('s', 'system'), e('p', 'permission'), e('t', 'activity'), e('a1', 'assistant', { answers: ['u1'] })];
+    expect(answeredMessages(entries).size).toBe(0);
+  });
+
+  it('counts an aside, a handoff or a command in between', () => {
+    for (const kind of ['assistant', 'handoff', 'command'] as const) {
+      const entries = [e('u1', 'user'), e('x', kind), e('a1', 'assistant', { answers: ['u1'] })];
+      expect(answeredMessages(entries).get('a1')?.map((q) => q.id)).toEqual(['u1']);
+    }
+  });
+
+  it('shows two messages even when nothing lies between them and the reply', () => {
+    const entries = [e('u1', 'user'), e('u2', 'user'), e('a1', 'assistant', { answers: ['u1', 'u2'] })];
+    expect(answeredMessages(entries).get('a1')).toHaveLength(2);
+  });
+
+  it('gives no quote and does not crash for old logs and unknown ids', () => {
+    const entries = [e('u1', 'user'), e('a0', 'assistant'), e('a1', 'assistant', { answers: [] }), e('a2', 'assistant', { answers: ['gone', 'a0', 'later'] }), e('u9', 'user')];
+    expect(answeredMessages(entries).size).toBe(0);
+    expect(answeredMessages([]).size).toBe(0);
+  });
+
+  it('ignores a message that comes after the reply and one that is not a user message', () => {
+    const entries = [e('a1', 'assistant', { answers: ['u1', 'h1'] }), e('u1', 'user'), e('h1', 'handoff')];
+    expect(answeredMessages(entries).size).toBe(0);
+  });
+
+  it('caps long text and names a message with no text', () => {
+    const entries = [e('u1', 'user', { text: 'x'.repeat(1000) }), e('u2', 'user', { text: '' }), e('a1', 'assistant', { answers: ['u1', 'u2'] })];
+    const [long, empty] = answeredMessages(entries).get('a1')!;
+    expect(long.line.length).toBeLessThanOrEqual(160);
+    expect(long.line.endsWith('…')).toBe(true);
+    expect(long.full.length).toBeLessThanOrEqual(600);
+    expect(empty.line).toBe('Attachment');
   });
 });

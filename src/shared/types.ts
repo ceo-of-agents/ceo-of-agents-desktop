@@ -298,6 +298,8 @@ export interface ThreadEntry {
   command?: CommandRun;
   /** Handoff entries: the note was written earlier in the chat, not in the handover turn ("Taken from an earlier note"). */
   earlierNote?: boolean;
+  /** Assistant entries: the ids of the entries (user messages) this reply answers, in send order; absent on logs from before and on asides. */
+  answers?: string[];
   /** Error entries: a button the thread offers next to the error. `askNote`: ask the department to write its handoff note (a hand-over found none). */
   action?: 'askNote';
 }

@@ -151,6 +151,19 @@ describe('Thread messages sent at once', () => {
     expect(th.hasTag('tag-1') || th.hasTag('tag-2')).toBe(false);
   });
 
+  it('each reply records the entry ids of the user messages it answers', async () => {
+    const { th } = setup({ env: { FAKE_DELAY_MS: '100' } });
+    th.enqueue('one', 'user', user('one'));
+    await waitFor(() => th.busy);
+    th.enqueue('two', 'user', user('two'));
+    await waitFor(() => th.info().entries.filter((e) => e.kind === 'assistant').length === 2);
+    await idle(th);
+    const entries = th.info().entries;
+    const users = entries.filter((e) => e.kind === 'user');
+    const replies = entries.filter((e) => e.kind === 'assistant');
+    expect(replies.map((r) => r.answers)).toEqual([[users[0].id], [users[1].id]]);
+  });
+
   it('canStart reason drops the unsent message and logs an error entry', async () => {
     const { th, events } = setup({ canStart: () => 'Claude too old' });
     th.enqueue('a', 'user', user('a'));
