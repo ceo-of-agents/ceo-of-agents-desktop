@@ -22,6 +22,8 @@
   --bg-hover: rgba(248, 250, 252, 0.06);
   --bg-press: rgba(248, 250, 252, 0.10);
   --bg-selected: var(--surface);
+  --scrollbar-thumb: rgba(248, 250, 252, 0.16);
+  --scrollbar-thumb-hover: rgba(248, 250, 252, 0.28);
   --wash-teal: rgba(45, 212, 191, 0.08);
   --wash-violet: rgba(167, 139, 250, 0.08);
   --chip-teal: rgba(45, 212, 191, 0.14);

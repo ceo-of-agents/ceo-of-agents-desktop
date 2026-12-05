@@ -1,6 +1,11 @@
 * { box-sizing: border-box; }
 /* The shell never scrolls: only the thread, the side panel and lists scroll inside their own areas. */
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+/* Scrollbars are drawn by the app, never by the system, so their look does not change with the system scroller style. */
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: var(--scrollbar-thumb); border: 2px solid transparent; background-clip: padding-box; border-radius: 999px; min-height: 32px; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 body {
   background: var(--bg);
   color: var(--text);
