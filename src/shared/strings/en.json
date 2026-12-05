@@ -1543,6 +1543,18 @@
   "looks.file.unreadable": "The look file company/looks.yaml could not be read, so default looks are shown.",
   "looks.file.oldFileIgnored": "Old look file ignored",
   "looks.file.askFix": "Ask the chief of staff to fix",
+  "looks.modal.tabs": "Look",
+  "looks.modal.preview": "Preview",
+  "looks.modal.sample": "This is how your messages look.",
+  "looks.icon.all": "All icons",
+  "looks.colour.swatches": "Colour",
+  "looks.colour.wheel": "Hue and saturation",
+  "looks.colour.lightness": "Lightness",
+  "looks.picture.drop": "Drop a picture here",
+  "looks.picture.crop": "Crop the picture",
+  "looks.picture.cropHint": "Drag to move. Arrow keys move, plus and minus zoom.",
+  "looks.picture.zoom": "Zoom",
+  "looks.picture.use": "Use this picture",
   "cos.msg.fixLook": "The app shows a problem with the look of {name} in this hq: {problems}. The look is stored in company/looks.yaml. Please diagnose it, then fix it: this is a plain hq write and needs no decision card. Tell me what you changed.",
   "cos.msg.fixLooksFile": "The app shows a problem with the look file of this hq: {problems}. The looks are stored in company/looks.yaml (schema looks/1; an old departments/<id>/app-look.yaml may still exist and is read only when the new file is absent). Please diagnose it, then fix it: this is a plain hq write and needs no decision card. Tell me what you changed."
 }
