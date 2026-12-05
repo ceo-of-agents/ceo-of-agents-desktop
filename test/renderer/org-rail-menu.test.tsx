@@ -25,7 +25,7 @@ beforeEach(() => {
   onSelect = vi.fn();
   vi.stubGlobal('window', Object.assign(window, { coa: { getOrgIcon: () => Promise.resolve(null) } }));
   act(() =>
-    root.render(<Sidebar orgs={[org('a', 'ACME', null), org('b', 'BOLT', '1-2')]} activeOrgId="a" onSelect={onSelect} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSetIcon={onSetIcon} onRemoveIcon={onRemoveIcon} />),
+    root.render(<Sidebar orgs={[org('a', 'ACME', null), org('b', 'BOLT', '1-2')]} activeOrgId="a" onSelect={onSelect} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={onSetIcon} onRemoveIcon={onRemoveIcon} />),
   );
 });
 afterEach(() => {

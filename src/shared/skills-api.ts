@@ -1,7 +1,7 @@
 // The shapes the Skills backend returns over IPC (`CoaApi` in `types.ts` uses them). Every operation returns a typed result and never
 // throws; a failure is `{ ok: false, reason }` where `reason` is a code with a sentence in `strings/en.json` (`skills.err.<reason>`).
 import type { CheckRecord, CheckStatusResult, ForkState, Skill, SkillFile, SkillSource } from './skills';
-import type { CopyOrigin, RoleMode, SkillsFileProblem, SkillsProblem } from './skills-yaml';
+import type { CopyCheck, CopyOrigin, RoleMode, SkillsFileProblem, SkillsProblem } from './skills-yaml';
 
 export type AccountReason = 'not-signed-in' | 'api-key' | 'oauth-token' | 'third-party' | 'sync-off' | 'command-failed';
 
@@ -205,6 +205,20 @@ export interface RoleSkills {
   drift: DriftItem[];
 }
 
+/** An org copy (an entry of `copies:` in `company/skills.yaml` whose folder exists): where it came from, when, and its state. For the detail of an org skill and for the markers. */
+export interface OrgCopy {
+  /** The folder name (in `.claude/skills` or in `company/skill-drafts`). */
+  name: string;
+  /** `org`: loaded (`.claude/skills`); `draft`: kept in `company/skill-drafts` (loads nowhere). */
+  location: 'org' | 'draft';
+  origin: CopyOrigin;
+  /** `YYYY-MM-DD`. */
+  copied: string;
+  check?: CopyCheck;
+  /** Only for a loaded copy. */
+  fork?: ForkState;
+}
+
 export interface OrgSkills {
   orgId: string;
   /** `org.status: closed`: every write is refused. */
@@ -216,6 +230,8 @@ export interface OrgSkills {
   roles: RoleSkills[];
   /** Names of `company/skill-drafts/*`. */
   drafts: string[];
+  /** Every copy that came from elsewhere and has a folder (loaded or draft). */
+  copies: OrgCopy[];
   /** Names of `.claude/skills/*` that no role uses (the org's skills available on demand). */
   unassigned: string[];
   off: string[];

@@ -3,6 +3,9 @@
 // The `company/skills.yaml` schema is in `skills-yaml.ts`, the role suggestions in `skills-suggest.ts`.
 import { own } from './own';
 
+/** The provider's page for the account's skills (Claude today): where the user adds, changes or removes a personal skill. */
+export const CLAUDE_AI_SKILLS_URL = 'https://claude.ai/customize/skills';
+
 export type SkillProvider = 'claude' | 'codex';
 
 export type SkillSourceKind = 'personal' | 'personal-pending' | 'computer' | 'plugin' | 'org' | 'org-draft' | 'system';
