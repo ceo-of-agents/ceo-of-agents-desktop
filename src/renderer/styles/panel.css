@@ -13,13 +13,15 @@
 .check-state.done { color: var(--status-ok); }
 .check-state.action { color: var(--status-degraded); }
 .check-state.failed { color: var(--status-error); }
+.check-purpose { font-weight: 500; color: var(--text); }
+.check-body .check-actions { margin-top: var(--sp-2); }
 .checklist .btn { flex: none; }
 /* The 20 px status mark: a disc with an ink glyph (done, needs your action, failed), the teal spinner, or a ring. */
 .mark20 { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 50%; color: var(--ink); font: 700 12px / 1 var(--sans); }
 .mark20.done { background: var(--status-ok); }
 .mark20.action { background: var(--status-degraded); }
 .mark20.failed { background: var(--status-error); }
-.mark20.waiting { border: 2px solid var(--connector); }
+.mark20.waiting, .mark20.optional { border: 2px solid var(--connector); }
 .mark20 .lg { width: 16px; height: 16px; }
 .mark20.pop { animation: coa-pop var(--dur-panel) var(--ease-pop); }
 
@@ -157,7 +159,8 @@
 .panel-hint { margin: calc(var(--sp-2) * -1) var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .w-options { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--text); font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
 /* 16 px below the last row: the column gap is 12 px, plus 4 px. */
-.prereqs-foot { align-self: stretch; display: flex; justify-content: flex-end; margin-top: var(--sp-2); }
+.prereqs-foot { align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); margin-top: var(--sp-2); }
+.check-left { font-size: var(--fs-meta); }
 
 /* parent and child items: the child count under a parent, the children nested under a rail */
 .w-group { margin-top: var(--sp-3); }

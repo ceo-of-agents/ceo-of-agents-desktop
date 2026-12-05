@@ -1,9 +1,10 @@
 // Steps 1 to 5: language and profile, purpose and level, name and id, about the org, file language.
 import { useState } from 'react';
 import { t } from '../../shared/strings';
-import { stageKey, stagesFor, aboutVariant, renameOrg, type Draft } from '../create-org-logic';
+import { stageKey, stagesFor, aboutVariant, renameOrg, suggestOrgId, type Draft } from '../create-org-logic';
 import { ChevronRight } from '../icons';
-import { ChoiceField, Notice, TextField } from './fields';
+import { Button } from '../ui/Button';
+import { ChoiceField, LanguageField, Notice, TextField } from './fields';
 import type { StepProps } from './types';
 
 const PURPOSES = ['job', 'product', 'startup', 'company', 'personal'] as const;
@@ -14,7 +15,7 @@ const meaning = (key: string): string => t(`${key}.m`);
 export function LanguageProfileStep({ draft, errors, update }: StepProps) {
   return (
     <>
-      <TextField k="language.chat" errors={errors} value={draft.language.chat} maxLength={2} mono onChange={(v) => update((d) => void (d.language.chat = v))} />
+      <LanguageField k="language.chat" errors={errors} value={draft.language.chat} onChange={(v) => update((d) => void (d.language.chat = v))} />
       <ChoiceField
         k="ceo.profile"
         errors={errors}
@@ -56,9 +57,12 @@ export function NameIdStep({ draft, errors, update }: StepProps) {
   // The id follows the name; it is only asked under "Advanced options", which opens by itself when the id has an error.
   const [shown, setShown] = useState(false);
   const open = shown || 'org.id' in errors;
+  // An id that does not pass comes with one that does, made from the name.
+  const suggestion = 'org.id' in errors ? suggestOrgId(draft.id, draft.name) : '';
   return (
     <>
       <TextField k="org.name" errors={errors} value={draft.name} onChange={(v) => update((d) => renameOrg(d, v))} />
+      {draft.id.trim() !== '' && !open && <p className="co-note">{t('createOrg.idPreview', { id: draft.id.trim() })}</p>}
       <div className="co-advanced">
         <button type="button" className="group-toggle" aria-expanded={open} aria-controls="co-advanced-id" onClick={() => setShown(!open)}>
           <ChevronRight size={10} strokeWidth={2} className={`chev${open ? ' open' : ''}`} />
@@ -66,7 +70,7 @@ export function NameIdStep({ draft, errors, update }: StepProps) {
         </button>
         {open && (
           <div id="co-advanced-id">
-            <TextField k="org.id" errors={errors} value={draft.id} mono maxLength={8} onChange={(v) => update((d) => void (d.id = v))} />
+            <TextField k="org.id" errors={errors} value={draft.id} mono maxLength={8} onChange={(v) => update((d) => void (d.id = v))} below={suggestion && suggestion !== draft.id.trim() ? <IdSuggestion id={suggestion} onUse={() => update((d) => void (d.id = suggestion))} /> : undefined} />
           </div>
         )}
       </div>
@@ -93,5 +97,17 @@ export function AboutStep({ draft, errors, update }: StepProps) {
 }
 
 export function FileLanguageStep({ draft, errors, update }: StepProps) {
-  return <TextField k="language.files" errors={errors} value={draft.language.files} maxLength={2} mono onChange={(v) => update((d) => void (d.language.files = v))} />;
+  return <LanguageField k="language.files" errors={errors} value={draft.language.files} onChange={(v) => update((d) => void (d.language.files = v))} />;
+}
+
+/** "Use ACME": the valid id made from the name, offered under an id that did not pass. */
+export function IdSuggestion({ id, onUse }: { id: string; onUse(): void }) {
+  return (
+    <p className="co-suggest">
+      <span>{t('createOrg.idSuggest', { id })}</span>
+      <Button small onClick={onUse}>
+        {t('createOrg.idUse', { id })}
+      </Button>
+    </p>
+  );
 }

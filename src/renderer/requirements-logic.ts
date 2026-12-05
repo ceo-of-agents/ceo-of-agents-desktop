@@ -1,0 +1,108 @@
+// The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
+// Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
+import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
+import type { PrereqId } from './logic';
+import { prereqMark, type PrereqMark } from './panel-logic';
+
+export type RequirementId = PrereqId | 'github';
+
+/** Where the plugin stands when no org is open (the create wizard): judged by whether its catalog could be read. `ok: false` carries the reason. */
+export interface PluginReady {
+  ok: boolean;
+  error: string | null;
+}
+
+export interface RequirementInput {
+  prereq: PrereqStatus;
+  signIn: SignInState;
+  pluginAction: PluginActionState | null;
+  /** A recheck is running: rows that are not done say "Checking…". */
+  rechecking: boolean;
+  windows: boolean;
+  /** Set when no org is open. `null`: still being read. Absent: the plugin status of an open org is used. */
+  pluginReady?: PluginReady | null;
+}
+
+export interface Requirement {
+  id: RequirementId;
+  /** GitHub only: nothing is blocked by it. */
+  optional: boolean;
+  mark: PrereqMark | 'optional';
+  /** The one line on what it is for. */
+  purposeKey: string;
+  /** What is wrong or fine, with its values. */
+  textKey: string;
+  textVars: Record<string, string | number>;
+  /** A link that fixes it (opened in the browser). */
+  link: { url: string; labelKey: string } | null;
+}
+
+export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
+export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
+
+function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
+  const { claude } = p;
+  const link = { url: CLAUDE_INSTALL_URL, labelKey: 'req.claude.link' };
+  if (!claude.found) return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: {}, link };
+  if (!claude.supported) return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', range: claude.range }, link };
+  return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' }, link: null };
+}
+
+function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
+  const { git } = p;
+  if (git.found && !git.devToolsMissing) return { textKey: 'prereq.git.ok', textVars: { version: git.version ?? '?' }, link: null };
+  if (git.gitForWindowsMissing || (windows && !git.found)) return { textKey: 'req.git.missing.windows', textVars: {}, link: { url: GIT_WINDOWS_URL, labelKey: 'req.git.link' } };
+  if (git.devToolsMissing) return { textKey: 'git.devToolsMissing', textVars: {}, link: null };
+  return { textKey: 'req.git.missing', textVars: {}, link: null };
+}
+
+function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark'> {
+  const { prereq: p, pluginAction } = i;
+  if (i.pluginReady !== undefined) {
+    if (!p.claude.found) return { textKey: 'prereq.plugin.waiting', textVars: {}, mark: 'waiting' };
+    if (i.pluginReady === null) return { textKey: 'prereq.plugin.reading', textVars: {}, mark: 'checking' };
+    return i.pluginReady.ok ? { textKey: 'req.plugin.ready', textVars: {}, mark: 'done' } : { textKey: 'req.plugin.failed', textVars: {}, mark: 'failed' };
+  }
+  const mark = prereqMark('plugin', p, i.signIn, pluginAction, i.rechecking);
+  const plugin = p.plugin;
+  const textKey = !plugin
+    ? 'prereq.plugin.none'
+    : plugin.state === 'ok'
+      ? plugin.source === 'bundled'
+        ? 'prereq.plugin.bundled'
+        : 'prereq.plugin.ok'
+      : plugin.state === 'missing'
+        ? 'prereq.plugin.missing'
+        : plugin.state === 'enabled-not-installed'
+          ? 'prereq.plugin.enabledNotInstalled'
+          : 'prereq.plugin.unknown';
+  return { textKey, textVars: {}, mark };
+}
+
+/** The rows of the requirements screen, in the order the person meets them. GitHub is last and optional. */
+export function requirementRows(i: RequirementInput): Requirement[] {
+  const mark = (id: PrereqId): PrereqMark => prereqMark(id, i.prereq, i.signIn, i.pluginAction, i.rechecking);
+  const signedIn = i.prereq.signedIn;
+  const plugin = pluginRow(i);
+  return [
+    { id: 'claude', optional: false, mark: mark('claude'), purposeKey: 'req.claude.purpose', ...claudeRow(i.prereq, i.windows) },
+    {
+      id: 'signin',
+      optional: false,
+      mark: mark('signin'),
+      purposeKey: 'req.signin.purpose',
+      textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? 'req.signin.no' : 'prereq.signedIn.unknown',
+      textVars: {},
+      link: null,
+    },
+    { id: 'git', optional: false, mark: mark('git'), purposeKey: 'req.git.purpose', ...gitRow(i.prereq, i.windows) },
+    { id: 'plugin', optional: false, purposeKey: 'req.plugin.purpose', link: null, ...plugin },
+    { id: 'github', optional: true, mark: 'optional', purposeKey: 'req.github.purpose', textKey: 'req.github.later', textVars: {}, link: null },
+  ];
+}
+
+/** True when every required row is done (GitHub never counts). */
+export const requirementsMet = (rows: readonly Requirement[]): boolean => rows.every((r) => r.optional || r.mark === 'done');
+
+/** The required rows that are not done yet, in order: the screen can say "2 things left". */
+export const requirementsLeft = (rows: readonly Requirement[]): Requirement[] => rows.filter((r) => !r.optional && r.mark !== 'done');

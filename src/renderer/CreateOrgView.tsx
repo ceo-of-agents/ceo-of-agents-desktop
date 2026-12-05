@@ -2,19 +2,21 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Key
 import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { t } from '../shared/strings';
-import type { OrgSummary } from '../shared/types';
+import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
 import { api } from './api';
 import { CreateOrgStep } from './create-org/CreateOrgStep';
 import { FolderStep } from './create-org/FolderStep';
 import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
+import { StageBar } from './create-org/StageBar';
 import { StepList } from './create-org/StepList';
-import { firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber } from './create-org-flow';
-import { changePurposeOrLevel, emptyDraft, stepsFor, todos, toAnswers, validateStep, type Draft, type PurposePatch, type StepId } from './create-org-logic';
+import { Prereqs } from './Prereqs';
+import { currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber, stepUnlockKey } from './create-org-flow';
+import { changePurposeOrLevel, emptyDraft, stepsFor, todos, toAnswers, validateStep, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
 import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
 import { X } from './icons';
-import { initialState, reducer, threadKey } from './logic';
+import { initialState, isBlocking, reducer, threadKey } from './logic';
 import { Button } from './ui/Button';
 import { BackButton } from './ui/BackButton';
 import { useDismiss, useFocusTrap } from './ui/hooks';
@@ -25,6 +27,8 @@ interface Props {
   open: boolean;
   /** Leaves the view (nothing is kept: answers live in memory only). */
   onClose(): void;
+  /** The app-wide sign-in state (the requirements screen shows it). */
+  signIn: SignInState;
   /** The new hq was added to the app's orgs (`openCos`: also select it and open its chief of staff chat). */
   onFinished(org: OrgSummary, openCos: boolean): void;
 }
@@ -49,15 +53,18 @@ interface Run {
 /** Step changes: the old step fades out (120 ms, 80 ms under reduced motion), then the new one comes in. */
 const fadeMs = (): number => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 80 : 120);
 
-function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const ref = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   // ---- before the run
   const [data, setData] = useState<SetupData | null>(null);
+  const [prereq, setPrereq] = useState<PrereqStatus | null>(null);
   const [prereqError, setPrereqError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  // Both languages start on the system's language (the person can change them).
+  const startDraft = useMemo(() => withSystemLanguage(emptyDraft(), navigator.languages?.length ? navigator.languages : [navigator.language]), []);
+  const [draft, setDraft] = useState<Draft>(startDraft);
   const [current, setCurrent] = useState<StepId>('language-profile');
   const [done, setDone] = useState<StepId[]>([]);
   const [attention, setAttention] = useState<StepId[]>([]);
@@ -84,15 +91,34 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
   const steps = useMemo(() => stepsFor(draft), [draft]);
 
   // ---- prerequisites: before step 1 the app checks what the run needs, so no answer is wasted
+  // Claude Code, sign-in and Git come from the check; the plugin is judged by whether its catalog can be read (the app's own copy counts).
   const checkPrereqs = useCallback(() => {
-    setPrereqError(null);
-    setData(null);
     api()
-      .setupData()
-      .then((r) => ('error' in r ? setPrereqError(r.error) : setData(r)))
-      .catch((e: unknown) => setPrereqError(e instanceof Error ? e.message : String(e)));
+      .checkPrereqs(null, true)
+      .then(async (status) => {
+        const r = await api().setupData();
+        setPrereq(status);
+        if ('error' in r) {
+          setData(null);
+          setPrereqError(r.error);
+        } else {
+          setData(r);
+          setPrereqError(null);
+        }
+      })
+      .catch((e: unknown) => {
+        setPrereq(null);
+        setPrereqError(e instanceof Error ? e.message : String(e));
+      });
   }, []);
   useEffect(checkPrereqs, [checkPrereqs]);
+  // A sign-in that just ended (done or given up) is checked again.
+  const wasSigningIn = useRef(false);
+  useEffect(() => {
+    if (wasSigningIn.current && !signIn.running) checkPrereqs();
+    wasSigningIn.current = signIn.running;
+  }, [signIn.running, checkPrereqs]);
+  const ready = prereq !== null && data !== null && !isBlocking(prereq) && prereq.signedIn === true;
 
   // ---- events of the run: its thread, permission cards and the folder facts
   useEffect(
@@ -149,7 +175,7 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
   const requestClose = () => {
     if (confirm) return;
     if (run && (phase === 'working' || phase === 'asking')) setConfirm('stop');
-    else if (!run && hasAnswers(draft)) setConfirm('discard');
+    else if (!run && hasAnswers(draft, startDraft)) setConfirm('discard');
     else void leave();
   };
 
@@ -319,7 +345,7 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
 
   // ---- keys: Enter in a one-line field and Cmd+Enter anywhere mean Next
   const onKey = (e: KeyboardEvent) => {
-    if (run || prereqError || e.nativeEvent.isComposing) return;
+    if (run || !ready || e.nativeEvent.isComposing) return;
     const el = e.target as HTMLElement;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
@@ -334,11 +360,23 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
   const name = facts?.orgName ?? draft.name.trim() ?? '';
   const stepFolder = pick?.path ?? '';
   const todoCount = todos(draft).length;
-  const showSteps = data !== null && !prereqError;
+  const showSteps = ready;
+  const stage = currentStage({ ready, running: run !== null, phase: phase ?? null });
 
   let main;
-  if (prereqError) {
-    main = (
+  if (!ready) {
+    main = prereq ? (
+      <Prereqs
+        orgId={null}
+        prereq={prereq}
+        signIn={signIn}
+        pluginAction={null}
+        pluginReady={data ? { ok: true, error: null } : prereqError ? { ok: false, error: prereqError } : null}
+        title={t('createOrg.prereqTitle')}
+        subtitle={t('createOrg.prereqText')}
+        onRecheck={checkPrereqs}
+      />
+    ) : prereqError ? (
       <div className="prereqs">
         <h1>{t('createOrg.prereqTitle')}</h1>
         <p className="muted">{t('createOrg.prereqText')}</p>
@@ -353,12 +391,11 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
           </li>
         </ul>
         <div className="prereqs-foot">
+          <span />
           <Button onClick={checkPrereqs}>{t('prereq.checkAgain')}</Button>
         </div>
       </div>
-    );
-  } else if (!data) {
-    main = (
+    ) : (
       <p className="muted" role="status">
         {t('createOrg.loading')}
       </p>
@@ -385,6 +422,7 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
         <h2 className="co-title" tabIndex={-1} ref={titleRef}>
           {title}
         </h2>
+        <p className="co-unlock">{t(stepUnlockKey(current))}</p>
         {current === 'folder' && <p className="co-intro">{t('createOrg.folderText')}</p>}
         {notes[current] && <Notice>{notes[current]}</Notice>}
         {current === 'folder' ? (
@@ -407,6 +445,7 @@ function CreateOrgBody({ state, onClose, onFinished }: Omit<Props, 'open'> & { s
         <BackButton onClick={requestClose} />
         <h2>{t('createOrg.title')}</h2>
       </header>
+      <StageBar current={stage} />
       <div className="co-body">
         {showSteps && <StepList steps={steps} current={current} done={done} attention={failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}
         <div className="co-main" ref={mainRef} onKeyDown={onKey}>
