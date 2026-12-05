@@ -26,7 +26,7 @@ const deps = (mode: string, extra: Record<string, unknown> = {}) => ({ run: fake
 const mkBase = () => fs.mkdirSync(path.join(tmp, 'tmpbase'), { recursive: true });
 
 describe('the check session arguments', () => {
-  const args = checkArgs('haiku');
+  const args = checkArgs('haiku', '/private/var/x/coa-check-1/skill');
   const after = (flag: string): string[] => {
     const i = args.indexOf(flag);
     const out: string[] = [];
@@ -35,7 +35,8 @@ describe('the check session arguments', () => {
   };
   it('allows only Read, Grep and Glob and denies everything that runs or reaches out', () => {
     expect(after('--tools')).toEqual(['Read,Grep,Glob']);
-    expect(after('--allowedTools')).toEqual(CHECK_TOOLS);
+    expect(after('--allowedTools')).toEqual(['Read(//private/var/x/coa-check-1/skill/**)']);
+    expect(after('--allowedTools').some((r) => CHECK_TOOLS.includes(r))).toBe(false);
     expect(after('--disallowedTools')).toEqual(['Skill', 'Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch']);
     expect(CHECK_DENIED_TOOLS).toEqual(after('--disallowedTools'));
     expect(after('--permission-mode')).toEqual(['dontAsk']);
@@ -104,7 +105,8 @@ describe('runCheckSession with the fake claude', () => {
     expect(seen.files).toEqual(['SKILL.md', 'scripts/run.sh']);
     expect(seen.cwd.startsWith(fs.realpathSync(path.join(tmp, 'tmpbase')))).toBe(true);
     expect(seen.cwd).not.toBe(dir);
-    expect(seen.argv).toEqual(checkArgs('haiku'));
+    expect(seen.argv).toEqual(checkArgs('haiku', seen.cwd));
+    expect(seen.argv[seen.argv.indexOf('--allowedTools') + 1]).toBe(`Read(/${seen.cwd}/**)`);
     expect(seen.prompt).toContain('scripts/run.sh');
     expect(seen.env.mds).toBe('1');
     expect(fs.readdirSync(path.join(tmp, 'tmpbase'))).toEqual([]);
