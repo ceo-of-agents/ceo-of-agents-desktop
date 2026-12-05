@@ -574,10 +574,11 @@ export class OrgSession {
       note = '';
     }
     const title = noteTitle(note, notePath);
+    const depId = this.departments().find((d) => d.agent === rec.agent)?.id;
     this.cos.enqueue(
       t('cos.msg.handoff', { persona: rec.persona, role: rec.role, notePath, note: note.trim() }),
       'handoff',
-      { kind: 'handoff', author: rec.persona, text: t('thread.handoffCard', { persona: rec.persona, title }), earlierNote: this.earlierNotes.has(rec.tabId) },
+      { kind: 'handoff', author: rec.persona, text: t('thread.handoffCard', { persona: rec.persona, title }), earlierNote: this.earlierNotes.has(rec.tabId), ...(depId ? { departmentId: depId } : {}) },
       `${HANDOFF_TAG}${rec.tabId}`,
     );
     this.deps.onHandoff?.(this.orgId, rec.persona);

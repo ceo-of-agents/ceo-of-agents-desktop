@@ -2,6 +2,8 @@ import { useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { ClampText } from './ClampText';
+import { LookAvatar } from './LookAvatar';
+import type { ItemOwnerView } from './item-owner';
 import { ChevronRight } from './icons';
 import { ageText } from './logic';
 import { InlineMarkdown } from './Markdown';
@@ -27,6 +29,8 @@ interface Props {
   onAnswer(code: string | null, text?: string): void;
   /** Opens the item on its own (a click on the card outside its buttons, links and controls, or on its code). */
   onOpen?(code: string): void;
+  /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: no avatar. */
+  owner?: ItemOwnerView | null;
   /** A parent with children (plugin "Parent and child items"): how many, whether they are shown, the toggle and the child cards. A card without them is a plain item. */
   group?: { count: number; open: boolean; onToggle(): void; children: ReactNode };
 }
@@ -51,7 +55,7 @@ function ActionButton({ spec, onClick, asText }: { spec: ActionSpec; onClick(): 
 }
 
 /** One waiting item (5.9): what it asks (kind chip), how urgent and old it is, its text, and the actions of its kind. */
-export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, leaving, onAnswer, onOpen, group }: Props) {
+export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, leaving, onAnswer, onOpen, owner, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
   // While the card collapses out, the item is gone and so is its pending state: keep the last one it showed.
   const last = useRef<Pending | undefined>();
@@ -88,6 +92,7 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
   return (
     <div className={`item waiting${onOpen ? ' openable' : ''}${untagged || heading ? ' neutral' : ''}${item.parent ? ' child' : ''}`} onClick={openFromCard}>
       <div className="w-head">
+        {owner && <LookAvatar plain size={20} look={owner.look} name={owner.name} target={owner.target} className="w-owner" />}
         {kindKey && <span className={`chip${heading ? '' : ' kind'}`}>{t(kindKey)}</span>}
         {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
         {item.urgency === 'low' && <span className="muted">{t('waiting.urgency.low')}</span>}

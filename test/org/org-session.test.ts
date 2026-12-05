@@ -227,7 +227,7 @@ describe('OrgSession hand-over', { timeout: 30_000 }, () => {
 
     const cos = org.cos.info().entries;
     const card = cos.find((e) => e.kind === 'handoff');
-    expect(card).toMatchObject({ author: 'Max', text: 'Max handed over: Please merge PR 7' });
+    expect(card).toMatchObject({ author: 'Max', text: 'Max handed over: Please merge PR 7', departmentId: 'engineering' });
 
     // the chat is over: no live thread of any kind, nothing to read or write
     expect(org.thread(`tab:${rec.tabId}`)).toBeNull();

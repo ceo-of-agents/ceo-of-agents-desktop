@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useS
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
+import { LookAvatar } from './LookAvatar';
+import type { ItemOwnerView } from './item-owner';
 import {
   buildDeck, childCountOf, linkChipsOf, moveAnnouncement, moveForKey, moveIndex, newItemCount, newItemsAnnouncement, openingPosition, pendingAnnouncement, pendingStripText,
   positionText, recommendedKey, rememberCode, rememberedCode, resolveFocus, slideLabel, type FocusMove, type FocusPosition,
@@ -30,6 +32,8 @@ interface Props {
   startAt?: { code: string; nonce: number } | null;
   /** Reply and Answer: the view closes and the chief of staff tab opens with the item as a chip in the composer. */
   onReply(code: string | null, text?: string): void;
+  /** Who an item belongs to, for its avatar (absent, or null for an item: no avatar). */
+  ownerOf?(item: WaitingItem): ItemOwnerView | null;
 }
 
 /** The focus view of "Waiting on you": one item at a time, large, over the whole window. */
@@ -45,7 +49,7 @@ type Dir = 'next' | 'previous';
 
 const ACTION_LABEL: Record<string, string> = { approve: 'waiting.approve', decline: 'waiting.decline', done: 'waiting.done', answer: 'waiting.answer', reply: 'waiting.reply' };
 
-function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & { state: 'open' | 'closed' }) {
+function FocusBody({ state, orgId, items, startAt, onClose, onReply, ownerOf }: Props & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const sheet = useRef<HTMLDivElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
@@ -195,7 +199,7 @@ function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & {
               aria-label={slideLabel(pos.index, deck.length, cur.code)}
               tabIndex={-1}
             >
-              <SlideContent item={cur} childCount={childCountOf(items, cur.code)} onOption={(key) => start(cur, 'option', key)} />
+              <SlideContent item={cur} owner={ownerOf?.(cur)} childCount={childCountOf(items, cur.code)} onOption={(key) => start(cur, 'option', key)} />
             </div>
           ) : (
             <div className="fv-empty">
@@ -210,7 +214,7 @@ function FocusBody({ state, orgId, items, startAt, onClose, onReply }: Props & {
           )}
           {leaving && (
             <div key={`out-${leaving.n}`} className="fv-slide fv-leaving" data-dir={leaving.dir} aria-hidden="true" {...({ inert: '' } as object)}>
-              <SlideContent item={leaving.item} childCount={childCountOf(items, leaving.item.code)} onOption={() => undefined} />
+              <SlideContent item={leaving.item} owner={ownerOf?.(leaving.item)} childCount={childCountOf(items, leaving.item.code)} onOption={() => undefined} />
             </div>
           )}
         </div>
@@ -268,7 +272,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** One item, large: meta row, text, status, link chips and, for a decide item, its card. Without `onOption` the options are listed, not buttons. */
-export function SlideContent({ item, childCount, onOption }: { item: WaitingItem; childCount: number; onOption?(key: string): void }) {
+export function SlideContent({ item, childCount, onOption, owner }: { item: WaitingItem; childCount: number; onOption?(key: string): void; owner?: ItemOwnerView | null }) {
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);
   const age = ageText(item.since);
@@ -278,6 +282,7 @@ export function SlideContent({ item, childCount, onOption }: { item: WaitingItem
   return (
     <>
       <div className="fv-meta">
+        {owner && <LookAvatar plain size={20} look={owner.look} name={owner.name} target={owner.target} className="fv-owner" />}
         {kindKey && <span className="chip kind">{t(kindKey)}</span>}
         {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
         {item.urgency === 'low' && <span className="muted fv-low">{t('waiting.urgency.low')}</span>}

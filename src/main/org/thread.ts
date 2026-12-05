@@ -61,6 +61,8 @@ export interface TurnStep {
   detail: string;
   time: string;
   endedAt?: string;
+  /** Agent and Task calls: the raw `subagent_type` of the call input. */
+  agent?: string;
 }
 
 /**
@@ -74,7 +76,7 @@ export function finishSteps(steps: TurnStep[], endMs: number, failed: boolean): 
     const from = new Date(x.time).getTime();
     const last = i + 1 >= steps.length;
     const to = last ? (x.endedAt ? new Date(x.endedAt).getTime() : endMs) : new Date(steps[i + 1].time).getTime();
-    return { text: x.text, detail: x.detail, durationMs: Math.max(0, to - from), ...(failed && last ? { failed: true } : {}) };
+    return { text: x.text, detail: x.detail, durationMs: Math.max(0, to - from), ...(x.agent ? { agent: x.agent } : {}), ...(failed && last ? { failed: true } : {}) };
   });
 }
 
@@ -385,7 +387,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'earlierNote' | 'answers'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'earlierNote' | 'answers' | 'departmentId'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -398,10 +400,10 @@ export class Thread {
    * Sends a message at once (written to Claude Code as soon as the process is there). `display` is the entry shown in the thread (null to show nothing); `images` are the attachments
    * sent to Claude Code and `refs` the same images as stored (the log holds only the refs).
    */
-  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
+  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
     const recent = this.decideFresh();
-    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}) }) : null;
+    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}) }) : null;
     this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();
@@ -723,7 +725,8 @@ export class Thread {
       this.notifyToolUse();
       if (this.turn && !isAppTool(name)) {
         const text = describeTool(name, input, this.o.cwd ?? '');
-        this.turn.steps.push({ id, text, detail: describeDetail(name, input, this.o.cwd), time: this.now().toISOString() });
+        const sub = name === 'Agent' || name === 'Task' ? (input as { subagent_type?: unknown } | null)?.subagent_type : undefined;
+        this.turn.steps.push({ id, text, detail: describeDetail(name, input, this.o.cwd), time: this.now().toISOString(), ...(typeof sub === 'string' && sub ? { agent: sub } : {}) });
         this.turn.current = text;
         this.emitState();
       }

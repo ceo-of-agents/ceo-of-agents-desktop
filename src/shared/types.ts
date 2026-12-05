@@ -88,6 +88,8 @@ export interface DecisionCard {
   options: DecisionOption[];
   recommendation: string;
   proposedBy: string | null;
+  /** The `- needs analysis by:` field (a department id); absent when the card has none. */
+  analysisBy?: string | null;
   /** `escalate: holding` on the card. */
   escalate: boolean;
 }
@@ -295,6 +297,8 @@ export interface ThreadEntry {
   answers?: string[];
   /** Error entries: a button the thread offers next to the error. `askNote`: ask the department to write its handoff note (a hand-over found none). */
   action?: 'askNote';
+  /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
+  departmentId?: string;
 }
 
 /** One step of a finished turn: a plain sentence, plus what a technical reader wants. */
@@ -304,6 +308,8 @@ export interface ActivityStep {
   detail?: string;
   durationMs?: number;
   failed?: boolean;
+  /** Agent and Task calls: the raw `subagent_type` of the call; absent on other steps. */
+  agent?: string;
 }
 
 /** Where a message is: `queued` and `taken` come from Claude Code's lifecycle events, `withdrawn` after "Stop and replace" (Claude Code listed it as cancelled). */

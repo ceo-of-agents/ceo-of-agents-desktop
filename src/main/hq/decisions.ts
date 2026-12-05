@@ -2,7 +2,7 @@ import type { DecisionCard, DecisionOption } from '../../shared/types';
 
 const CARD_RE = /^##\s+([A-Z0-9]+-D\d+)\b/;
 const OPTION_RE = /^-\s+\(([a-z0-9]+)\)\s+(.*\S)\s*$/i;
-const FIELD_RE = /^-\s+(title|proposed_by|escalate)\s*:\s*(.*\S)?\s*$/i;
+const FIELD_RE = /^-\s+(title|proposed_by|needs analysis by|escalate)\s*:\s*(.*\S)?\s*$/i;
 
 type Section = 'context' | 'options' | 'recommendation' | null;
 
@@ -66,6 +66,7 @@ export function parseDecisionCards(md: string): Map<string, DecisionCard> {
         if (f[1].toLowerCase() === 'title') {
           if (value) card.title = value;
         } else if (f[1].toLowerCase() === 'proposed_by') card.proposedBy = value || null;
+        else if (f[1].toLowerCase() === 'needs analysis by') card.analysisBy = value || null;
         else card.escalate = /^holding$/i.test(value);
       }
     } else if (section === 'context') context.push(line);

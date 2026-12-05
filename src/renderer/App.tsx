@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId } from '../shared/types';
+import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
@@ -30,6 +30,7 @@ import { DispatchFocus } from './DispatchFocus';
 import { WaitingFocus } from './WaitingFocus';
 import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
+import { itemOwnerView } from './item-owner';
 import { LooksContext } from './look-context';
 import { lookIconNames, preloadIcons, renderLookIcon } from './look-icon';
 import { LookModal } from './looks/LookModal';
@@ -317,11 +318,14 @@ export function App() {
   const looksCtx = useMemo(() => ({ orgId, openLook }), [orgId, openLook]);
   // The avatars beside the chat's messages: the CEO's (user messages) and the one of whoever answers here.
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
+  // Avatar of a waiting item: only from structured attribution on its decision card; no chart or no owner: none.
+  const ownerOf = useCallback((item: WaitingItem) => itemOwnerView(item, chart, cosName), [chart, cosName]);
   const chatAvatars: ChatAvatars | undefined = useMemo(() => {
     if (!chart) return undefined;
     const dept = chatTab ? chart.departments.find((d) => d.agent === chatTab.agent) : undefined;
     return {
       you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: chart.looks?.ceo.resolved, target: { kind: 'ceo' } },
+      departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, name: d.displayName, look: d.look })),
       self: chatTab
         ? { name: chatTab.persona, look: dept?.look, target: dept ? { kind: 'department', id: dept.id } : undefined }
         : { name: cosName, look: chart.looks?.cos.resolved, target: { kind: 'cos' } },
@@ -704,6 +708,7 @@ export function App() {
             onOpenFocus={() => openFocus()}
             onOpenDispatch={(d) => orgId && setDispatchView({ orgId, dispatch: d })}
             onOpenItem={openItem}
+            ownerOf={ownerOf}
             tip={tip}
             onUseTip={insertTipPhrase}
             onDismissTip={dismissTip}
@@ -771,6 +776,7 @@ export function App() {
           items={waitingItems}
           onClose={closeFocus}
           onReply={answerFromFocus}
+          ownerOf={ownerOf}
         />
       )}
       {decisionView && decisionView.orgId === orgId && (

@@ -91,6 +91,7 @@
   transition: opacity var(--fade-fast) var(--ease-exit), grid-template-rows var(--dur-fold) var(--ease-move) var(--fade-fast);
 }
 .w-head { display: flex; align-items: center; gap: 6px; min-height: 18px; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.w-head .w-owner { flex: none; }
 .w-head .code { font-size: var(--fs-meta); color: var(--text-2); }
 .w-head .age { margin-left: auto; color: var(--text-2); white-space: nowrap; }
 .chip.kind { color: var(--violet); background: var(--wash-violet); border-color: transparent; }
