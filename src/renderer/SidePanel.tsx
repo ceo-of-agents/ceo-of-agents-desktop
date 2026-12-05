@@ -3,7 +3,7 @@ import type { Department, DepartmentLook, Dispatch, Initiative, TabInfo, Tip, Wa
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { DeptTile } from './DeptTile';
-import { DepartmentDispatches } from './DispatchIndicator';
+import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { InitiativeCard } from './InitiativeCard';
 import { InitiativeView } from './InitiativeView';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -384,6 +384,7 @@ export function SidePanel(p: Props) {
     <PanelContext.Provider value={ctx}>
       <div className="panel-shell" data-hidden={p.hidden} id="side-panel">
         <aside className="side-panel" aria-label={t('panel.label')}>
+          <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} />
           <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
           <Initiatives key={`i-${p.orgId}`} cosName={p.cosName} initiatives={p.initiatives} />
           <Departments

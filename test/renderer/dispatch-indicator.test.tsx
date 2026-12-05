@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import path from 'node:path';
-import { DepartmentDispatches, DepartmentDispatchLine, HelpersDispatchLine } from '../../src/renderer/DispatchIndicator';
+import { DepartmentDispatches, DepartmentDispatchLine, HelpersBlock, HelpersDispatchLine } from '../../src/renderer/DispatchIndicator';
 import { OrgChart, type OrgChartProps } from '../../src/renderer/OrgChart';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { Toasts } from '../../src/renderer/Toasts';
@@ -32,7 +32,7 @@ describe('DepartmentDispatches (side panel lines)', () => {
     expect(h).toContain('aria-label="Tasks dispatched to Max"');
     expect(h).toContain('tab-dot dp-pulse');
     expect(text(h)).toBe('Working: Fix the CI · 2 min 5 s');
-    expect(h).not.toContain('<button');
+    expect(h).toContain('aria-expanded="false"'); // the line is a button: a click or Enter shows it whole
   });
   it('done: a static mark (no pulse) and the duration', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'done', endedAt: at(30), startedAt: at(105) })]} name="Max" cosName="Ada" />);
@@ -144,10 +144,12 @@ describe('the side panel row', () => {
     expect(h).toContain('Other');
     expect(h).toContain('Done: ');
   });
-  it('helpers are not a department row', () => {
+  it('helpers are not a department row: they get the chief of staff block at the top, outside the sections', () => {
     const h = panel([d('h', { departmentId: null, agent: 'reader', name: 'reader', description: 'Read logs' })]);
-    expect(h).not.toContain('dp-list');
-    expect(h).not.toContain('Read logs');
+    expect(h).not.toContain('aria-label="Tasks dispatched to');
+    expect(h).toContain('Ada: 1 helper working');
+    expect(h.indexOf('dp-helpers')).toBeLessThan(h.indexOf('Waiting on you'));
+    expect(h.match(/Read logs/g)).toHaveLength(2); // the line and its accessible name
   });
 });
 
@@ -165,5 +167,26 @@ describe('the toast button', () => {
     expect(h).toContain('aria-label="Open Ada&#x27;s thread"');
     expect(h).toContain('class="toast has-action"');
     expect(h).toContain('<div class="toast" role="status">Plain</div>');
+  });
+});
+
+describe('HelpersBlock (chief of staff helpers in the side panel)', () => {
+  const helper = (id: string, patch: Partial<Dispatch> = {}): Dispatch => d(id, { agent: 'reader', departmentId: null, name: 'reader', description: 'Read the app code', ...patch });
+  it('says how many helpers work, under the configured chief of staff name, with one summary each', () => {
+    const h = renderToStaticMarkup(<HelpersBlock cosName="Ada" dispatches={[helper('a', { latest: 'Reading logs.md' }), helper('b', { description: 'Write a record' })]} />);
+    expect(h).toContain('Ada: 2 helpers working');
+    expect(text(h)).toContain('Working: Read the app code. Now: Reading logs.md · 2 min 5 s');
+    expect(text(h)).toContain('Working: Write a record · 2 min 5 s');
+    expect(h).toContain('role="status"');
+  });
+  it('shows a helper that just ended, not one that ended long ago, and a department dispatch never', () => {
+    const justEnded = helper('a', { state: 'failed', endedAt: at(2) });
+    const h = renderToStaticMarkup(<HelpersBlock cosName="Ada" dispatches={[justEnded, helper('b', { state: 'done', endedAt: at(60) }), d('c')]} />);
+    expect(h).toContain('Ada: helpers finished');
+    expect(text(h)).toContain('Failed: Read the app code');
+    expect(text(h)).not.toContain('Fix the CI');
+  });
+  it('renders nothing when no helper runs or just ended', () => {
+    expect(renderToStaticMarkup(<HelpersBlock cosName="Ada" dispatches={[d('c'), helper('a', { state: 'done', endedAt: at(60) })]} />)).toBe('');
   });
 });

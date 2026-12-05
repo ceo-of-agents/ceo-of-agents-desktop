@@ -585,6 +585,35 @@ describe('department chat dispatches', () => {
   });
 });
 
+describe('latest progress line', () => {
+  it('comes from task_progress text and from a sub-agent tool call, one short line, dropped at the end', () => {
+    const { tr, feed, file } = make();
+    feed([start('t1', { description: 'Read the code' }, 'reader'), taskStarted('t1', 'a1', true, { agent: 'reader' })]);
+    expect(tr.list()[0].latest).toBeUndefined();
+    feed([{ kind: 'sub-tool-use', parentToolUseId: 't1', name: 'Read', input: { file_path: '/x/y/notes.md', secret: 'never stored' } }]);
+    expect(tr.list()[0].latest).toBe('Reading notes.md');
+    feed([{ kind: 'task-progress', toolUseId: 't1', description: `  Looking   at the logs ${'x'.repeat(200)}` }]);
+    const latest = tr.list()[0].latest as string;
+    expect(latest.startsWith('Looking at the logs xxx')).toBe(true);
+    expect(latest.length).toBeLessThanOrEqual(100);
+    feed([{ kind: 'sub-tool-use', parentToolUseId: 't1', name: 'mcp__coa__permission_prompt', input: {} }]);
+    expect(tr.list()[0].latest).toBe(latest);
+    feed([{ kind: 'sub-tool-use', parentToolUseId: 'other', name: 'Read', input: { file_path: 'z.md' } }]);
+    expect(tr.list()[0].latest).toBe(latest);
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('never stored');
+    feed([{ kind: 'task-ended', toolUseId: 't1', taskId: 'a1', status: 'completed', notification: true, topLevel: true, background: true }]);
+    expect(tr.list()[0]).toMatchObject({ state: 'done' });
+    expect(tr.list()[0].latest).toBeUndefined();
+  });
+  it('an older dispatches.json without latest still loads, and a saved latest is not read back', () => {
+    const { file } = make();
+    fs.writeFileSync(file, JSON.stringify([{ id: 'x', agent: 'reader', departmentId: null, name: 'reader', description: 'd', background: true, state: 'running', startedAt: '2026-11-18T09:00:00.000Z', lastActivityAt: '2026-11-18T09:00:00.000Z', endedAt: null, latest: 'stale' }]));
+    const tr = new DispatchTracker({ file, departments: () => DEPTS, onChange: () => undefined, onEnded: () => undefined });
+    expect(tr.list()).toMatchObject([{ id: 'x', state: 'unknown' }]);
+    expect(tr.list()[0].latest).toBeUndefined();
+  });
+});
+
 describe('endedNotificationText', () => {
   it('names who and how it ended, never the task description (a notification can show on a locked screen)', () => {
     expect(endedNotificationText({ name: 'Max', state: 'done' })).toBe('Max finished');

@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { ClaudeEvent } from '../claude/stream';
 import type { Dispatch, DispatchBy, DispatchState } from '../../shared/types';
 import { t } from '../../shared/strings';
+import { describeTool, isAppTool } from '../claude/activity';
 
 export interface DispatchTrackerDeps {
   /** JSON file the list is kept in (`<org dataDir>/dispatches.json`). */
@@ -21,6 +22,7 @@ export interface DispatchTrackerDeps {
 
 const MAX_ENTRIES = 50;
 const MAX_DESCRIPTION = 120;
+const MAX_LATEST = 100;
 const ACTIVITY_EVERY_MS = 1000;
 const STATES: readonly string[] = ['running', 'done', 'failed', 'stopped', 'unknown'];
 /** The thread id of the chief of staff (a dispatch without `by`). */
@@ -73,7 +75,11 @@ export class DispatchTracker {
         this.activity(this.find(ev.parentToolUseId, thread) ?? this.findByAgent(ev.agentId, thread));
         break;
       case 'task-progress':
-        this.activity(this.find(ev.toolUseId, thread));
+        this.activity(this.find(ev.toolUseId, thread), ev.description);
+        break;
+      case 'sub-tool-use':
+        // The app's own plain line for the call (never the call's input).
+        if (!isAppTool(ev.name)) this.activity(this.find(ev.parentToolUseId, thread), describeTool(ev.name, ev.input));
         break;
       case 'tool-result': {
         // The answer to a SendMessage says nothing about the agent's run: that has its own task events.
@@ -101,6 +107,7 @@ export class DispatchTracker {
         for (const x of this.items) {
           if (threadOf(x) === thread && x.state === 'running' && !x.background) {
             x.state = 'unknown';
+            delete x.latest;
             changed = true;
           }
         }
@@ -118,6 +125,7 @@ export class DispatchTracker {
     for (const x of this.items) {
       if (threadOf(x) === threadId && x.state === 'running') {
         x.state = 'unknown';
+        delete x.latest;
         changed = true;
       }
     }
@@ -270,6 +278,7 @@ export class DispatchTracker {
       old.state = 'running';
       old.background = ev.background;
       old.endedAt = null;
+      delete old.latest;
       old.startedAt = old.lastActivityAt = this.now().toISOString();
       if (!old.description) old.description = cleanDescription(ev.description);
       this.byTask.set(taskKey(thread, ev.taskId), old.id);
@@ -283,14 +292,17 @@ export class DispatchTracker {
     this.byTask.set(taskKey(thread, ev.taskId), ev.toolUseId);
   }
 
-  private activity(x: Dispatch | undefined): void {
+  private activity(x: Dispatch | undefined, latest?: string): void {
     if (!x || x.state !== 'running') return;
     x.lastActivityAt = this.now().toISOString();
+    const line = latest ? cleanLatest(latest) : '';
+    if (line) x.latest = line;
     this.commit(true);
   }
 
   private end(x: Dispatch, state: Exclude<DispatchState, 'running' | 'unknown'>): void {
     x.state = state;
+    delete x.latest;
     x.endedAt = this.now().toISOString();
     this.commit();
     if (x.departmentId !== null && !x.by) this.d.onEnded({ ...x });
@@ -357,6 +369,7 @@ export class DispatchTracker {
         startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date(0).toISOString(),
         lastActivityAt: typeof r.lastActivityAt === 'string' ? r.lastActivityAt : typeof r.startedAt === 'string' ? r.startedAt : new Date(0).toISOString(),
         endedAt: r.state !== 'running' && typeof r.endedAt === 'string' ? r.endedAt : null,
+        // `latest` is not read back: a saved running item becomes `unknown` and its progress line is stale.
         ...(typeof r.agentId === 'string' && r.agentId ? { agentId: r.agentId } : {}),
         ...(by ? { by } : {}),
       });
@@ -371,6 +384,10 @@ export class DispatchTracker {
 }
 
 const cleanDescription = (v: string): string => v.replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION);
+const cleanLatest = (v: string): string => {
+  const one = v.replace(/\s+/g, ' ').trim();
+  return one.length <= MAX_LATEST ? one : `${one.slice(0, MAX_LATEST - 1).trimEnd()}…`;
+};
 const taskKey = (thread: string, taskId: string): string => `${thread}\u0000${taskId}`;
 const threadOf = (x: Pick<Dispatch, 'by'>): string => (x.by ? x.by.threadId : COS);
 

@@ -5,7 +5,7 @@ import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, nextTabId, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
-import { NO_DISPATCHES, tabHasRunningDispatches } from './dispatch-logic';
+import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
@@ -671,6 +671,7 @@ export function App() {
       <Sidebar
         orgs={state.orgs}
         activeOrgId={orgId}
+        running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
         onSelect={(id) => void loadOrg(id)}
         onAdd={() => void addOrg()}
         onCreate={() => setCreateOpen(true)}

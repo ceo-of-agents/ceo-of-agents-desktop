@@ -38,7 +38,8 @@ export type ClaudeEvent =
   | { kind: 'sub-tool-use'; parentToolUseId: string; name: string; input: unknown }
   /** A top-level agent task started (`task_started` of type local_agent; nested work is dropped). */
   | { kind: 'task-started'; toolUseId: string; taskId: string; agent: string; description: string; background: boolean }
-  | { kind: 'task-progress'; toolUseId: string }
+  /** `description`: Claude Code's own one-line progress text ("Reading the logs"), when it sends one. */
+  | { kind: 'task-progress'; toolUseId: string; description?: string }
   /** A task reached a final status (`task_notification`, or `task_updated` with a final `patch.status`). `status` is Claude Code's word ("completed", "killed", "stopped", ...). */
   | { kind: 'task-ended'; toolUseId: string | null; taskId: string; status: string; /** From `task_notification` (not `task_updated`). */ notification: boolean; /** The task is a top-level agent seen in `task_started`. */ topLevel: boolean; /** That agent ran in the background (`is_backgrounded`). */ background: boolean };
 
@@ -240,7 +241,7 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
         },
       ];
     case 'task_progress':
-      return typeof msg.tool_use_id === 'string' ? [{ kind: 'task-progress', toolUseId: msg.tool_use_id }] : [];
+      return typeof msg.tool_use_id === 'string' ? [{ kind: 'task-progress', toolUseId: msg.tool_use_id, ...(typeof msg.description === 'string' && msg.description.trim() ? { description: msg.description } : {}) }] : [];
     case 'task_notification': {
       if (typeof msg.status !== 'string' || !FINAL_STATUSES.has(msg.status)) return [];
       const taskId = typeof msg.task_id === 'string' ? msg.task_id : '';

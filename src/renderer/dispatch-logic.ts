@@ -221,3 +221,90 @@ export function syncAckMemory(list: Dispatch[], firstSeen: Map<string, number>, 
     } else if (!firstSeen.has(d.id)) firstSeen.set(d.id, nowMs);
   }
 }
+
+// ---------- what is running, in words (side panel and org rail) ----------
+
+/** An ended helper stays in the side panel this long, so the user sees it finish (or fail) before it goes. */
+export const SHOW_ENDED_MS = 6000;
+
+const stripEnd = (v: string): string => v.replace(/[\s.!:;,]+$/, '');
+
+/**
+ * One or two plain sentences on what a dispatch is doing: the task (its description) and, while it runs, the latest
+ * progress line ("Fix the CI. Now: Reading the logs"). Ended and `unknown` ones give the task alone: their progress is
+ * old. Nothing known: an empty string. Built from what the app already receives, no model call.
+ */
+export function dispatchSummary(d: Dispatch): string {
+  const task = shownDescription(d);
+  const latest = d.state === 'running' ? (d.latest ?? '').replace(/\s+/g, ' ').trim() : '';
+  if (!latest) return task;
+  if (!task) return latest;
+  if (task.toLowerCase().includes(latest.toLowerCase())) return task;
+  return t('dispatch.summary.both', { task: stripEnd(task), latest: stripEnd(latest) });
+}
+
+/** A dispatch's line in the side panel with the full summary: "Working: Fix the CI. Now: Reading the logs · 2 min 5 s". */
+export function dispatchPanelText(d: Dispatch, nowMs: number): string {
+  const state = t(`dispatch.state.${d.state}`);
+  const description = dispatchSummary(d);
+  if (d.state === 'unknown') return description ? t('dispatch.lineUnknown', { state, description }) : t('dispatch.lineUnknownBare', { state });
+  const time = durationOf(d, nowMs);
+  return description ? t('dispatch.line', { state, description, time }) : t('dispatch.lineBare', { state, time });
+}
+
+/** The same without the time (it changes every second): the hover text and the accessible name. */
+export function dispatchPanelWords(d: Dispatch): string {
+  const state = t(`dispatch.state.${d.state}`);
+  const description = dispatchSummary(d);
+  return description ? t('dispatch.lineUnknown', { state, description }) : t('dispatch.lineUnknownBare', { state });
+}
+
+/** Ended with a known outcome (not `unknown`). */
+const hasFinished = (d: Dispatch): boolean => isEnded(d);
+
+const endedAgoMs = (d: Dispatch, nowMs: number): number => nowMs - (ms(d.endedAt) ?? ms(d.lastActivityAt) ?? nowMs);
+
+/**
+ * The chief of staff's helpers to show in the side panel: every running one, and one that finished, failed or was stopped
+ * in the last SHOW_ENDED_MS. Oldest first. A department's dispatches are not here (they show under the department).
+ */
+export function shownHelpers(list: Dispatch[], nowMs: number): Dispatch[] {
+  return list
+    .filter((d) => d.departmentId === null && !d.by && (isRunning(d) || (hasFinished(d) && endedAgoMs(d, nowMs) < SHOW_ENDED_MS)))
+    .sort((a, b) => (ms(a.startedAt) ?? 0) - (ms(b.startedAt) ?? 0));
+}
+
+/** Ms until the next shown ended helper has to go; null when none is waiting to go (running ones need no timer of their own). */
+export function nextHideDelayMs(list: Dispatch[], nowMs: number): number | null {
+  let min: number | null = null;
+  for (const d of list) {
+    if (d.departmentId !== null || d.by || !hasFinished(d)) continue;
+    const left = SHOW_ENDED_MS - endedAgoMs(d, nowMs);
+    if (left > 0 && (min === null || left < min)) min = left;
+  }
+  return min;
+}
+
+/**
+ * Calls `onExpire` once the next shown ended helper is due to go (and again for the next one, by being called again with
+ * a new list). `timers` is injectable for tests. Returns the cancel function.
+ */
+export function scheduleHide(list: Dispatch[], nowMs: number, onExpire: () => void, timers: { set: (fn: () => void, ms: number) => unknown; clear: (id: unknown) => void } = { set: (fn, delay) => setTimeout(fn, delay), clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) }): () => void {
+  const delay = nextHideDelayMs(list, nowMs);
+  if (delay === null) return () => undefined;
+  const id = timers.set(onExpire, delay + 20);
+  return () => timers.clear(id);
+}
+
+/** The header of the helpers block: "Ada: 2 helpers working", or "Ada: helpers finished" once none runs. Null when nothing is shown. */
+export function helpersPanelHeader(shown: Dispatch[], cosName: string): string | null {
+  if (shown.length === 0) return null;
+  const running = shown.filter(isRunning).length;
+  return running > 0 ? tn('dispatch.helpersPanel', running, { cosName }) : t('dispatch.helpersPanelEnded', { cosName });
+}
+
+/** Running dispatches of an org, whoever made them: what the rail icon's busy indicator counts. */
+export const runningCount = (list: Dispatch[]): number => list.filter(isRunning).length;
+
+/** The tooltip line and the accessible suffix of a busy rail icon ("2 tasks working"); empty when idle. */
+export const railBusyText = (count: number): string => (count > 0 ? tn('dispatch.rail.busy', count) : '');

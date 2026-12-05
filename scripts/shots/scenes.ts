@@ -1469,6 +1469,36 @@ export function buildScenes(): Scene[] {
     steps: [],
   });
 
+  // Who is working and on what: two helpers of the chief of staff and one department running (ACME, shown), and another
+  // org with work running (the rail icon of BOLT shows the busy mark). The narrow variant is the app's minimum width.
+  const running = (id: string, agent: string, departmentId: string | null, name: string, description: string, latest: string, patch: Partial<Dispatch> = {}): Dispatch => ({
+    id, agent, departmentId, name, description, latest, background: true, state: 'running', startedAt: ago(70_000), lastActivityAt: ago(3000), endedAt: null, ...patch,
+  });
+  const runningWork: Dispatch[] = [
+    running('r1', 'reader', null, 'reader', 'Read the app code for the settings review, then list what changes', 'Reading Settings.tsx'),
+    running('r2', 'worker', null, 'worker', 'Write the record for the approved decision', 'Updating decisions/0042.md', { startedAt: ago(25_000) }),
+    running('r3', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Running the tests', { startedAt: ago(2 * MIN + 5000) }),
+  ];
+  for (const [suffix, width] of [['', undefined], ['-narrow', 960], ['-departments', undefined]] as const) {
+    scenes.push({
+      name: `running-work${suffix}`,
+      state: {
+        ...base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: runningWork } }, { departments, waiting: waitingFull.slice(0, 2), initiatives: initiatives.slice(0, 2) }),
+        orgs: [acmeRail, boltRail, kite],
+        activeOrgId: ORG,
+        views: {
+          [ORG]: emptyView(acmeRail, { departments, waiting: waitingFull.slice(0, 2), initiatives: initiatives.slice(0, 2) }),
+          bolt: emptyView(boltRail),
+          kite: emptyView(kite),
+        },
+        tabs: { [ORG]: [], bolt: [], kite: [] },
+      },
+      events: [{ type: 'dispatches', orgId: 'bolt', dispatches: [running('b1', 'reader', null, 'reader', 'Read the roadmap notes', 'Reading roadmap.md')] }],
+      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.org-busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []), { wait: 400 }],
+      ...(width ? { width } : {}),
+    });
+  }
+
   // An org with its own icon in the rail (company/icon.png in its hq): the image replaces the initials; the other orgs keep theirs.
   const acmeIcon = orgSummary(ORG, 'ACME', { iconStamp: '1700000000000-4096' });
   scenes.push({

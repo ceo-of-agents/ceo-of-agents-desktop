@@ -8,8 +8,8 @@ import type { OrgSummary } from '../../src/shared/types';
 
 const org = (id: string, name: string, waitingCount = 0): OrgSummary => ({ id, name, available: true, waitingCount } as OrgSummary);
 const noop = (): void => undefined;
-const render = (orgs: OrgSummary[], activeOrgId: string | null): string =>
-  renderToStaticMarkup(<Sidebar orgs={orgs} activeOrgId={activeOrgId} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSetIcon={noop} onRemoveIcon={noop} />);
+const render = (orgs: OrgSummary[], activeOrgId: string | null, running?: Record<string, number>): string =>
+  renderToStaticMarkup(<Sidebar orgs={orgs} activeOrgId={activeOrgId} running={running} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSetIcon={noop} onRemoveIcon={noop} />);
 const root = path.resolve(__dirname, '../..');
 
 describe('Sidebar: "My orgs" header', () => {
@@ -80,5 +80,19 @@ describe('Sidebar: strings and styles', () => {
     const css = fs.readFileSync(path.join(root, 'src/renderer/styles/shell.css'), 'utf8');
     const rules = css.split('\n').filter((l) => /sidebar-title|sidebar-divider|app-identity/.test(l)).join('\n');
     expect(rules).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/);
+  });
+});
+
+describe('Sidebar: busy mark', () => {
+  it('shows a mark and an accessible label on every org with running work, active or not', () => {
+    const html = render([org('a', 'ACME'), org('b', 'BOLT'), org('c', 'KITE')], 'a', { b: 2, c: 1 });
+    expect(html.match(/class="org-busy"/g)).toHaveLength(2);
+    expect(html).toContain('aria-label="BOLT, 2 tasks working"');
+    expect(html).toContain('aria-label="KITE, 1 task working"');
+    expect(html).toContain('aria-label="ACME"');
+  });
+  it('shows nothing when idle or without counts', () => {
+    expect(render([org('a', 'ACME')], 'a', { a: 0 })).not.toContain('org-busy');
+    expect(render([org('a', 'ACME')], 'a')).not.toContain('org-busy');
   });
 });
