@@ -9,7 +9,7 @@ import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
 import { SetupManager, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
-import { SETUP_ORG_ID, type SetupAnswers, type SetupState } from '../../src/shared/setup';
+import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
 import { FAKE_ORG, waitFor } from '../org/helpers';
@@ -126,6 +126,41 @@ describe('SetupManager', () => {
     expect(readRules(path.dirname(file))[0]).toMatch(/^Read\(\/\/.*\/\*\*\)$/);
     expect(args[args.indexOf('--plugin-dir') + 1]).toBe(PLUGIN);
     expect((await manager.status(runId))?.answersFile).toBe(file);
+  });
+
+  it('writes an express answers file as it is (mode express, only the given keys) and starts the same init-fleet call', async () => {
+    const express: ExpressAnswers = {
+      schema: 'setup-answers/1',
+      mode: 'express',
+      language: { chat: 'it' },
+      org: { purpose: 'product', name: 'Acme Labs' },
+      departments: 'suggested',
+      models: { cos: 'sonnet', departments: 'opus' },
+    };
+    const r = await manager.start(express, folder);
+    expect('runId' in r).toBe(true);
+    await waitFor(() => logged().includes('init-fleet'));
+    const line = logged().split('\n').find((l) => l.includes('init-fleet')) as string;
+    const content = JSON.parse(line).message.content as Array<{ text: string }> | string;
+    const message = typeof content === 'string' ? content : content[0].text;
+    const m = /^\/ceo-of-agents:init-fleet (\S+)$/.exec(message);
+    expect(m).not.toBeNull();
+    const file = (m as RegExpExecArray)[1];
+    // Nothing is filled in by the app: the plugin applies the defaults, so the file holds just what the person gave or edited.
+    expect(parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      schema: 'setup-answers/1',
+      mode: 'express',
+      language: { chat: 'it' },
+      org: { purpose: 'product', name: 'Acme Labs' },
+      departments: 'suggested',
+      models: { cos: 'sonnet', departments: 'opus' },
+    });
+  });
+  it('an express file skips the holding policies check and still refuses a non-empty folder', async () => {
+    fs.writeFileSync(path.join(folder, 'x.txt'), 'x');
+    const r = await manager.start({ schema: 'setup-answers/1', mode: 'express', language: { chat: 'en' }, org: { purpose: 'job', name: 'Job' }, departments: [] }, folder);
+    expect(r).toEqual({ error: expect.stringContaining('x.txt') });
+    expect(spawns).toBe(0);
   });
 
   it('refuses a second start while one runs, and a concurrent one', async () => {
