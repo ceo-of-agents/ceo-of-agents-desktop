@@ -112,7 +112,7 @@ describe('readLocalConnectors', () => {
           [dir]: {
             mcpServers: {
               zeta: { type: 'http', url: 'https://example.com/mcp?token=SECRET', headers: { Authorization: 'Bearer SECRET' } },
-              alpha: { type: 'stdio', command: 'node', args: ['--key=SECRET'], env: { K: 'SECRET' } },
+              first: { type: 'stdio', command: 'node', args: ['--key=SECRET'], env: { K: 'SECRET' } },
               'bad name': { command: 'x' },
             },
           },
@@ -122,7 +122,7 @@ describe('readLocalConnectors', () => {
     );
     const list = readLocalConnectors(dir, file);
     expect(list).toEqual([
-      { name: 'alpha', transport: 'stdio', target: 'node' },
+      { name: 'first', transport: 'stdio', target: 'node' },
       { name: 'zeta', transport: 'http', target: 'https://example.com/mcp' },
     ]);
     expect(JSON.stringify(list)).not.toContain('SECRET');
