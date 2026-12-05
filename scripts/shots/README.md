@@ -79,7 +79,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-waiting-groups-open` | The same, the first parent expanded: its three children nested under a rail, each with its own kind chip and buttons |
 | `panel-hidden` | The whole side panel hidden from the top bar toggle: the toggle shows the violet badge with the waiting count |
 | `panel-departments` | Departments: Max with a running chat (teal dot), Lena handing over; a closed chat shows nowhere |
-| `panel-showmore` | A long waiting text expanded by "Show more" and a long initiative "Next" line still clamped to 2 lines |
+| `panel-showmore` | A long waiting text expanded by "Show more" |
 | `panel-unparsed-reply` | Reply on the unparsed waiting line: the chip "Replying to:" with the raw line |
 | `panel-long-options` | A decide item with option labels over 32 characters: listed as text, each with an "Option a" button |
 | `waiting-focus-ok` | The focus view of "Waiting on you" opened from the header button: the first item ({ok}, high), position "1 of 5", Approve, Decline, Reply, the hint |
@@ -87,15 +87,13 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `waiting-focus-decide` | The focus view on a decide item with a long card: Context (list), all three options in full with RECOMMENDED on b, Recommendation, "Proposed by Max" with the HOLDING chip, link chips (issue, host); the body scrolls under the fixed header and footer |
 | `waiting-focus-empty` | The only item approved from the focus view: the empty state with a Close button, and the undo strip ("Approving ACME-A1…") in the footer |
 | `panel-undo` | A waiting card 1.5 s into its 4 s undo window: "Approving…", Undo, the shrinking bar |
-| `panel-lower` | Same panel scrolled down: initiatives (2 in progress, 1 on hold, 2 closed, shown) |
-| `panel-initiatives` | The "Initiatives" section alone: the explainer, goal, state and next step per item, and two items (active, on hold) with "Not updated for N days" and "Ask Ada for an update" |
-| `panel-initiative-view` | The title of an initiative clicked: its status page (`readInitiative`) in a dialog with a close button |
+| `panel-lower` | Same panel scrolled down to the departments |
 | `health-green`, `health-syncing`, `health-yellow`, `health-orange`, `health-red`, `health-diverged`, `health-askfix-sent`, `health-pushfail` | The health popover open in each state (ignored rules in a needs-sync popover, a conflict and a divergence with "Ask Ada to fix it" in red, that button disabled after a click, a failing auto push with "Try again") |
 | `health-rules` | Healthy indicator, popover with the one line "8 saved permission rules are ignored", collapsed: Show and Clean up |
 | `health-rules-shown` | The same list shown: "Saved on this computer" (long rule cut with an ellipsis, full text in the tooltip) and "From the hq's committed settings" with the chief of staff note and no Clean up |
 | `health-rules-confirm` | The inline confirm after Clean up: "Remove 6 ignored rules from this org's local settings?", Cancel focused |
 | `prereqs` | Prerequisites screen: Claude Code OK, not signed in, git OK, plugin missing |
-| `empty-org` | Org with an empty thread, nothing waiting, no initiatives or departments |
+| `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |
 | `add-menu` | The rail's "+" opened: the two-item menu ("Create a new org", "Open an existing org") |
 | `create-prereqs` | "Create a new org" when the plugin data cannot be read (`setupData` returns an error): the prerequisites pattern, no steps |

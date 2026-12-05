@@ -24,6 +24,6 @@ Rules (see `CLAUDE.md`):
 | `b-12.mjs` | CoS header, streaming, day separator, queue | 2 |
 | `b-3.mjs` | resume after restart; `DAY_BACK=1`: new session each day | 1 |
 | `b-5.mjs` | permission cards: Always allow writes the rule, Deny | 2 |
-| `b-67.mjs` | Waiting on you (file watch, Approve, Answer), Initiatives Close | 2 |
+| `b-67.mjs` | Waiting on you (file watch, Approve, Answer) | 1 |
 | `b-8.mjs` | department tab, hand over, handoff waiting badge, read-only past chat | 3 |
 | `b-9.mjs` | two orgs in parallel, separate processes and logs | 2 |

@@ -143,7 +143,7 @@ describe('the Waiting header button', () => {
   const panel = (waiting: WaitingItem[], onOpenFocus?: () => void) =>
     renderToStaticMarkup(
       <SidePanel
-        orgId="o1" cosName="Ada" waiting={waiting} initiatives={[]} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false}
+        orgId="o1" cosName="Ada" waiting={waiting} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false}
         onAnswer={noop} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={onOpenFocus}
       />,
     );

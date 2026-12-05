@@ -1,17 +1,15 @@
 import { createContext, Fragment, useCallback, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Department, DepartmentLook, Dispatch, Initiative, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
+import type { Department, DepartmentLook, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { DeptTile } from './DeptTile';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
-import { InitiativeCard } from './InitiativeCard';
-import { InitiativeView } from './InitiativeView';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
 import { Check, ChevronRight, Maximize2, Network } from './icons';
 import { InlineMarkdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import {
-  defaultPanelState, groupInitiatives, isUntagged, isWaitingItem, loadPanelState, savePanelState,
+  defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
 import { groupWaiting, mergeLeaving, type LeavingRow, type WaitingGroup } from './panel-logic';
@@ -27,7 +25,6 @@ interface Props {
   orgId: string;
   cosName: string;
   waiting: WaitingEntry[];
-  initiatives: Initiative[];
   departments: Department[];
   /** org.yaml cannot be read and there is no earlier good read: the list is empty for that reason (the chart shows the error). */
   orgUnreadable?: boolean;
@@ -254,52 +251,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   );
 }
 
-function Initiatives({ cosName, initiatives }: Pick<Props, 'cosName' | 'initiatives'>) {
-  const [showClosed, setShowClosed] = useState(false);
-  const [view, setView] = useState<{ slug: string; title: string; open: boolean } | null>(null);
-  const g = groupInitiatives(initiatives);
-  const count = initiatives.filter((i) => i.state === 'active' || i.state === 'paused').length;
-  const { orgId, expanded, toggleExpanded } = useContext(PanelContext);
-  const item = (i: Initiative) => (
-    <InitiativeCard
-      key={i.slug}
-      i={i}
-      orgId={orgId}
-      cosName={cosName}
-      expanded={!!expanded[`i:${i.slug}`]}
-      onToggleExpanded={() => toggleExpanded(`i:${i.slug}`)}
-      onOpen={() => setView({ slug: i.slug, title: i.title, open: true })}
-    />
-  );
-  return (
-    <section className="panel-section">
-      <SectionHead section="initiatives" title={t('initiatives.title')} count={count} />
-      <Section section="initiatives">
-        <p className="panel-explainer">{t('initiatives.explainer', { cosName })}</p>
-        {initiatives.length === 0 && <p className="panel-empty muted small">{t('initiatives.empty', { cosName })}</p>}
-        {/* Active initiatives sit directly under the section header; the other groups get a sub-header only when they have items. */}
-        {g.inProgress.map(item)}
-        {g.onHold.length > 0 && <h5 className="group-head">{t('initiatives.group.paused')}</h5>}
-        {g.onHold.map(item)}
-        {g.closed.length > 0 && (
-          <>
-            <h5 className="group-head">
-              <button className="group-toggle" aria-expanded={showClosed} aria-controls={`closed-${orgId}`} onClick={() => setShowClosed(!showClosed)}>
-                <Chevron open={showClosed} />
-                {t('initiatives.group.closed', { count: g.closed.length })}
-              </button>
-            </h5>
-            <Fold open={showClosed} id={`closed-${orgId}`}>
-              {g.closed.map(item)}
-            </Fold>
-          </>
-        )}
-      </Section>
-      {view && <InitiativeView orgId={orgId} slug={view.slug} title={view.title} open={view.open} onClose={() => setView({ ...view, open: false })} />}
-    </section>
-  );
-}
-
 function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenChart' | 'onOpenDispatch'>) {
   return (
     <section className="panel-section">
@@ -388,7 +339,6 @@ export function SidePanel(p: Props) {
         <aside className="side-panel" aria-label={t('panel.label')}>
           <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
           <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
-          <Initiatives key={`i-${p.orgId}`} cosName={p.cosName} initiatives={p.initiatives} />
           <Departments
             key={`d-${p.orgId}`}
             departments={p.departments}

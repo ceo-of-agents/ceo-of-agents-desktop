@@ -35,25 +35,16 @@ describe('read', () => {
     expect(isHq(d)).toBe(true);
   });
 
-  it('loadHq reads everything and sorts initiatives by updated desc', () => {
+  it('loadHq reads everything', () => {
     const d = mkHq(path.join(tmp, 'hq'));
     fs.copyFileSync(path.join(FX, 'org.yaml'), path.join(d, 'org.yaml'));
     fs.copyFileSync(path.join(FX, 'CLAUDE.md'), path.join(d, 'CLAUDE.md'));
     fs.mkdirSync(path.join(d, 'company'));
     fs.copyFileSync(path.join(FX, 'state', 'state-sample-2.md'), path.join(d, 'company', 'state.md'));
-    const ini = (slug: string, f: string) => {
-      fs.mkdirSync(path.join(d, 'initiatives', slug), { recursive: true });
-      fs.copyFileSync(path.join(FX, 'initiatives', f), path.join(d, 'initiatives', slug, 'status.md'));
-    };
-    ini('older', 'status-synthetic-paused.md');
-    ini('newer', 'status-sample-1.md');
-    fs.mkdirSync(path.join(d, 'initiatives', 'no-status'));
-    fs.writeFileSync(path.join(d, 'initiatives', 'README.md'), 'index');
     const hq = loadHq(d);
     expect(hq.org.name).toBe('Acme');
     expect(hq.departments.map((x) => x.role)).toEqual(['Engineering', 'Design and brand']);
     expect(hq.waiting).toHaveLength(3);
-    expect(hq.initiatives.map((i) => i.slug)).toEqual(['newer', 'older']);
   });
 
   it('loadHq tolerates missing files', () => {
@@ -61,7 +52,6 @@ describe('read', () => {
     fs.mkdirSync(d);
     const hq = loadHq(d);
     expect(hq.waiting).toEqual([]);
-    expect(hq.initiatives).toEqual([]);
     expect(hq.departments).toEqual([]);
     expect(hq.org.cosName).toBe('Chief of Staff');
   });
@@ -205,10 +195,9 @@ describe('watchHq', () => {
     try {
       fs.writeFileSync(path.join(d, '.git', 'index'), 'x');
       await writeUntil('state', 'company/state.md');
-      await writeUntil('initiatives', 'initiatives/x/status.md');
       await writeUntil('inbox', 'inbox/n.md');
       await writeUntil('org', 'org.yaml');
-      expect([...new Set(seen)].sort()).toEqual(['inbox', 'initiatives', 'org', 'state']);
+      expect([...new Set(seen)].sort()).toEqual(['inbox', 'org', 'state']);
     } finally {
       w.close();
     }

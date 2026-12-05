@@ -84,7 +84,6 @@ describe('SidePanel with Markdown lines', () => {
       orgId="o"
       cosName="Cos"
       waiting={[item, { unparsed: '- **raw** line' }]}
-      initiatives={[{ slug: 's', title: 'The **big** one', state: 'active', updated: null, goal: 'Reach **the** goal', stateText: 'In `flight` now', nextStep: 'Do `x` then [y](https://example.com)' }]}
       departments={[{ id: 'e', agent: 'max', persona: 'Max', role: '**Eng**' } as never]}
       tabs={[]}
       busyTabIds={[]}
@@ -104,15 +103,7 @@ describe('SidePanel with Markdown lines', () => {
     expect(visible).not.toMatch(/\*\*|`|\]\(/);
     expect(html).toContain('<strong>one</strong>');
     expect(html).toContain('<code>state.md</code>');
-    expect(html).toContain('<strong>big</strong>');
     expect(html).toContain('<strong>Eng</strong>');
-    expect(html).toContain('<code>flight</code>');
-    expect(html).toContain('<strong>the</strong>');
-  });
-  it('names the initiatives section and says what it holds', () => {
-    expect(html).toContain('>Initiatives<');
-    expect(html).not.toContain('In progress');
-    expect(html).toContain('Work that spans several sessions or departments. Cos keeps a status page for each one.');
   });
   it('keeps the option label of a button plain and buttons free of links', () => {
     const buttons = html.match(/<button[^>]*>.*?<\/button>/g) ?? [];

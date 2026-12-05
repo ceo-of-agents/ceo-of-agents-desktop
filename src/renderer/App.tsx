@@ -645,7 +645,6 @@ export function App() {
             orgId={orgId}
             cosName={cosName}
             waiting={view?.waiting ?? []}
-            initiatives={view?.initiatives ?? []}
             departments={view?.departments ?? []}
             orgUnreadable={view?.orgUnreadable}
             tabs={tabs}

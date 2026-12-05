@@ -1,7 +1,7 @@
 // Pure logic of the renderer: helpers and the reducer that folds main-process events into one state.
 import type {
   AppUpdateStatus,
-  AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, Initiative, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
+  AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
   EffortLevel, PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
 } from '../shared/types';
 import { t } from '../shared/strings';
@@ -139,23 +139,7 @@ export function nextTabId(ids: string[], current: string, key: string): string |
   return null;
 }
 
-// ---------- initiatives, waiting ----------
-
-export interface InitiativeGroups {
-  inProgress: Initiative[];
-  onHold: Initiative[];
-  closed: Initiative[];
-}
-
-export function groupInitiatives(list: Initiative[]): InitiativeGroups {
-  const g: InitiativeGroups = { inProgress: [], onHold: [], closed: [] };
-  for (const i of list) {
-    if (i.state === 'paused') g.onHold.push(i);
-    else if (i.state === 'done' || i.state === 'dropped') g.closed.push(i);
-    else g.inProgress.push(i);
-  }
-  return g;
-}
+// ---------- waiting ----------
 
 export function isWaitingItem(e: WaitingEntry): e is WaitingItem {
   return 'code' in e;
@@ -621,11 +605,11 @@ export function ageText(since: string | null, now: Date = new Date()): string {
 
 // ---------- side panel state ----------
 
-export type PanelSection = 'waiting' | 'initiatives' | 'departments';
+export type PanelSection = 'waiting' | 'departments';
 export type PanelState = Record<PanelSection, boolean>;
 
 /** Every section open by default. */
-export const defaultPanelState = (): PanelState => ({ waiting: true, initiatives: true, departments: true });
+export const defaultPanelState = (): PanelState => ({ waiting: true, departments: true });
 
 /** Minimal storage the panel state needs (the browser `localStorage` fits). */
 export interface KeyValueStorage {
