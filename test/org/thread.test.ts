@@ -20,7 +20,7 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessionId: string; day: string } | null; fresh?: { idleMs: () => number; sizeTokens?: () => number }; canStart?: () => string | null; now?: () => Date; cwd?: string; onModelSeen?: (m: string) => void; holdRestart?: () => boolean; needsRestart?: () => boolean } = {}) {
+function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessionId: string; day: string } | null; fresh?: { idleMs: () => number; sizeTokens?: () => number }; canStart?: () => string | null; now?: () => Date; cwd?: string; onModelSeen?: (m: string) => void; holdRestart?: (kind?: 'normal' | 'continued') => boolean; needsRestart?: () => boolean } = {}) {
   factory = fakeFactory(dir, opts.env ?? {});
   const events: AppEvent[] = [];
   const store = { stored: opts.stored ?? null, sets: [] as Array<[string, string]>, clears: 0 };
@@ -639,6 +639,28 @@ describe('Thread fresh sessions (the chief of staff)', () => {
       expect(sent.slice(0, 6)).toEqual(['START', 'a', 'b', 'c', 'd', 'START']);
       expect(sent[6].startsWith(MARK)).toBe(true);
       expect(contents(o.th).filter((k) => k.startsWith('session'))).toEqual(['session', 'session:continued']);
+    });
+
+    it('asks holdRestart for the kind of renewal: continued for size, normal for a request; a continued-only hold lets a normal one through', async () => {
+      const kinds: string[] = [];
+      let holdContinued = true;
+      const o = mkSize({ holdRestart: (kind) => (kinds.push(String(kind)), kind === 'continued' && holdContinued) });
+      await turn(o, 'a', 10);
+      await turn(o, 'b', 150_000);
+      o.th.enqueue('c', 'user', user('c'));
+      await idle(o.th);
+      expect(kinds).toContain('continued');
+      expect(kinds).not.toContain('normal');
+      expect(factory.sessions).toHaveLength(1);
+      expect(dividers(o.th)).toHaveLength(1);
+      // a requested (normal) renewal is not held by the continued-only hold
+      kinds.length = 0;
+      o.th.requestNewSession();
+      o.th.enqueue('d', 'user', user('d'));
+      await idle(o.th);
+      expect(kinds).toContain('normal');
+      expect(factory.sessions).toHaveLength(2);
+      holdContinued = false;
     });
 
     it.each([

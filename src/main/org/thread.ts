@@ -125,9 +125,10 @@ export interface ThreadOptions {
   needsRestart?: () => boolean;
   /**
    * While this returns true (background work lives in the process), a new session (`fresh`) and the `needsRestart`
-   * restart wait until it returns false. No dialog: the user just sent a message.
+   * restart wait until it returns false. No dialog: the user just sent a message. `kind` is the renewal asked about:
+   * 'continued' is for context size only, so it may wait for work that has been silent a long time.
    */
-  holdRestart?: () => boolean;
+  holdRestart?: (kind?: 'normal' | 'continued') => boolean;
   /** The MCP servers this thread's process reports changed (a new init with another list). Read them with `connectors`. */
   onConnectors?: () => void;
   /** The busy state may have changed (state emits, and the session's own pending list moving). */
@@ -425,7 +426,7 @@ export class Thread {
     if (!this.o.fresh || this.unanswered.length > 0 || (this.o.canStart?.() ?? null) !== null) return undefined;
     const normal = this.freshDue();
     if (!normal && !this.renewForSize) return undefined;
-    if (this.session && this.o.holdRestart?.()) {
+    if (this.session && this.o.holdRestart?.(normal ? 'normal' : 'continued')) {
       if (normal) this.newSessionRequested = true;
       if (!this.newSessionHeldNoted) {
         this.newSessionHeldNoted = true;

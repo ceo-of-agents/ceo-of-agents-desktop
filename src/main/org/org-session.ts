@@ -186,7 +186,8 @@ export class OrgSession {
       onStream: (ev) => this.tracker.handle(ev),
       onSessionExit: () => this.tracker.sessionExited('cos'),
       // A background agent lives in the process (or its report is still to come): a quiet restart (a new session, changed model or rules) waits until it ends.
-      holdRestart: () => this.tracker.hasRunningBackground('cos') || this.cos.awaitingReport,
+      // A continued session is only for context size, which can wait: any running background agent holds it, however long it has been silent. The stale cutoff of the other renewals only keeps a lost notification from blocking a requested or day-change renewal for ever.
+      holdRestart: (kind) => this.tracker.hasRunningBackground('cos', kind === 'continued' ? Infinity : undefined) || this.cos.awaitingReport,
       onBusyChange: () => deps.onRunningChange?.(),
       onConnectors: () => deps.emit({ type: 'connectors', orgId }),
       emit: deps.emit,
@@ -749,7 +750,7 @@ export class OrgSession {
       },
       onSessionExit: () => this.tracker.sessionExited(key),
       // Background sub-agents live in the process: a quiet restart (a changed model or rules) waits until they end.
-      holdRestart: () => this.tracker.hasRunningBackground(key) || th.awaitingReport,
+      holdRestart: (kind) => this.tracker.hasRunningBackground(key, kind === 'continued' ? Infinity : undefined) || th.awaitingReport,
       onConnectors: () => this.deps.emit({ type: 'connectors', orgId: this.orgId }),
       emit: this.deps.emit,
     });

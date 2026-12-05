@@ -180,6 +180,22 @@ describe('OrgSession tabs', () => {
     expect(factory.resumeIds).toEqual([null, null]);
     expect(org.cos.info().entries.filter((e) => e.kind === 'session')).toHaveLength(2);
   });
+
+  it('a background agent silent for over 15 minutes holds a continued (size) renewal but not a normal one', async () => {
+    const { org } = setup({ FAKE_SID: 'S-COS' });
+    org.send('cos', 'one');
+    await waitFor(() => org.cos.info().entries.some((e) => e.kind === 'assistant'));
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const tracker = (org as any).tracker;
+    const hold = (kind: 'normal' | 'continued'): boolean => (org.cos as any).o.holdRestart(kind);
+    tracker.handle({ kind: 'tool-use', id: 'tu1', name: 'Agent', input: { subagent_type: 'max', description: 'Long job', run_in_background: true } });
+    expect(hold('normal')).toBe(true);
+    expect(hold('continued')).toBe(true);
+    for (const x of tracker.items) x.lastActivityAt = new Date(Date.now() - 16 * 60_000).toISOString();
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    expect(hold('normal')).toBe(false);
+    expect(hold('continued')).toBe(true);
+  });
 });
 
 // Each test spawns real fake-claude processes: on a loaded Windows runner a spawn can stall past the 5 s default.
