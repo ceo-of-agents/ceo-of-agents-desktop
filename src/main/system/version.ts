@@ -16,6 +16,13 @@ export function compareVersions(a: string, b: string): -1 | 0 | 1 {
   return 0;
 }
 
+/** The newer of two versions; either may be null. */
+export function newest(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return compareVersions(a, b) >= 0 ? a : b;
+}
+
 /** min <= v < maxExclusive. */
 export function inRange(v: string, min: string, maxExclusive: string): boolean {
   return compareVersions(v, min) >= 0 && compareVersions(v, maxExclusive) < 0;

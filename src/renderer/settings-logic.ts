@@ -23,6 +23,12 @@ export interface AboutRow {
   mono: boolean;
 }
 
+/** "Installed, v1.2.3" / "Bundled with the app, v1.2.3" / "Development folder, v1.2.3"; null while not known. */
+function pluginInUse(a: AboutInfo): string | null {
+  if (!a.pluginSource || !a.pluginInstalled) return null;
+  return t(`settings.about.pluginInUse.${a.pluginSource}`, { version: a.pluginInstalled });
+}
+
 /** The read-only rows of the About section, in order. A missing value reads "Unknown". */
 export function aboutRows(a: AboutInfo): AboutRow[] {
   const row = (key: string, label: string, v: string | null): AboutRow => ({ key, label: t(label), value: v ?? t('settings.about.unknown'), known: v !== null, mono: true });
@@ -32,6 +38,8 @@ export function aboutRows(a: AboutInfo): AboutRow[] {
     row('claudeRange', 'settings.about.claudeRange', a.claudeRange),
     row('pluginInstalled', 'settings.about.pluginInstalled', a.pluginInstalled),
     row('pluginLatest', 'settings.about.pluginLatest', a.pluginLatest),
+    { ...row('pluginInUse', 'settings.about.pluginInUse', pluginInUse(a)), mono: false },
+    row('pluginBundled', 'settings.about.pluginBundled', a.pluginBundled ?? t('settings.about.pluginBundledNone')),
     row('framework', 'settings.about.framework', a.frameworkVersion),
     row('hq', 'settings.about.hq', a.hqPath),
   ];

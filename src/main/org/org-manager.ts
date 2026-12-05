@@ -19,7 +19,7 @@ import { sessionDeny } from '../claude/session-deny';
 import { checkPrereqs } from '../system/prereqs';
 import { spawnProcess } from '../system/exec';
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
-import { devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
+import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION } from '../config';
@@ -33,7 +33,7 @@ import { emptyChart } from '../hq/org-chart';
 import { endedNotificationText } from './dispatches';
 import { UsageTracker } from '../claude/usage-tracker';
 import { UsageRefresher } from '../claude/usage-refresh';
-import { findPluginDir } from '../setup/plugin-data';
+import { bundledPlugin, findPluginDirOrBundled, type BundledPlugin } from '../system/bundled-plugin';
 import { PluginTipsSource } from '../tips/plugin-tips';
 import { TipsService } from '../tips/service';
 import type { Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
@@ -72,6 +72,8 @@ export interface OrgManagerDeps {
   ledger?: ProcessLedger;
   /** Delay before the one re-read of the hq version when it still lags after the chief of staff's turn (ms, default 3000). */
   updateRecheckMs?: number;
+  /** The copy of the plugin bundled in the app (default: `bundledPlugin`; tests). */
+  bundled?: () => BundledPlugin | null;
 }
 
 export class OrgManager {
@@ -86,6 +88,10 @@ export class OrgManager {
   private readonly updating = new Set<OrgId>();
   /** Orgs with a plugin install running (its action state must not be overwritten by the hq lag warning). */
   private readonly installing = new Set<OrgId>();
+  /** Orgs whose background install of the bundled plugin was started in this run (once per org per run; a retry is the user's). */
+  private readonly backgroundInstalled = new Set<OrgId>();
+  /** A status read that a process start waits for, per org. */
+  private readonly pluginReads = new Map<OrgId, Promise<unknown>>();
   /** Plan usage from every chat's `rate_limit_event` (app-wide: one Claude Code sign-in). */
   readonly usage: UsageTracker;
   /** Reads `claude -p /usage` (no model call) while every chat is idle, and on the user's Refresh. */
@@ -98,8 +104,8 @@ export class OrgManager {
     this.usage = new UsageTracker({ emit: d.emit, notify: d.notify });
     this.tips = new TipsService({
       settings: d.settings,
-      // The plugin is found where `claude plugin list` says it is installed (COA_PLUGIN_DIR in development), the way the setup wizard does.
-      plugin: new PluginTipsSource(async () => (this.claudePath || DEV.pluginDir ? findPluginDir(this.claudePath ?? '') : null)),
+      // The plugin is found where `claude plugin list` says it is installed (COA_PLUGIN_DIR in development), else the bundled copy, the way the setup wizard does.
+      plugin: new PluginTipsSource(async () => (this.claudePath || DEV.pluginDir ? findPluginDirOrBundled(this.claudePath ?? '') : bundledPlugin())),
     });
     this.usageRefresh = new UsageRefresher({
       claudePath: () => (this.canStart() === null ? this.claudePath : null),
@@ -285,6 +291,8 @@ export class OrgManager {
     if (!e) throw new Error('Unknown org.');
     r.session = new OrgSession(orgId, e.path, path.join(this.d.dataDir, 'orgs', orgId), {
       claudePath: () => this.claudePath,
+      pluginDir: () => this.pluginDirFor(orgId),
+      pluginReady: () => this.pluginReady(orgId),
       spawner: this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: e.path }) : undefined,
       settings: () => this.d.settings.get(orgId, e.path),
       userDeny: () => this.d.settings.userDenyRules(),
@@ -399,9 +407,10 @@ export class OrgManager {
   /** `force`: read the plugin list again instead of using the cached one (user asked, or the plugin just changed). */
   async refreshPrereqs(orgId: OrgId | null, force = false): Promise<PrereqStatus> {
     const hqPath = orgId ? (this.registry.get(orgId)?.path ?? null) : null;
-    const p = await checkPrereqs({ hqPath, fetchLatest: () => fetchLatestRelease(), forcePlugin: force });
+    const bundled = this.bundled();
+    const p = await checkPrereqs({ hqPath, fetchLatest: () => fetchLatestRelease(), forcePlugin: force, bundledVersion: bundled?.version ?? null });
     this.claudePath = p.claude.path;
-    if (p.plugin && DEV.pluginDir) p.plugin = devPluginStatus(p.plugin, DEV.pluginDir);
+    if (p.plugin) p.plugin = DEV.pluginDir ? devPluginStatus(p.plugin, DEV.pluginDir) : bundledPluginStatus(p.plugin, bundled);
     this.prereq = p;
     if (orgId) {
       const r = this.runtime(orgId);
@@ -410,7 +419,67 @@ export class OrgManager {
       if (r.lagWatch && !this.updating.has(orgId) && !this.installing.has(orgId) && p.plugin?.state === 'ok') this.refreshHqLagWarning(orgId, r, p.plugin);
     }
     this.d.emit({ type: 'prereq', orgId, status: p });
+    if (orgId && p.plugin?.source === 'bundled') this.startBackgroundInstall(orgId);
     return p;
+  }
+
+  private bundled(): BundledPlugin | null {
+    return this.d.bundled ? this.d.bundled() : bundledPlugin();
+  }
+
+  /**
+   * The one decision on which plugin folder a new process loads with `--plugin-dir`: the development folder, else the
+   * bundled copy, and only while the last status of this org says it is the copy in use (no installed copy was found).
+   * Anything else, an unknown status included, loads none: a second copy next to an installed one is worse than none.
+   */
+  pluginDirFor(orgId: OrgId): string | null {
+    if (DEV.pluginDir) return DEV.pluginDir;
+    return this.rt.get(orgId)?.plugin?.source === 'bundled' ? (this.bundled()?.dir ?? null) : null;
+  }
+
+  /**
+   * A process start waits here until the plugin status of the org is known, so the decision above is not taken on
+   * "never read" (a message sent right after the org opened). With no bundled copy there is nothing to decide: no wait.
+   */
+  private async pluginReady(orgId: OrgId): Promise<void> {
+    if (DEV.pluginDir || !this.bundled() || this.rt.get(orgId)?.plugin || this.canStart() !== null) return;
+    let read = this.pluginReads.get(orgId);
+    if (!read) {
+      read = this.refreshPrereqs(orgId).catch(() => undefined);
+      this.pluginReads.set(orgId, read);
+      void read.finally(() => this.pluginReads.delete(orgId));
+    }
+    await read;
+  }
+
+  /**
+   * The bundled copy runs the org, and the app also installs the plugin at project scope (so the org works from Claude
+   * Code in a terminal too). Once per org per run, in the background: no run guard, no restart (the next message of a chat
+   * drops `--plugin-dir`, see `pluginDirFor`). A failure is not blocking: the status stays 'bundled' and the UI offers a retry.
+   */
+  private startBackgroundInstall(orgId: OrgId): void {
+    const e = this.registry.get(orgId);
+    if (!e || DEV.pluginDir || !this.claudePath || this.canStart() !== null) return;
+    if (this.backgroundInstalled.has(orgId) || this.installing.has(orgId) || this.updating.has(orgId)) return;
+    this.backgroundInstalled.add(orgId);
+    this.installing.add(orgId);
+    const claude = this.claudePath;
+    void (async () => {
+      let res: { ok: boolean; error: string | null; detail?: string | null };
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action: 'install', error: null, background: true } });
+      try {
+        res = await installPlugin(claude, e.path);
+      } catch (err) {
+        res = { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+      this.installing.delete(orgId);
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install')), ...(res.detail ? { detail: res.detail } : {}), background: true } });
+      if (res.ok) {
+        invalidatePluginList(e.path);
+        await this.refreshPrereqs(orgId, true);
+        await this.refreshHealth(orgId, false);
+      }
+    })();
   }
 
   /** The window got focus: when the active org's plugin list is old, read it again (a plugin changed from a terminal). */
@@ -534,10 +603,9 @@ export class OrgManager {
     this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action, error: null } });
     try {
       const res = await fn(this.claudePath, e.path);
-      if (res.ok) {
-        // Load the new plugin: let turns in flight finish, then restart this org's processes.
-        await this.rt.get(orgId)?.session?.restartSessions();
-      }
+      // Load the new plugin: let turns in flight finish, then restart this org's processes. While the bundled copy runs the
+      // chats, no restart: the next message of each chat starts a process without `--plugin-dir` (see `pluginDirFor`).
+      if (res.ok && this.rt.get(orgId)?.plugin?.source !== 'bundled') await this.rt.get(orgId)?.session?.restartSessions();
       this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action, error: res.ok ? null : res.error } });
     } finally {
       this.installing.delete(orgId);

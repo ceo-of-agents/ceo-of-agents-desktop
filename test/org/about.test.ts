@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildAbout } from '../../src/main/org/about';
 import type { PluginStatus, PrereqStatus } from '../../src/shared/types';
 
-const plugin = { installed: '1.4.0', latest: '1.5.0' } as PluginStatus;
+const plugin = { installed: '1.4.0', latest: '1.5.0', source: 'installed', bundledVersion: '1.3.0' } as PluginStatus;
 const prereq = { claude: { found: true, path: '/usr/bin/claude', version: '2.1.327', supported: true, range: '>=2.1.326 <2.2.0' } } as PrereqStatus;
 
 describe('buildAbout', () => {
@@ -13,6 +13,8 @@ describe('buildAbout', () => {
       claudeRange: '>=2.1.326 <2.2.0',
       pluginInstalled: '1.4.0',
       pluginLatest: '1.5.0',
+      pluginSource: 'installed',
+      pluginBundled: '1.3.0',
       frameworkVersion: '1.3.0',
       hqPath: '/tmp/hq',
     });
@@ -25,6 +27,8 @@ describe('buildAbout', () => {
       claudeRange: null,
       pluginInstalled: null,
       pluginLatest: null,
+      pluginSource: null,
+      pluginBundled: null,
       frameworkVersion: null,
       hqPath: '/tmp/hq',
     });

@@ -272,7 +272,7 @@ const prereqOk: PrereqStatus = {
   git: { found: true, version: '2.45.0', devToolsMissing: false },
   plugin: {
     state: 'ok', installed: '0.20.0', latest: '0.20.0', updateAvailable: false, hqFrameworkVersion: '0.20.0', orgUpdateAvailable: false,
-    belowMinimum: false, minimum: '0.14.0', latestCheckFailed: false, dev: false,
+    belowMinimum: false, minimum: '0.14.0', latestCheckFailed: false, dev: false, source: 'installed', bundledVersion: null, updateTarget: null,
   },
   checkedAt: ago(MIN),
 };
@@ -1407,7 +1407,7 @@ export function buildScenes(): Scene[] {
     name: 'settings-about',
     state: {
       ...thread(cosThread({ entries: finishedTurn })),
-      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq' } },
+      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq' } },
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },

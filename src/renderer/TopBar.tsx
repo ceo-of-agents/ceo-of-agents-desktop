@@ -11,7 +11,7 @@ import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 import { StatusMark, type StatusState } from './ui/StatusMark';
 import { Tooltip } from './ui/Tooltip';
-import { appUpdateView, healthLabel, leftoverOnly, pluginActions, pluginBadgeView, shortDateTime } from './logic';
+import { appUpdateView, healthLabel, leftoverOnly, pluginActions, pluginBadgeView, pluginInstallRetry, shortDateTime } from './logic';
 import { usageView } from './usage-view';
 
 const MARKS: Record<HealthStatus['color'], StatusState> = { green: 'ok', yellow: 'attention', orange: 'degraded', red: 'error' };
@@ -158,6 +158,7 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
   }, [action]);
   if (!plugin) return null;
   const show = pluginActions(plugin);
+  const installing = action?.running && action.action === 'install';
   const updating = action?.running && action.action === 'update';
   const view = pluginBadgeView(plugin, action, cosName, showDone);
   return (
@@ -184,6 +185,11 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
       {(show.update || updating) && (
         <Button small loading={updating} loadingLabel={t('plugin.updating')} onClick={() => void api().updateOrg(orgId)}>
           {action?.error ? t('plugin.retry') : t('plugin.update')}
+        </Button>
+      )}
+      {pluginInstallRetry(plugin, action) && (
+        <Button small loading={installing} loadingLabel={t('prereq.plugin.installing')} onClick={() => void api().installPlugin(orgId)}>
+          {t('plugin.retry')}
         </Button>
       )}
       {show.retry && !updating && (

@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BUNDLED_PLUGIN_ENV, bundledPlugin, findBundledPlugin, findPluginDirOrBundled, initBundledPlugin } from '../../src/main/system/bundled-plugin';
+import { mockRunner, ok } from './helpers';
+
+let root: string;
+const writePlugin = (dir: string, version: string | null) => {
+  fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify(version === null ? { name: 'x' } : { name: 'x', version }));
+};
+
+beforeEach(() => {
+  root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-bundled-')));
+  initBundledPlugin(null);
+});
+afterEach(() => {
+  delete process.env[BUNDLED_PLUGIN_ENV];
+  initBundledPlugin(null);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('findBundledPlugin', () => {
+  it('uses the environment override', () => {
+    writePlugin(path.join(root, 'p'), '0.28.0');
+    expect(findBundledPlugin({ env: { [BUNDLED_PLUGIN_ENV]: path.join(root, 'p') }, app: null })).toEqual({ dir: path.join(root, 'p'), version: '0.28.0' });
+  });
+  it('uses Resources/plugin/ceo-of-agents of a packaged build', () => {
+    const resources = path.join(root, 'CEO of Agents.app', 'Contents', 'Resources');
+    const dir = path.join(resources, 'plugin', 'ceo-of-agents');
+    writePlugin(dir, '0.28.0');
+    const app = { execPath: path.join(root, 'CEO of Agents.app', 'Contents', 'MacOS', 'CEO of Agents'), appPath: path.join(resources, 'app'), resourcesPath: resources, isPackaged: false };
+    expect(findBundledPlugin({ env: {}, app })).toEqual({ dir, version: '0.28.0' });
+  });
+  it('finds nothing in an unpackaged run, or without a manifest version', () => {
+    const resources = path.join(root, 'res');
+    writePlugin(path.join(resources, 'plugin', 'ceo-of-agents'), '0.28.0');
+    expect(findBundledPlugin({ env: {}, app: { execPath: '/x/electron', appPath: '/x/app', resourcesPath: resources, isPackaged: false } })).toBeNull();
+    expect(findBundledPlugin({ env: {}, app: null })).toBeNull();
+    writePlugin(path.join(root, 'nov'), null);
+    expect(findBundledPlugin({ env: { [BUNDLED_PLUGIN_ENV]: path.join(root, 'nov') }, app: null })).toBeNull();
+    expect(findBundledPlugin({ env: { [BUNDLED_PLUGIN_ENV]: path.join(root, 'missing') }, app: null })).toBeNull();
+    // packaged (isPackaged true) but the build holds no plugin
+    expect(findBundledPlugin({ env: {}, app: { execPath: '/x/app', appPath: '/x/app', resourcesPath: path.join(root, 'empty'), isPackaged: true } })).toBeNull();
+  });
+});
+
+describe('bundledPlugin and findPluginDirOrBundled', () => {
+  it('looks up once per run', () => {
+    writePlugin(path.join(root, 'p'), '0.28.0');
+    process.env[BUNDLED_PLUGIN_ENV] = path.join(root, 'p');
+    expect(bundledPlugin()?.version).toBe('0.28.0');
+    writePlugin(path.join(root, 'p'), '0.29.0');
+    expect(bundledPlugin()?.version).toBe('0.28.0');
+  });
+  it('falls back to the bundled copy only when no installed copy is found', async () => {
+    writePlugin(path.join(root, 'bundled'), '0.28.0');
+    process.env[BUNDLED_PLUGIN_ENV] = path.join(root, 'bundled');
+    const none = mockRunner(() => ok('[]'));
+    expect(await findPluginDirOrBundled('/c', none.runner)).toEqual({ dir: path.join(root, 'bundled'), version: '0.28.0' });
+    const installed = path.join(root, 'installed');
+    writePlugin(installed, '0.20.0');
+    const one = mockRunner(() => ok(JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.20.0', installPath: installed }])));
+    expect(await findPluginDirOrBundled('/c', one.runner)).toEqual({ dir: installed, version: '0.20.0' });
+  });
+});

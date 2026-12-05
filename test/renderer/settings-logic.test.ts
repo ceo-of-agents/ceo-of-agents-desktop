@@ -35,22 +35,31 @@ describe('aboutRows', () => {
     claudeRange: '>=2.1.326 <2.2.0',
     pluginInstalled: '1.4.0',
     pluginLatest: '1.5.0',
+    pluginSource: 'installed',
+    pluginBundled: null,
     frameworkVersion: '1.3.0',
     hqPath: '/tmp/hq',
   };
-  it('lists the seven rows in order, all known', () => {
+  it('lists the nine rows in order, all known', () => {
     const rows = aboutRows(full);
-    expect(rows.map((r) => r.key)).toEqual(['app', 'claude', 'claudeRange', 'pluginInstalled', 'pluginLatest', 'framework', 'hq']);
-    expect(rows.map((r) => r.value)).toEqual(['0.3.0', '2.1.327', '>=2.1.326 <2.2.0', '1.4.0', '1.5.0', '1.3.0', '/tmp/hq']);
+    expect(rows.map((r) => r.key)).toEqual(['app', 'claude', 'claudeRange', 'pluginInstalled', 'pluginLatest', 'pluginInUse', 'pluginBundled', 'framework', 'hq']);
+    expect(rows.map((r) => r.value)).toEqual(['0.3.0', '2.1.327', '>=2.1.326 <2.2.0', '1.4.0', '1.5.0', 'Installed, v1.4.0', 'None', '1.3.0', '/tmp/hq']);
     expect(rows.every((r) => r.known)).toBe(true);
   });
   it('shows Unknown for a value the main process does not know', () => {
     const rows = aboutRows({ ...full, claudeVersion: null, claudeRange: null, pluginInstalled: null, pluginLatest: null, frameworkVersion: null });
     const unknown = t('settings.about.unknown');
     expect(unknown).toBe('Unknown');
-    expect(rows.filter((r) => !r.known).map((r) => r.key)).toEqual(['claude', 'claudeRange', 'pluginInstalled', 'pluginLatest', 'framework']);
+    expect(rows.filter((r) => !r.known).map((r) => r.key)).toEqual(['claude', 'claudeRange', 'pluginInstalled', 'pluginLatest', 'pluginInUse', 'framework']);
     expect(rows.filter((r) => !r.known).every((r) => r.value === unknown)).toBe(true);
     expect(rows.find((r) => r.key === 'app')?.value).toBe('0.3.0');
+  });
+  it('says which plugin copy is in use and which one the build bundles', () => {
+    const value = (a: Partial<typeof full>, key: string) => aboutRows({ ...full, ...a }).find((r) => r.key === key)?.value;
+    expect(value({ pluginSource: 'bundled', pluginInstalled: '0.28.0', pluginBundled: '0.28.0' }, 'pluginInUse')).toBe('Bundled with the app, v0.28.0');
+    expect(value({ pluginSource: 'bundled', pluginInstalled: '0.28.0', pluginBundled: '0.28.0' }, 'pluginBundled')).toBe('0.28.0');
+    expect(value({ pluginSource: 'dev', pluginInstalled: '0.29.0' }, 'pluginInUse')).toBe('Development folder, v0.29.0');
+    expect(value({ pluginSource: null }, 'pluginInUse')).toBe('Unknown');
   });
 });
 

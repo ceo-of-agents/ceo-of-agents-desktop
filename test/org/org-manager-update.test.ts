@@ -12,7 +12,7 @@ vi.mock('../../src/main/system/plugin', async (orig) => ({ ...(await orig<typeof
 import { OrgManager } from '../../src/main/org/org-manager';
 
 const plugin = (over: Partial<PluginStatus> = {}): PluginStatus => ({
-  state: 'ok', installed: '1.2.0', latest: '1.3.0', updateAvailable: true, hqFrameworkVersion: '1.1.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, ...over,
+  state: 'ok', installed: '1.2.0', latest: '1.3.0', updateAvailable: true, hqFrameworkVersion: '1.1.0', orgUpdateAvailable: false, belowMinimum: false, minimum: '1.0.0', latestCheckFailed: false, dev: false, source: 'installed', bundledVersion: null, updateTarget: null, ...over,
 });
 const prereq = (p: PluginStatus | null): PrereqStatus => ({ claude: { found: true, path: 'claude', version: '2.0.0', supported: true, range: '>=2' }, signedIn: true, git: { found: true }, plugin: p }) as unknown as PrereqStatus;
 

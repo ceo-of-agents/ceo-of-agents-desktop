@@ -44,6 +44,13 @@ export interface OrgSessionDeps {
   settings: () => Settings;
   /** Deny rules from the user's own Claude Code settings, already anchored (default: none). */
   userDeny?: () => string[];
+  /**
+   * The plugin folder to load with `--plugin-dir` for the next process, or null (default: null). One decision for all
+   * threads: the development folder, else the bundled copy when it is the one in use, else none.
+   */
+  pluginDir?: () => string | null;
+  /** Resolves when the plugin status of this org is known (the start of a process waits for it; default: at once). */
+  pluginReady?: () => Promise<void>;
   /** The user's own artifact switches (`SettingsStore.userArtifactSettings()`), read at each process start (default: none). */
   userArtifactSettings?: () => unknown;
   broker: PermissionBroker;
@@ -119,7 +126,7 @@ export class OrgSession {
   private readonly sessions: SessionStore;
   private readonly tabsFile: string;
   /** Model, effort, permission mode and rule lists each thread's latest process was started with, by thread id. */
-  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode }>();
+  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null }>();
   /** The user's model and effort choice per chat. */
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
@@ -170,6 +177,7 @@ export class OrgSession {
       cwd: this.hqPath,
       logFile: path.join(dataDir, 'cos.jsonl'),
       makeSession: (resumeId) => this.makeSession('cos', resumeId, null),
+      beforeStart: deps.pluginReady,
       sessions: {
         get: () => this.sessions.get('cos'),
         set: (id, day) => this.sessions.set('cos', id, day),
@@ -733,6 +741,7 @@ export class OrgSession {
       cwd: this.hqPath,
       logFile: path.join(this.dataDir, 'tabs', `${tabId}.jsonl`),
       makeSession: (resumeId) => this.makeSession(key, resumeId, rec.agent),
+      beforeStart: this.deps.pluginReady,
       sessions: {
         get: () => this.sessions.get(key),
         set: (id, day) => this.sessions.set(key, id, day),
@@ -819,7 +828,8 @@ export class OrgSession {
     // A pattern such as mcp__* also denies the app's own permission tool: forbidden wins, and a denied prompt tool fails closed.
     if (coversPermissionPrompt(forbidden)) console.warn('a forbidden connector pattern also covers mcp__coa__permission_prompt: permission prompts are denied in this org');
     const permissionMode = this.deps.settings().permissionMode;
-    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut });
+    const pluginDir = this.pluginDir();
+    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir });
     // No server definition of the user's goes on the command line: only deny rules, server names to keep out and the app's own server.
     // Locked: also `--strict-mcp-config` (only the app's own server loads, so the permission prompt tool still works) and claude.ai off.
     const launch = mcpLaunch(rules.deny, keptOut, locked);
@@ -832,11 +842,25 @@ export class OrgSession {
       agent,
       model: run.model,
       effort: run.effort,
-      pluginDir: DEV.pluginDir,
+      pluginDir,
       allowedTools: rules.allow,
       disallowedTools: rules.deny,
     });
     return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...launch.env }) });
+  }
+
+  /** The plugin folder for the next process (see `OrgSessionDeps.pluginDir`). */
+  private pluginDir(): string | null {
+    return this.deps.pluginDir ? this.deps.pluginDir() : DEV.pluginDir;
+  }
+
+  /**
+   * The Read rule for the bundled plugin folder, only while that copy is the one loaded (it lies outside the hq, so Claude
+   * Code would ask a card for every Read of its files). The development folder gets none: it was never given one.
+   */
+  private pluginReadRule(): string | null {
+    const dir = this.pluginDir();
+    return dir && dir !== DEV.pluginDir ? `Read(/${toRulePath(dir)}/**)` : null;
   }
 
   /**
@@ -860,8 +884,9 @@ export class OrgSession {
     const allow = filterHqAllowRules(hq, this.hqPath).kept;
     const d = sessionDeny(this.hqPath, this.deps.userDeny?.() ?? []);
     const toolsLock = agent === null ? null : agentToolsLine(this.hqPath, agent).lock;
+    const pluginRule = this.pluginReadRule();
     return {
-      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...allow.map((r) => anchorPathRule(r, this.hqPath))])],
+      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath))])],
       deny: d.deny,
       forbidden: d.forbidden,
       problems: d.problems,
@@ -911,6 +936,7 @@ export class OrgSession {
     const now = this.runFor(agent, threadId);
     if (started.model !== now.model || started.effort !== now.effort) return true;
     if (started.permissionMode !== this.deps.settings().permissionMode) return true;
+    if (started.pluginDir !== this.pluginDir()) return true;
     const { allow, deny, locked, keptOut } = this.ruleDetail(agent);
     if (started.locked !== locked || JSON.stringify(started.keptOut) !== JSON.stringify(keptOut)) return true;
     return JSON.stringify(started.rules) !== JSON.stringify({ allow, deny });

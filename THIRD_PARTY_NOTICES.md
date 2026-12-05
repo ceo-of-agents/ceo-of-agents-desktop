@@ -79,3 +79,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## ceo-of-agents plugin
+
+The app ships a copy of the ceo-of-agents Claude Code plugin (https://github.com/ceo-of-agents/ceo-of-agents-core), fetched at the version pinned in `plugin-pin.json` and placed in the app's resources folder (`plugin/ceo-of-agents`). It is used under the MIT License; its full licence text is the `LICENSE` file inside that folder.

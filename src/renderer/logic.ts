@@ -191,9 +191,11 @@ export function pluginLabel(s: PluginStatus | null | undefined): string {
   if (s.state !== 'ok') return t('plugin.label.notInstalled');
   if (!s.installed) return t('plugin.label.unknown');
   const hq = s.hqFrameworkVersion;
-  if (!s.dev && s.updateAvailable && s.latest) return t('plugin.label.updatePlugin', { installed: s.installed, latest: s.latest });
+  const target = s.updateTarget ?? s.latest;
+  if (!s.dev && s.updateAvailable && target) return t('plugin.label.updatePlugin', { installed: s.installed, latest: target });
   if (s.orgUpdateAvailable && hq) return t('plugin.label.updateHq', { org: hq, installed: s.installed });
   if (s.dev) return t('plugin.label.dev', { version: s.installed });
+  if (s.source === 'bundled') return t('plugin.label.bundled', { version: s.installed });
   if (s.managed) return t('plugin.label.managed', { version: s.installed });
   if (s.latestCheckFailed) return t('plugin.label.latestUnknown', { installed: s.installed });
   return t('plugin.label', { version: s.installed });
@@ -203,7 +205,12 @@ export function pluginLabel(s: PluginStatus | null | undefined): string {
 export function pluginActions(s: PluginStatus | null | undefined): { update: boolean; retry: boolean } {
   if (!s || s.state !== 'ok') return { update: false, retry: false };
   const update = (!s.dev && s.updateAvailable) || s.orgUpdateAvailable;
-  return { update, retry: !update && !s.dev && s.latestCheckFailed };
+  return { update, retry: !update && !s.dev && s.source !== 'bundled' && s.latestCheckFailed };
+}
+
+/** The Retry of the install while the bundled copy is in use: after a failed background install, and while the retry runs. */
+export function pluginInstallRetry(s: PluginStatus | null | undefined, action: PluginActionState | null | undefined): boolean {
+  return s?.source === 'bundled' && action?.action === 'install' && (!!action.error || (action.running && !action.background));
 }
 
 /** What the plugin badge shows next to the Update button. */
@@ -221,9 +228,14 @@ export function pluginStepLabel(step: PluginActionState['step'], cosName: string
 
 /**
  * One state for the badge: the running step, the error, "Updated" (`showDone`, for a moment after success) or the version label.
- * Only the one Update (`action: 'update'`) counts; an install shows its own state elsewhere.
+ * The one Update (`action: 'update'`) counts; an install shows its own state elsewhere, except while the bundled copy is in use (see below).
  */
 export function pluginBadgeView(plugin: PluginStatus | null | undefined, action: PluginActionState | null | undefined, cosName: string, showDone: boolean): PluginBadgeView {
+  // The bundled copy is in use: its install (started by the app, or the user's retry) shows only a failure, in plain words.
+  if (plugin?.source === 'bundled' && action?.action === 'install') {
+    if (action.running) return action.background ? { kind: 'label', text: pluginLabel(plugin) } : { kind: 'step', text: t('prereq.plugin.installing') };
+    if (action.error) return { kind: 'error', text: t('plugin.bg.failed'), detail: [action.error, action.detail].filter(Boolean).join('\n') };
+  }
   const a = action?.action === 'update' ? action : null;
   if (a?.running) return { kind: 'step', text: pluginStepLabel(a.step, cosName) ?? t('plugin.updating') };
   if (a?.error) return { kind: 'error', text: a.error, ...(a.detail ? { detail: a.detail } : {}) };

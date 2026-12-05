@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ensurePlugin } from './fetch-plugin.mjs';
 
 const APP_NAME = 'CEO of Agents';
 const BUNDLE_ID = 'io.github.iamgiolaga.ceo-of-agents';
@@ -38,6 +39,10 @@ writeFileSync(
   join(appRes, 'package.json'),
   JSON.stringify({ name: pkg.name, productName: pkg.productName ?? APP_NAME, version: pkg.version, main: pkg.main }, null, 2) + '\n',
 );
+
+// The plugin at the pinned version (plugin-pin.json), copied before the ad-hoc signing so the signature covers it.
+// The app loads it with --plugin-dir when no installed copy is found (src/main/system/bundled-plugin.ts).
+cpSync(ensurePlugin(), join(resources, 'plugin', 'ceo-of-agents'), { recursive: true });
 
 console.log('3/6 icon');
 rmSync(join(resources, 'electron.icns'), { force: true });

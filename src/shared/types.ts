@@ -480,7 +480,15 @@ export interface PluginStatus {
   latestCheckFailed: boolean;
   /** COA_PLUGIN_DIR is in use: the plugin comes from a folder, not from the marketplace. */
   dev: boolean;
+  /** Which copy a session loads: an installed one, the one bundled with the app (`--plugin-dir`), the development folder; null when none (or not known). */
+  source: PluginSource | null;
+  /** Version of the copy bundled with this build, null when the build has none. */
+  bundledVersion: string | null;
+  /** The version an Update brings the installed copy to: the newer of `latest` and `bundledVersion` (null when both are unknown). */
+  updateTarget: string | null;
 }
+
+export type PluginSource = 'installed' | 'bundled' | 'dev';
 
 export interface PrereqStatus {
   claude: ClaudeStatus;
@@ -522,6 +530,8 @@ export type PluginActionState = {
   step?: PluginUpdateStep | null;
   /** True on the final emit of a successful update. */
   done?: boolean;
+  /** An install the app started on its own (the bundled copy is in use): quiet while it runs, a plain message with a Retry when it fails. */
+  background?: boolean;
 };
 
 // ---------- hq health ----------
@@ -706,6 +716,10 @@ export interface AboutInfo {
   /** From what the app already knows for this org (no network call). */
   pluginInstalled: string | null;
   pluginLatest: string | null;
+  /** Which copy is in use for this org and its version; null source = not known. */
+  pluginSource: PluginSource | null;
+  /** Version of the copy bundled with this build, null when there is none. */
+  pluginBundled: string | null;
   /** framework_version in the org's org.yaml. */
   frameworkVersion: string | null;
   hqPath: string;

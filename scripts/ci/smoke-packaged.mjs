@@ -5,11 +5,19 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const exe = process.argv[2];
 if (!exe || !existsSync(exe)) {
   console.error(`usage: node scripts/ci/smoke-packaged.mjs <path-to-exe> (not found: ${exe ?? 'no argument'})`);
+  process.exit(1);
+}
+// The plugin bundled in the app (see scripts/fetch-plugin.mjs and the package scripts) must be in the packaged app.
+const mac = /^(.+\.app)\/Contents\/MacOS\//.exec(exe.replaceAll('\\', '/'));
+const resourcesDir = mac ? join(mac[1], 'Contents', 'Resources') : join(dirname(exe), 'resources');
+const pluginManifest = join(resourcesDir, 'plugin', 'ceo-of-agents', '.claude-plugin', 'plugin.json');
+if (!existsSync(pluginManifest)) {
+  console.error(`the bundled plugin is missing from the packaged app (${pluginManifest})`);
   process.exit(1);
 }
 const TIMEOUT_MS = 120_000;

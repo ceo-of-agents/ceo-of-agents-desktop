@@ -192,7 +192,7 @@ export function prereqMark(id: PrereqId, p: PrereqStatus, signIn: SignInState, p
     return rechecking ? 'checking' : 'action';
   }
   if (id === 'plugin') {
-    if (pluginAction?.running && pluginAction.action === 'install') return 'checking';
+    if (pluginAction?.running && pluginAction.action === 'install' && !pluginAction.background) return 'checking';
     if (ok === true) return 'done';
     if (pluginAction?.error || p.plugin?.state === 'unknown') return 'failed';
     if (ok === null) return 'waiting';
