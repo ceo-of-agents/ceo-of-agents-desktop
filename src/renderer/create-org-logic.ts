@@ -3,7 +3,7 @@
 // The questions, their order and their rules come from the plugin (skills/init-fleet/SKILL.md, schemas/setup-answers.yaml); this
 // module holds no question wording: it returns i18n keys (`createOrg.q.<schemaKey>`, `createOrg.h.<schemaKey>`, `createOrg.err.*`, `createOrg.o.*`).
 import { languageName, systemLanguage } from '../shared/languages';
-import type { GateTier, ModelTier, OrgLevel, OrgPurpose, SetupAnswers, SetupData, SetupDepartment, SetupRepo } from '../shared/setup';
+import type { ExistingAnswer, GateTier, ModelTier, OrgLevel, OrgPurpose, SetupAnswers, SetupData, SetupDepartment, SetupRepo } from '../shared/setup';
 import { cleanAnswers, SETUP_SCHEMA } from '../shared/setup';
 import { isWindows } from './platform';
 
@@ -86,6 +86,10 @@ export interface Draft {
   mode: 'express' | 'advanced' | null;
   /** Express only: the suggested departments of the purpose, or a pick from the list. Null: not answered. */
   expressDepartments: 'suggested' | 'pick' | null;
+  /** The first choice: start fresh, or "I already have a system". Null: not chosen yet. */
+  existing: 'fresh' | 'existing' | null;
+  /** "I already have a system" only: the notes folder picked with the system picker, or no notes folder. Null mode: not answered. */
+  notes: { mode: 'picked' | 'none' | null; path: string };
 }
 
 const blankDeferrable = (): Deferrable => ({ mode: null, value: '' });
@@ -120,6 +124,8 @@ export function emptyDraft(): Draft {
     enablePlugin: null,
     mode: null,
     expressDepartments: null,
+    existing: null,
+    notes: { mode: null, path: '' },
   };
 }
 
@@ -135,7 +141,7 @@ export type AdvancedStepId = (typeof STEP_IDS)[number];
 /** The express path: its four questions, then its summary of defaults (Folder is shared with the full wizard). */
 export const EXPRESS_STEP_IDS = ['x-language', 'x-purpose', 'x-name', 'x-departments', 'x-summary', 'folder'] as const;
 /** Screens only express uses: the choice of way, and the plugin question opened from "Edit" on the express summary. */
-export type ExpressOnlyStepId = 'mode' | 'x-language' | 'x-purpose' | 'x-name' | 'x-departments' | 'x-summary' | 'x-plugin';
+export type ExpressOnlyStepId = 'start' | 'existing' | 'mode' | 'x-language' | 'x-purpose' | 'x-name' | 'x-departments' | 'x-summary' | 'x-plugin';
 export type StepId = AdvancedStepId | ExpressOnlyStepId;
 export const isAdvancedStep = (s: StepId): s is AdvancedStepId => (STEP_IDS as readonly string[]).includes(s);
 
@@ -810,8 +816,15 @@ export function toAnswers(d: Draft): SetupAnswers {
     roadmap,
     attribution,
     enable_plugin: d.enablePlugin ?? false,
+    ...existingOf(d),
   };
   return cleanAnswers(answers);
+}
+
+/** The `existing` key of the answers file: absent for "Start fresh", `true` with no notes folder, `{notes_path}` with the picked folder. */
+export function existingOf(d: Draft): { existing?: ExistingAnswer } {
+  if (d.existing !== 'existing') return {};
+  return d.notes.mode === 'picked' && d.notes.path.trim() !== '' ? { existing: { notes_path: d.notes.path } } : { existing: true };
 }
 
 // ---------- to-dos ----------

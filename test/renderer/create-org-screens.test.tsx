@@ -24,7 +24,7 @@ const data: SetupData = {
   tiers: ['opus', 'sonnet', 'haiku'],
 };
 const noop = () => undefined;
-const render = (step: Exclude<StepId, 'folder'>, draft: Draft, errors: Record<string, string> = {}) =>
+const render = (step: Exclude<StepId, 'folder' | 'existing'>, draft: Draft, errors: Record<string, string> = {}) =>
   renderToStaticMarkup(<CreateOrgStep step={step} draft={draft} data={data} errors={errors} update={noop} changePurpose={noop} onEdit={noop} />);
 
 describe('every step renders with nothing preselected', () => {
@@ -39,7 +39,7 @@ describe('every step renders with nothing preselected', () => {
     for (const d of variants) {
       // The purpose and level are what each variant picked: that step is the only one allowed to show a ticked card.
       for (const step of stepsFor(d).filter((s) => s !== 'folder' && s !== 'purpose-level')) {
-        const html = render(step as Exclude<StepId, 'folder'>, d);
+        const html = render(step as Exclude<StepId, 'folder' | 'existing'>, d);
         expect(html, `${d.purpose}/${d.level} ${step}`).not.toMatch(/checked=""/);
         expect(html, `${d.purpose}/${d.level} ${step}`).not.toMatch(/<input[^>]*value="[^"]+"[^>]*type="text"/);
       }

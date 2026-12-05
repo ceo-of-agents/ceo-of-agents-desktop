@@ -10,6 +10,7 @@ const methods = [
   'getHealth', 'sync', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'openExternal',
   'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'readDecision',
   'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
+  'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',
 ] as const;
 

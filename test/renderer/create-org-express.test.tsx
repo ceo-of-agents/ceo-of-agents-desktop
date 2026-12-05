@@ -144,7 +144,8 @@ describe('express defaults', () => {
 
 describe('express step flow', () => {
   it('starts on the choice of way with nothing preselected', () => {
-    expect(flowSteps(emptyDraft())).toEqual(['mode']);
+    expect(flowSteps(emptyDraft())).toEqual(['start']);
+    expect(flowSteps({ ...emptyDraft(), existing: 'fresh' })).toEqual(['start', 'mode']);
     const html = renderToStaticMarkup(<CreateOrgStep step="mode" draft={emptyDraft()} data={data} errors={{}} update={() => undefined} changePurpose={() => undefined} onEdit={() => undefined} />);
     expect(html).toContain(t('createOrg.o.mode.express'));
     expect(html).toContain(t('createOrg.o.mode.advanced'));
@@ -157,7 +158,7 @@ describe('express step flow', () => {
   it('express lists the four questions, the summary and the folder', () => {
     const d = { ...emptyDraft(), mode: 'express' as const };
     expect(listedSteps(d)).toEqual(['x-language', 'x-purpose', 'x-name', 'x-departments', 'x-summary', 'folder']);
-    expect(flowSteps(d)[0]).toBe('mode');
+    expect(flowSteps(d)[0]).toBe('start');
     expect(summaryStepOf(d)).toBe('x-summary');
   });
   it('advanced is the full wizard, unchanged', () => {
@@ -189,7 +190,7 @@ describe('express step flow', () => {
     expect(nextLabelKey('x-plugin', true)).toBe('createOrg.backToSummary');
   });
   it('every express screen has a label and says what it unlocks', () => {
-    for (const s of ['mode', 'x-language', 'x-purpose', 'x-name', 'x-departments', 'x-summary', 'x-plugin'] as StepId[]) {
+    for (const s of ['start', 'existing', 'mode', 'x-language', 'x-purpose', 'x-name', 'x-departments', 'x-summary', 'x-plugin'] as StepId[]) {
       expect(table[stepLabelKey(s)], s).toBeTruthy();
       expect(table[stepUnlockKey(s)], s).toBeTruthy();
     }

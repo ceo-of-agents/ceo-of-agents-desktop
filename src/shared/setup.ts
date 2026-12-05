@@ -76,7 +76,12 @@ export interface SetupAnswers {
   roadmap?: 'none' | 'later' | { url: string; status_field: string };
   attribution: 'default' | 'none' | 'later' | { commit: string; pr: string };
   enable_plugin: boolean;
+  /** "I already have a system" (plugin schema `existing`): `true`, or with the notes folder picked in the app. Absent: start fresh. */
+  existing?: ExistingAnswer;
 }
+
+/** `true`: the person has a system and no notes folder; `{notes_path}`: an absolute path picked with the system folder picker. */
+export type ExistingAnswer = true | { notes_path: string };
 
 /**
  * The express answers file (`mode: express`): the four answers plus only the defaults the person edited. A key left out takes the
@@ -104,7 +109,11 @@ export interface ExpressAnswers {
   roadmap?: SetupAnswers['roadmap'];
   attribution?: SetupAnswers['attribution'];
   enable_plugin?: boolean;
+  existing?: ExistingAnswer;
 }
+
+/** The notes folder of an answers file, or null (start fresh, no notes folder). */
+export const notesPathOf = (a: { existing?: ExistingAnswer }): string | null => (typeof a.existing === 'object' && a.existing !== null ? a.existing.notes_path : null);
 
 export const isExpressAnswers = (a: SetupAnswers | ExpressAnswers): a is ExpressAnswers => (a as { mode?: unknown }).mode === 'express';
 
@@ -174,6 +183,12 @@ export interface SetupState {
   error: string | null;
 }
 
+/** The notes folder the person picked ("I already have a system"): `ok` is false when the app could not read it (access declined, or not a folder). */
+export interface NotesFolderPick {
+  path: string;
+  ok: boolean;
+}
+
 export interface SetupFolderPick {
   path: string;
   ok: boolean;
@@ -233,6 +248,7 @@ function ordered(a: SetupAnswers): Record<string, unknown> {
   put('schema', SETUP_SCHEMA);
   put('language', { chat: a.language.chat, files: a.language.files });
   put('org', { purpose: a.org.purpose, ...(a.org.level ? { level: a.org.level } : {}), id: a.org.id, name: a.org.name });
+  put('existing', existingOut(a.existing));
   put('ceo', { profile: a.ceo.profile });
   put('about', { what: a.about.what, why: a.about.why, stage: a.about.stage });
   put('departments', a.departments.map(department));
@@ -260,6 +276,7 @@ function modelsOut(m: SetupAnswers['models']): Record<string, unknown> {
     ...(m.top_workers && m.top_workers.length > 0 ? { top_workers: [...m.top_workers] } : {}),
   };
 }
+const existingOut = (e: ExistingAnswer | undefined): unknown => (typeof e === 'object' && e !== null ? { notes_path: e.notes_path } : e === true ? true : undefined);
 const policyOut = (p: SetupAnswers['policy']): unknown => (typeof p === 'object' && p ? { repo: p.repo, local: p.local, pin: p.pin } : p);
 const reposOut = (r: SetupAnswers['repos']): unknown => (Array.isArray(r) ? r.map((x) => ({ slug: x.slug, role: x.role, visibility: x.visibility, protected: x.protected, exists: x.exists })) : r);
 const roadmapOut = (r: SetupAnswers['roadmap']): unknown => (typeof r === 'object' && r ? { url: r.url, status_field: r.status_field } : r);
@@ -275,6 +292,7 @@ function orderedExpress(a: ExpressAnswers): Record<string, unknown> {
   put('mode', 'express');
   put('language', { chat: a.language.chat, ...(a.language.files !== undefined ? { files: a.language.files } : {}) });
   put('org', { purpose: a.org.purpose, ...(a.org.id !== undefined ? { id: a.org.id } : {}), name: a.org.name });
+  put('existing', existingOut(a.existing));
   put('ceo', a.ceo ? { profile: a.ceo.profile } : undefined);
   put('about', a.about && Object.keys(a.about).length > 0 ? { ...(a.about.what !== undefined ? { what: a.about.what } : {}), ...(a.about.why !== undefined ? { why: a.about.why } : {}), ...(a.about.stage !== undefined ? { stage: a.about.stage } : {}) } : undefined);
   put('departments', a.departments === 'suggested' ? 'suggested' : a.departments.map(department));

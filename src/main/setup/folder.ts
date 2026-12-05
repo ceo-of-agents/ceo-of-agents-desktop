@@ -102,3 +102,15 @@ export function checkPoliciesPath(folder: string, policiesPath: string): Policie
   }
   return null;
 }
+
+/** True when `dir` is an absolute path to a folder the app can list. The listing is also what makes macOS ask for access to Documents, Desktop or iCloud Drive; a decline makes it fail. */
+export function canReadNotesFolder(dir: string): boolean {
+  try {
+    if (!path.isAbsolute(dir) && !/^[A-Za-z]:[\\/]/.test(dir)) return false;
+    if (!fs.statSync(dir).isDirectory()) return false;
+    fs.readdirSync(dir);
+    return true;
+  } catch {
+    return false;
+  }
+}

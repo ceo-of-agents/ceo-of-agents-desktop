@@ -203,6 +203,7 @@ export function registerIpc(d: IpcDeps): void {
   h('signInConnector', (orgId: OrgId, name: string) => connectors.signIn(orgId, name));
   h('setupData', () => d.setup.data());
   h('pickSetupFolder', () => d.setup.pickFolder(d.win()));
+  h('pickNotesFolder', () => d.setup.pickNotesFolder(d.win()));
   h('startSetup', (answers: SetupAnswers | ExpressAnswers, folder: string) =>
     answers && typeof answers === 'object' && typeof folder === 'string' ? d.setup.start(answers, folder) : { error: t('setup.err.noRun') },
   );

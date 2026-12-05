@@ -15,11 +15,11 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import type { AppEvent, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
-import { checkPoliciesPath, checkSetupFolder } from './folder';
+import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
 import { findPluginDirOrBundled } from '../system/bundled-plugin';
 import { readSetupData } from './plugin-data';
 
@@ -53,6 +53,8 @@ interface Run {
   logFile: string;
   claudePath: string;
   pluginDir: string;
+  /** The notes folder of "I already have a system": meant to be read only: it is added with `--add-dir` and `Edit` deny rules (file-editing tools) refuse changes there. Shell commands are not covered by those rules, so this is not a hard lock. Null: none. */
+  notesDir: string | null;
   sessionId: string | null;
   exited: boolean;
   error: string | null;
@@ -99,8 +101,21 @@ export function readRules(dir: string): string[] {
   return [...paths].map((p) => `Read(/${toRulePath(p)}/**)`);
 }
 
+/** `Edit` deny rules (they cover every file-editing tool) for a folder, by its real path and by the path as given. */
+export function editDenyRules(dir: string): string[] {
+  const paths = new Set<string>([dir]);
+  try {
+    paths.add(fs.realpathSync(dir));
+  } catch {
+    // keep the given path only
+  }
+  return [...paths].map((p) => `Edit(/${toRulePath(p)}/**)`);
+}
+
 export class SetupManager {
   private current: Run | null = null;
+  /** The notes folders the person picked in the system dialog: only these are ever added to a setup session. */
+  private readonly notesPicks = new Set<string>();
   private starting = false;
 
   constructor(private readonly d: SetupManagerDeps) {
@@ -136,6 +151,17 @@ export class SetupManager {
     return { path: picked, ok: c.ok, entries: c.entries, ...(c.symlink ? { symlink: true } : {}) };
   }
 
+  /** The folder picker for the notes folder ("I already have a system"). Null when cancelled; `ok` false when the folder cannot be read. */
+  async pickNotesFolder(win: BrowserWindow | null): Promise<NotesFolderPick | null> {
+    const opts = { title: t('setup.notes.title'), buttonLabel: t('setup.notes.button'), properties: ['openDirectory' as const] };
+    const r = win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    const picked = r.filePaths[0];
+    if (r.canceled || !picked) return null;
+    const ok = canReadNotesFolder(picked);
+    if (ok) this.notesPicks.add(picked);
+    return { path: picked, ok };
+  }
+
   async start(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
     if (this.current || this.starting) return { error: t('setup.err.running') };
     this.starting = true;
@@ -167,6 +193,10 @@ export class SetupManager {
     const plugin = await findPluginDirOrBundled(claudePath, this.d.runner);
     if (!plugin) return { error: t('setup.err.noPlugin') };
 
+    // Only a folder picked in the dialog and still readable is added to the session; the chat handles anything else on its own.
+    const notes = notesPathOf(answers);
+    const notesDir = notes !== null && this.notesPicks.has(notes) && canReadNotesFolder(notes) ? notes : null;
+
     const runId = randomBytes(8).toString('hex');
     let answersDir: string;
     let answersFile: string;
@@ -191,6 +221,7 @@ export class SetupManager {
       logFile,
       claudePath,
       pluginDir: plugin.dir,
+      notesDir,
       sessionId: null,
       exited: false,
       error: null,
@@ -249,6 +280,8 @@ export class SetupManager {
       effort: 'medium',
       // The answers file is readable, and nothing more: a Read rule for its folder instead of `--add-dir` (which would allow writes there too).
       allowedTools: [...ALLOWED_TOOLS, ...readRules(run.answersDir)],
+      // The notes folder is added so it is read without a question per file, and the file-editing tools are refused there (`Edit` deny rules; shell commands are not blocked, so the folder is not locked).
+      ...(run.notesDir ? { addDirs: [run.notesDir], disallowedTools: editDenyRules(run.notesDir) } : {}),
       mcpConfigJson,
       resumeSessionId: resumeId,
       model: DEV.model,

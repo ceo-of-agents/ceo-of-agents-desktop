@@ -149,6 +149,13 @@ describe('app session signal', () => {
     expect(APP_SESSION_ENV).toBe('CEO_OF_AGENTS_APP');
     expect(appSessionEnv()).toEqual({ CEO_OF_AGENTS_APP: '1' });
   });
+  it('adds each extra folder after one --add-dir, before the next option', () => {
+    const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: [] };
+    expect(buildClaudeArgs(base)).not.toContain('--add-dir');
+    const a = buildClaudeArgs({ ...base, addDirs: ['/Users/me/Notes'] });
+    expect(a[a.indexOf('--add-dir') + 1]).toBe('/Users/me/Notes');
+    expect(a[a.indexOf('--add-dir') + 2]).toBe('--effort');
+  });
 });
 
 describe('buildClaudeArgs --agents', () => {
