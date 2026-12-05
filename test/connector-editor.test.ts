@@ -79,18 +79,50 @@ describe('ConnectorEditor.remove', () => {
   });
 });
 
+describe('ConnectorEditor reason redaction', () => {
+  it('never lets a spec value in the CLI output reach the error', async () => {
+    for (const out of ['error: invalid header Authorization: Bearer s3cr3t-value', 'bad value s3cr3t-value\nmore']) {
+      const f = make({ run: vi.fn(async () => ({ code: 1 as number | null, stdout: '', stderr: out, error: null as string | null })) });
+      const r = await f.ed.add('org1', { ...SPEC, headers: [{ name: 'Authorization', value: 'Bearer s3cr3t-value' }] });
+      expect(r.ok).toBe(false);
+      expect(JSON.stringify(r)).not.toContain('s3cr3t');
+      expect(r).toEqual({ ok: false, error: expect.stringContaining('Claude Code could not add the connector') });
+    }
+  });
+  it('redacts env values, arguments and URL query values as well', async () => {
+    const stdio = { name: 'tool', transport: 'stdio', command: 'node', args: ['--token=abc123xyz'], env: [{ key: 'K', value: 'envsecret99' }] };
+    for (const out of ['failed: envsecret99', 'unknown option abc123xyz']) {
+      const f = make({ run: vi.fn(async () => ({ code: 1 as number | null, stdout: out, stderr: '', error: null as string | null })) });
+      expect(JSON.stringify(await f.ed.add('org1', stdio))).not.toMatch(/envsecret99|abc123xyz/);
+    }
+    const f = make({ run: vi.fn(async () => ({ code: 1 as number | null, stdout: '', stderr: 'bad url ?key=qs-secret-1', error: null as string | null })) });
+    expect(JSON.stringify(await f.ed.add('org1', { name: 'r', transport: 'http', url: 'https://example.com/mcp?key=qs-secret-1' }))).not.toContain('qs-secret-1');
+  });
+  it('still shows a harmless first line', async () => {
+    const f = make({ run: vi.fn(async () => ({ code: 1 as number | null, stdout: '', stderr: 'Server already exists\nmore', error: null as string | null })) });
+    expect(await f.ed.add('org1', SPEC)).toEqual({ ok: false, error: expect.stringContaining('Server already exists') });
+  });
+});
+
 describe('ConnectorEditor.signIn', () => {
+  it('never offers sign-in for a stdio server', async () => {
+    const f = make({ loaded: () => [{ name: 'files', status: 'needs-auth', source: 'local', chats: [], block: null }] });
+    expect((await f.ed.signIn('org1', 'files')).ok).toBe(false);
+    expect(f.run).not.toHaveBeenCalled();
+    const remote = make({}, [{ name: 'api', transport: 'sse', target: 'https://example.com/sse' }]);
+    expect((await remote.ed.signIn('org1', 'api')).ok).toBe(true);
+    expect(remote.run).toHaveBeenCalledWith('/bin/claude', ['mcp', 'login', 'api'], expect.anything());
+  });
   it('logs in to a local or loaded non-claude.ai server', async () => {
     const f = make({ loaded: () => [{ name: 'remote', status: 'needs-auth', source: 'project', chats: [], block: null }] });
     expect((await f.ed.signIn('org1', 'remote')).ok).toBe(true);
     expect(f.run).toHaveBeenCalledWith('/bin/claude', ['mcp', 'login', 'remote'], expect.objectContaining({ cwd: '/hq' }));
-    expect((await f.ed.signIn('org1', 'files')).ok).toBe(true);
   });
   it('refuses a claude.ai connector, an unknown server and a timeout is reported', async () => {
     const f = make({ loaded: () => [{ name: 'ai', status: 'needs-auth', source: 'claudeai', chats: [], block: null }] });
     expect((await f.ed.signIn('org1', 'ai')).ok).toBe(false);
     expect((await f.ed.signIn('org1', 'ghost')).ok).toBe(false);
-    const slow = make({ run: vi.fn(async () => ({ code: null, stdout: '', stderr: '', error: 'timeout' })) });
+    const slow = make({ run: vi.fn(async () => ({ code: null, stdout: '', stderr: '', error: 'timeout' })) }, [{ name: 'files', transport: 'http', target: 'https://example.com/mcp' }]);
     expect(await slow.ed.signIn('org1', 'files')).toEqual({ ok: false, error: expect.stringContaining('5 minutes') });
     expect(slow.restart).not.toHaveBeenCalled();
   });
@@ -125,6 +157,13 @@ describe('readLocalConnectors', () => {
       { name: 'first', transport: 'stdio', target: 'node' },
       { name: 'zeta', transport: 'http', target: 'https://example.com/mcp' },
     ]);
+    expect(JSON.stringify(list)).not.toContain('SECRET');
+  });
+  it('shows only the executable of a stdio command, never its arguments', () => {
+    const file = path.join(dir, '.claude.json');
+    fs.writeFileSync(file, JSON.stringify({ projects: { [dir]: { mcpServers: { a: { command: '/usr/local/bin/mytool --token=SECRET', args: ['--key', 'SECRET'] }, b: { command: 'npx -y pkg API_KEY=SECRET' } } } } }));
+    const list = readLocalConnectors(dir, file);
+    expect(list.map((c) => c.target)).toEqual(['mytool', 'npx']);
     expect(JSON.stringify(list)).not.toContain('SECRET');
   });
   it('is empty for a missing or broken config', () => {

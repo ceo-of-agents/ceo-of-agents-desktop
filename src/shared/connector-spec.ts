@@ -18,7 +18,14 @@ export type Validated = { ok: true; spec: ConnectorSpec } | { ok: false; error: 
 
 const fail = (key: string, vars: Record<string, string | number> = {}): Validated => ({ ok: false, error: t(key, vars) });
 
-/** A server name: letters, digits, `_` and `-` (no dot: Claude Code rewrites it in tool names; no leading `-`: never an option). */
+/**
+ * A server name: letters, digits, `_` and `-`.
+ * Why no dot: Claude Code builds a tool name as `mcp__<server>__<tool>` and rewrites the dot to `_`,
+ * so `my.server` would become `my_server` in tool names and in the permission rules that match them. A rule written for the
+ * dotted name would then never match, so the server could not be allowed or denied by name. New names with a dot are refused here;
+ * names that already exist with a dot (in `.mcp.json` or in Claude Code's config) are still listed, and can be removed or signed
+ * in to, but are reported as not grantable (see `notGrantable`). No leading `-`: a name is never read as an option.
+ */
 export function validName(name: unknown): name is string {
   return typeof name === 'string' && name.length > 0 && name.length <= CONNECTOR_NAME_MAX && NAME_RE.test(name) && !name.startsWith('-');
 }
@@ -110,6 +117,51 @@ export function buildAddArgv(spec: ConnectorSpec): string[] {
   }
   const headers = (spec.headers ?? []).flatMap((h) => ['--header', `${h.name}: ${h.value}`]);
   return [...head, '--transport', spec.transport, spec.name, spec.url ?? '', ...headers];
+}
+
+const SECRET_WORD = '(?:token|api[-_]?key|apikey|secret|passw(?:or)?d|passwd|auth(?:orization)?|bearer|credential|private[-_]?key|access[-_]?key)';
+const SECRET_OPTION = new RegExp(`^--?[a-z0-9_-]*${SECRET_WORD}[a-z0-9_-]*(?:=.+)?$`, 'i');
+const SECRET_ASSIGN = new RegExp(`^[A-Za-z_][A-Za-z0-9_.-]*${SECRET_WORD}[A-Za-z0-9_.-]*=.+$|^[A-Za-z_]*key=.+$`, 'i');
+const SECRET_SHAPE = /\b(?:bearer|basic)\s+\S{6,}|\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bxox[abprs]-[A-Za-z0-9-]{10,}/i;
+
+/**
+ * True when a stdio command line looks like it carries a secret (`--token=...`, `--api-key ...`, `KEY=value`, `Bearer ...`).
+ * A hint for the form, not a guarantee: the user is told to use environment variables instead. `command` may hold a whole line.
+ */
+export function looksLikeSecret(command: string, args: readonly string[]): boolean {
+  const all = [command, ...args].map((x) => x.trim()).filter(Boolean);
+  if (all.some((a) => SECRET_SHAPE.test(a))) return true;
+  const parts = all.flatMap((a) => a.split(/\s+/));
+  return parts.some((a, i) => {
+    if (SECRET_ASSIGN.test(a)) return true;
+    if (!SECRET_OPTION.test(a)) return false;
+    // `--token=value`, or `--api-key value` (an option named like a secret followed by a value that is not another option)
+    return a.includes('=') || (i + 1 < parts.length && !parts[i + 1].startsWith('-'));
+  });
+}
+
+/** Every piece of a spec a CLI could echo back: values of env, headers, arguments, the URL query, and their parts. */
+export function secretValues(spec: ConnectorSpec): string[] {
+  const out = new Set<string>();
+  const add = (v: string | undefined) => {
+    const x = (v ?? '').trim();
+    if (!x) return;
+    out.add(x);
+    for (const part of x.split(/[\s=:,;]+/)) if (part.length >= 3) out.add(part);
+  };
+  for (const e of spec.env ?? []) add(e.value);
+  for (const h of spec.headers ?? []) add(h.value);
+  for (const a of spec.args ?? []) add(a);
+  if (spec.url) {
+    try {
+      const u = new URL(spec.url);
+      u.searchParams.forEach((v) => add(v));
+      add(u.hash.replace(/^#/, ''));
+    } catch {
+      // the URL was validated before; nothing more to collect
+    }
+  }
+  return [...out];
 }
 
 export function buildRemoveArgv(name: string): string[] {

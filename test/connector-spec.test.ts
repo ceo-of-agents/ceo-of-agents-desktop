@@ -85,3 +85,21 @@ describe('formToSpec', () => {
     expect(formToSpec({ ...emptyConnectorForm(), name: 'r', transport: 'sse', url: 'https://x.io', headers: 'nocolon' }).ok).toBe(false);
   });
 });
+
+import { looksLikeSecret as looksLikeSecretFn } from '../src/shared/connector-spec';
+describe('looksLikeSecret', () => {
+  it('flags tokens, keys, assignments and bearer values', () => {
+    expect(looksLikeSecretFn('node', ['server.js', '--token=abc123'])).toBe(true);
+    expect(looksLikeSecretFn('node', ['--api-key', 'abc123'])).toBe(true);
+    expect(looksLikeSecretFn('npx -y pkg --password hunter22', [])).toBe(true);
+    expect(looksLikeSecretFn('node', ['API_KEY=abc123'])).toBe(true);
+    expect(looksLikeSecretFn('node', ['--header', 'Authorization: Bearer abcdef123456'])).toBe(true);
+    expect(looksLikeSecretFn('node', ['x', 'sk-abcdefghijklmnopqrstuvwx'])).toBe(true);
+  });
+  it('leaves ordinary command lines alone', () => {
+    expect(looksLikeSecretFn('npx', ['-y', '@scope/server', '--port=3000', '--verbose'])).toBe(false);
+    expect(looksLikeSecretFn('node', ['server.js', '--token'])).toBe(false);
+    expect(looksLikeSecretFn('uvx', ['mcp-server-git', '--repository', '/tmp/repo'])).toBe(false);
+    expect(looksLikeSecretFn('', [])).toBe(false);
+  });
+});

@@ -6,7 +6,7 @@ import { ipcReason } from './logic';
 import { cleanReason, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, statusLabel, type SectionProps } from './settings-logic';
 import { stripMarkdown } from './markdown-safety';
 import { ChevronRight } from './icons';
-import { CLAUDE_AI_CONNECTORS_URL, redactUrl } from '../shared/connector-spec';
+import { CLAUDE_AI_CONNECTORS_URL, looksLikeSecret, redactUrl } from '../shared/connector-spec';
 import type { ConnectorEditResult, ConnectorSpec, LocalConnector } from '../shared/types';
 import { emptyConnectorForm, formToSpec, type ConnectorForm } from './connector-form';
 import { Modal } from './ui/Modal';
@@ -91,7 +91,7 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
             ) : (
               <ul className="rule-list">
                 {info.session.loaded.map((c) => (
-                  <LoadedRow key={c.name} c={c} orgId={orgId} />
+                  <LoadedRow key={c.name} c={c} orgId={orgId} local={info.local} />
                 ))}
               </ul>
             )}
@@ -150,11 +150,13 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
 }
 
 /** One loaded connector: name, source, status, the chats that loaded it and how the deny rules cut it. */
-function LoadedRow({ c, orgId }: { c: LoadedConnector; orgId: string }) {
+function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; local: LocalConnector[] }) {
   const source = sourceLabel(c.source);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const claudeAi = c.source === 'claudeai';
+  // `claude mcp login` is for HTTP and SSE servers: a server known to be a command (stdio) never gets the button.
+  const isCommand = local.some((l) => l.name === c.name && l.transport === 'stdio');
   const signIn = () => {
     setBusy(true);
     setError(null);
@@ -188,7 +190,7 @@ function LoadedRow({ c, orgId }: { c: LoadedConnector; orgId: string }) {
           </span>
         )}
       </div>
-      {c.status === 'needs-auth' && !claudeAi && (
+      {c.status === 'needs-auth' && !claudeAi && !isCommand && (
         <Button small variant="primary" loading={busy} loadingLabel={t('settings.connectors.signIn.working')} aria-label={t('settings.connectors.signIn.label', { name: c.name })} onClick={signIn}>
           {t('settings.connectors.signIn')}
         </Button>
@@ -475,6 +477,11 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
                 <span className="setting-note muted">{t('settings.connectors.edit.args')}</span>
                 <textarea className="input mono-input" rows={3} value={form.args} onChange={(e) => update({ args: e.target.value })} spellCheck={false} />
               </label>
+              {looksLikeSecret(form.command, form.args.split(/\r?\n/)) && (
+                <p className="setting-note conn-secret-warning" role="alert">
+                  {t('settings.connectors.edit.secretWarning')}
+                </p>
+              )}
               <label className="conn-field">
                 <span className="setting-note muted">{t('settings.connectors.edit.env')}</span>
                 <textarea className="input mono-input" rows={2} value={form.env} onChange={(e) => update({ env: e.target.value })} spellCheck={false} autoComplete="off" />

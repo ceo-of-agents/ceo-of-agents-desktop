@@ -1,6 +1,7 @@
 // The servers Claude Code holds at local scope for an org folder, read from its config on this computer
 // (`$CLAUDE_CONFIG_DIR/.claude.json`, else `~/.claude.json`, key `projects[<folder>].mcpServers`). Only the names, the transport
-// and the target (a command, or a URL without its query) are taken: env values, headers and arguments never leave the file.
+// and the target (the executable of a command, never its arguments, or a URL without its query) are taken: env values, headers
+// and arguments never leave the file.
 // Read only; the editor changes the config through `claude mcp add|remove`, never by writing this file.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +15,12 @@ const TARGET_MAX = 200;
 export function claudeConfigFile(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
   const dir = env.CLAUDE_CONFIG_DIR?.trim();
   return path.join(dir || home, '.claude.json');
+}
+
+/** The executable of a command: its first token, as a base name. A command field may hold a whole line, and arguments can carry secrets. */
+export function executableOf(command: string): string {
+  const first = command.trim().split(/\s+/)[0] ?? '';
+  return path.basename(first.replace(/\\/g, '/'));
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -42,7 +49,7 @@ export function readLocalConnectors(folder: string, file: string = claudeConfigF
     if (!/^[A-Za-z0-9_.-]{1,100}$/.test(name)) continue;
     const s = obj(raw);
     const type = typeof s.type === 'string' ? s.type : 'stdio';
-    const target = type === 'http' || type === 'sse' ? (typeof s.url === 'string' ? redactUrl(s.url) : '') : typeof s.command === 'string' ? s.command : '';
+    const target = type === 'http' || type === 'sse' ? (typeof s.url === 'string' ? redactUrl(s.url) : '') : typeof s.command === 'string' ? executableOf(s.command) : '';
     out.push({ name, transport: type, target: target.slice(0, TARGET_MAX) });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
