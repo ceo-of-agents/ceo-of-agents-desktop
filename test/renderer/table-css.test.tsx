@@ -40,3 +40,12 @@ describe('short one-word cells stay on one line', () => {
     expect(ruleBody('.md th.nowrap, .md td.nowrap')).toMatch(/white-space:\s*nowrap/);
   });
 });
+
+describe('message time', () => {
+  it('never wraps, even where the message breaks anywhere', () => {
+    const body = ruleBody('.when');
+    expect(body).toMatch(/white-space:\s*nowrap/);
+    expect(body).toMatch(/flex:\s*none/);
+    expect(body).toMatch(/overflow-wrap:\s*normal/);
+  });
+});

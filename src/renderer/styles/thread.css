@@ -34,7 +34,8 @@
 .name { font-weight: 600; }
 .name.sys { color: var(--teal); }
 .name.you { color: var(--violet); }
-.when { color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+/* The time never wraps: .msg breaks anywhere, and the hover time (right: 100%) has no room to its left, so it would shrink to one character per line. */
+.when { flex: none; white-space: nowrap; overflow-wrap: normal; color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
 .when.hover { position: absolute; top: 3px; font-size: var(--fs-meta); line-height: var(--lh-meta); opacity: 0; transition: opacity var(--fade-fast) var(--ease-draw); pointer-events: none; }
 .msg:hover .when.hover { opacity: 1; }
 .msg.assistant .when.hover { right: 0; }
