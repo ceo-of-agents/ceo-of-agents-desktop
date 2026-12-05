@@ -94,7 +94,6 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
     getConnectors: (orgId) => Promise.resolve(s.connectors?.[orgId] ?? emptyConnectors),
-    readInitiative: (orgId, slug) => Promise.resolve(s.initiativeFiles?.[`${orgId}|${slug}`] ?? null),
     readDecision: () => Promise.resolve(null),
     openExternal: done,
     setupData: () => Promise.resolve(s.setup?.dataError ? { error: s.setup.dataError } : SETUP_DATA_SAMPLE),

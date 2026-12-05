@@ -8,7 +8,7 @@ import { buildPermissionRules, removeSavedAllowRule } from '../claude/rule-lists
 import { parseOrgYaml } from '../hq/parse';
 import { buildAbout } from './about';
 import { orgIconStamp } from '../hq/org-icon';
-import { isHq, loadHq, readDecisionRecord, readInitiativeStatus, type LoadedHq } from '../hq/read';
+import { isHq, loadHq, readDecisionRecord, type LoadedHq } from '../hq/read';
 import { findHqs, scanUsualPlaces } from '../hq/discover';
 import { OrgRegistry } from '../hq/registry';
 import { watchHq } from '../hq/watch';
@@ -240,7 +240,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, initiatives: hq.initiatives, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -829,12 +829,6 @@ export class OrgManager {
       forbiddenWarnings: caseWarnings(d.forbidden, known),
       session: { ...live, keptOut: launch.keptOut, claudeAiOff: launch.claudeAiOff, forbiddenRules: d.forbidden, mcpLocked: d.problems.length > 0 },
     };
-  }
-
-  /** The readable body of one initiative's status page; null on any problem (see `readInitiativeStatus`), also for an unknown org. */
-  readInitiative(orgId: OrgId, slug: string): string | null {
-    const e = this.registry.get(orgId);
-    return e ? readInitiativeStatus(e.path, slug) : null;
   }
 
   /** One decision record of the org by number; null on any problem (see `readDecisionRecord`), also for an unknown org. */

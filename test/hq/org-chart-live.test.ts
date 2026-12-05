@@ -40,7 +40,7 @@ describe('classify', () => {
     expect(classify('departments/a/b/app-look.yaml')).toBeNull();
   });
   it('only org, agents and look changes affect the chart', () => {
-    expect(['state', 'initiatives', 'org', 'agents', 'look', 'inbox'].filter((k) => affectsChart(k as never))).toEqual(['org', 'agents', 'look']);
+    expect(['state', 'org', 'agents', 'look', 'inbox'].filter((k) => affectsChart(k as never))).toEqual(['org', 'agents', 'look']);
   });
 });
 

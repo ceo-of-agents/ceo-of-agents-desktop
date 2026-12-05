@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 
-export type HqChange = 'state' | 'initiatives' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon';
+export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon';
 
 export function classify(relPath: string): HqChange | null {
   const p = relPath.split('\\').join('/');
   if (p === '.git' || p.startsWith('.git/')) return null;
   if (p === 'company/state.md' || p === 'company/todo.md') return 'state';
   if (p === 'company/icon.png') return 'icon';
-  if (p === 'initiatives' || p.startsWith('initiatives/')) return 'initiatives';
   if (p === 'org.yaml' || p === 'CLAUDE.md') return 'org';
   if (p === '.claude/agents' || p.startsWith('.claude/agents/')) return 'agents';
   if (/^departments\/[^/]+\/app-look\.yaml$/.test(p)) return 'look';

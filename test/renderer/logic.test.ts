@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { HealthColor, Initiative, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
-import { chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, groupInitiatives, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
+import type { HealthColor, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
+import { chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
 
 const entry = (id: string, d: Date, kind: ThreadEntry['kind'] = 'user'): ThreadEntry => ({ id, kind, author: 'x', text: id, time: d.toISOString() });
 
@@ -17,17 +17,6 @@ describe('withDaySeparators', () => {
   });
   it('returns nothing for no entries', () => {
     expect(withDaySeparators([])).toEqual([]);
-  });
-});
-
-const ini = (slug: string, state: Initiative['state']): Initiative => ({ slug, title: slug, state, updated: null, goal: '', stateText: '', nextStep: '' });
-
-describe('groupInitiatives', () => {
-  it('groups by state and puts unknown in progress', () => {
-    const g = groupInitiatives([ini('a', 'active'), ini('b', 'paused'), ini('c', 'done'), ini('d', 'dropped'), ini('e', 'unknown')]);
-    expect(g.inProgress.map((i) => i.slug)).toEqual(['a', 'e']);
-    expect(g.onHold.map((i) => i.slug)).toEqual(['b']);
-    expect(g.closed.map((i) => i.slug)).toEqual(['c', 'd']);
   });
 });
 

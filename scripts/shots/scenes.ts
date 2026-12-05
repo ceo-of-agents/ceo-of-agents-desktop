@@ -2,7 +2,7 @@
 // departments Max and Lena). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type {
-  AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, DepartmentLook, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, Initiative, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, DepartmentLook, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +24,6 @@ export const sel = {
   tabClose: '.tab-close',
   alertDialog: '[role="alertdialog"]',
   showMore: '.show-more',
-  closedInitiativesToggle: '.group-toggle',
   panelToggle: '.panel-toggle',
   waitingApprove: '.item.waiting .btn.you',
   groupToggle: '.w-group > .group-toggle',
@@ -95,8 +94,6 @@ export interface SceneState {
   about?: Record<OrgId, AboutInfo>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
-  /** Status pages for the readable view (`readInitiative`), keyed `<orgId>|<slug>`; none: not found. */
-  initiativeFiles?: Record<string, string>;
   /** The listed call never resolves. */
   /** The org chart per org (`getOrgChart`); the live part is recomputed by the renderer from tabs and threads. */
   charts?: Record<OrgId, { chart: OrgChart; live: OrgChartLive }>;
@@ -201,20 +198,8 @@ const departments: Department[] = [
 ];
 
 const emptyView = (org: OrgSummary, patch: Partial<OrgView> = {}): OrgView => ({
-  org, departments: [], waiting: [], initiatives: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', ...patch,
+  org, departments: [], waiting: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', ...patch,
 });
-
-const initiative = (slug: string, title: string, state: Initiative['state'], daysAgo: number, nextStep: string): Initiative => ({
-  slug, title, state, updated: dayStr(daysAgo), goal: `${title}: the goal in one line, long enough to be cut by the width of the side panel`, stateText: `${title} is moving: the first step is done and the second is under way.`, nextStep,
-});
-
-const initiatives: Initiative[] = [
-  initiative('onboarding-flow', 'Onboarding flow for new orgs', 'active', 1, 'Max opens the PR for the welcome screen'),
-  initiative('brand-refresh', 'Brand refresh', 'active', 3, 'Lena shares the new palette for review'),
-  initiative('docs-cleanup', 'Docs cleanup', 'paused', 9, 'Resume after the release'),
-  initiative('first-release', 'First release', 'done', 14, ''),
-  initiative('old-landing', 'Old landing page', 'dropped', 30, ''),
-];
 
 const waitingFull: WaitingEntry[] = [
   { code: 'ACME-A1', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(0), text: 'Merge pull request #12 (welcome screen) on acme/app.' },
@@ -311,7 +296,7 @@ function base(thread: ThreadInfo, patch: Partial<SceneState> = {}, viewPatch: Pa
   return {
     orgs: [acme],
     activeOrgId: ORG,
-    views: { [ORG]: emptyView(acme, { departments, waiting: waitingFull.slice(0, 3), initiatives: initiatives.slice(0, 3), ...viewPatch }) },
+    views: { [ORG]: emptyView(acme, { departments, waiting: waitingFull.slice(0, 3), ...viewPatch }) },
     threads: { [`${ORG}|cos`]: thread },
     tabs: { [ORG]: [] },
     prereq: prereqOk,
@@ -734,7 +719,7 @@ export function buildScenes(): Scene[] {
           ],
         },
       },
-      { waiting: waitingFull, initiatives },
+      { waiting: waitingFull },
     ),
     steps: [],
   });
@@ -773,13 +758,13 @@ export function buildScenes(): Scene[] {
     steps: [{ click: { selector: sel.tab, text: 'Max', index: 0 } }, { waitFor: sel.headButton }, { focus: { selector: sel.headButton } }],
   });
 
-  // The side panel is taller than the window: a second shot scrolled to the bottom shows initiatives and departments.
+  // The side panel is taller than the window: a second shot scrolled to the bottom shows the departments.
   // Looked up by name: scenes added in between must not change what this shot shows.
   const panelScene = scenes.find((x) => x.name === 'panel-waiting')!;
   scenes.push({
     name: 'panel-lower',
     state: panelScene.state,
-    steps: [{ click: { selector: sel.closedInitiativesToggle } }, { scroll: { selector: sel.sidePanel, to: 'bottom' } }, { wait: 300 }],
+    steps: [{ scroll: { selector: sel.sidePanel, to: 'bottom' } }, { wait: 300 }],
   });
 
   scenes.push({
@@ -807,12 +792,12 @@ export function buildScenes(): Scene[] {
           [`${ORG}|tab:t4`]: tabThread('t4', 'Lena', 'Design and brand'),
         },
       },
-      { waiting: waitingFull.slice(0, 2), initiatives: initiatives.slice(0, 2) },
+      { waiting: waitingFull.slice(0, 2) },
     ),
     steps: [{ scroll: { selector: sel.sidePanel, to: 'bottom' } }, { wait: 400 }],
   });
 
-  // Long texts: a waiting item (3 lines, expanded by the first "Show more") and an initiative "Next" line (2 lines, still collapsed).
+  // Long texts: a waiting item (3 lines, expanded by the first "Show more").
   scenes.push({
     name: 'panel-showmore',
     state: base(
@@ -823,41 +808,16 @@ export function buildScenes(): Scene[] {
           code: 'ACME-A9', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5),
           text: 'Merge pull request #31 on acme/app. It changes the sign-in flow, adds two screens, removes the old token helper and touches the release script, so please read the description before you approve it, and check that the new copy matches the voice rules.',
         }],
-        initiatives: [initiative('long', 'Launch week', 'active', 2, 'Max finishes the release checklist, Lena reviews the launch post and the landing page copy, then Ada schedules the announcement for Tuesday morning')],
       },
     ),
     steps: [{ click: { selector: sel.showMore, index: 0 } }, { wait: 400 }],
-  });
-
-  // Initiatives: the explainer, goal, state and next step, one fresh item, two not updated for more than 7 days (active, paused) with their button.
-  const stale: Initiative[] = [
-    initiative('onboarding-flow', 'Onboarding flow for new orgs', 'active', 1, 'Max opens the PR for the welcome screen'),
-    initiative('brand-refresh', 'Brand refresh', 'active', 10, 'Lena shares the new palette for review'),
-    initiative('docs-cleanup', 'Docs cleanup', 'paused', 9, 'Resume after the release'),
-    initiative('first-release', 'First release', 'done', 14, ''),
-  ];
-  scenes.push({
-    name: 'panel-initiatives',
-    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [], initiatives: stale }),
-    steps: [{ wait: 400 }],
-  });
-  // The title opens the status page in a dialog (frontmatter already stripped by readInitiative).
-  scenes.push({
-    name: 'panel-initiative-view',
-    state: {
-      ...base(cosThread({ entries: finishedTurn }), {}, { waiting: [], initiatives: stale }),
-      initiativeFiles: {
-        [`${ORG}|brand-refresh`]: '# Brand refresh\n\n## Goal\nA palette and a voice guide for the launch.\n\n## State\nThe palette is drafted. The voice guide waits for the review.\n\n## Next step\nLena shares the new palette for review.\n\n## Links\n- [Palette notes](https://example.com/palette)\n- `departments/design-brand/palette.md`\n',
-      },
-    },
-    steps: [{ click: { selector: '.i-title', text: 'Brand refresh' } }, { waitFor: '[role="dialog"]' }, { wait: 400 }],
   });
 
   // A waiting card in its 4 s undo window: "Approving…", Undo and the bar shrinking.
   // An unparsed waiting line: its quiet Reply opens the chief of staff tab with the chip "Replying to:" and the raw line.
   scenes.push({
     name: 'panel-unparsed-reply',
-    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingFull, initiatives }),
+    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingFull }),
     steps: [{ click: { selector: sel.unparsedReply, text: 'Reply' } }, { waitFor: sel.replyChip }, { wait: 300 }],
   });
 
@@ -877,7 +837,6 @@ export function buildScenes(): Scene[] {
         },
         waitingFull[2],
       ],
-      initiatives,
     }),
     steps: [{ wait: 300 }],
   });
@@ -886,7 +845,7 @@ export function buildScenes(): Scene[] {
   const openFocus: Step[] = [{ click: { selector: sel.focusOpen } }, { waitFor: sel.focusSheet }, { wait: 400 }];
   scenes.push({
     name: 'waiting-focus-ok',
-    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingFull, initiatives }),
+    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingFull }),
     steps: openFocus,
   });
   const longCard: WaitingEntry = {
@@ -911,17 +870,17 @@ export function buildScenes(): Scene[] {
   };
   scenes.push({
     name: 'waiting-focus-decide',
-    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [longCard, ...waitingFull.slice(0, 2)], initiatives }),
+    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [longCard, ...waitingFull.slice(0, 2)] }),
     steps: openFocus,
   });
   scenes.push({
     name: 'waiting-focus-empty',
-    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [waitingFull[0]], initiatives }),
+    state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [waitingFull[0]] }),
     steps: [...openFocus, { click: { selector: `${sel.focusSheet} .btn`, text: 'Approve' } }, { wait: 400 }],
   });
 
   // Parent and child items: groups collapsed with their child count, one expanded, and the focus view on a child.
-  const groupsState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingGroups, initiatives });
+  const groupsState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingGroups });
   scenes.push({
     name: 'panel-waiting-groups',
     state: groupsState,
@@ -1011,7 +970,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'empty-org',
     state: (() => {
-      const st = base(cosThread(), {}, { waiting: [], initiatives: [], departments: [] });
+      const st = base(cosThread(), {}, { waiting: [], departments: [] });
       const quiet = { ...st.orgs[0], waitingCount: 0 };
       return { ...st, orgs: [quiet], views: { [ORG]: { ...st.views[ORG], org: quiet } } };
     })(),
@@ -1166,7 +1125,6 @@ export function buildScenes(): Scene[] {
         { code: 'ACME-A1', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(0), text: 'Merge the org chart pull request on the app repo.' },
         { code: 'ACME-D1', kind: 'D', urgency: 'normal', action: 'decide', escalate: false, since: dayStr(1), text: 'Which look do the department tiles get?' },
       ],
-      initiatives: [initiative('micro-org-interface', 'Micro-org interface', 'active', 0, 'Review the live org chart.')],
     });
     return s;
   };
@@ -1459,7 +1417,6 @@ export function buildScenes(): Scene[] {
         bolt: emptyView(boltRail, {
           departments,
           waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)),
-          initiatives: initiatives.slice(0, 3),
         }),
         kite: emptyView(kite),
       },
@@ -1483,11 +1440,11 @@ export function buildScenes(): Scene[] {
     scenes.push({
       name: `running-work${suffix}`,
       state: {
-        ...base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: runningWork } }, { departments, waiting: waitingFull.slice(0, 2), initiatives: initiatives.slice(0, 2) }),
+        ...base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: runningWork } }, { departments, waiting: waitingFull.slice(0, 2) }),
         orgs: [acmeRail, boltRail, kite],
         activeOrgId: ORG,
         views: {
-          [ORG]: emptyView(acmeRail, { departments, waiting: waitingFull.slice(0, 2), initiatives: initiatives.slice(0, 2) }),
+          [ORG]: emptyView(acmeRail, { departments, waiting: waitingFull.slice(0, 2) }),
           bolt: emptyView(boltRail),
           kite: emptyView(kite),
         },
@@ -1693,10 +1650,6 @@ export function buildScenes(): Scene[] {
       },
     };
     const a4: WaitingEntry = { code: 'ACME-A4', kind: 'A', urgency: 'low', action: 'do', escalate: false, since: dayStr(0), parent: 'ACME-D3', text: 'Send the invite list to the first ten testers.' };
-    const mediaInitiatives: Initiative[] = [
-      initiative('onboarding-flow', 'Onboarding flow for new orgs', 'active', 1, 'Max opens the PR for the welcome screen'),
-      initiative('brand-refresh', 'Brand refresh', 'active', 3, 'Lena shares the new palette for review'),
-    ];
     const mediaReply = [
       'Here is where things stand on the **onboarding flow**:',
       '',
@@ -1714,14 +1667,14 @@ export function buildScenes(): Scene[] {
     // M1: the main window, idle, side panel open.
     scenes.push({
       name: 'media-hero', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4], initiatives: mediaInitiatives }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] }),
       steps: expandGroup,
     });
 
     // M2: the focus view on the decision (the first of three slides is the decision: it is the high-urgency item).
     scenes.push({
       name: 'media-focus-view', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [d3, a4, a2], initiatives: mediaInitiatives }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [d3, a4, a2] }),
       steps: [{ click: { selector: sel.focusOpen } }, { waitFor: sel.focusSheet }, { wait: 500 }],
     });
 
@@ -1733,7 +1686,7 @@ export function buildScenes(): Scene[] {
           entries: [...mediaTurn, entry('e4', 'user', 'Push the welcome screen branch to GitHub.', 2 * MIN)], busy: true,
           activity: { startedAt: ago(42_000), current: 'Sending to GitHub', steps: 3 },
         }),
-        {}, { departments, waiting: [a2, d3, a4], initiatives: mediaInitiatives },
+        {}, { departments, waiting: [a2, d3, a4] },
       ),
       events: [permissionRequest],
       steps: [{ waitFor: sel.permissionCard }, { wait: 400 }],
@@ -1754,7 +1707,7 @@ export function buildScenes(): Scene[] {
             [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', { busy: true, activity: { startedAt: ago(75_000), current: 'Running the tests', steps: 6 } }),
           },
         },
-        { departments: chartDepts, waiting: [a2, d3, a4], initiatives: mediaInitiatives },
+        { departments: chartDepts, waiting: [a2, d3, a4] },
       ),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 700 }],
     });
@@ -1786,7 +1739,7 @@ export function buildScenes(): Scene[] {
             }),
           },
         },
-        { departments, waiting: [a2, d3, a4], initiatives: mediaInitiatives },
+        { departments, waiting: [a2, d3, a4] },
       ),
       steps: [{ click: { selector: sel.tab, text: 'Max', index: 0 } }, { waitFor: sel.headButton }, { wait: 500 }],
     });
@@ -1795,7 +1748,7 @@ export function buildScenes(): Scene[] {
     scenes.push({ ...scenes.find((x) => x.name === 'create-step')!, name: 'media-create-org', ...MEDIA });
 
     // G1: approve ACME-A2 with undo. The item leaves when the chief of staff has acted: here, an org-view event at 6.0 s.
-    const approveState = mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4], initiatives: mediaInitiatives });
+    const approveState = mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] });
     const acmeOrg = approveState.orgs[0];
     const afterApprove: OrgView = { ...approveState.views[ORG], waiting: [d3, a4], org: { ...acmeOrg, waitingCount: 2 } };
     scenes.push({
@@ -1845,7 +1798,7 @@ export function buildScenes(): Scene[] {
     );
     scenes.push({
       name: 'media-dispatch', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2], initiatives: mediaInitiatives.slice(0, 1) }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2] }),
       steps: [{ waitFor: sel.composer }, { wait: 300 }],
       record: { fps: 15, durationMs: 11000 },
       timeline: dispatchTimeline,

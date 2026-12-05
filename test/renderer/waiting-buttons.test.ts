@@ -65,9 +65,9 @@ describe('panel state storage', () => {
   });
   it('saves and loads per org', () => {
     const s = fake();
-    savePanelState(s, 'o1', { waiting: false, initiatives: true, departments: false });
+    savePanelState(s, 'o1', { waiting: false, departments: false });
     expect(s.data.has(panelStorageKey('o1'))).toBe(true);
-    expect(loadPanelState(s, 'o1')).toEqual({ waiting: false, initiatives: true, departments: false });
+    expect(loadPanelState(s, 'o1')).toEqual({ waiting: false, departments: false });
     expect(loadPanelState(s, 'o2')).toEqual(defaultPanelState());
   });
   it('tolerates bad JSON and wrong shapes', () => {
@@ -76,8 +76,8 @@ describe('panel state storage', () => {
     expect(loadPanelState(s, 'o1')).toEqual(defaultPanelState());
     s.data.set(panelStorageKey('o1'), '"text"');
     expect(loadPanelState(s, 'o1')).toEqual(defaultPanelState());
-    s.data.set(panelStorageKey('o1'), '{"waiting":false,"initiatives":"no"}');
-    expect(loadPanelState(s, 'o1')).toEqual({ waiting: false, initiatives: true, departments: true });
+    s.data.set(panelStorageKey('o1'), '{"waiting":false,"departments":"no"}');
+    expect(loadPanelState(s, 'o1')).toEqual({ waiting: false, departments: true });
   });
   it('does not throw when storage fails', () => {
     const bad: KeyValueStorage = { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } };

@@ -1,4 +1,4 @@
-// Checks 6 and 7: Waiting panel via file watch, Approve / Answer, initiative Close.
+// Check 6: Waiting panel via file watch, Approve / Answer.
 import { start, send, sleep, shot, body, waitIdle } from './b-lib.mjs';
 import fs from 'node:fs';
 const hq = process.env.HQ;
@@ -35,16 +35,4 @@ await sleep(500);
 console.log('textarea value:', JSON.stringify(await page.inputValue('textarea')));
 await shot(page, 'c6-answer-prefill');
 await page.fill('textarea', '');
-// check 7
-console.log('INITIATIVES:', (await page.locator('.panel-section').nth(1).innerText()).replace(/\n/g, ' | '));
-await shot(page, 'c7-initiatives');
-const item = page.locator('.item', { has: page.locator('.item-title', { hasText: 'Micro-org interface' }) });
-await item.getByRole('button', { name: 'Close', exact: true }).click();
-console.log('confirm text:', (await item.locator('.confirm').innerText()).replace(/\n/g, ' | '));
-await item.getByRole('button', { name: 'Yes, send' }).click();
-await sleep(800);
-console.log('thread tail after close:', (await body(page)).split('\n').slice(-2).join(' / '));
-console.log('idle:', await waitIdle(page));
-console.log('BODY tail:', (await body(page)).split('\n').slice(-4).join(' / '));
-await shot(page, 'c7-after');
 await app.close();

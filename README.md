@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items to approve or decide, and the org's initiatives">
+  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items to approve or decide">
 </p>
 
 ## What it does

@@ -208,7 +208,6 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('getSetupState', (runId: string) => (typeof runId === 'string' ? d.setup.status(runId) : null));
   h('setWaitingFocusAvailable', (available: boolean) => d.setWaitingFocusAvailable?.(available === true));
-  h('readInitiative', (orgId: OrgId, slug: string) => d.orgs.readInitiative(orgId, slug));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
   h('openExternal', (url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
