@@ -125,6 +125,11 @@ describe('bundled plugin in the top bar', () => {
     expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v0.20.0 → v0.28.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
+  it('a failed first plugin check shows its notice, with or without a status', () => {
+    const notice: PluginActionState = { running: false, action: null, error: 'The plugin check failed, so this chat started without the plugin.', recheck: true };
+    expect(pluginBadgeView(null, notice, 'Ada', false)).toEqual({ kind: 'error', text: notice.error });
+    expect(pluginBadgeView(bundled, { ...notice, error: null }, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });
+  });
   it('the background install is quiet while it runs and plain when it fails, with a Retry', () => {
     const running: PluginActionState = { running: true, action: 'install', error: null, background: true };
     expect(pluginBadgeView(bundled, running, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });

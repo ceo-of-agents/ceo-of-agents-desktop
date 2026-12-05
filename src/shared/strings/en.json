@@ -114,6 +114,7 @@
   "plugin.bg.failed": "The plugin is not set up for Claude Code in a terminal yet. The app keeps working.",
   "plugin.label.latestUnknown": "plugin v{installed} · latest version unknown",
   "plugin.retry": "Retry",
+  "plugin.check.failed": "The plugin check failed, so this chat started without the plugin.",
   "plugin.step.checking": "Checking versions…",
   "plugin.step.plugin": "Updating the plugin…",
   "plugin.step.restart": "Restarting chats…",

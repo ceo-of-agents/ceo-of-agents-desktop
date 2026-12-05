@@ -62,6 +62,7 @@ afterEach(() => {
 
 describe('bundled plugin status and folder', () => {
   it('a missing install becomes the bundled copy, and only then is its folder passed to sessions', async () => {
+    mocks.installPlugin.mockResolvedValue({ ok: false, error: 'offline' }); // the bundled copy stays in use
     expect(manager.pluginDirFor(orgId)).toBeNull(); // status never read: none
     const p = (await manager.refreshPrereqs(orgId)).plugin;
     expect(p).toMatchObject({ state: 'ok', source: 'bundled', installed: '0.28.0', updateAvailable: false });
@@ -95,6 +96,7 @@ describe('bundled plugin status and folder', () => {
     expect(mocks.installPlugin).not.toHaveBeenCalled();
   });
   it('a process start waits until the status of the org is known', async () => {
+    mocks.installPlugin.mockResolvedValue({ ok: false, error: 'offline' }); // the bundled copy stays in use
     const ready = (manager as unknown as { pluginReady(id: string): Promise<void> }).pluginReady(orgId);
     await ready;
     expect(lastStatus()?.source).toBe('bundled');
@@ -183,5 +185,82 @@ describe('background install of the bundled plugin', () => {
     await manager.refreshPrereqs(orgId);
     await manager.installPlugin(orgId);
     expect(restarts).toBe(1);
+  });
+});
+
+describe('no second plugin copy once the app installed the plugin', () => {
+  it('window: the install succeeded, the re-read is not done yet and the status still says bundled: no bundled folder', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (release = r));
+    mocks.installPlugin.mockImplementation(async () => {
+      // the install lands, but the forced re-read of the list is slow
+      mocks.checkPrereqs.mockReset().mockImplementation(async () => {
+        await gate;
+        return prereq({ ...next! }, signedIn);
+      });
+      return { ok: true, error: null };
+    });
+    await manager.refreshPrereqs(orgId); // starts the background install
+    await waitFor(() => mocks.checkPrereqs.mock.calls.length === 1); // install done, forced re-read waiting
+    expect(lastStatus()?.source).toBe('bundled');
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+    release();
+  });
+  it('mismatch: the re-read list still says bundled after a successful install: no bundled folder, ever', async () => {
+    mocks.installPlugin.mockResolvedValue({ ok: true, error: null }); // `next` stays 'missing' (bundled)
+    await manager.refreshPrereqs(orgId);
+    await waitFor(() => mocks.installPlugin.mock.calls.length === 1 && actions().some((a) => !a.running));
+    await tick();
+    expect(lastStatus()?.source).toBe('bundled');
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+    await manager.refreshPrereqs(orgId, true);
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+  });
+  it('the manual install drops the bundled folder at once, also when the status stays bundled', async () => {
+    mocks.installPlugin.mockResolvedValueOnce({ ok: false, error: 'offline' });
+    await manager.refreshPrereqs(orgId);
+    await waitFor(() => actions().some((a) => !a.running));
+    expect(manager.pluginDirFor(orgId)).toBe(BUNDLED.dir); // a failed install changes nothing
+    await manager.installPlugin(orgId);
+    expect(lastStatus()?.source).toBe('bundled');
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+  });
+  it('the development folder still wins', async () => {
+    DEV.pluginDir = path.join(root, 'dev-plugin');
+    (manager as unknown as { installedByApp: Set<string> }).installedByApp.add(orgId);
+    expect(manager.pluginDirFor(orgId)).toBe(DEV.pluginDir);
+  });
+});
+
+describe('first start with a failed plugin check', () => {
+  const ready = () => (manager as unknown as { pluginReady(id: string): Promise<void> }).pluginReady(orgId);
+  const notices = () => actions().filter((a) => a.recheck);
+
+  it('a failed read shows a notice, loads no plugin, and a Retry that works clears it', async () => {
+    mocks.checkPrereqs.mockReset().mockRejectedValue(new Error('list failed'));
+    await ready();
+    expect(notices().at(-1)).toEqual({ running: false, action: null, error: 'The plugin check failed, so this chat started without the plugin.', recheck: true });
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+    mocks.installPlugin.mockResolvedValue({ ok: false, error: 'offline' }); // keeps the bundled copy in use
+    mocks.checkPrereqs.mockReset().mockImplementation(async () => prereq({ ...next! }, signedIn));
+    await manager.refreshPrereqs(orgId, true);
+    expect(notices().at(-1)).toEqual({ running: false, action: null, error: null, recheck: true });
+    expect(manager.pluginDirFor(orgId)).toBe(BUNDLED.dir); // the next message starts with the right copy
+  });
+  it('an unknown state shows the notice too, and stays visible while the re-check is unknown', async () => {
+    next = raw({ state: 'unknown' });
+    await ready();
+    expect(notices().at(-1)?.error).toBeTruthy();
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+    await manager.refreshPrereqs(orgId, true);
+    expect(notices().at(-1)?.error).toBeTruthy();
+    next = installed();
+    await manager.refreshPrereqs(orgId, true);
+    expect(notices().at(-1)?.error).toBeNull();
+    expect(manager.pluginDirFor(orgId)).toBeNull();
+  });
+  it('a known status shows no notice', async () => {
+    await ready();
+    expect(notices()).toEqual([]);
   });
 });

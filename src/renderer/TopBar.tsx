@@ -156,7 +156,7 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
     const id = setTimeout(() => setShowDone(false), DONE_MS);
     return () => clearTimeout(id);
   }, [action]);
-  if (!plugin) return null;
+  if (!plugin && !(action?.recheck && action.error)) return null;
   const show = pluginActions(plugin);
   const installing = action?.running && action.action === 'install';
   const updating = action?.running && action.action === 'update';
@@ -192,7 +192,7 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
           {t('plugin.retry')}
         </Button>
       )}
-      {show.retry && !updating && (
+      {(show.retry || (!!action?.recheck && !!action.error)) && !updating && (
         <Button small onClick={onRetry}>
           {t('plugin.retry')}
         </Button>

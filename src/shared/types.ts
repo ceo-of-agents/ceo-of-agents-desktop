@@ -532,6 +532,8 @@ export type PluginActionState = {
   done?: boolean;
   /** An install the app started on its own (the bundled copy is in use): quiet while it runs, a plain message with a Retry when it fails. */
   background?: boolean;
+  /** The first plugin check failed (or could not be read), so a chat started without the plugin: `error` is the notice, the badge offers a Retry that checks again. */
+  recheck?: boolean;
 };
 
 // ---------- hq health ----------

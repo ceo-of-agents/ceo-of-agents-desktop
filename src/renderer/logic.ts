@@ -231,6 +231,8 @@ export function pluginStepLabel(step: PluginActionState['step'], cosName: string
  * The one Update (`action: 'update'`) counts; an install shows its own state elsewhere, except while the bundled copy is in use (see below).
  */
 export function pluginBadgeView(plugin: PluginStatus | null | undefined, action: PluginActionState | null | undefined, cosName: string, showDone: boolean): PluginBadgeView {
+  // The first plugin check failed: say so until a check works (the badge's Retry checks again).
+  if (action?.recheck && action.error) return { kind: 'error', text: action.error };
   // The bundled copy is in use: its install (started by the app, or the user's retry) shows only a failure, in plain words.
   if (plugin?.source === 'bundled' && action?.action === 'install') {
     if (action.running) return action.background ? { kind: 'label', text: pluginLabel(plugin) } : { kind: 'step', text: t('prereq.plugin.installing') };

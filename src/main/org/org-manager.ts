@@ -90,6 +90,10 @@ export class OrgManager {
   private readonly installing = new Set<OrgId>();
   /** Orgs whose background install of the bundled plugin was started in this run (once per org per run; a retry is the user's). */
   private readonly backgroundInstalled = new Set<OrgId>();
+  /** Orgs where the app installed the plugin in this run: from then on no process gets the bundled folder, whatever the status says. */
+  private readonly installedByApp = new Set<OrgId>();
+  /** Orgs showing the "plugin check failed" notice (cleared by the next check that gives a known state). */
+  private readonly checkNotice = new Set<OrgId>();
   /** A status read that a process start waits for, per org. */
   private readonly pluginReads = new Map<OrgId, Promise<unknown>>();
   /** Plan usage from every chat's `rate_limit_event` (app-wide: one Claude Code sign-in). */
@@ -415,6 +419,9 @@ export class OrgManager {
     if (orgId) {
       const r = this.runtime(orgId);
       r.plugin = p.plugin;
+      if (p.plugin && p.plugin.state !== 'unknown' && this.checkNotice.delete(orgId)) {
+        this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: null, error: null, recheck: true } });
+      }
       if (p.plugin?.state === 'ok' && !p.plugin.orgUpdateAvailable) for (const fn of [...r.hqCurrentWaiters]) fn();
       if (r.lagWatch && !this.updating.has(orgId) && !this.installing.has(orgId) && p.plugin?.state === 'ok') this.refreshHqLagWarning(orgId, r, p.plugin);
     }
@@ -429,11 +436,14 @@ export class OrgManager {
 
   /**
    * The one decision on which plugin folder a new process loads with `--plugin-dir`: the development folder, else the
-   * bundled copy, and only while the last status of this org says it is the copy in use (no installed copy was found).
-   * Anything else, an unknown status included, loads none: a second copy next to an installed one is worse than none.
+   * bundled copy, and only while the last status of this org says it is the copy in use (no installed copy was found)
+   * and the app has not installed the plugin in this run (the project install is enabled from that moment, even while the
+   * status still says 'bundled', or when the re-read list does not match the folder). Anything else, an unknown status
+   * included, loads none: a second copy next to an installed one is worse than none.
    */
   pluginDirFor(orgId: OrgId): string | null {
     if (DEV.pluginDir) return DEV.pluginDir;
+    if (this.installedByApp.has(orgId)) return null;
     return this.rt.get(orgId)?.plugin?.source === 'bundled' ? (this.bundled()?.dir ?? null) : null;
   }
 
@@ -442,20 +452,28 @@ export class OrgManager {
    * "never read" (a message sent right after the org opened). With no bundled copy there is nothing to decide: no wait.
    */
   private async pluginReady(orgId: OrgId): Promise<void> {
-    if (DEV.pluginDir || !this.bundled() || this.rt.get(orgId)?.plugin || this.canStart() !== null) return;
-    let read = this.pluginReads.get(orgId);
-    if (!read) {
-      read = this.refreshPrereqs(orgId).catch(() => undefined);
-      this.pluginReads.set(orgId, read);
-      void read.finally(() => this.pluginReads.delete(orgId));
+    if (DEV.pluginDir || !this.bundled() || this.canStart() !== null) return;
+    if (!this.rt.get(orgId)?.plugin) {
+      let read = this.pluginReads.get(orgId);
+      if (!read) {
+        read = this.refreshPrereqs(orgId).catch(() => undefined);
+        this.pluginReads.set(orgId, read);
+        void read.finally(() => this.pluginReads.delete(orgId));
+      }
+      await read;
     }
-    await read;
+    // The check failed (it threw, or `plugin list` gave no answer): the chat starts without the plugin (never two copies), and says so.
+    const p = this.rt.get(orgId)?.plugin;
+    if (!p || p.state === 'unknown') {
+      this.checkNotice.add(orgId);
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: null, error: t('plugin.check.failed'), recheck: true } });
+    }
   }
 
   /**
    * The bundled copy runs the org, and the app also installs the plugin at project scope (so the org works from Claude
-   * Code in a terminal too). Once per org per run, in the background: no run guard, no restart (the next message of a chat
-   * drops `--plugin-dir`, see `pluginDirFor`). A failure is not blocking: the status stays 'bundled' and the UI offers a retry.
+   * Code in a terminal too). Once per org per run, in the background: no run guard, no restart (once the install succeeds the
+   * org is marked `installedByApp`, so the next message of a chat drops `--plugin-dir`, see `pluginDirFor`). A failure is not blocking: the status stays 'bundled' and the UI offers a retry.
    */
   private startBackgroundInstall(orgId: OrgId): void {
     const e = this.registry.get(orgId);
@@ -475,6 +493,7 @@ export class OrgManager {
       this.installing.delete(orgId);
       this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install')), ...(res.detail ? { detail: res.detail } : {}), background: true } });
       if (res.ok) {
+        this.installedByApp.add(orgId);
         invalidatePluginList(e.path);
         await this.refreshPrereqs(orgId, true);
         await this.refreshHealth(orgId, false);
@@ -603,6 +622,7 @@ export class OrgManager {
     this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action, error: null } });
     try {
       const res = await fn(this.claudePath, e.path);
+      if (res.ok && action === 'install') this.installedByApp.add(orgId);
       // Load the new plugin: let turns in flight finish, then restart this org's processes. While the bundled copy runs the
       // chats, no restart: the next message of each chat starts a process without `--plugin-dir` (see `pluginDirFor`).
       if (res.ok && this.rt.get(orgId)?.plugin?.source !== 'bundled') await this.rt.get(orgId)?.session?.restartSessions();
