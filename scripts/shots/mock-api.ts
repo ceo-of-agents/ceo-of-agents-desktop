@@ -30,7 +30,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
   const done = () => Promise.resolve();
   const rulesOf = (orgId: string): PermissionRules => s.rules?.[orgId] ?? { hqAllow: [], savedAllow: [], deny: [] };
   const emptyConnectors: ConnectorsInfo = {
-    departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [],
+    departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [], local: [],
     session: { started: false, loaded: [], keptOut: [], claudeAiOff: false, forbiddenRules: [], mcpLocked: false }, error: null,
   };
   const defaultAbout = (orgId: string): AboutInfo => ({
@@ -93,6 +93,9 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
       return Promise.resolve({ ...r, savedAllow: r.savedAllow.filter((x) => x.rule !== rule) });
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
+    addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
+    removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
+    signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     getConnectors: (orgId) => Promise.resolve(s.connectors?.[orgId] ?? emptyConnectors),
     readInitiative: (orgId, slug) => Promise.resolve(s.initiativeFiles?.[`${orgId}|${slug}`] ?? null),
     readDecision: () => Promise.resolve(null),

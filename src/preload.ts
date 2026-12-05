@@ -8,7 +8,7 @@ const methods = [
   'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
   'applySettings',
   'getHealth', 'sync', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'openExternal',
-  'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'readInitiative', 'readDecision',
+  'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'readInitiative', 'readDecision',
   'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',
 ] as const;

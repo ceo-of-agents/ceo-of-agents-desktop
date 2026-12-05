@@ -10,6 +10,9 @@ import { MAX_ORG_ICON_FILE, readOrgIcon, readOrgIconSource, removeOrgIcon, write
 import { readVoice, writeVoice } from './hq/voice';
 import { threadKey } from './org/org-session';
 import type { AppUpdater } from './system/app-update';
+import { ConnectorEditor } from './org/connector-editor';
+import { readLocalConnectors } from './hq/local-connectors';
+import { run } from './system/exec';
 import { SignInFlow } from './system/signin';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
@@ -32,6 +35,18 @@ export interface IpcDeps {
 
 export function registerIpc(d: IpcDeps): void {
   let signIn: SignInFlow | null = null;
+  const connectors = new ConnectorEditor({
+    claudePath: () => d.orgs.lastPrereq()?.claude.path || undefined,
+    hqPath: (orgId) => d.orgs.hqPathFor(orgId),
+    run,
+    local: (hq) => readLocalConnectors(hq),
+    loaded: (orgId) => d.orgs.getConnectors(orgId).session.loaded,
+    restart: async (orgId) => {
+      const r = await d.guard.run(orgId, t('guard.action.connectors'), () => d.orgs.applySettings(orgId));
+      return r === 'done' ? 'done' : r === 'queued' ? 'queued' : 'skipped';
+    },
+    changed: (orgId) => d.emit({ type: 'connectors', orgId }),
+  });
   const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
 
   h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
@@ -183,6 +198,9 @@ export function registerIpc(d: IpcDeps): void {
     if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) d.orgs.ackDispatches(orgId, ids);
   });
   h('getConnectors', (orgId: OrgId) => d.orgs.getConnectors(orgId));
+  h('addConnector', (orgId: OrgId, spec: unknown) => connectors.add(orgId, spec));
+  h('removeConnector', (orgId: OrgId, name: string) => connectors.remove(orgId, name));
+  h('signInConnector', (orgId: OrgId, name: string) => connectors.signIn(orgId, name));
   h('setupData', () => d.setup.data());
   h('pickSetupFolder', () => d.setup.pickFolder(d.win()));
   h('startSetup', (answers: SetupAnswers, folder: string) =>
