@@ -746,6 +746,20 @@ describe('Thread activity', () => {
     { name: 'Bash', input: { command: 'git pull' } },
   ];
 
+  it('records the subagent_type on Agent and Task steps only', async () => {
+    const agentTools = [
+      { name: 'Agent', input: { subagent_type: 'max', description: 'Do it' } },
+      { name: 'Task', input: { subagent_type: 'worker', description: 'More' } },
+      { name: 'Agent', input: { description: 'No type' } },
+      { name: 'Read', input: { file_path: '/work/hq/company/state.md', subagent_type: 'max' } },
+    ];
+    const { th } = setup({ env: { FAKE_TOOLS: JSON.stringify(agentTools) } });
+    th.enqueue('go', 'user', user('go'));
+    await idle(th);
+    const steps = th.info().entries.find((e) => e.kind === 'activity')?.steps as Array<{ agent?: string }>;
+    expect(steps.map((x) => x.agent)).toEqual(['max', 'worker', undefined, undefined]);
+  });
+
   it('tracks the turn in thread-state and leaves one activity entry before the answer', async () => {
     const { th, events } = setup({ env: { FAKE_TOOLS: JSON.stringify(tools) } });
     th.enqueue('go', 'user', user('go'));

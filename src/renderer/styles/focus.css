@@ -38,6 +38,7 @@
 .fv-since { margin-left: auto; color: var(--text-2); font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .fv-text { margin-top: var(--sp-5); max-width: 64ch; color: var(--text); font: 400 var(--fs-display) / 30px var(--sans); overflow-wrap: anywhere; }
 .fv-status { margin-top: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.fv-meta .fv-owner { flex: none; }
 .fv-meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .fv-holding { color: var(--text-2); }
 

@@ -31,8 +31,15 @@ describe('parseDecisionCards', () => {
       options: [{ key: 'a', label: 'only one option listed' }],
       recommendation: 'needs analysis by design-brand',
       proposedBy: null,
+      analysisBy: 'design-brand',
       escalate: false,
     });
+  });
+
+  it('reads the "needs analysis by" field into analysisBy, and leaves it out when absent', () => {
+    const m = parseDecisionCards('## ACME-D5: Q?\n- needs analysis by: Legal \n- proposed_by: cos\n### Context\nx\n## ACME-D6: R?\n### Context\ny\n');
+    expect(m.get('ACME-D5')).toMatchObject({ analysisBy: 'Legal', proposedBy: 'cos' });
+    expect(m.get('ACME-D6')?.analysisBy).toBeUndefined();
   });
 
   it('never reads the skeleton comment as a card', () => {

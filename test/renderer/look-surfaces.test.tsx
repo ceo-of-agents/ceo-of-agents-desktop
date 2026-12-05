@@ -234,6 +234,46 @@ describe('chat', () => {
     for (const e of [entry('system'), entry('permission'), entry('error'), entry('session'), entry('handoff'), entry('tool')]) expect(count(renderToStaticMarkup(row(e)))).toBe(0);
   });
 
+  describe('department results', () => {
+    const withDeps: ChatAvatars = { ...avatars, departments: [{ id: 'engineering', agent: 'max', name: 'Max', look: look('department', 'Max') }] };
+    const steps = [{ text: 'Asked a department', agent: 'max' }, { text: 'Asked a helper', agent: 'reader' }, { text: 'Read a file' }];
+
+    it('a handoff card with a known departmentId has a 24 px avatar named after the department, before the icon', () => {
+      mount(row(entry('handoff', { departmentId: 'engineering' }), true, withDeps));
+      const av = host.querySelector('.card.handoff .handoff-av')!;
+      expect(av.getAttribute('aria-label')).toBe('Max');
+      expect(av.classList.contains('s24')).toBe(true);
+      expect(host.querySelector('.card.handoff')!.firstElementChild).toBe(av);
+      expect(host.querySelector('.card.handoff .handoff-icon')).not.toBeNull();
+      const openLook = vi.fn();
+      act(() => root.unmount());
+      root = createRoot(host);
+      mount(
+        <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
+          <Entry entry={entry('handoff', { departmentId: 'engineering' })} orgId="o1" speaker="Nora" first fresh={false} action={null} onGo={noop} onRetry={noop} onStart={noop} onAskNote={noop} avatars={withDeps} />
+        </LooksContext.Provider>,
+      );
+      act(() => host.querySelector<HTMLElement>('.handoff-av')!.click());
+      expect(openLook).toHaveBeenLastCalledWith({ kind: 'department', id: 'engineering' });
+    });
+
+    it('a handoff card without departmentId, with an unknown one, or without departments has none', () => {
+      expect(renderToStaticMarkup(row(entry('handoff'), true, withDeps))).not.toContain('handoff-av');
+      expect(renderToStaticMarkup(row(entry('handoff', { departmentId: 'finance' }), true, withDeps))).not.toContain('handoff-av');
+      expect(renderToStaticMarkup(row(entry('handoff', { departmentId: 'engineering' })))).not.toContain('handoff-av');
+    });
+
+    it('an expanded step of a department agent has a 20 px avatar; helper and plain steps have none', () => {
+      mount(row(entry('activity', { steps }), true, withDeps));
+      act(() => host.querySelector<HTMLElement>('.step-summary')!.click());
+      const lis = [...host.querySelectorAll('.step')];
+      expect(lis[0].querySelector('.step-av.s20')!.getAttribute('aria-label')).toBe('Max');
+      expect(lis[1].querySelector('.look-avatar')).toBeNull();
+      expect(lis[2].querySelector('.look-avatar')).toBeNull();
+      expect(host.querySelector('button.step-av')).toBeNull();
+    });
+  });
+
   it('a click on a chat avatar opens that look', () => {
     const openLook = vi.fn();
     mount(

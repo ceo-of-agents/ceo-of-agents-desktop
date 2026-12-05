@@ -4,6 +4,7 @@ import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } fr
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { LookAvatar } from './LookAvatar';
+import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
 import { Check, ChevronRight, Maximize2, Network } from './icons';
@@ -62,6 +63,8 @@ interface Props {
   onUseTip?(phrase: string): void;
   /** "Got it" on the tip: dismisses it for good and shows the next one. */
   onDismissTip?(id: string): void;
+  /** Who a waiting item belongs to (structured attribution only), for its avatar; absent: no avatars. */
+  ownerOf?(item: WaitingItem): ItemOwnerView | null;
   /** "Next tip": shows the next applicable tip. Hidden when `tipCount` is 1. */
   onNextTip?(): void;
   /** How many tips apply (the "Next tip" button shows from 2). */
@@ -75,6 +78,7 @@ interface PanelCtx {
   expanded: Record<string, boolean>;
   toggleExpanded(key: string): void;
   onOpenItem?(code: string): void;
+  ownerOf?(item: WaitingItem): ItemOwnerView | null;
 }
 
 // Created in SidePanel: sections read the org id, their open state and the expanded items from here.
@@ -136,7 +140,7 @@ function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): LeavingRow<T>[]
 
 /** The cards of one waiting item, each in its slot so it can collapse out when it leaves. */
 function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGroup>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded, onOpenItem } = useContext(PanelContext);
+  const { expanded, toggleExpanded, onOpenItem, ownerOf } = useContext(PanelContext);
   const { item, children: kids } = r.item;
   return (
     <div className="card-slot" data-leaving={r.leaving}>
@@ -150,6 +154,7 @@ function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGrou
           leaving={r.leaving}
           onAnswer={onAnswer}
           onOpen={onOpenItem}
+          owner={ownerOf?.(item)}
           group={kids.length > 0 ? { count: kids.length, open: !!expanded[`g:${r.key}`], onToggle: () => toggleExpanded(`g:${r.key}`), children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
         />
       </div>
@@ -159,7 +164,7 @@ function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGrou
 
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
 function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem[]; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded, onOpenItem } = useContext(PanelContext);
+  const { expanded, toggleExpanded, onOpenItem, ownerOf } = useContext(PanelContext);
   const rows = useLeavingRows(kids, keyOfItem);
   return (
     <>
@@ -175,6 +180,7 @@ function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem
               leaving={r.leaving}
               onAnswer={onAnswer}
               onOpen={onOpenItem}
+              owner={ownerOf?.(r.item)}
             />
           </div>
         </div>
@@ -333,6 +339,7 @@ export function SidePanel(p: Props) {
     expanded: Object.fromEntries(Object.entries(expanded).filter(([k]) => k.startsWith(`${p.orgId}|`)).map(([k, v]) => [k.slice(p.orgId.length + 1), v])),
     toggleExpanded: (key) => setExpanded((e) => ({ ...e, [`${p.orgId}|${key}`]: !e[`${p.orgId}|${key}`] })),
     onOpenItem: p.onOpenItem,
+    ownerOf: p.ownerOf,
   };
   return (
     <PanelContext.Provider value={ctx}>

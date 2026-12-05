@@ -115,6 +115,8 @@ export interface ChatAvatar {
 export interface ChatAvatars {
   you: ChatAvatar;
   self: ChatAvatar;
+  /** The org's departments (id, agent name, display name, look): a handoff card and a step that ran a department's agent show its avatar. Absent: none. */
+  departments?: Array<{ id: string; agent: string; name: string; look: ResolvedLook | null | undefined }>;
 }
 
 /** The 24 px avatar in the column left of a message (see `.msg-av` in thread.css); nothing without an avatar to show. */
@@ -194,7 +196,7 @@ function ErrorPlate({ text, action, persona, onRetry, onStart, onAskNote }: { te
 }
 
 /** A finished turn: "6 steps · 0:42", unfolding into the list of steps. */
-function TurnSummary({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) {
+function TurnSummary({ entry, fresh, departments }: { entry: ThreadEntry; fresh: boolean; departments?: ChatAvatars['departments'] }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const steps = normalizeSteps(entry.steps);
@@ -206,14 +208,18 @@ function TurnSummary({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) {
       </button>
       <Fold open={open} id={listId}>
         <ul className="step-list">
-          {steps.map((step, i) => (
-            <li key={i} className={`step${step.failed ? ' failed' : ''}`}>
-              {step.failed ? <AlertCircle size={12} className="step-icon" /> : <Check size={12} className="step-icon" />}
-              <span className="step-text">{step.text}</span>
-              {step.detail && <code className="step-detail">{step.detail}</code>}
-              <span className="step-ms tabular">{stepDuration(step.durationMs)}</span>
-            </li>
-          ))}
+          {steps.map((step, i) => {
+            const dep = step.agent ? departments?.find((d) => d.agent === step.agent) : undefined;
+            return (
+              <li key={i} className={`step${step.failed ? ' failed' : ''}`}>
+                {step.failed ? <AlertCircle size={12} className="step-icon" /> : <Check size={12} className="step-icon" />}
+                {dep && <LookAvatar plain className="step-av" look={dep.look} name={dep.name} size={20} />}
+                <span className="step-text">{step.text}</span>
+                {step.detail && <code className="step-detail">{step.detail}</code>}
+                <span className="step-ms tabular">{stepDuration(step.durationMs)}</span>
+              </li>
+            );
+          })}
         </ul>
       </Fold>
     </div>
@@ -312,7 +318,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, d
           <MsgAvatar who={avatars?.self} name={entry.author || speaker} />
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
-          {activity && <TurnSummary entry={activity} fresh={fresh} />}
+          {activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />}
           <div className="text md">
             <Markdown text={entry.text} itemCodes />
           </div>
@@ -330,7 +336,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, d
         <div className={`msg assistant${avatars ? ' has-av' : ''}${enter}`}>
           <MsgAvatar who={avatars?.self} name={speaker} />
           <NameLine name={speaker} time={clockTime(entry.time)} you={false} model={entry.model} />
-          <TurnSummary entry={entry} fresh={fresh} />
+          <TurnSummary entry={entry} fresh={fresh} departments={avatars?.departments} />
         </div>
       );
     case 'system':
@@ -344,9 +350,11 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, d
       );
     case 'error':
       return <ErrorPlate text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
-    case 'handoff':
+    case 'handoff': {
+      const dep = entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined;
       return (
         <div className={`card handoff${enter}`}>
+          {dep && <LookAvatar className="handoff-av" look={dep.look} name={dep.name} target={{ kind: 'department', id: dep.id }} size={24} />}
           <ArrowRightLeft className="handoff-icon" />
           <span className="handoff-title">
             <InlineMarkdown text={entry.text} />
@@ -354,6 +362,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, d
           </span>
         </div>
       );
+    }
     case 'permission':
       return <div className="line system">{t('thread.permissionResolved', { text: entry.text })}</div>;
     case 'command':
