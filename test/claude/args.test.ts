@@ -150,3 +150,16 @@ describe('app session signal', () => {
     expect(appSessionEnv()).toEqual({ CEO_OF_AGENTS_APP: '1' });
   });
 });
+
+describe('buildClaudeArgs --agents', () => {
+  const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: ['A'] };
+  it('passes --agents right before --agent, only when set', () => {
+    expect(buildClaudeArgs({ ...base, agent: 'x' })).not.toContain('--agents');
+    const json = '{"x":{"description":"d","prompt":"p"}}';
+    const a = buildClaudeArgs({ ...base, agent: 'x', agentsJson: json });
+    expect(a[a.indexOf('--agents') + 1]).toBe(json);
+    expect(a.indexOf('--agents') + 2).toBe(a.indexOf('--agent'));
+    expect(a).toContain('--setting-sources');
+    expect(a[a.indexOf('--setting-sources') + 1]).toBe('project,local');
+  });
+});

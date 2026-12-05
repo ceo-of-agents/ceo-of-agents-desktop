@@ -133,6 +133,11 @@ export function hqMcpServerNames(hqPath: string): string[] {
 export function agentToolsLine(hqPath: string, agent: string): { found: boolean; lock: McpLockReason | null; mcp: string[] } {
   const body = readAgentFile(hqPath, agent);
   if (body === null) return { found: false, lock: 'no-tools-line', mcp: [] };
+  return toolsLineOfText(body);
+}
+
+/** `agentToolsLine` for the text of an agent file already read (for example a user-level one). */
+export function toolsLineOfText(body: string): { found: boolean; lock: McpLockReason | null; mcp: string[] } {
   const tools = parseFrontmatter(body).data.tools;
   const entries = toolEntries(tools);
   return { found: true, lock: entries.length === 0 ? 'no-tools-line' : entries.includes('*') ? 'all-tools' : null, mcp: mcpToolEntries(tools) };
