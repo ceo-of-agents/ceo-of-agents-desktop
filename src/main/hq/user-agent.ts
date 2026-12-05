@@ -23,7 +23,7 @@ export function userConfigDir(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /** The `tools:` / `model:` values as Claude Code reads them: a comma string or a list; commas inside parentheses do not split. */
-function toolList(v: unknown): string[] {
+export function toolList(v: unknown): string[] {
   const parts: string[] = [];
   if (Array.isArray(v)) for (const x of v) parts.push(str(x));
   else if (typeof v === 'string') {

@@ -4,6 +4,23 @@
 import type { PlanUsage } from './usage';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
+import type { SkillSource } from './skills';
+import type { RoleMode } from './skills-yaml';
+import type {
+  ConnectRequest,
+  ConnectResult,
+  ConnectionPlan,
+  DisconnectRequest,
+  DisconnectResult,
+  OrgApplyResult,
+  OrgSkills,
+  SetModeResult,
+  SimpleResult,
+  SkillDetail,
+  SkillFileRead,
+  SkillsAccount,
+  SourceSkills,
+} from './skills-api';
 import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupFolderPick, SetupState } from './setup';
 
 export type OrgId = string;
@@ -835,6 +852,8 @@ export type AppEvent =
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
   /** The connectors a chat of the org has loaded changed (a new init): the Settings view asks again with `getConnectors`. */
   | { type: 'connectors'; orgId: OrgId }
+  /** `company/skills.yaml`, `.claude/skills`, `company/skill-drafts` or `company/skill-origins` of the org changed on disk: the Skills views ask again with `getOrgSkills`. */
+  | { type: 'skills'; orgId: OrgId }
   /** A department's dispatch ended (done, failed or stopped): the renderer shows a toast. Not sent for helpers or for `unknown`. */
   | { type: 'dispatch-ended'; orgId: OrgId; dispatch: Dispatch }
   /** Plan usage changed (after any chat's model call, or a `/usage` read; app-wide). */
@@ -898,6 +917,33 @@ export interface CoaApi {
   getVoice(orgId: OrgId): Promise<VoiceInfo>;
   /** Writes the voice file in the hq (atomic; creates the folders). Refused with `conflict` when the file changed since `expectedVersion` (the token `getVoice` gave). The app never commits or pushes it. */
   saveVoice(orgId: OrgId, text: string, expectedVersion: string): Promise<VoiceSaveResult>;
+  // ---- Skills (backend only for now; see src/main/skills/ and CLAUDE.md "Skills backend"). Every operation returns a typed result and never throws.
+  /** The skill sources: personal area, waiting to be added, this computer, one per installed plugin, and per org its skills and its drafts. A source that cannot be read carries `error`. */
+  listSkillSources(): Promise<SkillSource[]>;
+  /** The skills of one source (ids: `personal`, `personal-pending`, `computer`, `plugin:<id>`, `org:<orgId>`, `org-draft:<orgId>`), each with its check status. */
+  listSkills(sourceId: string): Promise<SourceSkills>;
+  /** One skill with its SKILL.md body (256 KB cap) and frontmatter; `name` is the skill's folder name. Null when not found. */
+  getSkill(sourceId: string, name: string): Promise<SkillDetail | null>;
+  /** One file of a skill, text of the first 200 KB (nothing for a binary file). Only files in the skill's own list are read. */
+  readSkillFile(sourceId: string, name: string, relPath: string): Promise<SkillFileRead>;
+  /** The account line of the personal area: email and org name for a claude.ai sign-in, else a reason. Read from `claude auth status`; nothing is stored. */
+  getSkillsAccount(): Promise<SkillsAccount>;
+  /** An org's `company/skills.yaml`, its roles with the assigned skills and their markers, drift against the agent files, drafts and problems. Reads only. */
+  getOrgSkills(orgId: OrgId): Promise<OrgSkills>;
+  /** Connects a skill to a role: copies it into the org when needed (after the check gate), records its origin, assigns it and updates the agent file. Writes the working tree only. */
+  connectSkill(req: ConnectRequest): Promise<ConnectResult>;
+  /** Removes a role's assignment; an org copy that no role uses moves to `company/skill-drafts/`. */
+  disconnectSkill(req: DisconnectRequest): Promise<DisconnectResult>;
+  /** Moves a draft back to `.claude/skills/` (not assigned to any role). */
+  addDraftToOrg(orgId: OrgId, name: string): Promise<SimpleResult>;
+  /** Deletes a draft with its saved original and its origin record. */
+  deleteDraftFromOrg(orgId: OrgId, name: string): Promise<SimpleResult>;
+  /** Sets a department's mode (`only-assigned` adds `Skill` to its `disallowedTools`, the other removes it); `needs-tool-grant` when the agent's `tools` lacks `Skill`. */
+  setRoleSkillMode(orgId: OrgId, roleId: string, mode: RoleMode): Promise<SetModeResult>;
+  /** Applies many connections and disconnections across orgs; one result per org, a failing org does not undo the others. */
+  applySkillConnections(plan: ConnectionPlan[]): Promise<OrgApplyResult[]>;
+  /** "Fix": rewrites a department's agent file from `company/skills.yaml`. */
+  fixSkillDrift(orgId: OrgId, roleId: string): Promise<SimpleResult>;
   listTabs(orgId: OrgId): Promise<TabInfo[]>;
   /** Ends an open department chat for good: its process is killed and it cannot be reopened or read. Rejects for the CoS and for a chat being handed over. */
   closeTab(orgId: OrgId, tabId: string): Promise<void>;

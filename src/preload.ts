@@ -12,6 +12,7 @@ const methods = [
   'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',
+  'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
 ] as const;
 
 const api: Record<string, unknown> = {};

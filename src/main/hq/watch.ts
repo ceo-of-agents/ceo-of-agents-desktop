@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon';
+export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon' | 'skills';
 
 export function classify(relPath: string): HqChange | null {
   const p = relPath.split('\\').join('/');
@@ -11,6 +11,7 @@ export function classify(relPath: string): HqChange | null {
   if (p === '.claude/agents' || p.startsWith('.claude/agents/')) return 'agents';
   if (/^departments\/[^/]+\/app-look\.yaml$/.test(p)) return 'look';
   if (p === 'company/looks.yaml' || p === 'company/avatars' || p.startsWith('company/avatars/')) return 'look';
+  if (p === 'company/skills.yaml' || ['.claude/skills', 'company/skill-drafts', 'company/skill-origins'].some((d) => p === d || p.startsWith(`${d}/`))) return 'skills';
   if (p === '.claude/settings.json' || p === '.claude/settings.local.json') return 'settings';
   if (p === 'inbox' || p.startsWith('inbox/')) return 'inbox';
   return null;
