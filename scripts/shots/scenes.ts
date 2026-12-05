@@ -1367,6 +1367,7 @@ export function buildScenes(): Scene[] {
       { server: 'calendar', pattern: 'mcp__calendar__*' }, { server: 'files', pattern: 'mcp__files__*' },
     ],
     notGrantable: [],
+    local: [{ name: 'notes-local', transport: 'stdio', target: 'node' }],
     session: {
       started: true,
       loaded: [

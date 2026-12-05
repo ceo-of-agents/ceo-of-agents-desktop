@@ -14,6 +14,7 @@ import { OrgRegistry } from '../hq/registry';
 import { watchHq } from '../hq/watch';
 import { affectsChart, ChartTracker } from '../hq/org-chart';
 import { hqMcpServerNames, readConnectors } from '../hq/connectors';
+import { readLocalConnectors } from '../hq/local-connectors';
 import { caseWarnings, mcpLaunch } from '../hq/forbidden-connectors';
 import { sessionDeny } from '../claude/session-deny';
 import { checkPrereqs } from '../system/prereqs';
@@ -825,6 +826,7 @@ export class OrgManager {
     const known = [...live.loaded.map((l) => l.name), ...hqMcpServerNames(hqPath)];
     return {
       ...info,
+      local: readLocalConnectors(hqPath),
       forbiddenProblems: d.problems,
       forbiddenWarnings: caseWarnings(d.forbidden, known),
       session: { ...live, keptOut: launch.keptOut, claudeAiOff: launch.claudeAiOff, forbiddenRules: d.forbidden, mcpLocked: d.problems.length > 0 },

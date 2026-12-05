@@ -2,7 +2,8 @@
 // file's `tools:` line holds, the org's forbidden connectors (org.yaml and, on this computer, accounts.local.yaml: patterns
 // only, see forbidden-connectors.ts) and the servers of the hq's own `.mcp.json`.
 // This module has no write path: a grant, a change or a removal is a request to the chief of staff, who prepares a
-// decision card (the plugin's `departments` skill). It never reads user-scope or account connectors (`~/.claude.json`,
+// decision card (the plugin's `departments` skill). Local-scope servers are edited by `org/connector-editor.ts` and listed by
+// `local-connectors.ts`, never here. It never reads user-scope or account connectors (`~/.claude.json`,
 // Claude Code's global state) and never runs `claude mcp list`. From `.mcp.json` it takes the server names only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,7 +77,7 @@ export function mcpToolEntries(tools: unknown): string[] {
 }
 
 export function emptyConnectors(error: string | null = null): ConnectorsInfo {
-  return { departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [], session: emptySession(), error };
+  return { departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [], local: [], session: emptySession(), error };
 }
 
 /** The session part of `ConnectorsInfo` before any chat of the org has started (`OrgManager.getConnectors` fills it in). */
@@ -233,5 +234,5 @@ export function readConnectors(hqPath: string): ConnectorsInfo {
     if (nameHasDot(server)) notGrantable.push(server);
     else available.push({ server, pattern: `mcp__${server}__*` });
   }
-  return { departments, forbidden, forbiddenLocal: patterns.local, forbiddenProblems: patterns.problems, forbiddenWarnings: [], available, notGrantable, session: emptySession(), error: null };
+  return { departments, forbidden, forbiddenLocal: patterns.local, forbiddenProblems: patterns.problems, forbiddenWarnings: [], available, notGrantable, local: [], session: emptySession(), error: null };
 }
