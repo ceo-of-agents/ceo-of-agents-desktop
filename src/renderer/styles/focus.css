@@ -31,6 +31,9 @@
 
 .fv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .fv-code { color: var(--text); font: 600 var(--fs-title) / var(--lh-title) var(--mono); }
+.fv-code.tag { color: var(--text-2); font: 400 var(--fs-meta) / var(--lh-meta) var(--mono); }
+.fv-title { margin: var(--sp-4) 0 0; max-width: 64ch; color: var(--text); font: 600 var(--fs-display) / 30px var(--sans); overflow-wrap: anywhere; }
+.fv-text.with-title { margin-top: var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--text-2); }
 .fv-low { font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .fv-since { margin-left: auto; color: var(--text-2); font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .fv-text { margin-top: var(--sp-5); max-width: 64ch; color: var(--text); font: 400 var(--fs-display) / 30px var(--sans); overflow-wrap: anywhere; }

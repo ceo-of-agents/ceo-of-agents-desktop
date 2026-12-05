@@ -67,7 +67,7 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
 
   const act = (s: ActionSpec) => {
     if (s.id === 'answer') return onAnswer(item.code);
-    if (s.id === 'reply') return onAnswer(item.code, item.text);
+    if (s.id === 'reply') return onAnswer(item.code, item.text || item.title);
     startWaitingAction(orgId, item.code, s.id === 'option' ? 'option' : s.id, s.optionKey);
   };
   const moreOptions = rest.length > 0;
@@ -100,9 +100,12 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
           </Tooltip>
         )}
       </div>
-      <ClampText open={expanded} onToggle={onToggleExpanded} lines={3} text={item.text} className="item-text">
-        <InlineMarkdown text={item.text} />
-      </ClampText>
+      {item.title && <h5 className="w-title">{item.title}</h5>}
+      {(item.text || !item.title) && (
+        <ClampText open={expanded} onToggle={onToggleExpanded} lines={3} text={item.text} className="item-text">
+          <InlineMarkdown text={item.text} />
+        </ClampText>
+      )}
       {item.status && <p className="muted small w-status">{t('waiting.status', { status: item.status })}</p>}
       {optionsAsText && (
         <ul className="w-options">

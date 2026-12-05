@@ -1,7 +1,8 @@
 // Steps 1 to 5: language and profile, purpose and level, name and id, about the org, file language.
+import { useState } from 'react';
 import { t } from '../../shared/strings';
-import { stageKey, stagesFor, aboutVariant, suggestedId, type Draft } from '../create-org-logic';
-import { Button } from '../ui/Button';
+import { stageKey, stagesFor, aboutVariant, renameOrg, type Draft } from '../create-org-logic';
+import { ChevronRight } from '../icons';
 import { ChoiceField, Notice, TextField } from './fields';
 import type { StepProps } from './types';
 
@@ -52,25 +53,23 @@ export function PurposeLevelStep({ draft, errors, changePurpose }: StepProps) {
 }
 
 export function NameIdStep({ draft, errors, update }: StepProps) {
-  const suggestion = suggestedId(draft.name);
+  // The id follows the name; it is only asked under "Advanced options", which opens by itself when the id has an error.
+  const [shown, setShown] = useState(false);
+  const open = shown || 'org.id' in errors;
   return (
     <>
-      <TextField k="org.name" errors={errors} value={draft.name} onChange={(v) => update((d) => void (d.name = v))} />
-      <TextField
-        k="org.id"
-        errors={errors}
-        value={draft.id}
-        mono
-        maxLength={8}
-        onChange={(v) => update((d) => void (d.id = v))}
-        below={
-          suggestion && suggestion !== draft.id.trim() ? (
-            <Button variant="quiet" small className="co-suggest" onClick={() => update((d) => void (d.id = suggestion))}>
-              {t('createOrg.useSuggestion', { suggestion })}
-            </Button>
-          ) : undefined
-        }
-      />
+      <TextField k="org.name" errors={errors} value={draft.name} onChange={(v) => update((d) => renameOrg(d, v))} />
+      <div className="co-advanced">
+        <button type="button" className="group-toggle" aria-expanded={open} aria-controls="co-advanced-id" onClick={() => setShown(!open)}>
+          <ChevronRight size={10} strokeWidth={2} className={`chev${open ? ' open' : ''}`} />
+          {t('createOrg.advanced')}
+        </button>
+        {open && (
+          <div id="co-advanced-id">
+            <TextField k="org.id" errors={errors} value={draft.id} mono maxLength={8} onChange={(v) => update((d) => void (d.id = v))} />
+          </div>
+        )}
+      </div>
     </>
   );
 }

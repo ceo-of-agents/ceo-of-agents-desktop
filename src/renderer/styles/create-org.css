@@ -85,7 +85,8 @@
 .co-error svg { flex: none; margin-top: 2px; }
 .co-check { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-ui); line-height: var(--lh-ui); cursor: pointer; }
 .co-check input { margin: 0; accent-color: var(--teal); }
-.co-suggest { align-self: flex-start; }
+.co-advanced { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
+.co-advanced > div { align-self: stretch; }
 
 /* radio and checkbox cards */
 .co-cards { display: flex; flex-direction: column; gap: var(--sp-3); }

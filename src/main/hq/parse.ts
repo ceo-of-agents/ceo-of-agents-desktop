@@ -165,6 +165,16 @@ function finishText(raw: string): { text: string; escalate: boolean; since: stri
   return { text: text.trim().replace(/\s+/g, ' '), escalate, since };
 }
 
+const TITLE_RE = /^\*\*([^*:\n]{1,60})\*\*:(?:\s+|$)/;
+
+/** The short title a pending line may start with (`**Title**: text`), and the text after it. No title: `title` undefined and the text unchanged. */
+export function splitTitle(text: string): { title?: string; text: string } {
+  const m = TITLE_RE.exec(text);
+  const title = m?.[1].trim();
+  if (!m || !title) return { text };
+  return { title, text: text.slice(m[0].length).trim() };
+}
+
 interface RawItem {
   entry: WaitingEntry;
   /** The text after the colon, finished later (since date, tags, status). */
@@ -233,7 +243,8 @@ export function parseWaiting(stateMd: string): WaitingEntry[] {
   return out.map(({ entry, raw }) => {
     if ('unparsed' in entry) return entry;
     const f = finishText(raw);
-    return { ...entry, text: f.text, escalate: f.escalate, since: f.since };
+    const { title, text } = splitTitle(f.text);
+    return { ...entry, ...(title ? { title } : {}), text, escalate: f.escalate, since: f.since };
   });
 }
 
@@ -268,7 +279,8 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
       status = st[1].trim().replace(/\s+/g, ' ') || null;
       text = text.slice(0, st.index);
     }
-    return { ...entry, text: text.trim().replace(/\s+/g, ' '), status, since };
+    const split = splitTitle(text.trim().replace(/\s+/g, ' '));
+    return { ...entry, ...(split.title ? { title: split.title } : {}), text: split.text, status, since };
   });
 }
 

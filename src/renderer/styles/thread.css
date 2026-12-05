@@ -315,3 +315,4 @@
 /* a pending-item code in a message: a button that looks like a link */
 .md .item-code { padding: 0; border: 0; background: none; font: inherit; font-family: var(--mono); color: var(--teal); cursor: pointer; }
 .md .item-code:hover { text-decoration: underline; }
+.md .item-code.item-title { font-family: inherit; text-align: inherit; }

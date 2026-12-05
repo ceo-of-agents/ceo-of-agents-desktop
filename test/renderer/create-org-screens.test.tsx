@@ -46,15 +46,22 @@ describe('every step renders with nothing preselected', () => {
   });
   it('shows the wizard question text from the strings, not hard-coded copies', () => {
     expect(render('language-profile', emptyDraft())).toContain(t('createOrg.q.language.chat'));
-    expect(render('name-id', emptyDraft())).toContain(t('createOrg.q.org.id'));
   });
 });
 
 describe('controls', () => {
-  it('a suggestion is a quiet button, never a filled field', () => {
-    const html = render('name-id', { ...emptyDraft(), name: 'Acme Labs' });
-    expect(html).toContain(t('createOrg.useSuggestion', { suggestion: 'ACME' }));
-    expect(html).not.toContain('value="ACME"');
+  it('the name step asks no id in the main flow: it sits under a collapsed "Advanced options"', () => {
+    const html = render('name-id', { ...emptyDraft(), name: 'Acme Labs', id: 'AL' });
+    expect(html).toContain(t('createOrg.advanced'));
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain(t('createOrg.q.org.id'));
+    expect(html).not.toContain('value="AL"');
+  });
+  it('Advanced options opens by itself with the error when the id has one', () => {
+    const html = render('name-id', { ...emptyDraft(), name: '東京', id: '' }, { 'org.id': t('createOrg.err.orgIdNone') });
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain(t('createOrg.q.org.id'));
+    expect(html).toContain(t('createOrg.err.orgIdNone'));
   });
   it('personal departments carry the SUGGESTED chip, none of them ticked', () => {
     const html = render('departments', changePurposeOrLevel(emptyDraft(), { purpose: 'personal' }).draft);

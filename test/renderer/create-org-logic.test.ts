@@ -17,7 +17,8 @@ import {
   questionsFor,
   STEP_IDS,
   stepsFor,
-  suggestedId,
+  deriveOrgId,
+  renameOrg,
   summaryRows,
   todos,
   toAnswers,
@@ -420,17 +421,50 @@ describe('validateStep', () => {
   });
 });
 
-describe('suggestedId', () => {
-  it('suggests an id that matches the rule, or null', () => {
-    expect(suggestedId('Acme')).toBe('ACME');
-    expect(suggestedId('Acme Shop Planner')).toBe('ACME');
-    expect(suggestedId('Élan Vital')).toBe('ELAN');
-    expect(suggestedId('Supercalifragilistic')).toBe('SUPERCAL');
-    expect(suggestedId('7up')).toBe('UP');
-    expect(suggestedId('A b c')).toBe('ABC');
-    expect(suggestedId('')).toBeNull();
-    expect(suggestedId('東京')).toBeNull();
-    expect(suggestedId('X')).toBeNull();
+describe('deriveOrgId', () => {
+  it('derives the documented examples', () => {
+    const cases: Array<[string, string]> = [
+      ['CEO of Agents', 'COA'],
+      ['Acme', 'ACME'],
+      ['Bolt Labs', 'BL'],
+      ['3D Print Shop', 'PS'],
+      ['Zoë Café', 'ZC'],
+      ['Supercalifragilistic', 'SUPERCAL'],
+      ['A', ''],
+    ];
+    for (const [name, id] of cases) expect(deriveOrgId(name), name).toBe(id);
+  });
+  it('treats every other character as a separator and caps at 8', () => {
+    expect(deriveOrgId('acme-shop_planner.app')).toBe('ASPA');
+    expect(deriveOrgId('A B C D E F G H I J')).toBe('ABCDEFGH');
+    expect(deriveOrgId('  Élan  ')).toBe('ELAN');
+  });
+  it('falls back to the joined words, then to nothing', () => {
+    expect(deriveOrgId('7up')).toBe('UP');
+    expect(deriveOrgId('1 2 3 Ab')).toBe('AB');
+    expect(deriveOrgId('')).toBe('');
+    expect(deriveOrgId('東京')).toBe('');
+    expect(deriveOrgId('42')).toBe('');
+    expect(deriveOrgId('X')).toBe('');
+  });
+  it('always yields a valid id or an empty one', () => {
+    for (const n of ['Acme Labs', '3D Print Shop', '9 9 9', 'x y', 'Zoë Café']) {
+      const id = deriveOrgId(n);
+      expect(id === '' || /^[A-Z][A-Z0-9]{1,7}$/.test(id), n).toBe(true);
+    }
+  });
+});
+
+describe('renameOrg', () => {
+  it('makes the id follow the name until it is edited by hand', () => {
+    const d = emptyDraft();
+    renameOrg(d, 'Bolt');
+    expect(d).toMatchObject({ name: 'Bolt', id: 'BOLT' });
+    renameOrg(d, 'Bolt Labs');
+    expect(d.id).toBe('BL');
+    d.id = 'MINE';
+    renameOrg(d, 'Bolt Labs Two');
+    expect(d).toMatchObject({ name: 'Bolt Labs Two', id: 'MINE' });
   });
 });
 

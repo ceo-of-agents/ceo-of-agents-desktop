@@ -1,3 +1,4 @@
+import { APP_SESSION_PROMPT } from '../config';
 import type { EffortLevel, PermissionMode } from '../../shared/types';
 
 export interface ClaudeArgsOptions {
@@ -28,6 +29,9 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
     'stream-json',
     '--verbose',
     '--include-partial-messages',
+    // Always the same text, so it never makes a running session look out of date.
+    '--append-system-prompt',
+    APP_SESSION_PROMPT,
     '--permission-mode',
     o.permissionMode,
     '--permission-prompt-tool',

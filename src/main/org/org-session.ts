@@ -19,7 +19,7 @@ import { coversPermissionPrompt, mcpLaunch, serverBlock } from '../hq/forbidden-
 import { agentToolsLine } from '../hq/connectors';
 import { agentEffort } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
-import { ALLOWED_TOOLS, DEV } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV } from '../config';
 import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
 import { commandProblem, startUserCommand, type CommandProblem, type RunningUserCommand } from '../system/user-command';
 import { childEnv, type Spawner } from '../system/exec';
@@ -830,7 +830,7 @@ export class OrgSession {
       allowedTools: rules.allow,
       disallowedTools: rules.deny,
     });
-    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...launch.env }) });
+    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...launch.env }) });
   }
 
   /**
