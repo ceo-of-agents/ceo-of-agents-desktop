@@ -169,4 +169,22 @@ describe('buildClaudeArgs --agents', () => {
     expect(a).toContain('--setting-sources');
     expect(a[a.indexOf('--setting-sources') + 1]).toBe('project,local');
   });
+
+  it('passes --append-system-prompt-file right after --append-system-prompt, only when set; nothing else changes', () => {
+    const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{"mcpServers":{}}', allowedTools: ['A', 'Skill(x)'], disallowedTools: ['B'], agent: 'max', agentsJson: '{"max":{}}', addDirs: ['/d'] };
+    const none = buildClaudeArgs(base);
+    expect(none).not.toContain('--append-system-prompt-file');
+    expect(buildClaudeArgs({ ...base, appendSystemPromptFile: null })).toEqual(none);
+    expect(buildClaudeArgs({ ...base, appendSystemPromptFile: '' })).toEqual(none);
+    const a = buildClaudeArgs({ ...base, appendSystemPromptFile: '/data/session-skills/cos.md' });
+    const i = a.indexOf('--append-system-prompt');
+    expect(a.slice(i, i + 5)).toEqual(['--append-system-prompt', APP_SESSION_PROMPT, '--append-system-prompt-file', '/data/session-skills/cos.md', '--permission-mode']);
+    expect(a.filter((x) => x === '--append-system-prompt-file')).toHaveLength(1);
+    expect(a.filter((x) => x !== '--append-system-prompt-file' && x !== '/data/session-skills/cos.md')).toEqual(none);
+    // it never ends up inside a variadic flag: the value before it is single-valued and the flag after it starts with --
+    expect(a[a.indexOf('--append-system-prompt-file') + 2].startsWith('--')).toBe(true);
+    expect(a.slice(a.indexOf('--allowedTools') + 1, a.indexOf('--allowedTools') + 3)).toEqual(['A', 'Skill(x)']);
+    expect(a).toContain('--setting-sources');
+    expect(a[a.indexOf('--setting-sources') + 1]).toBe('project,local');
+  });
 });

@@ -12,6 +12,15 @@ export interface AgentDefinition {
   prompt: string;
   tools?: string[];
   model?: string;
+  /** Session names of the skills assigned to the role (injected by the app, never read from the user's file). */
+  skills?: string[];
+  disallowedTools?: string[];
+}
+
+/** What the app adds to an own agent's definition from `company/skills.yaml`: its skills and, for "Only assigned", `Skill` in `disallowedTools`. */
+export interface AgentSkillsInjection {
+  skills: readonly string[];
+  onlyAssigned: boolean;
 }
 
 const safeSegment = (s: string): boolean => /^[\w.-]+$/.test(s) && s !== '.' && s !== '..';
@@ -86,8 +95,19 @@ export function readUserAgentFile(agent: string, configDir: string = userConfigD
   return null;
 }
 
-/** The `--agents` JSON for a user-level agent, or null. */
-export function userAgentsJson(agent: string, text: string): string | null {
+/**
+ * The `--agents` JSON for a user-level agent, or null. With `inject` the definition also gets `skills` (the assigned session names, when
+ * there are any) and, for "Only assigned", `disallowedTools` with `Skill` added to what the user's file lists. The file itself is never changed.
+ */
+export function userAgentsJson(agent: string, text: string, inject?: AgentSkillsInjection | null): string | null {
   const def = parseAgentDefinition(text, agent);
-  return def ? JSON.stringify({ [agent]: def }) : null;
+  if (!def) return null;
+  if (inject) {
+    if (inject.skills.length > 0) def.skills = [...inject.skills];
+    if (inject.onlyAssigned) {
+      const own = toolList(parseFrontmatter(text).data.disallowedTools);
+      def.disallowedTools = [...new Set([...own, 'Skill'])];
+    }
+  }
+  return JSON.stringify({ [agent]: def });
 }

@@ -38,6 +38,10 @@ import { UsageTracker } from '../claude/usage-tracker';
 import { UsageRefresher } from '../claude/usage-refresh';
 import { bundledPlugin, findPluginDirOrBundled, type BundledPlugin } from '../system/bundled-plugin';
 import { PluginTipsSource } from '../tips/plugin-tips';
+import { SKILLS_YAML_PARTS } from '../skills/yaml-store';
+import { MAX_SKILLS_YAML } from '../../shared/skills-yaml';
+import { readHqText } from '../skills/safe-fs';
+import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
 import type { Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countAsks } from '../../shared/waiting';
@@ -97,6 +101,8 @@ export class OrgManager {
   private readonly installedByApp = new Set<OrgId>();
   /** Orgs showing the "plugin check failed" notice (cleared by the next check that gives a known state). */
   private readonly checkNotice = new Set<OrgId>();
+  /** `claude plugin list --json` for an org's folder, read at a process start only when `company/skills.yaml` assigns a plugin skill (kept for a minute). */
+  private readonly skillPluginLists = new Map<OrgId, { at: number; list: PluginInfo[] | null }>();
   /** A status read that a process start waits for, per org. */
   private readonly pluginReads = new Map<OrgId, Promise<unknown>>();
   /** Plan usage from every chat's `rate_limit_event` (app-wide: one Claude Code sign-in). */
@@ -299,7 +305,11 @@ export class OrgManager {
     r.session = new OrgSession(orgId, e.path, path.join(this.d.dataDir, 'orgs', orgId), {
       claudePath: () => this.claudePath,
       pluginDir: () => this.pluginDirFor(orgId),
-      pluginReady: () => this.pluginReady(orgId),
+      pluginReady: async () => {
+        await this.pluginReady(orgId);
+        await this.primeSkillPlugins(orgId, e.path);
+      },
+      skillPlugins: () => this.skillPluginLists.get(orgId)?.list ?? null,
       spawner: this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: e.path }) : undefined,
       settings: () => this.d.settings.get(orgId, e.path),
       userDeny: () => this.d.settings.userDenyRules(),
@@ -460,6 +470,21 @@ export class OrgManager {
     if (DEV.pluginDir) return DEV.pluginDir;
     if (this.installedByApp.has(orgId)) return null;
     return this.rt.get(orgId)?.plugin?.source === 'bundled' ? (this.bundled()?.dir ?? null) : null;
+  }
+
+  /** Reads the org's plugin list once a minute, and only when a role of `company/skills.yaml` holds a `plugin/` skill (the chats' skills text needs the install path). Never throws. */
+  private async primeSkillPlugins(orgId: OrgId, hq: string): Promise<void> {
+    try {
+      const r = readHqText(hq, SKILLS_YAML_PARTS, MAX_SKILLS_YAML);
+      if (r.kind !== 'ok' || !/(^|[\s'"-])plugin\//.test(r.text) || !this.claudePath) return;
+      const hit = this.skillPluginLists.get(orgId);
+      if (hit && Date.now() - hit.at < 60_000) return;
+      const claude = this.claudePath;
+      const list = await listPlugins(defaultEnv(this.d.dataDir, () => [], () => claude), hq);
+      this.skillPluginLists.set(orgId, { at: Date.now(), list });
+    } catch {
+      // the chat starts without plugin skills
+    }
   }
 
   /**

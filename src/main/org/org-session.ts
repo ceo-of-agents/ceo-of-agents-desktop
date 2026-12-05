@@ -20,7 +20,9 @@ import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors
 import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
 import { agentEffort } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
-import { ALLOWED_TOOLS, appSessionEnv, DEV } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV, PLUGIN_ID } from '../config';
+import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type RoleSessionSkills } from '../skills/session-prompt';
+import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
 import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
 import { commandProblem, startUserCommand, type CommandProblem, type RunningUserCommand } from '../system/user-command';
 import { childEnv, type Spawner } from '../system/exec';
@@ -52,6 +54,8 @@ export interface OrgSessionDeps {
   pluginDir?: () => string | null;
   /** Resolves when the plugin status of this org is known (the start of a process waits for it; default: at once). */
   pluginReady?: () => Promise<void>;
+  /** The plugins `claude plugin list --json` last gave for this org's folder (null: not known; default: null). A plugin skill assigned to a role is only added to the chats' skills text when its plugin is in this list. */
+  skillPlugins?: () => PluginInfo[] | null;
   /** The user's own artifact switches (`SettingsStore.userArtifactSettings()`), read at each process start (default: none). */
   userArtifactSettings?: () => unknown;
   broker: PermissionBroker;
@@ -118,6 +122,9 @@ interface McpState {
 
 const RESTART_WAIT_MS = 120_000;
 
+/** What of the assigned skills a process was started with: a hash of the appended text and the `--agents` JSON (the skill rules are in the allow list). A change makes the next message restart the process, like any rule change. */
+const skillsKey = (skills: RoleSessionSkills, agentsJson: string | null): string => crypto.createHash('sha256').update(JSON.stringify([skills.text, agentsJson])).digest('hex');
+
 export const threadKey = (orgId: OrgId, threadId: ThreadId) => `${orgId}|${threadId}`;
 
 export class OrgSession {
@@ -127,7 +134,7 @@ export class OrgSession {
   private readonly sessions: SessionStore;
   private readonly tabsFile: string;
   /** Model, effort, permission mode and rule lists each thread's latest process was started with, by thread id. */
-  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null }>();
+  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string }>();
   /** The user's model and effort choice per chat. */
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
@@ -824,14 +831,19 @@ export class OrgSession {
       cwd: this.hqPath,
     });
     const run = this.runFor(agent, threadId);
-    const { forbidden, problems, locked, keptOut, toolsLock, ...rules } = this.ruleDetail(agent);
+    const { forbidden, problems, locked, keptOut, toolsLock, skills, ...rules } = this.ruleDetail(agent);
     // The MCP lock: a forbidden list that cannot be applied in full, or a department with no `tools:` line or one with a `*` entry, fails closed.
     if (locked) console.warn(`MCP locked in ${threadId}: ${problems.length > 0 ? problems.join('; ') : toolsLock === 'all-tools' ? 'the agent file gives every tool (a * entry in tools)' : 'the agent file has no tools line'}`);
     // A pattern such as mcp__* also denies the app's own permission tool: forbidden wins, and a denied prompt tool fails closed.
     if (coversPermissionPrompt(forbidden)) console.warn('a forbidden connector pattern also covers mcp__coa__permission_prompt: permission prompts are denied in this org');
     const permissionMode = this.deps.settings().permissionMode;
     const pluginDir = this.pluginDir();
-    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir });
+    const agentsJson = this.agentsJsonFor(agent, skills);
+    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson) });
+    // The role's assigned skills, as a file outside the hq (rewritten only when its content changed, so the prompt cache holds). A problem never stops the chat.
+    for (const w of skills.warnings) console.warn(`skills of ${threadId}: ${w}`);
+    const skillsFile = syncSessionSkillsFile(path.join(this.dataDir, 'session-skills'), skills.role, skills.text);
+    if (skills.text !== null && skillsFile === null) console.warn(`skills of ${threadId}: the skills text could not be written; the chat starts without it`);
     // No server definition of the user's goes on the command line: only deny rules, server names to keep out and the app's own server.
     // Locked: also `--strict-mcp-config` (only the app's own server loads, so the permission prompt tool still works) and claude.ai off.
     const launch = mcpLaunch(rules.deny, keptOut, locked);
@@ -842,7 +854,8 @@ export class OrgSession {
       strictMcp: locked,
       resumeSessionId: resumeId || null,
       agent,
-      agentsJson: agent === null ? null : userAgentsJson(agent, this.userAgentText(agent) ?? ''),
+      agentsJson,
+      appendSystemPromptFile: skillsFile,
       model: run.model,
       effort: run.effort,
       pluginDir,
@@ -850,6 +863,22 @@ export class OrgSession {
       disallowedTools: rules.deny,
     });
     return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...launch.env }) });
+  }
+
+  /** `--agents` JSON for a user-level agent: its definition plus the role's assigned skills (and `Skill` disallowed in "Only assigned"). Null for the chief of staff and for an agent that has an hq file. */
+  private agentsJsonFor(agent: string | null, skills: RoleSessionSkills): string | null {
+    if (agent === null) return null;
+    return userAgentsJson(agent, this.userAgentText(agent) ?? '', { skills: skills.assigned, onlyAssigned: skills.mode === 'only-assigned' });
+  }
+
+  /** The plugins loaded in this org that the skills text can read: the ones `plugin list` shows for it, and the bundled copy while it is the one in use. */
+  private skillPluginRoots(): PluginRoot[] {
+    const roots: PluginRoot[] = [];
+    for (const p of this.deps.skillPlugins?.() ?? []) if (pluginLoadedInOrg([p], p.name, this.hqPath)) roots.push({ name: p.name, installPath: p.installPath });
+    const dir = this.pluginDir();
+    const own = PLUGIN_ID.slice(0, PLUGIN_ID.indexOf('@'));
+    if (dir && !roots.some((r) => r.name === own)) roots.push({ name: own, installPath: dir });
+    return roots;
   }
 
   /** The plugin folder for the next process (see `OrgSessionDeps.pluginDir`). */
@@ -888,15 +917,18 @@ export class OrgSession {
    * (no line, an empty one, no agent file found or readable) or gives every tool with a `*` entry: without the lock Claude Code offers such an agent every tool of every loaded server.
    * The chief of staff has no agent file and is only locked by the forbidden lists.
    */
-  private ruleDetail(agent: string | null): RuleLists & McpState & { forbidden: string[]; problems: string[]; toolsLock: McpLockReason | null } {
+  private ruleDetail(agent: string | null): RuleLists & McpState & { forbidden: string[]; problems: string[]; toolsLock: McpLockReason | null; skills: RoleSessionSkills } {
     const hq = readHqPermissionRules(this.hqPath);
     const allow = filterHqAllowRules(hq, this.hqPath).kept;
     const d = sessionDeny(this.hqPath, this.deps.userDeny?.() ?? []);
     const userAgent = agent === null ? null : this.userAgentText(agent);
     const toolsLock = agent === null ? null : userAgent !== null ? toolsLineOfText(userAgent).lock : agentToolsLine(this.hqPath, agent).lock;
     const pluginRule = this.pluginReadRule();
+    // The assigned skills that declare `allowed-tools` would ask permission to start (a session that cannot ask stops there): app side, never written to the hq.
+    const skills = buildRoleSessionSkills({ hq: this.hqPath, agent, plugins: this.skillPluginRoots() });
     return {
-      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath))])],
+      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath)), ...skills.allowRules])],
+      skills,
       deny: d.deny,
       forbidden: d.forbidden,
       problems: d.problems,
@@ -947,8 +979,9 @@ export class OrgSession {
     if (started.model !== now.model || started.effort !== now.effort) return true;
     if (started.permissionMode !== this.deps.settings().permissionMode) return true;
     if (started.pluginDir !== this.pluginDir()) return true;
-    const { allow, deny, locked, keptOut } = this.ruleDetail(agent);
+    const { allow, deny, locked, keptOut, skills } = this.ruleDetail(agent);
     if (started.locked !== locked || JSON.stringify(started.keptOut) !== JSON.stringify(keptOut)) return true;
+    if (started.skillsKey !== skillsKey(skills, this.agentsJsonFor(agent, skills))) return true;
     return JSON.stringify(started.rules) !== JSON.stringify({ allow, deny });
   }
 

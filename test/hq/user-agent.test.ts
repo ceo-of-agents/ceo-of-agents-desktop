@@ -43,3 +43,20 @@ describe('readUserAgentFile and userAgentsJson', () => {
     expect(userConfigDir({ CLAUDE_CONFIG_DIR: '/x' })).toBe('/x');
   });
 });
+
+describe("userAgentsJson with the role's skills", () => {
+  const withDeny = '---\nname: scout\ndescription: Finds things\ntools: Read\ndisallowedTools: Bash, WebFetch\n---\nYou are a scout.';
+  it("injects skills, and Skill in disallowedTools for only-assigned, merged with the file's own", () => {
+    const only = JSON.parse(userAgentsJson('scout', withDeny, { skills: ['alpha', 'kit:beta'], onlyAssigned: true }) ?? '');
+    expect(only.scout).toMatchObject({ description: 'Finds things', prompt: 'You are a scout.', tools: ['Read'], skills: ['alpha', 'kit:beta'], disallowedTools: ['Bash', 'WebFetch', 'Skill'] });
+    const plus = JSON.parse(userAgentsJson('scout', FILE, { skills: ['alpha'], onlyAssigned: false }) ?? '');
+    expect(plus.scout.skills).toEqual(['alpha']);
+    expect(plus.scout).not.toHaveProperty('disallowedTools');
+    const noSkills = JSON.parse(userAgentsJson('scout', FILE, { skills: [], onlyAssigned: true }) ?? '');
+    expect(noSkills.scout).not.toHaveProperty('skills');
+    expect(noSkills.scout.disallowedTools).toEqual(['Skill']);
+    expect(JSON.parse(userAgentsJson('scout', withDeny, { skills: ['a'], onlyAssigned: true }) ?? '').scout.disallowedTools.filter((x: string) => x === 'Skill')).toHaveLength(1);
+    expect(userAgentsJson('scout', FILE, null)).toBe(userAgentsJson('scout', FILE));
+    expect(userAgentsJson('scout', '', { skills: ['a'], onlyAssigned: true })).toBeNull();
+  });
+});
