@@ -99,3 +99,21 @@ export function makeEnv(hqCount = 1): TestEnv {
 }
 
 export const ok = (stdout: string): RunResult => ({ code: 0, stdout, stderr: '', error: null });
+
+// ---- Fakes for checks, imports and Discover ----
+
+import type { Fetcher, FetchResult } from '../../src/main/skills/download';
+
+/** A fetcher that answers from a table of URL to bytes (or a failure) and records every URL asked for. Nothing here reaches the network. */
+export function fakeFetcher(table: Record<string, Buffer | string | FetchResult>): { fetcher: Fetcher; calls: string[] } {
+  const calls: string[] = [];
+  const fetcher: Fetcher = async (url, opts) => {
+    calls.push(url);
+    const hit = table[url];
+    if (hit === undefined) return { ok: false, reason: 'notFound', status: 404 };
+    if (typeof hit === 'object' && !Buffer.isBuffer(hit)) return hit;
+    const bytes = Buffer.isBuffer(hit) ? hit : Buffer.from(hit);
+    return bytes.length > opts.maxBytes ? { ok: false, reason: 'tooLarge' } : { ok: true, status: 200, bytes, url };
+  };
+  return { fetcher, calls };
+}

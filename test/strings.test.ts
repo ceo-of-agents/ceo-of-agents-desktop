@@ -9,3 +9,14 @@ describe('t', () => {
     expect(t('nope.key')).toBe('nope.key');
   });
 });
+
+describe('skills strings built from a code', () => {
+  const has = (key: string) => expect(t(key), key).not.toBe(key);
+  it('every reason of a check, an import, a skipped skill, an account problem and a directory has a text', () => {
+    for (const r of ['unknownSkill', 'notNeeded', 'problems', 'busy', 'commandFailed', 'notSignedIn', 'timeout', 'badOutput', 'tooLarge', 'changedDuring', 'copyFailed', 'unsafeFolder', 'writeFailed']) has(`skills.checkErr.${r}`);
+    for (const r of ['notALink', 'notHttps', 'badHost', 'unsupported', 'network', 'timeout', 'notFound', 'badStatus', 'redirect', 'tooLarge', 'tooManyFiles', 'symlink', 'unsafePath', 'badArchive', 'pinMismatch', 'writeFailed', 'canceled', 'noSkills', 'unknownStage', 'notAFolder', 'unreadable']) has(`skills.dl.${r}`);
+    for (const r of ['exists', 'badName', 'problems', 'symlink', 'tooLarge', 'tooManyFiles', 'writeFailed', 'unknown']) has(`skills.skip.${r}`);
+    for (const r of ['name', 'description', 'keys']) has(`skills.account.problem.${r}`);
+    for (const r of ['network', 'timeout', 'notFound', 'badStatus', 'tooLarge', 'badFile', 'commandFailed', 'redirect', 'unknown']) has(`skills.discover.reason.${r}`);
+  });
+});

@@ -13,11 +13,11 @@ function Toast({ notice, active, onDone, onAction }: { notice: Notice; active: b
   const timer = useRef<ReturnType<typeof createPausableTimer> | null>(null);
   useEffect(() => {
     if (!active) return;
-    const tm = createPausableTimer(TOAST_MS, () => onDone(notice.id));
+    const tm = createPausableTimer(notice.durationMs ?? TOAST_MS, () => onDone(notice.id));
     timer.current = tm;
     tm.start();
     return () => tm.cancel();
-  }, [active, notice.id, onDone]);
+  }, [active, notice.id, notice.durationMs, onDone]);
   const action = notice.action && onAction ? notice.action : null;
   return (
     <div
@@ -28,10 +28,15 @@ function Toast({ notice, active, onDone, onAction }: { notice: Notice; active: b
       onFocus={() => timer.current?.pause()}
       onBlur={() => timer.current?.resume()}
       // The whole toast is a target for the mouse; the button inside is the one for the keyboard and for screen readers.
-      onClick={action ? (e) => !(e.target as HTMLElement).closest('button') && onAction?.(notice) : undefined}
+      onClick={action?.kind === 'focus-cos' ? (e) => !(e.target as HTMLElement).closest('button') && onAction?.(notice) : undefined}
     >
       {action ? <span className="toast-text">{notice.text}</span> : notice.text}
-      {action && (
+      {action?.kind === 'run' && (
+        <button className="btn small toast-undo" onClick={() => onAction?.(notice)}>
+          {action.label}
+        </button>
+      )}
+      {action?.kind === 'focus-cos' && (
         <Tooltip label={action.label} placement="top">
           <button className="icon-btn s24 toast-action" aria-label={action.label} onClick={() => onAction?.(notice)}>
             <ChevronRight size={16} />

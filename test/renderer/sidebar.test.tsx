@@ -9,7 +9,7 @@ import type { OrgSummary } from '../../src/shared/types';
 const org = (id: string, name: string, waitingCount = 0): OrgSummary => ({ id, name, available: true, waitingCount } as OrgSummary);
 const noop = (): void => undefined;
 const render = (orgs: OrgSummary[], activeOrgId: string | null, running?: Record<string, number>): string =>
-  renderToStaticMarkup(<Sidebar orgs={orgs} activeOrgId={activeOrgId} running={running} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSetIcon={noop} onRemoveIcon={noop} />);
+  renderToStaticMarkup(<Sidebar orgs={orgs} activeOrgId={activeOrgId} running={running} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} />);
 const root = path.resolve(__dirname, '../..');
 
 describe('Sidebar: "My orgs" header', () => {
@@ -114,5 +114,27 @@ describe('Sidebar: busy mark', () => {
   it('shows nothing when idle or without counts', () => {
     expect(render([org('a', 'ACME')], 'a', { a: 0 })).not.toContain('org-busy');
     expect(render([org('a', 'ACME')], 'a')).not.toContain('org-busy');
+  });
+});
+
+describe('Sidebar: Skills button', () => {
+  const html = (extra: { skillsOpen?: boolean; skillsAttention?: number }, orgs: OrgSummary[] = [org('a', 'ACME')]) =>
+    renderToStaticMarkup(<Sidebar orgs={orgs} activeOrgId={null} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} {...extra} />);
+  it('is a labelled button above the divider, enabled with no org, with no dot at 0', () => {
+    const h = html({}, []);
+    expect(h).toMatch(/<button[^>]*class="icon-btn skills-btn"[^>]*aria-label="Skills"/);
+    expect(h).not.toMatch(/skills-btn[^>]*disabled/);
+    expect(h).not.toContain('skills-dot-attn');
+    expect(h.indexOf('skills-btn')).toBeLessThan(h.indexOf('sidebar-divider'));
+  });
+  it('says how many skills need you, in words, and shows the dot', () => {
+    expect(html({ skillsAttention: 1 })).toContain('aria-label="Skills: 1 needs you"');
+    const h = html({ skillsAttention: 3 });
+    expect(h).toContain('aria-label="Skills: 3 need you"');
+    expect(h).toContain('skills-dot-attn');
+  });
+  it('is selected while the view is open', () => {
+    expect(html({ skillsOpen: true })).toMatch(/skills-btn selected"[^>]*aria-pressed="true"/);
+    expect(html({})).toContain('aria-pressed="false"');
   });
 });

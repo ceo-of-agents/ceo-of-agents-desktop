@@ -7,11 +7,17 @@ export type { PlanUsage, UsageWindow } from './usage';
 import type { SkillSource } from './skills';
 import type { RoleMode } from './skills-yaml';
 import type {
+  AllowResult,
+  CheckRunResult,
   ConnectRequest,
   ConnectResult,
   ConnectionPlan,
   DisconnectRequest,
   DisconnectResult,
+  DiscoverAddResult,
+  DiscoverCatalog,
+  ImportCommitResult,
+  ImportStageResult,
   OrgApplyResult,
   OrgSkills,
   SetModeResult,
@@ -602,6 +608,8 @@ export interface Settings {
   renewSessionAtTokens: number;
   /** Contextual tips on for this org (a switch in Settings > General; saved by the app, not in the hq). */
   tips: boolean;
+  /** The org chart shows the skills under the departments (the "Show skills" switch of the chart; saved by the app, not in the hq; off by default). */
+  chartShowSkills: boolean;
 }
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */
@@ -613,6 +621,7 @@ export interface SettingsPatch {
   newSessionAfterMinutes?: number;
   renewSessionAtTokens?: number;
   tips?: boolean;
+  chartShowSkills?: boolean;
 }
 
 /** The contextual tip to show above the composer: in the chat language, placeholders filled. */
@@ -926,6 +935,22 @@ export interface CoaApi {
   applySkillConnections(plan: ConnectionPlan[]): Promise<OrgApplyResult[]>;
   /** "Fix": rewrites a department's agent file from `company/skills.yaml`. */
   fixSkillDrift(orgId: OrgId, roleId: string): Promise<SimpleResult>;
+  /** "Run check": a headless read-only session reads a copy of the skill (never runs it) and the result is stored for its fingerprint. Uses the user's account. */
+  runSkillCheck(sourceId: string, name: string): Promise<CheckRunResult>;
+  /** "Allow anyway": only after a failed check of the skill as it is now; recorded as allowed by the user. */
+  allowSkillAnyway(sourceId: string, name: string): Promise<AllowResult>;
+  /** "Import from a folder…": opens the native folder dialog and lists the skills found (nothing is copied yet). `canceled` when the dialog is closed. */
+  importSkillsFromFolder(): Promise<ImportStageResult>;
+  /** "Import from a link…": downloads an https GitHub repository or tree link, or a .zip or .skill file, into a temporary folder and lists the skills found. */
+  importSkillsFromLink(url: string): Promise<ImportStageResult>;
+  /** Copies the ticked skills of a stage into the waiting list; the stage ends. */
+  commitSkillImport(stage: string, ids: string[]): Promise<ImportCommitResult>;
+  /** Drops a stage and deletes its temporary folder. */
+  cancelSkillImport(stage: string): Promise<void>;
+  /** The Discover catalog (the only call that reaches the network for it); `refresh` names directories to fetch again ("Try again"). */
+  getDiscover(refresh?: string[]): Promise<DiscoverCatalog>;
+  /** Brings a Discover result in pinned, into the waiting list, without installing anything. */
+  addDiscoveredSkill(key: string): Promise<DiscoverAddResult>;
   listTabs(orgId: OrgId): Promise<TabInfo[]>;
   /** Ends an open department chat for good: its process is killed and it cannot be reopened or read. Rejects for the CoS and for a chat being handed over. */
   closeTab(orgId: OrgId, tabId: string): Promise<void>;

@@ -1,0 +1,31 @@
+/* The role Skills panel (spec 6.3): a 640 px modal on the connect dialog's frame. Tokens only. */
+.modal:has(.role-panel) { width: 640px; max-height: 90vh; overflow-y: auto; }
+.role-panel { gap: var(--sp-5); }
+.rp-head { display: flex; align-items: center; gap: var(--sp-4); }
+.rp-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-mode { gap: var(--sp-1); }
+.rp-mode .skills-h3 { padding: 0; margin: 0 0 var(--sp-2); }
+.rp-option { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
+.rp-option .radio { flex: 1 1 auto; min-width: 0; }
+.rp-ask { flex: none; margin-top: var(--sp-2); }
+.rp-modenote { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.rp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rp-candidates { max-height: 260px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-m); padding: 0 var(--sp-3); }
+.rp-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 44px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--line); }
+.rp-row:last-child { border-bottom: 0; }
+.rp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.rp-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); min-width: 0; }
+.rp-name { font-weight: 600; font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
+.rp-tokens { font-size: var(--fs-meta); line-height: var(--lh-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-reason { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--status-attention); }
+.rp-full { flex: none; font-size: var(--fs-meta); }
+.rp-count { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.rp-count[data-full='true'] { color: var(--status-attention); }
+.rp-empty, .rp-total { margin: var(--sp-2) 0 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.rp-total { font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.rp-heavy { margin: var(--sp-2) 0 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--status-attention); }
+.rp-drift { gap: var(--sp-2); }
+.rp-drift .row { align-self: flex-start; }
+@media (max-width: 640px) {
+  .modal:has(.role-panel) { width: 90vw; }
+}

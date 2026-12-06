@@ -13,6 +13,7 @@ const methods = [
   'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',
   'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
+  'runSkillCheck', 'allowSkillAnyway', 'importSkillsFromFolder', 'importSkillsFromLink', 'commitSkillImport', 'cancelSkillImport', 'getDiscover', 'addDiscoveredSkill',
 ] as const;
 
 const api: Record<string, unknown> = {};

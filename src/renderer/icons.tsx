@@ -21,6 +21,7 @@ import {
   Copy as LCopy,
   Ellipsis as LEllipsis,
   FolderOpen as LFolderOpen,
+  Link as LLink,
   FolderPlus as LFolderPlus,
   Info as LInfo,
   Network as LNetwork,
@@ -29,6 +30,23 @@ import {
   Plus as LPlus,
   RefreshCw as LRefreshCw,
   Settings as LSettings,
+  LibraryBig as LLibraryBig,
+  ShieldCheck as LShieldCheck,
+  ShieldAlert as LShieldAlert,
+  ShieldX as LShieldX,
+  BadgeCheck as LBadgeCheck,
+  Hourglass as LHourglass,
+  GitFork as LGitFork,
+  TriangleAlert as LTriangleAlert,
+  FileWarning as LFileWarning,
+  CircleAlert as LCircleAlert,
+  Wrench as LWrench,
+  User as LUser,
+  Undo2 as LUndo2,
+  Search as LSearch,
+  ChevronDown as LChevronDown,
+  FileCode as LFileCode,
+  Folder as LFolder,
   X as LX,
   type LucideProps,
 } from 'lucide-react';
@@ -69,4 +87,22 @@ export const Network = withDefaults(LNetwork);
 export const Ellipsis = withDefaults(LEllipsis);
 export const FolderPlus = withDefaults(LFolderPlus);
 export const FolderOpen = withDefaults(LFolderOpen);
+export const Link = withDefaults(LLink);
 export const Info = withDefaults(LInfo);
+export const LibraryBig = withDefaults(LLibraryBig);
+export const ShieldCheck = withDefaults(LShieldCheck);
+export const ShieldAlert = withDefaults(LShieldAlert);
+export const ShieldX = withDefaults(LShieldX);
+export const BadgeCheck = withDefaults(LBadgeCheck);
+export const Hourglass = withDefaults(LHourglass);
+export const GitFork = withDefaults(LGitFork);
+export const TriangleAlert = withDefaults(LTriangleAlert);
+export const FileWarning = withDefaults(LFileWarning);
+export const CircleAlert = withDefaults(LCircleAlert);
+export const Wrench = withDefaults(LWrench);
+export const User = withDefaults(LUser);
+export const Undo2 = withDefaults(LUndo2);
+export const Search = withDefaults(LSearch);
+export const ChevronDown = withDefaults(LChevronDown);
+export const FileCode = withDefaults(LFileCode);
+export const Folder = withDefaults(LFolder);

@@ -37,6 +37,11 @@ import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
 import { Toasts } from './Toasts';
+import { SkillsView } from './skills/SkillsView';
+import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
+import type { SkillsTarget } from './skills/role-panel-logic';
+import type { Notify } from './skills/skills-logic';
+import { useSkillsData } from './skills/useSkillsData';
 import { TopBar } from './TopBar';
 import { closeChart, currentChat, isChartOpen, openChart, tabOrder, toggleChart, type ChartOpen } from './view-logic';
 import { useDispatchAck } from './useDispatchAck';
@@ -45,6 +50,8 @@ import { Button } from './ui/Button';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
 
+/** The Undo toast of the Skills view stays 8 seconds. */
+const UNDO_TOAST_MS = 8000;
 const tabThread = (tabId: string): ThreadId => `tab:${tabId}`;
 /** An ISO time as ms, null when missing or unreadable. */
 const timeOf = (iso: string | undefined): number | null => {
@@ -73,6 +80,21 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The "Create a new org" view.
   const [createOpen, setCreateOpen] = useState(false);
+  // The Skills view (a full-window view like Settings), and what the sidebar's dot and the view both read.
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const skillsData = useSkillsData(state.orgs, state.loaded);
+  // Where the Skills view opens when the chart or the role panel sends it (a skill, or the list of an org), and the role Skills panel.
+  const [skillsTarget, setSkillsTarget] = useState<SkillsTarget | null>(null);
+  const skillsNonce = useRef(0);
+  const [rolePanel, setRolePanel] = useState<{ orgId: OrgId; roleId: string } | null>(null);
+  const openSkillsAt = (target: Omit<SkillsTarget, 'nonce'>) => {
+    setRolePanel(null);
+    setSkillsTarget({ ...target, nonce: ++skillsNonce.current });
+    setSkillsOpen(true);
+  };
+  useEffect(() => {
+    if (!skillsOpen) setSkillsTarget(null);
+  }, [skillsOpen]);
   // The section the view opens on (the identity corner of the rail opens About); a new opening sets it again.
   const [settingsSection, setSettingsSection] = useState<string | undefined>(undefined);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -161,6 +183,9 @@ export function App() {
       });
   };
 
+  // A toast of the Skills view or the role panel: with an Undo it stays 8 seconds.
+  const notifySkills: Notify = (text, undo) => dispatch(undo ? { type: 'notice-run', text, label: undo.label, run: undo.run, durationMs: UNDO_TOAST_MS } : { type: 'notice', orgId: null, text });
+
   const applySettings = (id: OrgId) => {
     setApplying(true);
     api()
@@ -235,6 +260,11 @@ export function App() {
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const showChart = !!orgId && isChartOpen(chartOpen, orgId);
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
+  // The chart's "Show skills" switch is remembered in the org's settings: read them when the chart opens.
+  const settingsLoaded = !!orgId && !!state.orgData[orgId]?.settings;
+  useEffect(() => {
+    if (showChart && orgId && !settingsLoaded) loadSettings(orgId);
+  }, [showChart, orgId, settingsLoaded, loadSettings]);
 
   // Load the thread of any visible tab we have not asked for yet.
   useEffect(() => {
@@ -406,6 +436,10 @@ export function App() {
       setSettingsOpen(false);
       return;
     }
+    if (skillsOpen) {
+      setSkillsOpen(false);
+      return;
+    }
     if (createOpen) return;
     // With the Org chart open, Cmd+W closes it and shows the last chat again.
     if (showChart && orgId) {
@@ -418,14 +452,15 @@ export function App() {
   const menuChart = useRef<() => void>(() => undefined);
   menuChart.current = () => {
     // From Settings it opens the chart (it does not close it); otherwise it toggles.
-    if (orgId) setChartOpen((c) => (settingsOpen ? openChart(c, orgId) : toggleChart(c, orgId)));
+    if (orgId) setChartOpen((c) => (settingsOpen || skillsOpen ? openChart(c, orgId) : toggleChart(c, orgId)));
     setSettingsOpen(false);
+    setSkillsOpen(false);
   };
   // Escape closes the Org chart. A menu or dialog that handles Escape stops it at the document, so it never reaches this
   // window listener; Settings has its own Escape.
   const escapeChart = useRef<(e: KeyboardEvent) => void>(() => undefined);
   escapeChart.current = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen || !showChart || !orgId) return;
+    if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen || skillsOpen || !showChart || !orgId) return;
     setChartOpen((c) => closeChart(c, orgId));
   };
   useEffect(() => {
@@ -435,11 +470,13 @@ export function App() {
   }, []);
   const menuSettings = useRef<() => void>(() => undefined);
   menuSettings.current = () => {
-    if (orgId && !settingsOpen) openSettings(orgId);
+    if (!orgId || settingsOpen) return;
+    setSkillsOpen(false);
+    openSettings(orgId);
   };
   const menuFocusWaiting = useRef<() => void>(() => undefined);
   menuFocusWaiting.current = () => {
-    if (orgId && askCount > 0 && !settingsOpen) openFocus();
+    if (orgId && askCount > 0 && !settingsOpen && !skillsOpen) openFocus();
   };
   const menuNewSession = useRef<() => void>(() => undefined);
   menuNewSession.current = () => {
@@ -559,6 +596,10 @@ export function App() {
   // A toast's button: the org's chief of staff thread (switching org first when the toast is about another one).
   const onToastAction = (n: Notice) => {
     dispatch({ type: 'notice-dismiss', id: n.id });
+    if (n.action?.kind === 'run') {
+      n.action.run();
+      return;
+    }
     if (!n.orgId || n.action?.kind !== 'focus-cos') return;
     select(n.orgId, 'cos');
     if (n.orgId !== orgId) void loadOrg(n.orgId);
@@ -658,6 +699,18 @@ export function App() {
                 onCeo={showWaiting}
                 onDepartment={(d) => runChartAction(departmentClick(d, chartLive, tabs), chart?.departments.find((x) => x.id === d.id)?.displayName ?? d.agent)}
                 onChat={(agent) => runChartAction({ kind: 'start', agent }, chart?.departments.find((x) => x.agent === agent)?.displayName ?? agent)}
+                skills={{
+                  orgId,
+                  orgName: orgSummary.name,
+                  org: skillsData.orgs.find((o) => o.id === orgId)?.skills ?? null,
+                  items: skillsData.items,
+                  show: state.orgData[orgId]?.settings?.chartShowSkills === true,
+                  onShow: (show) => changeSettings(orgId, { chartShowSkills: show }),
+                  reload: () => skillsData.reloadOrg(orgId),
+                  onOpenRole: (roleId) => setRolePanel({ orgId, roleId }),
+                  onOpenSkill: (key, opts) => openSkillsAt({ key, check: opts?.check }),
+                  onOpenOrg: () => openSkillsAt({ orgId }),
+                }}
               />
             ) : (
             <ItemCodeContext.Provider value={itemCodes}>
@@ -702,6 +755,7 @@ export function App() {
             onAnswer={answer}
             onChat={(agent) => void chat(agent)}
             onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
+            onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
             looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
             dispatches={dispatches}
             revealWaiting={revealWaiting}
@@ -732,6 +786,12 @@ export function App() {
         onCreate={() => setCreateOpen(true)}
         onSettings={() => orgId && openSettings(orgId)}
         onAbout={() => orgId && openSettings(orgId, ABOUT_SECTION)}
+        onSkills={() => {
+          setSkillsTarget(null);
+          setSkillsOpen(true);
+        }}
+        skillsOpen={skillsOpen}
+        skillsAttention={skillsData.attention}
         onSetIcon={(id) => void iconAction(id, () => setOrgIcon(id))}
         onRemoveIcon={(id) => void iconAction(id, () => removeOrgIconNotice(id))}
       />
@@ -755,6 +815,29 @@ export function App() {
           onSessionChange={() => dispatch({ type: 'settings-pending', orgId: settingsFor, pending: true })}
           onError={(text) => dispatch({ type: 'notice', orgId: settingsFor, text })}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+      <SkillsView
+        open={skillsOpen}
+        data={skillsData}
+        target={skillsTarget}
+        onOpenRole={(id, roleId) => setRolePanel({ orgId: id, roleId })}
+        onClose={() => setSkillsOpen(false)}
+        onNotify={notifySkills}
+        onCreateOrg={() => {
+          setSkillsOpen(false);
+          setCreateOpen(true);
+        }}
+      />
+      {rolePanel && (
+        <RoleSkillsPanel
+          key={`${rolePanel.orgId}|${rolePanel.roleId}`}
+          orgId={rolePanel.orgId}
+          roleId={rolePanel.roleId}
+          data={skillsData}
+          onClose={() => setRolePanel(null)}
+          onNotify={notifySkills}
+          onOpenSkill={(key, opts) => openSkillsAt({ key, check: opts?.check })}
         />
       )}
       <CreateOrgView open={createOpen} signIn={state.signIn} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => void orgCreated(org, openCos)} />

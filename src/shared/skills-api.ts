@@ -1,7 +1,8 @@
 // The shapes the Skills backend returns over IPC (`CoaApi` in `types.ts` uses them). Every operation returns a typed result and never
 // throws; a failure is `{ ok: false, reason }` where `reason` is a code with a sentence in `strings/en.json` (`skills.err.<reason>`).
 import type { CheckRecord, CheckStatusResult, ForkState, Skill, SkillFile, SkillSource } from './skills';
-import type { CopyOrigin, RoleMode, SkillsFileProblem, SkillsProblem } from './skills-yaml';
+import type { CopyCheck, CopyOrigin, RoleMode, SkillsFileProblem, SkillsProblem } from './skills-yaml';
+import type { AccountProblem } from './skills-import';
 
 export type AccountReason = 'not-signed-in' | 'api-key' | 'oauth-token' | 'third-party' | 'sync-off' | 'command-failed';
 
@@ -13,6 +14,8 @@ export interface SkillView extends Skill {
   check: CheckStatusResult;
   /** `computer` or `personal`: the other source that holds a skill of the same name (information). */
   sameNameIn?: 'personal' | 'computer';
+  /** A skill waiting to be added that came from a link, a folder or a directory: the reference recorded at import (`link/<url>`, `folder/<name>`, `plugin/<plugin>/<name>`). Origin records and check records use it. */
+  importRef?: string;
 }
 
 export interface SourceListing {
@@ -205,6 +208,20 @@ export interface RoleSkills {
   drift: DriftItem[];
 }
 
+/** An org copy (an entry of `copies:` in `company/skills.yaml` whose folder exists): where it came from, when, and its state. For the detail of an org skill and for the markers. */
+export interface OrgCopy {
+  /** The folder name (in `.claude/skills` or in `company/skill-drafts`). */
+  name: string;
+  /** `org`: loaded (`.claude/skills`); `draft`: kept in `company/skill-drafts` (loads nowhere). */
+  location: 'org' | 'draft';
+  origin: CopyOrigin;
+  /** `YYYY-MM-DD`. */
+  copied: string;
+  check?: CopyCheck;
+  /** Only for a loaded copy. */
+  fork?: ForkState;
+}
+
 export interface OrgSkills {
   orgId: string;
   /** `org.status: closed`: every write is refused. */
@@ -216,8 +233,127 @@ export interface OrgSkills {
   roles: RoleSkills[];
   /** Names of `company/skill-drafts/*`. */
   drafts: string[];
+  /** Every copy that came from elsewhere and has a folder (loaded or draft). */
+  copies: OrgCopy[];
   /** Names of `.claude/skills/*` that no role uses (the org's skills available on demand). */
   unassigned: string[];
   off: string[];
   error?: string;
 }
+
+// ---- Checks, imports and Discover ---------------------------------------------------------------------------------
+
+/** Why a check did not give a result. Nothing is stored for these. */
+export type CheckFailReason = 'unknownSkill' | 'notNeeded' | 'problems' | 'busy' | 'commandFailed' | 'notSignedIn' | 'timeout' | 'badOutput' | 'tooLarge' | 'changedDuring' | 'copyFailed' | 'unsafeFolder' | 'writeFailed';
+
+export type CheckRunResult = { ok: true; record: CheckRecord } | { ok: false; reason: CheckFailReason };
+
+/** "Allow anyway" works only on a skill whose current content failed its check. */
+export type AllowResult = { ok: true; record: CheckRecord } | { ok: false; reason: 'unknownSkill' | 'notFailed' | 'writeFailed' };
+
+/** Why a download or an unpacking was refused (`skills.dl.<reason>` strings). */
+export type DownloadReason =
+  | 'notALink'
+  | 'notHttps'
+  | 'badHost'
+  | 'unsupported'
+  | 'network'
+  | 'timeout'
+  | 'notFound'
+  | 'badStatus'
+  | 'redirect'
+  | 'tooLarge'
+  | 'tooManyFiles'
+  | 'symlink'
+  | 'unsafePath'
+  | 'badArchive'
+  | 'pinMismatch'
+  | 'writeFailed';
+
+export type ImportReason = DownloadReason | 'canceled' | 'noSkills' | 'unknownStage' | 'notAFolder' | 'unreadable';
+
+/** One skill found in a folder or an archive, for the checklist. */
+export interface ImportCandidate {
+  /** Stable inside one stage: the folder's path below the staged root (`.` for the root itself). */
+  id: string;
+  /** The folder name the skill will have in the waiting list. */
+  name: string;
+  description: string;
+  /** Problem codes of the skill itself (`skills.problem.*`): such a skill cannot be added. */
+  problems: string[];
+  /** Account rules the skill breaks (`skills.account.problem.*`): it can be added and used in orgs, but not put on the account as it is. */
+  accountProblems: AccountProblem[];
+  hasScripts: boolean;
+  hasAllowedTools: boolean;
+  sizeBytes: number;
+  files: number;
+  /** A skill of this name is already waiting to be added. */
+  exists: boolean;
+}
+
+export type ImportStageResult =
+  | {
+      ok: true;
+      /** Pass it to `commitSkillImport` or `cancelSkillImport`. */
+      stage: string;
+      origin: { kind: 'folder' | 'link'; /** The folder's name, or the link. */ label: string };
+      candidates: ImportCandidate[];
+      /** A link import: the commit (or file fingerprint) the download is pinned to. */
+      commit?: string;
+      /** A link import whose download carries no commit id (so `commit` is only the fingerprint of the file): the version is not pinned to a commit. */
+      unpinned?: boolean;
+    }
+  | { ok: false; reason: ImportReason };
+
+export interface AddedSkill {
+  name: string;
+  accountProblems: AccountProblem[];
+}
+
+export type SkipReason = 'exists' | 'badName' | 'problems' | 'symlink' | 'tooLarge' | 'tooManyFiles' | 'writeFailed' | 'unknown';
+
+export type ImportCommitResult =
+  | { ok: true; added: AddedSkill[]; skipped: Array<{ name: string; reason: SkipReason }> }
+  | { ok: false; reason: ImportReason };
+
+export type DiscoverCheck = 'provider' | 'needed';
+
+/** One skill (a plugin) a directory offers. */
+export interface DiscoverResult {
+  key: string;
+  name: string;
+  description: string;
+  /** The directory it comes from, as shown (a marketplace name or `owner/repo`). */
+  directory: string;
+  directoryId: string;
+  version?: string;
+  license?: string;
+  installCount?: number;
+  /** `provider` for the provider's official marketplace, else `needed` ("Needs a check"). */
+  check: DiscoverCheck;
+  /** The app can download it pinned (a GitHub source). */
+  addable: boolean;
+}
+
+export type DiscoverErrorCode = 'network' | 'timeout' | 'notFound' | 'badStatus' | 'tooLarge' | 'badFile' | 'commandFailed' | 'redirect';
+
+export interface DirectoryState {
+  id: string;
+  label: string;
+  ok: boolean;
+  error?: { code: DiscoverErrorCode; status?: number };
+  count: number;
+  /** The results come from an older cache because the directory could not be reached. */
+  stale?: boolean;
+  /** ISO time of the cached file the results come from. */
+  fetchedAt?: string;
+}
+
+export interface DiscoverCatalog {
+  directories: DirectoryState[];
+  results: DiscoverResult[];
+}
+
+export type DiscoverAddResult =
+  | { ok: true; added: AddedSkill[]; skipped: Array<{ name: string; reason: SkipReason }>; commit: string }
+  | { ok: false; reason: ImportReason | 'unknownResult' | 'notAddable' };

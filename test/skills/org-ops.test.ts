@@ -436,6 +436,19 @@ describe('what the panel reads', () => {
     expect(skill().fork).toMatchObject({ adapted: true, originalChanged: false, originalAvailable: false, needsCheck: false });
     expect(get().problems).toEqual([]);
   });
+  it('copies lists every origin record with a folder: when it was copied, where it is, and the fork state of a loaded copy', () => {
+    personal('brand-review');
+    personal('second');
+    connect('brand-review');
+    connect('second');
+    expect(disconnectSkill(deps, { orgId: 'ACME', roleId: 'design-brand', ref: 'org/second' })).toMatchObject({ ok: true, movedToDraft: 'second' });
+    const copies = getOrgSkills(deps, 'ACME').copies;
+    expect(copies.map((c) => [c.name, c.location]).sort()).toEqual([['brand-review', 'org'], ['second', 'draft']]);
+    const live = copies.find((c) => c.name === 'brand-review')!;
+    expect(live).toMatchObject({ origin: { kind: 'personal', ref: 'personal/brand-review' }, fork: { adapted: false, originalChanged: false } });
+    expect(live.copied).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(copies.find((c) => c.name === 'second')!.fork).toBeUndefined();
+  });
   it('a text-only incoming change does not need a check', () => {
     personal('plain');
     connect('plain');

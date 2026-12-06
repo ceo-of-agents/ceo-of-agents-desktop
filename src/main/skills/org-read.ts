@@ -11,7 +11,7 @@ import {
   toolNamesOf,
   type ForkState,
 } from '../../shared/skills';
-import type { AssignedSkill, DriftItem, OrgSkills, RoleSkills } from '../../shared/skills-api';
+import type { AssignedSkill, DriftItem, OrgCopy, OrgSkills, RoleSkills } from '../../shared/skills-api';
 import { DEFAULT_ROLE_MODE, MAX_SKILLS_YAML, parseSkillsYaml, type CopyRecord, type ParsedSkillsYaml } from '../../shared/skills-yaml';
 import { fingerprintFiles } from './fingerprint';
 import { parseFrontmatter, readAgentSkillFields, toolsAllowSkill, type AgentSkillFields } from './frontmatter';
@@ -174,7 +174,7 @@ const sessionNameOf = (ref: string): string => {
 
 /** The state of an org's skills for its Skills panel and the role panels. Works for a closed org too (reads only). */
 export function getOrgSkills(deps: OpsDeps, orgId: string): OrgSkills {
-  const empty: OrgSkills = { orgId, closed: false, fileExists: false, fileProblem: null, problems: [], roles: [], drafts: [], unassigned: [], off: [] };
+  const empty: OrgSkills = { orgId, closed: false, fileExists: false, fileProblem: null, problems: [], roles: [], drafts: [], copies: [], unassigned: [], off: [] };
   try {
     const org = typeof orgId === 'string' ? deps.env.orgs().find((o) => o.id === orgId) : undefined;
     if (!org) return { ...empty, error: 'unknownOrg' };
@@ -243,6 +243,14 @@ export function getOrgSkills(deps: OpsDeps, orgId: string): OrgSkills {
       problems,
       roles,
       drafts: draftNames,
+      copies: Object.keys(parsed.file.copies)
+        .filter((n) => liveNames.includes(n) || draftNames.includes(n))
+        .map((n): OrgCopy => {
+          const rec = parsed.file.copies[n];
+          const live = liveNames.includes(n);
+          const v = live ? views.get(n) : null;
+          return { name: n, location: live ? 'org' : 'draft', origin: rec.origin, copied: rec.copied, ...(rec.check ? { check: rec.check } : {}), ...(v ? { fork: v.fork } : {}) };
+        }),
       unassigned: liveNames.filter((n) => !used.has(n)),
       off: parsed.file.off,
     };
