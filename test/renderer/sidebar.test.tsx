@@ -69,6 +69,26 @@ describe('Sidebar: inert corner and tile size', () => {
   });
 });
 
+describe('Sidebar: list scrolls under a fixed bottom group (styles)', () => {
+  const css = fs.readFileSync(path.join(root, 'src/renderer/styles/shell.css'), 'utf8');
+  const rule = (selector: string): string => css.match(new RegExp(`^${selector.replace(/[.[\]()]/g, '\\$&')} \\{([^}]*)\\}`, 'm'))?.[1] ?? '';
+  it('lets the list shrink and scroll, whatever the bottom group holds', () => {
+    const r = rule('.sidebar-orgs');
+    expect(r).toMatch(/flex: 1 1 0;/);
+    expect(r).toMatch(/min-height: 0;/);
+    expect(r).toMatch(/overflow-y: auto;/);
+    expect(r).toMatch(/scroll-padding:/);
+    expect(css).toMatch(/\.sidebar-orgs::-webkit-scrollbar \{ display: none; \}/); // the repo forbids scrollbar-width (it turns the webkit styling off)
+  });
+  it('never shrinks or moves the bottom group', () => {
+    expect(rule('.sidebar-bottom')).toMatch(/flex: none;/);
+  });
+  it('fades the list with a mask only while data-fade-bottom is set', () => {
+    expect(css).toMatch(/\.sidebar-orgs\[data-fade-bottom\] \{ mask-image: linear-gradient\(to bottom, black calc\(100% - var\(--rail-fade\)\), transparent\); \}/);
+    expect(rule('.sidebar-orgs')).not.toMatch(/mask-image/);
+  });
+});
+
 describe('Sidebar: strings and styles', () => {
   it('has the four strings of the spec', () => {
     expect(t('sidebar.myOrgs')).toBe('My orgs');

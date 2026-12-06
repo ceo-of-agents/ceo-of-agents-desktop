@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrgSummary } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { OrgIconOrInitials } from './OrgIcon';
@@ -10,6 +10,7 @@ import { Button } from './ui/Button';
 import { LogoMark } from './ui/LogoMark';
 import { Tooltip } from './ui/Tooltip';
 import { railBusyText } from './dispatch-logic';
+import { hasMoreBelow } from './rail-scroll';
 
 interface Props {
   orgs: OrgSummary[];
@@ -42,6 +43,21 @@ export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate,
   const menuOrg = menu ? orgs.find((o) => o.id === menu.orgId) : undefined;
   // One marker slides between tiles: tiles are 40 px tall with an 8 px gap, the marker is 20 px tall.
   const activeIndex = orgs.findIndex((o) => o.id === activeOrgId);
+  // The list scrolls on its own; a fade (CSS mask, `data-fade-bottom`) shows while more tiles wait below, so tiles never read as running under the bottom group.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [fadeBottom, setFadeBottom] = useState(false);
+  const updateFade = useCallback(() => {
+    const el = listRef.current;
+    if (el) setFadeBottom(hasMoreBelow(el.scrollTop, el.clientHeight, el.scrollHeight));
+  }, []);
+  useEffect(() => {
+    updateFade();
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateFade);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [updateFade, orgs.length]);
   // Both bottom buttons open a view of the open org: without one (Welcome) they are disabled, not just silent.
   const noOrg = activeOrgId === null;
   return (
@@ -50,7 +66,7 @@ export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate,
       <h2 className="sidebar-title" id="sidebar-orgs-title">
         {t('sidebar.myOrgs')}
       </h2>
-      <div className="sidebar-orgs" role="list" aria-labelledby="sidebar-orgs-title">
+      <div className="sidebar-orgs" ref={listRef} role="list" aria-labelledby="sidebar-orgs-title" data-fade-bottom={fadeBottom ? 'true' : undefined} onScroll={updateFade}>
         <span className="rail-marker" aria-hidden="true" style={{ transform: `translateY(${Math.max(activeIndex, 0) * 48 + RAIL_MARKER_OFFSET}px)`, opacity: activeIndex < 0 ? 0 : 1 }} />
         {orgs.map((o) => {
           const name = stripMarkdown(o.name);
