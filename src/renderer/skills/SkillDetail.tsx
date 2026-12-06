@@ -6,14 +6,16 @@ import { api } from '../api';
 import { ipcReason } from '../logic';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../markdown-safety';
-import { ChevronDown, ChevronRight, ExternalLink, FileCode, File as FileIcon, Folder, TriangleAlert, X } from '../icons';
+import { ChevronDown, ChevronRight, ExternalLink, FileCode, File as FileIcon, Folder, Hourglass, TriangleAlert, X } from '../icons';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
 import { Chip, OrgTile, RoleAvatar, SkillChips } from './parts';
 import {
   blocksConnect,
+  canRunCheck,
   checkChip,
+  checkErrorText,
   checkReasonTexts,
   copyStateText,
   fileTree,
@@ -58,6 +60,9 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const checkRef = useRef<HTMLHeadingElement>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  const [allowOpen, setAllowOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -152,6 +157,37 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
     }
   };
 
+  // ---- the check (the app reads a copy of the skill with the user's account; it is never run) ----
+  const runCheck = async () => {
+    setChecking(true);
+    setCheckError(null);
+    try {
+      const r = await api().runSkillCheck(item.source.id, item.folder);
+      if (r.ok) onNotify(t(r.record.status === 'passed' ? 'skills.check.done.passed' : 'skills.check.done.failed'));
+      else setCheckError(t('skills.check.error', { reason: checkErrorText(r.reason) }));
+      data.reloadSource(item.source.id);
+    } catch (e) {
+      setCheckError(t('skills.check.error', { reason: ipcReason(e) }));
+    } finally {
+      setChecking(false);
+    }
+  };
+  const allowAnyway = async () => {
+    setBusy('allow');
+    try {
+      const r = await api().allowSkillAnyway(item.source.id, item.folder);
+      setAllowOpen(false);
+      if (r.ok) {
+        onNotify(t('skills.check.done.allowed'));
+        data.reloadSource(item.source.id);
+      } else onNotify(t('skills.check.error', { reason: checkErrorText(r.reason) }));
+    } catch (e) {
+      onNotify(ipcReason(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const connectSuggestion = async (orgId: string, roleId: string) => {
     const names = roleName(orgs, orgId, roleId);
     setBusy(`sug|${orgId}|${roleId}`);
@@ -176,8 +212,10 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const orgsWithCopies = orgs.filter((o) => item.connections.some((c) => c.orgId === o.id) || item.madeCopies.some((m) => m.orgId === o.id));
   const suggestions = connectable && !isDraft ? suggestionsFor(item, orgs) : [];
   const needs = toolNeeds(item);
-  const chip = checkChip(item);
+  const running = checking || skill.check.status === 'running';
+  const chip = checkChip(running ? { ...item, skill: { ...skill, check: { ...skill.check, status: 'running' } } } : item);
   const rec = skill.check.record;
+  const runnable = canRunCheck(item);
   const showCheck = connectable && (skill.check.reasons.length > 0 || !!item.copy?.check);
 
   return (
@@ -346,10 +384,20 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
             {t('skills.section.check')}
           </h2>
           {chip && <Chip tone={chip.tone} label={chip.label} />}
+          {running && (
+            <p className="skills-checking" role="status">
+              <Hourglass size={14} /> {t('skills.check.running')}. {t('skills.check.runningNote')}
+            </p>
+          )}
           {rec ? (
             <div className="skills-check-record">
               <p className="muted">{t(rec.by === 'user' ? 'skills.check.by.user' : 'skills.check.by.app', { date: rec.date.slice(0, 10) })}</p>
-              {rec.summary && <p>{rec.summary}</p>}
+              {rec.summary && (
+                <>
+                  <h3 className="skills-h3">{t('skills.check.summary')}</h3>
+                  <p>{rec.summary}</p>
+                </>
+              )}
               {rec.findings && rec.findings.length > 0 && (
                 <>
                   <h3 className="skills-h3">{t('skills.check.findings')}</h3>
@@ -373,6 +421,35 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
               </ul>
               <p className="muted">{t('skills.check.reads')}</p>
             </>
+          )}
+          {checkError && (
+            <div className="skills-plate attention" role="alert">
+              {checkError}
+            </div>
+          )}
+          {runnable && (
+            <div className="skills-actions">
+              <Button variant={skill.check.status === 'needed' || skill.check.status === 'changed' ? 'primary' : 'secondary'} loading={running} loadingLabel={t('skills.check.running')} disabled={busy !== null} onClick={() => void runCheck()}>
+                {skill.check.status === 'needed' || skill.check.status === 'changed' ? t('skills.check.run') : t('skills.check.runAgain')}
+              </Button>
+              {skill.check.status === 'failed' && !running && (
+                <Button disabled={busy !== null} onClick={() => setAllowOpen(true)}>
+                  {t('skills.check.allow')}
+                </Button>
+              )}
+            </div>
+          )}
+          {allowOpen && (
+            <Modal open onClose={() => setAllowOpen(false)} label={t('skills.check.allow.title')}>
+              <h2>{t('skills.check.allow.title')}</h2>
+              <p>{t('skills.check.allow.text')}</p>
+              <div className="row end">
+                <Button onClick={() => setAllowOpen(false)}>{t('skills.cancel')}</Button>
+                <Button variant="primary" loading={busy === 'allow'} onClick={() => void allowAnyway()}>
+                  {t('skills.check.allow.yes')}
+                </Button>
+              </div>
+            </Modal>
           )}
         </section>
       )}

@@ -14,7 +14,7 @@ import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { SkillSource } from '../../src/shared/skills';
-import type { OrgSkills, SkillDetail, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
+import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
 // ---------- selectors (one place) ----------
 
@@ -114,7 +114,7 @@ export interface SceneState {
   /** "Create a new org": what `setupData` and `pickSetupFolder` return (default: the plugin sample and an empty folder). */
   setup?: { dataError?: string; pick?: SetupFolderPick };
   /** The Skills view's data: the sources, each source's skills, each org's skills file, the account line and the details (`getSkill`, keyed `<source id>|<folder>`). */
-  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail> };
+  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; discover?: DiscoverCatalog; importStage?: ImportStageResult };
   /** The contextual tip (`getTips`) shown under Departments in the side panel (none: no tip, no box). */
   tip?: Tip | null;
 }
@@ -1907,6 +1907,30 @@ export function buildScenes(): Scene[] {
   scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.skills-name', text: 'brand-review', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
   // The connect dialog: one tree for every org.
   scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.skills-row-btn', text: 'Connect', index: 0 } }, { waitFor: '.skills-tree' }, { wait: 300 }]));
+
+  // Discover: the directories' skills, one directory unreachable.
+  const discoverCatalog: DiscoverCatalog = {
+    directories: [{ id: 'local:official', label: 'official', ok: true, count: 2 }, { id: 'github:acme/skills', label: 'acme/skills', ok: false, error: { code: 'timeout' }, count: 0 }],
+    results: [
+      { key: 'local:official|pdf-forms@official', name: 'pdf-forms', description: 'Fill and read PDF forms.', directory: 'official', directoryId: 'local:official', check: 'provider', addable: true, version: '1.2.0' },
+      { key: 'local:official|release-notes@official', name: 'release-notes', description: 'Turn merged changes into plain release notes.', directory: 'official', directoryId: 'local:official', check: 'needed', addable: true, license: 'MIT' },
+    ],
+  };
+  scenes.push({ ...skillsOrg('skills-discover', [...skillsSteps, { click: { selector: '[role="tab"]', text: 'Discover', index: 0 } }, { waitFor: '.skills-discover' }, { wait: 300 }]), });
+  scenes[scenes.length - 1].state.skills = skillsState({ discover: discoverCatalog });
+  // The check section of a skill with scripts, before the first run.
+  scenes.push(skillsOrg('skills-check', [...skillsSteps, { click: { selector: '.skills-name', text: 'pdf-tools', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  // The checklist after choosing a folder with several skills.
+  const importStage: ImportStageResult = {
+    ok: true, stage: 'shot', origin: { kind: 'folder', label: 'team-skills' },
+    candidates: [
+      { id: 'brand-review', name: 'brand-review', description: 'Review a draft against the brand rules.', problems: [], accountProblems: [], hasScripts: false, hasAllowedTools: false, sizeBytes: 2400, files: 2, exists: false },
+      { id: 'pdf-forms', name: 'pdf-forms', description: 'Fill and read PDF forms.', problems: [], accountProblems: ['keys'], hasScripts: true, hasAllowedTools: false, sizeBytes: 9100, files: 4, exists: false },
+      { id: 'draft', name: 'draft', description: '', problems: ['missingDescription'], accountProblems: [], hasScripts: false, hasAllowedTools: false, sizeBytes: 300, files: 1, exists: false },
+    ],
+  };
+  scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.skills-pick' }, { wait: 300 }]));
+  scenes[scenes.length - 1].state.skills = skillsState({ importStage });
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
   for (const s of scenes) {

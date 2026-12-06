@@ -168,3 +168,23 @@
   .modal:has(.skills-connect) { width: 90vw; }
   .skills-connect-foot { flex-direction: column; align-items: stretch; }
 }
+
+/* tabs: your skills and Discover */
+.skills-tabs { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-4); border-bottom: 1px solid var(--line); }
+.skills-tab { min-height: var(--h-control); padding: 0 var(--sp-4); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--text-2); font: 600 var(--fs-ui) / var(--lh-ui) var(--sans); cursor: pointer; }
+.skills-tab:hover { color: var(--text); }
+.skills-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--teal); }
+.skills-tab:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.skills-name-text { font: 600 var(--fs-body) / var(--lh-body) var(--sans); color: var(--text); }
+
+/* the check section and the import dialogs */
+.skills-checking { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; color: var(--text-2); font-size: var(--fs-ui); }
+.skills-attention-text { color: var(--status-attention); }
+.skills-attention-text svg { vertical-align: -2px; }
+.skills-pick { list-style: none; margin: var(--sp-3) 0; padding: 0; max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-m); }
+.skills-pick-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.skills-pick-row:last-child { border-bottom: 0; }
+.skills-pick-row .skills-check { min-height: 0; padding: 0; align-items: flex-start; }
+.skills-pick-row .skills-check-label { flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.skills-pick-desc { font-size: var(--fs-meta); }
+.skills-pick-meta, .skills-pick-note { padding-left: calc(var(--sp-3) + 16px); font-size: var(--fs-meta); line-height: var(--lh-meta); }

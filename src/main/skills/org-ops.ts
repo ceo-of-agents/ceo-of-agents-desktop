@@ -30,8 +30,9 @@ import { DEFAULT_ROLE_MODE, MAX_SKILLS_YAML, parseSkillsYaml, type CopyOrigin, t
 import { COS_ROLE, type SkillProvenance } from '../../shared/skills';
 import { editAgentFrontmatter, readAgentSkillFields, renameSkillInFrontmatter, toolsAllowSkill, withSkillToolBlocked, type AgentEditResult } from './frontmatter';
 import { findAgentFile, readOrgFacts, roleExists, type OrgFacts } from './org-facts';
+import { pendingOrigin } from './pending-origin';
 import { rewriteBytes } from './plugin-rewrite';
-import { SkillRecords } from './records';
+import { PENDING_ORIGIN_KEY, SkillRecords } from './records';
 import { LARGE_SKILL_BYTES, copySkillFolder, hqFolderExists, measureSkillFolder, moveHqFolder, readHqText, removeHqFolder, writeHqText } from './safe-fs';
 import { fingerprintOfFolder, scanSkillFolder } from './scan';
 import { listPlugins, locateSkill, personalManifestEntry, pluginLoadedInOrg, type PluginInfo, type SkillsEnv } from './sources';
@@ -139,7 +140,10 @@ function originFor(deps: OpsDeps, sourceId: string, skill: Skill, plugin: Plugin
     const m = personalManifestEntry(deps.env.configDir(), name);
     return { kind: 'personal', ref: `personal/${name}`, version: m?.updatedAt ?? skill.provenance?.updatedAt, check: { kind: 'personal', manifestSource: skill.provenance?.manifestSource, creatorType: skill.provenance?.creatorType } };
   }
-  if (sourceId === 'personal-pending') return { kind: 'personal', ref: `personal/${name}`, check: { kind: 'pending' } };
+  if (sourceId === 'personal-pending') {
+    const o = pendingOrigin(new SkillRecords(deps.env.userDataDir).getPendingMeta(name), name);
+    return { kind: o.kind, ref: o.ref, ...(o.version ? { version: o.version } : {}), check: o.check };
+  }
   if (sourceId === 'computer') return { kind: 'computer', ref: `computer/${name}`, check: { kind: 'computer' } };
   if (sourceId.startsWith('plugin:') && plugin) {
     return { kind: 'plugin', ref: `plugin/${plugin.name}/${name}`, version: plugin.version, check: { kind: 'plugin', plugin: plugin.name, marketplace: plugin.marketplace, official: plugin.official } };
@@ -148,7 +152,7 @@ function originFor(deps: OpsDeps, sourceId: string, skill: Skill, plugin: Plugin
   return null;
 }
 
-const BLOCKING_SET = new Set(['invalidFrontmatter', 'missingName', 'missingDescription', 'notKebab', 'nameMismatch', 'unreadable', 'symlink', 'tooLarge', 'tooManyFiles']);
+export const BLOCKING_SET = new Set(['invalidFrontmatter', 'missingName', 'missingDescription', 'notKebab', 'nameMismatch', 'unreadable', 'symlink', 'tooLarge', 'tooManyFiles']);
 
 /**
  * Connects a skill to a role. Not yet in the org: the check gate, then the copy (`.claude/skills/<name>/`), the base
@@ -258,6 +262,12 @@ export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult 
           removeHqFolder(ctx.hq, liveRel(copyName));
           removeHqFolder(ctx.hq, baseRel(copyName));
           return yamlFailure(w);
+        }
+        // A skill imported from a folder: this computer keeps the full path of the folder (the record in the hq has only its name).
+        if (req.sourceId === 'personal-pending' && origin.kind === 'folder') {
+          const records = new SkillRecords(deps.env.userDataDir);
+          const full = records.getOrigin(PENDING_ORIGIN_KEY, req.name);
+          if (full) records.setOrigin(ctx.orgId, copyName, full);
         }
         createdCopy = true;
         const agentFile = syncAgentSkills(ctx, req.roleId);

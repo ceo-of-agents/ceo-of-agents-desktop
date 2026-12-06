@@ -1,6 +1,7 @@
 // The Skills backend as one object for the IPC handlers: sources, skills with their check status, skill detail and files, the account
 // line, an org's skills, and the org operations. Everything is read from the user's own files and CLI; nothing is ever run (a skill's
 // scripts are only listed and shown as text). The renderer is not trusted: ids, names and paths are checked here before use.
+import os from 'node:os';
 import path from 'node:path';
 import {
   checkReasons,
@@ -11,11 +12,17 @@ import {
   type SkillSource,
 } from '../../shared/skills';
 import type {
+  AllowResult,
+  CheckRunResult,
   ConnectRequest,
   ConnectResult,
   ConnectionPlan,
   DisconnectRequest,
   DisconnectResult,
+  DiscoverAddResult,
+  DiscoverCatalog,
+  ImportCommitResult,
+  ImportStageResult,
   OrgApplyResult,
   OrgSkills,
   SetModeResult,
@@ -28,12 +35,17 @@ import type {
 } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
 import { getSkillsAccount } from './account';
+import { CHECK_DEFAULT_MODEL, CHECK_TIMEOUT_MS, runCheckSession } from './check-run';
+import { addDiscovered, loadCatalog, type DiscoverEntry } from './discover';
+import { httpsFetcher, type Fetcher } from './download';
+import { ImportStages } from './import';
+import { pendingOrigin } from './pending-origin';
 import { bodyOf, parseFrontmatter } from './frontmatter';
 import { addDraftToOrg, applyConnections, connectSkill, deleteDraftFromOrg, disconnectSkill, fixAgentFileFromRecord, setRoleMode, type OpsDeps } from './org-ops';
 import { getOrgSkills } from './org-read';
-import { SkillRecords } from './records';
+import { SkillRecords, type PendingMeta } from './records';
 import { MAX_TEXT_READ, looksBinary, readRegularFile, walkFolder } from './safe-fs';
-import { scanSkillFolder } from './scan';
+import { fingerprintOfFolder, scanSkillFolder } from './scan';
 import { buildSources, listPlugins, listSourceSkills, locateSkill, sameNameBetween, type OrgInfo, type PluginInfo, type SkillsEnv } from './sources';
 
 /** The file viewer reads this much of a file. */
@@ -45,13 +57,15 @@ const str = (v: unknown): string => {
   return s.length > 500 ? `${s.slice(0, 500)}...` : s;
 };
 
+const folderOfRef = (ref: string): string => ref.slice(ref.lastIndexOf('/') + 1);
+
 /** The origin the check rules (R1 to R3) see for a skill of a source. */
-export function checkOriginOf(source: Pick<SkillSource, 'kind'>, skill: Skill): CheckOrigin {
+export function checkOriginOf(source: Pick<SkillSource, 'kind'>, skill: Skill, pending?: PendingMeta): CheckOrigin {
   switch (source.kind) {
     case 'personal':
       return { kind: 'personal', manifestSource: skill.provenance?.manifestSource, creatorType: skill.provenance?.creatorType };
     case 'personal-pending':
-      return { kind: 'pending' };
+      return pending ? pendingOrigin(pending, folderOfRef(skill.ref)).check : { kind: 'pending' };
     case 'computer':
       return { kind: 'computer' };
     case 'plugin':
@@ -64,12 +78,41 @@ export function checkOriginOf(source: Pick<SkillSource, 'kind'>, skill: Skill): 
   }
 }
 
+/** What the service needs beyond the env for checks, imports and Discover. Everything is injectable for tests; the app fills them in `ipc.ts`. */
+export interface SkillsExtras {
+  fetcher?: Fetcher;
+  /** The native "open folder" dialog. Without it a folder import is `canceled`. */
+  pickFolder?: () => Promise<string | null>;
+  /** The model a check uses (`COA_MODEL` in development); null: the default small model. */
+  model?: () => string | null;
+  /** Where temporary folders go (default: the system's). */
+  tmpRoot?: () => string;
+  checkTimeoutMs?: number;
+  /** The GitHub marketplaces Discover reads (`owner/repo`); default: `DISCOVER_GITHUB_MARKETPLACES`. */
+  discoverGithub?: readonly string[];
+}
+
+type Located1 = { kind: SkillSource['kind']; skill: Skill; dir: string; root: string };
+
 export class SkillsService {
   private pluginCache = new Map<string, { at: number; list: PluginInfo[] | null }>();
   readonly records: SkillRecords;
+  readonly stages: ImportStages;
+  private readonly fetcher: Fetcher;
+  /** Checks running now, by check reference and fingerprint (a list read meanwhile says "Checking"). */
+  private running = new Set<string>();
+  private discoverIndex = new Map<string, DiscoverEntry>();
 
-  constructor(readonly env: SkillsEnv) {
+  constructor(readonly env: SkillsEnv, private readonly extras: SkillsExtras = {}) {
     this.records = new SkillRecords(env.userDataDir);
+    this.fetcher = extras.fetcher ?? httpsFetcher;
+    this.stages = new ImportStages({
+      records: this.records,
+      fetcher: this.fetcher,
+      pickFolder: extras.pickFolder ?? (async () => null),
+      tmpRoot: extras.tmpRoot ?? (() => os.tmpdir()),
+      now: env.now,
+    });
   }
 
   /** `claude plugin list --json` for a folder, kept for a minute (the Skills view and the dialogs ask often). */
@@ -101,12 +144,25 @@ export class SkillsService {
     return buildSources(this.env, await this.plugins());
   }
 
+  /** The record of where a skill waiting to be added came from (a link, a folder, a directory); undefined for any other skill. */
+  private pendingMetaOf(source: Pick<SkillSource, 'kind'>, skill: Skill): PendingMeta | undefined {
+    return source.kind === 'personal-pending' ? this.records.getPendingMeta(folderOfRef(skill.ref)) : undefined;
+  }
+
+  /** The reference check records of this skill are kept under: the one recorded at import (`link/<url>`), else the skill's own. */
+  private checkRefOf(skill: Skill, meta?: PendingMeta): string {
+    return meta ? pendingOrigin(meta, folderOfRef(skill.ref)).ref : skill.ref;
+  }
+
   private view(skill: Skill, source: Pick<SkillSource, 'kind'>, same?: 'personal' | 'computer'): SkillView {
-    const origin = checkOriginOf(source, skill);
+    const meta = this.pendingMetaOf(source, skill);
+    const origin = checkOriginOf(source, skill, meta);
+    const ref = this.checkRefOf(skill, meta);
     const reasons = checkReasons({ files: skill.files, allowedTools: skill.allowedTools, origin });
-    const check = computeCheckStatus({ reasons, trust: trustOf(origin), fingerprint: skill.hash, records: this.records.checksFor('claude', skill.ref) });
+    const check = computeCheckStatus({ reasons, trust: trustOf(origin), fingerprint: skill.hash, records: this.records.checksFor('claude', ref), running: this.running.has(`${ref}|${skill.hash}`) });
     const v: SkillView = { ...skill, check };
     if (same) v.sameNameIn = same;
+    if (meta) v.importRef = ref;
     return v;
   }
 
@@ -173,6 +229,109 @@ export class SkillsService {
 
   getSkillsAccount(): Promise<SkillsAccount> {
     return getSkillsAccount({ claudePath: this.env.claudePath(), run: this.env.run, configDir: this.env.configDir() });
+  }
+
+  // ---- Checks (spec 7.6) ----
+
+  /** The skill of a source that can be checked (not an org's own, not a built-in one), with its folder. */
+  private async locateForCheck(sourceId: string, name: string): Promise<Located1 | null> {
+    const kind = typeof sourceId === 'string' && typeof name === 'string' ? this.sourceKind(sourceId) : null;
+    if (!kind || !['personal', 'personal-pending', 'computer', 'plugin'].includes(kind)) return null;
+    const plugins = kind === 'plugin' ? await this.plugins() : null;
+    const skill = listSourceSkills(this.env, sourceId, plugins).skills.find((s) => folderOfRef(s.ref) === name);
+    const loc = locateSkill(this.env, sourceId, name, plugins);
+    return skill && loc ? { kind, skill, dir: loc.dir, root: loc.root } : null;
+  }
+
+  /** Runs the read-only check of one skill and stores the result for its fingerprint. Never runs the skill. */
+  async runSkillCheck(sourceId: string, name: string): Promise<CheckRunResult> {
+    try {
+      const f = await this.locateForCheck(sourceId, name);
+      if (!f) return { ok: false, reason: 'unknownSkill' };
+      const meta = this.pendingMetaOf({ kind: f.kind }, f.skill);
+      const origin = checkOriginOf({ kind: f.kind }, f.skill, meta);
+      const reasons = checkReasons({ files: f.skill.files, allowedTools: f.skill.allowedTools, origin });
+      if (trustOf(origin) || reasons.length === 0) return { ok: false, reason: 'notNeeded' };
+      if (f.skill.hash === '' || f.skill.problems.length > 0) return { ok: false, reason: 'problems' };
+      const ref = this.checkRefOf(f.skill, meta);
+      const key = `${ref}|${f.skill.hash}`;
+      if (this.running.has(key)) return { ok: false, reason: 'busy' };
+      this.running.add(key);
+      try {
+        const out = await runCheckSession(
+          { run: this.env.run, claudePath: this.env.claudePath(), model: this.extras.model?.() || CHECK_DEFAULT_MODEL, hqPaths: this.env.orgs().map((o) => o.hqPath), tmpRoot: this.extras.tmpRoot?.(), timeoutMs: this.extras.checkTimeoutMs ?? CHECK_TIMEOUT_MS },
+          f.dir,
+          f.root,
+        );
+        if (!out.ok) return { ok: false, reason: out.reason };
+        // The result belongs to the content that was read: a skill edited meanwhile is not recorded as checked.
+        if (fingerprintOfFolder(f.dir) !== f.skill.hash) return { ok: false, reason: 'changedDuring' };
+        const record = { status: out.verdict === 'pass' ? ('passed' as const) : ('failed' as const), date: this.env.now().toISOString(), by: 'app-check' as const, fingerprint: f.skill.hash, summary: out.summary, findings: out.findings };
+        return this.records.saveCheck('claude', ref, record) ? { ok: true, record } : { ok: false, reason: 'writeFailed' };
+      } finally {
+        this.running.delete(key);
+      }
+    } catch {
+      return { ok: false, reason: 'commandFailed' };
+    }
+  }
+
+  /** "Allow anyway": only for a skill whose current content failed its check. Recorded as `allowed`, by the user. */
+  async allowSkillAnyway(sourceId: string, name: string): Promise<AllowResult> {
+    try {
+      const f = await this.locateForCheck(sourceId, name);
+      if (!f) return { ok: false, reason: 'unknownSkill' };
+      const meta = this.pendingMetaOf({ kind: f.kind }, f.skill);
+      const ref = this.checkRefOf(f.skill, meta);
+      const failed = this.records.checksFor('claude', ref).find((r) => r.fingerprint === f.skill.hash && r.status === 'failed');
+      if (!failed || fingerprintOfFolder(f.dir) !== f.skill.hash) return { ok: false, reason: 'notFailed' };
+      const record = { ...failed, status: 'allowed' as const, by: 'user' as const, date: this.env.now().toISOString() };
+      return this.records.saveCheck('claude', ref, record) ? { ok: true, record } : { ok: false, reason: 'writeFailed' };
+    } catch {
+      return { ok: false, reason: 'writeFailed' };
+    }
+  }
+
+  // ---- Imports (spec 9) and Discover ----
+
+  importSkillsFromFolder(): Promise<ImportStageResult> {
+    return this.stages.fromFolder().catch(() => ({ ok: false as const, reason: 'unreadable' as const }));
+  }
+
+  importSkillsFromLink(url: string): Promise<ImportStageResult> {
+    return typeof url === 'string' ? this.stages.fromLink(url).catch(() => ({ ok: false as const, reason: 'network' as const })) : Promise.resolve({ ok: false as const, reason: 'notALink' as const });
+  }
+
+  commitSkillImport(stage: string, ids: string[]): ImportCommitResult {
+    try {
+      return this.stages.commit(stage, ids);
+    } catch {
+      return { ok: false, reason: 'writeFailed' };
+    }
+  }
+
+  cancelSkillImport(stage: string): void {
+    this.stages.cancel(stage);
+  }
+
+  /** The Discover catalog. Network happens only here: the CLI's list, and the GitHub marketplace files that are not in the cache or are named in `refresh`. */
+  async getDiscover(refresh: string[] = []): Promise<DiscoverCatalog> {
+    const r = await loadCatalog(
+      { records: this.records, run: this.env.run, claudePath: this.env.claudePath, configDir: this.env.configDir, fetcher: this.fetcher, now: this.env.now, github: this.extras.discoverGithub },
+      Array.isArray(refresh) ? refresh.filter((x): x is string => typeof x === 'string') : [],
+    );
+    this.discoverIndex = r.index;
+    return r.catalog;
+  }
+
+  async addDiscoveredSkill(key: string): Promise<DiscoverAddResult> {
+    const e = typeof key === 'string' ? this.discoverIndex.get(key) : undefined;
+    if (!e) return { ok: false, reason: 'unknownResult' };
+    try {
+      return await addDiscovered({ fetcher: this.fetcher, stages: this.stages, now: this.env.now }, e);
+    } catch {
+      return { ok: false, reason: 'writeFailed' };
+    }
   }
 
   // ---- Orgs ----

@@ -232,9 +232,11 @@ export interface ListProps {
   onOpen(item: SkillItem): void;
   onConnect(item: SkillItem): void;
   onCheckFirst(item: SkillItem): void;
+  onImportFolder(): void;
+  onImportLink(): void;
 }
 
-export function SkillsList({ data, filters, query, sort, onSort, onClearAll, onOpen, onConnect, onCheckFirst }: ListProps) {
+export function SkillsList({ data, filters, query, sort, onSort, onClearAll, onOpen, onConnect, onCheckFirst, onImportFolder, onImportLink }: ListProps) {
   const { sources, bySource, items, orgs, account } = data;
   const visible = sortItems(items.filter((i) => matchesFilters(i, filters, query)), sort);
   const loading = sources === null || sources.some((s) => bySource[s.id] === undefined);
@@ -265,6 +267,10 @@ export function SkillsList({ data, filters, query, sort, onSort, onClearAll, onO
         {showPersonalEmpty && (
           <div className="skills-plate">
             <p>{t('skills.empty.personal')}</p>
+            <div className="row">
+              <Button onClick={onImportFolder}>{t('skills.empty.personal.folder')}</Button>
+              <Button onClick={onImportLink}>{t('skills.empty.personal.link')}</Button>
+            </div>
             <p className="muted">{t('skills.empty.personal.sync')}</p>
           </div>
         )}
