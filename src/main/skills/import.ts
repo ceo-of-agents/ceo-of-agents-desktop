@@ -262,14 +262,16 @@ export class ImportStages {
       }
       // The record of where it came from is written first: it is what makes a link import need a check.
       const fingerprint = fingerprintOfFolder(f.dir);
+      const previous = this.deps.records.getPendingMeta(name);
       if (!this.deps.records.setPendingMeta(name, { ...stage.meta(f), ...(fingerprint ? { fingerprint } : {}) })) {
         skipped.push({ name, reason: 'writeFailed' });
         continue;
       }
       const copied = copySkillFolder({ src: f.dir, srcRoot: path.dirname(f.dir), hq: this.deps.records.pendingDir, destRel: [name], confirmLarge: true });
       if (!copied.ok) {
-        this.deps.records.setPendingMeta(name, null);
         const e = copied.error;
+        // The folder appeared after the check above (another pending skill): its record is not ours to wipe.
+        this.deps.records.setPendingMeta(name, e === 'exists' ? (previous ?? null) : null);
         skipped.push({ name, reason: e === 'exists' ? 'exists' : e === 'symlink' ? 'symlink' : e === 'tooLarge' ? 'tooLarge' : e === 'tooManyFiles' ? 'tooManyFiles' : 'writeFailed' });
         continue;
       }
