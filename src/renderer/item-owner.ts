@@ -2,14 +2,16 @@ import type { LookTarget, ResolvedLook } from '../shared/looks';
 import type { OrgChart, WaitingItem } from '../shared/types';
 
 /**
- * Who a waiting item belongs to, only from structured data: a decision card's `proposed_by`, else its `needs analysis by`.
+ * Who a waiting item belongs to, only from structured data. A D item: its card's `proposed_by`, else its `needs analysis by`.
+ * An A item: the owner marker of its line (`(since 2026-12-01; by engineering)`, `item.owner`).
  * `cos` is the chief of staff; a value equal (any case) to a department id of the org chart is that department. Anything else
- * (an agent name, a persona, free text, an unknown id) and every action or task item (their lines carry no owner field) is
- * null: no reliable attribution means no avatar.
+ * (an agent name, a persona, free text, an unknown id, no value) and every task item is null: no reliable attribution means no avatar.
  */
 export function itemOwner(item: WaitingItem, departments: { id: string }[]): LookTarget | null {
-  if (item.kind !== 'D' || !item.card) return null;
-  const value = (item.card.proposedBy?.trim() || item.card.analysisBy?.trim() || '').toLowerCase();
+  let raw: string | undefined;
+  if (item.kind === 'D') raw = item.card ? item.card.proposedBy?.trim() || item.card.analysisBy?.trim() : undefined;
+  else if (item.kind === 'A') raw = item.owner?.trim();
+  const value = (raw || '').toLowerCase();
   if (!value) return null;
   if (value === 'cos') return { kind: 'cos' };
   const dep = departments.find((d) => d.id.toLowerCase() === value);

@@ -150,19 +150,22 @@ export function buildDepartments(org: ParsedOrg, roles: Map<string, string>): De
 
 const ITEM_RE = /^-\s+([A-Z0-9]+-([AD])\d+)(?:\s+\[(high|normal|low)\])?(?:\s+\{(ok|do|decide|wait)\})?:\s*(.*)$/;
 const ESCALATE_RE = /\s*\[escalate: holding\]/;
-const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})\)\s*$/;
+/** The trailing `(since YYYY-MM-DD)`, with an optional owner marker as its last `;` part: `(since YYYY-MM-DD; by engineering)`. */
+const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})(?:\s*;\s*[Bb][Yy]\s+([^;()]*?))?\s*\)\s*$/;
 
-function finishText(raw: string): { text: string; escalate: boolean; since: string | null } {
+function finishText(raw: string): { text: string; escalate: boolean; since: string | null; owner: string | null } {
   let text = raw.trim();
   const escalate = ESCALATE_RE.test(text);
   if (escalate) text = text.replace(ESCALATE_RE, '');
   let since: string | null = null;
+  let owner: string | null = null;
   const m = SINCE_RE.exec(text);
   if (m) {
     since = m[1];
+    owner = m[2]?.trim() || null;
     text = text.slice(0, m.index);
   }
-  return { text: text.trim().replace(/\s+/g, ' '), escalate, since };
+  return { text: text.trim().replace(/\s+/g, ' '), escalate, since, owner };
 }
 
 const TITLE_RE = /^\*\*([^*:\n]{1,60})\*\*:(?:\s+|$)/;
@@ -244,7 +247,7 @@ export function parseWaiting(stateMd: string): WaitingEntry[] {
     if ('unparsed' in entry) return entry;
     const f = finishText(raw);
     const { title, text } = splitTitle(f.text);
-    return { ...entry, ...(title ? { title } : {}), text, escalate: f.escalate, since: f.since };
+    return { ...entry, ...(title ? { title } : {}), ...(entry.kind === 'A' && f.owner ? { owner: f.owner } : {}), text, escalate: f.escalate, since: f.since };
   });
 }
 
