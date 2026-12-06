@@ -398,11 +398,14 @@ export interface OrgData {
 }
 
 /** What a toast's button does. Only one kind so far: focus the org's chief of staff thread. */
-export interface NoticeAction {
-  kind: 'focus-cos';
-  /** The button's accessible name and tooltip. */
-  label: string;
-}
+export type NoticeAction =
+  | {
+      kind: 'focus-cos';
+      /** The button's accessible name and tooltip. */
+      label: string;
+    }
+  /** A text button that runs `run` (the Undo of the Skills view). */
+  | { kind: 'run'; label: string; run(): void };
 
 export interface Notice {
   id: number;
@@ -410,6 +413,8 @@ export interface Notice {
   text: string;
   /** A real button inside the toast; a toast without one is just text. */
   action?: NoticeAction;
+  /** How long it stays (ms); the default is `TOAST_MS`. */
+  durationMs?: number;
 }
 
 export interface AppState {
@@ -436,7 +441,9 @@ export type Action =
   | { type: 'thread-loaded'; info: ThreadInfo }
   | { type: 'tab-upsert'; tab: TabInfo }
   | { type: 'settings-pending'; orgId: OrgId; pending: boolean }
-  | { type: 'notice-dismiss'; id: number };
+  | { type: 'notice-dismiss'; id: number }
+  /** A toast with a button that runs a function (the Skills view's Undo): renderer only, never sent by the main process. */
+  | { type: 'notice-run'; text: string; label: string; run(): void; durationMs: number };
 
 export const initialState: AppState = {
   loaded: false,
@@ -536,6 +543,8 @@ export function reducer(s: AppState, a: Action): AppState {
       return patchOrg(s, a.orgId, { settingsPending: a.pending });
     case 'notice':
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text }], nextNoticeId: s.nextNoticeId + 1 };
+    case 'notice-run':
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, action: { kind: 'run', label: a.label, run: a.run }, durationMs: a.durationMs }], nextNoticeId: s.nextNoticeId + 1 };
     case 'dispatches':
       return patchOrg(s, a.orgId, { dispatches: a.dispatches });
     case 'dispatch-ended': {

@@ -13,6 +13,8 @@ import { defaultLooksState } from '../../src/main/hq/looks';
 import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared/looks';
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
+import type { SkillSource } from '../../src/shared/skills';
+import type { OrgSkills, SkillDetail, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
 // ---------- selectors (one place) ----------
 
@@ -41,6 +43,9 @@ export const sel = {
   prereqs: '.mark20',
   welcome: '.welcome',
   settingsView: '.settings-view',
+  skillsButton: 'button[aria-label^="Skills"]',
+  skillsView: '.skills-view',
+  skillsRow: '.skills-row',
   settingsTab: '.settings-tab',
   sidePanel: '.side-panel',
   orgIcon: '.org-icon',
@@ -108,6 +113,8 @@ export interface SceneState {
   images?: Record<string, string>;
   /** "Create a new org": what `setupData` and `pickSetupFolder` return (default: the plugin sample and an empty folder). */
   setup?: { dataError?: string; pick?: SetupFolderPick };
+  /** The Skills view's data: the sources, each source's skills, each org's skills file, the account line and the details (`getSkill`, keyed `<source id>|<folder>`). */
+  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail> };
   /** The contextual tip (`getTips`) shown under Departments in the side panel (none: no tip, no box). */
   tip?: Tip | null;
 }
@@ -1830,6 +1837,76 @@ export function buildScenes(): Scene[] {
       timeline: dispatchTimeline,
     });
   }
+
+  // ---------- skills ----------
+
+  const skillSources: SkillSource[] = [
+    { id: 'personal', provider: 'claude', kind: 'personal', label: t('skills.source.personal'), root: null, readOnly: true, canToggle: false },
+    { id: 'personal-pending', provider: 'claude', kind: 'personal-pending', label: t('skills.source.pending'), root: '/tmp/acme-app/skills/pending', readOnly: false, canToggle: false },
+    { id: 'computer', provider: 'claude', kind: 'computer', label: t('skills.source.computer'), root: '/tmp/acme-home/.claude/skills', readOnly: true, canToggle: false },
+    { id: 'plugin:ceo-of-agents@acme', provider: 'claude', kind: 'plugin', label: t('skills.source.plugin', { name: 'ceo-of-agents' }), root: '/tmp/acme-plugins/ceo-of-agents/skills', readOnly: true, canToggle: true, pluginId: 'ceo-of-agents@acme' },
+    { id: `org:${ORG}`, provider: 'claude', kind: 'org', label: t('skills.source.org', { name: 'ACME' }), root: '/tmp/acme-hq/.claude/skills', readOnly: false, canToggle: false, orgId: ORG },
+    { id: `org-draft:${ORG}`, provider: 'claude', kind: 'org-draft', label: t('skills.source.draft', { name: 'ACME' }), root: '/tmp/acme-hq/company/skill-drafts', readOnly: false, canToggle: false, orgId: ORG },
+  ];
+  const noCheck = { status: 'not-needed' as const, reasons: [], blocks: false, record: null };
+  const skillView = (sourceId: string, folder: string, description: string, patch: Partial<SkillView> = {}): SkillView => ({
+    ref: sourceId.startsWith('org') ? `org/${folder}` : sourceId === 'computer' ? `computer/${folder}` : sourceId.startsWith('plugin') ? `plugin/ceo-of-agents/${folder}` : `personal/${folder}`,
+    sourceId, name: folder, description, invocation: 'auto-and-named', allowedTools: [], hasScripts: false, hash: 'sha256:' + folder.charCodeAt(0).toString(16).padStart(2, '0').repeat(32), sizeBytes: 2400,
+    tokenEstimate: 380, updatedAt: '2026-11-30T10:12:00Z', problems: [], files: [{ path: 'SKILL.md', size: 1500, isScript: false, binary: false }], check: noCheck, ...patch,
+  });
+  const scriptCheck = { status: 'needed' as const, reasons: [{ rule: 'R1' as const, files: ['scripts/convert.sh'] }], blocks: true, record: null };
+  const brandPersonal = skillView('personal', 'brand-review', 'Review a draft against the brand rules: palette, voice and logo use.', { whenToUse: 'a draft needs a brand check', check: noCheck });
+  const brandCopy = skillView(`org:${ORG}`, 'brand-review', 'Review a draft against the brand rules: palette, voice and logo use.', { check: { status: 'trusted', reasons: [], blocks: false, record: null } });
+  const pdfTools = skillView('computer', 'pdf-tools', 'Merge, split and convert PDF files with a script.', {
+    hasScripts: true, check: scriptCheck, allowedTools: ['Bash(python *)'],
+    files: [{ path: 'SKILL.md', size: 1200, isScript: false, binary: false }, { path: 'scripts/convert.sh', size: 400, isScript: true, binary: false }],
+  });
+  const skillsState = (patch: Partial<NonNullable<SceneState['skills']>> = {}): NonNullable<SceneState['skills']> => ({
+    sources: skillSources,
+    bySource: {
+      personal: { sourceId: 'personal', skills: [brandPersonal, skillView('personal', 'release-notes', 'Turn merged changes into plain release notes.')] },
+      'personal-pending': { sourceId: 'personal-pending', skills: [skillView('personal-pending', 'meeting-notes', 'Write short minutes with decisions and owners.')] },
+      computer: { sourceId: 'computer', skills: [pdfTools] },
+      'plugin:ceo-of-agents@acme': { sourceId: 'plugin:ceo-of-agents@acme', skills: [skillView('plugin:ceo-of-agents@acme', 'intake', 'Frame a vague request into a clear question or task.', { check: { status: 'trusted', reasons: [], blocks: false, record: null } })] },
+      [`org:${ORG}`]: { sourceId: `org:${ORG}`, skills: [brandCopy] },
+      [`org-draft:${ORG}`]: { sourceId: `org-draft:${ORG}`, skills: [skillView(`org-draft:${ORG}`, 'onboarding-guide', 'Walk a new customer through the first week.')] },
+    },
+    orgs: {
+      [ORG]: {
+        orgId: ORG, closed: false, fileExists: true, fileProblem: null, problems: [], drafts: ['onboarding-guide'], unassigned: [], off: [],
+        copies: [{ name: 'brand-review', location: 'org', origin: { kind: 'personal', provider: 'claude', ref: 'personal/brand-review', version: '2026-11-30T10:12:00Z', fingerprint: 'sha256:' + '0'.repeat(64) }, copied: '2026-12-01', fork: { adapted: true, originalChanged: true, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false } }],
+        roles: [
+          { roleId: 'cos', displayName: 'Ada', mode: 'assigned-plus-on-demand', effectiveMode: 'assigned-plus-on-demand', toolsLackSkill: false, modeSwitch: 'cos-fixed', hasAgentFile: false, full: false, skills: [], tokenEstimate: 0, drift: [] },
+          { roleId: 'engineering', displayName: 'Max', mode: 'assigned-plus-on-demand', effectiveMode: 'assigned-plus-on-demand', toolsLackSkill: false, modeSwitch: 'yes', hasAgentFile: true, full: false, skills: [], tokenEstimate: 0, drift: [] },
+          { roleId: 'design-brand', displayName: 'Lena', mode: 'assigned-plus-on-demand', effectiveMode: 'assigned-plus-on-demand', toolsLackSkill: false, modeSwitch: 'yes', hasAgentFile: true, full: false, tokenEstimate: 380, drift: [],
+            skills: [{ ref: 'org/brand-review', name: 'brand-review', kind: 'org', description: brandCopy.description, missing: false, tokenEstimate: 380, needsTools: [], problems: [],
+              origin: { kind: 'personal', provider: 'claude', ref: 'personal/brand-review', fingerprint: 'sha256:' + '0'.repeat(64) },
+              fork: { adapted: true, originalChanged: true, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false } }] },
+        ],
+      },
+    },
+    account: { ok: true, email: 'ada@acme.example', orgName: 'ACME' },
+    details: {
+      'personal|brand-review': {
+        skill: brandPersonal, bodyTruncated: false,
+        frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandPersonal.description }],
+        body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n\n```sh\nnpm run check\n```\n',
+      },
+    },
+    ...patch,
+  });
+  const skillsSteps: Step[] = [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsView }, { waitFor: sel.skillsRow }, { wait: 300 }];
+  const skillsOrg = (name: string, steps: Step[]): Scene => ({
+    name,
+    state: base(cosThread({ entries: finishedTurn }), { skills: skillsState(), charts: { [ORG]: { chart: chartOf([max, lena]), live: { cos: { busy: false, handoffsWaiting: 0 }, departments: {} } } } }),
+    steps,
+  });
+  // The list: the account line, filters, rows with their chips and connections.
+  scenes.push(skillsOrg('skills-list', skillsSteps));
+  // The detail of a skill: connected roles, suggestions, content and files.
+  scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.skills-name', text: 'brand-review', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  // The connect dialog: one tree for every org.
+  scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.skills-row-btn', text: 'Connect', index: 0 } }, { waitFor: '.skills-tree' }, { wait: 300 }]));
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
   for (const s of scenes) {

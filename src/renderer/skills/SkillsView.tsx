@@ -1,0 +1,182 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
+import { t } from '../../shared/strings';
+import { api } from '../api';
+import { ChevronDown, ExternalLink, MessageSquare, Plus, Search } from '../icons';
+import { BackButton } from '../ui/BackButton';
+import { Button } from '../ui/Button';
+import { Popover } from '../ui/Popover';
+import { Presence } from '../ui/Presence';
+import { useFocusTrap } from '../ui/hooks';
+import { AskDraftDialog } from './AskDraftDialog';
+import { ConnectDialog } from './ConnectDialog';
+import { SkillDetail } from './SkillDetail';
+import { SkillsFilters, SkillsList } from './SkillsList';
+import { NO_FILTERS, accountLine, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import type { SkillsData } from './useSkillsData';
+
+interface Props {
+  open: boolean;
+  data: SkillsData;
+  onClose(): void;
+  onNotify: Notify;
+  /** "Create an org" in the connect dialog (App opens the create view). */
+  onCreateOrg(): void;
+}
+
+/**
+ * The Skills area: a full-window view like Settings. The list (filters on the left, rows on the right) and, in its place, the detail of
+ * one skill; "All skills" returns to the list with its filters, search and scroll kept. Escape or Back leaves.
+ */
+export function SkillsView({ open, ...rest }: Props) {
+  return (
+    <Presence present={open} exitMs={120}>
+      {(state) => <SkillsBody state={state} {...rest} />}
+    </Presence>
+  );
+}
+
+type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean };
+
+const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+
+function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const savedScroll = useRef(0);
+  const open = state === 'open';
+  const [route, setRoute] = useState<Route>({ kind: 'list' });
+  const [filters, setFilters] = useState<SkillFilters>(NO_FILTERS);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortKey>('name');
+  const [connectKey, setConnectKey] = useState<string | null>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref, open);
+
+  // Opening the view asks again: the originals are compared now.
+  useEffect(() => {
+    data.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const detailItem = route.kind === 'detail' ? data.items.find((i) => i.key === route.key) : undefined;
+  const loaded = data.sources !== null && data.sources.every((s) => data.bySource[s.id] !== undefined);
+  const connectItem = connectKey ? data.items.find((i) => i.key === connectKey) : undefined;
+
+  const backToList = () => setRoute({ kind: 'list' });
+  // A skill that is gone (a draft just added or deleted) sends the detail back to the list.
+  useEffect(() => {
+    if (route.kind === 'detail' && loaded && !detailItem) setRoute({ kind: 'list' });
+  }, [route, loaded, detailItem]);
+
+  const openItem = (item: SkillItem, focusCheck = false) => {
+    savedScroll.current = scrollRef.current?.scrollTop ?? 0;
+    setRoute({ kind: 'detail', key: item.key, focusCheck });
+  };
+  useLayoutEffect(() => {
+    if (!scrollRef.current) return;
+    scrollRef.current.scrollTop = route.kind === 'list' ? savedScroll.current : 0;
+  }, [route.kind]);
+
+  // Escape goes back one step (detail to list, list to the app); a dialog or menu handles its own Escape first. `/` jumps to the search field.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      const layered = !!document.querySelector('.modal-backdrop[data-state="open"], .popover[data-state="open"]');
+      if (e.key === 'Escape' && !e.defaultPrevented && !layered) {
+        e.stopPropagation();
+        if (route.kind === 'detail') backToList();
+        else onClose();
+      } else if (e.key === '/' && route.kind === 'list' && !layered && !isTyping(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open, route.kind, onClose]);
+
+  const line = accountLine(data.account);
+  const inDetail = route.kind === 'detail' && !!detailItem;
+  const pick = (go: () => void) => () => {
+    setMenuOpen(false);
+    go();
+  };
+  const clearAll = () => {
+    setFilters(NO_FILTERS);
+    setQuery('');
+  };
+
+  return (
+    <div ref={ref} className="settings-view skills-view" data-state={state} role="dialog" aria-modal="true" aria-label={t('skills.heading')} tabIndex={-1}>
+      <header className="settings-strip skills-strip">
+        {inDetail ? <BackButton label={t('skills.back.all')} onClick={backToList} /> : <BackButton onClick={onClose} />}
+        <div className="skills-strip-title">
+          <h2>{t('skills.heading')}</h2>
+          {line && !inDetail && <span className="skills-account muted">{line}</span>}
+        </div>
+        {!inDetail && (
+          <>
+            <label className="skills-search">
+              <Search size={14} aria-hidden="true" />
+              <input ref={searchRef} className="input" type="search" aria-label={t('skills.search')} placeholder={t('skills.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            <div className="skills-add" ref={menuBox}>
+              <Button variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
+                {t('skills.add')}
+                <ChevronDown size={14} />
+              </Button>
+              <Popover open={menuOpen} onClose={() => setMenuOpen(false)} container={menuBox} className="skills-add-menu" label={t('skills.add')}>
+                <div role="menu" aria-label={t('skills.add')}>
+                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setAskOpen(true))}>
+                    <MessageSquare className="add-menu-icon" />
+                    <span className="add-menu-text">
+                      <span className="add-menu-title">{t('skills.add.ask')}</span>
+                    </span>
+                  </button>
+                  <hr className="skills-menu-sep" />
+                  <button role="menuitem" className="add-menu-item" onClick={pick(() => void api().openExternal(CLAUDE_AI_SKILLS_URL))}>
+                    <ExternalLink className="add-menu-icon" />
+                    <span className="add-menu-text">
+                      <span className="add-menu-title">{t('skills.account.open')}</span>
+                    </span>
+                  </button>
+                </div>
+              </Popover>
+            </div>
+          </>
+        )}
+      </header>
+      {connectItem && <ConnectDialog key={connectItem.key} item={connectItem} data={data} onClose={() => setConnectKey(null)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
+      {askOpen && <AskDraftDialog orgs={data.orgs} onClose={() => setAskOpen(false)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
+      <div className="settings-body">
+        {!inDetail && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} />}
+        <div className="settings-scroll skills-scroll" ref={scrollRef}>
+          <div className="skills-column">
+            {inDetail && detailItem && route.kind === 'detail' ? (
+              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} />
+            ) : (
+              <>
+                {line && <p className="skills-follow muted">{t('skills.account.follow')}</p>}
+                <SkillsList
+                  data={data}
+                  filters={filters}
+                  query={query}
+                  sort={sort}
+                  onSort={setSort}
+                  onClearAll={clearAll}
+                  onOpen={(i) => openItem(i)}
+                  onConnect={(i) => setConnectKey(i.key)}
+                  onCheckFirst={(i) => openItem(i, true)}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

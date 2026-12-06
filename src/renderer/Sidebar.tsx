@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OrgSummary } from '../shared/types';
-import { t } from '../shared/strings';
+import { t, tn } from '../shared/strings';
 import { OrgIconOrInitials } from './OrgIcon';
-import { Settings } from './icons';
+import { LibraryBig, Settings } from './icons';
 import { stripMarkdown } from './markdown-safety';
 import { AddOrgMenu } from './AddOrgMenu';
 import { OrgRailMenu } from './OrgRailMenu';
@@ -23,6 +23,12 @@ interface Props {
   onCreate(): void;
   onSettings(): void;
   onAbout(): void;
+  /** The Skills button above the divider (enabled with no org). */
+  onSkills(): void;
+  /** The Skills view is open: the button is selected. */
+  skillsOpen?: boolean;
+  /** Skills that wait on the user (a check, a skill waiting to be added, an original that changed): a dot, and the count in the tooltip and the accessible name. */
+  skillsAttention?: number;
   /** "Set icon…" in an org's right-click menu (the same picker as Settings). */
   onSetIcon(orgId: string): void;
   /** "Remove icon" in an org's right-click menu. */
@@ -32,7 +38,7 @@ interface Props {
 // The org list starts 4 px below its top edge (room for the waiting badge, which sticks out above the first tile), so the marker (20 px) centred on a 40 px tile sits at 4 + 10.
 const RAIL_MARKER_OFFSET = 14;
 
-export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate, onSettings, onAbout, onSetIcon, onRemoveIcon }: Props) {
+export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate, onSettings, onAbout, onSkills, skillsOpen, skillsAttention = 0, onSetIcon, onRemoveIcon }: Props) {
   const [menu, setMenu] = useState<{ orgId: string; x: number; y: number } | null>(null);
   const menuOrg = menu ? orgs.find((o) => o.id === menu.orgId) : undefined;
   // One marker slides between tiles: tiles are 40 px tall with an 8 px gap, the marker is 20 px tall.
@@ -88,6 +94,12 @@ export function Sidebar({ orgs, activeOrgId, running, onSelect, onAdd, onCreate,
       </div>
       {menu && menuOrg && <OrgRailMenu name={stripMarkdown(menuOrg.name)} hasIcon={menuOrg.iconStamp !== null && menuOrg.iconStamp !== undefined} x={menu.x} y={menu.y} onSet={() => onSetIcon(menu.orgId)} onRemove={() => onRemoveIcon(menu.orgId)} onClose={() => setMenu(null)} />}
       <div className="sidebar-bottom">
+        <Tooltip label={skillsAttention > 0 ? tn('sidebar.skillsAttention', skillsAttention) : t('sidebar.skills')} placement="right">
+          <button className={`icon-btn skills-btn${skillsOpen ? ' selected' : ''}`} aria-label={skillsAttention > 0 ? tn('sidebar.skillsAttention', skillsAttention) : t('sidebar.skills')} aria-pressed={skillsOpen ?? false} onClick={onSkills}>
+            <LibraryBig />
+            {skillsAttention > 0 && <span className="skills-dot-attn" aria-hidden="true" />}
+          </button>
+        </Tooltip>
         <hr className="sidebar-divider" />
         <Tooltip label={t('sidebar.about')} placement="right">
           <button className="app-identity" aria-label={t('sidebar.aboutLabel')} onClick={onAbout} disabled={noOrg}>
