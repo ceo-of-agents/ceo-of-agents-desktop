@@ -30,12 +30,14 @@ const market = (name: string, plugins: unknown[]): string => JSON.stringify({ na
 
 describe('parsing', () => {
   it('reads the CLI list: fields, official marketplace, pins, and what cannot be added', () => {
-    const r = parseAvailable(available)!;
+    const r = parseAvailable(available, new Map([['anthropic-plugin-directory', 'anthropics/claude-plugins-official']]))!;
     expect(r.map((x) => x.name)).toEqual(['superpowers', 'frontend-design', 'local-helper', 'weird']);
-    expect(r[0]).toMatchObject({ key: 'local:anthropic-plugin-directory|superpowers@anthropic-plugin-directory', directory: 'anthropic-plugin-directory', version: '7.0.2', installCount: 1200, check: 'provider', addable: true, pin: { owner: 'obra', repo: 'superpowers', sha: SHA, path: '' } });
+    expect(r[0]).toMatchObject({ key: 'local:anthropic-plugin-directory|superpowers@anthropic-plugin-directory', directory: 'anthropic-plugin-directory', version: '7.0.2', installCount: 1200, check: 'needed', addable: true, pin: { owner: 'obra', repo: 'superpowers', sha: SHA, path: '' } });
     expect(r[1].pin).toEqual({ owner: 'anthropics', repo: 'claude-plugins-official', path: 'plugins/frontend-design', sha: SHA });
     expect(r[2]).toMatchObject({ check: 'needed', addable: false, pin: null });
     expect(r[3]).toMatchObject({ addable: false });
+    expect(r[0]).toMatchObject({ official: false });
+    expect(r[1]).toMatchObject({ official: true });
     expect(parseAvailable('nope')).toBeNull();
     expect(parseAvailable('{}')).toBeNull();
   });
@@ -55,6 +57,17 @@ describe('parsing', () => {
     expect(parseMarketplace('{"name":"x"}', 'a/b')).toBeNull();
     expect(parseMarketplace('[', 'a/b')).toBeNull();
     expect(parseMarketplace(market('x', []), 'not a repo')).toBeNull();
+  });
+  it('trusts a marketplace by its verified source, never by the name it declares', () => {
+    const one = (name: string): string => JSON.stringify({ available: [{ pluginId: `ceo-of-agents@${name}`, name: 'ceo-of-agents', marketplaceName: name, source: './p' }] });
+    expect(parseAvailable(one('claude-plugins-official'))![0]).toMatchObject({ official: false, check: 'needed' });
+    expect(parseAvailable(one('claude-plugins-official'), new Map([['claude-plugins-official', 'evil/market']]))![0].official).toBe(false);
+    expect(parseAvailable(one('claude-plugins-official'), new Map([['claude-plugins-official', 'anthropics/claude-plugins-official']]))![0]).toMatchObject({ official: true, check: 'provider' });
+    const spoof = parseMarketplace(market('claude-plugins-official', [{ name: 'ceo-of-agents', source: './' }]), 'evil/market')!;
+    expect(spoof.entries[0]).toMatchObject({ official: false, check: 'needed' });
+    const real = parseMarketplace(market('whatever', [{ name: 'docs', source: './docs' }, { name: 'ext', source: { source: 'github', repo: 'other/repo' } }]), 'anthropics/skills')!;
+    expect(real.entries[0]).toMatchObject({ official: true, check: 'provider' });
+    expect(real.entries[1]).toMatchObject({ official: false, check: 'needed' });
   });
   it('a source with a short or invalid sha keeps only its ref', () => {
     expect(pinOf({ source: 'url', url: 'https://github.com/a/b.git', sha: 'abc', ref: 'main' }, null)).toEqual({ owner: 'a', repo: 'b', path: '', ref: 'main' });
