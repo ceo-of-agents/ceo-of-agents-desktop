@@ -52,22 +52,6 @@ export type OrgIconResult = { ok: true } | { ok: false; error: 'tooLarge' | 'uns
 /** The outcome of picking the source image of an org icon: its bytes (base64) for the renderer to decode, or why not. */
 export type OrgIconPick = { ok: true; mediaType: ImageMediaType; data: string } | { ok: false; error: 'tooLarge' | 'unsupported' | 'writeFailed' | 'notAFile' };
 
-/** The CEO's voice file (plugin schema `voice/1`) as the editor and the Draft form read it. */
-export interface VoiceInfo {
-  /** Path in the hq: `ceo.voice` of org.yaml when set, else `company/ceo-voice.md`. */
-  path: string;
-  /** The file exists and was read. */
-  exists: boolean;
-  /** The file's text; empty when it does not exist or could not be read. */
-  text: string;
-  /** Version token of what was read: sha256 of the content, or `missing` when the file did not exist. `saveVoice` takes it back. */
-  version: string;
-  error?: 'invalidPath' | 'notMarkdown' | 'tooLarge' | 'unreadable';
-}
-
-/** The outcome of saving the voice file. */
-export type VoiceSaveResult = { ok: true; version: string } | { ok: false; error: 'invalidPath' | 'notMarkdown' | 'tooLarge' | 'conflict' | 'writeFailed' };
-
 export interface Department {
   id: string;
   /** Agent name, passed as `claude --agent <agent>`. */
@@ -90,6 +74,8 @@ export interface WaitingItem {
   /** T items (company/todo.md): the free-text status after ". Status:", null when absent. */
   status?: string | null;
   since: string | null;
+  /** A items: the raw owner marker of the line, `(since 2026-12-01; by engineering)` gives `engineering` (a department id or `cos`, not checked here). Absent without a marker. */
+  owner?: string;
   /** Text after " [escalate: holding]" and similar tags is kept in text; this flags the tag. */
   escalate: boolean;
   /** Kind tag after the urgency (plugin 0.14.0+): {ok} approval, {do} a task for the user, {decide} a decision, {wait} a group heading. Null on older lines. */
@@ -922,10 +908,6 @@ export interface CoaApi {
   removePicture(orgId: OrgId, target: LookTarget): Promise<{ ok: boolean }>;
   /** The target's picture as a `data:` URL (null when there is none or it is not usable). Cache it by `ResolvedLook.pictureStamp`. */
   getLookPicture(orgId: OrgId, target: LookTarget): Promise<string | null>;
-  /** The CEO's voice file in the hq (`ceo.voice` of org.yaml, default `company/ceo-voice.md`). Never throws; `exists` is false when there is none. */
-  getVoice(orgId: OrgId): Promise<VoiceInfo>;
-  /** Writes the voice file in the hq (atomic; creates the folders). Refused with `conflict` when the file changed since `expectedVersion` (the token `getVoice` gave). The app never commits or pushes it. */
-  saveVoice(orgId: OrgId, text: string, expectedVersion: string): Promise<VoiceSaveResult>;
   // ---- Skills (backend only for now; see src/main/skills/ and CLAUDE.md "Skills backend"). Every operation returns a typed result and never throws.
   /** The skill sources: personal area, waiting to be added, this computer, one per installed plugin, and per org its skills and its drafts. A source that cannot be read carries `error`. */
   listSkillSources(): Promise<SkillSource[]>;
