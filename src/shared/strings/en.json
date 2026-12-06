@@ -1038,6 +1038,8 @@
   "createOrg.done.skills.account.one": "1 skill on your account is not connected to this org yet.",
   "createOrg.done.skills.account.many": "{count} skills on your account are not connected to this org yet.",
   "createOrg.done.skills.connect": "Connect…",
+  "createOrg.done.skills.needCheck.one": "1 more skill on your account needs a check first. You can do that in Skills, after you open the org.",
+  "createOrg.done.skills.needCheck.many": "{count} more skills on your account need a check first. You can do that in Skills, after you open the org.",
   "createOrg.opening": "Opening…",
   "createOrg.openFailed": "The org could not be added to the app. Its folder is {folder}.",
   "createOrg.answersFile": "Answers file",

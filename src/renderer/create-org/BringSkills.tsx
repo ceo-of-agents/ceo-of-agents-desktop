@@ -2,7 +2,7 @@
 import { t } from '../../shared/strings';
 import { FolderOpen, Link } from '../icons';
 import { SkillImportDialogs, useSkillImport } from '../skills/useSkillImport';
-import type { Notify } from '../skills/skills-logic';
+import { blocksConnect, type Notify } from '../skills/skills-logic';
 import type { SkillsData } from '../skills/useSkillsData';
 import { Button } from '../ui/Button';
 
@@ -20,6 +20,10 @@ export function BringSkills({ data, onNotify, beforeConnect, orgId = null }: Bri
   // Skills synced from the user's account are already their personal skills: they are not copied, only offered for connecting.
   // Only those not yet connected to a role of this new org are offered; connections to other orgs do not count.
   const account = data.items.filter((i) => i.source.kind === 'personal' && !(orgId && i.connections.some((c) => c.orgId === orgId)));
+  // A skill that still needs a check cannot be copied into an org (the connect dialog would refuse it, and the check is run from the
+  // Skills view), so it is not queued: it is only mentioned.
+  const ready = account.filter((i) => !blocksConnect(i));
+  const needCheck = account.length - ready.length;
   return (
     <section className="co-skills" aria-labelledby="co-skills-title">
       <h3 className="co-skills-title" id="co-skills-title">
@@ -34,12 +38,13 @@ export function BringSkills({ data, onNotify, beforeConnect, orgId = null }: Bri
           {t('createOrg.done.skills.link')}
         </Button>
       </div>
-      {account.length > 0 && (
+      {ready.length > 0 && (
         <div className="co-skills-account">
-          <span>{account.length === 1 ? t('createOrg.done.skills.account.one') : t('createOrg.done.skills.account.many', { count: account.length })}</span>
-          <Button onClick={() => void imp.startConnectKeys(account.map((i) => i.key))}>{t('createOrg.done.skills.connect')}</Button>
+          <span>{ready.length === 1 ? t('createOrg.done.skills.account.one') : t('createOrg.done.skills.account.many', { count: ready.length })}</span>
+          <Button onClick={() => void imp.startConnectKeys(ready.map((i) => i.key))}>{t('createOrg.done.skills.connect')}</Button>
         </div>
       )}
+      {needCheck > 0 && <p className="muted">{needCheck === 1 ? t('createOrg.done.skills.needCheck.one') : t('createOrg.done.skills.needCheck.many', { count: needCheck })}</p>}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={() => undefined} />
     </section>
   );

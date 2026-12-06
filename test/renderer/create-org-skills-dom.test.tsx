@@ -22,10 +22,11 @@ let beforeConnect: ReturnType<typeof vi.fn>;
 
 const assigned = (name: string): AssignedSkill => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 100, needsTools: [], problems: [], origin: { kind: 'personal', provider: 'claude', ref: `personal/${name}`, fingerprint: `sha256:${'0'.repeat(64)}` }, fork: { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false } });
 /** `connected`: account skills already on a role of an org, by org id. */
-const makeData = (account: string[] = [], pending: string[] = [], connected: Record<string, string[]> = {}): SkillsData => {
+/** `blocked`: account skills that still need a check, which blocks copying them into an org. */
+const makeData = (account: string[] = [], pending: string[] = [], connected: Record<string, string[]> = {}, blocked: string[] = []): SkillsData => {
   const orgs: OrgData[] = [orgData('ACME', 'ACME', orgSkills('ACME')), ...Object.entries(connected).map(([id, names]) => orgData(id, id, orgSkills(id, { roles: [roleSkills('cos', 'Ada', names.map(assigned))] })))];
   const sources = SOURCES.slice(0, 3);
-  const by = bySource(['personal', account.map((n) => view('personal', n))], ['personal-pending', pending.map((n) => view('personal-pending', n))], ['computer', []]);
+  const by = bySource(['personal', account.map((n) => view('personal', n, blocked.includes(n) ? { check: { status: 'needed', reasons: [{ rule: 'R3', why: 'account-source' }], blocks: true, record: null } as never } : {}))], ['personal-pending', pending.map((n) => view('personal-pending', n))], ['computer', []]);
   const items = buildItems(sources, by, orgs);
   return { sources, bySource: by, orgs, items, attention: attentionCount(items), account: { ok: true, email: 'me@example.com' }, reload: vi.fn(), reloadSource: vi.fn(), reloadOrg: vi.fn() };
 };
@@ -214,5 +215,21 @@ describe('Bring your skills on the done screen', () => {
     await mountFor(makeData([...names, 'done'], [], { NEWORG: ['done'] }), NEW.orgId);
     expect(host.textContent).toContain(text);
     expect(await queued()).toHaveLength(n);
+  });
+
+  it('a skill that needs a check is not queued (the connect dialog would refuse it): it is only mentioned', async () => {
+    await mountFor(makeData(['alpha', 'beta', 'gamma'], [], {}, ['beta']), NEW.orgId);
+    expect(host.textContent).toContain('2 skills on your account are not connected to this org yet.');
+    expect(host.textContent).toContain('1 more skill on your account needs a check first.');
+    const names = await queued();
+    expect(names).toHaveLength(2);
+    expect(names.join(' ')).not.toContain('beta');
+  });
+
+  it('with only skills that need a check, there is no Connect… line, only the note', async () => {
+    await mountFor(makeData(['alpha', 'beta'], [], {}, ['alpha', 'beta']), NEW.orgId);
+    expect(host.textContent).not.toContain('are not connected to this org yet.');
+    expect(host.textContent).toContain('2 more skills on your account need a check first.');
+    expect(buttonByText('Connect…')).toBeUndefined();
   });
 });
