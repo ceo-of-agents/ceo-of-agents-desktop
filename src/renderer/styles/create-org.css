@@ -155,6 +155,9 @@
 .co-verbatim { color: var(--status-error); }
 .co-fail-head { display: flex; align-items: center; gap: var(--sp-4); }
 .co-run-actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+.co-skills { display: flex; flex-direction: column; gap: var(--sp-3); }
+.co-skills-title { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text); }
+.co-skills-account { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
 .co-run-foot { display: flex; margin-top: var(--sp-8); }
 .co-ask { display: flex; flex-direction: column; gap: var(--sp-4); }
 .co-reply { display: flex; flex-direction: column; gap: var(--sp-3); }

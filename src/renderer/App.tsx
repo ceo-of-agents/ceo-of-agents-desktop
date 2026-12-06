@@ -840,7 +840,7 @@ export function App() {
           onOpenSkill={(key, opts) => openSkillsAt({ key, check: opts?.check })}
         />
       )}
-      <CreateOrgView open={createOpen} signIn={state.signIn} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => void orgCreated(org, openCos)} />
+      <CreateOrgView open={createOpen} signIn={state.signIn} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => orgCreated(org, openCos)} skillsData={skillsData} onNotify={notifySkills} />
       {closeAsk && closeAsk.orgId === orgId && askTab && (
         <CloseChatDialog
           open

@@ -18,6 +18,8 @@ import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage,
 import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
 import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
 import { X } from './icons';
+import type { Notify } from './skills/skills-logic';
+import type { SkillsData } from './skills/useSkillsData';
 import { initialState, isBlocking, reducer, threadKey } from './logic';
 import { Button } from './ui/Button';
 import { BackButton } from './ui/BackButton';
@@ -32,7 +34,10 @@ interface Props {
   /** The app-wide sign-in state (the requirements screen shows it). */
   signIn: SignInState;
   /** The new hq was added to the app's orgs (`openCos`: also select it and open its chief of staff chat). */
-  onFinished(org: OrgSummary, openCos: boolean): void;
+  onFinished(org: OrgSummary, openCos: boolean): void | Promise<void>;
+  /** The skills data and toasts of the app: the done screen's "Bring your skills" section uses them. */
+  skillsData?: SkillsData;
+  onNotify?: Notify;
 }
 
 /**
@@ -55,7 +60,7 @@ interface Run {
 /** Step changes: the old step fades out (120 ms, 80 ms under reduced motion), then the new one comes in. */
 const fadeMs = (): number => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 80 : 120);
 
-function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotify }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const ref = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLDivElement>(null);
@@ -181,6 +186,8 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
 
   const requestClose = () => {
     if (confirm) return;
+    // A dialog of the skills section handles its own Escape.
+    if (document.querySelector('.modal-backdrop[data-state="open"]')) return;
     if (run && (phase === 'working' || phase === 'asking')) setConfirm('stop');
     else if (!run && hasAnswers(draft, startDraft)) setConfirm('discard');
     else void leave();
@@ -362,16 +369,33 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
   };
 
   const send = (text: string) => {
-    if (!run) return;
+    if (!run || registered.current) return;
     setReplying(true);
     api().sendSetup(run.runId, text).catch(() => setReplying(false));
+  };
+
+  /** The org added early by "Connect…" in the skills section (the run is over then). */
+  const registered = useRef<OrgSummary | null>(null);
+  /** Adds the new hq to the app's orgs now, so its roles can be offered when connecting skills; the run ends here. */
+  const registerOrg = async (): Promise<boolean> => {
+    if (registered.current) return true;
+    if (!run) return false;
+    const org = await api().finishSetup(run.runId).catch(() => null);
+    if (!org) {
+      onNotify?.(t('createOrg.openFailed', { folder: pick?.path ?? '' }));
+      return false;
+    }
+    registered.current = org;
+    runId.current = null;
+    await onFinished(org, false);
+    return true;
   };
 
   const open_ = async () => {
     if (!run) return;
     setOpening(true);
     setOpenError(null);
-    const org = await api().finishSetup(run.runId).catch(() => null);
+    const org = registered.current ?? (await api().finishSetup(run.runId).catch(() => null));
     setOpening(false);
     if (!org) {
       setOpenError(t('createOrg.openFailed', { folder: pick?.path ?? '' }));
@@ -442,7 +466,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn }: Omit<Props, 'open
     );
   } else if (run && phase && facts) {
     if (phase === 'done') {
-      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} />;
+      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg } : undefined} />;
     } else if (phase === 'failed') {
       main = <FailedView created={facts.orgYaml} text={failedText} answersFile={setupState?.answersFile ?? ''} folder={stepFolder} steps={runSteps(thread)} canRetry={folderUntouched(facts)} onRetry={() => void retry()} onBack={() => void backToSummary()} />;
     } else {

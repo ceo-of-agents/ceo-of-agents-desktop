@@ -8,6 +8,7 @@ import { isWindows } from '../platform';
 import { Markdown } from '../Markdown';
 import { Button } from '../ui/Button';
 import { Fold } from '../ui/Fold';
+import { BringSkills, type BringSkillsProps } from './BringSkills';
 import { ReplyBox } from './ReplyBox';
 import { useFocusOnMount } from './useFocusOnMount';
 
@@ -48,9 +49,11 @@ interface DoneProps {
   onOpen(): void;
   /** A reply to the wizard (the run is still alive until the CEO opens the org). */
   onSend(text: string): void;
+  /** The optional "Bring your skills" section (left out when not given). */
+  skills?: BringSkillsProps;
 }
 
-export function DoneView({ name, cosName, folder, facts, todoCount, message, error, opening, onOpen, onSend }: DoneProps) {
+export function DoneView({ name, cosName, folder, facts, todoCount, message, error, opening, onOpen, onSend, skills }: DoneProps) {
   // The plugin is not enabled or nothing was committed: the wizard may still be waiting for an answer (the app cannot read its
   // questions), so its last message stays visible, open, with the reply box.
   const incomplete = !facts.pluginEnabled || !facts.commit;
@@ -75,6 +78,7 @@ export function DoneView({ name, cosName, folder, facts, todoCount, message, err
         {facts.commit ? <Item kind="done">{t('createOrg.done.saved', { commit: facts.commit })}</Item> : <Item kind="action">{t('createOrg.done.savedNo')}</Item>}
         <Item kind="done">{t('createOrg.done.todos', { count: todoCount })}</Item>
       </ul>
+      {skills && <BringSkills {...skills} />}
       {error && <p className="error-text">{error}</p>}
       <div className="co-run-actions">
         <Button variant="primary" loading={opening} loadingLabel={t('createOrg.opening')} onClick={onOpen}>
