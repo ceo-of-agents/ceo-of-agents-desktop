@@ -66,8 +66,6 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     savePicture: () => Promise.resolve({ ok: true as const }),
     removePicture: () => Promise.resolve({ ok: true }),
     getLookPicture: () => Promise.resolve(null),
-    getVoice: () => Promise.resolve({ path: 'company/ceo-voice.md', exists: false, text: '', version: 'missing' }),
-    saveVoice: () => Promise.resolve({ ok: true as const, version: 'mock' }),
     listTabs: (orgId) => Promise.resolve(s.tabs[orgId] ?? []),
     closeTab: done,
     startTab: (orgId, agent) => Promise.reject(new Error(`mock: startTab(${orgId}, ${agent}) is not available`)),

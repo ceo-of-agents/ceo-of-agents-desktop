@@ -11,7 +11,6 @@ import { SettingsAbout } from './SettingsAbout';
 import { ApplyNote } from './SettingsApply';
 import { SettingsConnectors } from './SettingsConnectors';
 import { SettingsPermissions } from './SettingsPermissions';
-import { SettingsVoice } from './SettingsVoice';
 import { nextSection, type SectionProps } from './settings-logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
@@ -25,7 +24,6 @@ const SECTIONS: { id: string; label: string; Panel: ComponentType<SectionProps> 
   { id: 'general', label: 'settings.section.general', Panel: SettingsGeneral },
   { id: 'permissions', label: 'settings.section.permissions', Panel: SettingsPermissions },
   { id: 'connectors', label: 'settings.section.connectors', Panel: SettingsConnectors },
-  { id: 'voice', label: 'settings.section.voice', Panel: SettingsVoice },
   { id: 'about', label: 'settings.section.about', Panel: SettingsAbout },
 ];
 const SECTION_IDS = SECTIONS.map((s) => s.id);
