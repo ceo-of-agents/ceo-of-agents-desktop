@@ -16,7 +16,13 @@ import { ArrowRightLeft, Ellipsis, Plus } from './icons';
 import { fixAgentFileMessage, fixLookMessage, fixLooksFileMessage, fixOrgYamlMessage } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { fitChips, fitRoleModel } from './org-chart-chips';
-import { layoutChart, NODE_W, type Cell, type ChartLayout } from './org-chart-layout';
+import { LABEL_H, layoutChart, NODE_W, type Cell, type ChartLayout } from './org-chart-layout';
+import { chartSkills, hotSets, roleSummary, nodeDescription, type Hot } from './org-chart-skills-logic';
+import { cosBlockWidthFor, layoutSkills, type SkillPillInput } from './org-chart-skills-layout';
+import { SkillLabels, SkillsLayer, type SkillLabelSpec } from './OrgChartSkills';
+import type { OrgSkills } from '../shared/skills-api';
+import type { SkillItem } from './skills/skills-logic';
+import { skillKeyOf } from './org-chart-skills-logic';
 import { chartChangeMessage, modelName, nextChartNode, nodeAccessibleName, nodeStatus, statusWords, workerModels, type ChartNodeId, type NodeStatus } from './org-chart-logic';
 import { mergeLeaving, type LeavingRow } from './panel-logic';
 import { Button } from './ui/Button';
@@ -53,6 +59,29 @@ export interface OrgChartProps {
   onDepartment(d: { id: string; agent: string }): void;
   /** Starts a chat with the department, or focuses its open one. */
   onChat(agent: string): void;
+  /** The skills layer (spec 11): the count label under every role, the role Skills panel and, with `show`, the skill pills. Missing: no skills in the chart. */
+  skills?: ChartSkillsProps;
+}
+
+export interface ChartSkillsProps {
+  orgId: string;
+  orgName: string;
+  /** The org's skills file as the Skills view read it; null while it loads (no labels yet). */
+  org: OrgSkills | null;
+  /** Every skill of the Skills view, to find the item of a plugin skill. */
+  items: readonly SkillItem[];
+  /** "Show skills" is on. */
+  show: boolean;
+  /** "Show skills" changed (the chart's switch; remembered per org). */
+  onShow(show: boolean): void;
+  /** The chart opened: read the org's skills again (the originals are compared now). */
+  reload(): void;
+  /** Opens the role Skills panel. */
+  onOpenRole(roleId: string): void;
+  /** Opens a skill in the Skills view (its detail, at the Check section with `check`). */
+  onOpenSkill(key: string, opts?: { check?: boolean }): void;
+  /** Opens the Skills view filtered to this org. */
+  onOpenOrg(): void;
 }
 
 /** "10:42" for the time of the last good read. */
@@ -153,6 +182,11 @@ interface NodeProps {
   menuOpen?: boolean;
   menuButtonLabel?: string;
   menu?(container: RefObject<HTMLElement>): ReactNode;
+  /** Skills shown: what the node says about its skills ("3 skills"), its highlight and its dimming while a skill or a role is hovered. */
+  description?: string;
+  lit?: boolean;
+  dim?: boolean;
+  onHot?(on: boolean): void;
   children: ReactNode;
 }
 
@@ -187,14 +221,23 @@ function Node(p: NodeProps) {
         aria-posinset={p.pos?.[0]}
         aria-setsize={p.pos?.[1]}
         aria-label={p.label}
+        aria-description={p.description}
         tabIndex={p.tabIndex}
         data-node={p.id}
         data-inert={p.inert || undefined}
         data-menu-open={p.menuOpen || undefined}
         data-leaving={p.leaving || undefined}
         data-enter={enter || undefined}
+        data-lit={p.lit || undefined}
+        data-dim={p.dim || undefined}
         style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
-        onFocus={() => p.onFocusNode(p.id)}
+        onMouseEnter={p.onHot ? () => p.onHot?.(true) : undefined}
+        onMouseLeave={p.onHot ? () => p.onHot?.(false) : undefined}
+        onBlur={p.onHot ? () => p.onHot?.(false) : undefined}
+        onFocus={() => {
+          p.onFocusNode(p.id);
+          p.onHot?.(true);
+        }}
         onKeyDown={onKeyDown}
         onClick={onClick}
         onContextMenu={
@@ -243,6 +286,8 @@ function NodeMenu(p: {
   /** A department with its agent file missing: the first item is the fix for it. */
   broken?: boolean;
   onChat?(): void;
+  /** "Skills": opens the role Skills panel (the chief of staff and the departments). */
+  onSkills?(): void;
   onFix?(): void;
   fixPending: boolean;
   onChangeLook?(): void;
@@ -267,6 +312,11 @@ function NodeMenu(p: {
               {t('orgchart.menu.chat')}
             </button>
           )
+        )}
+        {p.onSkills && (
+          <button role="menuitem" className="oc-menu-item" onClick={run(p.onSkills)}>
+            {t('sidebar.skills')}
+          </button>
         )}
         {p.onChangeLook && (
           <button role="menuitem" className="oc-menu-item" onClick={run(p.onChangeLook)}>
@@ -375,6 +425,7 @@ export function OrgChart(p: OrgChartProps) {
   const [menuFor, setMenuFor] = useState<ChartNodeId | null>(null);
   const { openLook } = useLooksContext();
   const [message, setMessage] = useState('');
+  const [hot, setHot] = useState<Hot>(null);
   const nodeRefs = useRef(new Map<ChartNodeId, HTMLDivElement>());
   const chipRefs = useRef(new Map<string, HTMLDivElement>());
   const measureCos = useRef<HTMLDivElement>(null);
@@ -436,6 +487,17 @@ export function OrgChart(p: OrgChartProps) {
   });
 
   const cosWorkers = chart?.workers.types ?? [];
+
+  // Skills (spec 11): the labels are always there once the org's skills are read; the pills only with "Show skills" on.
+  const sk = p.skills;
+  const skOrg = usable ? (sk?.org ?? null) : null;
+  const showSkills = !!sk?.show && !!skOrg;
+  const deptIds = useMemo(() => shown.map((r) => r.key), [shown]);
+  const chartSk = useMemo(() => chartSkills(skOrg, ['cos', ...deptIds]), [skOrg, deptIds]);
+  const pillInputs = useMemo<SkillPillInput[]>(() => chartSk.map((s) => ({ id: s.ref, text: s.text, roles: s.roles, markerCount: s.markers.length })), [chartSk]);
+  const cosSkillsWidth = showSkills ? cosBlockWidthFor(pillInputs, deptIds) : 0;
+  const hasChips = useMemo(() => shown.map((r) => r.item.agentFile.found && r.item.workers.length > 0), [shown]);
+
   const layout: ChartLayout = useMemo(
     () =>
       layoutChart({
@@ -444,10 +506,14 @@ export function OrgChart(p: OrgChartProps) {
         addCell: ADD_DEPARTMENT_ENABLED,
         chipHeights: shown.map((r) => (r.item.agentFile.found && r.item.workers.length > 0 ? chipHeights.get(r.key) ?? 0 : 0)),
         cosChipsWidth: usable && cosWorkers.length > 0 ? cosChipsWidth : 0,
+        labelHeight: skOrg ? LABEL_H : 0,
+        cosSkillsWidth,
         emptyHeight,
       }),
-    [width, shown, chipHeights, cosChipsWidth, emptyHeight, usable, cosWorkers.length],
+    [width, shown, chipHeights, cosChipsWidth, emptyHeight, usable, cosWorkers.length, skOrg, cosSkillsWidth],
   );
+  const skillsLayout = useMemo(() => (showSkills ? layoutSkills({ layout, departments: deptIds, hasChips, skills: pillInputs }) : null), [showSkills, layout, deptIds, hasChips, pillInputs]);
+  const hotNow = useMemo(() => (skillsLayout ? hotSets(hot, skillsLayout.pills, skillsLayout.links) : null), [hot, skillsLayout]);
 
   // The live region: one polite message per change of the chart.
   useEffect(() => {
@@ -502,6 +568,16 @@ export function OrgChart(p: OrgChartProps) {
   const waitingText = p.waitingCount > 0 ? t('orgchart.waiting', { count: p.waitingCount }) : t('orgchart.waiting.none');
   const mono = (path: string) => <div className="tt-mono">{path}</div>;
 
+  // What the skills layer adds to a node: its description, highlight and dimming, the hover, and the menu item.
+  const skillsOf = (roleId: string) => (skOrg ? skOrg.roles.find((r) => r.roleId === roleId) : undefined);
+  const skillProps = (roleId: string) => ({
+    description: skOrg ? nodeDescription(roleSummary(skillsOf(roleId))) : undefined,
+    lit: !!hotNow?.roles.has(roleId),
+    dim: !!hotNow && !hotNow.roles.has(roleId),
+    onHot: showSkills ? (on: boolean) => setHot(on ? { kind: 'role', roleId } : null) : undefined,
+  });
+  const openRoleSkills = skOrg && sk ? (roleId: string) => () => sk.onOpenRole(roleId) : undefined;
+
   // The look part of a node menu: "Change look", and for a look with a problem what is wrong and the ask-fix action.
   const lookMenu = (target: LookTarget, name: string, look: ResolvedLook | null | undefined) => {
     const lookProblems = (look?.problems ?? []).map(lookProblemText);
@@ -552,6 +628,7 @@ export function OrgChart(p: OrgChartProps) {
           level={3}
           pos={r.leaving ? undefined : [ids.indexOf(r.key) + 1, ids.length]}
           tabIndex={current === id ? 0 : -1}
+          {...skillProps(d.id)}
           inert={broken}
           leaving={r.leaving}
           enterOnMount={enterOnMount}
@@ -570,6 +647,7 @@ export function OrgChart(p: OrgChartProps) {
               onClose={() => setMenuFor(null)}
               container={container}
               onChat={() => p.onChat(d.agent)}
+              onSkills={openRoleSkills?.(d.id)}
               onFix={() => p.onAskFix(fixAgentFileMessage(name, d.agentPath))}
               fixPending={p.askFixPending}
               {...lookMenu({ kind: 'department', id: d.id }, name, d.look)}
@@ -602,9 +680,22 @@ export function OrgChart(p: OrgChartProps) {
     );
   });
 
+  const roleNames: Record<string, string> = { cos: t('skills.role.cos'), ...Object.fromEntries(staying.map((r) => [r.key, stripMarkdown(r.item.displayName)])) };
+  const skillByRef = new Map(chartSk.map((s) => [s.ref, s]));
+  const skillLabels: SkillLabelSpec[] = skOrg
+    ? [
+        { roleId: 'cos', x: layout.cos.x, y: layout.cos.y, name: roleNames.cos, summary: roleSummary(skillsOf('cos')) },
+        ...shown.flatMap((r, index): SkillLabelSpec[] => {
+          const cell = layout.cells[index];
+          return r.leaving || !cell ? [] : [{ roleId: r.key, x: cell.x, y: cell.y, name: roleNames[r.key], summary: roleSummary(skillsOf(r.key)) }];
+        }),
+      ]
+    : [];
+
   return (
     <div className="org-chart" ref={canvas}>
       {chart.staleError && <ErrorPlate detail={chart.staleError} stale readAt={chart.readAt} cosName={cosName} pending={p.askFixPending} onFix={askFix(chart.staleError)} />}
+      <div className="oc-stage" data-hot={hotNow ? 'true' : undefined} style={{ width: layout.width, height: skillsLayout?.height ?? layout.height }}>
       <div className="oc-chart" role="tree" aria-label={t('orgchart.label')} style={{ width: layout.width, height: layout.height }} onKeyDown={onTreeKey}>
         <svg className="oc-edges" width={layout.width} height={layout.height} aria-hidden="true">
           {layout.edges.map((e) => (
@@ -633,6 +724,7 @@ export function OrgChart(p: OrgChartProps) {
             </>
           }
           level={1}
+          dim={!!hotNow}
           tabIndex={current === 'ceo' ? 0 : -1}
           setRef={setNodeRef}
           onFocusNode={setFocusId}
@@ -672,6 +764,7 @@ export function OrgChart(p: OrgChartProps) {
             </>
           }
           level={2}
+          {...skillProps('cos')}
           tabIndex={current === 'cos' ? 0 : -1}
           setRef={setNodeRef}
           onFocusNode={setFocusId}
@@ -680,7 +773,7 @@ export function OrgChart(p: OrgChartProps) {
           menuOpen={menuFor === 'cos'}
           menuButtonLabel={t('orgchart.menu.button', { name: cosName })}
           menu={(container) => (
-            <NodeMenu name={cosName} cosName={cosName} open={menuFor === 'cos'} onClose={() => setMenuFor(null)} container={container} fixPending={p.askFixPending} {...lookMenu({ kind: 'cos' }, cosName, chart.looks?.cos.resolved)} />
+            <NodeMenu name={cosName} cosName={cosName} open={menuFor === 'cos'} onClose={() => setMenuFor(null)} container={container} onSkills={openRoleSkills?.('cos')} fixPending={p.askFixPending} {...lookMenu({ kind: 'cos' }, cosName, chart.looks?.cos.resolved)} />
           )}
         >
           <LookAvatar look={chart.looks?.cos.resolved} name={cosName} target={{ kind: 'cos' }} size={28} tabIndex={-1} />
@@ -710,6 +803,35 @@ export function OrgChart(p: OrgChartProps) {
             {t('orgchart.add')}
           </button>
         )}
+      </div>
+      {skOrg && sk && (
+        <>
+          <SkillLabels
+            labels={skillLabels}
+            dim={(roleId) => !!hotNow && !hotNow.roles.has(roleId)}
+            onOpen={sk.onOpenRole}
+            onHot={(h) => showSkills && setHot(h)}
+          />
+          {skillsLayout && (
+            <SkillsLayer
+              orgName={sk.orgName}
+              layout={skillsLayout}
+              skills={skillByRef}
+              names={roleNames}
+              hot={hotNow}
+              onHot={setHot}
+              cosFill={chart.looks?.cos.resolved?.fill}
+              onOpenSkill={(ref, opts) => {
+                const key = skillKeyOf(sk.orgId, ref, sk.items);
+                if (key) sk.onOpenSkill(key, opts);
+                else sk.onOpenOrg();
+              }}
+              onOpenRole={sk.onOpenRole}
+              onOpenOrg={sk.onOpenOrg}
+            />
+          )}
+        </>
+      )}
       </div>
 
       <LooksFileNote problems={chart.looks?.fileProblems ?? NO_FILE_PROBLEMS} cosName={cosName} pending={p.askFixPending} onFix={(sentences) => p.onAskFix(fixLooksFileMessage(sentences))} />

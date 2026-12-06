@@ -15,6 +15,7 @@ import { DiscoverTab } from './DiscoverTab';
 import { DoneDialog, LinkDialog, PickDialog, type DoneInfo, type StagedImport } from './ImportDialogs';
 import { SkillDetail } from './SkillDetail';
 import { SkillsFilters, SkillsList } from './SkillsList';
+import type { SkillsTarget } from './role-panel-logic';
 import { NO_FILTERS, accountLine, candidateSelectable, importReasonText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
@@ -25,6 +26,10 @@ interface Props {
   onNotify: Notify;
   /** "Create an org" in the connect dialog (App opens the create view). */
   onCreateOrg(): void;
+  /** Where to open: a skill's detail, or the list filtered to an org (from the org chart and the role panel). */
+  target?: SkillsTarget | null;
+  /** "Open <role>'s skills": the role Skills panel. */
+  onOpenRole?(orgId: string, roleId: string): void;
 }
 
 /**
@@ -66,7 +71,7 @@ function SkillsTabs({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
 
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpenRole }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -93,6 +98,18 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
     data.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Sent here by the org chart or the role panel: open that skill, or filter the list to that org.
+  useEffect(() => {
+    if (!target) return;
+    if (target.key) setRoute({ kind: 'detail', key: target.key, focusCheck: !!target.check });
+    else if (target.orgId) {
+      setRoute({ kind: 'list' });
+      setFilters({ ...NO_FILTERS, connected: 'some', orgs: [target.orgId] });
+      setQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target?.nonce]);
 
   const detailItem = route.kind === 'detail' ? data.items.find((i) => i.key === route.key) : undefined;
   const loaded = data.sources !== null && data.sources.every((s) => data.bySource[s.id] !== undefined);
@@ -247,7 +264,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg }: Omit<Props,
       {done && <DoneDialog info={done} onClose={() => setDone(null)} onConnect={startConnectQueue} />}
       {askOpen && <AskDraftDialog orgs={data.orgs} onClose={() => setAskOpen(false)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
       <div className="settings-body">
-        {!inDetail && tab === 'list' && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} />}
+        {!inDetail && tab === 'list' && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} onOpenRole={onOpenRole} />}
         <div className="settings-scroll skills-scroll" ref={scrollRef}>
           <div className="skills-column">
             {inDetail && detailItem && route.kind === 'detail' ? (

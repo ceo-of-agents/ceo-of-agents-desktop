@@ -278,7 +278,7 @@ const healthGreen: HealthStatus = {
 
 const settingsBase: Settings = {
   permissionMode: 'default', permissionModeSource: 'hq-local', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, tips: true,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, tips: true, chartShowSkills: false,
 };
 
 const sampleRules: PermissionRules = {
@@ -1931,6 +1931,26 @@ export function buildScenes(): Scene[] {
   };
   scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.skills-pick' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({ importStage });
+  // The org chart with "Show skills" on: count labels under every role, the pills in a band with their dashed links, markers on the way.
+  {
+    const own = skillsState();
+    const org = own.orgs![ORG];
+    const noFork = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+    const assignedOf = (name: string, patch: Partial<OrgSkills['roles'][number]['skills'][number]> = {}): OrgSkills['roles'][number]['skills'][number] => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 380, needsTools: [], problems: [], fork: noFork, ...patch });
+    const intake = assignedOf('intake', { ref: 'plugin/ceo-of-agents/intake', kind: 'plugin', fork: undefined });
+    const withSkills: OrgSkills = {
+      ...org,
+      roles: org.roles.map((r) =>
+        r.roleId === 'cos' ? { ...r, skills: [intake, assignedOf('meeting-notes')], tokenEstimate: 760 }
+        : r.roleId === 'engineering' ? { ...r, skills: [intake, assignedOf('release-notes'), assignedOf('pdf-tools', { fork: { ...noFork, needsCheck: true } })], tokenEstimate: 1140 }
+        : r),
+    };
+    scenes.push({
+      name: 'org-chart-skills',
+      state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.oc-pill' }, { wait: 500 }],
+    });
+  }
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
   for (const s of scenes) {

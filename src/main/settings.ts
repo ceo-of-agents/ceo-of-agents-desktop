@@ -1,7 +1,7 @@
 // Settings per org. No app-wide level.
 //  - permissionMode, effort, model: the hq's git-ignored .claude/settings.local.json (the same keys Claude Code reads),
 //    so a terminal session in that hq sees the same values. Written only when the user changes a value.
-//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips and tipsDismissed (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
+//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed and chartShowSkills (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,6 +51,8 @@ export interface ResolveInput {
   renewSessionAtTokens: number;
   /** Contextual tips on (default). */
   tips?: boolean;
+  /** The org chart shows skills (default off). */
+  chartShowSkills?: boolean;
   /** models.cos and models.tiers from the hq's org.yaml. */
   orgYamlModel: string | null;
   modelTiers: string[];
@@ -93,6 +95,7 @@ export function resolveSettings(i: ResolveInput): Settings {
     newSessionAfterMinutes: isNewSessionAfter(i.newSessionAfterMinutes) ? i.newSessionAfterMinutes : DEFAULTS.newSessionAfterMinutes,
     renewSessionAtTokens: isRenewAt(i.renewSessionAtTokens) ? i.renewSessionAtTokens : DEFAULTS.renewSessionAtTokens,
     tips: i.tips !== false,
+    chartShowSkills: i.chartShowSkills === true,
   };
 }
 
@@ -190,6 +193,11 @@ export class SettingsStore {
     return readJsonObject(this.orgFile(orgId)).tips !== false;
   }
 
+  /** The org chart's "Show skills" switch (default off). */
+  chartShowSkills(orgId: OrgId): boolean {
+    return readJsonObject(this.orgFile(orgId)).chartShowSkills === true;
+  }
+
   /** Ids of the tips the user chose not to see again in this org. */
   tipsDismissed(orgId: OrgId): string[] {
     const v = readJsonObject(this.orgFile(orgId)).tipsDismissed;
@@ -220,6 +228,7 @@ export class SettingsStore {
       newSessionAfterMinutes: this.newSessionAfterMinutes(orgId),
       renewSessionAtTokens: this.renewSessionAtTokens(orgId),
       tips: this.tipsOn(orgId),
+      chartShowSkills: this.chartShowSkills(orgId),
       orgYamlModel: org.models.cos,
       modelTiers: org.models.tiers,
       seenModels: this.seen(orgId).list(),
@@ -233,6 +242,7 @@ export class SettingsStore {
     if (isNewSessionAfter(patch.newSessionAfterMinutes)) appPatch.newSessionAfterMinutes = patch.newSessionAfterMinutes;
     if (isRenewAt(patch.renewSessionAtTokens)) appPatch.renewSessionAtTokens = patch.renewSessionAtTokens;
     if (typeof patch.tips === 'boolean') appPatch.tips = patch.tips;
+    if (typeof patch.chartShowSkills === 'boolean') appPatch.chartShowSkills = patch.chartShowSkills;
     if (Object.keys(appPatch).length > 0) {
       const file = this.orgFile(orgId);
       writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), ...appPatch }, null, 2) + '\n');

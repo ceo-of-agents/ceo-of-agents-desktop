@@ -182,6 +182,28 @@ describe('SettingsStore', () => {
     expect(fs.existsSync(localFile(a))).toBe(false);
   });
 
+  it('keeps the org chart\'s "Show skills" switch per org in the app file: off by default, written and read back, other values ignored', () => {
+    const a = mkHq('a');
+    const b = mkHq('b');
+    const st = store();
+    expect(st.chartShowSkills('a')).toBe(false);
+    expect(st.get('a', a).chartShowSkills).toBe(false);
+    expect(st.set('a', a, { chartShowSkills: true }).chartShowSkills).toBe(true);
+    expect(store().chartShowSkills('a')).toBe(true);
+    expect(st.chartShowSkills('b')).toBe(false);
+    expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ chartShowSkills: true });
+    for (const bad of ['yes', 1, null]) st.set('a', a, { chartShowSkills: bad as never });
+    expect(st.chartShowSkills('a')).toBe(true);
+    // it shares the file with the other app settings and never touches the hq
+    expect(st.set('a', a, { tips: false })).toMatchObject({ tips: false, chartShowSkills: true });
+    expect(st.set('a', a, { chartShowSkills: false }).chartShowSkills).toBe(false);
+    expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ chartShowSkills: false, tips: false });
+    expect(fs.existsSync(localFile(a))).toBe(false);
+    expect(b).toBeTruthy();
+    expect(resolveSettings(input({ chartShowSkills: true })).chartShowSkills).toBe(true);
+    expect(resolveSettings(input()).chartShowSkills).toBe(false);
+  });
+
   it('does not touch the user settings file', () => {
     const hq = mkHq('a');
     fs.writeFileSync(userFile, JSON.stringify({ effortLevel: 'low', secret: 'x' }));

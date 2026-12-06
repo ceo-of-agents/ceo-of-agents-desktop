@@ -3,9 +3,11 @@
 
 /* the chart as a view in place of the thread: a quiet back button above it */
 .oc-view { flex: 1; min-height: 0; display: flex; flex-direction: column; animation: coa-fade-in var(--fade-fast) var(--ease-draw); }
-.oc-back { flex: none; padding: var(--sp-3) var(--sp-5) 0; }
+.oc-back { flex: none; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-5) 0; }
 .org-chart { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: var(--sp-8) var(--sp-7) var(--sp-7); }
-.oc-chart { position: relative; margin: 0 auto; }
+/* the stage holds the tree and, beside it, the skills layer; both share one coordinate system */
+.oc-stage { position: relative; margin: 0 auto; }
+.oc-chart { position: absolute; left: 0; top: 0; }
 .oc-chart:focus { outline: none; }
 .oc-loading { margin: var(--sp-8) auto 0; text-align: center; }
 
@@ -103,3 +105,48 @@
 .oc-plate .detail { color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .oc-plate.stale { position: sticky; top: 0; z-index: 3; margin-bottom: var(--sp-7); background: linear-gradient(var(--wash-error), var(--wash-error)), var(--bg); }
 .tt-mono { font-family: var(--mono); }
+
+/* ---------- skills in the chart (spec 11): switch, count labels, pills, links ---------- */
+.oc-switch { display: inline-flex; align-items: center; gap: var(--sp-3); height: var(--h-control); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); font: 400 var(--fs-ui) / var(--lh-ui) var(--sans); cursor: pointer; transition: background-color var(--dur-fast) var(--ease-draw), color var(--dur-fast) var(--ease-draw); }
+.oc-switch:hover { background: var(--bg-hover); color: var(--text); }
+.oc-switch-track { display: inline-flex; align-items: center; flex: none; width: 28px; height: 16px; padding: 2px; border: 1px solid var(--connector); border-radius: var(--r-pill); background: var(--bg); box-sizing: border-box; transition: background-color var(--dur-fast) var(--ease-draw), border-color var(--dur-fast) var(--ease-draw); }
+.oc-switch-knob { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--text-2); transition: transform var(--dur-fast) var(--ease-move), background-color var(--dur-fast) var(--ease-draw); }
+.oc-switch[aria-checked='true'] { color: var(--text); }
+.oc-switch[aria-checked='true'] .oc-switch-track { background: var(--teal); border-color: var(--teal); }
+.oc-switch[aria-checked='true'] .oc-switch-knob { transform: translateX(12px); background: var(--ink); }
+
+/* the count label: 4 px under the node, a button; the line of a link may pass behind it, so it carries the page colour */
+.oc-skill-count { position: absolute; left: 0; top: 0; z-index: 2; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2); width: 160px; margin-left: 20px; height: 16px; padding: 0; border: 0; border-radius: var(--r-s); background: var(--bg); color: var(--text-2); font: 400 var(--fs-meta) / var(--lh-meta) var(--sans); cursor: pointer; transition: transform var(--dur-panel) var(--ease-move), opacity var(--fade-fast) var(--ease-draw), color var(--dur-fast) var(--ease-draw); }
+.oc-skill-count::after { content: ''; position: absolute; inset: -6px 0; }
+.oc-skill-count:hover { color: var(--text); }
+.oc-skill-count-text { white-space: nowrap; }
+.oc-marker { flex: none; color: var(--text-2); }
+.oc-marker.attention { color: var(--status-attention); }
+.oc-marker-dot { flex: none; width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--text); }
+
+/* the layer: links under the pills; pills are one group */
+.oc-skill-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.oc-skill-link { fill: none; stroke: var(--connector); stroke-width: 1; stroke-dasharray: 4 3; transition: opacity var(--fade-fast) var(--ease-draw); }
+.oc-skill-link[data-on='true'] { stroke: var(--text); stroke-width: 2; stroke-dasharray: none; }
+.oc-skill-links, .oc-pills { animation: coa-fade-in var(--fade) var(--ease-appear) both; }
+.oc-pills { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.oc-pill-wrap { position: absolute; left: 0; top: 0; z-index: 1; height: 24px; transition: opacity var(--fade-fast) var(--ease-draw); }
+.oc-pill { position: relative; display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: 24px; padding: 0 var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--bg-raised); color: var(--text); font: 400 var(--fs-meta) / var(--lh-meta) var(--sans); text-align: left; cursor: pointer; box-sizing: border-box; transition: border-color var(--dur-fast) var(--ease-draw), background-color var(--dur-fast) var(--ease-draw); }
+/* a 28 px hit area for a 24 px pill */
+.oc-pill::before { content: ''; position: absolute; inset: -2px 0; }
+.oc-pill:hover { border-color: var(--connector); }
+.oc-pill-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-pill-plugin { color: var(--text-2); }
+.oc-pill[data-kind='plus'], .oc-pill[data-kind='more'] { justify-content: center; color: var(--text-2); border-style: dashed; }
+.oc-pill[data-kind='plus'] .oc-pill-text, .oc-pill[data-kind='more'] .oc-pill-text { flex: none; }
+.oc-pill-badge { flex: none; width: 12px; height: 12px; border-radius: var(--r-pill); background: var(--line); box-shadow: 0 0 0 1px var(--bg); }
+
+/* hover and focus: the roles and links of the pill (or the skills of the role) stand out, the rest is dimmed while it lasts */
+.oc-pill-wrap[data-lit='true'] .oc-pill { background: var(--bg-selected); border-color: var(--text); }
+.oc-pill-wrap[data-dim='true'], .oc-skill-link[data-dim='true'], .oc-skill-count[data-dim='true'], .oc-node[data-dim='true'] .oc-body { opacity: 0.5; }
+.oc-node[data-lit='true'] .oc-body { background: var(--bg-selected); border-color: var(--text); }
+.oc-stage[data-hot='true'] .oc-edges, .oc-stage[data-hot='true'] .oc-chips { opacity: 0.5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-skill-links, .oc-pills { animation: none; }
+}

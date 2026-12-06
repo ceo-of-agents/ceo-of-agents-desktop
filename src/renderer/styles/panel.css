@@ -135,6 +135,8 @@
 .dept-row:hover { background: var(--bg-hover); }
 .dept-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dept-chat { margin-left: auto; }
+.dept-skills { margin-left: auto; flex: none; }
+.dept-skills + .dept-chat { margin-left: 0; }
 
 /* ---------- follow-ups: health popover, reply chip without a code, options as text, hints ---------- */
 .popover-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }

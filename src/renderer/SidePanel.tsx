@@ -7,7 +7,7 @@ import { LookAvatar } from './LookAvatar';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
-import { Check, ChevronRight, Maximize2, Network } from './icons';
+import { Check, ChevronRight, LibraryBig, Maximize2, Network } from './icons';
 import { InlineMarkdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import {
@@ -43,6 +43,8 @@ interface Props {
   onAnswer(code: string | null, text?: string): void;
   /** Starts a chat with the department, or focuses its open one. */
   onChat(agent: string): void;
+  /** Opens the department's Skills panel. */
+  onOpenSkills?(departmentId: string): void;
   /** Opens the Org chart view (in place of the thread). */
   onOpenChart(): void;
   /** The resolved look of each department, by department id (missing: neutral initials). */
@@ -258,7 +260,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   );
 }
 
-function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenChart' | 'onOpenDispatch'>) {
+function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   return (
     <section className="panel-section">
       <SectionHead
@@ -288,6 +290,13 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
                 {running && (
                   <Tooltip label={t('departments.running')} placement="top">
                     <span className="tab-dot" role="img" aria-label={t('departments.running')} />
+                  </Tooltip>
+                )}
+                {onOpenSkills && (
+                  <Tooltip label={t('skills.panel.sidePanel', { name: stripMarkdown(d.persona) })} placement="top">
+                    <button type="button" className="icon-btn s24 dept-skills" aria-label={t('skills.panel.sidePanel', { name: stripMarkdown(d.persona) })} onClick={() => onOpenSkills(d.id)}>
+                      <LibraryBig />
+                    </button>
                   </Tooltip>
                 )}
                 <Button small className="dept-chat" onClick={() => onChat(d.agent)}>{t('departments.chat')}</Button>
@@ -357,6 +366,7 @@ export function SidePanel(p: Props) {
             dispatches={p.dispatches}
             cosName={p.cosName}
             onChat={p.onChat}
+            onOpenSkills={p.onOpenSkills}
             onOpenChart={p.onOpenChart}
             onOpenDispatch={p.onOpenDispatch}
           />
