@@ -11,12 +11,15 @@ export interface BringSkillsProps {
   onNotify: Notify;
   /** Adds the new org to the app (once) so the connect dialog can offer its roles; false when that failed. */
   beforeConnect(): Promise<boolean>;
+  /** The new org's id in the app once it has been added (null before); connections are matched against it. */
+  orgId?: string | null;
 }
 
-export function BringSkills({ data, onNotify, beforeConnect }: BringSkillsProps) {
+export function BringSkills({ data, onNotify, beforeConnect, orgId = null }: BringSkillsProps) {
   const imp = useSkillImport(data, onNotify, beforeConnect);
   // Skills synced from the user's account are already their personal skills: they are not copied, only offered for connecting.
-  const account = data.items.filter((i) => i.source.kind === 'personal');
+  // Only those not yet connected to a role of this new org are offered; connections to other orgs do not count.
+  const account = data.items.filter((i) => i.source.kind === 'personal' && !(orgId && i.connections.some((c) => c.orgId === orgId)));
   return (
     <section className="co-skills" aria-labelledby="co-skills-title">
       <h3 className="co-skills-title" id="co-skills-title">

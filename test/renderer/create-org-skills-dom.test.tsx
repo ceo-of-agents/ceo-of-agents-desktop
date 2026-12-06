@@ -7,10 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DoneView } from '../../src/renderer/create-org/ResultViews';
 import { attentionCount, buildItems, type OrgData } from '../../src/renderer/skills/skills-logic';
 import type { SkillsData } from '../../src/renderer/skills/useSkillsData';
-import type { ImportCandidate } from '../../src/shared/skills-api';
+import type { AssignedSkill, ImportCandidate } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
 import type { CoaApi } from '../../src/shared/types';
-import { bySource, orgData, orgSkills, SOURCES, view } from './skills-helpers';
+import { bySource, orgData, orgSkills, roleSkills, SOURCES, view } from './skills-helpers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,8 +20,10 @@ let coa: Record<string, ReturnType<typeof vi.fn>>;
 let onOpen: ReturnType<typeof vi.fn>;
 let beforeConnect: ReturnType<typeof vi.fn>;
 
-const makeData = (account: string[] = [], pending: string[] = []): SkillsData => {
-  const orgs: OrgData[] = [orgData('ACME', 'ACME', orgSkills('ACME'))];
+const assigned = (name: string): AssignedSkill => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 100, needsTools: [], problems: [], origin: { kind: 'personal', provider: 'claude', ref: `personal/${name}`, fingerprint: `sha256:${'0'.repeat(64)}` }, fork: { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false } });
+/** `connected`: account skills already on a role of an org, by org id. */
+const makeData = (account: string[] = [], pending: string[] = [], connected: Record<string, string[]> = {}): SkillsData => {
+  const orgs: OrgData[] = [orgData('ACME', 'ACME', orgSkills('ACME')), ...Object.entries(connected).map(([id, names]) => orgData(id, id, orgSkills(id, { roles: [roleSkills('cos', 'Ada', names.map(assigned))] })))];
   const sources = SOURCES.slice(0, 3);
   const by = bySource(['personal', account.map((n) => view('personal', n))], ['personal-pending', pending.map((n) => view('personal-pending', n))], ['computer', []]);
   const items = buildItems(sources, by, orgs);
@@ -126,7 +128,7 @@ describe('Bring your skills on the done screen', () => {
 
   it('shows the skills already on the account and Connect… registers the org, then opens the connect dialog', async () => {
     await mount(makeData(['alpha', 'beta']));
-    expect(host.textContent).toContain('2 skills are already on your account.');
+    expect(host.textContent).toContain('2 skills on your account are not connected to this org yet.');
     click(buttonByText('Connect…'));
     await flush();
     expect(beforeConnect).toHaveBeenCalledTimes(1);
@@ -135,7 +137,7 @@ describe('Bring your skills on the done screen', () => {
 
   it('says nothing about the account when it has no skills, and connects nothing without a click', async () => {
     await mount(makeData());
-    expect(host.textContent).not.toContain('already on your account');
+    expect(host.textContent).not.toContain('on your account');
     expect(buttonByText('Connect…')).toBeUndefined();
     expect(coa.applySkillConnections).not.toHaveBeenCalled();
     expect(coa.connectSkill).not.toHaveBeenCalled();
@@ -147,5 +149,70 @@ describe('Bring your skills on the done screen', () => {
     click(buttonByText('Connect…'));
     await flush();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  const queued = async (): Promise<string[]> => {
+    click(buttonByText('Connect…'));
+    await flush();
+    const names: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const dialog = document.querySelector('[role="dialog"]');
+      if (!dialog) break;
+      names.push(dialog.querySelector('h2')!.textContent!);
+      click(buttonByText('Cancel', dialog));
+      await flush();
+    }
+    return names;
+  };
+  const NEW = { orgId: 'NEWORG' };
+  const mountFor = async (data: SkillsData, orgId: string | null) => {
+    act(() =>
+      root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={{ ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' }} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never, orgId }} />),
+    );
+    await flush();
+  };
+
+  it('a skill connected only to another org is counted and queued', async () => {
+    await mountFor(makeData(['alpha', 'beta'], [], { OTHER: ['alpha'] }), NEW.orgId);
+    expect(host.textContent).toContain('2 skills on your account are not connected to this org yet.');
+    expect((await queued()).length).toBe(2);
+  });
+
+  it('a skill already connected to the new org is left out of the count and the queue', async () => {
+    await mountFor(makeData(['alpha', 'beta', 'gamma'], [], { NEWORG: ['beta'], OTHER: ['gamma'] }), NEW.orgId);
+    expect(host.textContent).toContain('2 skills on your account are not connected to this org yet.');
+    const names = await queued();
+    expect(names).toHaveLength(2);
+    expect(names.join(' ')).toContain('alpha');
+    expect(names.join(' ')).toContain('gamma');
+    expect(names.join(' ')).not.toContain('beta');
+  });
+
+  it('connections are matched against the new org once it is added, so connected ones are not queued again', async () => {
+    const data = makeData(['alpha', 'beta'], [], { NEWORG: [] });
+    await mountFor(data, null);
+    expect(host.textContent).toContain('2 skills on your account');
+    const after = makeData(['alpha', 'beta'], [], { NEWORG: ['alpha'] });
+    await mountFor(after, 'NEWORG');
+    expect(host.textContent).toContain('1 skill on your account is not connected to this org yet.');
+    const names = await queued();
+    expect(names).toHaveLength(1);
+    expect(names[0]).toContain('beta');
+  });
+
+  it('hides the line when every account skill is connected to the new org', async () => {
+    await mountFor(makeData(['alpha', 'beta'], [], { NEWORG: ['alpha', 'beta'] }), NEW.orgId);
+    expect(host.textContent).not.toContain('on your account');
+    expect(buttonByText('Connect…')).toBeUndefined();
+  });
+
+  it.each([
+    [1, '1 skill on your account is not connected to this org yet.'],
+    [3, '3 skills on your account are not connected to this org yet.'],
+  ])('the count (%i) matches the number of skills queued', async (n, text) => {
+    const names = ['alpha', 'beta', 'gamma'].slice(0, n);
+    await mountFor(makeData([...names, 'done'], [], { NEWORG: ['done'] }), NEW.orgId);
+    expect(host.textContent).toContain(text);
+    expect(await queued()).toHaveLength(n);
   });
 });

@@ -376,6 +376,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
 
   /** The org added early by "Connect…" in the skills section (the run is over then). */
   const registered = useRef<OrgSummary | null>(null);
+  const [newOrgId, setNewOrgId] = useState<string | null>(null);
   /** Adds the new hq to the app's orgs now, so its roles can be offered when connecting skills; the run ends here. */
   const registerOrg = async (): Promise<boolean> => {
     if (registered.current) return true;
@@ -386,6 +387,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
       return false;
     }
     registered.current = org;
+    setNewOrgId(org.id);
     runId.current = null;
     await onFinished(org, false);
     return true;
@@ -466,7 +468,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     );
   } else if (run && phase && facts) {
     if (phase === 'done') {
-      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg } : undefined} />;
+      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg, orgId: newOrgId } : undefined} />;
     } else if (phase === 'failed') {
       main = <FailedView created={facts.orgYaml} text={failedText} answersFile={setupState?.answersFile ?? ''} folder={stepFolder} steps={runSteps(thread)} canRetry={folderUntouched(facts)} onRetry={() => void retry()} onBack={() => void backToSummary()} />;
     } else {
