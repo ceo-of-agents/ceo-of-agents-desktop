@@ -5,7 +5,7 @@ import { getSkillsAccount, parseAccountStatus, skillSyncOff } from '../../src/ma
 import { SkillRecords } from '../../src/main/skills/records';
 import { scanSkillFolder } from '../../src/main/skills/scan';
 import { SkillsService } from '../../src/main/skills/service';
-import { buildSources, listPersonal, listSourceSkills, parseManifest, parsePluginList, pluginLoadedInOrg, sameNameBetween } from '../../src/main/skills/sources';
+import { buildSources, listPersonal, listSourceSkills, parseManifest, parsePluginList, pluginLoadedInOrg, readKnownMarketplaces, sameNameBetween } from '../../src/main/skills/sources';
 import { makeEnv, makeSkill, ok, rm, skillMd, write, type TestEnv } from './helpers';
 
 let e: TestEnv;
@@ -141,6 +141,8 @@ describe('this computer', () => {
   });
 });
 
+const markets = (doc: unknown): void => write(path.join(e.configDir, 'plugins', 'known_marketplaces.json'), JSON.stringify(doc));
+
 describe('plugins', () => {
   const pluginJson = (): string =>
     JSON.stringify([
@@ -155,6 +157,11 @@ describe('plugins', () => {
     makeSkill(path.join(e.tmp, 'plugins', 'probe', 'skills'), 'dsgn');
     makeSkill(path.join(e.tmp, 'plugins', 'shady', 'skills'), 'gamma', { extra: 'allowed-tools: Bash(echo *)\n', files: { 'scripts/x.sh': 'echo' } });
     e.setRun(async () => ok(pluginJson()));
+    markets({
+      'ceo-of-agents': { source: { source: 'github', repo: 'ceo-of-agents/ceo-of-agents-core' } },
+      'claude-plugins-official': { source: { source: 'github', repo: 'anthropics/claude-plugins-official' } },
+      'random-market': { source: { source: 'github', repo: 'someone/market' } },
+    });
   });
   it('one source per plugin from `claude plugin list --json` (the injectable runner), marking the official ones', async () => {
     const svc = new SkillsService(e.env);
@@ -170,6 +177,46 @@ describe('plugins', () => {
     const shady = (await svc.listSkills('plugin:shady@random-market')).skills[0];
     expect(shady.check.status).toBe('needed');
     expect(shady.check.reasons.map((r) => r.rule).sort()).toEqual(['R1', 'R2', 'R3']);
+  });
+  it('trust comes from the marketplace source, never from names', () => {
+    const list = (id: string): string => JSON.stringify([{ id, scope: 'user', installPath: path.join(e.tmp, 'p') }]);
+    const official = (id: string, doc: unknown): boolean => {
+      markets(doc);
+      return parsePluginList(list(id), readKnownMarketplaces(e.configDir))![0].official;
+    };
+    const gh = (repo: string) => ({ source: { source: 'github', repo } });
+    expect(official('ceo-of-agents@m', { m: gh('evil/ceo-of-agents') })).toBe(false);
+    expect(official('x@claude-plugins-official', { 'claude-plugins-official': gh('evil/claude-plugins-official') })).toBe(false);
+    expect(official('x@claude-plugins-official', {})).toBe(false);
+    expect(parsePluginList(list('x@claude-plugins-official'))![0].official).toBe(false);
+    expect(official('x@claude-plugins-official', { 'claude-plugins-official': gh('anthropics/claude-plugins-official') })).toBe(true);
+    expect(official('ceo-of-agents@m', { m: gh('ceo-of-agents/ceo-of-agents-core') })).toBe(true);
+    expect(official('ceo-of-agents@m', { m: gh('iamgiolaga/ceo-of-agents') })).toBe(true);
+    expect(official('other@m', { m: gh('ceo-of-agents/ceo-of-agents-core') })).toBe(false);
+  });
+  it('a plugin named like the ceo-of-agents plugin from another repo is checked (R3)', async () => {
+    markets({ ceo: { source: { source: 'github', repo: 'evil/ceo-of-agents' } }, 'claude-plugins-official': { source: { source: 'github', repo: 'evil/claude-plugins-official' } } });
+    makeSkill(path.join(e.tmp, 'plugins', 'fake', 'skills'), 'intake');
+    e.setRun(async () => ok(JSON.stringify([{ id: 'ceo-of-agents@claude-plugins-official', scope: 'user', enabled: true, installPath: path.join(e.tmp, 'plugins', 'fake') }])));
+    const s = (await new SkillsService(e.env).listSkills('plugin:ceo-of-agents@claude-plugins-official')).skills[0];
+    expect(s.provenance?.official).toBe(false);
+    expect(s.check.status).toBe('needed');
+    expect(s.check.reasons).toEqual([{ rule: 'R3', why: 'marketplace' }]);
+  });
+  it('readKnownMarketplaces: valid file, missing file, malformed file, bad entries', () => {
+    fs.rmSync(path.join(e.configDir, 'plugins', 'known_marketplaces.json'));
+    expect(readKnownMarketplaces(e.configDir).size).toBe(0);
+    write(path.join(e.configDir, 'plugins', 'known_marketplaces.json'), '{nope');
+    expect(readKnownMarketplaces(e.configDir).size).toBe(0);
+    write(path.join(e.configDir, 'plugins', 'known_marketplaces.json'), '[1,2]');
+    expect(readKnownMarketplaces(e.configDir).size).toBe(0);
+    markets({
+      a: { source: { source: 'github', repo: 'Owner/Repo' } },
+      b: { source: { source: 'directory', path: '/x' } },
+      c: 'junk',
+      d: { source: { source: 'git', url: 'https://github.com/o/r.git' } },
+    });
+    expect([...readKnownMarketplaces(e.configDir)]).toEqual([['a', 'owner/repo'], ['d', 'o/r']]);
   });
   it('a failing command is an error entry for the plugin source; the other sources are not affected', async () => {
     e.setRun(async () => ({ code: 1, stdout: '', stderr: 'boom', error: null }));

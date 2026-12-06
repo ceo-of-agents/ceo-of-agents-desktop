@@ -231,9 +231,45 @@ export function isScriptFile(relPath: string, executable: boolean): boolean {
   return executable || (ext !== '' && SCRIPT_EXTENSIONS.includes(ext)) || p.split('/').slice(0, -1).includes('scripts');
 }
 
-/** Marketplaces of the provider (official). The marketplace of the `ceo-of-agents` plugin is trusted too. */
-export const OFFICIAL_MARKETPLACES: readonly string[] = ['claude-plugins-official', 'anthropic-plugin-directory'];
-export const TRUSTED_PLUGINS: readonly string[] = ['ceo-of-agents'];
+/** GitHub owners whose repositories are the provider's (a plugin from one of their marketplaces is official). */
+export const OFFICIAL_SOURCE_OWNERS: readonly string[] = ['anthropics'];
+/** Plugin name -> the marketplace repositories (`owner/repo`, lowercase) it is trusted from. The second slug is the former one that existing installs still point to. */
+export const TRUSTED_PLUGIN_SOURCES: Readonly<Record<string, readonly string[]>> = {
+  'ceo-of-agents': ['ceo-of-agents/ceo-of-agents-core', 'iamgiolaga/ceo-of-agents'],
+};
+
+const SLUG_PART = /^[A-Za-z0-9_.-]+$/;
+
+/**
+ * The GitHub repository (lowercase `owner/repo`) a Claude Code marketplace source points to: `{source:'github', repo}` or
+ * `{source:'git'|'url', url:'https://github.com/owner/repo(.git)'}`. Anything else (a directory, a file, another host, a malformed value): null.
+ */
+export function marketplaceRepoOf(source: unknown): string | null {
+  if (typeof source !== 'object' || source === null || Array.isArray(source)) return null;
+  const get = (k: string): unknown => (Object.hasOwn(source, k) ? (source as Record<string, unknown>)[k] : undefined);
+  const kind = get('source');
+  let slug: string | null = null;
+  if (kind === 'github') {
+    const repo = get('repo');
+    slug = typeof repo === 'string' ? repo : null;
+  } else if (kind === 'git' || kind === 'url') {
+    const url = get('url');
+    const m = typeof url === 'string' ? /^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(url) : null;
+    slug = m ? `${m[1]}/${m[2]}` : null;
+  }
+  if (slug === null) return null;
+  const parts = slug.split('/');
+  if (parts.length !== 2 || !parts.every((x) => x !== '' && x !== '.' && x !== '..' && SLUG_PART.test(x))) return null;
+  return slug.toLowerCase();
+}
+
+/** True when a marketplace repository is verified as the provider's, or as a source the named plugin is trusted from. No slug: false. */
+export function isTrustedSource(plugin: string, repoSlug: string | null | undefined): boolean {
+  if (!repoSlug) return false;
+  const slug = repoSlug.toLowerCase();
+  if (OFFICIAL_SOURCE_OWNERS.includes(slug.split('/')[0] ?? '')) return true;
+  return Object.hasOwn(TRUSTED_PLUGIN_SOURCES, plugin) && (TRUSTED_PLUGIN_SOURCES[plugin] ?? []).some((x) => x.toLowerCase() === slug);
+}
 /**
  * Account manifest `source` values. UNVERIFIED (engineering test T1): `anthropic` and `anthropic-example` are the provider's, `custom` is the
  * likely value of a skill the user uploaded. Any other value is treated as unknown, which means "not created by the user": R3.
@@ -258,7 +294,7 @@ const isUsersAccountSkill = (o: Extract<CheckOrigin, { kind: 'personal' }>): boo
 
 const isProviderSkill = (o: Extract<CheckOrigin, { kind: 'personal' }>): boolean => !!o.manifestSource && PROVIDER_MANIFEST_SOURCES.includes(o.manifestSource);
 
-/** "Not needed" by origin: skills already in the org, built-in and provider skills, official plugins, the ceo-of-agents plugin. */
+/** "Not needed" by origin: skills already in the org, built-in and provider skills, plugins whose marketplace repository was verified (`official`, computed in main, never from names). */
 export function trustOf(origin: CheckOrigin, own_ = false): 'own' | 'trusted' | null {
   if (own_) return 'own';
   switch (origin.kind) {
@@ -266,7 +302,7 @@ export function trustOf(origin: CheckOrigin, own_ = false): 'own' | 'trusted' | 
     case 'system':
       return 'trusted';
     case 'plugin':
-      return origin.official || (!!origin.plugin && TRUSTED_PLUGINS.includes(origin.plugin)) || (!!origin.marketplace && OFFICIAL_MARKETPLACES.includes(origin.marketplace)) ? 'trusted' : null;
+      return origin.official === true ? 'trusted' : null;
     case 'personal':
       return isProviderSkill(origin) ? 'trusted' : null;
     default:
@@ -288,7 +324,7 @@ export function checkReasons(input: CheckInput): CheckReason[] {
   if (input.allowedTools.length > 0) out.push({ rule: 'R2', tools: input.allowedTools });
   const o = input.origin;
   if (o.kind === 'link') out.push({ rule: 'R3', why: 'link' });
-  else if (o.kind === 'plugin' && !(o.official || (o.marketplace && OFFICIAL_MARKETPLACES.includes(o.marketplace)) || (o.plugin && TRUSTED_PLUGINS.includes(o.plugin)))) out.push({ rule: 'R3', why: 'marketplace' });
+  else if (o.kind === 'plugin' && o.official !== true) out.push({ rule: 'R3', why: 'marketplace' });
   else if (o.kind === 'personal' && !isUsersAccountSkill(o) && !isProviderSkill(o)) out.push({ rule: 'R3', why: 'account-source' });
   return out;
 }

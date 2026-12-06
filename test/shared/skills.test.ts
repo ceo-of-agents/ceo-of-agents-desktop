@@ -9,6 +9,8 @@ import {
   isRoleRef,
   isScriptFile,
   isSkillName,
+  isTrustedSource,
+  marketplaceRepoOf,
   pathsOf,
   parseRef,
   sessionName,
@@ -93,8 +95,11 @@ describe('check rules', () => {
     const base = { files: [], allowedTools: [] };
     expect(checkReasons({ ...base, origin: { kind: 'link' } })).toEqual([{ rule: 'R3', why: 'link' }]);
     expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'x', marketplace: 'some-market' } })).toEqual([{ rule: 'R3', why: 'marketplace' }]);
-    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'x', marketplace: 'claude-plugins-official' } })).toEqual([]);
-    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'ceo-of-agents', marketplace: 'ceo-of-agents' } })).toEqual([]);
+    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'x', marketplace: 'm', official: true } })).toEqual([]);
+    // names alone never make a plugin trusted
+    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'x', marketplace: 'claude-plugins-official' } })).toEqual([{ rule: 'R3', why: 'marketplace' }]);
+    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'ceo-of-agents', marketplace: 'claude-plugins-official' } })).toEqual([{ rule: 'R3', why: 'marketplace' }]);
+    expect(checkReasons({ ...base, origin: { kind: 'plugin', plugin: 'ceo-of-agents', marketplace: 'ceo-of-agents', official: false } })).toEqual([{ rule: 'R3', why: 'marketplace' }]);
     expect(checkReasons({ ...base, origin: { kind: 'personal', manifestSource: 'anthropic' } })).toEqual([]);
     expect(checkReasons({ ...base, origin: { kind: 'personal', manifestSource: 'custom' } })).toEqual([]);
     expect(checkReasons({ ...base, origin: { kind: 'personal', manifestSource: 'custom', creatorType: 'organization' } })).toEqual([{ rule: 'R3', why: 'account-source' }]);
@@ -104,8 +109,10 @@ describe('check rules', () => {
   });
   it('trust: provider, official plugin, ceo-of-agents, org skills; or own', () => {
     expect(trustOf({ kind: 'personal', manifestSource: 'anthropic-example' })).toBe('trusted');
-    expect(trustOf({ kind: 'plugin', plugin: 'a', marketplace: 'claude-plugins-official' })).toBe('trusted');
-    expect(trustOf({ kind: 'plugin', plugin: 'ceo-of-agents' })).toBe('trusted');
+    expect(trustOf({ kind: 'plugin', plugin: 'a', marketplace: 'm', official: true })).toBe('trusted');
+    expect(trustOf({ kind: 'plugin', plugin: 'a', marketplace: 'claude-plugins-official' })).toBeNull();
+    expect(trustOf({ kind: 'plugin', plugin: 'ceo-of-agents', marketplace: 'claude-plugins-official' })).toBeNull();
+    expect(trustOf({ kind: 'plugin', plugin: 'ceo-of-agents' })).toBeNull();
     expect(trustOf({ kind: 'org' })).toBe('trusted');
     expect(trustOf({ kind: 'folder' })).toBeNull();
     expect(trustOf({ kind: 'link' }, true)).toBe('own');
@@ -289,5 +296,36 @@ describe('strings', () => {
       ...['unknownOrg', 'unknownRole', 'unknownSource', 'unknownSkill', 'closedOrg', 'badName', 'badRef', 'orgUnreadable', 'fileProblem', 'tooLargeFile', 'conflict', 'writeFailed', 'problems', 'symlink', 'tooLarge', 'tooManyFiles', 'exists', 'missing', 'cosHasNoMode', 'notADraft', 'blocked', 'clash', 'full', 'large', 'needs-tool-grant'].map((c) => `skills.err.${c}`),
     ];
     for (const k of codes) expect(t(k), k).not.toBe(k);
+  });
+});
+
+describe('verified marketplace source', () => {
+  it('marketplaceRepoOf: github repo, github url (with .git), anything else is null', () => {
+    expect(marketplaceRepoOf({ source: 'github', repo: 'Anthropics/Claude-Plugins-Official' })).toBe('anthropics/claude-plugins-official');
+    expect(marketplaceRepoOf({ source: 'git', url: 'https://github.com/owner/repo.git' })).toBe('owner/repo');
+    expect(marketplaceRepoOf({ source: 'url', url: 'https://github.com/owner/repo' })).toBe('owner/repo');
+    expect(marketplaceRepoOf({ source: 'directory', path: '/x/y' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'file', path: '/x/y.json' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'git', url: 'https://gitlab.com/owner/repo.git' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'git', url: 'https://github.com.evil.io/owner/repo' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'github', repo: 'a/b/c' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'github', repo: '../x' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'github', repo: 'o wner/r' })).toBeNull();
+    expect(marketplaceRepoOf({ source: 'github' })).toBeNull();
+    expect(marketplaceRepoOf('anthropics/x')).toBeNull();
+    expect(marketplaceRepoOf(null)).toBeNull();
+    expect(marketplaceRepoOf([])).toBeNull();
+  });
+  it('isTrustedSource: provider owners, the listed repos of a plugin, nothing else', () => {
+    expect(isTrustedSource('probe', 'anthropics/claude-plugins-official')).toBe(true);
+    expect(isTrustedSource('probe', 'evil/claude-plugins-official')).toBe(false);
+    expect(isTrustedSource('ceo-of-agents', 'ceo-of-agents/ceo-of-agents-core')).toBe(true);
+    expect(isTrustedSource('ceo-of-agents', 'IamGiolaga/CEO-of-Agents')).toBe(true);
+    expect(isTrustedSource('ceo-of-agents', 'evil/ceo-of-agents')).toBe(false);
+    expect(isTrustedSource('other', 'ceo-of-agents/ceo-of-agents-core')).toBe(false);
+    expect(isTrustedSource('ceo-of-agents', null)).toBe(false);
+    expect(isTrustedSource('ceo-of-agents', undefined)).toBe(false);
+    expect(isTrustedSource('__proto__', 'x/y')).toBe(false);
+    expect(isTrustedSource('constructor', 'x/y')).toBe(false);
   });
 });

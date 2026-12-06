@@ -211,6 +211,10 @@ describe('connect: plugin skills', () => {
         { id: 'ceo-of-agents@ceo-of-agents', version: '0.34.0', scope: 'project', enabled: true, projectPath: hq, installPath: path.join(e.tmp, 'plugins', 'coa') },
         { id: 'delta-pack@claude-plugins-official', version: '1.2.0', scope: 'user', enabled: true, installPath: path.join(e.tmp, 'plugins', 'delta-pack') },
       ]),
+      new Map([
+        ['ceo-of-agents', 'ceo-of-agents/ceo-of-agents-core'],
+        ['claude-plugins-official', 'anthropics/claude-plugins-official'],
+      ]),
     );
   beforeEach(() => {
     makeSkill(path.join(e.tmp, 'plugins', 'coa', 'skills'), 'intake', { body: 'See ${CLAUDE_PLUGIN_ROOT}/gates/permissions.md\n' });
