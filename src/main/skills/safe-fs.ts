@@ -8,9 +8,10 @@ import path from 'node:path';
 import { isIgnoredFile } from './fingerprint';
 import { writeHqFileAtomic } from '../hq/hq-image';
 
+/** The hard cap: a skill larger than this is refused (imports, scans and copies alike). Not the same as `LARGE_SKILL_BYTES`. */
 export const MAX_SKILL_BYTES = 20 * 1024 * 1024;
 export const MAX_SKILL_FILES = 500;
-/** Above this a copy asks first: the org folder keeps it twice (the copy and the original for comparing). */
+/** The ask-first threshold, not a cap: a copy into an org above this (and up to `MAX_SKILL_BYTES`) asks first, because the org folder keeps it twice (the copy and the original for comparing). */
 export const LARGE_SKILL_BYTES = 5 * 1024 * 1024;
 /** Text files are read up to this size for their content. */
 export const MAX_TEXT_READ = 256 * 1024;

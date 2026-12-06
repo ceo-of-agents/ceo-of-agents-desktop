@@ -69,7 +69,7 @@ export function registerIpc(d: IpcDeps): void {
     const r = w && !w.isDestroyed() ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : await dialog.showOpenDialog({ properties: ['openDirectory'] });
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   };
-  const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude'), { pickFolder: pickSkillsFolder, model: () => DEV.model }) : null);
+  const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude'), { pickFolder: pickSkillsFolder, model: () => DEV.model, reveal: (file) => shell.showItemInFolder(file) }) : null);
   const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
 
   h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
@@ -214,6 +214,10 @@ export function registerIpc(d: IpcDeps): void {
     h('disconnectSkill', (req: DisconnectRequest) => skills.disconnectSkill(req));
     h('addDraftToOrg', (orgId: OrgId, name: string) => (typeof orgId === 'string' ? skills.addDraftToOrg(orgId, name) : noOrg));
     h('deleteDraftFromOrg', (orgId: OrgId, name: string) => (typeof orgId === 'string' ? skills.deleteDraftFromOrg(orgId, name) : noOrg));
+    h('revealSkill', (sourceId: string, name: string) => skills.revealSkill(sourceId, name));
+    h('getRequiredPlugins', () => skills.getRequiredPlugins());
+    h('setPluginEnabled', (pluginId: string, enabled: boolean) => skills.setPluginEnabled(pluginId, enabled));
+    h('deletePendingSkill', (name: string) => skills.deletePendingSkill(name));
     h('setRoleSkillMode', (orgId: OrgId, roleId: string, mode: RoleMode) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.setRoleSkillMode(orgId, roleId, mode) : noOrg));
     h('applySkillConnections', (plan: ConnectionPlan[]) => skills.applySkillConnections(Array.isArray(plan) ? plan : []));
     h('fixSkillDrift', (orgId: OrgId, roleId: string) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.fixSkillDrift(orgId, roleId) : noOrg));

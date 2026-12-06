@@ -4,12 +4,14 @@ import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
+import { isWindows } from '../platform';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../markdown-safety';
 import { ChevronDown, ChevronRight, ExternalLink, FileCode, File as FileIcon, Folder, Hourglass, TriangleAlert, X } from '../icons';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
+import { CopyIntoOrgDialog } from './CopyIntoOrgDialog';
 import { Chip, OrgTile, RoleAvatar, SkillChips } from './parts';
 import {
   blocksConnect,
@@ -63,6 +65,9 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [allowOpen, setAllowOpen] = useState(false);
+  const [confirmPending, setConfirmPending] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [required, setRequired] = useState<string[] | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -82,6 +87,19 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
       checkRef.current?.focus();
     }
   }, [focusCheck, detail]);
+
+  useEffect(() => {
+    if (item.source.kind !== 'plugin') return;
+    let live = true;
+    setRequired(null);
+    api()
+      .getRequiredPlugins()
+      .then((ids) => live && setRequired(Array.isArray(ids) ? ids : []))
+      .catch(() => live && setRequired([]));
+    return () => {
+      live = false;
+    };
+  }, [item.source.kind, item.source.id]);
 
   const skill = item.skill;
   const connectable = isConnectable(item.source);
@@ -128,6 +146,63 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
       setBusy(null);
     }
   };
+
+  const deletePending = async () => {
+    setBusy('deletePending');
+    try {
+      const r = await api().deletePendingSkill(item.folder);
+      setConfirmPending(false);
+      if (r.ok) {
+        onNotify(t('skills.pending.deleted', { skill: skill.name }));
+        data.reload();
+        onBack();
+      } else onNotify(reasonText(r.reason));
+    } catch (e) {
+      onNotify(ipcReason(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reveal = async () => {
+    setBusy('reveal');
+    try {
+      const r = await api().revealSkill(item.source.id, item.folder);
+      if (!r.ok) onNotify(reasonText(r.reason));
+    } catch (e) {
+      onNotify(ipcReason(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const pluginOn = item.source.pluginEnabled !== false;
+  const pluginName = skill.provenance?.plugin ?? item.source.pluginId ?? '';
+  const pluginRequired = !!item.source.pluginId && !!required?.includes(item.source.pluginId);
+  const togglePlugin = async () => {
+    if (!item.source.pluginId) return;
+    setBusy('plugin');
+    try {
+      const r = await api().setPluginEnabled(item.source.pluginId, !pluginOn);
+      if (r.ok) {
+        onNotify(t(r.enabled ? 'skills.plugin.turnedOn' : 'skills.plugin.turnedOff', { plugin: pluginName }));
+        data.reload();
+      } else onNotify(reasonText(r.reason));
+    } catch (e) {
+      onNotify(ipcReason(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // "Turn off in this org": the app writes nothing; the org's chief of staff does it. An org skill belongs to one org; a plugin skill is offered for each org that has it assigned.
+  const turnOffOrgs: OrgData[] =
+    item.source.kind === 'org' && org
+      ? [org]
+      : item.source.kind === 'plugin'
+        ? orgs.filter((o) => item.connections.some((c) => c.orgId === o.id && c.copyName === null))
+        : [];
+  const turnOffName = item.source.kind === 'plugin' ? `${pluginName}:${item.folder}` : item.folder;
 
   const disconnect = async (c: Connection) => {
     const names = roleName(orgs, c.orgId, c.roleId);
@@ -240,12 +315,43 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
               </Button>
             </>
           )}
+          {item.source.kind === 'personal-pending' && (
+            <Button disabled={busy !== null} onClick={() => setConfirmPending(true)}>
+              {t('skills.pending.delete')}
+            </Button>
+          )}
+          {(item.source.kind === 'computer' || item.source.kind === 'org' || item.source.kind === 'org-draft') && (
+            <Button disabled={busy !== null} onClick={() => void reveal()}>
+              {t(isWindows() ? 'skills.reveal.win' : 'skills.reveal.mac')}
+            </Button>
+          )}
+          {item.source.kind === 'plugin' && !!item.source.pluginId && (
+            <>
+              <Button disabled={busy !== null || pluginRequired || (pluginOn && required === null)} loading={busy === 'plugin'} onClick={() => void togglePlugin()}>
+                {t(pluginOn ? 'skills.plugin.off' : 'skills.plugin.on')}
+              </Button>
+              <Button disabled={busy !== null} onClick={() => setCopyOpen(true)}>
+                {t('skills.copyInto')}
+              </Button>
+            </>
+          )}
+          {turnOffOrgs.map((o) => (
+            <Button key={o.id} aria-label={turnOffOrgs.length > 1 ? t('skills.turnOff.label', { skill: skill.name, org: o.name }) : undefined} disabled={o.skills?.closed === true} onClick={() => void sendToCos(o.id, t('cos.msg.skillOff', { skill: `\`${turnOffName}\`` }))}>
+              {t('skills.turnOff')}
+            </Button>
+          ))}
           {(item.source.kind === 'personal' || item.source.kind === 'personal-pending') && (
             <Button icon={<ExternalLink size={14} />} onClick={openAccount}>
               {t('skills.account.open')}
             </Button>
           )}
         </div>
+        {item.source.kind === 'plugin' && !!item.source.pluginId && (
+          <p className="muted">
+            {pluginRequired ? `${t('skills.plugin.required')} ` : ''}
+            {t('skills.plugin.note')}
+          </p>
+        )}
       </header>
 
       {(problems.length > 0 || item.copy?.fork?.needsPluginFiles) && (
@@ -514,6 +620,19 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
           )}
         </dl>
       </section>
+
+      {copyOpen && <CopyIntoOrgDialog item={item} data={data} onClose={() => setCopyOpen(false)} onNotify={onNotify} />}
+
+      <Modal open={confirmPending} onClose={() => setConfirmPending(false)} label={t('skills.pending.confirm', { skill: skill.name })} role="alertdialog">
+        <h2>{t('skills.pending.confirm', { skill: skill.name })}</h2>
+        <p className="muted">{t('skills.pending.confirm.note')}</p>
+        <div className="row end">
+          <Button onClick={() => setConfirmPending(false)}>{t('skills.cancel')}</Button>
+          <Button variant="primary" loading={busy === 'deletePending'} onClick={() => void deletePending()}>
+            {t('skills.pending.confirm.yes')}
+          </Button>
+        </div>
+      </Modal>
 
       <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} label={t('skills.draft.confirm', { skill: skill.name })} role="alertdialog">
         <h2>{t('skills.draft.confirm', { skill: skill.name })}</h2>
