@@ -43,6 +43,21 @@ describe('composeDescription', () => {
   });
 });
 
+describe('composeDescription with an answer that starts with "when"', () => {
+  it('does not repeat the word, whatever its case or leading white space', () => {
+    expect(composeDescription('Reviews a draft.', 'when the user asks for a review')).toBe('Reviews a draft. Use it when the user asks for a review.');
+    expect(composeDescription('Reviews a draft.', 'When the user asks for a review.')).toBe('Reviews a draft. Use it when the user asks for a review.');
+    expect(composeDescription('Reviews a draft.', '  WHEN the user asks for a review')).toBe('Reviews a draft. Use it when the user asks for a review.');
+  });
+  it('keeps an answer that does not start with the word "when", "whenever" included', () => {
+    expect(composeDescription('Reviews a draft.', 'someone asks for a review')).toBe('Reviews a draft. Use it when someone asks for a review.');
+    expect(composeDescription('Reviews a draft.', 'whenever a draft is ready')).toBe('Reviews a draft. Use it when whenever a draft is ready.');
+  });
+  it('an answer of only "when" gives no second sentence', () => {
+    expect(composeDescription('Reviews a draft.', 'When')).toBe('Reviews a draft.');
+  });
+});
+
 describe('newSkillChecks', () => {
   const input = { name: 'brand-review', whatItDoes: 'Reviews a draft.', whenToUse: 'a draft is ready', body: '# Steps' };
   it('a complete form has no problems', () => {

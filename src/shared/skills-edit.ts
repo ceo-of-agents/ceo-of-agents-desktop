@@ -16,11 +16,12 @@ const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /**
  * The description of a new skill from the form: "<what it does> Use it when <when to use it>." on one line. A missing final full stop
- * after the first part is added; a final stop on the second part is not doubled. Either part may be empty.
+ * after the first part is added; a final stop on the second part is not doubled; a leading "when" in the second part is not repeated. Either part may be empty.
  */
 export function composeDescription(whatItDoes: string, whenToUse: string): string {
   const what = oneLine(whatItDoes);
-  const when = oneLine(whenToUse).replace(/[.!?]+$/, '');
+  // An answer that already starts with the word "when" is not given a second one ("whenever" is a different word and stays whole).
+  const when = oneLine(whenToUse).replace(/[.!?]+$/, '').replace(/^when(?:\s+|$)/i, '');
   const first = what === '' ? '' : /[.!?]$/.test(what) ? what : `${what}.`;
   const second = when === '' ? '' : `Use it when ${when}.`;
   return [first, second].filter((p) => p !== '').join(' ');
