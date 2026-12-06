@@ -8,7 +8,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { own } from '../../shared/own';
-import { OFFICIAL_MARKETPLACES, TRUSTED_PLUGINS } from '../../shared/skills';
+import { isTrustedSource } from '../../shared/skills';
 import type { AddedSkill, DirectoryState, DiscoverAddResult, DiscoverCatalog, DiscoverErrorCode, DiscoverResult } from '../../shared/skills-api';
 import { t } from '../../shared/strings';
 import { listEntryPaths, safeRelPath } from './archive';
@@ -16,6 +16,7 @@ import { downloadRepoAt, unpackInto, type Fetcher } from './download';
 import { slug, skillDirsFromPaths, type Found, type ImportStages } from './import';
 import type { SkillRecords } from './records';
 import { readJsonFile, writeFileAtomic } from './safe-fs';
+import { readKnownMarketplaces } from './sources';
 import type { Runner } from '../system/exec';
 
 /** Public GitHub marketplaces searched when the user has not added them. skills.sh and other directories are not searched. */
@@ -87,13 +88,19 @@ export function pinOf(source: unknown, home: { owner: string; repo: string } | n
   return pin;
 }
 
-const isOfficial = (plugin: string, marketplace: string): boolean => OFFICIAL_MARKETPLACES.includes(marketplace) || TRUSTED_PLUGINS.includes(plugin);
+/**
+ * Official only when the catalog's VERIFIED repository (never a name declared in a file) is trusted for the plugin, and, when the files
+ * come from a pinned repository, that repository is trusted too: a trusted catalog may list a plugin hosted in someone else's repository.
+ */
+const isOfficial = (plugin: string, verified: string | null, pin: PinSource | null): boolean =>
+  isTrustedSource(plugin, verified) && (pin === null || isTrustedSource(plugin, `${pin.owner}/${pin.repo}`));
 
-function entryOf(o: Record<string, unknown>, dir: { id: string; label: string }, marketplace: string, home: { owner: string; repo: string } | null, idOverride?: string): DiscoverEntry | null {
+/** `marketplace` is the display name only; `verified` is the `owner/repo` the catalog really comes from (null: unknown). */
+function entryOf(o: Record<string, unknown>, dir: { id: string; label: string }, marketplace: string, verified: string | null, home: { owner: string; repo: string } | null, idOverride?: string): DiscoverEntry | null {
   const name = text(own(o, 'name'), 120);
   if (!name) return null;
   const pin = pinOf(own(o, 'source'), home, own(o, 'skills'));
-  const official = isOfficial(name, marketplace);
+  const official = isOfficial(name, verified, pin);
   const e: DiscoverEntry = {
     key: `${dir.id}|${idOverride ?? name}`,
     name,
@@ -117,7 +124,7 @@ function entryOf(o: Record<string, unknown>, dir: { id: string; label: string },
 }
 
 /** The plugins of `claude plugin list --available --json`, each in a directory of its marketplace's name. Null when the output is not what is expected. */
-export function parseAvailable(stdout: string): DiscoverEntry[] | null {
+export function parseAvailable(stdout: string, markets: ReadonlyMap<string, string> = new Map()): DiscoverEntry[] | null {
   let doc: unknown;
   try {
     doc = JSON.parse(stdout);
@@ -132,7 +139,7 @@ export function parseAvailable(stdout: string): DiscoverEntry[] | null {
     const market = text(own(o, 'marketplaceName'), 120);
     const id = text(own(o, 'pluginId'), 300);
     if (!market) continue;
-    const e = entryOf(o, { id: `local:${market}`, label: market }, market, null, id);
+    const e = entryOf(o, { id: `local:${market}`, label: market }, market, markets.get(market) ?? null, null, id);
     if (e) out.push(e);
   }
   return out;
@@ -155,7 +162,7 @@ export function parseMarketplace(body: string, repoSlug: string): { name: string
   const dir = { id: `github:${repoSlug}`, label: repoSlug };
   const entries: DiscoverEntry[] = [];
   for (const p of plugins) {
-    const e = entryOf(obj(p), dir, name, home);
+    const e = entryOf(obj(p), dir, name, repoSlug.toLowerCase(), home);
     if (e) entries.push(e);
   }
   return { name, entries };
@@ -185,6 +192,8 @@ export interface DiscoverDeps {
   records: SkillRecords;
   run: Runner;
   claudePath: () => string;
+  /** Claude Code's config folder, where the known marketplaces (and their verified sources) are read. Missing: nothing is verified. */
+  configDir?: () => string;
   fetcher: Fetcher;
   now: () => Date;
   ttlMs?: number;
@@ -206,7 +215,7 @@ export async function loadCatalog(deps: DiscoverDeps, refresh: readonly string[]
   const marketNames = new Set<string>();
   try {
     const r = await deps.run(deps.claudePath(), ['plugin', 'list', '--available', '--json'], { cwd: os.tmpdir(), timeoutMs: LIST_TIMEOUT_MS });
-    const parsed = r.error || r.code !== 0 ? null : parseAvailable(r.stdout);
+    const parsed = r.error || r.code !== 0 ? null : parseAvailable(r.stdout, deps.configDir ? readKnownMarketplaces(deps.configDir()) : new Map());
     if (!parsed) directories.push({ id: 'local', label: t('skills.discover.dir.local'), ok: false, error: { code: 'commandFailed' }, count: 0 });
     else {
       const per = new Map<string, number>();

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { findLocalSkillDirs, skillDirsFromPaths } from '../../src/main/skills/import';
 import { SkillRecords } from '../../src/main/skills/records';
 import { SkillsService } from '../../src/main/skills/service';
@@ -80,6 +80,31 @@ describe('import from a folder', () => {
     expect(staged.candidates.find((c) => c.id === 'linked')?.problems).toContain('symlink');
     const r = svc.commitSkillImport(staged.stage, ['alpha', 'linked']);
     expect(r.ok && r.skipped).toEqual([{ name: 'alpha', reason: 'exists' }, { name: 'linked', reason: 'problems' }]);
+    expect(fs.readFileSync(path.join(pendingDir(), 'alpha', 'SKILL.md'), 'utf8')).toContain('mine');
+  });
+
+  it('keeps the record of a pending skill that appears while another import is being committed', () => {
+    const root = path.join(e.tmp, 'pack');
+    makeSkill(root, 'alpha');
+    const rec = new SkillRecords(e.dataDir);
+    const mine = { kind: 'folder' as const, ref: 'folder/mine', added: '2026-12-01' };
+    rec.setPendingMeta('alpha', mine);
+    const { svc } = svcWith();
+    const staged = svc.stages.stageFolder(root);
+    if (!staged.ok) throw new Error('stage');
+    const original = SkillRecords.prototype.setPendingMeta;
+    const spy = vi.spyOn(SkillRecords.prototype, 'setPendingMeta').mockImplementation(function (this: SkillRecords, name, meta) {
+      // The other skill's folder lands after the "exists" check and before the copy.
+      if (meta !== null && meta.ref !== 'folder/mine') makeSkill(pendingDir(), 'alpha', { body: 'mine\n' });
+      return original.call(this, name, meta);
+    });
+    try {
+      const r = svc.commitSkillImport(staged.stage, ['alpha']);
+      expect(r.ok && r.skipped).toEqual([{ name: 'alpha', reason: 'exists' }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(new SkillRecords(e.dataDir).getPendingMeta('alpha')).toEqual(mine);
     expect(fs.readFileSync(path.join(pendingDir(), 'alpha', 'SKILL.md'), 'utf8')).toContain('mine');
   });
 

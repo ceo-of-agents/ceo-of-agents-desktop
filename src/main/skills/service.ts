@@ -317,7 +317,7 @@ export class SkillsService {
   /** The Discover catalog. Network happens only here: the CLI's list, and the GitHub marketplace files that are not in the cache or are named in `refresh`. */
   async getDiscover(refresh: string[] = []): Promise<DiscoverCatalog> {
     const r = await loadCatalog(
-      { records: this.records, run: this.env.run, claudePath: this.env.claudePath, fetcher: this.fetcher, now: this.env.now, github: this.extras.discoverGithub },
+      { records: this.records, run: this.env.run, claudePath: this.env.claudePath, configDir: this.env.configDir, fetcher: this.fetcher, now: this.env.now, github: this.extras.discoverGithub },
       Array.isArray(refresh) ? refresh.filter((x): x is string => typeof x === 'string') : [],
     );
     this.discoverIndex = r.index;
