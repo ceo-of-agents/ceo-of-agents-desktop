@@ -25,6 +25,10 @@ import type {
   SimpleResult,
   SkillDetail,
   SkillFileRead,
+  SkillEditRead,
+  SkillSaveResult,
+  NewSkillRequest,
+  NewSkillResult,
   SkillsAccount,
   SourceSkills,
 } from './skills-api';
@@ -918,6 +922,12 @@ export interface CoaApi {
   getSkill(sourceId: string, name: string): Promise<SkillDetail | null>;
   /** One file of a skill, text of the first 200 KB (nothing for a binary file). Only files in the skill's own list are read. */
   readSkillFile(sourceId: string, name: string, relPath: string): Promise<SkillFileRead>;
+  /** A text file of an org skill, a draft or a skill waiting to be added, whole (256 KB at most), with the version token to send back on save. */
+  readSkillFileForEdit(sourceId: string, name: string, relPath: string): Promise<SkillEditRead>;
+  /** Saves one existing text file of an org skill (working tree only), a draft or a skill waiting to be added. `version` is the token `readSkillFileForEdit` gave; `changed` when the file is different on disk now. */
+  saveSkillFile(sourceId: string, name: string, relPath: string, text: string, version: string): Promise<SkillSaveResult>;
+  /** "Write a new skill": creates `SKILL.md` (header built with a YAML serializer) in a new folder of the waiting list. Never overwrites: `exists` comes with a free name. */
+  writeNewSkill(req: NewSkillRequest): Promise<NewSkillResult>;
   /** The account line of the personal area: email and org name for a claude.ai sign-in, else a reason. Read from `claude auth status`; nothing is stored. */
   getSkillsAccount(): Promise<SkillsAccount>;
   /** An org's `company/skills.yaml`, its roles with the assigned skills and their markers, drift against the agent files, drafts and problems. Reads only. */

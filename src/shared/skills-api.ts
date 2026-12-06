@@ -3,6 +3,7 @@
 import type { CheckRecord, CheckStatusResult, ForkState, Skill, SkillFile, SkillSource } from './skills';
 import type { CopyCheck, CopyOrigin, RoleMode, SkillsFileProblem, SkillsProblem } from './skills-yaml';
 import type { AccountProblem } from './skills-import';
+import type { SkillCheckProblem } from './skills-edit';
 
 export type AccountReason = 'not-signed-in' | 'api-key' | 'oauth-token' | 'third-party' | 'sync-off' | 'command-failed';
 
@@ -41,6 +42,29 @@ export interface SkillDetail {
 export type SkillFileRead =
   | { ok: true; path: string; size: number; binary: boolean; /** Text of the first 200 KB; empty for a binary file. */ text: string; truncated: boolean; file: SkillFile }
   | { ok: false; reason: 'notFound' | 'unreadable' };
+
+/** Why a file could not be opened or saved in the editor. */
+export type EditError = 'notEditable' | 'notFound' | 'symlink' | 'unreadable' | 'binary' | 'tooLarge' | 'changed' | 'closedOrg' | 'unknownOrg' | 'orgUnreadable' | 'writeFailed';
+
+/** A text file of a skill for the editor: its whole text (up to 256 KB) and the version token (sha256 of the bytes read) that `saveSkillFile` must send back. */
+export type SkillEditRead = { ok: true; path: string; text: string; version: string } | { ok: false; error: EditError };
+
+export type SkillSaveResult = { ok: true; version: string } | { ok: false; error: EditError };
+
+/** The form of a new skill (`writeNewSkill`). */
+export interface NewSkillRequest {
+  name: string;
+  whatItDoes: string;
+  whenToUse: string;
+  body: string;
+}
+
+export type NewSkillResult =
+  | { ok: true; name: string }
+  | { ok: false; error: 'invalid'; problems: SkillCheckProblem[] }
+  /** A skill of this name is already waiting to be added; `suggestion` is a free name. */
+  | { ok: false; error: 'exists'; suggestion: string }
+  | { ok: false; error: 'writeFailed' };
 
 /** Why an operation did not run or did not finish. */
 export type OpReason =

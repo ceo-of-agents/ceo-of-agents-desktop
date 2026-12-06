@@ -240,20 +240,20 @@ describe('the list', () => {
     expect(rowNames()).toContain('brand-review');
     expect(rowNames()).not.toContain('pdf-tools');
   });
-  it('the Add skill menu: the two imports first, then the draft request and the account page (no "Write a new skill" yet)', async () => {
+  it('the Add skill menu: the two imports, writing a new skill, the draft request and the account page', async () => {
     await mount();
     click(buttonByText('Add skill'));
     await flush();
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((e) => e.textContent?.trim());
-    expect(items).toEqual(['Import from a folder…', 'Import from a link…', 'Ask a chief of staff to draft one…', 'Open your account page']);
-    click(document.querySelectorAll('[role="menuitem"]')[3]);
+    expect(items).toEqual(['Import from a folder…', 'Import from a link…', 'Write a new skill…', 'Ask a chief of staff to draft one…', 'Open your account page']);
+    click(document.querySelectorAll('[role="menuitem"]')[4]);
     expect(coa.openExternal).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/claude\.ai\//));
   });
   it('asking a chief of staff for a draft sends one message to that org and writes nothing', async () => {
     await mount();
     click(buttonByText('Add skill'));
     await flush();
-    click(document.querySelectorAll('[role="menuitem"]')[2]);
+    click(document.querySelectorAll('[role="menuitem"]')[3]);
     await flush();
     typeInto(document.querySelector<HTMLTextAreaElement>('textarea')!, 'How we review a pull request');
     click(buttonByText('Send'));

@@ -156,6 +156,12 @@
 .skills-ask { display: flex; flex-direction: column; gap: var(--sp-4); }
 .skills-field { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-ui); }
 .skills-textarea { height: auto; padding: var(--sp-3); resize: vertical; font: inherit; }
+/* Editor and the new-skill form: a plain text box that keeps the file's own line breaks */
+.skills-edit-text { width: 100%; min-height: 320px; white-space: pre; overflow: auto; font: 400 var(--fs-meta) / var(--lh-meta) var(--mono); tab-size: 2; }
+.skills-edit-body .skills-file-view { display: flex; flex-direction: column; gap: var(--sp-3); }
+.skills-edit-dot { margin-inline-start: auto; font-size: var(--fs-meta); }
+.skills-new-preview { min-height: 160px; max-height: 320px; overflow: auto; padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-m); }
+.skills-new-desc { margin: 0; overflow-wrap: anywhere; }
 
 /* a toast's Undo is a text button, as tall as every control */
 .toast-undo { height: var(--h-control); flex: none; }

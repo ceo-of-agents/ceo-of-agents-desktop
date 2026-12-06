@@ -1,6 +1,6 @@
 // Pure rules for bringing skills in: the limits, what a link may be, the account rules a skill must meet before it can be added to
 // the provider's account, and the local filter of the Discover tab. No file or network access here; `main/skills/` does that.
-import { SKILL_NAME_MAX, isSkillName } from './skills';
+import { SKILL_NAME_MAX, SKILL_NAME_PATTERN } from './skills';
 import type { DiscoverResult } from './skills-api';
 
 /** Limits of every download and every unpacked archive (spec section 9). */
@@ -13,14 +13,48 @@ export const ACCOUNT_DESCRIPTION_MAX = 200;
 
 export type AccountProblem = 'name' | 'description' | 'keys';
 
-/** The account rules for one skill: a name of lower case letters, digits and hyphens (at most 64, without "anthropic" or "claude"), a description of at most 200 characters, only the accepted keys. A skill that breaks them still works in orgs. */
-export function accountProblems(fm: Readonly<Record<string, unknown>>, name: string, description: string): AccountProblem[] {
-  const out: AccountProblem[] = [];
-  const lower = name.toLowerCase();
-  if (!isSkillName(name) || name.length > SKILL_NAME_MAX || lower.includes('anthropic') || lower.includes('claude')) out.push('name');
-  if (description.length > ACCOUNT_DESCRIPTION_MAX) out.push('description');
-  if (Object.keys(fm).some((k) => !ACCOUNT_FRONTMATTER_KEYS.includes(k))) out.push('keys');
+/** One thing a skill breaks: a string key (`skills.edit.check.*`) and the values its text needs. */
+export interface SkillCheckProblem {
+  key: string;
+  values?: Record<string, string | number>;
+}
+
+const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+
+/**
+ * The account rules for the SKILL.md header of a skill waiting to be added to the account: a name of at most 64 characters (lower case
+ * letters, digits and hyphens, without "anthropic" or "claude") that equals the folder name, a description (required, at most
+ * `ACCOUNT_DESCRIPTION_MAX` characters) and only the header keys the account accepts. The limits are the spec's; they are still to be
+ * confirmed against the account's own. A skill that breaks them still works in orgs.
+ */
+export function accountChecks(fm: Readonly<Record<string, unknown>>, folder: string): SkillCheckProblem[] {
+  const out: SkillCheckProblem[] = [];
+  const name = text(fm.name).trim();
+  if (name === '') out.push({ key: 'skills.edit.check.nameMissing' });
+  else {
+    if (name.length > SKILL_NAME_MAX) out.push({ key: 'skills.edit.check.nameLength', values: { max: SKILL_NAME_MAX } });
+    if (!SKILL_NAME_PATTERN.test(name)) out.push({ key: 'skills.edit.check.nameChars' });
+    const lower = name.toLowerCase();
+    if (lower.includes('anthropic') || lower.includes('claude')) out.push({ key: 'skills.edit.check.nameReserved' });
+    if (name !== folder) out.push({ key: 'skills.edit.check.nameFolder', values: { folder } });
+  }
+  const description = text(fm.description).trim();
+  if (description === '') out.push({ key: 'skills.edit.check.descriptionMissing' });
+  else if (description.length > ACCOUNT_DESCRIPTION_MAX) out.push({ key: 'skills.edit.check.descriptionLength', values: { max: ACCOUNT_DESCRIPTION_MAX, count: description.length } });
+  const extra = Object.keys(fm).filter((k) => !ACCOUNT_FRONTMATTER_KEYS.includes(k));
+  if (extra.length > 0) out.push({ key: 'skills.edit.check.keys', values: { keys: extra.join(', ') } });
   return out;
+}
+
+/** The coarse view of `accountChecks` for an import candidate (the name is the folder, so the folder rule never fires). */
+export function accountProblems(fm: Readonly<Record<string, unknown>>, name: string, description: string): AccountProblem[] {
+  const found = new Set<AccountProblem>();
+  for (const p of accountChecks({ ...fm, name, description }, name)) {
+    if (p.key.startsWith('skills.edit.check.name')) found.add('name');
+    else if (p.key.startsWith('skills.edit.check.description')) found.add('description');
+    else if (p.key === 'skills.edit.check.keys') found.add('keys');
+  }
+  return (['name', 'description', 'keys'] as const).filter((k) => found.has(k));
 }
 
 // ---- Links -------------------------------------------------------------------------------------------------------
