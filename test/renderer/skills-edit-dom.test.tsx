@@ -77,6 +77,7 @@ beforeEach(() => {
   notify = vi.fn();
   coa = {
     getSkill: vi.fn(async (sourceId: string, name: string) => ({ skill: view(sourceId, name), body: 'Body', bodyTruncated: false, frontmatter: [] }) as SkillDetail),
+    getRequiredPlugins: vi.fn(async () => [] as string[]),
     readSkillFileForEdit: vi.fn(async (_s: string, _n: string, p: string) => ({ ok: true, path: p, text: p === 'SKILL.md' ? SKILL_MD : 'Rules one\n', version: `sha256:v-${p}` })),
     saveSkillFile: vi.fn(async () => ({ ok: true, version: 'sha256:new' })),
     writeNewSkill: vi.fn(async (req: { name: string }) => ({ ok: true, name: req.name })),

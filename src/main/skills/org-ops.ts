@@ -163,14 +163,19 @@ export const BLOCKING_SET = new Set(['invalidFrontmatter', 'missingName', 'missi
  */
 export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult {
   try {
-    const pre = preflight(deps, req.orgId, req.roleId);
+    // "Copy into an org to adapt it" (`copyOnly`): a plugin skill becomes the org's own copy and is assigned to no role.
+    const copyOnly = req.copyOnly === true;
+    if (!copyOnly && typeof req.roleId !== 'string') return fail('unknownRole');
+    const roleId = req.roleId ?? '';
+    const pre = preflight(deps, req.orgId, copyOnly ? undefined : roleId);
     if (!pre.ok) return pre;
     const { ctx } = pre;
     if (typeof req.sourceId !== 'string' || typeof req.name !== 'string' || !isSkillName(req.name)) return fail('badName');
     if (req.targetName !== undefined && !isSkillName(req.targetName)) return fail('badName');
+    if (copyOnly && !req.sourceId.startsWith('plugin:')) return fail('unknownSource');
     const st = readYamlState(ctx);
     if (st.kind === 'bad') return fail(st.reason);
-    const current = roleSkills(st.parsed, req.roleId);
+    const current = copyOnly ? [] : roleSkills(st.parsed, roleId);
 
     // The org's own skill, or a skill of the same org: assign the folder that is there.
     const ownSource = req.sourceId === `org:${ctx.orgId}`;
@@ -189,7 +194,7 @@ export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult 
       if (!hqFolderExists(ctx.hq, liveRel(req.name))) return fail('unknownSkill');
       roleRef = `org/${req.name}`;
       reusedCopy = true;
-    } else if (plugin && pluginLoadedInOrg(deps.plugins ?? [], plugin.name, ctx.hq)) {
+    } else if (!copyOnly && plugin && pluginLoadedInOrg(deps.plugins ?? [], plugin.name, ctx.hq)) {
       const s = scanSkillFolder({ dir: loc!.dir, folderName: req.name, sourceId: req.sourceId, ref: `plugin/${plugin.name}/${req.name}` });
       if (!s) return fail('unknownSkill');
       roleRef = `plugin/${plugin.name}/${req.name}`;
@@ -224,7 +229,7 @@ export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult 
         const reasons = checkReasons({ files: skill.files, allowedTools: skill.allowedTools, origin: origin.check });
         const check = computeCheckStatus({ reasons, trust: trustOf(origin.check), fingerprint: skill.hash, records: new SkillRecords(deps.env.userDataDir).checksFor('claude', origin.ref) });
         if (check.blocks) return { ok: false, reason: 'blocked', check };
-        if (current.length >= MAX_SKILLS_PER_ROLE && !current.includes(`org/${copyName}`)) return { ok: false, reason: 'full', max: MAX_SKILLS_PER_ROLE };
+        if (!copyOnly && current.length >= MAX_SKILLS_PER_ROLE && !current.includes(`org/${copyName}`)) return { ok: false, reason: 'full', max: MAX_SKILLS_PER_ROLE };
         const m = measureSkillFolder(loc!.dir, loc!.root);
         if (!m.ok) return fail(m.error === 'symlink' ? 'symlink' : m.error === 'tooLarge' ? 'tooLarge' : m.error === 'tooManyFiles' ? 'tooManyFiles' : 'unknownSkill');
         if (m.bytes > LARGE_SKILL_BYTES && !req.confirmLarge) return { ok: false, reason: 'large', bytes: m.bytes };
@@ -256,7 +261,7 @@ export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult 
         if (stored && reasons.length > 0 && !trustOf(origin.check)) rec.check = { status: stored.status as 'passed' | 'allowed', date: stored.date.slice(0, 10), by: stored.by };
         const w = updateSkillsYaml(ctx.hq, [
           { path: ['copies', copyName], apply: (doc) => applyCopy(doc, copyName, rec) },
-          { path: ['roles', req.roleId, 'skills'], expected: req.expectedSkills, apply: (doc) => applyRoleAdd(doc, req.roleId, `org/${copyName}`) },
+          ...(copyOnly ? [] : [{ path: ['roles', roleId, 'skills'], expected: req.expectedSkills, apply: (doc: Parameters<typeof applyRoleAdd>[0]) => applyRoleAdd(doc, roleId, `org/${copyName}`) }]),
         ]);
         if (!w.ok) {
           removeHqFolder(ctx.hq, liveRel(copyName));
@@ -270,18 +275,21 @@ export function connectSkill(deps: OpsDeps, req: ConnectRequest): ConnectResult 
           if (full) records.setOrigin(ctx.orgId, copyName, full);
         }
         createdCopy = true;
-        const agentFile = syncAgentSkills(ctx, req.roleId);
+        const agentFile = copyOnly ? 'none' : syncAgentSkills(ctx, roleId);
         return { ok: true, ref: `org/${copyName}`, name: copyName, createdCopy, reusedCopy, assignedPluginSkill, alreadyAssigned: false, needsPluginFiles, agentFile };
       }
       roleRef = `org/${copyName}`;
     }
 
+    // A copy made to adapt it, or one that was already there: nothing is assigned.
+    if (copyOnly) return { ok: true, ref: roleRef, name: copyName, createdCopy, reusedCopy, assignedPluginSkill, alreadyAssigned: false, needsPluginFiles, agentFile: 'none' };
+
     // Assign only (an own skill, a plugin skill as it is, or a copy that was there).
     if (current.includes(roleRef)) return { ok: true, ref: roleRef, name: copyName, createdCopy, reusedCopy, assignedPluginSkill, alreadyAssigned: true, needsPluginFiles, agentFile: 'unchanged' };
     if (current.length >= MAX_SKILLS_PER_ROLE) return { ok: false, reason: 'full', max: MAX_SKILLS_PER_ROLE };
-    const w = updateSkillsYaml(ctx.hq, [{ path: ['roles', req.roleId, 'skills'], expected: req.expectedSkills, apply: (doc) => applyRoleAdd(doc, req.roleId, roleRef) }]);
+    const w = updateSkillsYaml(ctx.hq, [{ path: ['roles', roleId, 'skills'], expected: req.expectedSkills, apply: (doc) => applyRoleAdd(doc, roleId, roleRef) }]);
     if (!w.ok) return yamlFailure(w);
-    const agentFile = syncAgentSkills(ctx, req.roleId);
+    const agentFile = syncAgentSkills(ctx, roleId);
     return { ok: true, ref: roleRef, name: copyName, createdCopy, reusedCopy, assignedPluginSkill, alreadyAssigned: false, needsPluginFiles, agentFile };
   } catch {
     return fail('writeFailed');

@@ -1,6 +1,7 @@
 // The Skills backend as one object for the IPC handlers: sources, skills with their check status, skill detail and files, the account
 // line, an org's skills, and the org operations. Everything is read from the user's own files and CLI; nothing is ever run (a skill's
 // scripts are only listed and shown as text). The renderer is not trusted: ids, names and paths are checked here before use.
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -17,6 +18,7 @@ import type {
   NewSkillResult,
   SkillEditRead,
   SkillSaveResult,
+  PluginToggleResult,
   CheckRunResult,
   ConnectRequest,
   ConnectResult,
@@ -38,10 +40,12 @@ import type {
   SourceSkills,
 } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
+import { PLUGIN_ID } from '../config';
 import { getSkillsAccount } from './account';
 import { CHECK_DEFAULT_MODEL, CHECK_TIMEOUT_MS, runCheckSession } from './check-run';
 import { createNewSkill } from './create';
 import { addDiscovered, loadCatalog, type DiscoverEntry } from './discover';
+import { deletePendingSkill, requiredPluginIds, setPluginEnabled } from './detail-ops';
 import { httpsFetcher, type Fetcher } from './download';
 import { readForEdit, saveFile } from './edit';
 import { ImportStages } from './import';
@@ -50,7 +54,7 @@ import { bodyOf, parseFrontmatter } from './frontmatter';
 import { addDraftToOrg, applyConnections, connectSkill, deleteDraftFromOrg, disconnectSkill, fixAgentFileFromRecord, setRoleMode, type OpsDeps } from './org-ops';
 import { getOrgSkills } from './org-read';
 import { SkillRecords, type PendingMeta } from './records';
-import { MAX_TEXT_READ, looksBinary, readRegularFile, walkFolder } from './safe-fs';
+import { MAX_TEXT_READ, looksBinary, readRegularFile, realInside, walkFolder } from './safe-fs';
 import { fingerprintOfFolder, scanSkillFolder } from './scan';
 import { buildSources, listPlugins, listSourceSkills, locateSkill, sameNameBetween, type OrgInfo, type PluginInfo, type SkillsEnv } from './sources';
 
@@ -89,6 +93,10 @@ export interface SkillsExtras {
   fetcher?: Fetcher;
   /** The native "open folder" dialog. Without it a folder import is `canceled`. */
   pickFolder?: () => Promise<string | null>;
+  /** Shows a file in the system's file manager (Finder, Explorer): `shell.showItemInFolder` in the app. Without it "Show in Finder" refuses. */
+  reveal?: (file: string) => void;
+  /** The id of the app's own org plugin, which is never turned off (default: the bundled plugin's id). */
+  ownPluginId?: string;
   /** The model a check uses (`COA_MODEL` in development); null: the default small model. */
   model?: () => string | null;
   /** Where temporary folders go (default: the system's). */
@@ -250,6 +258,53 @@ export class SkillsService {
 
   getSkillsAccount(): Promise<SkillsAccount> {
     return getSkillsAccount({ claudePath: this.env.claudePath(), run: this.env.run, configDir: this.env.configDir() });
+  }
+
+  // ---- Detail actions: show in the file manager, plugin on and off, delete a waiting skill ----
+
+  /**
+   * "Show in Finder / Explorer" for a skill on this computer, an org's skill or a draft. The folder comes from the source and the
+   * name, never from a path of the renderer; it must be a plain folder (no link) inside its source's root, and SKILL.md a plain file.
+   * The injected `reveal` gets the SKILL.md file. The account, plugins and waiting skills have no folder to show.
+   */
+  async revealSkill(sourceId: string, name: string): Promise<SimpleResult> {
+    try {
+      const kind = typeof sourceId === 'string' && typeof name === 'string' ? this.sourceKind(sourceId) : null;
+      if (!kind || !['computer', 'org', 'org-draft'].includes(kind)) return { ok: false, reason: 'unknownSource' };
+      if (!this.extras.reveal) return { ok: false, reason: 'writeFailed' };
+      const loc = locateSkill(this.env, sourceId, name, null);
+      if (!loc) return { ok: false, reason: 'unknownSkill' };
+      if (fs.lstatSync(loc.dir).isSymbolicLink() || !fs.lstatSync(loc.dir).isDirectory()) return { ok: false, reason: 'symlink' };
+      if (!realInside(loc.root, loc.dir)) return { ok: false, reason: 'symlink' };
+      // An org's folders must also lie inside its hq (a linked `.claude/skills` is refused).
+      const hq = kind === 'computer' ? null : this.env.orgs().find((o) => o.id === sourceId.slice(sourceId.indexOf(':') + 1))?.hqPath;
+      if (kind !== 'computer' && (!hq || !realInside(hq, loc.dir))) return { ok: false, reason: 'symlink' };
+      const file = path.join(loc.dir, 'SKILL.md');
+      const st = fs.lstatSync(file);
+      if (st.isSymbolicLink() || !st.isFile()) return { ok: false, reason: 'unknownSkill' };
+      this.extras.reveal(file);
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'unknownSkill' };
+    }
+  }
+
+  /** The ids of the installed plugins an org needs (the app's own plugin, or one a role's skills name): their "Turn plugin off" is refused. */
+  async getRequiredPlugins(): Promise<string[]> {
+    return requiredPluginIds(this.env, (await this.plugins()) ?? [], this.extras.ownPluginId ?? PLUGIN_ID);
+  }
+
+  /** "Turn plugin on/off" for the user scope. The id must be one the CLI lists; the list is read again first so it is current. */
+  async setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginToggleResult> {
+    this.invalidatePlugins();
+    const r = await setPluginEnabled(this.env, await this.plugins(), pluginId, enabled, this.extras.ownPluginId ?? PLUGIN_ID);
+    this.invalidatePlugins();
+    return r;
+  }
+
+  /** Deletes a skill waiting to be added: this computer's copy only. */
+  deletePendingSkill(name: string): SimpleResult {
+    return deletePendingSkill(this.env, name);
   }
 
   // ---- Checks (spec 7.6) ----

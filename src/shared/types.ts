@@ -20,6 +20,7 @@ import type {
   ImportStageResult,
   OrgApplyResult,
   OrgSkills,
+  PluginToggleResult,
   SetModeResult,
   SimpleResult,
   SkillDetail,
@@ -939,6 +940,14 @@ export interface CoaApi {
   addDraftToOrg(orgId: OrgId, name: string): Promise<SimpleResult>;
   /** Deletes a draft with its saved original and its origin record. */
   deleteDraftFromOrg(orgId: OrgId, name: string): Promise<SimpleResult>;
+  /** "Show in Finder / Explorer": shows the SKILL.md of a skill on this computer, an org's skill or a draft in the file manager. The folder is found from the source and the name, never from a path. */
+  revealSkill(sourceId: string, name: string): Promise<SimpleResult>;
+  /** The ids of the installed plugins an org needs (the app's own plugin, or one a role's skills name): they cannot be turned off. */
+  getRequiredPlugins(): Promise<string[]>;
+  /** `claude plugin enable|disable <id> --scope user`: the id must be one the CLI lists; a required plugin is never turned off. */
+  setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginToggleResult>;
+  /** Deletes a skill waiting to be added to the account: this computer's copy only. */
+  deletePendingSkill(name: string): Promise<SimpleResult>;
   /** Sets a department's mode (`only-assigned` adds `Skill` to its `disallowedTools`, the other removes it); `needs-tool-grant` when the agent's `tools` lacks `Skill`. */
   setRoleSkillMode(orgId: OrgId, roleId: string, mode: RoleMode): Promise<SetModeResult>;
   /** Applies many connections and disconnections across orgs; one result per org, a failing org does not undo the others. */

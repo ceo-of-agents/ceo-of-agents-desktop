@@ -25,6 +25,8 @@ export interface SkillSource {
   canToggle: boolean;
   orgId?: string;
   pluginId?: string;
+  /** For a plugin: whether it is on at user scope (the scope "Turn plugin on/off" changes); when it is not installed at user scope, the state of its first entry. */
+  pluginEnabled?: boolean;
   /** Set when listing this source failed (the other sources are not affected). A reason code, see `skills.err.*`. */
   error?: string;
 }
