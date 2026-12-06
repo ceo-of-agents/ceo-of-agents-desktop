@@ -19,6 +19,11 @@ export interface ClaudeArgsOptions {
   allowedTools: string[];
   /** Extra folders Claude Code may read (`--add-dir`), each its own argument. */
   addDirs?: string[];
+  /**
+   * The role's assigned skills as a text file (`--append-system-prompt-file`, see skills/session-prompt.ts), only when set. A single-value
+   * flag (not variadic), placed right after `--append-system-prompt`; Claude Code appends both.
+   */
+  appendSystemPromptFile?: string | null;
   /** Rules Claude Code must refuse (from the hq's permissions.deny). */
   disallowedTools?: string[];
 }
@@ -36,6 +41,7 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
     // Always the same text, so it never makes a running session look out of date.
     '--append-system-prompt',
     APP_SESSION_PROMPT,
+    ...(o.appendSystemPromptFile ? ['--append-system-prompt-file', o.appendSystemPromptFile] : []),
     '--permission-mode',
     o.permissionMode,
     '--permission-prompt-tool',
