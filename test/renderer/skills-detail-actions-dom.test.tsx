@@ -244,6 +244,22 @@ describe('copy into an org to adapt it', () => {
     await flush();
     expect(coa.connectSkill).toHaveBeenLastCalledWith({ orgId: 'ACME', sourceId: 'plugin:tools', name: 'intake', copyOnly: true, confirmLarge: true });
   });
+  it('a skill over 20 MB says why it cannot be copied and the Copy button is disabled', async () => {
+    const data = makeData();
+    data.items.find((i) => i.skill.name === 'intake')!.skill.problems = ['tooLarge'];
+    await mount(data);
+    await openDetail('intake');
+    click(buttonByText('Copy into an org to adapt it…'));
+    await flush();
+    const dialog = document.querySelector('.modal')!;
+    expect(dialog.textContent).toContain('This skill is larger than 20 MB, so it cannot be copied into an org.');
+    expect(dialog.textContent).not.toContain('has problems that must be fixed first');
+    const copy = buttonByText('Copy', dialog)!;
+    expect(copy.disabled).toBe(true);
+    click(copy);
+    await flush();
+    expect(coa.connectSkill).not.toHaveBeenCalled();
+  });
   it('a closed org cannot be picked, and another refusal is shown in the dialog', async () => {
     await mount(makeData({ orgs: [acme(true), orgData('BOLT', 'BOLT', orgSkills('BOLT'))] }));
     await openDetail('intake');

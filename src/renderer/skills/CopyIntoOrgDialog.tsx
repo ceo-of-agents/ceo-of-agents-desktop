@@ -25,6 +25,8 @@ export function CopyIntoOrgDialog({ item, data, onClose, onNotify }: { item: Ski
   const [error, setError] = useState<string | null>(null);
 
   const org = orgs.find((o) => o.id === orgId);
+  // Over the hard cap: nothing can be copied, so say why and offer no Copy.
+  const tooLarge = item.skill.problems.includes('tooLarge');
   const send = async (extra: Partial<ConnectRequest> = {}) => {
     if (!org) return;
     setBusy(true);
@@ -97,6 +99,11 @@ export function CopyIntoOrgDialog({ item, data, onClose, onNotify }: { item: Ski
                 </Button>
               </div>
             )}
+            {tooLarge && (
+              <div className="skills-plate attention" role="alert">
+                {t('skills.copyInto.tooLarge')}
+              </div>
+            )}
             {error && (
               <div className="skills-plate attention" role="alert">
                 {error}
@@ -107,7 +114,7 @@ export function CopyIntoOrgDialog({ item, data, onClose, onNotify }: { item: Ski
               <div className="row end">
                 <Button onClick={onClose}>{t('skills.cancel')}</Button>
                 {step.kind === 'pick' && (
-                  <Button variant="primary" disabled={!org || busy} loading={busy} onClick={() => void send()}>
+                  <Button variant="primary" disabled={!org || busy || tooLarge} loading={busy} onClick={() => void send()}>
                     {t('skills.copyInto.yes')}
                   </Button>
                 )}
