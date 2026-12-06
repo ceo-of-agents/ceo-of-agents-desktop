@@ -19,7 +19,7 @@ import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
-import type { ConnectRequest, ConnectionPlan, DisconnectRequest } from '../shared/skills-api';
+import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
 import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
@@ -208,6 +208,9 @@ export function registerIpc(d: IpcDeps): void {
     h('listSkills', (sourceId: string) => skills.listSkills(sourceId));
     h('getSkill', (sourceId: string, name: string) => skills.getSkill(sourceId, name));
     h('readSkillFile', (sourceId: string, name: string, relPath: string) => skills.readSkillFile(sourceId, name, relPath));
+    h('readSkillFileForEdit', (sourceId: string, name: string, relPath: string) => skills.readSkillFileForEdit(sourceId, name, relPath));
+    h('saveSkillFile', (sourceId: string, name: string, relPath: string, text: string, version: string) => skills.saveSkillFile(sourceId, name, relPath, text, version));
+    h('writeNewSkill', (req: NewSkillRequest) => skills.writeNewSkill(req));
     h('getSkillsAccount', () => skills.getSkillsAccount());
     h('getOrgSkills', (orgId: OrgId) => skills.getOrgSkills(orgId));
     h('connectSkill', (req: ConnectRequest) => skills.connectSkill(req));

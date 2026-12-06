@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => rm(e.tmp));
 
-const NAMES = ['listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift'];
+const NAMES = ['listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'readSkillFileForEdit', 'saveSkillFile', 'writeNewSkill', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift'];
 
 describe('skills IPC', () => {
   it('registers every channel', () => {
@@ -42,6 +42,18 @@ describe('skills IPC', () => {
     expect(await call('readSkillFile', 'computer', 'notes', 'ref/a.md')).toMatchObject({ ok: true, text: 'Hello', binary: false });
     for (const p of ['../../x', '/etc/passwd', 'ref/../../x', 'nope.md', 'a\0b']) expect(await call('readSkillFile', 'computer', 'notes', p)).toMatchObject({ ok: false, reason: 'notFound' });
     expect(await call('readSkillFile', 'computer', '../notes', 'SKILL.md')).toMatchObject({ ok: false });
+  });
+  it('edit and write channels: a saved file lands, hostile arguments give typed results', async () => {
+    makeSkill(path.join(e.hqs[0].hqPath, '.claude', 'skills'), 'notes', { files: { 'a.md': 'one' } });
+    const r = (await call('readSkillFileForEdit', 'org:ACME', 'notes', 'a.md')) as unknown as { ok: boolean; version: string };
+    expect(r.ok).toBe(true);
+    expect(await call('saveSkillFile', 'org:ACME', 'notes', 'a.md', 'two', r.version)).toMatchObject({ ok: true });
+    expect(await call('saveSkillFile', 'org:ACME', 'notes', '../../org.yaml', 'x', r.version)).toMatchObject({ ok: false });
+    expect(await call('saveSkillFile', null, undefined, 5, {}, [])).toMatchObject({ ok: false });
+    expect(await call('readSkillFileForEdit', {}, [], null)).toMatchObject({ ok: false });
+    expect(await call('writeNewSkill', null)).toMatchObject({ ok: false, error: 'invalid' });
+    expect(await call('writeNewSkill', { name: 'fresh', whatItDoes: 'Does a thing.', whenToUse: '', body: '' })).toMatchObject({ ok: true, name: 'fresh' });
+    expect(await call('writeNewSkill', { name: 'fresh', whatItDoes: 'Does a thing.', whenToUse: '', body: '' })).toMatchObject({ ok: false, error: 'exists', suggestion: 'fresh-2' });
   });
   it('bad arguments never throw', async () => {
     expect(await call('listSkills', 5)).toMatchObject({ error: 'unknownSource', skills: [] });

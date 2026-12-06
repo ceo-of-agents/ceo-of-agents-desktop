@@ -3,7 +3,7 @@ import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { ChevronDown, ExternalLink, FolderOpen, Link, MessageSquare, Plus, Search } from '../icons';
+import { ChevronDown, ExternalLink, FileText, FolderOpen, Link, MessageSquare, Plus, Search } from '../icons';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
@@ -13,10 +13,11 @@ import { AskDraftDialog } from './AskDraftDialog';
 import { ConnectDialog } from './ConnectDialog';
 import { DiscoverTab } from './DiscoverTab';
 import { DoneDialog, LinkDialog, PickDialog, type DoneInfo, type StagedImport } from './ImportDialogs';
+import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
 import { SkillsFilters, SkillsList } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
-import { NO_FILTERS, accountLine, candidateSelectable, importReasonText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import { NO_FILTERS, accountLine, addedLine, candidateSelectable, importReasonText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 interface Props {
@@ -86,6 +87,9 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('list');
   const [linkOpen, setLinkOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  /** A skill just written: opened as soon as the waiting list has been read again. */
+  const [openNew, setOpenNew] = useState<string | null>(null);
   const [staged, setStaged] = useState<StagedImport | null>(null);
   const [done, setDone] = useState<DoneInfo | null>(null);
   /** Skills just added, waiting to be connected one after the other ("Connect…" in the summary). */
@@ -155,6 +159,15 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
     setQueue(rest);
     setConnectKey(rest.length ? pendingKey(rest[0]) : null);
   };
+  // A skill just written opens once the waiting list has been read again and has it.
+  useEffect(() => {
+    if (!openNew) return;
+    const item = data.items.find((i) => i.key === pendingKey(openNew));
+    if (!item) return;
+    setOpenNew(null);
+    setTab('list');
+    setRoute({ kind: 'detail', key: item.key, focusCheck: false });
+  }, [openNew, data.items]);
   // A skill that is gone (a draft just added or deleted) sends the detail back to the list.
   useEffect(() => {
     if (route.kind === 'detail' && loaded && !detailItem) setRoute({ kind: 'list' });
@@ -231,6 +244,12 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                       <span className="add-menu-title">{t('skills.add.link')}</span>
                     </span>
                   </button>
+                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setNewOpen(true))}>
+                    <FileText className="add-menu-icon" />
+                    <span className="add-menu-text">
+                      <span className="add-menu-title">{t('skills.add.new')}</span>
+                    </span>
+                  </button>
                   <button role="menuitem" className="add-menu-item" onClick={pick(() => setAskOpen(true))}>
                     <MessageSquare className="add-menu-icon" />
                     <span className="add-menu-text">
@@ -257,6 +276,17 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           onStaged={(st) => {
             setLinkOpen(false);
             setStaged(st);
+          }}
+        />
+      )}
+      {newOpen && (
+        <NewSkillDialog
+          onClose={() => setNewOpen(false)}
+          onCreated={(name) => {
+            setNewOpen(false);
+            data.reloadSource('personal-pending');
+            onNotify(addedLine([{ name, accountProblems: [] }]));
+            setOpenNew(name);
           }}
         />
       )}

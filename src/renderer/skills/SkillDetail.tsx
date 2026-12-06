@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight, ExternalLink, FileCode, File as FileIcon, Fo
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
+import { SkillEditor } from './SkillEditor';
 import { Chip, OrgTile, RoleAvatar, SkillChips } from './parts';
 import {
   blocksConnect,
@@ -63,6 +64,7 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [allowOpen, setAllowOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -218,6 +220,21 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const runnable = canRunCheck(item);
   const showCheck = connectable && (skill.check.reasons.length > 0 || !!item.copy?.check);
 
+  const editable = ['org', 'org-draft', 'personal-pending'].includes(item.source.kind);
+  if (editing) {
+    return (
+      <SkillEditor
+        item={item}
+        onNotify={onNotify}
+        onClose={() => setEditing(false)}
+        onSaved={() => {
+          data.reloadSource(item.source.id);
+          if (item.source.orgId) data.reloadOrg(item.source.orgId);
+        }}
+      />
+    );
+  }
+
   return (
     <article className="skills-detail" aria-labelledby="skill-title">
       <header className="skills-detail-head">
@@ -225,6 +242,11 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
         <SkillChips item={item} />
         <p className="skills-detail-desc">{skill.description}</p>
         <div className="skills-actions">
+          {editable && (
+            <Button disabled={org?.skills?.closed === true} onClick={() => setEditing(true)}>
+              {t('skills.edit')}
+            </Button>
+          )}
           {connectable && (
             <Button variant="primary" onClick={() => (blocked ? checkRef.current?.scrollIntoView?.({ block: 'start' }) : onConnect(item))} disabled={problems.length > 0}>
               {blocked ? t('skills.checkFirst') : t('skills.connect')}

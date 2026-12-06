@@ -14,7 +14,7 @@ import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { SkillSource } from '../../src/shared/skills';
-import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
+import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
 // ---------- selectors (one place) ----------
 
@@ -114,7 +114,7 @@ export interface SceneState {
   /** "Create a new org": what `setupData` and `pickSetupFolder` return (default: the plugin sample and an empty folder). */
   setup?: { dataError?: string; pick?: SetupFolderPick };
   /** The Skills view's data: the sources, each source's skills, each org's skills file, the account line and the details (`getSkill`, keyed `<source id>|<folder>`). */
-  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; discover?: DiscoverCatalog; importStage?: ImportStageResult };
+  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; editFiles?: Record<string, SkillEditRead>; discover?: DiscoverCatalog; importStage?: ImportStageResult };
   /** The contextual tip (`getTips`) shown under Departments in the side panel (none: no tip, no box). */
   tip?: Tip | null;
 }
@@ -1931,6 +1931,13 @@ export function buildScenes(): Scene[] {
   };
   scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.skills-pick' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({ importStage });
+  // The editor of a skill waiting to be added: its text, and the live checks for the account.
+  scenes.push(skillsOrg('skills-edit', [...skillsSteps, { click: { selector: '.skills-name', text: 'meeting-notes', index: 0 } }, { waitFor: '.skills-detail' }, { click: { selector: 'button', text: 'Edit', index: 0 } }, { waitFor: '.skills-edit-text' }, { wait: 300 }]));
+  scenes[scenes.length - 1].state.skills = skillsState({
+    editFiles: { 'personal-pending|meeting-notes|SKILL.md': { ok: true, path: 'SKILL.md', version: 'sha256:shot', text: '---\nname: meeting-notes\ndescription: Write short minutes with decisions and owners.\nargument-hint: topic\n---\n\n# Meeting notes\n\n1. List the decisions.\n2. Name an owner for each action.\n' } },
+  });
+  // The form for a new skill.
+  scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.skills-ask' }, { wait: 300 }]));
   // The org chart with "Show skills" on: count labels under every role, the pills in a band with their dashed links, markers on the way.
   {
     const own = skillsState();

@@ -57,7 +57,7 @@ interface Ctx {
 }
 
 /** The org, its facts and the closed check, shared by every write. */
-function preflight(deps: OpsDeps, orgId: string, roleId?: string): { ok: true; ctx: Ctx } | OpFailure {
+export function preflight(deps: OpsDeps, orgId: string, roleId?: string): { ok: true; ctx: Ctx } | OpFailure {
   const org = typeof orgId === 'string' ? deps.env.orgs().find((o) => o.id === orgId) : undefined;
   if (!org) return fail('unknownOrg');
   const f = readOrgFacts(org.hqPath);

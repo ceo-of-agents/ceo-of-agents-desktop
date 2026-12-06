@@ -13,6 +13,10 @@ import {
 } from '../../shared/skills';
 import type {
   AllowResult,
+  NewSkillRequest,
+  NewSkillResult,
+  SkillEditRead,
+  SkillSaveResult,
   CheckRunResult,
   ConnectRequest,
   ConnectResult,
@@ -36,8 +40,10 @@ import type {
 import type { RoleMode } from '../../shared/skills-yaml';
 import { getSkillsAccount } from './account';
 import { CHECK_DEFAULT_MODEL, CHECK_TIMEOUT_MS, runCheckSession } from './check-run';
+import { createNewSkill } from './create';
 import { addDiscovered, loadCatalog, type DiscoverEntry } from './discover';
 import { httpsFetcher, type Fetcher } from './download';
+import { readForEdit, saveFile } from './edit';
 import { ImportStages } from './import';
 import { pendingOrigin } from './pending-origin';
 import { bodyOf, parseFrontmatter } from './frontmatter';
@@ -225,6 +231,21 @@ export class SkillsService {
     const skill = scanSkillFolder({ dir: loc.dir, folderName: name, sourceId, ref: '' });
     const file = skill?.files.find((x) => x.path === relPath) ?? { path: relPath, size: f.size, isScript: false, binary };
     return { ok: true, path: relPath, size: f.size, binary, text: binary ? '' : r.bytes.toString('utf8'), truncated: r.truncated, file };
+  }
+
+  /** A text file of an org skill, a draft or a skill waiting to be added, for the editor (whole, 256 KB at most) with its version token. */
+  async readSkillFileForEdit(sourceId: string, name: string, relPath: string): Promise<SkillEditRead> {
+    return readForEdit(this.env, sourceId, name, relPath);
+  }
+
+  /** Saves one existing text file (see `saveFile`). Writes the working tree only; an org's chief of staff sends it. */
+  async saveSkillFile(sourceId: string, name: string, relPath: string, text: string, version: string): Promise<SkillSaveResult> {
+    return saveFile(this.env, sourceId, name, relPath, text, version);
+  }
+
+  /** "Write a new skill": a new folder in the waiting list with a `SKILL.md` built from the form. */
+  async writeNewSkill(req: NewSkillRequest): Promise<NewSkillResult> {
+    return createNewSkill(this.records, req);
   }
 
   getSkillsAccount(): Promise<SkillsAccount> {
