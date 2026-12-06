@@ -32,8 +32,7 @@ const flush = async () => {
     for (let i = 0; i < 4; i++) await Promise.resolve();
   });
 };
-const mount = async (data: SkillsData) => {
-  const facts = { ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' };
+const mount = async (data: SkillsData, facts: typeof EMPTY_FACTS = { ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' }) => {
   act(() =>
     root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={facts} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never }} />),
   );
@@ -95,12 +94,34 @@ describe('Bring your skills on the done screen', () => {
     expect(beforeConnect).not.toHaveBeenCalled();
   });
 
-  it('a link opens the link dialog', async () => {
+  it('a link opens the link dialog and submitting a URL imports from it', async () => {
+    coa.importSkillsFromLink.mockResolvedValue({ ok: false, reason: 'unreachable' });
     await mount(makeData());
     click(buttonByText('Import from a link…'));
     await flush();
-    expect(document.querySelector('input[type="url"], input[type="text"]')).toBeTruthy();
-    expect(host.ownerDocument.body.textContent).toContain('link');
+    const dialog = document.querySelector('[role="dialog"][aria-label="Import from a link"]')!;
+    expect(dialog).toBeTruthy();
+    expect(dialog.querySelector('h2')?.textContent).toBe('Import from a link');
+    const input = dialog.querySelector<HTMLInputElement>('input[type="url"]')!;
+    expect(input).toBeTruthy();
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, ' https://github.com/acme/skills ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(coa.importSkillsFromLink).toHaveBeenCalledWith('https://github.com/acme/skills');
+  });
+
+  it.each([
+    ['no commit yet', { ...EMPTY_FACTS, pluginEnabled: true }],
+    ['plugin not enabled', { ...EMPTY_FACTS, commit: 'a1b2c3d' }],
+  ])('is hidden while the setup is incomplete (%s)', async (_n, facts) => {
+    await mount(makeData(['alpha']), facts);
+    expect(host.textContent).not.toContain('Bring your skills');
+    expect(buttonByText('Connect…')).toBeUndefined();
   });
 
   it('shows the skills already on the account and Connect… registers the org, then opens the connect dialog', async () => {

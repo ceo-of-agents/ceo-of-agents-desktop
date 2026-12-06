@@ -78,7 +78,7 @@ export function DoneView({ name, cosName, folder, facts, todoCount, message, err
         {facts.commit ? <Item kind="done">{t('createOrg.done.saved', { commit: facts.commit })}</Item> : <Item kind="action">{t('createOrg.done.savedNo')}</Item>}
         <Item kind="done">{t('createOrg.done.todos', { count: todoCount })}</Item>
       </ul>
-      {skills && <BringSkills {...skills} />}
+      {skills && !incomplete && <BringSkills {...skills} />}
       {error && <p className="error-text">{error}</p>}
       <div className="co-run-actions">
         <Button variant="primary" loading={opening} loadingLabel={t('createOrg.opening')} onClick={onOpen}>
