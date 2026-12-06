@@ -1,11 +1,17 @@
 // Downloads for the Skills area. Main is the only place that fetches; every fetch goes through a `Fetcher`, which tests replace
 // with a fake (no test ever reaches the network). Rules for the real one: https only, public host names only (no IP addresses, no
-// credentials in the URL, default port), redirects followed by hand and checked the same way, a size cap on the body, a timeout,
-// no cookies and no tokens. Endpoints used by the Skills area (also listed in CLAUDE.md): `codeload.github.com` for zips of a
+// credentials in the URL, default port), and the name must resolve only to public addresses (a mix of public and private answers is
+// refused). The connection is pinned to the address that was checked (custom `lookup`; the certificate is still checked against the
+// host name). Redirects are followed by hand and every hop is checked the same way before connecting, a size cap on the body, a
+// timeout, no cookies and no tokens. Endpoints used by the Skills area (also listed in CLAUDE.md): `codeload.github.com` for zips of a
 // GitHub repository at a ref, `raw.githubusercontent.com` for a marketplace file, and the address of a `.zip` or `.skill` the user pasted.
 import { createHash } from 'node:crypto';
+import dns from 'node:dns';
+import https from 'node:https';
+import type net from 'node:net';
 import { IMPORT_MAX_BYTES, IMPORT_MAX_FILES, githubZipUrl, isFetchableUrl, parseImportLink, type ParsedLink } from '../../shared/skills-import';
 import type { DownloadReason } from '../../shared/skills-api';
+import { pickPinnedAddress, pinnedLookup, type PinnedTarget } from './address-guard';
 import { ArchiveFailure, extractEntries, listEntryPaths, readZip, type ArchiveInfo } from './archive';
 
 export type FetchFailReason = 'network' | 'timeout' | 'notFound' | 'badStatus' | 'tooLarge' | 'redirect' | 'notHttps' | 'badHost';
@@ -21,65 +27,110 @@ const MAX_REDIRECTS = 4;
 /** What a zip may unpack to before it is refused as a bomb (the extraction itself is capped at 20 MB of chosen files). */
 export const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
 
-/** The real fetcher: Node's `fetch` with manual redirects. */
-export const httpsFetcher: Fetcher = async (url, opts) => {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs);
-  try {
-    let cur = url;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      let u: URL;
-      try {
-        u = new URL(cur);
-      } catch {
-        return { ok: false, reason: 'network' };
+/** What one network hop returns: the status line, the headers the loop needs and the body (read up to the cap). */
+export type HopResult = { kind: 'response'; status: number; location?: string; bytes?: Buffer } | { kind: 'tooLarge' };
+export type HopFn = (u: URL, pinned: PinnedTarget, opts: { maxBytes: number; signal: AbortSignal }) => Promise<HopResult>;
+export type ResolveFn = (host: string) => Promise<Array<{ address: string; family: number }>>;
+
+const defaultResolve: ResolveFn = (host) => dns.promises.lookup(host, { all: true, verbatim: true });
+
+/** The options of the real request: the connection goes to the pinned address (custom `lookup`) while `hostname` stays the original name, so SNI and certificate checks use it. */
+export function hopRequestOptions(u: URL, pinned: PinnedTarget, signal: AbortSignal): https.RequestOptions {
+  return {
+    hostname: u.hostname,
+    port: 443,
+    path: u.pathname + u.search,
+    method: 'GET',
+    agent: false,
+    lookup: pinnedLookup(pinned.address, pinned.family) as unknown as net.LookupFunction,
+    signal,
+    headers: { 'user-agent': 'ceo-of-agents-desktop', accept: '*/*', 'accept-encoding': 'identity' },
+  };
+}
+
+const realHop: HopFn = (u, pinned, opts) =>
+  new Promise<HopResult>((resolve, reject) => {
+    const req = https.request(hopRequestOptions(u, pinned, opts.signal), (res) => {
+      const status = res.statusCode ?? 0;
+      const location = typeof res.headers.location === 'string' ? res.headers.location : undefined;
+      if (status < 200 || status >= 300) {
+        res.destroy();
+        resolve({ kind: 'response', status, location });
+        return;
       }
-      if (u.protocol !== 'https:') return { ok: false, reason: 'notHttps' };
-      if (!isFetchableUrl(u)) return { ok: false, reason: 'badHost' };
-      const res = await fetch(u, { redirect: 'manual', signal: ctl.signal, credentials: 'omit', headers: { 'user-agent': 'ceo-of-agents-desktop', accept: '*/*' } });
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        await res.body?.cancel().catch(() => undefined);
-        if (!loc) return { ok: false, reason: 'redirect' };
-        cur = new URL(loc, u).toString();
-        continue;
-      }
-      if (res.status === 404 || res.status === 410) {
-        await res.body?.cancel().catch(() => undefined);
-        return { ok: false, reason: 'notFound', status: res.status };
-      }
-      if (res.status < 200 || res.status >= 300) {
-        await res.body?.cancel().catch(() => undefined);
-        return { ok: false, reason: 'badStatus', status: res.status };
-      }
-      const declared = Number(res.headers.get('content-length'));
+      const declared = Number(res.headers['content-length']);
       if (Number.isFinite(declared) && declared > opts.maxBytes) {
-        await res.body?.cancel().catch(() => undefined);
-        return { ok: false, reason: 'tooLarge' };
+        res.destroy();
+        resolve({ kind: 'tooLarge' });
+        return;
       }
-      if (!res.body) return { ok: true, status: res.status, bytes: Buffer.alloc(0), url: u.toString() };
       const chunks: Buffer[] = [];
       let total = 0;
-      const reader = res.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.length;
+      res.on('data', (c: Buffer) => {
+        total += c.length;
         if (total > opts.maxBytes) {
-          await reader.cancel().catch(() => undefined);
-          return { ok: false, reason: 'tooLarge' };
+          res.destroy();
+          resolve({ kind: 'tooLarge' });
+          return;
         }
-        chunks.push(Buffer.from(value));
+        chunks.push(c);
+      });
+      res.on('end', () => resolve({ kind: 'response', status, location, bytes: Buffer.concat(chunks) }));
+      res.on('error', reject);
+      res.on('aborted', () => reject(new Error('aborted')));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+
+/** Builds a fetcher. Per hop, in order: URL rules, then the host is resolved and every answer must be public, then the connection is pinned to the first answer. A redirect target goes through all of it before anything connects to it. */
+export function createHttpsFetcher(deps: { resolve?: ResolveFn; hop?: HopFn } = {}): Fetcher {
+  const resolveHost = deps.resolve ?? defaultResolve;
+  const hopFn = deps.hop ?? realHop;
+  return async (url, opts) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), opts.timeoutMs);
+    try {
+      let cur = url;
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        let u: URL;
+        try {
+          u = new URL(cur);
+        } catch {
+          return { ok: false, reason: 'network' };
+        }
+        if (u.protocol !== 'https:') return { ok: false, reason: 'notHttps' };
+        if (!isFetchableUrl(u)) return { ok: false, reason: 'badHost' };
+        let answers: Array<{ address: string; family: number }>;
+        try {
+          answers = await resolveHost(u.hostname);
+        } catch {
+          return { ok: false, reason: ctl.signal.aborted ? 'timeout' : 'network' };
+        }
+        const pinned = pickPinnedAddress(answers);
+        if (!pinned.ok) return { ok: false, reason: 'badHost' };
+        const res = await hopFn(u, { address: pinned.address, family: pinned.family }, { maxBytes: opts.maxBytes, signal: ctl.signal });
+        if (res.kind === 'tooLarge') return { ok: false, reason: 'tooLarge' };
+        if (res.status >= 300 && res.status < 400) {
+          if (!res.location) return { ok: false, reason: 'redirect' };
+          cur = new URL(res.location, u).toString();
+          continue;
+        }
+        if (res.status === 404 || res.status === 410) return { ok: false, reason: 'notFound', status: res.status };
+        if (res.status < 200 || res.status >= 300) return { ok: false, reason: 'badStatus', status: res.status };
+        return { ok: true, status: res.status, bytes: res.bytes ?? Buffer.alloc(0), url: u.toString() };
       }
-      return { ok: true, status: res.status, bytes: Buffer.concat(chunks), url: u.toString() };
+      return { ok: false, reason: 'redirect' };
+    } catch {
+      return { ok: false, reason: ctl.signal.aborted ? 'timeout' : 'network' };
+    } finally {
+      clearTimeout(timer);
     }
-    return { ok: false, reason: 'redirect' };
-  } catch {
-    return { ok: false, reason: ctl.signal.aborted ? 'timeout' : 'network' };
-  } finally {
-    clearTimeout(timer);
-  }
-};
+  };
+}
+
+/** The real fetcher: `node:https` with manual redirects and a pinned connection. */
+export const httpsFetcher: Fetcher = createHttpsFetcher();
 
 export const toDownloadReason = (r: FetchFailReason): DownloadReason => r;
 
