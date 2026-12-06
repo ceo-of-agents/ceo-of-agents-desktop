@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { dict, own } from '../../shared/own';
-import { OFFICIAL_MARKETPLACES, TRUSTED_PLUGINS, type Skill, type SkillProvenance, type SkillSource } from '../../shared/skills';
+import { isTrustedSource, marketplaceRepoOf, type Skill, type SkillProvenance, type SkillSource } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { userConfigDir } from '../hq/user-agent';
 import { run as defaultRun, type Runner } from '../system/exec';
@@ -182,10 +182,30 @@ export interface PluginInfo {
   official: boolean;
 }
 
-export const isOfficialPlugin = (name: string, marketplace: string): boolean => OFFICIAL_MARKETPLACES.includes(marketplace) || TRUSTED_PLUGINS.includes(name);
+/**
+ * Marketplace name -> verified GitHub repo (`owner/repo`, lowercase), from Claude Code's `<configDir>/plugins/known_marketplaces.json`.
+ * Entries whose source is not a GitHub repo are left out. A missing or invalid file gives an empty map.
+ */
+export function readKnownMarketplaces(configDir: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const f = readRegularFile(path.join(configDir, 'plugins', 'known_marketplaces.json'), 1024 * 1024);
+  if (!f || f.truncated) return out;
+  let doc: unknown;
+  try {
+    doc = JSON.parse(f.bytes.toString('utf8'));
+  } catch {
+    return out;
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return out;
+  for (const name of Object.keys(doc).slice(0, 1000)) {
+    const repo = marketplaceRepoOf(own(obj(own(doc as Record<string, unknown>, name)), 'source'));
+    if (repo) out.set(name, repo);
+  }
+  return out;
+}
 
-/** Parses the JSON of `claude plugin list --json`; entries without an id or an absolute install path are dropped. */
-export function parsePluginList(raw: string): PluginInfo[] | null {
+/** Parses the JSON of `claude plugin list --json` (`official` comes from the marketplace's verified source in `markets`, never from names); entries without an id or an absolute install path are dropped. */
+export function parsePluginList(raw: string, markets: ReadonlyMap<string, string> = new Map()): PluginInfo[] | null {
   let doc: unknown;
   try {
     doc = JSON.parse(raw);
@@ -202,7 +222,7 @@ export function parsePluginList(raw: string): PluginInfo[] | null {
     const at = id.lastIndexOf('@');
     const name = at > 0 ? id.slice(0, at) : id;
     const marketplace = at > 0 ? id.slice(at + 1) : '';
-    const info: PluginInfo = { id, name, marketplace, installPath, scope: text(own(o, 'scope'), 40) ?? 'user', enabled: own(o, 'enabled') !== false, official: isOfficialPlugin(name, marketplace) };
+    const info: PluginInfo = { id, name, marketplace, installPath, scope: text(own(o, 'scope'), 40) ?? 'user', enabled: own(o, 'enabled') !== false, official: isTrustedSource(name, markets.get(marketplace)) };
     const version = text(own(o, 'version'), 100);
     if (version) info.version = version;
     const projectPath = text(own(o, 'projectPath'), 4096);
@@ -217,7 +237,7 @@ export async function listPlugins(env: SkillsEnv, cwd: string = os.tmpdir()): Pr
   try {
     const r = await env.run(env.claudePath(), ['plugin', 'list', '--json'], { cwd, timeoutMs: 30000 });
     if (r.error || r.code !== 0) return null;
-    return parsePluginList(r.stdout);
+    return parsePluginList(r.stdout, readKnownMarketplaces(env.configDir()));
   } catch {
     return null;
   }
