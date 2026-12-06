@@ -93,6 +93,16 @@ export class SkillRecords {
     return writeFileAtomic(this.checksFile, JSON.stringify({ version: 1, records }, null, 2));
   }
 
+  /** Drops the stored result for this provider, reference and fingerprint (nothing else). True when the file is written or there was nothing to drop. */
+  removeCheck(provider: string, ref: string, fingerprint: string): boolean {
+    const all = this.readChecks();
+    const key = checkKey(provider, ref, fingerprint);
+    if (!Object.hasOwn(all, key)) return true;
+    const records = dict<unknown>();
+    for (const [k, v] of Object.entries(all)) if (k !== key) records[k] = v;
+    return writeFileAtomic(this.checksFile, JSON.stringify({ version: 1, records }, null, 2));
+  }
+
   /** The full folder path an org copy's original was copied from, on this computer; undefined when not known. */
   getOrigin(orgId: string, skillName: string): string | undefined {
     const v = own(obj(own(obj(readJsonFile<unknown>(this.originsFile, null)), 'origins')), orgId);

@@ -117,6 +117,9 @@ export type DisconnectResult =
 
 export type SimpleResult = { ok: true } | OpFailure;
 
+/** Turning a plugin on or off (user scope). `requiredPlugin`: an org needs it, so it is never turned off. */
+export type PluginToggleResult = { ok: true; enabled: boolean } | { ok: false; reason: 'unknownPlugin' | 'requiredPlugin' | 'commandFailed' };
+
 export type SetModeResult =
   | { ok: true; mode: RoleMode; agentFile: AgentFileResult }
   /** The agent file's `tools` list exists and lacks `Skill`: switching to "assigned plus on demand" would add a tool, which is a grant (a decision card), so nothing is written. */
@@ -125,7 +128,8 @@ export type SetModeResult =
 
 export interface ConnectRequest {
   orgId: string;
-  roleId: string;
+  /** Not needed with `copyOnly`. */
+  roleId?: string;
   /** Where the skill is now: a source id (`personal`, `computer`, `plugin:<id>`, `personal-pending`, `org:<org id>`) and the skill's folder name. */
   sourceId: string;
   name: string;
@@ -133,6 +137,8 @@ export interface ConnectRequest {
   targetName?: string;
   /** Confirms a copy over 5 MB. */
   confirmLarge?: boolean;
+  /** "Copy into an org to adapt it": only for a plugin skill. Makes the org's copy (always a copy, even for a plugin the org loads) and assigns it to no role, so `roleId` is not needed. */
+  copyOnly?: boolean;
   /** The role's `skills` list the caller saw; another list on disk is a `conflict`. */
   expectedSkills?: string[];
 }
@@ -147,7 +153,7 @@ export interface DisconnectRequest {
 export interface ConnectionPlan {
   orgId: string;
   disconnect: Array<{ roleId: string; ref: string }>;
-  connect: Array<Omit<ConnectRequest, 'orgId'>>;
+  connect: Array<Omit<ConnectRequest, 'orgId' | 'roleId'> & { roleId: string }>;
 }
 
 export interface OrgApplyResult {
