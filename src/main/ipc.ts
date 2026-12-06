@@ -13,9 +13,13 @@ import type { AppUpdater } from './system/app-update';
 import { ConnectorEditor } from './org/connector-editor';
 import { readLocalConnectors } from './hq/local-connectors';
 import { run } from './system/exec';
+import { SkillsService } from './skills/service';
+import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
+import type { ConnectRequest, ConnectionPlan, DisconnectRequest } from '../shared/skills-api';
+import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
 import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
@@ -32,6 +36,10 @@ export interface IpcDeps {
   setWaitingFocusAvailable?: (available: boolean) => void;
   /** The app's own update. */
   appUpdate: AppUpdater;
+  /** The app's data folder (`<userData>`), for the Skills backend's own files. Without it (and without `skills`) the skills methods are not registered. */
+  userDataDir?: string;
+  /** The Skills backend; made from `userDataDir` when not given (tests inject one on temp folders). */
+  skills?: SkillsService;
 }
 
 export function registerIpc(d: IpcDeps): void {
@@ -48,6 +56,13 @@ export function registerIpc(d: IpcDeps): void {
     },
     changed: (orgId) => d.emit({ type: 'connectors', orgId }),
   });
+  // Skills: the orgs are read from the manager (cached for a moment: one skills call asks for them several times).
+  let orgCache: { at: number; list: Array<{ id: string; name: string; hqPath: string }> } | null = null;
+  const skillOrgs = () => {
+    if (!orgCache || Date.now() - orgCache.at > 1500) orgCache = { at: Date.now(), list: d.orgs.summaries().filter((s) => s.available).map((s) => ({ id: s.id, name: s.name, hqPath: s.path })) };
+    return orgCache.list;
+  };
+  const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude')) : null);
   const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
 
   h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
@@ -179,6 +194,23 @@ export function registerIpc(d: IpcDeps): void {
     const l = looksFor(orgId, target);
     return l ? readPicture(l.hq, target) : null;
   });
+  // ---- Skills. The renderer is not trusted: every id, name and path is checked again in `main/skills/`; each call returns a typed result.
+  if (skills) {
+    const noOrg = { ok: false as const, reason: 'unknownOrg' as const };
+    h('listSkillSources', () => skills.listSkillSources());
+    h('listSkills', (sourceId: string) => skills.listSkills(sourceId));
+    h('getSkill', (sourceId: string, name: string) => skills.getSkill(sourceId, name));
+    h('readSkillFile', (sourceId: string, name: string, relPath: string) => skills.readSkillFile(sourceId, name, relPath));
+    h('getSkillsAccount', () => skills.getSkillsAccount());
+    h('getOrgSkills', (orgId: OrgId) => skills.getOrgSkills(orgId));
+    h('connectSkill', (req: ConnectRequest) => skills.connectSkill(req));
+    h('disconnectSkill', (req: DisconnectRequest) => skills.disconnectSkill(req));
+    h('addDraftToOrg', (orgId: OrgId, name: string) => (typeof orgId === 'string' ? skills.addDraftToOrg(orgId, name) : noOrg));
+    h('deleteDraftFromOrg', (orgId: OrgId, name: string) => (typeof orgId === 'string' ? skills.deleteDraftFromOrg(orgId, name) : noOrg));
+    h('setRoleSkillMode', (orgId: OrgId, roleId: string, mode: RoleMode) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.setRoleSkillMode(orgId, roleId, mode) : noOrg));
+    h('applySkillConnections', (plan: ConnectionPlan[]) => skills.applySkillConnections(Array.isArray(plan) ? plan : []));
+    h('fixSkillDrift', (orgId: OrgId, roleId: string) => (typeof orgId === 'string' && typeof roleId === 'string' ? skills.fixSkillDrift(orgId, roleId) : noOrg));
+  }
   h('getImage', (orgId: OrgId, id: string) => d.orgs.session(orgId).getImage(id));
   h('setThreadRun', (orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }) =>
     d.orgs.session(orgId).setRun(threadId, choice && typeof choice === 'object' ? choice : {}),

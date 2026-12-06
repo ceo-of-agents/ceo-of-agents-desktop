@@ -360,6 +360,7 @@ export class OrgManager {
     r.watcher = watchHq(e.path, (what) => {
       if (what === 'org') r.session?.refreshNames();
       if (what === 'inbox') r.session?.refreshInbox();
+      if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
       if (what === 'org') void this.refreshPrereqs(orgId);
       if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull

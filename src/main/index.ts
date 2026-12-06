@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     else await show({ type: 'info', message: t('appUpdate.check.busy') });
   };
 
-  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, appUpdate });
+  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, appUpdate, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,
