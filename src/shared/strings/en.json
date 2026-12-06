@@ -1808,6 +1808,7 @@
   "skills.copyInto.org": "Org",
   "skills.copyInto.yes": "Copy",
   "skills.copyInto.done": "Copied {skill} into {org}. No role uses it yet.",
+  "skills.copyInto.tooLarge": "This skill is larger than 20 MB, so it cannot be copied into an org.",
   "skills.copyInto.clash": "This org already has a different skill called {name}. Copy this one under another name?",
   "skills.turnOff": "Turn off in this org",
   "skills.turnOff.label": "Turn off {skill} in {org}",
