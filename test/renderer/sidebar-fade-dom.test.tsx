@@ -13,7 +13,7 @@ const orgs = (n: number): OrgSummary[] => Array.from({ length: n }, (_, i) => ({
 let host: HTMLDivElement;
 let root: Root;
 const mount = (n: number) =>
-  act(() => root.render(<Sidebar orgs={orgs(n)} activeOrgId="o0" onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSetIcon={noop} onRemoveIcon={noop} />));
+  act(() => root.render(<Sidebar orgs={orgs(n)} activeOrgId="o0" onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} />));
 const list = () => host.querySelector<HTMLElement>('.sidebar-orgs')!;
 const fake = (el: HTMLElement, v: { scrollHeight: number; clientHeight: number; scrollTop: number }) => {
   for (const [k, val] of Object.entries(v)) Object.defineProperty(el, k, { configurable: true, writable: true, value: val });
