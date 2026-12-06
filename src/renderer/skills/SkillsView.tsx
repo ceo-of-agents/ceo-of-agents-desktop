@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
-import { ipcReason } from '../logic';
 import { ChevronDown, ExternalLink, FileText, FolderOpen, Link, MessageSquare, Plus, Search } from '../icons';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/Button';
@@ -10,14 +9,13 @@ import { Popover } from '../ui/Popover';
 import { Presence } from '../ui/Presence';
 import { useFocusTrap } from '../ui/hooks';
 import { AskDraftDialog } from './AskDraftDialog';
-import { ConnectDialog } from './ConnectDialog';
 import { DiscoverTab } from './DiscoverTab';
-import { DoneDialog, LinkDialog, PickDialog, type DoneInfo, type StagedImport } from './ImportDialogs';
+import { SkillImportDialogs, pendingKey, useSkillImport } from './useSkillImport';
 import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
 import { SkillsFilters, SkillsList } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
-import { NO_FILTERS, accountLine, addedLine, candidateSelectable, importReasonText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import { NO_FILTERS, accountLine, addedLine, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 interface Props {
@@ -47,7 +45,6 @@ export function SkillsView({ open, ...rest }: Props) {
 
 type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean };
 type Tab = 'list' | 'discover';
-const pendingKey = (name: string): string => `personal-pending|${name}`;
 
 /** The two views next to each other: your skills, and Discover. Arrow keys move between them. */
 function SkillsTabs({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
@@ -82,18 +79,14 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const [filters, setFilters] = useState<SkillFilters>(NO_FILTERS);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
-  const [connectKey, setConnectKey] = useState<string | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('list');
-  const [linkOpen, setLinkOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   /** A skill just written: opened as soon as the waiting list has been read again. */
   const [openNew, setOpenNew] = useState<string | null>(null);
-  const [staged, setStaged] = useState<StagedImport | null>(null);
-  const [done, setDone] = useState<DoneInfo | null>(null);
-  /** Skills just added, waiting to be connected one after the other ("Connect…" in the summary). */
-  const [queue, setQueue] = useState<string[]>([]);
+  const imp = useSkillImport(data, onNotify);
+  const { setConnectKey, importFolder, finishImport } = imp;
   const menuBox = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, open);
 
@@ -117,48 +110,9 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
 
   const detailItem = route.kind === 'detail' ? data.items.find((i) => i.key === route.key) : undefined;
   const loaded = data.sources !== null && data.sources.every((s) => data.bySource[s.id] !== undefined);
-  const connectItem = connectKey ? data.items.find((i) => i.key === connectKey) : undefined;
 
   const backToList = () => setRoute({ kind: 'list' });
 
-  // ---- Imports (folder, link, Discover) ----
-  const finishImport = (info: DoneInfo) => {
-    setStaged(null);
-    setLinkOpen(false);
-    setDone(info);
-    data.reloadSource('personal-pending');
-  };
-  const importFolder = async () => {
-    try {
-      const r = await api().importSkillsFromFolder();
-      if (!r.ok) {
-        if (r.reason !== 'canceled') onNotify(importReasonText(r.reason));
-        return;
-      }
-      // One skill that can be added needs no checklist.
-      if (r.candidates.length === 1 && candidateSelectable(r.candidates[0])) {
-        const c = await api().commitSkillImport(r.stage, [r.candidates[0].id]);
-        if (c.ok) finishImport({ added: c.added, skipped: c.skipped });
-        else onNotify(importReasonText(c.reason));
-      } else setStaged({ stage: r.stage, label: r.origin.label, kind: 'folder', candidates: r.candidates });
-    } catch (e) {
-      onNotify(ipcReason(e));
-    }
-  };
-  const cancelStaged = () => {
-    if (staged) void api().cancelSkillImport(staged.stage).catch(() => undefined);
-    setStaged(null);
-  };
-  const startConnectQueue = (names: string[]) => {
-    setDone(null);
-    setQueue(names);
-    setConnectKey(names.length ? pendingKey(names[0]) : null);
-  };
-  const closeConnect = () => {
-    const rest = queue.slice(1);
-    setQueue(rest);
-    setConnectKey(rest.length ? pendingKey(rest[0]) : null);
-  };
   // A skill just written opens once the waiting list has been read again and has it.
   useEffect(() => {
     if (!openNew) return;
@@ -238,7 +192,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                       <span className="add-menu-title">{t('skills.add.folder')}</span>
                     </span>
                   </button>
-                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setLinkOpen(true))}>
+                  <button role="menuitem" className="add-menu-item" onClick={pick(imp.openLink)}>
                     <Link className="add-menu-icon" />
                     <span className="add-menu-text">
                       <span className="add-menu-title">{t('skills.add.link')}</span>
@@ -269,16 +223,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           </>
         )}
       </header>
-      {connectItem && <ConnectDialog key={connectItem.key} item={connectItem} data={data} onClose={closeConnect} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
-      {linkOpen && (
-        <LinkDialog
-          onClose={() => setLinkOpen(false)}
-          onStaged={(st) => {
-            setLinkOpen(false);
-            setStaged(st);
-          }}
-        />
-      )}
+      <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />
       {newOpen && (
         <NewSkillDialog
           onClose={() => setNewOpen(false)}
@@ -290,8 +235,6 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           }}
         />
       )}
-      {staged && <PickDialog staged={staged} onCancel={cancelStaged} onDone={finishImport} />}
-      {done && <DoneDialog info={done} onClose={() => setDone(null)} onConnect={startConnectQueue} />}
       {askOpen && <AskDraftDialog orgs={data.orgs} onClose={() => setAskOpen(false)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
       <div className="settings-body">
         {!inDetail && tab === 'list' && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} onOpenRole={onOpenRole} />}
@@ -318,7 +261,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                       onConnect={(i) => setConnectKey(i.key)}
                       onCheckFirst={(i) => openItem(i, true)}
                       onImportFolder={() => void importFolder()}
-                      onImportLink={() => setLinkOpen(true)}
+                      onImportLink={imp.openLink}
                     />
                   </>
                 )}
