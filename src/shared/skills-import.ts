@@ -11,8 +11,6 @@ export const IMPORT_MAX_FILES = 500;
 export const ACCOUNT_FRONTMATTER_KEYS: readonly string[] = ['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools'];
 export const ACCOUNT_DESCRIPTION_MAX = 200;
 
-const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-
 export type AccountProblem = 'name' | 'description' | 'keys';
 
 /** One thing a skill breaks: a string key (`skills.edit.check.*`) and the values its text needs. */
