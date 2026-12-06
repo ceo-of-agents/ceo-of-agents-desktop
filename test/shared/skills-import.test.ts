@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { accountChecks } from '../../src/shared/skills-edit';
 import { accountProblems, filterDiscover, githubZipUrl, isFetchableUrl, isPublicHost, parseImportLink } from '../../src/shared/skills-import';
 
 describe('parseImportLink', () => {
@@ -73,6 +74,25 @@ describe('accountProblems', () => {
     expect(accountProblems(fm, 'ok', 'd'.repeat(200))).toEqual([]);
     expect(accountProblems({ ...fm, 'argument-hint': 'x', when_to_use: 'y' }, 'ok', 'x')).toEqual(['keys']);
     expect(accountProblems({ ...fm, 'disable-model-invocation': true }, 'Claude', 'd'.repeat(300))).toEqual(['name', 'description', 'keys']);
+  });
+  it('flags an empty description, since the account requires one', () => {
+    expect(accountProblems(fm, 'ok', '')).toEqual(['description']);
+  });
+  it('flags a name that is not kebab case', () => {
+    for (const n of ['-a', 'a--b', 'a-']) expect(accountProblems(fm, n, 'x')).toEqual(['name']);
+  });
+  it('agrees with accountChecks', () => {
+    const cases: Array<[Record<string, unknown>, string, string]> = [
+      [fm, 'claude-helper', 'x'],
+      [fm, 'ok', 'd'.repeat(201)],
+      [{ ...fm, extra: 1 }, 'ok', 'x'],
+      [fm, 'ok', ''],
+      [fm, 'brand-review', 'Review brand work'],
+    ];
+    for (const [f, n, d] of cases) {
+      const fromChecks = accountChecks({ ...f, name: n, description: d }, n).map((p) => (p.key.includes('.name') ? 'name' : p.key.includes('.description') ? 'description' : 'keys'));
+      expect(accountProblems(f, n, d)).toEqual([...new Set(fromChecks)]);
+    }
   });
 });
 

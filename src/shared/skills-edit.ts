@@ -3,43 +3,14 @@
 // of an edit. No file access here; `main/skills/edit.ts` and `create.ts` read and write.
 import { parse as parseYaml } from 'yaml';
 import { SKILL_NAME_MAX, isSkillName } from './skills';
-import { ACCOUNT_DESCRIPTION_MAX, ACCOUNT_FRONTMATTER_KEYS } from './skills-import';
+import { accountChecks, type SkillCheckProblem } from './skills-import';
 
 /** A text file of a skill is edited up to this size (the editor is a plain text box, not meant for big files). */
 export const SKILL_EDIT_MAX_BYTES = 256 * 1024;
 
-/** One thing a skill breaks: a string key (`skills.edit.check.*`) and the values its text needs. */
-export interface SkillCheckProblem {
-  key: string;
-  values?: Record<string, string | number>;
-}
+export { accountChecks, type SkillCheckProblem };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
-
-/**
- * The account rules for the SKILL.md header of a skill waiting to be added to the account: a name of at most 64 characters (lower case
- * letters, digits and hyphens, without "anthropic" or "claude") that equals the folder name, a description (required, at most
- * `ACCOUNT_DESCRIPTION_MAX` characters) and only the header keys the account accepts. The limits are the spec's; they are still to be
- * confirmed against the account's own. A skill that breaks them still works in orgs.
- */
-export function accountChecks(fm: Readonly<Record<string, unknown>>, folder: string): SkillCheckProblem[] {
-  const out: SkillCheckProblem[] = [];
-  const name = text(fm.name).trim();
-  if (name === '') out.push({ key: 'skills.edit.check.nameMissing' });
-  else {
-    if (name.length > SKILL_NAME_MAX) out.push({ key: 'skills.edit.check.nameLength', values: { max: SKILL_NAME_MAX } });
-    if (!/^[a-z0-9-]+$/.test(name)) out.push({ key: 'skills.edit.check.nameChars' });
-    const lower = name.toLowerCase();
-    if (lower.includes('anthropic') || lower.includes('claude')) out.push({ key: 'skills.edit.check.nameReserved' });
-    if (name !== folder) out.push({ key: 'skills.edit.check.nameFolder', values: { folder } });
-  }
-  const description = text(fm.description).trim();
-  if (description === '') out.push({ key: 'skills.edit.check.descriptionMissing' });
-  else if (description.length > ACCOUNT_DESCRIPTION_MAX) out.push({ key: 'skills.edit.check.descriptionLength', values: { max: ACCOUNT_DESCRIPTION_MAX, count: description.length } });
-  const extra = Object.keys(fm).filter((k) => !ACCOUNT_FRONTMATTER_KEYS.includes(k));
-  if (extra.length > 0) out.push({ key: 'skills.edit.check.keys', values: { keys: extra.join(', ') } });
-  return out;
-}
 
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
