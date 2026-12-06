@@ -1496,6 +1496,27 @@ export function buildScenes(): Scene[] {
     steps: [],
   });
 
+  // 24 orgs in a short window (640 px): the list overflows its share of the rail, some tiles carry a waiting badge, one is busy.
+  // The list scrolls on its own and fades out above the divider; the bottom corner is never covered. `-end`: scrolled to the last tile.
+  const denseNames = ['Acme Labs', 'Studio 12', 'Birch', 'Cobalt', 'Delta Works', 'Ember', 'Fjord', 'Granite', 'Harbor', 'Iris', 'Juniper', 'Kestrel', 'Lumen', 'Maple', 'Nimbus', 'Orchard', 'Pylon', 'Quartz', 'Ridge', 'Summit', 'Tidal', 'Umber', 'Vertex', 'Willow'];
+  const denseOrgs = denseNames.map((n, i) => orgSummary(i === 0 ? ORG : `d${i}`, n));
+  const denseWaiting: Record<number, number> = { 1: 3, 4: 1, 9: 12, 20: 2, 23: 5 };
+  for (const suffix of ['', '-end']) {
+    scenes.push({
+      name: `rail-many-orgs-dense${suffix}`,
+      height: 640,
+      state: {
+        ...scenes.find((x) => x.name === 'rail')!.state,
+        orgs: denseOrgs,
+        activeOrgId: 'd3',
+        views: Object.fromEntries(denseOrgs.map((o, i) => [o.id, emptyView(o, { waiting: waitingFull.filter((w) => 'code' in w).slice(0, denseWaiting[i] ?? 0) })])),
+        tabs: Object.fromEntries(denseOrgs.map((o) => [o.id, []])),
+      },
+      events: [{ type: 'dispatches', orgId: 'd6', dispatches: [running('x1', 'reader', null, 'reader', 'Read the notes', 'Reading notes.md')] }],
+      steps: suffix ? [{ waitFor: '.org-busy' }, { scroll: { selector: '.sidebar-orgs', to: 'bottom' } }, { wait: 300 }] : [{ waitFor: '.org-busy' }, { wait: 300 }],
+    });
+  }
+
   // Settings opened on the second of three orgs (the main window's org is BOLT); its settings differ from the others'.
   scenes.push({
     name: 'settings-org-switch',

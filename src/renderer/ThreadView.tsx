@@ -16,8 +16,6 @@ import { draftText, useDraftText } from './draft-text';
 import { dragHasFiles, draftImages, imageFilesFromPaste, ipcErrorText, readImageFile, restoreAfterRejectedSend, screenCandidates, type DraftImage } from './composer-images';
 import { AlertCircle, ArrowDown, ArrowRightLeft, ArrowUp, Check, ChevronRight, Paperclip, X } from './icons';
 import { CopyButton } from './CopyButton';
-import { DraftCopy, DraftForm } from './DraftForm';
-import { draftResults, type DraftResult } from '../shared/voice';
 import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators } from './logic';
 import { InlineMarkdown, Markdown } from './Markdown';
@@ -236,8 +234,6 @@ interface EntryProps {
   activity?: ThreadEntry;
   /** The action of an error line, when it has one. */
   action: 'retry' | 'start' | 'askNote' | null;
-  /** The draft this assistant message holds (the answer to a Draft request): it gets Copy buttons. */
-  draft?: DraftResult;
   /** The user messages this reply answers (left out when the reply follows its only message). */
   quotes?: AnsweredMessage[];
   onGo(id: string): void;
@@ -292,7 +288,7 @@ export function Ticks({ state }: { state: MessageState }) {
   );
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, draft, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars }: EntryProps) {
   const enter = fresh ? ' enter' : '';
   switch (entry.kind) {
     case 'user':
@@ -327,7 +323,6 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, d
               <CopyButton text={entry.text} label={t('copy.message')} />
             </div>
           )}
-          {draft && <DraftCopy draft={draft} />}
         </div>
       );
     case 'activity':
@@ -409,8 +404,6 @@ const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type =
 
 interface MessageListProps {
   rows: GroupedRow[];
-  /** The Draft answers by entry id (they get Copy buttons). */
-  drafts: Map<string, DraftResult>;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
   /** Go to a message a reply quotes (scroll to it and highlight it). */
@@ -464,7 +457,6 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         first={r.first}
         fresh={p.isFresh(r.entry.id)}
         activity={r.activity}
-        draft={p.drafts.get(r.entry.id)}
         quotes={p.quotes.get(r.entry.id)}
         onGo={p.onGo}
         tick={r.entry.kind === 'user' ? p.ticks?.[r.entry.id] : undefined}
@@ -752,9 +744,7 @@ export function ThreadView(p: Props) {
   const [confirmAuto, setConfirmAuto] = useState(false);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
   const rows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
-  const drafts = useMemo(() => draftResults(entries), [entries]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
-  const [draftOpen, setDraftOpen] = useState(false);
   const handingOver = p.tabStatus === 'handing-over';
   const speaker = stripMarkdown(thread?.speaker || p.speakerFallback);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -1045,13 +1035,6 @@ export function ThreadView(p: Props) {
     inputRef.current?.focus();
   };
 
-  // The Draft form sends one message to this same chat; the agent that has the context writes the draft (nothing is sent outward).
-  const sendDraft = (text: string) => {
-    setDraftOpen(false);
-    act((m) => stick.onSend(m));
-    void api().send(p.orgId, p.threadId, text).catch((e: unknown) => setImgError(ipcErrorText(e)));
-  };
-
   const showFootRun = thread?.runDefaults;
   const handoffs = p.isCos && thread ? thread.handoffsWaiting : 0;
   const empty = !!thread && entries.length === 0 && !thread.streaming && !thread.busy;
@@ -1135,7 +1118,6 @@ export function ThreadView(p: Props) {
             )}
             <MessageList
               rows={rows}
-              drafts={drafts}
               quotes={quotes}
               onGo={onGo}
               flashId={flashId}
@@ -1299,7 +1281,6 @@ export function ThreadView(p: Props) {
             {imgError}
           </p>
         )}
-        <DraftForm open={draftOpen} name={speaker || stripMarkdown(p.title)} isCos={p.isCos} orgId={p.orgId} onSubmit={sendDraft} onCancel={() => setDraftOpen(false)} />
         {confirmAuto && (
           <AutoModeConfirm
             onConfirm={() => {
@@ -1318,11 +1299,6 @@ export function ThreadView(p: Props) {
             otherHint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : ''}
           />
           <span className="foot-right">
-            <Tooltip label={t('draft.tip')} placement="top">
-              <Button small disabled={!canWrite} onClick={() => setDraftOpen(true)}>
-                {t('draft.button')}
-              </Button>
-            </Tooltip>
             {handoffs > 0 && <span className="chip teal">{handoffs === 1 ? t('thread.handoffWaiting') : t('thread.handoffsWaiting', { count: handoffs })}</span>}
             {showFootRun && thread?.runDefaults ? (
               <>

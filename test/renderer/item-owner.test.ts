@@ -26,10 +26,26 @@ describe('itemOwner', () => {
     expect(itemOwner(decision({ analysisBy: 'finance' }), deps)).toBeNull();
     expect(itemOwner(decision({}), deps)).toBeNull();
   });
-  it('gives null for A and T items and for a D item without a card', () => {
-    expect(itemOwner(decision({ proposedBy: 'cos' }, 'A'), deps)).toBeNull();
+  it('gives null for T items and for a D item without a card', () => {
     expect(itemOwner(decision({ proposedBy: 'cos' }, 'T'), deps)).toBeNull();
     expect(itemOwner(decision(null), deps)).toBeNull();
+  });
+  describe('action items', () => {
+    const action = (owner?: string): WaitingItem => ({ code: 'ACME-A1', kind: 'A', urgency: 'normal', text: 't', since: null, escalate: false, action: 'ok', ...(owner === undefined ? {} : { owner }) });
+    it('uses the owner marker: cos and a department id in any case', () => {
+      expect(itemOwner(action('cos'), deps)).toEqual({ kind: 'cos' });
+      expect(itemOwner(action('Engineering'), deps)).toEqual({ kind: 'department', id: 'engineering' });
+      expect(itemOwner(action(' DESIGN-BRAND '), deps)).toEqual({ kind: 'department', id: 'design-brand' });
+    });
+    it('gives null for an unknown, empty or missing owner', () => {
+      expect(itemOwner(action('finance'), deps)).toBeNull();
+      expect(itemOwner(action('the team'), deps)).toBeNull();
+      expect(itemOwner(action(''), deps)).toBeNull();
+      expect(itemOwner(action(), deps)).toBeNull();
+    });
+    it('ignores the card of an A item', () => {
+      expect(itemOwner({ ...action(), card: { context: '', options: [], recommendation: '', proposedBy: 'cos', escalate: false } }, deps)).toBeNull();
+    });
   });
 });
 

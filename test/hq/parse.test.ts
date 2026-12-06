@@ -135,6 +135,11 @@ describe('parseOrgYaml', () => {
     expect(o.models).toEqual({ cos: 'opus', departments: 'opus', tiers: ['opus', 'sonnet', 'haiku'] });
   });
 
+  it('tolerates an org.yaml that still carries the retired ceo.voice key', () => {
+    const o = parseOrgYaml('org:\n  id: X\nceo:\n  role: ceo\n  voice: company/ceo-voice.md\n');
+    expect(o.id).toBe('X');
+  });
+
   it('has no models when the block is missing or odd', () => {
     expect(parseOrgYaml('org:\n  id: X\n').models).toEqual({ cos: null, departments: null, tiers: [] });
     expect(parseOrgYaml('models:\n  tiers: nope\n  cos: 7\n').models).toEqual({ cos: '7', departments: null, tiers: [] });
