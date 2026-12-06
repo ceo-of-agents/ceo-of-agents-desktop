@@ -287,7 +287,8 @@ export function buildSources(env: SkillsEnv, plugins: PluginInfo[] | null): Skil
   for (const p of plugins ?? []) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
-    sources.push({ id: sourceId.plugin(p.id), provider: 'claude', kind: 'plugin', label: t('skills.source.plugin', { name: p.name }), root: pluginSkillsRoot(p), readOnly: true, canToggle: true, pluginId: p.id });
+    const userScope = (plugins ?? []).find((x) => x.id === p.id && x.scope === 'user') ?? p;
+    sources.push({ id: sourceId.plugin(p.id), provider: 'claude', kind: 'plugin', label: t('skills.source.plugin', { name: p.name }), root: pluginSkillsRoot(p), readOnly: true, canToggle: true, pluginId: p.id, pluginEnabled: userScope.enabled });
   }
   if (plugins === null) sources.push({ id: 'plugins', provider: 'claude', kind: 'plugin', label: t('skills.source.plugins'), root: null, readOnly: true, canToggle: false, error: 'commandFailed' });
   for (const o of env.orgs()) {

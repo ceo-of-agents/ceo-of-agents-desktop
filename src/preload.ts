@@ -12,7 +12,7 @@ const methods = [
   'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',
-  'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
+  'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'revealSkill', 'getRequiredPlugins', 'setPluginEnabled', 'deletePendingSkill', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
   'runSkillCheck', 'allowSkillAnyway', 'importSkillsFromFolder', 'importSkillsFromLink', 'commitSkillImport', 'cancelSkillImport', 'getDiscover', 'addDiscoveredSkill',
 ] as const;
 
