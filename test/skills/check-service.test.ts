@@ -19,7 +19,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(e.tmp, 'tmpbase'));
   const runner: Runner = async (_cmd, args, opts) => {
     if (args[0] === 'plugin') return ok('[]');
-    return run(FAKE, args, { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: mode, FAKE_CLAUDE_LOG: log } });
+    return run(process.execPath, [FAKE, ...args], { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: mode, FAKE_CLAUDE_LOG: log } });
   };
   e.setRun(runner);
   svc = new SkillsService(e.env, { tmpRoot: () => path.join(e.tmp, 'tmpbase'), checkTimeoutMs: 5000 });
@@ -58,7 +58,7 @@ describe('the check flow', () => {
     e.setRun(async (_cmd, args, opts) => {
       if (args[0] === 'plugin') return ok('[]');
       await gate;
-      return run(FAKE, args, { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: 'pass' } });
+      return run(process.execPath, [FAKE, ...args], { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: 'pass' } });
     });
     const first = svc.runSkillCheck('computer', 'pdf-tools');
     await new Promise((r) => setTimeout(r, 50));

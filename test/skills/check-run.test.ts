@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CHECK_DENIED_TOOLS, CHECK_TOOLS, checkArgs, checkEnv, checkPrompt, parseVerdict, readRunOutput, runCheckSession } from '../../src/main/skills/check-run';
 import { run, type Runner } from '../../src/main/system/exec';
+import { toRulePath } from '../../src/main/claude/rules';
 import { makeHq, makeSkill, mkTmp, rm } from './helpers';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-check.mjs');
@@ -14,8 +15,8 @@ beforeEach(() => {
 });
 afterEach(() => rm(tmp));
 
-/** The real runner running the fake claude, with its mode and log passed in the environment. */
-const fakeRun = (mode: string): Runner => (cmd, args, opts) => run(cmd, args, { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: mode, FAKE_CLAUDE_LOG: log } });
+/** The real runner running the fake claude (a node script: a shebang file cannot be spawned on Windows), with its mode and log passed in the environment. */
+const fakeRun = (mode: string): Runner => (cmd, args, opts) => run(process.execPath, [cmd, ...args], { ...opts, env: { ...opts?.env, FAKE_CLAUDE_MODE: mode, FAKE_CLAUDE_LOG: log } });
 
 function skillDir(): { dir: string; root: string } {
   const root = path.join(tmp, 'src');
@@ -106,7 +107,7 @@ describe('runCheckSession with the fake claude', () => {
     expect(seen.cwd.startsWith(fs.realpathSync(path.join(tmp, 'tmpbase')))).toBe(true);
     expect(seen.cwd).not.toBe(dir);
     expect(seen.argv).toEqual(checkArgs('haiku', seen.cwd));
-    expect(seen.argv[seen.argv.indexOf('--allowedTools') + 1]).toBe(`Read(/${seen.cwd}/**)`);
+    expect(seen.argv[seen.argv.indexOf('--allowedTools') + 1]).toBe(`Read(/${toRulePath(seen.cwd)}/**)`);
     expect(seen.prompt).toContain('scripts/run.sh');
     expect(seen.env.mds).toBe('1');
     expect(fs.readdirSync(path.join(tmp, 'tmpbase'))).toEqual([]);
