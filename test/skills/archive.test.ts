@@ -58,7 +58,7 @@ describe('zip reading and extracting', () => {
     expect(extractEntries(info, { strip: 1, under: ['skills/x'], dest, ...limits })).toEqual({ ok: true, files: 2, bytes: 5 });
     expect(fs.readFileSync(path.join(dest, 'skills/x/SKILL.md'), 'utf8')).toBe('x');
     expect(fs.existsSync(path.join(dest, 'other'))).toBe(false);
-    expect(fs.statSync(path.join(dest, 'skills/x/scripts/go.sh')).mode & 0o111).not.toBe(0);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dest, 'skills/x/scripts/go.sh')).mode & 0o111).not.toBe(0); // Windows has no exec bits
     expect(fs.statSync(path.join(dest, 'skills/x/SKILL.md')).mode & 0o111).toBe(0);
   });
 
