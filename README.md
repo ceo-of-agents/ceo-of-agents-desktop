@@ -45,7 +45,7 @@ https://github.com/user-attachments/assets/cf888fe1-a718-4663-a71d-be61ef01f2c1
 2. Open the `.dmg` and drag **CEO of Agents** into Applications. The first time you open it, macOS blocks it because the app isn't notarized by Apple yet: click **Done**, then go to **System Settings › Privacy & Security**, scroll to Security and click **Open Anyway** next to "CEO of Agents". From then on it opens normally.
    Prefer the Terminal? A copy downloaded with the GitHub CLI opens without this step:
    ```sh
-   gh release download -R ceo-of-agents/ceo-of-agents-desktop -p '*.dmg'
+   gh release download -R ceo-of-agents/ceo-of-agents-desktop -p 'CEO-of-Agents-*.dmg'
    ```
    Or, after copying the app to Applications:
    ```sh
