@@ -1,5 +1,6 @@
 # Release (internal use): builds the ad-hoc signed macOS app (.dmg, `npm run package:mac`) and the unsigned Windows
 # installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
+# Each installer is attached twice: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe) and with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links.
 # A failed Windows build does not block the release: the .dmg is published alone and the run shows a warning.
 # A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
 # A manual run (workflow_dispatch) only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
@@ -90,7 +91,7 @@ jobs:
         with:
           name: CEO-of-Agents-${{ needs.build.outputs.version }}-windows
           path: release
-      - name: Create the release with the .dmg and, if it built, the Setup.exe
+      - name: Create the release with the .dmg and, if it built, the Setup.exe (versioned and fixed names)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -98,8 +99,12 @@ jobs:
           WIN_RESULT: ${{ needs.build-windows.result }}
         run: |
           files=("release/CEO-of-Agents-$VERSION.dmg")
+          # Fixed names, so releases/latest/download/<name> links never change between versions.
+          cp "release/CEO-of-Agents-$VERSION.dmg" release/ceo-of-agents-mac-arm64.dmg
+          files+=("release/ceo-of-agents-mac-arm64.dmg")
           if [ "$WIN_RESULT" = "success" ]; then
-            files+=("release/CEO-of-Agents-$VERSION-Setup.exe")
+            cp "release/CEO-of-Agents-$VERSION-Setup.exe" release/ceo-of-agents-Setup.exe
+            files+=("release/CEO-of-Agents-$VERSION-Setup.exe" "release/ceo-of-agents-Setup.exe")
             echo "Attached the .dmg and the Windows installer." >> "$GITHUB_STEP_SUMMARY"
           else
             msg="The Windows build result was \"$WIN_RESULT\", so only the .dmg was attached."
