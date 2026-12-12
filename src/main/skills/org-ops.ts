@@ -107,12 +107,46 @@ function editAgentFile(ctx: Ctx, roleId: string, edit: (text: string) => AgentEd
   return writeHqText(ctx.hq, agentRel(file), next.text) ? 'updated' : 'failed';
 }
 
-/** Rewrites the agent file's `skills:` from the record (the role's references now in `company/skills.yaml`). */
+/**
+ * Writes the same `skills:` (only that key) to the department's scoped worker files, `<agent>-reader` and `<agent>-worker`, when they
+ * exist (Claude Code does not pass a parent's preloaded skills to sub-agents). Never creates them; an older hq without them is skipped.
+ * Returns 'failed' when one write fails, else 'updated' when one changed, else 'unchanged', and 'none' when there is no such file.
+ */
+function syncWorkerFiles(ctx: Ctx, roleId: string, names: string[]): AgentFileResult {
+  const dept = roleId === COS_ROLE ? undefined : ctx.facts.departments.find((d) => d.id === roleId);
+  if (!dept) return 'none';
+  const results: AgentFileResult[] = [];
+  for (const suffix of ['reader', 'worker']) {
+    const file = findAgentFile(ctx.hq, `${dept.agent}-${suffix}`);
+    if (!file) continue;
+    const cur = readHqText(ctx.hq, agentRel(file), 256 * 1024);
+    if (cur.kind !== 'ok') {
+      results.push('failed');
+      continue;
+    }
+    const next = editAgentFrontmatter(cur.text, { skills: names.length > 0 ? names : null });
+    if (!next.ok) results.push('failed');
+    else if (!next.changed) results.push('unchanged');
+    else results.push(writeHqText(ctx.hq, agentRel(file), next.text) ? 'updated' : 'failed');
+  }
+  if (results.includes('failed')) return 'failed';
+  return results.includes('updated') ? 'updated' : results.length > 0 ? 'unchanged' : 'none';
+}
+
+/** The department result stays primary; a failed worker write makes it 'failed'; a changed worker file alone makes 'unchanged' 'updated'. */
+function withWorkers(primary: AgentFileResult, workers: AgentFileResult): AgentFileResult {
+  if (primary === 'failed' || workers === 'failed') return 'failed';
+  if (primary === 'none') return 'none';
+  return primary === 'unchanged' && workers === 'updated' ? 'updated' : primary;
+}
+
+/** Rewrites the agent file's `skills:` from the record (the role's references now in `company/skills.yaml`), and its workers'. */
 function syncAgentSkills(ctx: Ctx, roleId: string): AgentFileResult {
   const st = readYamlState(ctx);
   if (st.kind !== 'ok') return 'failed';
   const names = sessionNames(roleSkills(st.parsed, roleId));
-  return editAgentFile(ctx, roleId, (text) => editAgentFrontmatter(text, { skills: names.length > 0 ? names : null }));
+  const primary = editAgentFile(ctx, roleId, (text) => editAgentFrontmatter(text, { skills: names.length > 0 ? names : null }));
+  return withWorkers(primary, syncWorkerFiles(ctx, roleId, names));
 }
 
 // ---- Connect -----------------------------------------------------------------------------------------------------
@@ -425,13 +459,14 @@ export function fixAgentFileFromRecord(deps: OpsDeps, req: { orgId: string; role
     if (st.kind === 'bad') return fail(st.reason);
     const entry = Object.hasOwn(st.parsed.file.roles, req.roleId) ? st.parsed.file.roles[req.roleId] : undefined;
     const names = sessionNames(entry?.skills ?? []);
-    const agentFile = editAgentFile(ctx, req.roleId, (text) => {
+    const primary = editAgentFile(ctx, req.roleId, (text) => {
       const a = editAgentFrontmatter(text, { skills: names.length > 0 ? names : null });
       if (!a.ok || !entry?.mode) return a;
       if (entry.mode === 'assigned-plus-on-demand' && !toolsAllowSkill(readAgentSkillFields(a.text).tools)) return a;
       const b = withSkillToolBlocked(a.text, entry.mode === 'only-assigned');
       return b.ok ? { ok: true, text: b.text, changed: a.changed || b.changed } : b;
     });
+    const agentFile = withWorkers(primary, syncWorkerFiles(ctx, req.roleId, names));
     return agentFile === 'failed' ? fail('writeFailed') : { ok: true, agentFile };
   } catch {
     return fail('writeFailed');

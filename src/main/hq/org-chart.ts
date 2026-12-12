@@ -129,7 +129,16 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
     const a = agents.get(name) ?? [...agents.values()].find((x) => x.name === name);
     return { name: a?.name ?? name, model: a?.model ?? derivedWorkerModel(rule, org.models.tiers, parentModel), description: a?.description ?? '' };
   };
-  const helpers = [...agents.entries()].filter(([stem]) => !departmentAgents.has(stem)).map(([stem]) => stem);
+  /** Department-scoped workers (`<agent>-reader`, `<agent>-worker`): shown on their department, never under the chief of staff. */
+  const scopedOf = (agent: string): string[] => [`${agent}-reader`, `${agent}-worker`];
+  const allScoped = new Set(org.departments.flatMap((d) => scopedOf(d.agent)));
+  const isScoped = (stem: string, a: AgentInfo): boolean => allScoped.has(stem) || (a.name !== null && allScoped.has(a.name));
+  const helpers = [...agents.entries()].filter(([stem, a]) => !departmentAgents.has(stem) && !isScoped(stem, a)).map(([stem]) => stem);
+  /** A department's own scoped worker, with the short label `reader` or `worker`; the model is the file's `model:`. */
+  const scopedWorker = (agent: string, n: string, parentModel: string | null): OrgChartWorker => {
+    const w = worker(n, parentModel);
+    return n === `${agent}-reader` ? { ...w, name: 'reader' } : n === `${agent}-worker` ? { ...w, name: 'worker' } : w;
+  };
 
   const departments = org.departments.map((d) => {
     const a = agents.get(d.agent);
@@ -138,7 +147,8 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
     else if (!a.name) problems.push(t('orgChart.problem.agentNoName', { file: a.file }));
     else if (a.name !== d.agent) problems.push(t('orgChart.problem.agentName', { file: a.file, name: a.name, id: d.id, agent: d.agent }));
     const model = d.model ?? org.models.departments;
-    const names = a?.tools === 'any' ? helpers : a?.tools ?? [];
+    const scoped = scopedOf(d.agent).filter((n) => agents.has(n) || [...agents.values()].some((x) => x.name === n));
+    const names = a?.tools === 'any' ? [...helpers, ...scoped] : a?.tools ?? [];
     return {
       id: d.id,
       agent: d.agent,
@@ -147,7 +157,7 @@ export function parseOrgChart(orgYamlText: string, agentFiles: AgentFile[], look
       model,
       agentFile: { found: !!a, name: a?.name ?? null, model: a?.model ?? null },
       agentPath: `.claude/agents/${a?.file ?? `${d.agent}.md`}`,
-      workers: names.map((n) => worker(n, model)),
+      workers: names.map((n) => scopedWorker(d.agent, n, model)),
     };
   });
 

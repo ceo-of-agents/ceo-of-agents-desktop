@@ -361,6 +361,82 @@ describe('modes', () => {
   });
 });
 
+describe('department-scoped workers', () => {
+  const workerFile = (name: string, extra = '') => `---\nname: ${name}\ndescription: The ${name} helper.\ntools: Read, Grep\nmodel: sonnet\n${extra}---\nYou help.\n`;
+  const addWorkers = (agent = 'dsgn') => {
+    write(hqFile('.claude', 'agents', `${agent}-reader.md`), workerFile(`${agent}-reader`));
+    write(hqFile('.claude', 'agents', `${agent}-worker.md`), workerFile(`${agent}-worker`));
+    write(hqFile('.claude', 'agents', 'reader.md'), workerFile('reader'));
+    write(hqFile('.claude', 'agents', 'worker.md'), workerFile('worker'));
+  };
+  const skillsOf = (file: string) => readAgentSkillFields(agentText(file)).skills;
+
+  it('connect writes the same skills, in order, to both worker files and never to the shared ones', () => {
+    addWorkers();
+    const sharedReader = agentText('reader');
+    const sharedWorker = agentText('worker');
+    personal('first-skill');
+    personal('second-skill');
+    connect('first-skill');
+    expect(connect('second-skill')).toMatchObject({ ok: true, agentFile: 'updated' });
+    expect(skillsOf('dsgn')).toEqual(['first-skill', 'second-skill']);
+    expect(skillsOf('dsgn-reader')).toEqual(['first-skill', 'second-skill']);
+    expect(skillsOf('dsgn-worker')).toEqual(['first-skill', 'second-skill']);
+    // only the skills key changed, and the other department's workers are not involved
+    expect(agentText('dsgn-reader')).toBe(workerFile('dsgn-reader', 'skills:\n  - first-skill\n  - second-skill\n'));
+    expect(agentText('reader')).toBe(sharedReader);
+    expect(agentText('worker')).toBe(sharedWorker);
+  });
+  it('disconnect removes the key from the worker files when the list is empty', () => {
+    addWorkers();
+    personal('first-skill');
+    connect('first-skill');
+    expect(agentText('dsgn-worker')).toContain('skills:');
+    expect(disconnectSkill(deps, { orgId: 'ACME', roleId: 'design-brand', ref: 'org/first-skill' })).toMatchObject({ ok: true, agentFile: 'updated' });
+    expect(agentText('dsgn-reader')).toBe(workerFile('dsgn-reader'));
+    expect(agentText('dsgn-worker')).toBe(workerFile('dsgn-worker'));
+  });
+  it('a worker file found by its frontmatter name is written too', () => {
+    write(hqFile('.claude', 'agents', 'helper-a.md'), workerFile('dsgn-reader'));
+    personal('first-skill');
+    connect('first-skill');
+    expect(readAgentSkillFields(read(hqFile('.claude', 'agents', 'helper-a.md'))).skills).toEqual(['first-skill']);
+  });
+  it('no worker files (an older hq): nothing is created and nothing fails', () => {
+    personal('first-skill');
+    expect(connect('first-skill')).toMatchObject({ ok: true, agentFile: 'updated' });
+    expect(fs.existsSync(hqFile('.claude', 'agents', 'dsgn-reader.md'))).toBe(false);
+    expect(fs.existsSync(hqFile('.claude', 'agents', 'dsgn-worker.md'))).toBe(false);
+    expect(fs.readdirSync(hqFile('.claude', 'agents')).sort()).toEqual(['dsgn.md', 'engr.md', 'lgl.md']);
+  });
+  it('a worker file that cannot be edited makes the result failed', () => {
+    write(hqFile('.claude', 'agents', 'dsgn-reader.md'), 'no frontmatter at all\n');
+    personal('first-skill');
+    expect(connect('first-skill')).toMatchObject({ ok: true, agentFile: 'failed' });
+  });
+  it('setRoleMode leaves the worker files untouched', () => {
+    addWorkers('engr');
+    const before = [agentText('engr-reader'), agentText('engr-worker')];
+    expect(setRoleMode(deps, { orgId: 'ACME', roleId: 'engineering', mode: 'only-assigned' })).toMatchObject({ ok: true, agentFile: 'updated' });
+    expect([agentText('engr-reader'), agentText('engr-worker')]).toEqual(before);
+  });
+  it('drift: a worker file that differs from the record counts, and the fix repairs it', () => {
+    addWorkers();
+    personal('first-skill');
+    connect('first-skill');
+    const role = () => getOrgSkills(deps, 'ACME').roles.find((r) => r.roleId === 'design-brand')!;
+    expect(role().drift).toEqual([]);
+    write(hqFile('.claude', 'agents', 'dsgn-worker.md'), workerFile('dsgn-worker', 'skills:\n  - stale\n'));
+    expect(role().drift).toEqual([{ roleId: 'design-brand', kind: 'skills', expected: ['first-skill'], actual: ['stale'] }]);
+    expect(fixAgentFileFromRecord(deps, { orgId: 'ACME', roleId: 'design-brand' })).toEqual({ ok: true, agentFile: 'updated' });
+    expect(skillsOf('dsgn-worker')).toEqual(['first-skill']);
+    expect(role().drift).toEqual([]);
+  });
+  it('drift: no worker files means no drift', () => {
+    expect(getOrgSkills(deps, 'ACME').roles.find((r) => r.roleId === 'design-brand')!.drift).toEqual([]);
+  });
+});
+
 describe('closed orgs', () => {
   it('every write is refused with a typed reason and nothing changes; reading still works', () => {
     personal('brand-review');
