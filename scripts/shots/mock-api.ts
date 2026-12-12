@@ -2,6 +2,8 @@
 // Typed against src/shared/types.ts: a change of the contract shows up here as a type error.
 import type { AboutInfo, AppEvent, CoaApi, ConnectorsInfo, OrgChart, OrgChartLive, OrgView, PermissionRules, ThreadId, ThreadInfo } from '../../src/shared/types';
 import type { Scene } from './scenes';
+import { composeDescription } from '../../src/shared/skills-edit';
+import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
 import { SETUP_DATA_SAMPLE } from './setup-sample';
 
@@ -105,11 +107,28 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     readDecision: () => Promise.resolve(null),
     listSkillSources: () => Promise.resolve(s.skills?.sources ?? []),
     listSkills: (sourceId) => Promise.resolve(s.skills?.bySource[sourceId] ?? { sourceId, skills: [] }),
-    getSkill: (sourceId, name) => Promise.resolve(s.skills?.details?.[`${sourceId}|${name}`] ?? null),
+    getSkill: (sourceId, name) => {
+      const known = s.skills?.details?.[`${sourceId}|${name}`];
+      const skill = s.skills?.live ? s.skills.bySource[sourceId]?.skills.find((k) => k.name === name) : undefined;
+      return Promise.resolve(known ?? (skill ? { skill, bodyTruncated: false, frontmatter: [{ key: 'name', value: skill.name }, { key: 'description', value: skill.description }], body: '' } : null));
+    },
     readSkillFile: () => Promise.resolve({ ok: false, reason: 'notFound' }),
     readSkillFileForEdit: (sourceId, name, relPath) => Promise.resolve(s.skills?.editFiles?.[`${sourceId}|${name}|${relPath}`] ?? { ok: false, error: 'notFound' }),
     saveSkillFile: () => Promise.resolve({ ok: true, version: 'mock' }),
-    writeNewSkill: (req) => Promise.resolve({ ok: true, name: req.name }),
+    writeNewSkill: (req) => {
+      // `skills.live`: the skill lands in the waiting list, as in the app, so the list reads it again.
+      const sk = s.skills;
+      if (sk?.live) {
+        const entry = sk.bySource['personal-pending'] ?? { sourceId: 'personal-pending', skills: [] };
+        const view: SkillView = {
+          ref: `personal/${req.name}`, sourceId: 'personal-pending', name: req.name, description: composeDescription(req.whatItDoes, req.whenToUse), invocation: 'auto-and-named', allowedTools: [],
+          hasScripts: false, hash: 'sha256:' + 'ab'.repeat(32), sizeBytes: 300, tokenEstimate: 60, updatedAt: new Date().toISOString(), problems: [],
+          files: [{ path: 'SKILL.md', size: 300, isScript: false, binary: false }], check: { status: 'not-needed', reasons: [], blocks: false, record: null },
+        };
+        sk.bySource['personal-pending'] = { ...entry, skills: [...entry.skills, view] };
+      }
+      return Promise.resolve({ ok: true, name: req.name });
+    },
     getSkillsAccount: () => Promise.resolve(s.skills?.account ?? { ok: false, reason: 'not-signed-in' }),
     getOrgSkills: (orgId) => Promise.resolve(s.skills?.orgs?.[orgId] ?? { orgId, closed: false, fileExists: false, fileProblem: null, problems: [], roles: [], drafts: [], copies: [], unassigned: [], off: [] }),
     connectSkill: () => Promise.resolve({ ok: false, reason: 'unknownOrg' }),
@@ -121,7 +140,31 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     setPluginEnabled: (_id, enabled) => Promise.resolve({ ok: true, enabled }),
     deletePendingSkill: () => Promise.resolve({ ok: true }),
     setRoleSkillMode: () => Promise.resolve({ ok: false, reason: 'unknownOrg' }),
-    applySkillConnections: () => Promise.resolve([]),
+    applySkillConnections: (plan) => {
+      // `skills.live`: the org gets a copy of the skill and the role gets it, as `connectSkill` writes them.
+      const sk = s.skills;
+      if (!sk?.live) return Promise.resolve([]);
+      return Promise.resolve(
+        plan.map((p) => {
+          const org = sk.orgs?.[p.orgId];
+          const connected = p.connect.map((c) => {
+            const from = sk.bySource[c.sourceId]?.skills.find((k) => k.name === c.name);
+            const result: ConnectResult = { ok: true, ref: `org/${c.name}`, name: c.name, createdCopy: true, reusedCopy: false, assignedPluginSkill: false, alreadyAssigned: false, needsPluginFiles: false, agentFile: 'updated' };
+            if (org && from) {
+              const origin = { kind: 'personal' as const, provider: 'claude' as const, ref: from.ref, fingerprint: from.hash };
+              const fork = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+              const orgSource = `org:${p.orgId}`;
+              const list = sk.bySource[orgSource] ?? { sourceId: orgSource, skills: [] };
+              sk.bySource[orgSource] = { ...list, skills: [...list.skills, { ...from, ref: `org/${c.name}`, sourceId: orgSource, fork }] };
+              org.copies = [...org.copies, { name: c.name, location: 'org', origin, copied: new Date().toISOString().slice(0, 10), fork }];
+              org.roles = org.roles.map((r) => (r.roleId === c.roleId ? { ...r, tokenEstimate: r.tokenEstimate + from.tokenEstimate, skills: [...r.skills, { ref: `org/${c.name}`, name: c.name, kind: 'org', description: from.description, missing: false, tokenEstimate: from.tokenEstimate, needsTools: [], problems: [], origin, fork }] } : r));
+            }
+            return { roleId: c.roleId, sourceId: c.sourceId, name: c.name, result };
+          });
+          return { orgId: p.orgId, ok: true, disconnected: [], connected };
+        }),
+      );
+    },
     fixSkillDrift: () => Promise.resolve({ ok: false, reason: 'unknownOrg' }),
     runSkillCheck: () => never(),
     allowSkillAnyway: () => Promise.resolve({ ok: false, reason: 'notFailed' }),
