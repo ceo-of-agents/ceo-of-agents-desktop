@@ -198,9 +198,10 @@ async function hoverOver(wc, c) {
 }
 
 /** One frame of the window as a NativeImage, at SCALE device pixels per CSS pixel (capturePage always returns 1x). */
-async function grab(wc) {
+async function grab(wc, fast = false) {
   if (SCALE === 1) return wc.capturePage();
-  const shot = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png' });
+  // `fast` (recorded frames): JPEG at high quality encodes much faster than PNG, so more distinct frames are captured per second at 2x.
+  const shot = await wc.debugger.sendCommand('Page.captureScreenshot', fast ? { format: 'jpeg', quality: 95 } : { format: 'png' });
   return nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
 }
 
@@ -256,7 +257,7 @@ async function recordScene(wc, scene, width, height) {
   const capture = (async () => {
     while (!stop) {
       const at = Date.now() - t0;
-      const image = await grab(wc);
+      const image = await grab(wc, true);
       const size = image.getSize();
       if (size.width !== width || size.height !== height) throw new Error(`unexpected frame size ${size.width}x${size.height}`);
       fs.writeFileSync(path.join(dir, `${stamps.length}.bgra`), image.toBitmap());
@@ -305,6 +306,7 @@ async function shoot(scene) {
     }
     await sleep(BOOT_MS);
     if (scene.record) await wc.executeJavaScript(cursorInstallScript(...(scene.record.cursorStart ?? [1260, 800])));
+    if (scene.record?.hideToasts) await wc.insertCSS('.toasts { display: none !important; }');
     const width = scene.width ?? WIDTH;
     const height = scene.height ?? HEIGHT;
     for (const step of scene.steps) await runStep(wc, step);
