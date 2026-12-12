@@ -131,7 +131,7 @@ Open a chat with one department for longer work. Chats with different department
 ## Requirements
 
 - macOS: a Mac with Apple silicon, macOS 13 (Ventura) or later. This minimum comes from the Electron version the app is built on (Electron 44 and later need macOS 13); older versions are not tested.
-- Claude Code, installed and signed in with your own account, version 2.1.326 or later. The app checks the version at launch and tells you if yours is outside the supported range.
+- Claude Code, installed and signed in with your own account, version 2.1.326 or later. The app checks the version at launch and tells you if yours is outside the supported range. Claude Code signs in on Anthropic's own page; an API key also works.
 - Windows (early): Windows 10 or 11, the native Claude Code build and [Git for Windows](https://git-scm.com/download/win).
 - git (on macOS, Apple's command line tools: `xcode-select --install`).
 - An hq set up with the [ceo-of-agents plugin](https://github.com/ceo-of-agents/ceo-of-agents-core), or create a new org from the app.
