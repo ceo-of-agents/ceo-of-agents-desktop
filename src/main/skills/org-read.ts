@@ -122,6 +122,17 @@ function agentInfo(ctx: Ctx, dept: OrgDepartment): { file: string; fields: Agent
   return r.kind === 'ok' ? { file, fields: readAgentSkillFields(r.text) } : null;
 }
 
+/** The `skills:` of the department's scoped worker files that exist (`<agent>-reader`, `<agent>-worker`). */
+function workerSkills(ctx: Ctx, dept: OrgDepartment): string[][] {
+  const out: string[][] = [];
+  for (const suffix of ['reader', 'worker']) {
+    const file = findAgentFile(ctx.hq, `${dept.agent}-${suffix}`);
+    const r = file ? readHqText(ctx.hq, ['.claude', 'agents', file], 256 * 1024) : null;
+    if (r?.kind === 'ok') out.push(readAgentSkillFields(r.text).skills ?? []);
+  }
+  return out;
+}
+
 function assignedSkill(ctx: Ctx, ref: string, parsed: ParsedSkillsYaml, roleTools: string[] | null, views: Map<string, CopyView | null>): AssignedSkill {
   const p = parseRef(ref);
   const missing = (name: string, kind: 'org' | 'plugin'): AssignedSkill => ({ ref, name, kind, description: '', missing: true, tokenEstimate: 0, needsTools: [], problems: [] });
@@ -153,12 +164,14 @@ function assignedSkill(ctx: Ctx, ref: string, parsed: ParsedSkillsYaml, roleTool
 const readSkillText = (file: string): string => readRegularFile(file, MAX_TEXT_READ)?.bytes.toString('utf8') ?? '';
 
 /** Drift between `company/skills.yaml` (wins) and a department's agent file. */
-function driftFor(roleId: string, entry: ParsedSkillsYaml['file']['roles'][string] | undefined, agent: { fields: AgentSkillFields } | null): DriftItem[] {
+function driftFor(roleId: string, entry: ParsedSkillsYaml['file']['roles'][string] | undefined, agent: { fields: AgentSkillFields } | null, workers: string[][] = []): DriftItem[] {
   if (!agent) return [];
   const out: DriftItem[] = [];
   const expected = (entry?.skills ?? []).map((r) => (parseRef(r) ? sessionNameOf(r) : r));
   const actual = agent.fields.skills ?? [];
+  const workerDrift = workers.find((w) => JSON.stringify(w) !== JSON.stringify(expected));
   if (JSON.stringify(expected) !== JSON.stringify(actual)) out.push({ roleId, kind: 'skills', expected, actual });
+  else if (workerDrift) out.push({ roleId, kind: 'skills', expected, actual: workerDrift });
   if (entry?.mode) {
     const wantBlocked = entry.mode === 'only-assigned';
     const isBlocked = agent.fields.disallowedTools.includes('Skill') || !toolsAllowSkill(agent.fields.tools);
@@ -224,7 +237,7 @@ export function getOrgSkills(deps: OpsDeps, orgId: string): OrgSkills {
         full: (entry?.skills.length ?? 0) >= MAX_SKILLS_PER_ROLE,
         skills,
         tokenEstimate: skills.reduce((n, s) => n + s.tokenEstimate, 0),
-        drift: def.dept ? driftFor(def.id, entry, agent) : [],
+        drift: def.dept ? driftFor(def.id, entry, agent, workerSkills(ctx, def.dept)) : [],
       });
     }
 

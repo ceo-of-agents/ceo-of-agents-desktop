@@ -185,6 +185,24 @@ describe('workers per department', () => {
     expect(c.workers.types.map((w) => w.name)).toEqual(['reader', 'scout', 'worker']);
   });
 
+  it('department-scoped workers stay on their department, labelled reader and worker, and never show under the chief of staff', () => {
+    const files = [dept('Read, Agent(max-reader, max-worker)'), W('max-reader', 'haiku'), W('max-worker', 'sonnet'), W('scout')];
+    const c = parseOrgChart(Y, files);
+    expect(c.departments[0].workers).toEqual([
+      { name: 'reader', model: 'haiku', description: 'A helper.' },
+      { name: 'worker', model: 'sonnet', description: 'A helper.' },
+    ]);
+    expect(c.workers.types.map((w) => w.name)).toEqual(['scout']);
+  });
+
+  it('a bare Agent lists the helpers and its own scoped workers, not another department\'s', () => {
+    const two = Y + '  - id: ops\n    agent: sam\n    display_name: Sam\n';
+    const c = parseOrgChart(two, [dept('Read, Agent'), W('max-reader', 'haiku'), W('sam-reader', 'haiku'), W('sam-worker', 'haiku'), W('scout')]);
+    expect(c.departments[0].workers.map((w) => w.name)).toEqual(['scout', 'reader']);
+    expect(c.departments[1].workers).toEqual([]);
+    expect(c.workers.types.map((w) => w.name)).toEqual(['scout']);
+  });
+
   it('no Agent tool means no chips', () => {
     const c = parseOrgChart(Y, [dept('Read, Grep, Glob'), W('reader', 'sonnet')]);
     expect(c.departments[0].workers).toEqual([]);
