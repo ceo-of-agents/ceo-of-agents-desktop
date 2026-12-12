@@ -72,7 +72,7 @@ Windows support is new: it is tested in CI only so far. Please [report issues](h
 <p align="center">
   <picture>
     <source media="(min-width: 700px)" srcset="docs/media/dispatch.gif">
-    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to fix a typo on the login page; the chief of staff sends the work to the engineering department, shown as running, then done; a label says a handoff is waiting">
+    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to redo the pricing page; the chief of staff replies that it sent the work to the engineering department, which is shown as running">
   </picture>
 </p>
 <p align="center"><sub><b>Ask, and it routes</b>: your chief of staff sends the work to engineering and tells you when the handoff is in.</sub></p>
@@ -82,7 +82,7 @@ Talk in plain language. Each message goes to your own Claude Code, running in yo
 | You type | What happens |
 |---|---|
 | `What's waiting on me?` | Your chief of staff lists what needs your OK, with its codes. |
-| `Ask engineering to fix the typo on the login page.` | The work goes to the engineering department; you see it running, then its handoff. |
+| `Ask engineering to redo the pricing page.` | The work goes to the engineering department; you see it running, then its handoff. |
 | `Approve ACME-A2.` | Your chief of staff carries out exactly that and records it in the hq. |
 | `Brief.` | A dated brief of what changed, saved in the hq. |
 

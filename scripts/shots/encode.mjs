@@ -4,7 +4,7 @@
 // <frames-dir>  raw frames of the scenes with a `record` setting (SHOTS_FRAMES=1, scale 1): media-<name>.frames/
 // <out-dir>     where the finished files go (docs/media).
 // Every file gets a 1 px border #334155 (square corners, opaque). A scene with frames becomes <name>.gif, <name>.mp4
-// (H.264, yuv420p, no audio, same frames) and <name>-still.png (its last state at scale 2); the others become <name>.png.
+// (H.264, yuv420p, no audio, all frames at the recorded rate; the GIF is always 15 fps) and <name>-still.png (its last state at scale 2); the others become <name>.png.
 // `--posters <dir>` also writes <name>-poster.png, the first frame of each MP4 (for a web page's video poster).
 // Needs ffmpeg (with libx264) on the PATH. Nothing else is read or written.
 import { spawn, spawnSync } from 'node:child_process';
@@ -68,7 +68,7 @@ for (const file of readdirSync(pngDir).filter((f) => /^media-[a-z0-9-]+\.png$/.t
   await png(join(pngDir, file), join(outDir, `${name}-still.png`), w, h);
   console.log(`png   ${name}-still.png`);
   const meta = JSON.parse(readFileSync(join(framesAt, 'frames.json'), 'utf8'));
-  const gif = `${pad(meta.width, meta.height)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle`;
+  const gif = `fps=15,${pad(meta.width, meta.height)},split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle`;
   await ffmpeg([...raw(meta), '-vf', gif, '-loop', '0', join(outDir, `${name}.gif`)], feed(framesAt, meta));
   console.log(`gif   ${name}.gif (${meta.sequence.length} frames at ${meta.fps} fps)`);
   const mp4 = `${pad(meta.width, meta.height)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`;

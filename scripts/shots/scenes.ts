@@ -1788,7 +1788,7 @@ export function buildScenes(): Scene[] {
       name: 'media-approve', ...MEDIA,
       state: approveState,
       steps: expandGroup,
-      record: { fps: 15, durationMs: 7500, cursorStart: [1240, 640] },
+      record: { fps: 30, durationMs: 7500, cursorStart: [1240, 640] },
       timeline: [
         { at: 800, step: { hover: { selector: '.item.waiting', text: 'ACME-A2' } } },
         { at: 1500, step: { hover: { selector: '.item.waiting .btn.you', text: 'Approve' } } },
@@ -1799,42 +1799,173 @@ export function buildScenes(): Scene[] {
       ],
     });
 
-    // G2: ask the chief of staff to route a task to engineering. Driven by mock events.
-    const ask = 'Ask engineering to fix the typo on the login page';
+    // G2: ask the chief of staff to route a task to engineering; it is shown as running at the end. Driven by mock events.
+    const ask = 'redo the pricing page';
     const reply = ["Sent to engineering. ", "I'll tell you when it's done."].join('').split(' ');
     // Times that must be "now" when the step runs (not when the scenes are built) are written '@now' (see emitScript in main.cjs).
     const NOW = '@now';
     const d1 = (state: Dispatch['state'], endedAt: string | null, startedAt = NOW): Dispatch => ({
-      id: 'g2', agent: 'max', departmentId: 'engineering', name: 'Max', description: 'Fix the typo on the login page', background: true, state,
+      id: 'g2', agent: 'max', departmentId: 'engineering', name: 'Max', description: 'Redo the pricing page', background: true, state,
       startedAt, lastActivityAt: NOW, endedAt,
     });
     const cosState = (busy: boolean, handoffsWaiting: number, activity: ThreadInfo['activity']): AppEvent => ({
       type: 'thread-state', state: { orgId: ORG, threadId: 'cos', busy, handoffsWaiting, activity },
     });
     const dispatchTimeline: Array<{ at: number; step: Step }> = [];
-    for (let i = 1; i <= ask.length; i++) dispatchTimeline.push({ at: 500 + Math.round((i * 2000) / ask.length) - 41, step: { type: { selector: sel.composer, value: ask.slice(0, i) } } });
+    for (let i = 1; i <= ask.length; i++) dispatchTimeline.push({ at: 500 + Math.round((i * 1200) / ask.length), step: { type: { selector: sel.composer, value: ask.slice(0, i) } } });
     dispatchTimeline.push(
-      { at: 2500, step: { click: { selector: '.composer button.send' } } },
-      { at: 2520, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-u', 'user', ask + '.', 0, { time: NOW }) } } },
-      { at: 2540, step: { emit: cosState(true, 0, { startedAt: NOW, current: 'Reading state.md', steps: 1 }) } },
-      { at: 3500, step: { emit: cosState(true, 0, { startedAt: '@now-1000', current: 'Sending to engineering', steps: 2 }) } },
-      { at: 4500, step: { emit: { type: 'dispatches', orgId: ORG, dispatches: [d1('running', null)] } } },
-      { at: 4500, step: { emit: cosState(true, 0, { startedAt: '@now-2000', current: 'Writing the reply', steps: 3 }) } },
+      { at: 2100, step: { click: { selector: '.composer button.send' } } },
+      { at: 2120, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-u', 'user', ask, 0, { time: NOW }) } } },
+      { at: 2140, step: { emit: cosState(true, 0, { startedAt: NOW, current: 'Reading state.md', steps: 1 }) } },
+      { at: 3000, step: { emit: cosState(true, 0, { startedAt: '@now-900', current: 'Sending to engineering', steps: 2 }) } },
+      { at: 3800, step: { emit: { type: 'dispatches', orgId: ORG, dispatches: [d1('running', null)] } } },
+      { at: 3800, step: { emit: cosState(true, 0, { startedAt: '@now-1700', current: 'Writing the reply', steps: 3 }) } },
     );
-    reply.forEach((w, i) => dispatchTimeline.push({ at: 4600 + Math.round((i * 3300) / reply.length), step: { emit: { type: 'thread-delta', orgId: ORG, threadId: 'cos', text: (i ? ' ' : '') + w } } }));
+    reply.forEach((w, i) => dispatchTimeline.push({ at: 3900 + Math.round((i * 1500) / reply.length), step: { emit: { type: 'thread-delta', orgId: ORG, threadId: 'cos', text: (i ? ' ' : '') + w } } }));
+    // The reply lands and the department keeps running until the end of the clip.
     dispatchTimeline.push(
-      { at: 8000, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-s', 'activity', t('activity.summary', { count: 3, time: '6 s' }), 0, { steps: [{ text: 'Reading state.md', detail: 'Read · company/state.md', durationMs: 1_000 }, { text: 'Sending to engineering', detail: 'Agent · max', durationMs: 1_000 }, { text: 'Writing the reply', detail: '', durationMs: 3_500 }], durationMs: 6_000, time: NOW }) } } },
-      { at: 8001, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-a', 'assistant', "Sent to engineering. I'll tell you when it's done.", 0, { time: NOW }) } } },
-      { at: 8002, step: { emit: cosState(false, 0, null) } },
-      { at: 8500, step: { emit: { type: 'dispatches', orgId: ORG, dispatches: [d1('done', NOW, '@now-4000')] } } },
-      { at: 8500, step: { emit: { type: 'thread-state', state: { orgId: ORG, threadId: 'cos', busy: false, handoffsWaiting: 1, handoffTabs: [], activity: null } } } },
+      { at: 5600, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-s', 'activity', t('activity.summary', { count: 3, time: '4 s' }), 0, { steps: [{ text: 'Reading state.md', detail: 'Read · company/state.md', durationMs: 1_000 }, { text: 'Sending to engineering', detail: 'Agent · max', durationMs: 1_000 }, { text: 'Writing the reply', detail: '', durationMs: 2_000 }], durationMs: 4_000, time: NOW }) } } },
+      { at: 5601, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-a', 'assistant', "Sent to engineering. I'll tell you when it's done.", 0, { time: NOW }) } } },
+      { at: 5602, step: { emit: cosState(false, 0, null) } },
     );
     scenes.push({
       name: 'media-dispatch', ...MEDIA,
       state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2] }),
       steps: [{ waitFor: sel.composer }, { wait: 300 }],
-      record: { fps: 15, durationMs: 11000 },
+      record: { fps: 30, durationMs: 7000 },
       timeline: dispatchTimeline,
+    });
+
+    // ---------- landing page scenes (30 fps, 1440 x 900): each is a short loop-able clip, see the README of this folder ----------
+    const OFFSCREEN: [number, number] = [1500, 950]; // a scene without a mouse pointer parks the drawn one outside the window
+
+    // L1: the live org chart. Max starts a chat and works, hands over, Ada reads the handoff; the end state is the start state.
+    const liveTabsAt = (list: TabInfo[]): AppEvent => ({ type: 'tabs', orgId: ORG, tabs: list });
+    const lenaTab = tab('t2', 'lena', 'Lena', 'Design and brand');
+    const noraTab = tab('t3', 'nora', 'Nora', 'Legal');
+    const maxTab = tab('t1', 'max', 'Max', 'Engineering', { openedAt: '@now' });
+    const busyState = (threadId: ThreadInfo['threadId'], busy: boolean, current?: string, steps = 1): AppEvent => ({
+      type: 'thread-state', state: { orgId: ORG, threadId, busy, handoffsWaiting: 0, activity: busy ? { startedAt: '@now', current: current ?? '', steps } : null },
+    });
+    const cosHandoff = (busy: boolean, waiting: number, current?: string): AppEvent => ({
+      type: 'thread-state', state: { orgId: ORG, threadId: 'cos', busy, handoffsWaiting: waiting, handoffTabs: waiting ? ['t1'] : [], activity: busy ? { startedAt: '@now', current: current ?? '', steps: 1 } : null },
+    });
+    const idleTab = (id: string, who: string, role: string) => tabThread(id, who, role, { entries: [] });
+    scenes.push({
+      name: 'media-scene-org-chart', ...MEDIA,
+      state: mediaState(
+        cosThread({ entries: mediaTurn }),
+        {
+          charts: { [ORG]: { chart: chartOf([max, lena, nora]), live: noLive } },
+          tabs: { [ORG]: [lenaTab, noraTab], bolt: [], kite: [] },
+          threads: {
+            [`${ORG}|cos`]: cosThread({ entries: mediaTurn }),
+            [`${ORG}|tab:t1`]: idleTab('t1', 'Max', 'Engineering'),
+            [`${ORG}|tab:t2`]: idleTab('t2', 'Lena', 'Design and brand'),
+            [`${ORG}|tab:t3`]: idleTab('t3', 'Nora', 'Legal'),
+          },
+        },
+        { departments: chartDepts, waiting: [a2, d3, a4] },
+      ),
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 700 }],
+      record: { fps: 30, durationMs: 6000, cursorStart: OFFSCREEN },
+      timeline: [
+        { at: 600, step: { emit: liveTabsAt([maxTab, lenaTab, noraTab]) } },
+        { at: 700, step: { emit: busyState('tab:t1', true, 'Redoing the pricing page', 2) } },
+        { at: 1500, step: { emit: busyState('tab:t2', true, 'Drafting the plan cards') } },
+        { at: 2500, step: { emit: busyState('tab:t1', false) } },
+        { at: 2500, step: { emit: liveTabsAt([{ ...maxTab, status: 'handing-over' }, lenaTab, noraTab]) } },
+        { at: 3300, step: { emit: liveTabsAt([{ ...maxTab, status: 'closed', closedAt: '@now', notePath: 'inbox/pricing-page-handoff.md' }, lenaTab, noraTab]) } },
+        { at: 3300, step: { emit: cosHandoff(false, 1) } },
+        { at: 4000, step: { emit: busyState('tab:t2', false) } },
+        { at: 4000, step: { emit: busyState('tab:t3', true, 'Checking the plan wording') } },
+        { at: 4300, step: { emit: cosHandoff(true, 1, 'Reading the handoff note') } },
+        { at: 5100, step: { emit: cosHandoff(false, 0) } },
+        { at: 5100, step: { emit: liveTabsAt([lenaTab, noraTab]) } },
+        { at: 5200, step: { emit: busyState('tab:t3', false) } },
+      ],
+    });
+
+    // L2: a department chat finishes its task, then Hand over is pressed and the chat shows the handing-over state.
+    const pricingReply = ['Done. The pricing page now has three plan cards, a monthly and yearly switch, and a shorter FAQ.', '', 'The tests pass. Say when you want to hand this over.'].join('\n');
+    const pricingWords = pricingReply.split(' ');
+    const chatTab = tab('t1', 'max', 'Max', 'Engineering', { pendingWork: true, openedAt: ago(12 * MIN) });
+    const chatTimeline: Array<{ at: number; step: Step }> = [
+      { at: 300, step: { emit: busyState('tab:t1', true, 'Editing the pricing page', 4) } },
+    ];
+    pricingWords.forEach((w, i) => chatTimeline.push({ at: 500 + Math.round((i * 2000) / pricingWords.length), step: { emit: { type: 'thread-delta', orgId: ORG, threadId: 'tab:t1', text: (i ? ' ' : '') + w } } }));
+    chatTimeline.push(
+      { at: 2800, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'tab:t1', entry: entry('c-s', 'activity', t('activity.summary', { count: 4, time: '9 s' }), 0, { steps: [{ text: 'Reading the pricing page', detail: 'Read · site/pricing.md', durationMs: 1_000 }, { text: 'Editing the pricing page', detail: 'Edit · site/pricing.md', durationMs: 5_000 }, { text: 'Running the tests', detail: 'Bash · npm test', durationMs: 3_000 }], durationMs: 9_000, time: '@now' }) } } },
+      { at: 2801, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'tab:t1', entry: entry('c-a', 'assistant', pricingReply, 0, { author: 'Max', time: '@now' }) } } },
+      { at: 2802, step: { emit: busyState('tab:t1', false) } },
+      { at: 3400, step: { hover: { selector: sel.headButton } } },
+      { at: 4200, step: { click: { selector: sel.headButton } } },
+      { at: 4300, step: { emit: liveTabsAt([{ ...chatTab, status: 'handing-over' }]) } },
+      { at: 4310, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'tab:t1', entry: entry('c-u', 'user', 'We are done. Write your handoff note.', 0, { time: '@now' }) } } },
+      { at: 4320, step: { emit: busyState('tab:t1', true, 'Writing the handoff note') } },
+    );
+    scenes.push({
+      name: 'media-scene-department-chat', ...MEDIA,
+      state: mediaState(
+        cosThread({ entries: mediaTurn }),
+        {
+          tabs: { [ORG]: [chatTab], bolt: [], kite: [] },
+          threads: {
+            [`${ORG}|cos`]: cosThread({ entries: mediaTurn }),
+            [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', {
+              entries: [entry('c-0', 'user', 'redo the pricing page', 3 * MIN)],
+              busy: true, activity: { startedAt: ago(8_000), current: 'Reading the pricing page', steps: 1 },
+            }),
+          },
+        },
+        { departments, waiting: [a2, d3, a4] },
+      ),
+      steps: [{ click: { selector: sel.tab, text: 'Max', index: 0 } }, { waitFor: sel.headButton }, { wait: 300 }],
+      record: { fps: 30, durationMs: 6500, cursorStart: [1000, 520] },
+      timeline: chatTimeline,
+    });
+
+    // L3: three orgs in the rail; the pointer picks BOLT, then KITE, then ACME again. Each org has its own thread and list.
+    const orgThread = (orgId: string, question: string, answer: string): ThreadInfo =>
+      cosThread({
+        orgId,
+        entries: [entry(`${orgId}-1`, 'user', question, 20 * MIN), entry(`${orgId}-2`, 'assistant', answer, 19 * MIN, { author: 'Ada' })],
+      });
+    const boltOrg = orgSummary('bolt', 'BOLT', { waitingCount: 2 });
+    const kiteLive = orgSummary('kite', 'KITE', { waitingCount: 1 });
+    const acmeLive = orgSummary(ORG, 'ACME', { waitingCount: 3 });
+    const orgsState = mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] });
+    const orgWaiting = (prefix: string): WaitingEntry[] => [
+      { code: `${prefix}-A1`, kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(1), text: prefix === 'BOLT' ? 'Approve the Q3 budget draft in `plans/budget.md`.' : 'Pick the launch date for the beta.' },
+      ...(prefix === 'BOLT' ? [{ code: 'BOLT-A2', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(2), text: 'Send the vendor list to the finance team.' } as WaitingEntry] : []),
+    ];
+    scenes.push({
+      name: 'media-scene-orgs', ...MEDIA,
+      state: {
+        ...orgsState,
+        orgs: [acmeLive, boltOrg, kiteLive],
+        views: {
+          [ORG]: { ...orgsState.views[ORG], org: acmeLive },
+          bolt: emptyView(boltOrg, { departments: [departments[0]], waiting: orgWaiting('BOLT'), codePrefix: 'BOLT' }),
+          kite: emptyView(kiteLive, { departments: [departments[1]], waiting: orgWaiting('KITE'), codePrefix: 'KITE' }),
+        },
+        threads: {
+          [`${ORG}|cos`]: cosThread({ entries: mediaTurn }),
+          'bolt|cos': orgThread('bolt', 'What is the status of the budget plan?', 'The Q3 **budget draft** is ready for your approval. Max is waiting on the vendor list to finish the cost table.'),
+          'kite|cos': orgThread('kite', 'When can we start the beta?', 'The beta is **on track**. The invite list is ready and Lena is finishing the welcome email; one date is left for you to pick.'),
+        },
+        tabs: { [ORG]: [], bolt: [], kite: [] },
+      },
+      steps: [{ waitFor: sel.composer }, { wait: 300 }],
+      record: { fps: 30, durationMs: 6000, cursorStart: [1240, 700] },
+      timeline: [
+        { at: 700, step: { hover: { selector: sel.orgIcon, text: 'BOLT' } } },
+        { at: 1300, step: { click: { selector: sel.orgIcon, text: 'BOLT' } } },
+        { at: 2600, step: { hover: { selector: sel.orgIcon, text: 'KITE' } } },
+        { at: 3200, step: { click: { selector: sel.orgIcon, text: 'KITE' } } },
+        { at: 4400, step: { hover: { selector: sel.orgIcon, text: 'ACME' } } },
+        { at: 5000, step: { click: { selector: sel.orgIcon, text: 'ACME' } } },
+      ],
     });
   }
 
