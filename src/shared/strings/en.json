@@ -70,7 +70,7 @@
   "prereq.checking": "Checking…",
   "prereq.checkAgain": "Check again",
   "prereq.claude.ok": "Claude Code {version} is installed.",
-  "prereq.signedIn.ok": "You are signed in to Claude.",
+  "prereq.signedIn.ok": "Claude Code is signed in to your Claude account.",
   "prereq.signedIn.unknown": "Sign-in status is unknown until Claude Code is installed.",
   "prereq.signIn": "Sign in",
   "prereq.cancel": "Cancel",
