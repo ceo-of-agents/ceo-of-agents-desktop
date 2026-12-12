@@ -114,7 +114,7 @@ export interface SceneState {
   /** "Create a new org": what `setupData` and `pickSetupFolder` return (default: the plugin sample and an empty folder). */
   setup?: { dataError?: string; pick?: SetupFolderPick };
   /** The Skills view's data: the sources, each source's skills, each org's skills file, the account line and the details (`getSkill`, keyed `<source id>|<folder>`). */
-  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; editFiles?: Record<string, SkillEditRead>; discover?: DiscoverCatalog; importStage?: ImportStageResult };
+  skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; editFiles?: Record<string, SkillEditRead>; discover?: DiscoverCatalog; importStage?: ImportStageResult; /** The mock keeps what the view writes (`writeNewSkill`, `applySkillConnections`) and reads it back (the recorded skills scene). */ live?: boolean };
   /** The contextual tip (`getTips`) shown under Departments in the side panel (none: no tip, no box). */
   tip?: Tip | null;
 }
@@ -136,7 +136,7 @@ export interface Scene {
    * (see main.cjs, recordScene); without it, the last state is captured as one PNG, as for any scene.
    * A drawn mouse pointer glides to the targets of `hover` and `click` steps; `cursorStart` is where it begins (CSS px).
    */
-  record?: { fps: number; durationMs: number; cursorStart?: [number, number] };
+  record?: { fps: number; durationMs: number; cursorStart?: [number, number]; /** Hide the toasts (a clip for a social post shows none). */ hideToasts?: boolean };
   timeline?: Array<{ at: number; step: Step }>;
 }
 
@@ -2069,6 +2069,50 @@ export function buildScenes(): Scene[] {
   });
   // The form for a new skill.
   scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.skills-ask' }, { wait: 300 }]));
+  // Recorded clip for a social post: add a skill of your own and connect it to the chief of staff. The Skills view, the "Write a new skill" form and the
+  // connect dialog are the real UI; only the data is mocked (`skills.live`: the mock keeps what the view writes and reads it back). 960 x 960, no toasts.
+  {
+    const own = skillsState();
+    const bySource = { ...own.bySource, computer: { sourceId: 'computer', skills: [] }, [`org-draft:${ORG}`]: { sourceId: `org-draft:${ORG}`, skills: [] } };
+    const orgs = { [ORG]: { ...own.orgs![ORG], drafts: [] } };
+    const state = base(cosThread({ entries: finishedTurn }), { skills: { ...own, sources: own.sources.map((src) => (src.root ? { ...src, root: src.root.replace('/tmp/acme-app', '~/.ceo-of-agents').replace('/tmp/acme-hq', '~/orgs/acme').replace('/tmp/acme-home', '~') } : src)), bySource, orgs, live: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments });
+    const bolt = orgSummary('bolt', 'BOLT');
+    const kite = orgSummary('kite', 'KITE');
+    state.orgs = [state.orgs[0], bolt, kite];
+    state.views = { ...state.views, bolt: emptyView(bolt), kite: emptyView(kite) };
+    state.tabs = { ...state.tabs, bolt: [], kite: [] };
+    const skillName = 'my-voice-on-slack';
+    const skillWhat = 'Writes Slack messages the way I do';
+    const at: Array<{ at: number; step: Step }> = [];
+    const go = (hoverAt: number, selector: string, text?: string): void => {
+      at.push({ at: hoverAt, step: { hover: { selector, text } } }, { at: hoverAt + 380, step: { click: { selector, text } } });
+    };
+    const typeOut = (from: number, to: number, selector: string, index: number, value: string, chunk: number): void => {
+      const n = Math.ceil(value.length / chunk);
+      for (let i = 1; i <= n; i++) at.push({ at: from + Math.round((i * (to - from)) / n), step: { type: { selector, index, value: value.slice(0, i * chunk) } } });
+    };
+    go(500, sel.skillsButton);
+    go(1600, '.skills-add button');
+    go(2300, '[role="menuitem"]', 'Write a new skill');
+    typeOut(2950, 3650, '.skills-ask input', 0, skillName, 2);
+    typeOut(3750, 4750, '.skills-ask input', 1, skillWhat, 3);
+    go(4900, '.skills-ask button[type="submit"]');
+    go(5800, 'button', 'Connect…');
+    go(6600, '.skills-tree-row', 'Chief of staff');
+    go(7300, '.skills-connect-foot button', 'Apply');
+    go(8400, '.back-btn', 'All skills');
+    // The tooltip of the new row's avatar stack (who has the skill); the mouse is moved again so the hover is picked up while frames are captured.
+    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.skills-stack', text: 'Chief of staff' } } });
+    scenes.push({
+      name: 'media-skills-add',
+      width: 960,
+      height: 960,
+      state,
+      steps: [{ wait: 200 }],
+      record: { fps: 30, durationMs: 11600, cursorStart: [840, 760], hideToasts: true },
+      timeline: at,
+    });
+  }
   // The org chart with "Show skills" on: count labels under every role, the pills in a band with their dashed links, markers on the way.
   {
     const own = skillsState();
