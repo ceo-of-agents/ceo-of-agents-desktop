@@ -12,7 +12,7 @@ const render = (orgs: OrgSummary[], needsInput: Record<string, number>, running?
 
 describe('needs-your-input badge on the org icon', () => {
   it('shows a distinct badge with an accessible label and the count (plural)', () => {
-    const html = render([org('a', 1)], needsInputByOrg([org('a', 1)], [perm('a')]));
+    const html = render([org('a', 1)], needsInputByOrg(['a'], [perm('a'), perm('a', 'r2')]));
     expect(html).toContain('class="org-needs-input"');
     expect(html).toContain('aria-label="A. Needs your input: 2 items"');
   });
@@ -35,16 +35,32 @@ describe('needs-your-input badge on the org icon', () => {
     expect(html).toMatch(/<span class="badge">3<\/span>/);
     expect(html).toContain('org-needs-input');
   });
-  it('clears when the waiting signal goes away', () => {
+  it('shows no badge for a pending list with no open prompt, and keeps the working dot', () => {
+    const orgs = [org('a', 4)];
+    const html = render(orgs, needsInputByOrg(['a'], []), { a: 1 });
+    expect(html).not.toContain('org-needs-input');
+    expect(html).toContain('org-busy');
+    expect(html).toMatch(/<span class="badge">4<\/span>/);
+  });
+  it('clears when the prompts go away', () => {
     const orgs = [org('a')];
-    expect(render(orgs, needsInputByOrg(orgs, [perm('a')]))).toContain('org-needs-input');
-    expect(render(orgs, needsInputByOrg(orgs, []))).not.toContain('org-needs-input');
+    expect(render(orgs, needsInputByOrg(['a'], [perm('a')]))).toContain('org-needs-input');
+    expect(render(orgs, needsInputByOrg(['a'], []))).not.toContain('org-needs-input');
   });
 });
 
 describe('needsInputByOrg, orgsNeedingInput, windowTitle', () => {
-  it('adds the pending list and the open cards of each org', () => {
-    expect(needsInputByOrg([org('a', 2), org('b')], [perm('a'), perm('b', 'r2'), perm('b', 'r3')])).toEqual({ a: 3, b: 2 });
+  it('counts only the open prompts of each org, never the pending list', () => {
+    expect(needsInputByOrg(['a', 'b'], [perm('a'), perm('b', 'r2'), perm('b', 'r3')])).toEqual({ a: 1, b: 2 });
+    expect(needsInputByOrg(['a'], [])).toEqual({ a: 0 });
+  });
+  it('counts a question card like a permission card', () => {
+    const q: PermissionRequest = { ...perm('a', 'q1'), toolName: 'AskUserQuestion', rule: 'AskUserQuestion' };
+    expect(needsInputByOrg(['a'], [q, perm('a')])).toEqual({ a: 2 });
+  });
+  it('an org with a pending list and no prompt is not counted for the dock or title', () => {
+    const by = needsInputByOrg(['a', 'b'], [perm('b')]);
+    expect(orgsNeedingInput(by, null)).toBe(1);
   });
   it('counts orgs other than the one in focus', () => {
     const by = { a: 2, b: 1, c: 0 };

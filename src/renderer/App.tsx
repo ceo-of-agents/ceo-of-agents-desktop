@@ -255,7 +255,7 @@ export function App() {
   }, [data?.view?.waiting, waitingItems]);
   const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision, pending: pendingCodes }), [codePrefix, openItem, openDecision, pendingCodes]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
-  const needsInput = useMemo(() => needsInputByOrg(state.orgs, state.permissions), [state.orgs, state.permissions]);
+  const needsInput = useMemo(() => needsInputByOrg(state.orgs.map((o) => o.id), state.permissions), [state.orgs, state.permissions]);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   useEffect(() => {
     const on = (): void => setWindowFocused(true);
@@ -267,7 +267,7 @@ export function App() {
       window.removeEventListener('blur', off);
     };
   }, []);
-  // Dock badge and window title: the orgs that need the user, not counting the one in view while the window has focus.
+  // Dock badge and window title: the orgs with an open permission or question prompt, not counting the one in view while the window has focus.
   const orgsNeedingYou = orgsNeedingInput(needsInput, windowFocused ? orgId : null);
   useEffect(() => {
     document.title = windowTitle(orgsNeedingYou);
