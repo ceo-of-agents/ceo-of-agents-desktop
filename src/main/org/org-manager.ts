@@ -901,7 +901,7 @@ export class OrgManager {
         claudePath: () => this.claudePath,
         canStart: () => this.canStart(),
         model: () => DEV.model,
-        spawn: spawnProcess,
+        spawn: this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: e.path }) : spawnProcess,
         existingSlugs: () => readThreadCards(e.path).map((c) => c.slug),
         emit: (status) => this.d.emit({ type: 'chapter-backfill', orgId, status }),
         cardsWritten: () => this.d.emit({ type: 'chapters', orgId }),

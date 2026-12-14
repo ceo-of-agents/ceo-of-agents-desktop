@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
@@ -18,11 +18,18 @@ import { AlertCircle, ArrowDown, ArrowRightLeft, ArrowUp, Check, ChevronRight, P
 import { CopyButton } from './CopyButton';
 import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators } from './logic';
-import { InlineMarkdown, Markdown } from './Markdown';
+import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
+import { chaptersFromEntries, chapterMarkerOf, type Chapter } from '../shared/chapters';
+import { backfillNotice, currentChapterSlug, entryOwners, foldRows, foldedSlugs, oldEntryIds, quoteLine, segmentStarts, withoutMarker, type ListRow } from './chapter-logic';
+import { ChapterFoldRow, ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
+import { ChapterIndex } from './ChapterIndex';
+import { ChapterCard } from './ChapterCard';
+import { BackfillDialog, BackfillLine } from './ChapterBackfill';
+import { useChaptersInfo } from './useChapters';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, answeredMessages, sessionDividerLabel, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type Leaving, type ReplyTarget,
 } from './thread-logic';
 import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
@@ -246,6 +253,12 @@ interface EntryProps {
   onStart(): void;
   onAskNote(): void;
   avatars?: ChatAvatars;
+  /** The first paragraph of this message is a chapter marker: it shows as a row above the message, not as text. */
+  marked?: boolean;
+  /** The message is from an earlier session: Copy and Reply show on hover and keyboard focus (Reply only when the message belongs to a chapter). */
+  old?: boolean;
+  canReply?: boolean;
+  onReply?(entryId: string): void;
 }
 
 /**
@@ -288,14 +301,16 @@ export function Ticks({ state }: { state: MessageState }) {
   );
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars, marked, old, canReply, onReply }: EntryProps) {
   const enter = fresh ? ' enter' : '';
   switch (entry.kind) {
     case 'user':
       return (
         <div className={`msg user${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${enter}`}>
           <MsgAvatar who={avatars?.you} name={entry.author} />
+          {old && <OldActions entry={entry} canReply={!!canReply} onReply={onReply ?? (() => undefined)} />}
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you /> : <time className="when hover">{clockTime(entry.time)}</time>}
+          {entry.resumeOf && <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} />}
           {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
           {entry.files && entry.files.length > 0 && <MessageFiles files={entry.files} />}
           {entry.text && <div className="plate-user">{entry.text}</div>}
@@ -312,13 +327,16 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
         // With a summary the swap from the live line is the summary's own 180 ms fade; the text was already on screen.
         <div className={`msg assistant${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${activity ? '' : enter}`}>
           <MsgAvatar who={avatars?.self} name={entry.author || speaker} />
+          {old && <OldActions entry={entry} canReply={!!canReply} onReply={onReply ?? (() => undefined)} />}
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
           {activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />}
-          <div className="text md">
-            <Markdown text={entry.text} itemCodes />
-          </div>
-          {entry.text && (
+          {(!marked || withoutMarker(entry.text) !== '') && (
+            <div className="text md">
+              <Markdown text={marked ? withoutMarker(entry.text) : entry.text} itemCodes />
+            </div>
+          )}
+          {entry.text && !old && (
             <div className="msg-actions">
               <CopyButton text={entry.text} label={t('copy.message')} />
             </div>
@@ -338,11 +356,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
       if (isProcessExited(entry)) return <ErrorPlate text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
       return <div className="line system">{entry.text}</div>;
     case 'session':
-      return (
-        <div className="day-sep session-sep">
-          <span>{sessionDividerLabel(entry)}</span>
-        </div>
-      );
+      return <SessionSeparator entry={entry} />;
     case 'error':
       return <ErrorPlate text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
     case 'handoff': {
@@ -399,11 +413,31 @@ const QUOTE_LISTED = 2;
 /** How long the message a quote led to stays highlighted. */
 const FLASH_MS = 1800;
 
-const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
-const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
+const rowKey = (r: ListRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.type === 'fold' ? `fold-${r.slug}-${r.n}` : r.entry.id);
+const estimateRow = (r: ListRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.type === 'fold' ? 44 : r.entry.kind === 'assistant' ? 220 : 72);
+
+/** What the rows need to know about chapters (the chief of staff chat only; a department chat has none). */
+export interface ChapterRowsInfo {
+  /** The chapter that starts at an entry (a marker row shows above it). */
+  starts: Map<string, Chapter>;
+  /** Every chapter by slug (for the fold lines). */
+  bySlug: Map<string, Chapter>;
+  /** The chapter each entry belongs to, by entry id. */
+  owners: Map<string, string>;
+  /** The entries from before the current session: Copy and Reply show on them. */
+  oldIds: Set<string>;
+  /** The chapters the reader unfolded (a closed, non-current one shows a fold button in its marker). */
+  expanded: ReadonlySet<string>;
+  current: string | null;
+  onOpen(slug: string): void;
+  onExpand(slug: string): void;
+  onFold(slug: string): void;
+  onReply(entryId: string): void;
+}
 
 interface MessageListProps {
-  rows: GroupedRow[];
+  rows: ListRow[];
+  chapters?: ChapterRowsInfo;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
   /** Go to a message a reply quotes (scroll to it and highlight it). */
@@ -432,7 +466,16 @@ interface MessageListProps {
   avatars?: ChatAvatars;
 }
 
-function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
+function MessageRow({ r, p }: { r: ListRow; p: MessageListProps }) {
+  const ch = p.chapters;
+  if (r.type === 'fold') {
+    const c = ch?.bySlug.get(r.slug);
+    return c && ch ? (
+      <div className="row-wrap new" data-kind="fold">
+        <ChapterFoldRow chapter={c} onExpand={ch.onExpand} />
+      </div>
+    ) : null;
+  }
   if (r.type === 'day') {
     return (
       <div className="day-sep">
@@ -448,8 +491,14 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
     );
   }
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered) : null;
+  const starts = ch?.starts.get(r.entry.id);
+  const old = !!ch && ch.oldIds.has(r.entry.id) && (r.entry.kind === 'user' || r.entry.kind === 'assistant');
   return (
     <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id}>
+      {starts && ch && (
+        <ChapterMarkerRow chapter={starts} onOpen={ch.onOpen} onFold={starts.state === 'closed' && starts.slug !== ch.current && ch.expanded.has(starts.slug) ? ch.onFold : undefined} />
+      )}
+      {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
       <Entry
         entry={r.entry}
         orgId={p.orgId}
@@ -468,6 +517,10 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onStart={p.onStart}
         onAskNote={p.onAskNote}
         avatars={p.avatars}
+        marked={!!starts && r.entry.kind === 'assistant' && chapterMarkerOf(r.entry.text) !== null}
+        old={old}
+        canReply={old && !!ch?.owners.has(r.entry.id)}
+        onReply={ch?.onReply}
       />
     </div>
   );
@@ -730,6 +783,17 @@ interface Props {
   avatars?: ChatAvatars;
 }
 
+/** The chapters the reader unfolded, per org, for the rest of the app session (a folded chapter is the default for a closed one). */
+const expandedStore = new Map<string, Set<string>>();
+
+/** A chapter being continued from the composer: the next message goes through `resumeChapter`. `quote` is the old message it replies to. */
+interface ResumeDraft {
+  slug: string;
+  title: string;
+  quote?: { entryId: string; author: string; time: string; text: string };
+  nonce: number;
+}
+
 function storage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
@@ -743,8 +807,26 @@ export function ThreadView(p: Props) {
   // Switching the org to Auto mode waits for this inline confirm.
   const [confirmAuto, setConfirmAuto] = useState(false);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
-  const rows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
+  const baseRows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
+
+  // ----- chapters (the chief of staff chat only) -----
+  const itemCtx = useContext(ItemCodeContext);
+  const pendingCodes = itemCtx?.pending ?? null;
+  const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
+  const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? [], pendingCodes ?? []) : []), [p.isCos, entries, chInfo, pendingCodes]);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(expandedStore.get(p.orgId) ?? []));
+  useEffect(() => {
+    expandedStore.set(p.orgId, expanded);
+  }, [p.orgId, expanded]);
+  const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
+  const currentSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
+  const rows = useMemo(() => foldRows(baseRows, owners, foldedSlugs(chapters, currentSlug, expanded)), [baseRows, owners, chapters, currentSlug, expanded]);
+  const [cardSlug, setCardSlug] = useState<string | null>(null);
+  const cardOrigin = useRef<'index' | 'other'>('other');
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [resume, setResume] = useState<ResumeDraft | null>(null);
+  const notice = useMemo(() => (p.isCos ? backfillNotice(chInfo, entries, finishedNow) : null), [p.isCos, chInfo, entries, finishedNow]);
   const handingOver = p.tabStatus === 'handing-over';
   const speaker = stripMarkdown(thread?.speaker || p.speakerFallback);
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -886,6 +968,9 @@ export function ThreadView(p: Props) {
   useEffect(() => () => clearTimeout(flashTimer.current), []);
   const goRef = useRef<(id: string) => void>(() => undefined);
   goRef.current = (id) => {
+    // A message inside a folded chapter: unfold it first (the same commit scrolls to it).
+    const owner = chLatest.current.owners.get(id);
+    if (owner) setExpanded((cur) => (cur.has(owner) ? cur : new Set(cur).add(owner)));
     intentUp();
     setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }));
     setFlashId(id);
@@ -893,6 +978,75 @@ export function ThreadView(p: Props) {
     flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS);
   };
   const onGo = useCallback((id: string) => goRef.current(id), []);
+
+  // Chapters: handlers for the rows, the index, the card and the composer. The list is memoized, so the handlers are stable and read the latest values.
+  const bySlug = useMemo(() => new Map(chapters.map((c) => [c.slug, c])), [chapters]);
+  const startResume = (c: { slug: string; title: string }, quote?: ResumeDraft['quote']) => {
+    setResume((r) => ({ slug: c.slug, title: c.title, quote, nonce: (r?.nonce ?? 0) + 1 }));
+    act((m) => stick.onSend(m));
+  };
+  const chLatest = useRef({
+    owners,
+    openCard: (_slug: string, _title: string, _origin: 'index' | 'other'): void => undefined,
+    reply: (_id: string): void => undefined,
+  });
+  chLatest.current = {
+    owners,
+    openCard: (slug, title, origin) => {
+      if (!bySlug.has(slug)) {
+        setImgError(t('chapters.refMissing', { title: title || slug }));
+        return;
+      }
+      cardOrigin.current = origin;
+      setCardSlug(slug);
+    },
+    reply: (id) => {
+      const e = entries.find((x) => x.id === id);
+      const c = bySlug.get(owners.get(id) ?? '');
+      if (e && c) startResume(c, { entryId: id, author: e.author || speaker, time: e.time, text: e.text });
+    },
+  };
+  const onOpenMarker = useCallback((slug: string) => chLatest.current.openCard(slug, '', 'other'), []);
+  const onExpand = useCallback((slug: string) => setExpanded((cur) => new Set(cur).add(slug)), []);
+  const onFold = useCallback(
+    (slug: string) =>
+      setExpanded((cur) => {
+        const next = new Set(cur);
+        next.delete(slug);
+        return next;
+      }),
+    [],
+  );
+  const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
+  const chRows = useMemo<ChapterRowsInfo | undefined>(
+    () =>
+      p.isCos ? { starts: segmentStarts(chapters), bySlug, owners, oldIds: oldEntryIds(entries), expanded, current: currentSlug, onOpen: onOpenMarker, onExpand, onFold, onReply } : undefined,
+    [p.isCos, chapters, bySlug, owners, entries, expanded, currentSlug, onOpenMarker, onExpand, onFold, onReply],
+  );
+  const chapterCtx = useMemo(
+    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openCard(slug, title, 'other') } : itemCtx),
+    [p.isCos, itemCtx],
+  );
+  const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
+  const closeCard = () => {
+    const from = cardOrigin.current;
+    setCardSlug(null);
+    // The index closed when a row was chosen, so the strip takes focus back.
+    if (from === 'index') setTimeout(() => document.querySelector<HTMLElement>('.ch-strip')?.focus(), 30);
+  };
+  const pickChapter = (c: Chapter) => {
+    if (c.state !== 'closed' && c.startEntryId) {
+      onGo(c.startEntryId);
+      return;
+    }
+    cardOrigin.current = 'index';
+    setCardSlug(c.slug);
+  };
+  // Resume from the card, or Reply on an old message: the composer takes focus.
+  const resumeNonce = resume?.nonce;
+  useEffect(() => {
+    if (resumeNonce) inputRef.current?.focus();
+  }, [resumeNonce]);
   const intentDown = () => act((m) => { stick.onUserIntentDown(m); return null; });
   const intent = (i: Intent | null) => {
     if (i === 'up') intentUp();
@@ -957,6 +1111,34 @@ export function ThreadView(p: Props) {
       return;
     }
     const message = p.reply ? (text ? replyMessage(p.reply, text) : replyMessage(p.reply, '').trimEnd()) : text;
+    // A chapter being resumed: the message goes through `resumeChapter` (text only). The chip stays until there is text to send.
+    if (resume && p.isCos) {
+      if (hasAttachments) {
+        setImgError(t('chapters.resume.noFiles'));
+        return;
+      }
+      const going = resume;
+      void api()
+        .resumeChapter(p.orgId, going.slug, message, going.quote)
+        .then((res) => {
+          if (res.ok) return;
+          setImgError(t(`chapters.resume.err.${res.reason}`));
+          if (!draftText.get(draftKey)) draftText.set(draftKey, typed);
+          setResume((cur) => cur ?? going);
+        })
+        .catch((e: unknown) => {
+          setImgError(ipcErrorText(e));
+          if (!draftText.get(draftKey)) draftText.set(draftKey, typed);
+          setResume((cur) => cur ?? going);
+        });
+      setImgError('');
+      draftText.set(draftKey, '');
+      setResume(null);
+      if (p.reply) p.onClearReply();
+      setSent(bumpSentCount(storage()));
+      act((m) => stick.onSend(m));
+      return;
+    }
     const sending = imgs.map((i) => i.attachment);
     const sendingFiles = fls;
     // A refused send (the main process checks the images and files again) shows its reason and gives back the text, images, files and reply chip.
@@ -1046,7 +1228,10 @@ export function ThreadView(p: Props) {
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
 
+  const chapterNoticeNode =
+    notice && chInfo ? <BackfillLine variant="panel" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} /> : null;
   return (
+    <ItemCodeContext.Provider value={chapterCtx}>
     <section
       className="thread"
       onDragEnter={(e) => {
@@ -1083,7 +1268,10 @@ export function ThreadView(p: Props) {
         </div>
       )}
 
+      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} />}
+
       <div className="thread-scroll">
+        {p.isCos && <ChapterIndex chapters={chapters} entries={entries} notice={chapterNoticeNode} onPick={pickChapter} />}
         <div
           className="thread-body"
           ref={setBody}
@@ -1118,6 +1306,7 @@ export function ThreadView(p: Props) {
             )}
             <MessageList
               rows={rows}
+              chapters={chRows}
               quotes={quotes}
               onGo={onGo}
               flashId={flashId}
@@ -1217,6 +1406,24 @@ export function ThreadView(p: Props) {
             addFiles(files);
           }}
         >
+          {resume && (
+            <div className="reply-chip resume-chip" role="group" aria-label={t('chapters.resuming', { title: resume.title })}>
+              <span className="reply-label">{t('chapters.resuming', { title: resume.title })}</span>
+              <button type="button" className="reply-close" aria-label={t('chapters.resume.remove')} onClick={() => { setResume(null); inputRef.current?.focus(); }}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          {resume?.quote && (
+            <div className="reply-chip quote-chip">
+              <button type="button" className="quote-jump" aria-label={t('chapters.quote.jump', { text: quoteLine(resume.quote.text) })} onClick={() => onGo(resume.quote!.entryId)}>
+                <span className="reply-text">{quoteLine(resume.quote.text)}</span>
+              </button>
+              <button type="button" className="reply-close" aria-label={t('chapters.quote.remove')} onClick={() => { setResume((r) => (r ? { ...r, quote: undefined } : r)); inputRef.current?.focus(); }}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
           {p.reply && (
             <div className="reply-chip">
               {p.reply.code && <span className="sr-only">{t('composer.replyingTo')}</span>}
@@ -1354,6 +1561,24 @@ export function ThreadView(p: Props) {
           </span>
         </div>
       </div>
+      {p.isCos && (
+        <>
+          <ChapterCard
+            chapter={cardChapter}
+            onClose={closeCard}
+            onResume={(c) => {
+              setCardSlug(null);
+              startResume(c);
+            }}
+            onShow={(c) => {
+              setCardSlug(null);
+              if (c.startEntryId) onGo(c.startEntryId);
+            }}
+          />
+          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} />
+        </>
+      )}
     </section>
+    </ItemCodeContext.Provider>
   );
 }
