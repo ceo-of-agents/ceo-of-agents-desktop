@@ -34,11 +34,12 @@ describe('ComposerFiles', () => {
 });
 
 describe('MessageFiles', () => {
-  it('shows the files of a sent message as chips without a remove button', () => {
-    const html = renderToStaticMarkup(<MessageFiles files={[{ id: 'a'.repeat(64), name: 'notes.docx', size: 4096, kind: 'other' }]} />);
+  it('shows the files of a sent message as chips that open, without a remove button', () => {
+    const html = renderToStaticMarkup(<MessageFiles orgId="o1" files={[{ id: 'a'.repeat(64), name: 'notes.docx', size: 4096, kind: 'other' }]} />);
     expect(html).toContain('notes.docx');
     expect(html).toContain('4 KB');
-    expect(html).not.toContain('<button');
+    expect(html).not.toContain('composer.removeFile');
+    expect(html.match(/<button/g)).toHaveLength(1);
   });
 });
 

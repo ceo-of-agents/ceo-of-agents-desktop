@@ -239,6 +239,11 @@ export function registerIpc(d: IpcDeps): void {
     h('addDiscoveredSkill', (key: string) => skills.addDiscoveredSkill(key));
   }
   h('getImage', (orgId: OrgId, id: string) => d.orgs.session(orgId).getImage(id));
+  // Opens the app's own stored copy of a sent file in the system's default app. The renderer sends an id and a name, never a path.
+  h('openFile', async (orgId: OrgId, file: { id: string; name: string }) => {
+    const target = d.orgs.session(orgId).attachedFilePath(file);
+    return target !== null && (await shell.openPath(target)) === '';
+  });
   h('setThreadRun', (orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }) =>
     d.orgs.session(orgId).setRun(threadId, choice && typeof choice === 'object' ? choice : {}),
   );

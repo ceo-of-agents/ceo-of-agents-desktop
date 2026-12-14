@@ -312,7 +312,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you /> : <time className="when hover">{clockTime(entry.time)}</time>}
           {entry.resumeOf && <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} />}
           {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
-          {entry.files && entry.files.length > 0 && <MessageFiles files={entry.files} />}
+          {entry.files && entry.files.length > 0 && <MessageFiles orgId={orgId} files={entry.files} />}
           {entry.text && <div className="plate-user">{entry.text}</div>}
           {tick && (
             <div className="ticks-line">
