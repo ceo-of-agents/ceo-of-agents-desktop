@@ -246,7 +246,13 @@ export function App() {
     },
     [orgId],
   );
-  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision }), [codePrefix, openItem, openDecision]);
+  // The codes still on the pending list: an item link or code in a message that is not in it shows as done. Unknown (no view yet, or a line the app could not read) is null: every link stays live.
+  const pendingCodes = useMemo(() => {
+    const w = data?.view?.waiting;
+    if (!w || w.some((e) => !isWaitingItem(e))) return null;
+    return new Set(waitingItems.map((i) => i.code));
+  }, [data?.view?.waiting, waitingItems]);
+  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision, pending: pendingCodes }), [codePrefix, openItem, openDecision, pendingCodes]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
   const focusAvailable = !!orgId && askCount > 0;
   useEffect(() => {

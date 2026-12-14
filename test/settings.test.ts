@@ -182,6 +182,18 @@ describe('SettingsStore', () => {
     expect(fs.existsSync(localFile(a))).toBe(false);
   });
 
+  it('keeps the dismissed chapter backfill offer per org in the app file, next to the other app settings', () => {
+    const a = mkHq('a');
+    const st = store();
+    expect(st.chapterBackfillDismissed('a')).toBe(false);
+    st.set('a', a, { tips: false });
+    st.dismissChapterBackfill('a');
+    expect(store().chapterBackfillDismissed('a')).toBe(true);
+    expect(st.chapterBackfillDismissed('b')).toBe(false);
+    expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ chapterBackfillDismissed: true, tips: false });
+    expect(fs.existsSync(path.join(a, 'company', 'chapters.json'))).toBe(false);
+  });
+
   it('keeps the org chart\'s "Show skills" switch per org in the app file: off by default, written and read back, other values ignored', () => {
     const a = mkHq('a');
     const b = mkHq('b');

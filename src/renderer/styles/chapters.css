@@ -1,0 +1,125 @@
+/* Chat chapters: the index strip and panel, the marker row, folded chapters, the detail card, the backfill notice, old-message actions,
+   the session separator tooltip. Existing tokens only. State is never colour alone: every dot sits beside its word. */
+
+/* ----- state chip and dot ----- */
+.ch-chip { display: inline-flex; align-items: center; flex: none; height: 18px; padding: 0 var(--sp-3); border-radius: var(--r-pill); background: var(--bg); color: var(--text-2); font: 500 var(--fs-label) / var(--lh-label) var(--sans); white-space: nowrap; }
+.ch-chip[data-state='open'] { color: var(--teal); background: color-mix(in srgb, var(--teal) 14%, var(--bg)); }
+.ch-chip[data-state='waiting'] { color: var(--violet); background: color-mix(in srgb, var(--violet) 14%, var(--bg)); }
+.ch-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--connector); }
+.ch-dot[data-state='open'] { background: var(--teal); }
+.ch-dot[data-state='waiting'] { background: var(--violet); }
+.ch-date { flex: none; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+
+/* ----- index: the strip on the left edge of the chat, and its panel ----- */
+.ch-index { position: absolute; left: 0; top: 0; bottom: 0; z-index: 6; width: 0; }
+.ch-strip { position: absolute; left: 0; top: 0; bottom: 0; width: 16px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.ch-strip:hover, .ch-index[data-open='true'] .ch-strip { background: var(--bg-hover); }
+.ch-strip:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.ch-tick { position: absolute; left: 4px; width: 8px; height: 3px; border-radius: var(--r-xs); background: var(--connector); transform: translateY(-50%); }
+.ch-tick[data-state='open'] { background: var(--teal); }
+.ch-tick[data-state='waiting'] { background: var(--violet); }
+.ch-panel {
+  position: absolute; left: 20px; top: var(--sp-3); max-height: calc(100% - 2 * var(--sp-3)); width: 320px; max-width: calc(100vw - 120px); display: flex; flex-direction: column;
+  background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-pop); overflow: hidden;
+  animation: coa-fade-in var(--fade-fast) var(--ease-draw) both;
+}
+.ch-panel:focus { outline: none; }
+/* Each section is its own wrapper, so a sticky header is pushed out by the next one instead of stacking; rows snap just under the header (32 px). */
+.ch-scroll { flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; scroll-padding-top: 32px; overscroll-behavior: contain; }
+.ch-sec { position: relative; }
+.ch-sec-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: 32px; margin: 0; padding: 0 var(--sp-4);
+  background: var(--bg-raised); color: var(--text-2); font: 600 var(--fs-meta) / var(--lh-meta) var(--sans); border-bottom: 1px solid var(--line);
+}
+.ch-count { font-weight: 400; }
+.ch-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); width: 100%; min-height: 40px; padding: var(--sp-3) var(--sp-4); border: 0; background: transparent; color: var(--text);
+  font: inherit; font-size: var(--fs-ui); line-height: var(--lh-ui); text-align: left; cursor: pointer; scroll-snap-align: start;
+}
+.ch-row:hover { background: var(--bg-hover); }
+.ch-row:focus-visible { outline: var(--focus-ring); outline-offset: -2px; background: var(--bg-hover); }
+.ch-row-title { flex: 1 1 60%; min-width: 0; overflow-wrap: anywhere; }
+.ch-row-meta { display: flex; align-items: center; gap: var(--sp-3); margin-left: auto; }
+.ch-end { height: 24px; scroll-snap-align: end; }
+.ch-empty { margin: 0; padding: var(--sp-4); color: var(--text-2); font-size: var(--fs-ui); }
+
+/* ----- the marker row above a chapter's first message, and a folded chapter ----- */
+.ch-marker { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; margin: 0 0 var(--sp-5); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-marker::before, .ch-marker::after { content: ''; flex: 1; min-width: var(--sp-5); height: 1px; background: var(--line); }
+.ch-marker-title {
+  min-width: 0; padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: 600 var(--fs-ui) / var(--lh-ui) var(--sans); text-align: center; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-marker-title:hover { text-decoration: underline; }
+.ch-marker-title:focus-visible, .ch-marker-fold:focus-visible, .ch-fold:focus-visible, .session-label:focus-visible, .quote-jump:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.ch-marker-fold { flex: none; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: var(--text-2); cursor: pointer; }
+.ch-marker-fold:hover { color: var(--text); background: var(--bg-hover); }
+.ch-marker-fold .chev { transform: rotate(-90deg); }
+.row-wrap.flash .ch-marker { animation: ch-flash 1.8s var(--ease-draw) both; border-radius: var(--r-s); }
+@keyframes ch-flash { 0% { background: var(--chip-violet); box-shadow: var(--glow-violet); } 100% { background: transparent; box-shadow: 0 0 0 3px transparent; } }
+.ch-fold {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-width: 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-m); background: none; color: var(--text);
+  font: inherit; font-size: var(--fs-ui); line-height: var(--lh-ui); text-align: left; cursor: pointer;
+}
+.ch-fold:hover { background: var(--bg-hover); }
+.ch-fold .chev { flex: none; color: var(--text-2); }
+.ch-fold-title { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ch-fold-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: var(--fs-meta); }
+.ch-resumed { display: flex; align-items: center; gap: var(--sp-4); margin: 0 0 var(--sp-4); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-resumed::before, .ch-resumed::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+/* ----- the detail card and the backfill dialog (inside .modal) ----- */
+.modal:has(> .ch-card), .modal:has(> .ch-backfill) { width: 520px; }
+.ch-card, .ch-backfill { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ch-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
+.ch-card-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.ch-card-x { flex: none; }
+.ch-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-card p, .ch-backfill p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); overflow-wrap: anywhere; }
+.ch-card h3 { margin: 0 0 var(--sp-2); font: 600 var(--fs-ui) / var(--lh-ui) var(--sans); }
+.ch-card ul { margin: 0; padding-left: var(--sp-6); font-size: var(--fs-body); line-height: var(--lh-body); }
+.ch-card-empty { color: var(--text-2); }
+.ch-card-problems { padding-top: var(--sp-3); border-top: 1px solid var(--line); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-card-problems ul { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-estimate { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-ui); line-height: var(--lh-ui); }
+
+/* ----- the backfill notice: a thin banner over the chat, and the same line at the top of the index panel ----- */
+.ch-notice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); color: var(--text); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.ch-notice.banner { flex: none; padding: var(--sp-3) var(--col-pad); background: var(--bg-raised); border-bottom: 1px solid var(--line); }
+.ch-notice.panel { flex: none; padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); }
+.ch-notice-text { flex: 1 1 auto; min-width: 0; }
+.ch-notice-error { color: var(--status-error); flex-basis: 100%; }
+
+/* ----- the composer chips of a resume ----- */
+.resume-chip .reply-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.quote-chip { background: var(--bg-hover); }
+.quote-jump { flex: 1; min-width: 0; display: block; padding: 0 0 0 var(--sp-3); border: 0; border-left: 2px solid var(--connector); border-radius: var(--r-xs); background: none; color: var(--text-2); font: inherit; text-align: left; cursor: pointer; }
+.quote-jump:hover { color: var(--text); }
+
+/* ----- a pending item that is no longer pending ----- */
+.md .item-done { color: var(--text-2); cursor: default; }
+.item-done-mark { display: inline-block; margin-right: var(--sp-2); vertical-align: -1px; }
+
+/* ----- Copy and Reply on a message from an earlier session: shown on hover and on keyboard focus ----- */
+.old-actions { position: absolute; z-index: 2; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--bg-raised); opacity: 0; transition: opacity var(--fade-fast) var(--ease-draw); }
+.msg.assistant > .old-actions { top: -4px; right: 0; }
+.msg.assistant.cont > .old-actions { right: 48px; }
+.msg.user > .old-actions { right: 100%; bottom: var(--sp-2); margin-right: var(--sp-3); }
+.msg:hover > .old-actions, .old-actions:focus-within { opacity: 1; }
+.old-actions .copy-btn { opacity: 1; }
+.old-reply { display: inline-flex; align-items: center; gap: var(--sp-2); height: 24px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-meta); cursor: pointer; }
+.old-reply:hover { background: var(--bg-hover); color: var(--text); }
+.old-reply:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); color: var(--text); }
+
+/* ----- the session separator: a thin line with the date; the tooltip is one line, clamped to the chat column (ChapterRows.tsx places it) ----- */
+.session-label { border-radius: var(--r-xs); cursor: default; }
+.session-tip {
+  position: fixed; z-index: 40; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-s); background: var(--bg-raised); box-shadow: var(--shadow-pop);
+  color: var(--text); font: 400 var(--fs-meta) / var(--lh-meta) var(--sans); white-space: nowrap; pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-panel, .old-actions { animation: none; transition: none; }
+  .row-wrap.flash .ch-marker { animation: none; background: var(--chip-violet); box-shadow: var(--glow-violet); }
+  .modal-backdrop[data-state] .modal:has(> .ch-card), .modal-backdrop[data-state] .modal:has(> .ch-backfill) { animation: none; }
+}
