@@ -278,7 +278,7 @@ const healthGreen: HealthStatus = {
 
 const settingsBase: Settings = {
   permissionMode: 'default', permissionModeSource: 'hq-local', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, tips: true, chartShowSkills: false,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, tips: true, chartShowSkills: false, timelineOpen: false,
 };
 
 const sampleRules: PermissionRules = {

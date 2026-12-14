@@ -29,6 +29,8 @@ const divider = session('e4', 4);
 const nowUser = user('e5', 'Now the new work', 5);
 const betaMarker = bot('e6', '[Beta topic](coa:chapter/beta)\n\nWork on beta. See [Alpha topic](coa:chapter/alpha).', 6);
 const chat = [earlier, alphaMarker, alphaMore, divider, nowUser, betaMarker];
+// The same chat without the message that starts alpha: its card has no messages here, so a link to it opens the card (a topic with messages is jumped to instead).
+const orphanAlpha = chat.filter((e) => e !== alphaMarker);
 
 // Each test gets its own org, so drafts never leak between tests.
 let ORG = 'o0';
@@ -40,7 +42,7 @@ const props = (entries: ThreadEntry[]) => ({
   onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: noop,
 });
 
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
 
 let host: HTMLDivElement;
 let root: Root | null = null;
@@ -120,8 +122,8 @@ describe('marker rows and references', () => {
     expect(body.querySelector('a')).toBeNull();
   });
 
-  it('renders a reference as a button that opens the chapter card, and Esc or X closes it with focus back on the link', async () => {
-    await mount(chat);
+  it('renders a reference to a topic with no messages here as a button that opens its card, and Esc or X closes it with focus back on the link', async () => {
+    await mount(orphanAlpha);
     const ref = $<HTMLButtonElement>('button.chapter-ref')!;
     expect(ref.tagName).toBe('BUTTON');
     expect(ref.textContent).toBe('Alpha topic');
@@ -133,7 +135,8 @@ describe('marker rows and references', () => {
     expect(text(dialog)).toContain('Summary of alpha.');
     expect(text(dialog)).toContain('Done and filed.');
     expect(text(dialog)).toContain('One loose end');
-    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Show in chat', 'Resume']));
+    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Resume']));
+    expect(text(dialog)).not.toContain('Show in chat');
     await click(dialog.querySelector('button[aria-label="Close"]'));
     await act(async () => { await new Promise((r) => setTimeout(r, 160)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -153,7 +156,7 @@ describe('marker rows and references', () => {
 
   it('shows a card with problems quietly', async () => {
     coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'closed', { problems: ['badDate'] }), card('beta', 'open')] }));
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     expect(text(document.querySelector('.ch-card-problems'))).toContain('missing or invalid date');
@@ -218,7 +221,7 @@ describe('no index, states or folding', () => {
 
 describe('resume', () => {
   it('Resume on the card focuses the composer with a removable chip; the send goes through resumeChapter, and nothing is sent while the box is empty', async () => {
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
@@ -233,7 +236,7 @@ describe('resume', () => {
   });
 
   it('a plain send still uses send, and the chip can be removed', async () => {
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
@@ -247,7 +250,7 @@ describe('resume', () => {
 
   it('gives the text and the chip back when the resume is refused', async () => {
     coa.resumeChapter.mockResolvedValue({ ok: false, reason: 'badSlug' });
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);

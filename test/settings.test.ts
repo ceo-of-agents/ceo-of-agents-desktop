@@ -216,6 +216,24 @@ describe('SettingsStore', () => {
     expect(resolveSettings(input()).chartShowSkills).toBe(false);
   });
 
+  it('keeps the timeline panel state per org in the app file: closed by default, written and read back, other values ignored', () => {
+    const a = mkHq('a');
+    const st = store();
+    expect(st.timelineOpen('a')).toBe(false);
+    expect(st.get('a', a).timelineOpen).toBe(false);
+    expect(st.set('a', a, { timelineOpen: true }).timelineOpen).toBe(true);
+    expect(store().timelineOpen('a')).toBe(true);
+    expect(st.timelineOpen('b')).toBe(false);
+    expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ timelineOpen: true });
+    for (const bad of ['yes', 1, null]) st.set('a', a, { timelineOpen: bad as never });
+    expect(st.timelineOpen('a')).toBe(true);
+    expect(st.set('a', a, { tips: false })).toMatchObject({ tips: false, timelineOpen: true });
+    expect(st.set('a', a, { timelineOpen: false }).timelineOpen).toBe(false);
+    expect(fs.existsSync(localFile(a))).toBe(false);
+    expect(resolveSettings(input({ timelineOpen: true })).timelineOpen).toBe(true);
+    expect(resolveSettings(input()).timelineOpen).toBe(false);
+  });
+
   it('does not touch the user settings file', () => {
     const hq = mkHq('a');
     fs.writeFileSync(userFile, JSON.stringify({ effortLevel: 'low', secret: 'x' }));

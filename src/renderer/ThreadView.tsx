@@ -1,9 +1,12 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
-import { t } from '../shared/strings';
+import { t, timelineLocale } from '../shared/strings';
+import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
+import { topicsFromChapters, type TimelineTopic } from '../shared/timeline';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { LookAvatar } from './LookAvatar';
 import { api } from './api';
@@ -20,11 +23,13 @@ import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, type Chapter } from '../shared/chapters';
-import { backfillNotice, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
+import { backfillNotice, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
 import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
+import { Timeline } from './Timeline';
+import { useTimelinePanel } from './useTimelinePanel';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
@@ -777,6 +782,12 @@ interface Props {
   onSetSettings(patch: SettingsPatch): void;
   /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
   avatars?: ChatAvatars;
+  /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
+  timelineSlot?: HTMLElement | null;
+  /** The right side panel is open (it takes room the docked timeline panel needs). */
+  rightPanelOpen?: boolean;
+  /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
+  timelineSaved?: boolean;
 }
 
 /** A chapter being continued from the composer: the next message goes through `resumeChapter`. `quote` is the old message it replies to. */
@@ -808,6 +819,11 @@ export function ThreadView(p: Props) {
   const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
   const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? []) : []), [p.isCos, entries, chInfo]);
   const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
+  const timelineLocaleOf = timelineLocale(chInfo?.chatLanguage);
+  const topics = useMemo(() => (p.isCos ? topicsFromChapters(chapters, entries, owners, chInfo?.backfillChapters ?? []) : []), [p.isCos, chapters, entries, owners, chInfo]);
+  const inViewSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
+  const onSetSettings = p.onSetSettings;
+  const timeline = useTimelinePanel({ saved: p.timelineSaved, rightPanelOpen: p.rightPanelOpen ?? false, persist: (open) => onSetSettings({ timelineOpen: open }) });
   const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -971,6 +987,8 @@ export function ThreadView(p: Props) {
   const chLatest = useRef({
     owners,
     openCard: (_slug: string, _title: string): void => undefined,
+    jump: (_topic: { id: string; title: string; startEntryId: string | null }): void => undefined,
+    openChapter: (_slug: string, _title: string): void => undefined,
     reply: (_id: string): void => undefined,
   });
   chLatest.current = {
@@ -982,6 +1000,19 @@ export function ThreadView(p: Props) {
       }
       setCardSlug(slug);
     },
+    // A topic with messages in this chat: scroll to its first message (a floating timeline closes). A topic with none: its card.
+    jump: (topic) => {
+      if (topic.startEntryId) {
+        onGo(topic.startEntryId);
+        timeline.afterJump();
+      } else chLatest.current.openCard(topic.id, topic.title);
+    },
+    // A `coa:chapter` link in a message: the topic's first message, or the card when it has none here (or is unknown: the card path reports it).
+    openChapter: (slug, title) => {
+      const c = bySlug.get(slug);
+      if (c) chLatest.current.jump({ id: c.slug, title: c.title, startEntryId: c.startEntryId });
+      else chLatest.current.openCard(slug, title);
+    },
     reply: (id) => {
       const e = entries.find((x) => x.id === id);
       const c = bySlug.get(owners.get(id) ?? '');
@@ -989,13 +1020,14 @@ export function ThreadView(p: Props) {
     },
   };
   const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
+  const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
       p.isCos ? { starts: segmentStarts(chapters), owners, oldIds: oldEntryIds(entries), onReply } : undefined,
     [p.isCos, chapters, owners, entries, onReply],
   );
   const chapterCtx = useMemo(
-    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openCard(slug, title) } : itemCtx),
+    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openChapter(slug, title) } : itemCtx),
     [p.isCos, itemCtx],
   );
   const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
@@ -1516,6 +1548,11 @@ export function ThreadView(p: Props) {
           </span>
         </div>
       </div>
+      {p.isCos && p.timelineSlot &&
+        createPortal(
+          <Timeline orgId={p.orgId} topics={topics} periods={chInfo?.periods ?? EMPTY_PERIOD_SUMMARIES} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} />,
+          p.timelineSlot,
+        )}
       {p.isCos && (
         <>
           <ChapterCard

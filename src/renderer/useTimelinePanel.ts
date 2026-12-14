@@ -1,0 +1,99 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { timelineMode, type TimelineMode } from './timeline-logic';
+
+/** A request to show the open panel: the node to open and scroll to (a column button), or none (the topic in view). `nonce` grows with every request. */
+export interface OpenRequest {
+  nonce: number;
+  periodId: string | null;
+}
+
+export interface TimelinePanel {
+  open: boolean;
+  mode: TimelineMode;
+  /** True for a moment after the mode changed: the layout switches without animation. */
+  instant: boolean;
+  request: OpenRequest;
+  /** Opens the panel (and the given period when it comes from a column button). */
+  openPanel(periodId?: string): void;
+  closePanel(): void;
+  toggle(): void;
+  /** A jump to a topic was made: the floating panel closes, the docked one stays. */
+  afterJump(): void;
+}
+
+interface Options {
+  /** The saved "panel open" value of the org (`timelineOpen`); undefined until the settings are known. */
+  saved: boolean | undefined;
+  rightPanelOpen: boolean;
+  /** Saves the new state (toggling). */
+  persist(open: boolean): void;
+}
+
+/**
+ * Whether the timeline panel is open, and in which mode. The panel is restored open at launch only when it was saved open and there is room to dock it;
+ * after that the reader's choice wins, also across a mode change (resize, side panel toggled), which switches without animation.
+ */
+export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): TimelinePanel {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const mode = timelineMode(width, rightPanelOpen);
+
+  const [choice, setChoice] = useState<boolean | null>(() => (saved === true && mode === 'docked' ? true : null));
+  const [request, setRequest] = useState<OpenRequest>({ nonce: 0, periodId: null });
+  const nonce = useRef(0);
+  const ask = useCallback((periodId: string | null) => {
+    nonce.current += 1;
+    setRequest({ nonce: nonce.current, periodId });
+  }, []);
+  // The saved value can arrive after the first render (settings load later): restore it once, if the reader has not chosen yet.
+  useEffect(() => {
+    if (choice === null && saved === true && mode === 'docked') {
+      setChoice(true);
+      ask(null);
+    }
+  }, [choice, saved, mode, ask]);
+  const open = choice === true;
+
+  const [seenMode, setSeenMode] = useState(mode);
+  const [instant, setInstant] = useState(false);
+  if (seenMode !== mode) {
+    setSeenMode(mode);
+    setInstant(true);
+  }
+  useEffect(() => {
+    if (!instant) return;
+    const id = setTimeout(() => setInstant(false), 80);
+    return () => clearTimeout(id);
+  }, [instant]);
+
+  const latest = useRef({ open, persist });
+  latest.current = { open, persist };
+  const openPanel = useCallback(
+    (periodId?: string) => {
+      ask(periodId ?? null);
+      if (!latest.current.open) {
+        setChoice(true);
+        latest.current.persist(true);
+      }
+    },
+    [ask],
+  );
+  const closePanel = useCallback(() => {
+    if (!latest.current.open) return;
+    setChoice(false);
+    latest.current.persist(false);
+  }, []);
+  const toggle = useCallback(() => (latest.current.open ? closePanel() : openPanel()), [openPanel, closePanel]);
+  const afterJump = useCallback(() => {
+    if (mode === 'overlay') closePanel();
+  }, [mode, closePanel]);
+
+  return useMemo(
+    () => ({ open, mode, instant, request, openPanel, closePanel, toggle, afterJump }),
+    [open, mode, instant, request, openPanel, closePanel, toggle, afterJump],
+  );
+}

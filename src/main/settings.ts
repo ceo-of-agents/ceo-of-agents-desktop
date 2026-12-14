@@ -1,7 +1,7 @@
 // Settings per org. No app-wide level.
 //  - permissionMode, effort, model: the hq's git-ignored .claude/settings.local.json (the same keys Claude Code reads),
 //    so a terminal session in that hq sees the same values. Written only when the user changes a value.
-//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed and chartShowSkills (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
+//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed, chartShowSkills and timelineOpen (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,6 +53,8 @@ export interface ResolveInput {
   tips?: boolean;
   /** The org chart shows skills (default off). */
   chartShowSkills?: boolean;
+  /** The timeline panel is open (default closed). */
+  timelineOpen?: boolean;
   /** models.cos and models.tiers from the hq's org.yaml. */
   orgYamlModel: string | null;
   modelTiers: string[];
@@ -96,6 +98,7 @@ export function resolveSettings(i: ResolveInput): Settings {
     renewSessionAtTokens: isRenewAt(i.renewSessionAtTokens) ? i.renewSessionAtTokens : DEFAULTS.renewSessionAtTokens,
     tips: i.tips !== false,
     chartShowSkills: i.chartShowSkills === true,
+    timelineOpen: i.timelineOpen === true,
   };
 }
 
@@ -198,6 +201,11 @@ export class SettingsStore {
     return readJsonObject(this.orgFile(orgId)).chartShowSkills === true;
   }
 
+  /** The chat timeline panel is docked open (default closed). */
+  timelineOpen(orgId: OrgId): boolean {
+    return readJsonObject(this.orgFile(orgId)).timelineOpen === true;
+  }
+
   /** The user dismissed the offer to find chapters in the old chat (`chapterBackfillDismissed`, default false). */
   chapterBackfillDismissed(orgId: OrgId): boolean {
     return readJsonObject(this.orgFile(orgId)).chapterBackfillDismissed === true;
@@ -240,6 +248,7 @@ export class SettingsStore {
       renewSessionAtTokens: this.renewSessionAtTokens(orgId),
       tips: this.tipsOn(orgId),
       chartShowSkills: this.chartShowSkills(orgId),
+      timelineOpen: this.timelineOpen(orgId),
       orgYamlModel: org.models.cos,
       modelTiers: org.models.tiers,
       seenModels: this.seen(orgId).list(),
@@ -254,6 +263,7 @@ export class SettingsStore {
     if (isRenewAt(patch.renewSessionAtTokens)) appPatch.renewSessionAtTokens = patch.renewSessionAtTokens;
     if (typeof patch.tips === 'boolean') appPatch.tips = patch.tips;
     if (typeof patch.chartShowSkills === 'boolean') appPatch.chartShowSkills = patch.chartShowSkills;
+    if (typeof patch.timelineOpen === 'boolean') appPatch.timelineOpen = patch.timelineOpen;
     if (Object.keys(appPatch).length > 0) {
       const file = this.orgFile(orgId);
       writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), ...appPatch }, null, 2) + '\n');

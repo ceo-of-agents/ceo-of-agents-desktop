@@ -45,7 +45,7 @@ describe('dayHeading', () => {
 });
 
 describe('backfillNotice', () => {
-  const info = (over: Partial<ChaptersInfo> = {}, backfill: Partial<BackfillProgress> = {}): ChaptersInfo => ({ cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL, ...backfill }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
+  const info = (over: Partial<ChaptersInfo> = {}, backfill: Partial<BackfillProgress> = {}): ChaptersInfo => ({ cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL, ...backfill }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: null, ...over });
   const early = [e('a', 'user', 'old', 1), e('b', 'assistant', '[T](coa:chapter/t)\n\nhi', 2)];
   const marked = [e('b', 'assistant', '[T](coa:chapter/t)\n\nhi', 2)];
   it('offers only with earlier chat, not dismissed, status none', () => {

@@ -641,6 +641,8 @@ export interface Settings {
   tips: boolean;
   /** The org chart shows the skills under the departments (the "Show skills" switch of the chart; saved by the app, not in the hq; off by default). */
   chartShowSkills: boolean;
+  /** The chat's timeline panel is open (saved by the app, not in the hq; off by default; used by the chief of staff chat only). */
+  timelineOpen: boolean;
 }
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */
@@ -653,6 +655,7 @@ export interface SettingsPatch {
   renewSessionAtTokens?: number;
   tips?: boolean;
   chartShowSkills?: boolean;
+  timelineOpen?: boolean;
 }
 
 /** The contextual tip to show above the composer: in the chat language, placeholders filled. */

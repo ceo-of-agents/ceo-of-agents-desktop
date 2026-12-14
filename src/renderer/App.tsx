@@ -66,6 +66,8 @@ export function App() {
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
   const [chartOpen, setChartOpen] = useState<ChartOpen>({});
   const [focusNonce, setFocusNonce] = useState(0);
+  // The element at the left edge of the org body where the chief of staff chat draws its timeline.
+  const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
   // A clicked tip: the selection to apply in the chief of staff's box once it is shown (ThreadView focuses it and clears the request).
   const [insertRequest, setInsertRequest] = useState<{ nonce: number; selStart: number; selEnd: number } | null>(null);
   // The waiting item the user is replying to, per org: shown as a chip in the chief of staff composer.
@@ -668,6 +670,8 @@ export function App() {
           onToggleChart={() => setChartOpen((c) => toggleChart(c, orgId))}
         />
         <div className="org-body">
+          {/* Where the chief of staff chat puts its timeline column (a department chat puts nothing here). */}
+          <div className="timeline-slot" ref={setTimelineSlot} />
           <div className="center-col">
             <div className="tab-strip" role="tablist" ref={stripRef} onKeyDown={onTabKey}>
               <TabItem
@@ -762,6 +766,9 @@ export function App() {
               onSetSettings={(patch) => changeSettings(orgId, patch)}
               onOpenSettings={() => openSettings(orgId)}
               avatars={chatAvatars}
+              timelineSlot={timelineSlot}
+              rightPanelOpen={!panelHidden}
+              timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
             />
             </ItemCodeContext.Provider>
             )}

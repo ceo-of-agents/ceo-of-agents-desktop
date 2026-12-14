@@ -80,6 +80,11 @@
   --w-rail: 72px;
   --h-tabstrip: 40px;
   --w-column: 760px;
+  /* The chat timeline: the slim column, the open panel, the narrowest chat the panel may dock beside, the sticky topic line. */
+  --w-timeline-rail: 56px;
+  --w-timeline-panel: 360px;
+  --w-chat-min: 560px;
+  --h-sticky-topic: 36px;
 
   /* 3.6 motion: the six house curves */
   --ease-appear: cubic-bezier(0.22, 1, 0.36, 1);

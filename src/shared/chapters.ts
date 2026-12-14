@@ -142,8 +142,8 @@ export interface BackfillChapter {
 /** The progress of the backfill of one org. `error` is a reason code (`chapters.backfill.err.<code>` in en.json), null while there is none. */
 export interface BackfillProgress {
   status: BackfillRunStatus;
-  /** What the run (or the last run) does. The app always sets it (`find` for a store written before modes existed); optional so older callers still compile. */
-  mode?: BackfillMode;
+  /** What the run (or the last run) does (`find` for a store written before modes existed). */
+  mode: BackfillMode;
   cap: BackfillCap;
   fromEntryId: string | null;
   cursorEntryId: string | null;
@@ -328,8 +328,10 @@ export interface ChaptersInfo {
   backfill: BackfillProgress;
   /** The user dismissed the backfill offer for this org. */
   dismissed: boolean;
-  /** The read-only period summaries file (`periods/1`); empty when missing or unreadable (optional only for the screenshot mock). */
-  periods?: PeriodSummaries;
+  /** The read-only period summaries file (`periods/1`); empty when missing or unreadable. */
+  periods: PeriodSummaries;
+  /** The org's `language.chat` (a code such as `it`), or null when the org does not say. The timeline's wording follows it. */
+  chatLanguage: string | null;
   /** `updateOrg`: the hq has no `company/threads/` folder yet (the plugin's migration creates it): no cards, and the backfill is not offered. */
   notReady?: 'updateOrg';
 }
