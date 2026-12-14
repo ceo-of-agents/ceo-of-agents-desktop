@@ -189,7 +189,7 @@ describe('topicsFromChapters', () => {
     slug: 'a', title: 'A', schema: 'thread/2', theme: '', opened: '2026-11-01', updated: '2026-11-05', source: 'chat', summary: 'SUMMARY', whereItStands: 'WHERE', stillOpen: [], branches: '', links: [], words: 0, problems: [], ...over,
   });
   const chapter = (slug: string, segs: string[], c?: ThreadCard): Chapter => ({
-    slug, title: slug.toUpperCase(), state: 'open', startEntryId: segs[0] ?? null, segments: segs, firstTime: '', lastTime: '', source: 'chat', ...(c ? { card: c } : {}),
+    slug, title: slug.toUpperCase(), startEntryId: segs[0] ?? null, segments: segs, firstTime: '', lastTime: '', source: 'chat', ...(c ? { card: c } : {}),
   });
   const bf = (slug: string, over: Partial<BackfillChapter> = {}): BackfillChapter => ({ slug, title: slug, startEntryId: 'e1', source: 'backfill', ...over });
 

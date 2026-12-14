@@ -18,7 +18,7 @@ const refusedText = (reason: string): string => (REFUSED.includes(reason) ? t(`c
  * The one quiet line about the backfill of the earlier chat: the offer, the "update first" note, the progress with Pause, a paused or failed run with Continue,
  * or the result once. It never starts anything by itself: "Review" opens the dialog that shows the estimate first.
  */
-export function BackfillLine({ orgId, notice, info, onReview, onHideDone, variant }: { orgId: string; notice: BackfillNotice; info: ChaptersInfo; onReview(): void; onHideDone(): void; variant: 'banner' | 'panel' }) {
+export function BackfillLine({ orgId, notice, info, onReview, onHideDone, variant }: { orgId: string; notice: BackfillNotice; info: ChaptersInfo; onReview(): void; onHideDone(): void; variant: 'banner' }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const b = info.backfill;

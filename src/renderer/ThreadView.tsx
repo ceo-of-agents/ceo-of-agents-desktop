@@ -20,16 +20,15 @@ import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, type Chapter } from '../shared/chapters';
-import { backfillNotice, currentChapterSlug, entryOwners, foldRows, foldedSlugs, oldEntryIds, quoteLine, segmentStarts, withoutMarker, type ListRow } from './chapter-logic';
-import { ChapterFoldRow, ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
-import { ChapterIndex } from './ChapterIndex';
+import { backfillNotice, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
+import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
 } from './thread-logic';
 import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
@@ -426,30 +425,22 @@ const QUOTE_LISTED = 2;
 /** How long the message a quote led to stays highlighted. */
 const FLASH_MS = 1800;
 
-const rowKey = (r: ListRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.type === 'fold' ? `fold-${r.slug}-${r.n}` : r.entry.id);
-const estimateRow = (r: ListRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.type === 'fold' ? 44 : r.entry.kind === 'assistant' ? 220 : 72);
+const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
+const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
 
 /** What the rows need to know about chapters (the chief of staff chat only; a department chat has none). */
 export interface ChapterRowsInfo {
   /** The chapter that starts at an entry (a marker row shows above it). */
   starts: Map<string, Chapter>;
-  /** Every chapter by slug (for the fold lines). */
-  bySlug: Map<string, Chapter>;
   /** The chapter each entry belongs to, by entry id. */
   owners: Map<string, string>;
   /** The entries from before the current session: Copy and Reply show on them. */
   oldIds: Set<string>;
-  /** The chapters the reader unfolded (a closed, non-current one shows a fold button in its marker). */
-  expanded: ReadonlySet<string>;
-  current: string | null;
-  onOpen(slug: string): void;
-  onExpand(slug: string): void;
-  onFold(slug: string): void;
   onReply(entryId: string): void;
 }
 
 interface MessageListProps {
-  rows: ListRow[];
+  rows: GroupedRow[];
   chapters?: ChapterRowsInfo;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
@@ -479,16 +470,8 @@ interface MessageListProps {
   avatars?: ChatAvatars;
 }
 
-function MessageRow({ r, p }: { r: ListRow; p: MessageListProps }) {
+function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   const ch = p.chapters;
-  if (r.type === 'fold') {
-    const c = ch?.bySlug.get(r.slug);
-    return c && ch ? (
-      <div className="row-wrap new" data-kind="fold">
-        <ChapterFoldRow chapter={c} onExpand={ch.onExpand} />
-      </div>
-    ) : null;
-  }
   if (r.type === 'day') {
     return (
       <div className="day-sep">
@@ -509,7 +492,7 @@ function MessageRow({ r, p }: { r: ListRow; p: MessageListProps }) {
   return (
     <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id}>
       {starts && ch && (
-        <ChapterMarkerRow chapter={starts} onOpen={ch.onOpen} onFold={starts.state === 'closed' && starts.slug !== ch.current && ch.expanded.has(starts.slug) ? ch.onFold : undefined} />
+        <ChapterMarkerRow chapter={starts} />
       )}
       {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
       <Entry
@@ -796,9 +779,6 @@ interface Props {
   avatars?: ChatAvatars;
 }
 
-/** The chapters the reader unfolded, per org, for the rest of the app session (a folded chapter is the default for a closed one). */
-const expandedStore = new Map<string, Set<string>>();
-
 /** A chapter being continued from the composer: the next message goes through `resumeChapter`. `quote` is the old message it replies to. */
 interface ResumeDraft {
   slug: string;
@@ -825,18 +805,11 @@ export function ThreadView(p: Props) {
 
   // ----- chapters (the chief of staff chat only) -----
   const itemCtx = useContext(ItemCodeContext);
-  const pendingCodes = itemCtx?.pending ?? null;
   const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
-  const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? [], pendingCodes ?? []) : []), [p.isCos, entries, chInfo, pendingCodes]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(expandedStore.get(p.orgId) ?? []));
-  useEffect(() => {
-    expandedStore.set(p.orgId, expanded);
-  }, [p.orgId, expanded]);
+  const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? []) : []), [p.isCos, entries, chInfo]);
   const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
-  const currentSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
-  const rows = useMemo(() => foldRows(baseRows, owners, foldedSlugs(chapters, currentSlug, expanded)), [baseRows, owners, chapters, currentSlug, expanded]);
+  const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
-  const cardOrigin = useRef<'index' | 'other'>('other');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [resume, setResume] = useState<ResumeDraft | null>(null);
   const notice = useMemo(() => (p.isCos ? backfillNotice(chInfo, entries, finishedNow) : null), [p.isCos, chInfo, entries, finishedNow]);
@@ -981,9 +954,6 @@ export function ThreadView(p: Props) {
   useEffect(() => () => clearTimeout(flashTimer.current), []);
   const goRef = useRef<(id: string) => void>(() => undefined);
   goRef.current = (id) => {
-    // A message inside a folded chapter: unfold it first (the same commit scrolls to it).
-    const owner = chLatest.current.owners.get(id);
-    if (owner) setExpanded((cur) => (cur.has(owner) ? cur : new Set(cur).add(owner)));
     intentUp();
     setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }));
     setFlashId(id);
@@ -1000,17 +970,16 @@ export function ThreadView(p: Props) {
   };
   const chLatest = useRef({
     owners,
-    openCard: (_slug: string, _title: string, _origin: 'index' | 'other'): void => undefined,
+    openCard: (_slug: string, _title: string): void => undefined,
     reply: (_id: string): void => undefined,
   });
   chLatest.current = {
     owners,
-    openCard: (slug, title, origin) => {
+    openCard: (slug, title) => {
       if (!bySlug.has(slug)) {
         setImgError(t('chapters.refMissing', { title: title || slug }));
         return;
       }
-      cardOrigin.current = origin;
       setCardSlug(slug);
     },
     reply: (id) => {
@@ -1019,42 +988,18 @@ export function ThreadView(p: Props) {
       if (e && c) startResume(c, { entryId: id, author: e.author || speaker, time: e.time, text: e.text });
     },
   };
-  const onOpenMarker = useCallback((slug: string) => chLatest.current.openCard(slug, '', 'other'), []);
-  const onExpand = useCallback((slug: string) => setExpanded((cur) => new Set(cur).add(slug)), []);
-  const onFold = useCallback(
-    (slug: string) =>
-      setExpanded((cur) => {
-        const next = new Set(cur);
-        next.delete(slug);
-        return next;
-      }),
-    [],
-  );
   const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
-      p.isCos ? { starts: segmentStarts(chapters), bySlug, owners, oldIds: oldEntryIds(entries), expanded, current: currentSlug, onOpen: onOpenMarker, onExpand, onFold, onReply } : undefined,
-    [p.isCos, chapters, bySlug, owners, entries, expanded, currentSlug, onOpenMarker, onExpand, onFold, onReply],
+      p.isCos ? { starts: segmentStarts(chapters), owners, oldIds: oldEntryIds(entries), onReply } : undefined,
+    [p.isCos, chapters, owners, entries, onReply],
   );
   const chapterCtx = useMemo(
-    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openCard(slug, title, 'other') } : itemCtx),
+    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openCard(slug, title) } : itemCtx),
     [p.isCos, itemCtx],
   );
   const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
-  const closeCard = () => {
-    const from = cardOrigin.current;
-    setCardSlug(null);
-    // The index closed when a row was chosen, so the strip takes focus back.
-    if (from === 'index') setTimeout(() => document.querySelector<HTMLElement>('.ch-strip')?.focus(), 30);
-  };
-  const pickChapter = (c: Chapter) => {
-    if (c.state !== 'closed' && c.startEntryId) {
-      onGo(c.startEntryId);
-      return;
-    }
-    cardOrigin.current = 'index';
-    setCardSlug(c.slug);
-  };
+  const closeCard = () => setCardSlug(null);
   // Resume from the card, or Reply on an old message: the composer takes focus.
   const resumeNonce = resume?.nonce;
   useEffect(() => {
@@ -1241,8 +1186,6 @@ export function ThreadView(p: Props) {
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
 
-  const chapterNoticeNode =
-    notice && chInfo ? <BackfillLine variant="panel" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} /> : null;
   return (
     <ItemCodeContext.Provider value={chapterCtx}>
     <section
@@ -1284,7 +1227,6 @@ export function ThreadView(p: Props) {
       {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} />}
 
       <div className="thread-scroll">
-        {p.isCos && <ChapterIndex chapters={chapters} entries={entries} notice={chapterNoticeNode} onPick={pickChapter} />}
         <div
           className="thread-body"
           ref={setBody}

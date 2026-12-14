@@ -28,7 +28,6 @@ describe('chapters strings built from a code', () => {
     for (const r of ['updateOrg', 'unknownOrg', 'cantStart']) has(`chapters.backfill.refused.${r}`);
     for (const r of ['badSlug', 'empty', 'unknownOrg']) has(`chapters.resume.err.${r}`);
     for (const r of ['unknownSchema', 'badState', 'tooManyWords', 'invalidFrontmatter', 'missingTitle', 'badTheme', 'badDate', 'badLine', 'badResumedFrom', 'badSource', 'tooLarge', 'unreadable', 'badPeriodsFile', 'badPeriodSummary']) has(`chapters.problem.${r}`);
-    for (const s of ['open', 'waiting', 'closed']) has(`chapters.state.${s}`);
     expect(t('chapters.resumedFrom', { date: '14 Dec' })).toBe('Resumed from 14 Dec');
   });
 });

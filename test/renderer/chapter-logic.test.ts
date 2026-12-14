@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { BackfillProgress, Chapter, ChaptersInfo } from '../../src/shared/chapters';
 import { EMPTY_BACKFILL } from '../../src/shared/chapters';
 import type { ThreadEntry } from '../../src/shared/types';
-import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, foldRows, foldedSlugs, hasEarlierChat, oldEntryIds, placeTip, quoteLine, segmentStarts, tickPlaces, tickPositions, withoutMarker } from '../../src/renderer/chapter-logic';
-import { groupRows } from '../../src/renderer/thread-logic';
-import { withDaySeparators } from '../../src/renderer/logic';
+import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, hasEarlierChat, oldEntryIds, placeTip, quoteLine, segmentStarts, withoutMarker } from '../../src/renderer/chapter-logic';
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 5, 10, 0, i)).toISOString();
 const e = (id: string, kind: ThreadEntry['kind'], text: string, i: number): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time: at(i) });
-const chapter = (slug: string, state: Chapter['state'], segments: string[], extra: Partial<Chapter> = {}): Chapter => ({
-  slug, title: slug, state, startEntryId: segments[0] ?? null, segments, firstTime: at(0), lastTime: at(9), source: 'chat', ...extra,
+const chapter = (slug: string, segments: string[], extra: Partial<Chapter> = {}): Chapter => ({
+  slug, title: slug, startEntryId: segments[0] ?? null, segments, firstTime: at(0), lastTime: at(9), source: 'chat', ...extra,
 });
 
 describe('withoutMarker', () => {
@@ -24,7 +22,7 @@ describe('withoutMarker', () => {
 
 describe('entryOwners, segmentStarts, currentChapterSlug', () => {
   const entries = [e('a', 'user', 'x', 1), e('b', 'assistant', 'm1', 2), e('c', 'user', 'y', 3), e('d', 'assistant', 'm2', 4), e('f', 'user', 'z', 5), e('g', 'assistant', 'm1 again', 6)];
-  const chapters = [chapter('one', 'closed', ['b', 'g']), chapter('two', 'open', ['d'])];
+  const chapters = [chapter('one', ['b', 'g']), chapter('two', ['d'])];
   it('gives each entry the chapter of the latest segment start, and none before the first', () => {
     const o = entryOwners(entries, chapters);
     expect(o.has('a')).toBe(false);
@@ -34,44 +32,6 @@ describe('entryOwners, segmentStarts, currentChapterSlug', () => {
     expect([...segmentStarts(chapters).keys()].sort()).toEqual(['b', 'd', 'g']);
     expect(currentChapterSlug(entries, entryOwners(entries, chapters))).toBe('one');
     expect(currentChapterSlug([], new Map())).toBeNull();
-  });
-});
-
-describe('folding', () => {
-  const entries = [e('a', 'user', 'x', 1), e('b', 'assistant', 'm1', 2), e('c', 'user', 'y', 3), { ...e('s', 'session', '', 4) }, e('d', 'user', 'z', 5), e('f', 'assistant', 'm2', 6)];
-  const chapters = [chapter('one', 'closed', ['b']), chapter('two', 'open', ['f'])];
-  it('folds only closed chapters that are not current and not expanded', () => {
-    expect([...foldedSlugs(chapters, 'two', new Set())]).toEqual(['one']);
-    expect([...foldedSlugs(chapters, 'one', new Set())]).toEqual([]);
-    expect([...foldedSlugs(chapters, 'two', new Set(['one']))]).toEqual([]);
-    expect([...foldedSlugs([chapter('x', 'closed', [])], null, new Set())]).toEqual([]);
-  });
-  it('replaces a run by one fold row, keeps the session divider (it ends the run), and returns the same rows when nothing folds', () => {
-    const rows = groupRows(withDaySeparators(entries));
-    const owners = entryOwners(entries, chapters);
-    expect(foldRows(rows, owners, new Set())).toBe(rows);
-    const out = foldRows(rows, owners, new Set(['one']));
-    expect(out.map((r) => (r.type === 'fold' ? `fold:${r.slug}:${r.n}` : r.type === 'entry' ? r.entry.id : r.type))).toEqual(['day', 'a', 'fold:one:1', 's', 'fold:one:2', 'f']);
-  });
-});
-
-describe('tickPositions and tickPlaces', () => {
-  it('keeps order, pushes ticks apart, and spreads them evenly when they cannot fit', () => {
-    const p = tickPositions([0.1, 0.1, 0.1]);
-    expect(p[1] - p[0]).toBeGreaterThanOrEqual(2.4);
-    expect(p[2] - p[1]).toBeGreaterThanOrEqual(2.4);
-    expect(tickPositions([])).toEqual([]);
-    const many = tickPositions(Array.from({ length: 80 }, () => 0.5));
-    expect(many[0]).toBeLessThan(many[79]);
-    expect(many.every((v) => v >= 0 && v <= 100)).toBe(true);
-  });
-  it('puts a chapter with no place in the log first', () => {
-    const p = tickPositions([null, 0.5]);
-    expect(p[0]).toBeLessThan(p[1]);
-  });
-  it('places a chapter by where its start entry is', () => {
-    const entries = [e('a', 'user', '1', 1), e('b', 'user', '2', 2), e('c', 'user', '3', 3)];
-    expect(tickPlaces(entries, [chapter('x', 'open', ['c']), chapter('y', 'open', []), chapter('z', 'open', ['a'])])).toEqual([1, null, 0]);
   });
 });
 

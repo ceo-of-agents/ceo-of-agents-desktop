@@ -119,18 +119,6 @@ export interface ThreadCard {
   problems: ThreadCardProblem[];
 }
 
-/**
- * The state a card shows now: `closed` stays closed; else `waiting` when any `pending` code is on the live pending list, or when the card says
- * `waiting` and has no `pending` key; else `open`.
- */
-export function liveState(card: Pick<ThreadCard, 'state' | 'pending'>, liveCodes: Iterable<string>): ChapterState {
-  if (card.state === 'closed') return 'closed';
-  const live = liveCodes instanceof Set ? (liveCodes as Set<string>) : new Set(liveCodes);
-  if (card.pending && card.pending.some((c) => live.has(c))) return 'waiting';
-  if (card.state === 'waiting' && card.pending === undefined) return 'waiting';
-  return 'open';
-}
-
 // ---------- backfill store ----------
 
 export type BackfillCap = '30d' | 'all';
@@ -175,9 +163,6 @@ export interface Chapter {
   slug: string;
   /** The card's title, else the first marker's, else the backfill's. */
   title: string;
-  theme?: string;
-  /** The live state (see `liveState`); a chapter with no card is `open`, or the backfill's state. */
-  state: ChapterState;
   /** The entry where the chapter first starts; null for a card whose chapter is not in this log (another computer, a cleared log). */
   startEntryId: string | null;
   /** The entry ids of each marker (each time the chapter starts or continues), in log order; a backfilled chapter's first segment is its start entry. */
@@ -221,10 +206,9 @@ export function firstLiveMarkerIndex(entries: readonly ThreadEntry[]): number {
 /**
  * The chapters of the chief of staff thread, in the order they start in the log. Live markers (assistant entries whose first paragraph is only a chapter link) and
  * backfill chapters (only those before the first live marker, and whose start entry is in `entries`) are merged by slug; a slug seen again is one more segment of the
- * same chapter. Cards add title, theme and the live state; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first).
+ * same chapter. Cards add the title; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first).
  */
-export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: readonly BackfillChapter[], cards: readonly ThreadCard[], liveCodes: Iterable<string>): Chapter[] {
-  const live = new Set(liveCodes);
+export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: readonly BackfillChapter[], cards: readonly ThreadCard[]): Chapter[] {
   const indexOf = dict<number>();
   entries.forEach((e, i) => {
     indexOf[e.id] = i;
@@ -262,7 +246,6 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
       ch = {
         slug: b.slug,
         title: b.title,
-        state: 'open',
         startEntryId: startEntry.id,
         segments: [],
         firstTime: startEntry.time,
@@ -282,8 +265,6 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     if (!card) continue;
     ch.card = card;
     if (card.title) ch.title = card.title;
-    if (card.theme) ch.theme = card.theme;
-    ch.state = liveState(card, live);
   }
 
   const orphans: Chapter[] = [];
@@ -292,8 +273,6 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     orphans.push({
       slug: card.slug,
       title: card.title || card.slug,
-      ...(card.theme ? { theme: card.theme } : {}),
-      state: liveState(card, live),
       startEntryId: null,
       segments: [],
       firstTime: card.opened,
@@ -306,58 +285,11 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
   return [...orphans, ...order];
 }
 
-// ---------- grouping for the index ----------
-
-export type ChapterSection =
-  | { kind: 'waiting'; chapters: Chapter[] }
-  | { kind: 'open'; chapters: Chapter[] }
-  /** Closed in the last 7 local days, one section per local day (`day` is YYYY-MM-DD), newest day first. */
-  | { kind: 'day'; day: string; chapters: Chapter[] }
-  /** Older closed chapters, one section per theme (alphabetical); `theme` null is the "No theme" bucket, last. */
-  | { kind: 'theme'; theme: string | null; chapters: Chapter[] };
-
 /** YYYY-MM-DD in local time ('' for an invalid time). */
 export function localDayOf(time: string | Date): string {
   const d = typeof time === 'string' ? new Date(time) : time;
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-const newest = (a: Chapter, b: Chapter): number => (a.lastTime < b.lastTime ? 1 : a.lastTime > b.lastTime ? -1 : a.slug < b.slug ? -1 : 1);
-
-/** The local day a closed chapter belongs to: the card's `closed` date when it has a valid one, else the day of its last activity. */
-function closedDay(c: Chapter): string {
-  const d = c.card?.closed;
-  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : localDayOf(c.lastTime);
-}
-
-/** The sections of the chapter index: waiting, open, then closed ones by local day for the last 7 days (today and the 6 before), then older closed ones by theme. Empty sections are left out. */
-export function groupChaptersForIndex(chapters: readonly Chapter[], now: Date): ChapterSection[] {
-  const out: ChapterSection[] = [];
-  const waiting = chapters.filter((c) => c.state === 'waiting').sort(newest);
-  const open = chapters.filter((c) => c.state === 'open').sort(newest);
-  if (waiting.length) out.push({ kind: 'waiting', chapters: waiting });
-  if (open.length) out.push({ kind: 'open', chapters: open });
-  const edge = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-  const firstDay = localDayOf(edge);
-  const days = dict<Chapter[]>();
-  const themes = dict<Chapter[]>();
-  const noTheme: Chapter[] = [];
-  for (const c of chapters) {
-    if (c.state !== 'closed') continue;
-    const day = closedDay(c);
-    if (day && day >= firstDay) {
-      (days[day] ??= []).push(c);
-    } else if (c.theme) {
-      (themes[c.theme] ??= []).push(c);
-    } else {
-      noTheme.push(c);
-    }
-  }
-  for (const day of Object.keys(days).sort().reverse()) out.push({ kind: 'day', day, chapters: days[day].sort(newest) });
-  for (const theme of Object.keys(themes).sort((a, b) => a.localeCompare(b))) out.push({ kind: 'theme', theme, chapters: themes[theme].sort(newest) });
-  if (noTheme.length) out.push({ kind: 'theme', theme: null, chapters: noTheme.sort(newest) });
-  return out;
 }
 
 // ---------- resume message ----------
@@ -389,7 +321,7 @@ export function resumeWireText(slug: string, text: string, quote?: ResumeQuote |
 
 // ---------- API shapes (main <-> renderer) ----------
 
-/** What `getChapters` returns; the renderer merges it with its own entries and the live pending list through `chaptersFromEntries`. */
+/** What `getChapters` returns; the renderer merges it with its own entries through `chaptersFromEntries`. */
 export interface ChaptersInfo {
   cards: ThreadCard[];
   backfillChapters: BackfillChapter[];
