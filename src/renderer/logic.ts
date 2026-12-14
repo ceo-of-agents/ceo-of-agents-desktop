@@ -620,6 +620,7 @@ export const defaultPanelState = (): PanelState => ({ waiting: true, departments
 export interface KeyValueStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 export const panelStorageKey = (orgId: OrgId): string => `coa.panel.${orgId}`;
@@ -647,6 +648,34 @@ export function savePanelState(storage: KeyValueStorage, orgId: OrgId, state: Pa
     storage.setItem(panelStorageKey(orgId), JSON.stringify(state));
   } catch {
     // storage full or blocked: the state just is not remembered
+  }
+}
+
+// ---------- handoff banner: hidden after the ask until the notes change ----------
+
+/** A fingerprint of the notes that wait (path and file stamp, sorted): equal while no note is added, edited or removed. */
+export function inboxFingerprint(notes: readonly { path: string; stamp: string }[]): string {
+  return notes.map((n) => `${n.path}@${n.stamp}`).sort().join('|');
+}
+
+export const inboxAskedKey = (orgId: OrgId): string => `coa.inboxAsked.${orgId}`;
+
+/** The fingerprint recorded when the chief of staff was last asked to read the notes of this org, null when there is none. */
+export function loadInboxAsked(storage: KeyValueStorage | null, orgId: OrgId): string | null {
+  try {
+    return storage?.getItem(inboxAskedKey(orgId)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Records (or with null forgets) the fingerprint of the notes the chief of staff was asked to read. */
+export function saveInboxAsked(storage: KeyValueStorage | null, orgId: OrgId, fingerprint: string | null): void {
+  try {
+    if (fingerprint === null) storage?.removeItem?.(inboxAskedKey(orgId));
+    else storage?.setItem(inboxAskedKey(orgId), fingerprint);
+  } catch {
+    // storage full or blocked: the banner just shows again after a restart
   }
 }
 

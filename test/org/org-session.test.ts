@@ -1184,14 +1184,22 @@ describe('OrgSession pendingWork and the CoS inbox', () => {
     expect(again.listTabs().map((r) => [r.tabId, r.pendingWork])).toEqual([[rec.tabId, true], ['bb', false]]);
   });
 
+  it('a note with hold: true is not in the CoS inbox list and is counted as held', () => {
+    const { org } = setup({});
+    write('inbox/2026-01-02-bea-to-cos-z.md', NOTE_BEA);
+    write('inbox/2026-01-03-bea-to-cos-parked.md', '---\nfrom: bea\nto: cos\nhold: true\n---\n# Parked\n');
+    expect(org.cos.state().inbox?.map((n) => n.path)).toEqual(['inbox/2026-01-02-bea-to-cos-z.md']);
+    expect(org.cos.state().inboxHeld).toBe(1);
+  });
+
   it('the CoS state lists inbox notes with the persona, skips an open chat\'s note and follows refreshInbox', async () => {
     const { org } = setup({ FAKE_TOOLS: JSON.stringify([{ name: 'Write', input: { file_path: path.join(hq, NOTE) }, write: NOTE_TEXT }]) });
     write('inbox/2026-01-02-bea-to-cos-z.md', NOTE_BEA);
     write('inbox/2026-01-03-other.md', '# no frontmatter\n');
     write('inbox/README.md', '# index\n');
     expect(org.cos.state().inbox).toEqual([
-      { path: 'inbox/2026-01-02-bea-to-cos-z.md', name: 'Bea' },
-      { path: 'inbox/2026-01-03-other.md', name: null },
+      { path: 'inbox/2026-01-02-bea-to-cos-z.md', name: 'Bea', stamp: expect.any(String) },
+      { path: 'inbox/2026-01-03-other.md', name: null, stamp: expect.any(String) },
     ]);
     const rec = org.startTab('max');
     await turn(org, rec.tabId); // the chat writes its own note: it belongs to an open chat
@@ -1199,7 +1207,7 @@ describe('OrgSession pendingWork and the CoS inbox', () => {
     write('inbox/2026-01-04-bea-to-cos-new.md', NOTE_BEA);
     expect(org.cos.state().inbox?.map((n) => n.path)).not.toContain('inbox/2026-01-04-bea-to-cos-new.md'); // cached until refreshInbox
     org.refreshInbox();
-    expect(org.cos.state().inbox).toContainEqual({ path: 'inbox/2026-01-04-bea-to-cos-new.md', name: 'Bea' });
+    expect(org.cos.state().inbox).toContainEqual({ path: 'inbox/2026-01-04-bea-to-cos-new.md', name: 'Bea', stamp: expect.any(String) });
     fs.rmSync(path.join(hq, 'inbox/2026-01-02-bea-to-cos-z.md'));
     org.refreshInbox();
     expect(org.cos.state().inbox?.map((n) => n.path)).not.toContain('inbox/2026-01-02-bea-to-cos-z.md');

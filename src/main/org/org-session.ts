@@ -194,7 +194,7 @@ export class OrgSession {
       // The thread stays one thread, the Claude Code session behind it is not resumed across runs.
       fresh: { idleMs: () => this.deps.newSessionAfterMs?.() ?? 30 * 60_000, sizeTokens: () => this.deps.renewSessionAtTokens?.() ?? 100_000 },
       canStart: deps.canStart,
-      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxPending() }),
+      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxPending(), inboxHeld: this.inboxHeldCount() }),
       onModelSeen: (m) => this.deps.seenModels?.add(m),
       onIdleAside: () => this.deps.onIdleAside?.(orgId, cosName),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
@@ -653,7 +653,7 @@ export class OrgSession {
   }
 
   /**
-   * The notes that wait for the chief of staff: those in inbox/ except the notes that an open or handing-over chat owns
+   * The notes that wait for the chief of staff: those in inbox/ except the ones on hold (`hold: true`) and except the notes that an open or handing-over chat owns
    * (it may still be writing one, or hand over) and of handoffs queued in the CoS thread. A chat owns the notes of its
    * department (ownsNote), not only the one it has already found. The name is the persona of the department that owns the note.
    */
@@ -669,13 +669,19 @@ export class OrgSession {
     for (const r of this.records) if (r.notePath && queued.has(r.tabId)) skip.add(r.notePath);
     const out: InboxPendingNote[] = [];
     for (const n of this.inboxCache) {
-      if (skip.has(n.path)) continue;
+      if (n.hold || skip.has(n.path)) continue;
       const fileName = path.basename(n.path);
       if (owners.some((o) => ownsNote(o, n.from, fileName))) continue;
       const dep = deps.find((d) => ownsNote({ id: d.id, agent: d.agent, persona: d.persona }, n.from, fileName));
-      out.push({ path: n.path, name: dep?.persona ?? n.from });
+      out.push({ path: n.path, name: dep?.persona ?? n.from, stamp: n.stamp });
     }
     return out;
+  }
+
+  /** How many notes in inbox/ are on hold (`hold: true`); they never reach the banner. */
+  private inboxHeldCount(): number {
+    this.inboxCache ??= readInboxNotes(this.hqPath, ['cos', this.cosName()]);
+    return this.inboxCache.filter((n) => n.hold).length;
   }
 
   /** Who a chat's notes are from: its department id (null when org.yaml no longer lists it), agent and persona. */

@@ -71,8 +71,13 @@ describe('HandOverButton', () => {
 });
 
 describe('InboxBanner', () => {
-  const notes: InboxPendingNote[] = [{ path: 'inbox/a.md', name: 'Max' }, { path: 'inbox/b.md', name: 'Bea' }, { path: 'inbox/c.md', name: 'Max' }, { path: 'inbox/d.md', name: null }];
-  const banner = (o: Partial<Parameters<typeof InboxBanner>[0]> = {}) => render(() => InboxBanner({ notes, cosName: 'Ada', disabled: false, busy: false, onAsk: async () => undefined, ...o }));
+  const notes: InboxPendingNote[] = [{ path: 'inbox/a.md', name: 'Max', stamp: '1-10' }, { path: 'inbox/b.md', name: 'Bea', stamp: '1-10' }, { path: 'inbox/c.md', name: 'Max', stamp: '1-10' }, { path: 'inbox/d.md', name: null, stamp: '1-10' }];
+  let store: Map<string, string>;
+  const kv = () => ({ getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+  beforeEach(() => {
+    store = new Map();
+  });
+  const banner = (o: Partial<Parameters<typeof InboxBanner>[0]> = {}) => render(() => InboxBanner({ orgId: 'o1', notes, cosName: 'Ada', disabled: false, busy: false, onAsk: async () => undefined, store: kv(), ...o }));
   const button = (els: El[]) => els.find((e) => e.type === Button)!;
 
   it('shows nothing without notes', () => expect(banner({ notes: [] })).toEqual([]));
@@ -96,10 +101,7 @@ describe('InboxBanner', () => {
     first();
     first(); // a second click on the same render
     expect(onAsk).toHaveBeenCalledTimes(1);
-    const again = button(banner({ onAsk }));
-    expect(again.props.disabled).toBe(true); // disabled until the thread state updates
-    (again.props.onClick as () => void)();
-    expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(banner({ onAsk })).toEqual([]); // hidden at once: nothing left to click, the notes are the same
   });
   it('a failed send makes the button usable again', async () => {
     const onAsk = vi.fn(async () => { throw new Error('no'); });
@@ -108,5 +110,47 @@ describe('InboxBanner', () => {
     expect(button(banner({ onAsk })).props.disabled).toBe(false);
     (button(banner({ onAsk })).props.onClick as () => void)();
     expect(onAsk).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides after a click while the notes are unchanged, also after a restart (same stored fingerprint)', () => {
+    (button(banner()).props.onClick as () => void)();
+    expect(banner()).toEqual([]);
+    rt.slots = []; // a new session: no component state, the store stays
+    expect(banner()).toEqual([]);
+  });
+  it('comes back when a note is added, edited or removed', () => {
+    (button(banner()).props.onClick as () => void)();
+    rt.slots = [];
+    expect(banner({ notes: [...notes, { path: 'inbox/e.md', name: 'Max', stamp: '2-5' }] })).not.toEqual([]);
+    expect(banner({ notes: [{ ...notes[0], stamp: '2-10' }, ...notes.slice(1)] })).not.toEqual([]);
+    expect(banner({ notes: [{ ...notes[0], stamp: '1-11' }, ...notes.slice(1)] })).not.toEqual([]);
+    expect(banner({ notes: notes.slice(1) })).not.toEqual([]);
+    expect(banner({ notes: [...notes].reverse() })).toEqual([]); // order alone is not a change
+  });
+  it('the fingerprint is kept per org', () => {
+    (button(banner()).props.onClick as () => void)();
+    rt.slots = [];
+    expect(banner({ orgId: 'o2' })).not.toEqual([]);
+  });
+  it('a failed send forgets the fingerprint', async () => {
+    (button(banner({ onAsk: async () => { throw new Error('no'); } })).props.onClick as () => void)();
+    await new Promise((r) => setTimeout(r, 0));
+    rt.slots = [];
+    expect(banner()).not.toEqual([]);
+  });
+  it('notes on hold do not make a banner: only a quiet label, no button', () => {
+    const els = banner({ notes: [], held: 2 });
+    expect(els.some((e) => e.type === Button)).toBe(false);
+    expect(text(els.find((e) => e.props.className === 'inbox-banner-text')!.props.children)).toBe('2 handoff notes on hold');
+    expect(text(banner({ notes: [], held: 1 }).find((e) => e.props.className === 'inbox-banner-text')!.props.children)).toBe('1 handoff note on hold');
+    expect(banner({ notes: [], held: 0 })).toEqual([]);
+  });
+  it('with waiting notes and held ones the banner has its button; after a click only the label stays', () => {
+    expect(button(banner({ held: 1 }))).toBeTruthy();
+    (button(banner({ held: 1 })).props.onClick as () => void)();
+    rt.slots = [];
+    const els = banner({ held: 1 });
+    expect(els.some((e) => e.type === Button)).toBe(false);
+    expect(els.some((e) => e.props.className === 'inbox-banner-text')).toBe(true);
   });
 });

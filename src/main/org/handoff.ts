@@ -113,6 +113,11 @@ export function noteTo(text: string): string | null {
   return frontmatterValue(text, 'to');
 }
 
+/** Whether a note is on hold: `hold: true` (case-insensitive) in its leading frontmatter. Anything else, or no frontmatter, is false. */
+export function noteHold(text: string): boolean {
+  return frontmatterValue(text, 'hold')?.toLowerCase() === 'true';
+}
+
 /** The names that mean the chief of staff in a `to:`. The CoS persona and agent are added by the caller when it knows them. */
 const DEFAULT_COS: readonly string[] = ['cos'];
 

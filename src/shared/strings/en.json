@@ -521,6 +521,8 @@
   "cos.inbox.waiting.one": "1 handoff note waiting: {names}",
   "cos.inbox.waiting.many": "{count} handoff notes waiting: {names}",
   "cos.inbox.unknown": "unknown sender",
+  "cos.inbox.held.one": "1 handoff note on hold",
+  "cos.inbox.held.many": "{count} handoff notes on hold",
   "cos.inbox.ask": "Ask {cosName} to read them",
   "dept.waitingForWorkers": "Waiting for {persona}'s background work to finish before looking for the note…",
   "notice.handedOver": "{org}: {persona} handed over",
