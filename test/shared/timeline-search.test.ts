@@ -5,7 +5,7 @@ import {
 } from '../../src/shared/timeline-search';
 import type { ThreadEntry } from '../../src/shared/types';
 
-const entry = (id: string, kind: 'user' | 'assistant', text: string, author = kind === 'user' ? 'You' : 'Giulia'): ThreadEntry => ({
+const entry = (id: string, kind: 'user' | 'assistant', text: string, author = kind === 'user' ? 'You' : 'Ada'): ThreadEntry => ({
   id, kind, author, text, time: '2026-12-10T10:00:00.000Z',
 });
 
@@ -86,9 +86,9 @@ describe('searchChat', () => {
     expect(h.where).toContain(searchChat(input, 'needle') ? input.tree[0].name : '');
   });
   it('uses the English "You:" and the assistant author', () => {
-    const input = setup(1, 2, (es) => { es[1].text = 'findme'; es[1].author = 'Giulia'; }, [], 'en');
+    const input = setup(1, 2, (es) => { es[1].text = 'findme'; es[1].author = 'Ada'; }, [], 'en');
     const h = searchChat(input, 'findme')?.hits[0];
-    expect(h?.snippet && h.snippet.kind === 'message' && h.snippet.author).toBe('Giulia');
+    expect(h?.snippet && h.snippet.kind === 'message' && h.snippet.author).toBe('Ada');
     const input2 = setup(1, 2, (es) => { es[0].text = 'findme'; }, [], 'en');
     const s = searchChat(input2, 'findme')?.hits[0].snippet;
     expect(s && s.kind === 'message' && s.author).toBe('You:');
