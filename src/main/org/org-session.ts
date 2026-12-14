@@ -407,6 +407,17 @@ export class OrgSession {
     return this.images.get(id);
   }
 
+  /** The stored copy of a file attached to a message, ready to open: null when the id or name is not the store's, or the copy is gone, a link or not a regular file. */
+  attachedFilePath(ref: { id: string; name: string }): string | null {
+    const target = ref && typeof ref === 'object' ? this.files.pathOf(ref) : null;
+    if (!target) return null;
+    try {
+      return fs.lstatSync(target).isFile() ? target : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---------- department tabs ----------
 
   listTabs(): TabInfo[] {

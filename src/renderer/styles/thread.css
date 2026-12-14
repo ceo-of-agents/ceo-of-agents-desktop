@@ -237,6 +237,22 @@
 .msg-image.loading { width: 120px; height: 90px; }
 .msg-image.missing { display: flex; align-items: center; justify-content: center; height: 40px; padding: 0 var(--sp-4); white-space: nowrap; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 
+.msg-image-btn { display: block; padding: 0; border: 0; background: transparent; border-radius: var(--r-m); cursor: zoom-in; }
+.msg-image-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+/* The full-screen viewer of a sent image: a fade only (the fade tokens shorten under reduced motion). */
+.image-viewer { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); background: var(--backdrop); cursor: zoom-out; }
+.image-viewer[data-state='open'] { animation: coa-fade-in var(--fade) var(--ease-draw) both; }
+.image-viewer[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; }
+.image-viewer-box { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
+.image-viewer-box:focus { outline: none; }
+.image-viewer-img { display: block; max-width: 100%; max-height: calc(100vh - 2 * var(--sp-6)); object-fit: contain; border-radius: var(--r-m); cursor: default; }
+.image-viewer-x {
+  position: fixed; top: var(--sp-4); right: var(--sp-4); display: grid; place-items: center; width: var(--h-control); height: var(--h-control); padding: 0; border: 1px solid var(--line); border-radius: 50%;
+  background: var(--bg-raised); color: var(--text); cursor: pointer;
+}
+.image-viewer-x:hover { background: var(--bg-hover); }
+.image-viewer-x:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
 /* Composer (5.2): one raised box, a hint and the chat's pickers under it */
 .inbox-banner { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 var(--col-pad) var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-m); color: var(--text); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .inbox-banner-text { min-width: 0; overflow-wrap: anywhere; }
@@ -321,6 +337,10 @@
 .file-chip-x { display: grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); cursor: pointer; }
 .file-chip-x:hover { color: var(--text); background: var(--bg-hover); }
 .msg-files { justify-content: flex-end; margin-bottom: var(--sp-2); }
+.file-chip.openable { padding: 0; }
+.file-chip-open { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-m); background: transparent; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+.file-chip-open:hover { background: var(--bg-hover); }
+.file-chip-open:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .attach { display: grid; place-items: center; flex: none; width: var(--h-control); height: var(--h-control); padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); cursor: pointer; transition: color var(--dur-fast) var(--ease-draw), background-color var(--dur-fast) var(--ease-draw); }
 .attach:hover:not(:disabled) { color: var(--text); background: var(--bg-hover); }
 .attach:disabled { cursor: default; opacity: 0.5; }

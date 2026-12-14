@@ -922,6 +922,8 @@ export interface CoaApi {
   withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null>;
   /** An image of a thread entry as a `data:` URL, or null when the id is not valid or the file is gone. */
   getImage(orgId: OrgId, id: string): Promise<string | null>;
+  /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
+  openFile(orgId: OrgId, file: { id: string; name: string }): Promise<boolean>;
   /** The org's icon (`company/icon.png` in its hq) as a `data:` URL, or null when there is none or it is not usable. */
   getOrgIcon(orgId: OrgId): Promise<string | null>;
   /** Opens a picker (PNG, JPEG or WebP), checks the choice is a regular file within the size cap and returns its bytes for the renderer to decode and resize. Null when the picker is cancelled. Nothing is written. */

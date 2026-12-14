@@ -587,6 +587,21 @@ describe('OrgSession files', () => {
   const pdf = { name: 'report.pdf', mediaType: 'application/pdf', data: new Uint8Array(Buffer.from('%PDF-1.4 test')) };
   const clip = { name: 'clip.mp4', mediaType: 'video/mp4', data: new Uint8Array(Buffer.from('not really a video')) };
 
+  it('attachedFilePath gives the stored copy of a sent file and nothing else', () => {
+    const { org } = setup();
+    org.send('cos', 'look', undefined, [], [pdf]);
+    const ref = org.getThread('cos')!.entries.find((e) => e.kind === 'user')!.files![0];
+    expect(org.attachedFilePath(ref)).toBe(path.join(data, 'files', ref.id, 'report.pdf'));
+    expect(org.attachedFilePath({ id: ref.id, name: '../report.pdf' })).toBeNull();
+    expect(org.attachedFilePath({ id: '../..', name: 'report.pdf' })).toBeNull();
+    expect(org.attachedFilePath({ id: 'a'.repeat(64), name: 'gone.pdf' })).toBeNull();
+    expect(org.attachedFilePath({ id: ref.id, name: '' })).toBeNull();
+    // A link in the store's place is not opened.
+    const link = path.join(data, 'files', ref.id, 'link.pdf');
+    fs.symlinkSync('/etc/hosts', link);
+    expect(org.attachedFilePath({ id: ref.id, name: 'link.pdf' })).toBeNull();
+  });
+
   it('stores files once, keeps only refs in the log, and gives Claude Code the text with the paths', async () => {
     const logFile = path.join(root, 'stdin.log');
     const { org } = setup({ FAKE_LOG: logFile });
