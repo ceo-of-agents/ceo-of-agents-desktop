@@ -109,6 +109,12 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     setClaudeAiConnectorOff: () => Promise.resolve({ ok: true, restart: 'done' }),
     getConnectors: (orgId) => Promise.resolve(s.connectors?.[orgId] ?? emptyConnectors),
     readDecision: () => Promise.resolve(null),
+    getChapters: () => Promise.resolve({ cards: [], backfillChapters: [], backfill: { status: 'none', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null }, dismissed: false }),
+    estimateChapterBackfill: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
+    startChapterBackfill: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
+    pauseChapterBackfill: () => Promise.resolve(null),
+    dismissChapterBackfill: done,
+    resumeChapter: () => Promise.resolve({ ok: true }),
     listSkillSources: () => Promise.resolve(s.skills?.sources ?? []),
     listSkills: (sourceId) => Promise.resolve(s.skills?.bySource[sourceId] ?? { sourceId, skills: [] }),
     getSkill: (sourceId, name) => {

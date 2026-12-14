@@ -22,7 +22,8 @@ import { runCommand, sendMessage } from './send';
 import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
-import type { AppEvent, EffortLevel, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
+import { EMPTY_BACKFILL, type BackfillCap } from '../shared/chapters';
+import type { AppEvent, EffortLevel, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 export interface IpcDeps {
   win: () => BrowserWindow | null;
@@ -345,6 +346,15 @@ export function registerIpc(d: IpcDeps): void {
   h('getSetupState', (runId: string) => (typeof runId === 'string' ? d.setup.status(runId) : null));
   h('setWaitingFocusAvailable', (available: boolean) => d.setWaitingFocusAvailable?.(available === true));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
+  // ---- Chat chapters. The renderer is not trusted: the org, the cap, the slug and the quote are checked again in main. The backfill never starts by itself, only from `startChapterBackfill`.
+  h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, notReady: 'updateOrg' as const }));
+  h('estimateChapterBackfill', (orgId: OrgId, cap: BackfillCap) => (typeof orgId === 'string' ? d.orgs.estimateChapterBackfill(orgId, cap) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('startChapterBackfill', (orgId: OrgId, cap: BackfillCap) => (typeof orgId === 'string' ? d.orgs.startChapterBackfill(orgId, cap) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('pauseChapterBackfill', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseChapterBackfill(orgId) : null));
+  h('dismissChapterBackfill', (orgId: OrgId) => {
+    if (typeof orgId === 'string') d.orgs.dismissChapterBackfill(orgId);
+  });
+  h('resumeChapter', (orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput) => (typeof orgId === 'string' ? d.orgs.resumeChapter(orgId, slug, text, quote) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('openExternal', (url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
   });

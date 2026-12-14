@@ -37,7 +37,7 @@ import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { isSpecificModel } from '../../shared/model-label';
 import type { RateLimitInfo } from '../../shared/usage';
-import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, Settings, TabInfo, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
+import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
 
 export interface OrgSessionDeps {
   claudePath: () => string | null;
@@ -351,6 +351,19 @@ export class OrgSession {
     const inline = inlinePdfIndexes(files);
     const documents: DocumentAttachment[] = files.flatMap((f, i) => (inline.has(i) ? [{ title: placed[i].ref.name, data: Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength).toString('base64') }] : []));
     th.enqueue(text, 'user', { kind: 'user', author: t('you'), text }, tag, images.length ? { send: images, refs } : undefined, placed.length ? { refs: placed.map((p) => p.ref), wire: messageWithFiles(text, placed.map((p, i) => ({ ref: p.ref, path: p.path, inline: inline.has(i) }))), documents } : undefined);
+  }
+
+  /** The chief of staff thread's entries (the whole log, read only). */
+  cosEntries(): ThreadEntry[] {
+    return this.cos.info().entries;
+  }
+
+  /**
+   * Sends a "Resume chapter" message to the chief of staff: Claude Code gets `wire` (see `resumeWireText`), the thread shows only `shown`, with
+   * `resumeOf` for "Resumed from <date>" and the quote. The chief of staff thread only.
+   */
+  sendResume(wire: string, shown: string, resumeOf: ResumeOf): void {
+    this.cos.enqueue(wire, 'user', { kind: 'user', author: t('you'), text: shown, resumeOf });
   }
 
   /**

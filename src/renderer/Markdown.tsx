@@ -8,6 +8,7 @@ import { coaUrlTransform, ITEM_CODE_ELEMENT, parseCoaHref, remarkItemCodes } fro
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
 import { hastText, keepCellWhole } from './table-cells';
+import { Check } from './icons';
 
 // No rehype-raw: raw HTML in a message is shown as text, never run. Links open in the browser (https only);
 // images are never loaded from the network.
@@ -92,7 +93,22 @@ export const ItemCodeContext = createContext<{
   onOpen(code: string, title?: string): void;
   /** A title link to a decision record (`coa:decision/<number>`). */
   onOpenDecision?(number: string, title: string): void;
+  /** A chapter reference (`coa:chapter/<slug>`): opens its card. Only the chief of staff chat sets it; elsewhere such a link shows as its text. */
+  onOpenChapter?(slug: string, title: string): void;
+  /** The codes that are still on the org's pending list; null while that is not known. An item link or code that is not in it renders as a quiet "done" line. */
+  pending?: ReadonlySet<string> | null;
 } | null>(null);
+
+/** A pending item that is no longer pending: muted text with a check, no button look, and a screen-reader note. */
+function DoneItem({ children }: { children: ReactNode }) {
+  return (
+    <span className="item-done">
+      <Check size={12} className="item-done-mark" aria-hidden="true" />
+      {children}
+      <span className="sr-only"> {t('chapters.item.done')}</span>
+    </span>
+  );
+}
 
 export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
   const ctx = useContext(ItemCodeContext);
@@ -103,10 +119,16 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
   onOpen.current = codes?.onOpen;
   const onOpenDecision = useRef(codes?.onOpenDecision);
   onOpenDecision.current = codes?.onOpenDecision;
+  const onOpenChapter = useRef(codes?.onOpenChapter);
+  onOpenChapter.current = codes?.onOpenChapter;
+  const pending = useRef(codes?.pending);
+  pending.current = codes?.pending;
+  const active = !!codes;
+  const chapterLinks = !!codes?.onOpenChapter;
   const plugins = useMemo(() => (prefix ? [remarkGfm, [remarkItemCodes, { prefix }] as never] : [remarkGfm]), [prefix]);
   const comps = useMemo<Components>(
     () =>
-      prefix
+      active
         ? ({
             ...components,
             // A title link `[Title](coa:item/<code>)` or `[Summary](coa:decision/<number>)`: only the title shows, as a button
@@ -115,6 +137,16 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
               const link = parseCoaHref(props.href, prefix);
               if (!link) return <DefaultLink {...props} />;
               const title = hastText(props.node).trim();
+              if (link.kind === 'chapter') {
+                // A reference to a chapter: a button that opens its card (a plain span where there are no chapters).
+                if (!chapterLinks) return <span>{props.children}</span>;
+                return (
+                  <button type="button" className="item-code item-title chapter-ref" onClick={() => onOpenChapter.current?.(link.slug, title)}>
+                    {props.children}
+                  </button>
+                );
+              }
+              if (pending.current && link.kind === 'item' && !pending.current.has(link.code)) return <DoneItem>{props.children}</DoneItem>;
               const label = title || (link.kind === 'item' ? link.code : t('md.decision.fallback', { number: link.number }));
               return (
                 <button
@@ -128,16 +160,19 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
               );
             },
             // A button, never an <a href>: it does not go through openExternal and needs no safe-link check.
-            [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) => (
-              <button type="button" className="item-code" onClick={() => code && onOpen.current?.(code)}>
-                {code}
-              </button>
-            ),
+            [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) =>
+              pending.current && code && !pending.current.has(code) ? (
+                <DoneItem>{code}</DoneItem>
+              ) : (
+                <button type="button" className="item-code" onClick={() => code && onOpen.current?.(code)}>
+                  {code}
+                </button>
+              ),
           } as Components)
         : components,
-    [prefix],
+    [prefix, active, chapterLinks],
   );
-  const urlTransform = useMemo(() => (prefix ? coaUrlTransform(prefix) : undefined), [prefix]);
+  const urlTransform = useMemo(() => (active ? coaUrlTransform(prefix) : undefined), [active, prefix]);
   return (
     <ReactMarkdown remarkPlugins={plugins} components={comps} urlTransform={urlTransform}>
       {text}

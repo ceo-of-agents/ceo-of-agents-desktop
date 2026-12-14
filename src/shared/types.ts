@@ -2,6 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PlanUsage } from './usage';
+import type { BackfillCap, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
 import type { SkillSource } from './skills';
@@ -283,6 +284,15 @@ export interface ThreadFileRef {
   kind: AttachmentKind;
 }
 
+/** The old message a resume replies to. */
+export interface ResumeQuoteInput {
+  entryId: string;
+  author: string;
+  /** ISO time of the quoted entry. */
+  time: string;
+  text: string;
+}
+
 export interface ThreadEntry {
   id: string;
   kind: ThreadEntryKind;
@@ -313,6 +323,18 @@ export interface ThreadEntry {
   action?: 'askNote';
   /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
   departmentId?: string;
+  /** User entries sent with `resumeChapter`: the chapter the message continues. The entry's text is only what the user typed; the chief of staff got the resume message (`resumeWireText`). */
+  resumeOf?: ResumeOf;
+}
+
+/** What a resumed chapter message shows: "Resumed from <date>" and the quoted message, if the user replied to an old one. */
+export interface ResumeOf {
+  slug: string;
+  title: string;
+  /** ISO date or time of the chapter's last activity. */
+  from: string;
+  quoteEntryId?: string;
+  quoteText?: string;
 }
 
 /** One step of a finished turn: a plain sentence, plus what a technical reader wants. */
@@ -859,6 +881,10 @@ export type AppEvent =
   | { type: 'connectors'; orgId: OrgId }
   /** `company/skills.yaml`, `.claude/skills`, `company/skill-drafts` or `company/skill-origins` of the org changed on disk: the Skills views ask again with `getOrgSkills`. */
   | { type: 'skills'; orgId: OrgId }
+  /** `company/threads/` of the org changed on disk (a card was added, edited or removed): the renderer asks again with `getChapters`. */
+  | { type: 'chapters'; orgId: OrgId }
+  /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
+  | { type: 'chapter-backfill'; orgId: OrgId; status: BackfillProgress }
   /** A department's dispatch ended (done, failed or stopped): the renderer shows a toast. Not sent for helpers or for `unknown`. */
   | { type: 'dispatch-ended'; orgId: OrgId; dispatch: Dispatch }
   /** Plan usage changed (after any chat's model call, or a `/usage` read; app-wide). */
@@ -1048,6 +1074,18 @@ export interface CoaApi {
   setClaudeAiConnectorOff(orgId: OrgId, name: string, off: boolean): Promise<ConnectorEditResult>;
   /** One decision record by number (1 to 6 digits, padded to 4); null on any problem (missing, unreadable, too big, a link). */
   readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
+  /** The thread cards of `company/threads/`, the chapters the app's backfill found, and the backfill progress. Merge with the thread's entries through `chaptersFromEntries`. Changes arrive as `chapters` and `chapter-backfill` events. */
+  getChapters(orgId: OrgId): Promise<ChaptersInfo>;
+  /** What a backfill of the old chat would read and cost in tokens, with no model call. `updateOrg` when the hq has no `company/threads/` folder. */
+  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillEstimateResult>;
+  /** Starts (or continues, after a pause or failure) the backfill; only ever called after the user saw the estimate. A finished backfill does nothing. */
+  startChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillResult>;
+  /** Pauses a running backfill: the current call is stopped and the cursor is kept. */
+  pauseChapterBackfill(orgId: OrgId): Promise<BackfillProgress | null>;
+  /** The user does not want the backfill offered for this org (kept in the app's settings for the org). */
+  dismissChapterBackfill(orgId: OrgId): Promise<void>;
+  /** Continues a chapter in the chief of staff chat: the thread shows only `text` (with "Resumed from" and the quote), the chief of staff gets the resume message. */
+  resumeChapter(orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput): Promise<ResumeResult>;
   openExternal(url: string): Promise<void>;
   /** The catalog and approval gates of the installed plugin, for the "Create a new org" screens; `error` when the plugin is not installed or unreadable. */
   setupData(): Promise<SetupData | { error: string }>;

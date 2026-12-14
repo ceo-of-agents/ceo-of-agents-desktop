@@ -1,6 +1,7 @@
 // Pending-item codes in chat (`<ORG>-A<n>`, `<ORG>-D<n>`, `<ORG>-T<n>`): detection at render time and lookup. Pure, so it is tested without a browser.
 
 import { defaultUrlTransform } from 'react-markdown';
+import { parseChapterHref } from '../shared/chapters';
 import type { WaitingItem } from '../shared/types';
 
 export interface CodeMatch {
@@ -88,11 +89,14 @@ export function itemLinkRe(prefix: string): RegExp {
   return new RegExp(`^coa:item/(${escapeRe(prefix)}-[ADT]\\d+)$`);
 }
 
-export type CoaLink = { kind: 'item'; code: string } | { kind: 'decision'; number: string };
+export type CoaLink = { kind: 'item'; code: string } | { kind: 'decision'; number: string } | { kind: 'chapter'; slug: string };
 
-/** What a `coa:` link target means for the org with this prefix, or null: any other `coa:` form, a code of another prefix, a malformed value, or no prefix. */
+/** What a `coa:` link target means for the org with this prefix, or null: any other `coa:` form, a code of another prefix, a malformed value, or no prefix. A chapter link (`coa:chapter/<slug>`, exact form only) needs no prefix. */
 export function parseCoaHref(href: unknown, prefix: string): CoaLink | null {
-  if (typeof href !== 'string' || !prefix) return null;
+  if (typeof href !== 'string') return null;
+  const slug = parseChapterHref(href);
+  if (slug) return { kind: 'chapter', slug };
+  if (!prefix) return null;
   const item = itemLinkRe(prefix).exec(href);
   if (item) return { kind: 'item', code: item[1] };
   const decision = DECISION_LINK_RE.exec(href);
