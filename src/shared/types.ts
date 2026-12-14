@@ -1107,6 +1107,8 @@ export interface CoaApi {
   getSetupState(runId: string): Promise<SetupState | null>;
   /** Tells the main process whether the focus view of "Waiting on you" can open (an org is open and something waits): enables or disables View > Waiting on you: focus view. */
   setWaitingFocusAvailable(available: boolean): Promise<void>;
+  /** The number of orgs, other than the one in focus, that need the user: the dock or taskbar badge (0 clears it). */
+  setNeedsInputCount(count: number): Promise<void>;
   /** The chief of staff's dispatches of this org: running ones, and ended ones the user has not seen yet. */
   getDispatches(orgId: OrgId): Promise<Dispatch[]>;
   /** The user has seen these ended dispatches (and the chief of staff's report): they leave the list. Running ids are ignored. */
