@@ -1,10 +1,10 @@
-// Thread cards: `company/threads/<slug>.md` in the hq (schema `thread/1`), one per chat chapter. The chief of staff writes them; the app reads them
+// Thread cards: `company/threads/<slug>.md` in the hq (schema `thread/1` or `thread/2`), one per chat chapter. The chief of staff writes them; the app reads them
 // (`readThreadCards`, never throws) and, after a backfill, writes the missing ones for the chapters it found (`writeBackfillCard`, never overwrites).
 // `company/threads/README.md` is an index kept by the chief of staff: ignored here. The app never commits or pushes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
-import { isChapterSlug, isChapterState, THREAD_MAX_WORDS, THREAD_SCHEMA, type ChapterState, type ThreadCard, type ThreadCardProblem } from '../../shared/chapters';
+import { isChapterLine, isChapterSlug, isChapterState, isRealDate, THREAD_MAX_WORDS, THREAD_SCHEMA, THREAD_SCHEMA_2, type ThreadSchema, type ChapterState, type ThreadCard, type ThreadCardProblem } from '../../shared/chapters';
 import { own } from '../../shared/own';
 import { hqFolderExists, resolveHqPath } from '../skills/safe-fs';
 import { openHqFile, readOpenFile } from './hq-image';
@@ -95,7 +95,10 @@ export function parseThreadCard(slug: string, md: string): ThreadCard {
       problems.push('invalidFrontmatter');
     }
   }
-  if (front !== null && problems.length === 0 && own(data, 'schema') !== THREAD_SCHEMA) problems.push('unknownSchema');
+  const schemaRaw = own(data, 'schema');
+  const schema: ThreadSchema = schemaRaw === THREAD_SCHEMA_2 ? THREAD_SCHEMA_2 : THREAD_SCHEMA;
+  if (front !== null && problems.length === 0 && schemaRaw !== THREAD_SCHEMA && schemaRaw !== THREAD_SCHEMA_2) problems.push('unknownSchema');
+  const v2 = schema === THREAD_SCHEMA_2;
   const titleRaw = own(data, 'title');
   const title = typeof titleRaw === 'string' ? titleRaw.trim().slice(0, 200) : '';
   if (!title) problems.push('missingTitle');
@@ -103,12 +106,22 @@ export function parseThreadCard(slug: string, md: string): ThreadCard {
   const theme = typeof themeRaw === 'string' ? themeRaw.trim() : '';
   if (theme.length > 60 || (themeRaw !== undefined && typeof themeRaw !== 'string')) problems.push('badTheme');
   const stateRaw = own(data, 'state');
-  const state: ChapterState = isChapterState(stateRaw) ? stateRaw : 'open';
-  if (!isChapterState(stateRaw)) problems.push('badState');
+  const state: ChapterState | undefined = isChapterState(stateRaw) ? stateRaw : v2 && stateRaw === undefined ? undefined : 'open';
+  if (!isChapterState(stateRaw) && !(v2 && stateRaw === undefined)) problems.push('badState');
   const opened = dateText(own(data, 'opened'));
   const updated = dateText(own(data, 'updated'));
   const closed = dateText(own(data, 'closed'));
-  if (!opened || !updated || (state === 'closed' && !closed)) problems.push('badDate');
+  const lineRaw = own(data, 'line');
+  const line = v2 && isChapterLine(lineRaw) ? lineRaw : undefined;
+  if (v2 && lineRaw !== undefined && line === undefined) problems.push('badLine');
+  const lineAsOfRaw = own(data, 'line_as_of');
+  const lineAsOfText = lineAsOfRaw instanceof Date ? dateText(lineAsOfRaw) : lineAsOfRaw;
+  const lineAsOf = v2 && isRealDate(lineAsOfText) ? lineAsOfText : undefined;
+  const badLineAsOf = v2 && lineAsOfRaw !== undefined && lineAsOf === undefined;
+  const resumedRaw = own(data, 'resumed_from');
+  const resumedFrom = v2 && isChapterSlug(resumedRaw) ? resumedRaw : undefined;
+  if (v2 && resumedRaw !== undefined && resumedFrom === undefined) problems.push('badResumedFrom');
+  if (!opened || !updated || (state === 'closed' && !closed) || badLineAsOf) problems.push('badDate');
   const pendingRaw = own(data, 'pending');
   const pending = Array.isArray(pendingRaw) ? pendingRaw.filter((x): x is string => typeof x === 'string' && PENDING_RE.test(x.trim())).map((x) => x.trim()) : undefined;
   const sourceRaw = own(data, 'source');
@@ -120,8 +133,12 @@ export function parseThreadCard(slug: string, md: string): ThreadCard {
   return {
     slug,
     title: title || slug,
+    schema,
     theme: theme.slice(0, 60),
-    state,
+    ...(state !== undefined ? { state } : {}),
+    ...(line !== undefined ? { line } : {}),
+    ...(lineAsOf !== undefined ? { lineAsOf } : {}),
+    ...(resumedFrom !== undefined ? { resumedFrom } : {}),
     opened,
     updated,
     ...(state === 'closed' && closed ? { closed } : {}),
@@ -133,7 +150,7 @@ export function parseThreadCard(slug: string, md: string): ThreadCard {
   };
 }
 
-const stub = (slug: string, problem: ThreadCardProblem): ThreadCard => ({ slug, title: slug, theme: '', state: 'open', opened: '', updated: '', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 0, problems: [problem] });
+const stub = (slug: string, problem: ThreadCardProblem): ThreadCard => ({ slug, title: slug, schema: THREAD_SCHEMA, theme: '', state: 'open', opened: '', updated: '', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 0, problems: [problem] });
 
 /**
  * The cards of `company/threads/*.md`: regular files only (a link, a folder or a special file is skipped), the real path inside the hq, at most 500 files in name
@@ -180,12 +197,14 @@ export function readThreadCards(hqPath: string): ThreadCard[] {
 export interface BackfillCardInput {
   slug: string;
   title: string;
-  theme: string;
-  state: ChapterState;
-  summary: string;
+  /** The chapter's one-line status (1 to 200 characters), when known. */
+  line?: string;
+  /** YYYY-MM-DD of the line, when known. */
+  lineAsOf?: string;
+  resumedFrom?: string;
+  summary?: string;
   whereItStands?: string;
-  stillOpen?: string[];
-  /** YYYY-MM-DD of the chapter's start entry: `opened`, `updated` and, for a closed chapter, `closed`. */
+  /** YYYY-MM-DD of the chapter's start entry: `opened` and `updated`. */
   date: string;
 }
 
@@ -194,32 +213,24 @@ const clip = (s: string, max: number): string => {
   return words.length <= max ? words.join(' ') : `${words.slice(0, max).join(' ')}…`;
 };
 
-/** The text of a backfilled card: frontmatter of schema `thread/1` with `source: backfill`, and a body of at most 400 words. Pure. */
+/** The text of a backfilled card: frontmatter of schema `thread/2` with `source: backfill`, and a body of at most 400 words. Pure. */
 export function backfillCardText(c: BackfillCardInput): string {
+  const line = c.line?.replace(/\s+/g, ' ').trim();
   const front: Record<string, unknown> = {
-    schema: THREAD_SCHEMA,
+    schema: THREAD_SCHEMA_2,
     title: c.title.replace(/\s+/g, ' ').trim().slice(0, 80),
-    theme: c.theme.replace(/\s+/g, ' ').trim().slice(0, 60),
-    state: c.state,
+    ...(line && isChapterLine(line) ? { line } : {}),
+    ...(line && isChapterLine(line) && c.lineAsOf && isRealDate(c.lineAsOf) ? { line_as_of: c.lineAsOf } : {}),
     opened: c.date,
     updated: c.date,
-    ...(c.state === 'closed' ? { closed: c.date } : {}),
+    ...(c.resumedFrom && isChapterSlug(c.resumedFrom) ? { resumed_from: c.resumedFrom } : {}),
     source: 'backfill',
   };
-  const open = (c.stillOpen ?? []).map((x) => clip(x, 25)).filter(Boolean).slice(0, 6);
+  const summary = clip(c.summary ?? '', 120);
+  const where = clip(c.whereItStands ?? '', 80);
   const body = [
-    '## Summary',
-    '',
-    clip(c.summary, 120) || '-',
-    '',
-    '## Where it stands',
-    '',
-    clip(c.whereItStands ?? '', 80) || '-',
-    '',
-    '## Still open',
-    '',
-    ...(open.length ? open.map((x) => `- ${x}`) : ['- Nothing noted.']),
-    '',
+    ...(summary ? ['## Summary', '', summary, ''] : []),
+    ...(where ? ['## Where it stands', '', where, ''] : []),
     '## Links',
     '',
     '- None.',

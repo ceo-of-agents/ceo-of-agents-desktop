@@ -204,7 +204,7 @@ export class ChapterBackfill {
       const start = byId.get(c.startEntryId);
       const date = start ? localDayOf(start.time) : '';
       if (!date) continue;
-      const r = writeBackfillCard(this.d.hqPath, { slug: c.slug, title: c.title, theme: c.theme, state: c.state, summary: c.summary, whereItStands: c.whereItStands, stillOpen: c.stillOpen, date });
+      const r = writeBackfillCard(this.d.hqPath, { slug: c.slug, title: c.title, line: c.line, lineAsOf: c.lineAsOf, resumedFrom: c.resumedFrom, date });
       if (r === 'written') wrote = true;
       if (r === 'noFolder') break;
     }

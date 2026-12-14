@@ -18,7 +18,7 @@ const bot = (id: string, text: string, i: number): ThreadEntry => ({ id, kind: '
 const session = (id: string, i: number): ThreadEntry => ({ id, kind: 'session', author: '', text: '', time: at(i) });
 
 const card = (slug: string, state: ThreadCard['state'], extra: Partial<ThreadCard> = {}): ThreadCard => ({
-  slug, title: slug === 'alpha' ? 'Alpha topic' : 'Beta topic', theme: 'Launch', state, opened: '2026-01-02', updated: '2026-01-03', ...(state === 'closed' ? { closed: '2026-01-03' } : {}),
+  slug, title: slug === 'alpha' ? 'Alpha topic' : 'Beta topic', schema: 'thread/1', theme: 'Launch', state, opened: '2026-01-02', updated: '2026-01-03', ...(state === 'closed' ? { closed: '2026-01-03' } : {}),
   source: 'chat', summary: `Summary of ${slug}.`, whereItStands: 'Done and filed.', stillOpen: ['One loose end'], branches: '', links: [], words: 10, problems: [], ...extra,
 });
 

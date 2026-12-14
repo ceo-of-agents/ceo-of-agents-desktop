@@ -195,6 +195,36 @@ describe('the store', () => {
     expect(readStore(f).backfill.status).toBe('paused');
     expect(fs.readdirSync(path.dirname(f)).filter((x) => x.endsWith('.tmp'))).toEqual([]);
   });
+  it('upgrades a chapters/1 file in memory, without the old fields, and writes chapters/2', () => {
+    const f = chaptersFile(data, 'ACME');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ schema: 'chapters/1', chapters: [{ slug: 'old', title: 'Old', startEntryId: 'e1', theme: 't', state: 'open', summary: 's', whereItStands: 'w', stillOpen: ['x'], line: 'ignored', source: 'backfill' }], backfill: { status: 'done', cap: '30d' } }));
+    const s = readStore(f);
+    expect(s.schema).toBe('chapters/2');
+    expect(s.chapters).toEqual([{ slug: 'old', title: 'Old', startEntryId: 'e1', source: 'backfill' }]);
+    expect(s.backfill.status).toBe('done');
+    expect(JSON.parse(fs.readFileSync(f, 'utf8')).schema).toBe('chapters/1'); // not rewritten by a read
+    expect(writeStore(f, s)).toBe(true);
+    const disk = JSON.parse(fs.readFileSync(f, 'utf8'));
+    expect(disk.schema).toBe('chapters/2');
+    expect(disk.chapters).toEqual([{ slug: 'old', title: 'Old', startEntryId: 'e1', source: 'backfill' }]);
+  });
+  it('round-trips line, lineAsOf and resumedFrom of a chapters/2 file and drops bad values', () => {
+    const f = chaptersFile(data, 'ACME');
+    const s = emptyStore();
+    s.chapters = [{ slug: 'a', title: 'A', startEntryId: 'e1', line: 'You parked it.', lineAsOf: '2026-12-01', resumedFrom: 'b', source: 'backfill' }];
+    expect(writeStore(f, s)).toBe(true);
+    expect(readStore(f)).toEqual(s);
+    const bad = (over: Record<string, unknown>) => {
+      fs.writeFileSync(f, JSON.stringify({ schema: 'chapters/2', chapters: [{ slug: 'a', title: 'A', startEntryId: 'e1', source: 'backfill', ...over }], backfill: {} }));
+      return readStore(f).chapters[0];
+    };
+    expect(bad({ line: '', lineAsOf: '2026-02-31', resumedFrom: 'Bad Slug' })).toEqual({ slug: 'a', title: 'A', startEntryId: 'e1', source: 'backfill' });
+    expect(bad({ line: 'x'.repeat(201) }).line).toBeUndefined();
+    expect(bad({ line: 'a\nb' }).line).toBeUndefined();
+    expect(bad({ lineAsOf: 'soon' }).lineAsOf).toBeUndefined();
+    expect(bad({ line: 'ok', resumedFrom: 'fine-slug' })).toMatchObject({ line: 'ok', resumedFrom: 'fine-slug' });
+  });
 });
 
 describe('estimate', () => {
@@ -250,7 +280,7 @@ describe('a run', () => {
     // each card exists, with the date of the chapter's start entry
     const cards = readThreadCards(hq);
     expect(cards.map((c) => c.slug).sort()).toEqual(['first-topic', 'topic', 'topic-2', 'topic-3']);
-    expect(cards.every((c) => c.source === 'backfill' && c.problems.length === 0 && c.state === 'closed')).toBe(true);
+    expect(cards.every((c) => c.source === 'backfill' && c.problems.length === 0 && c.schema === 'thread/2' && c.state === undefined)).toBe(true);
     expect(cards.find((c) => c.slug === 'first-topic')).toMatchObject({ opened: day(3).slice(0, 10) });
     expect(cardsWritten).toBe(1);
     expect(sha(logFile)).toBe(before);
@@ -350,8 +380,8 @@ describe('a run', () => {
     const f = chaptersFile(data, 'ACME');
     const cursor = entries[10].id; // 11 entries are done: the first chunk
     writeStore(f, {
-      schema: 'chapters/1',
-      chapters: [{ slug: 'first-topic', title: 'First topic', startEntryId: entries[0].id, theme: 'Work', state: 'closed', summary: 's', source: 'backfill' }],
+      schema: 'chapters/2',
+      chapters: [{ slug: 'first-topic', title: 'First topic', startEntryId: entries[0].id, source: 'backfill' }],
       backfill: { status: 'running', cap: '30d', fromEntryId: entries[0].id, cursorEntryId: cursor, chunksDone: 1, chunksTotal: 3, startedAt: day(3), finishedAt: null, error: null },
     });
     const b = make();
@@ -410,14 +440,15 @@ describe('a run', () => {
     expect(fs.readFileSync(path.join(hq, 'company', 'threads', 'topic.md'), 'utf8')).toBe('mine\n');
     expect(fs.existsSync(path.join(hq, 'company', 'threads', 'first-topic.md'))).toBe(true);
   });
-  it('keeps the state the model gave and omits pending', async () => {
+  it('writes a card with no state, theme or pending whatever the model said', async () => {
     writeLog(conversation(4, 100, 1));
     fakeEnv = { FAKE_STATE: 'waiting' };
     const b = make();
     await b.start('30d');
     await b.whenIdle();
     const card = readThreadCards(hq).find((c) => c.slug === 'topic');
-    expect(card).toMatchObject({ state: 'waiting', source: 'backfill', problems: [] });
+    expect(card).toMatchObject({ schema: 'thread/2', source: 'backfill', problems: [] });
+    expect(card?.state).toBeUndefined();
     expect(card?.pending).toBeUndefined();
   });
   it('is refused with updateOrg when company/threads/ is missing, and starts no call', async () => {

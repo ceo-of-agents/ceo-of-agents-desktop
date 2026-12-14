@@ -68,7 +68,7 @@ describe('chapterMarkerOf', () => {
   });
 });
 
-const card = (over: Partial<ThreadCard> = {}): ThreadCard => ({ slug: 'beta', title: 'Beta pricing', theme: 'Pricing', state: 'open', opened: '2026-12-01', updated: '2026-12-02', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 10, problems: [], ...over });
+const card = (over: Partial<ThreadCard> = {}): ThreadCard => ({ slug: 'beta', title: 'Beta pricing', schema: 'thread/1', theme: 'Pricing', state: 'open', opened: '2026-12-01', updated: '2026-12-02', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 10, problems: [], ...over });
 
 describe('liveState', () => {
   it('keeps closed closed', () => {
@@ -100,7 +100,7 @@ const log = (): ThreadEntry[] => [
   e('user', 'back to pricing', '2026-12-03T09:00:00Z', 'u5'),
   e('assistant', marker('Beta pricing', 'beta', 'Again.'), '2026-12-03T09:01:00Z', 'a5'),
 ];
-const bf = (slug: string, startEntryId: string, over: Partial<BackfillChapter> = {}): BackfillChapter => ({ slug, title: slug, startEntryId, theme: 'Old', state: 'closed', summary: 's', source: 'backfill', ...over });
+const bf = (slug: string, startEntryId: string, over: Partial<BackfillChapter> = {}): BackfillChapter => ({ slug, title: slug, startEntryId, source: 'backfill', ...over });
 
 describe('chaptersFromEntries', () => {
   it('finds live markers and joins a slug seen again as one more segment', () => {
@@ -118,7 +118,7 @@ describe('chaptersFromEntries', () => {
   it('adds backfill chapters before the first live marker, in log order, and drops the ones after it', () => {
     const cs = chaptersFromEntries(log(), [bf('older', 'u2'), bf('oldest', 'u1'), bf('late', 'u4'), bf('ghost', 'nope')], [], []);
     expect(cs.map((c) => c.slug)).toEqual(['oldest', 'older', 'beta', 'logo']);
-    expect(cs[0]).toMatchObject({ source: 'backfill', startEntryId: 'u1', theme: 'Old', summary: 's', segments: ['u1'] });
+    expect(cs[0]).toMatchObject({ source: 'backfill', startEntryId: 'u1', segments: ['u1'] });
     expect(cs[0].lastTime).toBe('2026-11-01T10:01:00Z');
     expect(cs[1].lastTime).toBe('2026-12-01T09:00:10Z'); // runs up to the first live marker
   });

@@ -53,6 +53,18 @@ export function chapterMarkerOf(text: unknown): ChapterMarker | null {
 // ---------- thread card (company/threads/<slug>.md) ----------
 
 export const THREAD_SCHEMA = 'thread/1';
+export const THREAD_SCHEMA_2 = 'thread/2';
+export const THREAD_SCHEMAS = [THREAD_SCHEMA, THREAD_SCHEMA_2] as const;
+export type ThreadSchema = (typeof THREAD_SCHEMAS)[number];
+/** A chapter's one-line status (`line` of a thread/2 card): 1 to 200 characters, a single line. */
+export const CHAPTER_LINE_MAX = 200;
+export const isChapterLine = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= CHAPTER_LINE_MAX && !/[\r\n]/.test(v);
+/** A real calendar date written YYYY-MM-DD. */
+export function isRealDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 /** A card body holds at most this many words; more is noted as a problem, never cut. */
 export const THREAD_MAX_WORDS = 400;
 
@@ -64,6 +76,8 @@ export type ThreadCardProblem =
   | 'missingTitle'
   | 'badTheme'
   | 'badDate'
+  | 'badLine'
+  | 'badResumedFrom'
   | 'badSource'
   | 'tooLarge'
   | 'unreadable';
@@ -72,9 +86,18 @@ export type ThreadCardProblem =
 export interface ThreadCard {
   slug: string;
   title: string;
+  /** The card's schema. */
+  schema: ThreadSchema;
   /** 1 to 60 characters; empty when the card has none. */
   theme: string;
-  state: ChapterState;
+  /** Absent in a thread/2 card that does not write it. */
+  state?: ChapterState;
+  /** thread/2: the one-line status (1 to 200 characters), when valid. */
+  line?: string;
+  /** thread/2: YYYY-MM-DD of the line, when valid. */
+  lineAsOf?: string;
+  /** thread/2: the slug of the chapter this one resumes, when valid. */
+  resumedFrom?: string;
   /** YYYY-MM-DD, as written ('' when missing or invalid). */
   opened: string;
   updated: string;
@@ -115,12 +138,11 @@ export interface BackfillChapter {
   slug: string;
   title: string;
   startEntryId: string;
-  theme: string;
-  state: ChapterState;
-  summary: string;
-  /** Kept for the card the backfill writes at the end; absent in older files. */
-  whereItStands?: string;
-  stillOpen?: string[];
+  /** The one-line status (1 to 200 characters), when known. */
+  line?: string;
+  /** YYYY-MM-DD of the line. */
+  lineAsOf?: string;
+  resumedFrom?: string;
   source: 'backfill';
 }
 
@@ -230,17 +252,15 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     const lastEntry = entries[Math.max(b.index, end - 1)];
     let ch = own(bySlug, b.slug);
     if (!ch) {
-      const bf = own(backfillBySlug, b.slug);
       ch = {
         slug: b.slug,
         title: b.title,
-        state: bf?.state ?? 'open',
+        state: 'open',
         startEntryId: startEntry.id,
         segments: [],
         firstTime: startEntry.time,
         lastTime: lastEntry.time,
         source: b.fromBackfill ? 'backfill' : 'chat',
-        ...(bf ? { theme: bf.theme, summary: bf.summary } : {}),
       };
       bySlug[b.slug] = ch;
       order.push(ch);

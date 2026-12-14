@@ -161,7 +161,7 @@ export function addChapters(parsed: readonly ParsedChapter[], previous: Previous
       slug = `${cut(c.slug, 60 - suffix.length).replace(/-+$/g, '')}${suffix}`;
     }
     taken.add(slug);
-    out.push({ slug, title: c.title, startEntryId: c.startEntryId, theme: c.theme, state: c.state, summary: c.summary, whereItStands: c.whereItStands, stillOpen: c.stillOpen, source: 'backfill' });
+    out.push({ slug, title: c.title, startEntryId: c.startEntryId, source: 'backfill' });
   });
   return out;
 }

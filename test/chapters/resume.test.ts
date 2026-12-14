@@ -16,7 +16,7 @@ const entries: ThreadEntry[] = [
   e('s1', 'session', '', '2026-12-01T09:00:00Z'),
   e('u2', 'user', 'hello again', '2026-12-01T09:00:10Z'),
 ];
-const card: ThreadCard = { slug: 'beta-pricing', title: 'Beta pricing (card)', theme: 'Pricing', state: 'open', opened: '2026-11-20', updated: '2026-11-21', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 5, problems: [] };
+const card: ThreadCard = { slug: 'beta-pricing', title: 'Beta pricing (card)', schema: 'thread/1', theme: 'Pricing', state: 'open', opened: '2026-11-20', updated: '2026-11-21', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 5, problems: [] };
 
 describe('buildResume', () => {
   it('builds the wire text and the shown entry, with the chapter title and its last activity', () => {
@@ -44,7 +44,7 @@ describe('buildResume', () => {
   });
   it('resumes a card or a backfilled chapter that is not in the live log', () => {
     expect(buildResume([], [card], [], 'beta-pricing', 'hi')).toMatchObject({ ok: true, resumeOf: { title: 'Beta pricing (card)', from: '2026-11-21' } });
-    const bf: BackfillChapter = { slug: 'old-one', title: 'Old one', startEntryId: 'u1', theme: '', state: 'closed', summary: '', source: 'backfill' };
+    const bf: BackfillChapter = { slug: 'old-one', title: 'Old one', startEntryId: 'u1', source: 'backfill' };
     expect(buildResume(entries, [], [bf], 'old-one', 'hi')).toMatchObject({ ok: true, resumeOf: { slug: 'old-one', title: 'Old one' } });
   });
   it('refuses an unknown or malformed slug and an empty text', () => {

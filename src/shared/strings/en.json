@@ -2144,6 +2144,8 @@
   "chapters.problem.missingTitle": "The card has no title.",
   "chapters.problem.badTheme": "The card's theme is not valid.",
   "chapters.problem.badDate": "The card has a missing or invalid date.",
+  "chapters.problem.badLine": "The card's one-line status is empty, too long or on more than one line.",
+  "chapters.problem.badResumedFrom": "The card says it resumes a chapter, but that name is not valid.",
   "chapters.problem.badSource": "The card's source is not chat or backfill.",
   "chapters.problem.tooLarge": "The card file is too large to read.",
   "chapters.problem.unreadable": "The card file could not be read.",
