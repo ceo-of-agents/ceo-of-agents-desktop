@@ -391,12 +391,16 @@ export interface ThreadState {
   commands?: RunningCommand[];
   /** Handoff notes in inbox/ that wait for the chief of staff (CoS thread only): not the notes of open or handing-over chats, nor those already queued. */
   inbox?: InboxPendingNote[];
+  /** How many notes in inbox/ are on hold (`hold: true`): they are not in `inbox` and do not call for the chief of staff. */
+  inboxHeld?: number;
 }
 
 /** One unprocessed handoff note in inbox/: its path relative to the hq and the department it is from (persona when known, else its `from`; null when unknown). */
 export interface InboxPendingNote {
   path: string;
   name: string | null;
+  /** Modified time and size of the note's file: part of the fingerprint the banner uses to know the notes changed. */
+  stamp: string;
 }
 
 /** A chat's own model and effort; null means "org default". */

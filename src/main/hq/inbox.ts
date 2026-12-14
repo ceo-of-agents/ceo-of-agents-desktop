@@ -1,7 +1,7 @@
 // The handoff notes waiting in the hq's inbox/ (what the chief of staff's chat shows above its composer). Never throws.
 import fs from 'node:fs';
 import path from 'node:path';
-import { noteFrom, noteTitle, noteTo, readHead, toCos } from '../org/handoff';
+import { noteFrom, noteHold, noteTitle, noteTo, readHead, toCos } from '../org/handoff';
 
 export interface InboxNote {
   /** `inbox/<name>.md`, relative to the hq. */
@@ -9,11 +9,15 @@ export interface InboxNote {
   /** The `from` of the note's frontmatter, null when it has none. */
   from: string | null;
   title: string;
+  /** `hold: true` in the note's frontmatter: the note is parked and does not call for the chief of staff. */
+  hold: boolean;
+  /** Modified time and size of the file: it changes when the note is edited. */
+  stamp: string;
 }
 
 /**
  * The notes directly in `<hq>/inbox/`, sorted by file name: regular `.md` files only (not README.md in any case, no
- * subfolders, no symlinks) addressed to the CoS (`toCos`: `to` or the file name says `cos` or a name in `cosNames`). Only the first 8 KB of each is read, for its `from` and title. A missing or unreadable
+ * subfolders, no symlinks) addressed to the CoS (`toCos`: `to` or the file name says `cos` or a name in `cosNames`). Only the first 8 KB of each is read, for its `from`, title and `hold` flag. A missing or unreadable
  * folder is an empty list; a file that cannot be read is skipped.
  */
 export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['cos']): InboxNote[] {
@@ -28,8 +32,11 @@ export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['c
   for (const name of names.sort()) {
     if (!name.endsWith('.md') || name.toLowerCase() === 'readme.md') continue;
     const file = path.join(dir, name);
+    let stamp: string;
     try {
-      if (!fs.lstatSync(file).isFile()) continue;
+      const st = fs.lstatSync(file);
+      if (!st.isFile()) continue;
+      stamp = `${st.mtimeMs}-${st.size}`;
     } catch {
       continue;
     }
@@ -37,7 +44,7 @@ export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['c
     if (head === null) continue;
     if (!toCos(noteTo(head), name, cosNames)) continue;
     const rel = `inbox/${name}`;
-    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel) });
+    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel), hold: noteHold(head), stamp });
   }
   return out;
 }

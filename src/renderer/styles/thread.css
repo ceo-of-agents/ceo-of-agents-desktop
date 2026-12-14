@@ -239,6 +239,7 @@
 
 /* Composer (5.2): one raised box, a hint and the chat's pickers under it */
 .inbox-banner { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 var(--col-pad) var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-m); color: var(--text); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.inbox-banner-held { background: none; border-color: transparent; color: var(--text-2); padding-block: 0; }
 .inbox-banner-text { min-width: 0; overflow-wrap: anywhere; }
 .composer-wrap { flex: none; padding: 0 var(--col-pad) var(--sp-4); }
 .composer { background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); padding: var(--sp-3) var(--sp-3) var(--sp-3) 14px; transition: border-color var(--dur-fast) var(--ease-draw); }

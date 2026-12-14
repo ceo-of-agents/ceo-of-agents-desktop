@@ -38,4 +38,18 @@ describe('readInboxNotes', () => {
     expect(readInboxNotes(hq, ['cos', 'ada']).map((n) => n.path)).toEqual(['inbox/b.md', 'inbox/c.md']);
     expect(readInboxNotes(hq).map((n) => n.path)).toEqual(['inbox/c.md']);
   });
+
+  it('flags notes with hold: true in the frontmatter, and gives a stamp that changes with the file', () => {
+    const inbox = path.join(hq, 'inbox');
+    fs.mkdirSync(inbox);
+    fs.writeFileSync(path.join(inbox, 'a.md'), '---\nfrom: engineering\nhold: true\n---\n# Parked\n');
+    fs.writeFileSync(path.join(inbox, 'b.md'), '---\nfrom: engineering\nhold: false\n---\n# Open\n');
+    fs.writeFileSync(path.join(inbox, 'c.md'), '# hold: true in the body only\n\nhold: true\n');
+    const before = readInboxNotes(hq);
+    expect(before.map((n) => n.hold)).toEqual([true, false, false]);
+    fs.writeFileSync(path.join(inbox, 'b.md'), '---\nfrom: engineering\nhold: false\n---\n# Open, edited\n');
+    const after = readInboxNotes(hq);
+    expect(after[1].stamp).not.toBe(before[1].stamp);
+    expect(after[0].stamp).toBe(before[0].stamp);
+  });
 });
