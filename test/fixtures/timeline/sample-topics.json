@@ -1,0 +1,203 @@
+{
+ "today": "2026-12-10",
+ "topics": [
+  {
+   "id": "nome-prodotto",
+   "title": "Nome del prodotto",
+   "start": "2026-09-07",
+   "end": "2026-09-14"
+  },
+  {
+   "id": "preventivo-grafico",
+   "title": "Preventivo dello studio grafico",
+   "start": "2026-09-08",
+   "end": "2026-09-18"
+  },
+  {
+   "id": "stack-backend",
+   "title": "Stack per il backend",
+   "start": "2026-09-10",
+   "end": "2026-09-17"
+  },
+  {
+   "id": "conto-fatturazione",
+   "title": "Conto aziendale e fatturazione",
+   "start": "2026-09-14",
+   "end": "2026-09-23"
+  },
+  {
+   "id": "interviste-utenti",
+   "title": "Cinque interviste con utenti",
+   "start": "2026-09-14",
+   "end": "2026-09-29"
+  },
+  {
+   "id": "calendario-beta",
+   "title": "Calendario della beta",
+   "start": "2026-09-21",
+   "end": "2026-09-30"
+  },
+  {
+   "id": "prezzo-beta",
+   "title": "Prezzo della beta",
+   "start": "2026-10-01",
+   "end": "2026-10-05"
+  },
+  {
+   "id": "assumere-designer",
+   "title": "Assumere un designer",
+   "start": "2026-10-01",
+   "end": "2026-10-08"
+  },
+  {
+   "id": "struttura-landing",
+   "title": "Struttura della landing page",
+   "start": "2026-10-05",
+   "end": "2026-10-14"
+  },
+  {
+   "id": "privacy-cookie",
+   "title": "Privacy e cookie per la beta",
+   "start": "2026-10-07",
+   "end": "2026-10-16"
+  },
+  {
+   "id": "cliente-pilota",
+   "title": "Primo cliente pilota",
+   "start": "2026-10-12",
+   "end": "2026-10-23"
+  },
+  {
+   "id": "budget-pubblicita",
+   "title": "Budget pubblicità fino a dicembre",
+   "start": "2026-10-14",
+   "end": "2026-10-27"
+  },
+  {
+   "id": "supporto-clienti",
+   "title": "Strumento per il supporto clienti",
+   "start": "2026-10-19",
+   "end": "2026-10-26"
+  },
+  {
+   "id": "lancio-sito",
+   "title": "Lancio del sito",
+   "start": "2026-11-02",
+   "end": "2026-11-24"
+  },
+  {
+   "id": "colloqui-designer",
+   "title": "Colloqui con i designer",
+   "start": "2026-11-03",
+   "end": "2026-11-19"
+  },
+  {
+   "id": "durata-prova",
+   "title": "Durata della prova gratuita",
+   "start": "2026-11-04",
+   "end": "2026-11-12"
+  },
+  {
+   "id": "bug-sync",
+   "title": "Bug di sincronizzazione",
+   "start": "2026-11-06",
+   "end": "2026-11-17"
+  },
+  {
+   "id": "icona-app",
+   "title": "Icona dell'app",
+   "start": "2026-11-09",
+   "end": "2026-11-13"
+  },
+  {
+   "id": "onboarding",
+   "title": "Prima schermata dopo l'iscrizione",
+   "start": "2026-11-09",
+   "end": "2026-11-14"
+  },
+  {
+   "id": "newsletter",
+   "title": "Newsletter mensile",
+   "start": "2026-11-10",
+   "end": "2026-11-26"
+  },
+  {
+   "id": "esportazione",
+   "title": "Esportare le note in PDF",
+   "start": "2026-11-10",
+   "end": "2026-11-13"
+  },
+  {
+   "id": "assistenza-orari",
+   "title": "Orari dell'assistenza",
+   "start": "2026-11-11",
+   "end": "2026-11-13"
+  },
+  {
+   "id": "sconto-studenti",
+   "title": "Sconto per studenti",
+   "start": "2026-11-11",
+   "end": "2026-11-14"
+  },
+  {
+   "id": "dominio-email",
+   "title": "Email con il dominio del prodotto",
+   "start": "2026-11-12",
+   "end": "2026-11-14"
+  },
+  {
+   "id": "recensioni-beta",
+   "title": "Recensioni dei beta tester",
+   "start": "2026-11-12",
+   "end": "2026-11-14"
+  },
+  {
+   "id": "cartella-stampa",
+   "title": "Cartella stampa",
+   "start": "2026-11-13",
+   "end": "2026-11-14"
+  },
+  {
+   "id": "contratto-pilota",
+   "title": "Contratto con il cliente pilota",
+   "start": "2026-11-16",
+   "end": "2026-11-27"
+  },
+  {
+   "id": "chiusura-anno",
+   "title": "Chiusura dell'anno con il commercialista",
+   "start": "2026-12-01",
+   "end": "2026-12-04"
+  },
+  {
+   "id": "ritardo-app",
+   "title": "Ritardo dell'app mobile",
+   "start": "2026-12-01",
+   "end": "2026-12-05"
+  },
+  {
+   "id": "fiera-febbraio",
+   "title": "Fiera di febbraio",
+   "start": "2026-12-02",
+   "end": "2026-12-05"
+  },
+  {
+   "id": "offerta-designer",
+   "title": "Offerta al designer",
+   "start": "2026-12-07",
+   "end": "2026-12-09"
+  },
+  {
+   "id": "piano-trimestre",
+   "title": "Piano del primo trimestre",
+   "start": "2026-12-07",
+   "end": "2026-12-10"
+  },
+  {
+   "id": "prova-14-30",
+   "title": "Prova gratuita: 14 o 30 giorni",
+   "start": "2026-12-08",
+   "end": "2026-12-10"
+  }
+ ]
+}
