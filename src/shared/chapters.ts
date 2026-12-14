@@ -56,6 +56,8 @@ export const THREAD_SCHEMA = 'thread/1';
 export const THREAD_SCHEMA_2 = 'thread/2';
 export const THREAD_SCHEMAS = [THREAD_SCHEMA, THREAD_SCHEMA_2] as const;
 export type ThreadSchema = (typeof THREAD_SCHEMAS)[number];
+/** What the backfill asks the model for: a line of at most this many characters (a card may hold up to `CHAPTER_LINE_MAX`). */
+export const BACKFILL_LINE_MAX = 160;
 /** A chapter's one-line status (`line` of a thread/2 card): 1 to 200 characters, a single line. */
 export const CHAPTER_LINE_MAX = 200;
 export const isChapterLine = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= CHAPTER_LINE_MAX && !/[\r\n]/.test(v);
@@ -131,6 +133,8 @@ export function liveState(card: Pick<ThreadCard, 'state' | 'pending'>, liveCodes
 // ---------- backfill store ----------
 
 export type BackfillCap = '30d' | 'all';
+/** What a backfill run does: find chapters in the old chat, redo that with the current rules, or write the missing one-line statuses. */
+export type BackfillMode = 'find' | 'redo' | 'lines';
 export type BackfillRunStatus = 'none' | 'running' | 'paused' | 'done' | 'failed';
 
 /** A chapter found by the backfill in the old log (`chapters.json` in the app's data folder). It points at the log by entry id only. */
@@ -149,6 +153,8 @@ export interface BackfillChapter {
 /** The progress of the backfill of one org. `error` is a reason code (`chapters.backfill.err.<code>` in en.json), null while there is none. */
 export interface BackfillProgress {
   status: BackfillRunStatus;
+  /** What the run (or the last run) does. The app always sets it (`find` for a store written before modes existed); optional so older callers still compile. */
+  mode?: BackfillMode;
   cap: BackfillCap;
   fromEntryId: string | null;
   cursorEntryId: string | null;
@@ -159,7 +165,7 @@ export interface BackfillProgress {
   error: string | null;
 }
 
-export const EMPTY_BACKFILL: BackfillProgress = { status: 'none', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null };
+export const EMPTY_BACKFILL: BackfillProgress = { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null };
 
 // ---------- merged view ----------
 

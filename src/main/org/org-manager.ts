@@ -46,7 +46,7 @@ import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
 import type { ResumeQuoteInput, Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countAsks } from '../../shared/waiting';
-import { EMPTY_BACKFILL, type BackfillCap, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
+import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
 import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
@@ -88,6 +88,9 @@ export interface OrgManagerDeps {
   /** The copy of the plugin bundled in the app (default: `bundledPlugin`; tests). */
   bundled?: () => BundledPlugin | null;
 }
+
+/** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
+const backfillModeOf = (m: unknown): BackfillMode => (m === 'redo' || m === 'lines' ? m : 'find');
 
 export class OrgManager {
   readonly registry: OrgRegistry;
@@ -926,12 +929,12 @@ export class OrgManager {
     };
   }
 
-  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap): ChapterBackfillEstimateResult {
-    return this.backfill(orgId)?.estimate(cap === 'all' ? 'all' : '30d') ?? { ok: false, reason: 'unknownOrg' };
+  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap, mode?: BackfillMode): ChapterBackfillEstimateResult {
+    return this.backfill(orgId)?.estimate(cap === 'all' ? 'all' : '30d', backfillModeOf(mode)) ?? { ok: false, reason: 'unknownOrg' };
   }
 
-  startChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillResult> {
-    return this.backfill(orgId)?.start(cap === 'all' ? 'all' : '30d') ?? Promise.resolve({ ok: false, reason: 'unknownOrg' });
+  startChapterBackfill(orgId: OrgId, cap: BackfillCap, mode?: BackfillMode): Promise<ChapterBackfillResult> {
+    return this.backfill(orgId)?.start(cap === 'all' ? 'all' : '30d', backfillModeOf(mode)) ?? Promise.resolve({ ok: false, reason: 'unknownOrg' });
   }
 
   pauseChapterBackfill(orgId: OrgId): BackfillProgress | null {

@@ -1,12 +1,13 @@
 // Thread cards: `company/threads/<slug>.md` in the hq (schema `thread/1` or `thread/2`), one per chat chapter. The chief of staff writes them; the app reads them
 // (`readThreadCards`, never throws) and, after a backfill, writes the missing ones for the chapters it found (`writeBackfillCard`, never overwrites).
 // `company/threads/README.md` is an index kept by the chief of staff: ignored here. The app never commits or pushes.
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { isChapterLine, isChapterSlug, isChapterState, isRealDate, THREAD_MAX_WORDS, THREAD_SCHEMA, THREAD_SCHEMA_2, type ThreadSchema, type ChapterState, type ThreadCard, type ThreadCardProblem } from '../../shared/chapters';
 import { own } from '../../shared/own';
-import { hqFolderExists, resolveHqPath } from '../skills/safe-fs';
+import { hqFolderExists, readHqText, resolveHqPath } from '../skills/safe-fs';
 import { openHqFile, readOpenFile } from './hq-image';
 
 export const THREADS_DIR = ['company', 'threads'] as const;
@@ -204,8 +205,10 @@ export interface BackfillCardInput {
   resumedFrom?: string;
   summary?: string;
   whereItStands?: string;
-  /** YYYY-MM-DD of the chapter's start entry: `opened` and `updated`. */
+  /** YYYY-MM-DD of the chapter's start entry: `opened`, and `updated` when `updated` is not given. */
   date: string;
+  /** YYYY-MM-DD of the chapter's last entry, when known. */
+  updated?: string;
 }
 
 const clip = (s: string, max: number): string => {
@@ -222,7 +225,7 @@ export function backfillCardText(c: BackfillCardInput): string {
     ...(line && isChapterLine(line) ? { line } : {}),
     ...(line && isChapterLine(line) && c.lineAsOf && isRealDate(c.lineAsOf) ? { line_as_of: c.lineAsOf } : {}),
     opened: c.date,
-    updated: c.date,
+    updated: c.updated && DATE_RE.test(c.updated) ? c.updated : c.date,
     ...(c.resumedFrom && isChapterSlug(c.resumedFrom) ? { resumed_from: c.resumedFrom } : {}),
     source: 'backfill',
   };
@@ -239,20 +242,39 @@ export function backfillCardText(c: BackfillCardInput): string {
   return `---\n${stringifyYaml(front, { lineWidth: 0 }).trimEnd()}\n---\n\n${body}`;
 }
 
-export type BackfillCardResult = 'written' | 'exists' | 'noFolder' | 'failed';
+export type BackfillCardResult = 'written' | 'replaced' | 'exists' | 'noFolder' | 'failed';
 
 /**
- * Writes `company/threads/<slug>.md` for a backfilled chapter, only when `company/threads/` already exists as a real folder and the file does not (never
- * overwrites, also against a file that appears meanwhile: the temporary file is linked into place, which fails when the name is taken). No link on the path.
+ * Writes `company/threads/<slug>.md` for a backfilled chapter, only when `company/threads/` already exists as a real folder. By default it never overwrites
+ * (also against a file that appears meanwhile: the temporary file is linked into place, which fails when the name is taken). With `replaceBackfill` an
+ * existing regular file whose frontmatter says `source: backfill` is replaced atomically (temporary file, then rename); a file with any other, a missing or an
+ * unreadable source is left alone (`exists`). No link on the path.
  */
-export function writeBackfillCard(hqPath: string, c: BackfillCardInput): BackfillCardResult {
+export function writeBackfillCard(hqPath: string, c: BackfillCardInput, opts: { replaceBackfill?: boolean } = {}): BackfillCardResult {
   try {
     if (!isChapterSlug(c.slug) || !DATE_RE.test(c.date)) return 'failed';
     if (!threadsFolderReady(hqPath)) return 'noFolder';
     const target = resolveHqPath(hqPath, [...THREADS_DIR, `${c.slug}.md`], false);
     if (!target) return 'failed';
-    if (target.exists) return 'exists';
     const text = backfillCardText(c);
+    if (target.exists) {
+      if (!opts.replaceBackfill) return 'exists';
+      const old = readHqText(hqPath, [...THREADS_DIR, `${c.slug}.md`], MAX_CARD_BYTES);
+      if (old.kind !== 'ok' || parseThreadCard(c.slug, old.text).source !== 'backfill') return 'exists';
+      const tmp = `${target.abs}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
+      try {
+        fs.writeFileSync(tmp, text, { flag: 'wx' });
+        // Look again just before the rename: still a plain file, not a link.
+        const st = fs.lstatSync(target.abs);
+        if (st.isSymbolicLink() || !st.isFile()) return 'exists';
+        fs.renameSync(tmp, target.abs);
+        return 'replaced';
+      } catch {
+        return 'failed';
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
     const tmp = `${target.abs}.${process.pid}.tmp`;
     try {
       fs.writeFileSync(tmp, text, { flag: 'wx' });

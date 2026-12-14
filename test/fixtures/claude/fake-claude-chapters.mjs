@@ -5,6 +5,9 @@
 // FAKE_FAIL_AT=<n>: the n-th call (1-based, counted in the log) crashes, whatever the mode.
 // "split": the first chapter of a chunk continues the previous chapter when the prompt names one (same slug), else starts at the first entry;
 // a second chapter, slug FAKE_SLUG (default "topic"), starts at the middle entry of the chunk, state FAKE_STATE (default "closed").
+// Every chapter carries a second-person `line` (FAKE_LINE overrides it); the second one resumes FAKE_RESUMED when set. The old fields (state, theme, summary, ...)
+// are still sent, to show they are ignored. A prompt of the `lines` pass (it has `=== CHAPTER <slug>: <title> ===` headings) is answered with one line per chapter
+// ("You are at <slug>."), except the slugs in FAKE_NO_LINE (comma separated), which are left out.
 // The answer has the shape of `--output-format json`: one object with `type: "result"`, `is_error` and `result` (text).
 import fs from 'node:fs';
 
@@ -31,12 +34,18 @@ process.stdin.on('end', async () => {
   const body = prompt.split('=== TRANSCRIPT ===')[1]?.split('=== END OF TRANSCRIPT ===')[0] ?? '';
   const ids = [...body.matchAll(/^--- (\S+) \| .* \| .* ---$/gm)].map((m) => m[1]);
   const prev = /slug "([^"]+)", title "([^"]+)"/.exec(prompt);
+  if (mode === 'split' && /^=== CHAPTER /m.test(prompt)) {
+    const skip = (process.env.FAKE_NO_LINE || '').split(',').filter(Boolean);
+    const slugs = [...prompt.matchAll(/^=== CHAPTER (\S+): .* ===$/gm)].map((m) => m[1]).filter((x) => !skip.includes(x));
+    reply(JSON.stringify({ lines: slugs.map((slug) => ({ slug, line: process.env.FAKE_LINE || `You are at ${slug}.` })) }));
+    return;
+  }
   const chapters = [];
   if (ids.length > 0) {
-    if (prev) chapters.push({ startEntryId: ids[0], title: prev[2], slug: prev[1], theme: 'Work', state: 'closed', summary: 'Continues.', whereItStands: 'Going on.', stillOpen: [] });
-    else chapters.push({ startEntryId: ids[0], title: 'First topic', slug: 'first-topic', theme: 'Work', state: 'closed', summary: 'It starts.', whereItStands: 'Done.', stillOpen: ['A loose end'] });
+    if (prev) chapters.push({ startEntryId: ids[0], title: prev[2], slug: prev[1], line: process.env.FAKE_LINE || 'You keep going.', theme: 'Work', state: 'closed', summary: 'Continues.', whereItStands: 'Going on.', stillOpen: [] });
+    else chapters.push({ startEntryId: ids[0], title: 'First topic', slug: 'first-topic', line: process.env.FAKE_LINE || 'You have started.', theme: 'Work', state: 'closed', summary: 'It starts.', whereItStands: 'Done.', stillOpen: ['A loose end'] });
     if (ids.length >= 2) {
-      chapters.push({ startEntryId: ids[Math.floor(ids.length / 2)], title: 'Topic', slug: process.env.FAKE_SLUG || 'topic', theme: 'Work', state: process.env.FAKE_STATE || 'closed', summary: 'Another topic.', whereItStands: 'Parked.', stillOpen: [] });
+      chapters.push({ startEntryId: ids[Math.floor(ids.length / 2)], title: 'Topic', slug: process.env.FAKE_SLUG || 'topic', line: process.env.FAKE_LINE || 'You parked it.', ...(process.env.FAKE_RESUMED ? { resumedFrom: process.env.FAKE_RESUMED } : {}), theme: 'Work', state: process.env.FAKE_STATE || 'closed', summary: 'Another topic.', whereItStands: 'Parked.', stillOpen: [] });
     }
   }
   if (mode === 'split') reply(JSON.stringify({ chapters }));

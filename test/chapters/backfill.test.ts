@@ -6,10 +6,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChapterBackfill, type BackfillDeps } from '../../src/main/chapters/backfill';
 import { CHUNK_TOKENS, ENTRY_MAX_CHARS, PROMPT_TOKENS, backfillRange, chunkEntries, entryBlock } from '../../src/main/chapters/chunker';
-import { addChapters, backfillArgs, backfillEnv, parseChapters, slugify } from '../../src/main/chapters/run';
+import { addChapters, backfillArgs, backfillEnv, backfillPrompt, cleanLine, lastDays, linesPrompt, parseChapters, parseLines, slugify } from '../../src/main/chapters/run';
 import { chaptersFile, emptyStore, readStore, writeStore } from '../../src/main/chapters/store';
 import { ThreadLog } from '../../src/main/claude/thread-log';
-import { readThreadCards } from '../../src/main/hq/threads';
+import { readThreadCards, writeBackfillCard } from '../../src/main/hq/threads';
 import type { BackfillProgress } from '../../src/shared/chapters';
 import type { ThreadEntry } from '../../src/shared/types';
 
@@ -140,9 +140,10 @@ describe('the headless call', () => {
 describe('parsing the answer', () => {
   const ids = ['i1', 'i2', 'i3'];
   const ch = (over: Record<string, unknown>) => ({ startEntryId: 'i1', title: 'T', slug: 't', theme: 'X', state: 'closed', summary: 's', whereItStands: 'w', stillOpen: ['o'], ...over });
-  it('keeps valid chapters in chunk order and defaults the state to closed', () => {
+  it('keeps valid chapters in chunk order and ignores state, theme and summary', () => {
     const r = parseChapters(JSON.stringify({ chapters: [ch({ startEntryId: 'i3', slug: 'c', state: 'weird' }), ch({ slug: 'a' })] }), ids);
-    expect(r?.map((c) => [c.slug, c.startEntryId, c.state])).toEqual([['a', 'i1', 'closed'], ['c', 'i3', 'closed']]);
+    expect(r?.map((c) => [c.slug, c.startEntryId])).toEqual([['a', 'i1'], ['c', 'i3']]);
+    expect(Object.keys(r?.[0] ?? {}).sort()).toEqual(['slug', 'startEntryId', 'title']);
   });
   it('drops a start that is not in the chunk, a missing title and a second chapter on the same entry', () => {
     const r = parseChapters(JSON.stringify({ chapters: [ch({ startEntryId: 'zzz' }), ch({ title: '  ' }), ch({ slug: 'a' }), ch({ slug: 'b' })] }), ids);
@@ -234,7 +235,7 @@ describe('estimate', () => {
     const r = make().estimate('30d');
     const range = backfillRange(list, '30d', NOW);
     const chars = chunkEntries(range).reduce((s, c) => s + c.text.length, 0);
-    expect(r).toEqual({ ok: true, estimate: { cap: '30d', entries: 10, chars, inputTokens: Math.ceil(chars / 4) + PROMPT_TOKENS, outputTokens: 800, calls: 1, model: 'haiku', from: list[0].time, to: list[9].time } });
+    expect(r).toEqual({ ok: true, estimate: { cap: '30d', entries: 10, chars, inputTokens: Math.ceil(chars / 4) + PROMPT_TOKENS, outputTokens: 600, calls: 1, model: 'haiku', from: list[0].time, to: list[9].time } });
     expect(calls()).toHaveLength(0);
   });
   it('estimates several calls, the 30 day cap against all, and the model override', () => {
@@ -242,7 +243,7 @@ describe('estimate', () => {
     const b = make({ model: () => 'sonnet' });
     const thirty = b.estimate('30d');
     const all = b.estimate('all');
-    expect(thirty.ok && thirty.estimate).toMatchObject({ entries: 30, calls: 3, outputTokens: 2400, model: 'sonnet' });
+    expect(thirty.ok && thirty.estimate).toMatchObject({ entries: 30, calls: 3, outputTokens: 1800, model: 'sonnet' });
     expect(all.ok && all.estimate).toMatchObject({ entries: 34, calls: 3 });
     expect(all.ok && all.estimate.inputTokens).toBeGreaterThan(thirty.ok ? thirty.estimate.inputTokens : 0);
   });
@@ -300,6 +301,7 @@ describe('a run', () => {
     expect(c1.prompt).toContain(`--- ${entries[0].id} | You | ${entries[0].time} ---`);
     expect(c1.prompt).not.toContain(entries[29].id);
     expect(c2.prompt).toContain('slug "topic", title "Topic"');
+    expect(c2.prompt).toContain('- first-topic: First topic'); // the chapters found so far
     expect(c2.prompt).not.toContain(entries[0].id);
   });
   it('uses COA_MODEL when set', async () => {
@@ -382,7 +384,7 @@ describe('a run', () => {
     writeStore(f, {
       schema: 'chapters/2',
       chapters: [{ slug: 'first-topic', title: 'First topic', startEntryId: entries[0].id, source: 'backfill' }],
-      backfill: { status: 'running', cap: '30d', fromEntryId: entries[0].id, cursorEntryId: cursor, chunksDone: 1, chunksTotal: 3, startedAt: day(3), finishedAt: null, error: null },
+      backfill: { status: 'running', mode: 'find', cap: '30d', fromEntryId: entries[0].id, cursorEntryId: cursor, chunksDone: 1, chunksTotal: 3, startedAt: day(3), finishedAt: null, error: null },
     });
     const b = make();
     expect(b.status().status).toBe('paused');
@@ -489,3 +491,325 @@ describe('a run', () => {
     expect(fs.existsSync(path.join(hq, 'company', 'threads'))).toBe(false);
   });
 });
+
+// ---------- lines, redo, resumedFrom ----------
+
+describe('the prompt and the line rules', () => {
+  const chunk = chunkEntries(backfillRange(conversation(4, 100, 1), 'all', NOW))[0];
+  it('asks for a second-person line, the 14 day rule, broad topics and no state', () => {
+    const p = backfillPrompt(chunk, null, []);
+    expect(p).toContain('second person');
+    expect(p).toContain('at most 160 characters');
+    expect(p).toContain('14 or more days of silence');
+    expect(p).toContain('"resumedFrom"');
+    expect(p).toContain('few, broad chapters');
+    expect(p).not.toContain('"state"');
+    expect(p).not.toContain('"theme"');
+    expect(p).not.toContain('"summary"');
+    expect(p).not.toContain('stillOpen');
+    expect(linesPrompt([{ slug: 'a', title: 'A', text: 'x' }])).toContain('second person');
+  });
+  it('lists the 40 most recent chapters found so far', () => {
+    const known = Array.from({ length: 50 }, (_, i) => ({ slug: `c${i}`, title: `Title ${i}` }));
+    const p = backfillPrompt(chunk, known[49], known);
+    expect(p).toContain('- c49: Title 49');
+    expect(p).toContain('- c10: Title 10');
+    expect(p).not.toContain('- c9: Title 9\n');
+    expect(p.match(/^- c\d+: /gm)).toHaveLength(40);
+  });
+  it('keeps a valid line, drops a too long or multi-line one, and keeps resumedFrom only for a known slug', () => {
+    const ids = ['i1', 'i2', 'i3'];
+    const ch = (over: Record<string, unknown>) => ({ startEntryId: 'i1', title: 'T', slug: 't', ...over });
+    const parse = (list: unknown[], known: string[] = []) => parseChapters(JSON.stringify({ chapters: list }), ids, known) ?? [];
+    expect(parse([ch({ line: '  You   decided\tto ship.  ' })])[0].line).toBe('You decided to ship.');
+    expect(parse([ch({ line: 'x'.repeat(160) })])[0].line).toHaveLength(160);
+    expect(parse([ch({ line: 'x'.repeat(161) })])[0].line).toBeUndefined();
+    expect(parse([ch({ line: 'one\ntwo' })])[0].line).toBeUndefined();
+    expect(parse([ch({ line: '   ' })])[0].line).toBeUndefined();
+    expect(parse([ch({ line: 5 })])[0].line).toBeUndefined();
+    expect(cleanLine('You are here.')).toBe('You are here.');
+    const r = parse([ch({ slug: 'a', resumedFrom: 'old' }), ch({ startEntryId: 'i2', slug: 'b', resumedFrom: 'a' }), ch({ startEntryId: 'i3', slug: 'c', resumedFrom: 'zzz' }), ch({ startEntryId: 'i1', slug: 'd' })], ['old']);
+    expect(r.map((c) => [c.slug, c.resumedFrom])).toEqual([['a', 'old'], ['b', 'a'], ['c', undefined]]);
+    // not its own slug, not an invalid slug, and a later chapter of the answer is not "earlier"
+    expect(parse([ch({ slug: 'a', resumedFrom: 'a' })])[0].resumedFrom).toBeUndefined();
+    expect(parse([ch({ slug: 'a', resumedFrom: 'b' }), ch({ startEntryId: 'i2', slug: 'b' })])[0].resumedFrom).toBeUndefined();
+    expect(parse([ch({ resumedFrom: 'Bad Slug' })], ['Bad Slug'])[0].resumedFrom).toBeUndefined();
+  });
+  it('dates a line by the last entry of its chapter in the chunk, and carries line and resumedFrom to the stored chapter', () => {
+    const entries3 = [{ id: 'i1', time: day(20) }, { id: 'i2', time: day(19) }, { id: 'i3', time: day(1) }];
+    const parsed = parseChapters(JSON.stringify({ chapters: [{ startEntryId: 'i1', title: 'A', slug: 'a', line: 'You start.' }, { startEntryId: 'i3', title: 'B', slug: 'b', line: 'You return.', resumedFrom: 'a' }] }), ['i1', 'i2', 'i3'], []) ?? [];
+    const days = lastDays(parsed, entries3);
+    const local = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    expect(days).toEqual([local(day(19)), local(day(1))]);
+    const added = addChapters(parsed, null, new Set(), days);
+    expect(added[0]).toMatchObject({ slug: 'a', line: 'You start.', lineAsOf: days[0] });
+    expect(added[1]).toMatchObject({ slug: 'b', line: 'You return.', lineAsOf: days[1], resumedFrom: 'a' });
+    expect(parseLines('{"lines":[{"slug":"a","line":"You wait."},{"slug":"zzz","line":"No."},{"slug":"b","line":"x\\ny"}]}', ['a', 'b'])).toEqual(new Map([['a', 'You wait.']]));
+    expect(parseLines('nothing', ['a'])).toBeNull();
+  });
+});
+
+describe('lines in a run', () => {
+  const NAMES = ['first-topic', 'topic', 'topic-2', 'topic-3'];
+  it('stores line, lineAsOf and writes them in the cards; a continued chapter gets its line updated', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    fakeEnv = { FAKE_LINE: 'You decided it.' };
+    const b = make();
+    await b.start('30d');
+    await b.whenIdle();
+    expect(b.chapters().map((c) => c.slug)).toEqual(NAMES);
+    expect(b.chapters().every((c) => c.line === 'You decided it.' && /^\d{4}-\d{2}-\d{2}$/.test(c.lineAsOf ?? ''))).toBe(true);
+    const card = readThreadCards(hq).find((c) => c.slug === 'topic');
+    expect(card).toMatchObject({ line: 'You decided it.', problems: [] });
+    // "topic" is continued by chunk 2 and 3: its line date is the day of its last entry (all entries are on the same day here)
+    expect(card?.lineAsOf).toBe(b.chapters()[1].lineAsOf);
+  });
+  it('updates the stored previous chapter line when the next chunk continues it', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    const f = chaptersFile(data, 'ACME');
+    writeStore(f, {
+      schema: 'chapters/2',
+      chapters: [{ slug: 'first-topic', title: 'First topic', startEntryId: entries[0].id, line: 'Old line.', lineAsOf: '2020-01-01', source: 'backfill' }],
+      backfill: { ...emptyStore().backfill, status: 'paused', cap: '30d', fromEntryId: entries[0].id, cursorEntryId: entries[10].id, chunksDone: 1, chunksTotal: 3, startedAt: day(3) },
+    });
+    fakeEnv = { FAKE_LINE: 'You moved on.' };
+    const b = make();
+    await b.start('30d');
+    await b.whenIdle();
+    const first = b.chapters()[0];
+    expect(first.slug).toBe('first-topic');
+    expect(first.line).toBe('You moved on.');
+    expect(first.lineAsOf).not.toBe('2020-01-01');
+  });
+  it('stores resumedFrom from the answer when the slug is known', async () => {
+    writeLog(conversation(4, 100, 1));
+    fakeEnv = { FAKE_RESUMED: 'first-topic' };
+    const b = make();
+    await b.start('30d');
+    await b.whenIdle();
+    expect(b.chapters().find((c) => c.slug === 'topic')?.resumedFrom).toBe('first-topic');
+    expect(readThreadCards(hq).find((c) => c.slug === 'topic')?.resumedFrom).toBe('first-topic');
+  });
+  it('an old store without a mode reads as find', () => {
+    const f = chaptersFile(data, 'ACME');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify({ schema: 'chapters/2', chapters: [], backfill: { status: 'done', cap: 'all' } }));
+    expect(readStore(f).backfill.mode).toBe('find');
+    fs.writeFileSync(f, JSON.stringify({ schema: 'chapters/2', chapters: [], backfill: { status: 'paused', mode: 'bogus' } }));
+    expect(readStore(f).backfill.mode).toBe('find');
+    fs.writeFileSync(f, JSON.stringify({ schema: 'chapters/2', chapters: [], backfill: { status: 'paused', mode: 'lines' } }));
+    expect(readStore(f).backfill.mode).toBe('lines');
+  });
+});
+
+describe('redo and lines passes (T16)', () => {
+  const cardPath = (slug: string) => path.join(hq, 'company', 'threads', `${slug}.md`);
+  const doneRun = async (): Promise<ChapterBackfill> => {
+    const b = make();
+    await b.start('30d');
+    await b.whenIdle();
+    return b;
+  };
+
+  it('nothing runs without start: a new instance and the estimates make no call', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    const b = make();
+    expect(b.status().status).toBe('none');
+    const redo = b.estimate('30d', 'redo');
+    const lines = b.estimate('30d', 'lines');
+    expect(redo).toMatchObject({ ok: true, estimate: { entries: 30, calls: 3, model: 'haiku' } });
+    expect(lines).toMatchObject({ ok: true, estimate: { entries: 0, calls: 0 } }); // no chapter yet
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls()).toHaveLength(0);
+    expect(b.status().status).toBe('none');
+    expect(fs.existsSync(chaptersFile(data, 'ACME'))).toBe(false);
+  });
+
+  it('estimates redo on a done backfill (the whole range) and lines (only chapters without a line) with no model call', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    const b = await doneRun();
+    const seen = calls().length;
+    expect(b.estimate('30d')).toMatchObject({ ok: true, estimate: { entries: 0, calls: 0 } }); // find: nothing left
+    const redo = b.estimate('all', 'redo');
+    expect(redo).toMatchObject({ ok: true, estimate: { cap: 'all', entries: 30, calls: 3, outputTokens: 1800 } });
+    expect(redo.ok && redo.estimate.inputTokens).toBeGreaterThan(30 * ENTRY_MAX_CHARS / 4);
+    // every chapter has a line: nothing for the lines pass
+    expect(b.estimate('30d', 'lines')).toMatchObject({ ok: true, estimate: { entries: 0, calls: 0, inputTokens: 0 } });
+    // after removing the lines of two chapters
+    const f = chaptersFile(data, 'ACME');
+    const s = readStore(f);
+    s.chapters = s.chapters.map(({ line, lineAsOf, ...c }, i) => (i < 2 ? c : { ...c, line, lineAsOf }));
+    writeStore(f, s);
+    const b2 = make();
+    const l = b2.estimate('30d', 'lines');
+    expect(l.ok && l.estimate.calls).toBe(1);
+    expect(l.ok && l.estimate.entries).toBeGreaterThan(0);
+    expect(l.ok && l.estimate.chars).toBeLessThanOrEqual(2 * 8_000 + 4_000);
+    expect(l.ok && l.estimate.from).not.toBeNull();
+    expect(calls()).toHaveLength(seen);
+  });
+
+  it('redo works when done: replaces the store chapters, overwrites a backfill card and never a chat card', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    fakeEnv = { FAKE_LINE: 'You decided the old way.' };
+    const b = await doneRun();
+    expect(readThreadCards(hq).find((c) => c.slug === 'first-topic')?.line).toBe('You decided the old way.');
+    // a chat card appears for "topic", and an old backfill card whose chapter will not come back
+    const chat = '---\nschema: thread/1\ntitle: Mine\ntheme: x\nstate: open\nopened: 2026-12-01\nupdated: 2026-12-01\nsource: chat\n---\n\n## Links\n\n- None.\n';
+    fs.writeFileSync(cardPath('topic'), chat);
+    const noSource = '---\nschema: thread/1\ntitle: No source\n---\n';
+    fs.writeFileSync(cardPath('topic-2'), noSource);
+    fs.writeFileSync(cardPath('gone'), fs.readFileSync(cardPath('first-topic'), 'utf8'));
+    const goneBefore = fs.readFileSync(cardPath('gone'), 'utf8');
+    fakeEnv = { FAKE_LINE: 'You decided the new way.' };
+    const seen = calls().length;
+    const started = await b.start('30d', 'redo');
+    expect(started).toMatchObject({ ok: true, status: { status: 'running', mode: 'redo' } });
+    await b.whenIdle();
+    expect(b.status()).toMatchObject({ status: 'done', mode: 'redo', chunksDone: 3 });
+    expect(calls().length).toBe(seen + 3);
+    // the store was started again: the chat card slugs are taken, so the new chapters get a suffix; backfill slugs are reused
+    const slugs = b.chapters().map((c) => c.slug);
+    expect(slugs[0]).toBe('first-topic');
+    expect(slugs).not.toContain('topic');
+    expect(b.chapters().every((c) => c.line === 'You decided the new way.')).toBe(true);
+    expect(fs.readFileSync(cardPath('topic'), 'utf8')).toBe(chat);
+    expect(fs.readFileSync(cardPath('topic-2'), 'utf8')).toBe(noSource);
+    expect(readThreadCards(hq).find((c) => c.slug === 'first-topic')).toMatchObject({ line: 'You decided the new way.', source: 'backfill', problems: [] });
+    expect(fs.readFileSync(cardPath('gone'), 'utf8')).toBe(goneBefore); // never deleted, never touched
+    expect(fs.readdirSync(path.join(hq, 'company', 'threads')).filter((x) => x.endsWith('.tmp'))).toEqual([]);
+    expect(cardsWritten).toBeGreaterThanOrEqual(2);
+  });
+
+  it('redo overwrites a backfill card with the same slug and cannot follow a link', async () => {
+    writeLog(conversation(4, 100, 1));
+    const b = await doneRun();
+    const f = cardPath('first-topic');
+    const before = fs.readFileSync(f, 'utf8');
+    fakeEnv = { FAKE_LINE: 'You changed your mind.' };
+    await b.start('30d', 'redo');
+    await b.whenIdle();
+    expect(fs.readFileSync(f, 'utf8')).not.toBe(before);
+    expect(fs.readFileSync(f, 'utf8')).toContain('You changed your mind.');
+    // a link in place of a card is never followed or replaced
+    const outside = path.join(tmp, 'outside.md');
+    fs.writeFileSync(outside, 'outside\n');
+    fs.rmSync(f);
+    fs.symlinkSync(outside, f);
+    expect(writeBackfillCard(hq, { slug: 'first-topic', title: 'X', date: '2026-12-01' }, { replaceBackfill: true })).toBe('failed');
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside\n');
+  });
+
+  it('a redo can be paused and continued with its mode and cursor', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    const b = await doneRun();
+    fakeEnv = { FAKE_CLAUDE_MODE: 'slow' };
+    await b.start('30d', 'redo');
+    for (let i = 0; i < 100 && calls().length < 4; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(b.pause().status).toBe('paused');
+    await b.whenIdle();
+    expect(b.status()).toMatchObject({ status: 'paused', mode: 'redo', chunksDone: 0 });
+    fakeEnv = {};
+    const b2 = make(); // a restart keeps the mode
+    expect(b2.status()).toMatchObject({ status: 'paused', mode: 'redo' });
+    await b2.start('30d'); // Continue: plain find asks continue the stored mode
+    await b2.whenIdle();
+    expect(b2.status()).toMatchObject({ status: 'done', mode: 'redo', chunksDone: 3 });
+  });
+
+  it('lines fills only chapters without a line, writes no card, and leaves a chapter that had one alone', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    await doneRun();
+    const f = chaptersFile(data, 'ACME');
+    const s = readStore(f);
+    // "first-topic" keeps its line; the others lose theirs
+    s.chapters = s.chapters.map((c) => (c.slug === 'first-topic' ? { ...c, line: 'You wrote this yourself.', lineAsOf: '2026-01-01' } : { slug: c.slug, title: c.title, startEntryId: c.startEntryId, source: 'backfill' as const }));
+    writeStore(f, s);
+    const cardsBefore = new Map(fs.readdirSync(path.join(hq, 'company', 'threads')).map((n) => [n, fs.readFileSync(path.join(hq, 'company', 'threads', n), 'utf8')] as const));
+    const b2 = make();
+    const seen = calls().length;
+    fakeEnv = { FAKE_LINE: 'You are done with it.' };
+    expect(await b2.start('30d', 'lines')).toMatchObject({ ok: true, status: { status: 'running', mode: 'lines' } });
+    await b2.whenIdle();
+    expect(b2.status()).toMatchObject({ status: 'done', mode: 'lines', error: null });
+    expect(calls().length).toBe(seen + 1); // one batch
+    const p = calls()[seen].prompt;
+    expect(p).toContain('=== CHAPTER topic: Topic ===');
+    expect(p).not.toContain('=== CHAPTER first-topic');
+    expect(p).toContain('second person');
+    const out = b2.chapters();
+    expect(out[0]).toMatchObject({ slug: 'first-topic', line: 'You wrote this yourself.', lineAsOf: '2026-01-01' });
+    expect(out.slice(1).every((c) => c.line === 'You are done with it.' && /^\d{4}-\d{2}-\d{2}$/.test(c.lineAsOf ?? ''))).toBe(true);
+    expect(out.map((c) => c.slug)).toEqual(NAMES4);
+    // no card written or edited
+    const cardsAfter = new Map(fs.readdirSync(path.join(hq, 'company', 'threads')).map((n) => [n, fs.readFileSync(path.join(hq, 'company', 'threads', n), 'utf8')] as const));
+    expect(cardsAfter).toEqual(cardsBefore);
+    expect(readStore(f).backfill.mode).toBe('lines');
+  });
+
+  it('lines sends only the end of a long chapter (about 8000 characters) and a second start has nothing left', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    await doneRun();
+    const f = chaptersFile(data, 'ACME');
+    const s = readStore(f);
+    s.chapters = s.chapters.map((c) => ({ slug: c.slug, title: c.title, startEntryId: c.startEntryId, source: 'backfill' as const }));
+    writeStore(f, s);
+    const b2 = make();
+    const seen = calls().length;
+    await b2.start('30d', 'lines');
+    await b2.whenIdle();
+    const p = calls()[seen].prompt;
+    for (const slug of NAMES4) {
+      const body = p.split(`=== CHAPTER ${slug}: `)[1]?.split('\n=== ')[0] ?? '';
+      expect(body.length, slug).toBeGreaterThan(0);
+      expect(body.length, slug).toBeLessThanOrEqual(8_000 + 100);
+    }
+    expect(b2.chapters().every((c) => !!c.line)).toBe(true);
+    const n = calls().length;
+    expect(b2.estimate('30d', 'lines')).toMatchObject({ ok: true, estimate: { calls: 0 } });
+    await b2.start('30d', 'lines');
+    await b2.whenIdle();
+    expect(calls()).toHaveLength(n);
+  });
+
+  it('lines pauses and continues from the last finished batch, and a chapter left without a line stays so', async () => {
+    writeLog(conversation(30, ENTRY_MAX_CHARS, 3));
+    await doneRun();
+    const f = chaptersFile(data, 'ACME');
+    const s = readStore(f);
+    s.chapters = s.chapters.map((c) => ({ slug: c.slug, title: c.title, startEntryId: c.startEntryId, source: 'backfill' as const }));
+    writeStore(f, s);
+    fakeEnv = { FAKE_NO_LINE: 'topic-2' };
+    const b = make();
+    await b.start('30d', 'lines');
+    await b.whenIdle();
+    expect(b.chapters().map((c) => [c.slug, !!c.line])).toEqual([['first-topic', true], ['topic', true], ['topic-2', false], ['topic-3', true]]);
+    // a failed call keeps what was saved and continues with its own mode
+    fs.rmSync(callLog);
+    const t = readStore(f);
+    t.chapters = t.chapters.map((c) => ({ slug: c.slug, title: c.title, startEntryId: c.startEntryId, source: 'backfill' as const }));
+    writeStore(f, t);
+    fakeEnv = { FAKE_FAIL_AT: '1' };
+    const b2 = make();
+    await b2.start('30d', 'lines');
+    await b2.whenIdle();
+    expect(b2.status()).toMatchObject({ status: 'failed', mode: 'lines', error: 'commandFailed', chunksDone: 0 });
+    fakeEnv = {};
+    await b2.start('30d'); // continue
+    await b2.whenIdle();
+    expect(b2.status()).toMatchObject({ status: 'done', mode: 'lines' });
+    expect(b2.chapters().every((c) => !!c.line)).toBe(true);
+  });
+
+  it('is refused without company/threads/, and the mode of a call from the renderer falls back to find', async () => {
+    writeLog(conversation(4, 100, 1));
+    fs.rmSync(path.join(hq, 'company', 'threads'), { recursive: true });
+    const b = make();
+    expect(await b.start('30d', 'redo')).toEqual({ ok: false, reason: 'updateOrg' });
+    expect(await b.start('30d', 'lines')).toEqual({ ok: false, reason: 'updateOrg' });
+    expect(b.estimate('30d', 'lines')).toEqual({ ok: false, reason: 'updateOrg' });
+    expect(calls()).toHaveLength(0);
+  });
+});
+
+const NAMES4 = ['first-topic', 'topic', 'topic-2', 'topic-3'];

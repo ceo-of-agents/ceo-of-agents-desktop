@@ -1,6 +1,6 @@
 // The backfill store: `<dataDir>/orgs/<orgId>/chapters.json` (schema `chapters/2`; `chapters/1` is upgraded in memory). The chat log is never touched; chapters point into it by entry id.
 import path from 'node:path';
-import { EMPTY_BACKFILL, isChapterLine, isChapterSlug, isRealDate, type BackfillCap, type BackfillChapter, type BackfillProgress, type BackfillRunStatus } from '../../shared/chapters';
+import { EMPTY_BACKFILL, isChapterLine, isChapterSlug, isRealDate, type BackfillCap, type BackfillChapter, type BackfillMode, type BackfillProgress, type BackfillRunStatus } from '../../shared/chapters';
 import { own } from '../../shared/own';
 import { readJsonFile, writeFileAtomic } from '../skills/safe-fs';
 
@@ -74,6 +74,7 @@ export function readStore(file: string): ChaptersStore {
   const cap = own(bo, 'cap');
   const backfill: BackfillProgress = {
     status: STATUSES.includes(status as BackfillRunStatus) ? (status as BackfillRunStatus) : 'none',
+    mode: (own(bo, 'mode') === 'redo' ? 'redo' : own(bo, 'mode') === 'lines' ? 'lines' : 'find') as BackfillMode,
     cap: (cap === 'all' ? 'all' : '30d') as BackfillCap,
     fromEntryId: strOrNull(own(bo, 'fromEntryId')),
     cursorEntryId: strOrNull(own(bo, 'cursorEntryId')),

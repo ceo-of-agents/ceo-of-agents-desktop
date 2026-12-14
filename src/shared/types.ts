@@ -2,7 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PlanUsage } from './usage';
-import type { BackfillCap, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
+import type { BackfillCap, BackfillMode, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
 import type { SkillSource } from './skills';
@@ -1082,10 +1082,10 @@ export interface CoaApi {
   readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
   /** The thread cards of `company/threads/`, the chapters the app's backfill found, and the backfill progress. Merge with the thread's entries through `chaptersFromEntries`. Changes arrive as `chapters` and `chapter-backfill` events. */
   getChapters(orgId: OrgId): Promise<ChaptersInfo>;
-  /** What a backfill of the old chat would read and cost in tokens, with no model call. `updateOrg` when the hq has no `company/threads/` folder. */
-  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillEstimateResult>;
+  /** What a backfill of the old chat would read and cost in tokens, with no model call. `mode` (default `find`): `redo` runs it again with the current rules, `lines` writes the missing one-line statuses. `updateOrg` when the hq has no `company/threads/` folder. */
+  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap, mode?: BackfillMode): Promise<ChapterBackfillEstimateResult>;
   /** Starts (or continues, after a pause or failure) the backfill; only ever called after the user saw the estimate. A finished backfill does nothing. */
-  startChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillResult>;
+  startChapterBackfill(orgId: OrgId, cap: BackfillCap, mode?: BackfillMode): Promise<ChapterBackfillResult>;
   /** Pauses a running backfill: the current call is stopped and the cursor is kept. */
   pauseChapterBackfill(orgId: OrgId): Promise<BackfillProgress | null>;
   /** The user does not want the backfill offered for this org (kept in the app's settings for the org). */
