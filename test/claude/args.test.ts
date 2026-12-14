@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import { buildClaudeArgs } from '../../src/main/claude/args';
-import { APP_SESSION_ENV, APP_SESSION_PROMPT, appSessionEnv } from '../../src/main/config';
+import { APP_SESSION_ENV, APP_SESSION_PROMPT, APP_VERSION, appSessionEnv } from '../../src/main/config';
+import pkg from '../../package.json';
 
 describe('buildClaudeArgs', () => {
   it('builds the base arguments', () => {
@@ -135,9 +136,11 @@ describe('app session signal', () => {
     expect(a.filter((x) => x === '--append-system-prompt')).toHaveLength(1);
     expect(a[a.indexOf('--append-system-prompt') + 1]).toBe(APP_SESSION_PROMPT);
     expect(APP_SESSION_PROMPT).toBe(
-      '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.',
+      `[ceo-of-agents] app session (app ${pkg.version}): this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.`,
     );
     expect(APP_SESSION_PROMPT.startsWith('[ceo-of-agents] app session')).toBe(true);
+    expect(APP_SESSION_PROMPT.startsWith(`[ceo-of-agents] app session (app ${pkg.version}): `)).toBe(true);
+    expect(APP_VERSION).toBe(pkg.version);
   });
 
   it('is the same on every call (a constant, so it never triggers a restart)', () => {
@@ -145,9 +148,9 @@ describe('app session signal', () => {
     expect(buildClaudeArgs(o)).toEqual(buildClaudeArgs({ ...o }));
   });
 
-  it('sets CEO_OF_AGENTS_APP=1 in the session env', () => {
+  it('sets CEO_OF_AGENTS_APP=1 and the app version in the session env', () => {
     expect(APP_SESSION_ENV).toBe('CEO_OF_AGENTS_APP');
-    expect(appSessionEnv()).toEqual({ CEO_OF_AGENTS_APP: '1' });
+    expect(appSessionEnv()).toEqual({ CEO_OF_AGENTS_APP: '1', CEO_OF_AGENTS_APP_VERSION: pkg.version });
   });
   it('adds each extra folder after one --add-dir, before the next option', () => {
     const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: [] };

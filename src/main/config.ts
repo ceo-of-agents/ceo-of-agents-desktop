@@ -1,4 +1,8 @@
 // Product constants. No personal paths or names here.
+import pkg from '../../package.json';
+
+/** The app version: the `version` of package.json, inlined by esbuild at build time. */
+export const APP_VERSION: string = pkg.version;
 
 /** Claude Code versions this app was tested with. Outside this range the app refuses to start sessions. */
 export const SUPPORTED_CLAUDE = { min: '2.1.326', maxExclusive: '2.2.0' } as const;
@@ -30,8 +34,9 @@ export const ARTIFACT_ENV = 'CLAUDE_CODE_ARTIFACT';
 
 /** Env set on every chat session the app starts (not the `/usage` refresher): tells the plugin it runs inside the desktop app. */
 export const APP_SESSION_ENV = 'CEO_OF_AGENTS_APP';
-/** The env entry for an app chat session. */
-export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]: '1' });
+export const APP_VERSION_ENV = 'CEO_OF_AGENTS_APP_VERSION';
+/** The env entries for an app chat session: the app signal and the app version. */
+export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]: '1', [APP_VERSION_ENV]: APP_VERSION });
 /**
  * Passed with `--append-system-prompt` on every chat session the app starts. The plugin recognises the line by its prefix
  * `[ceo-of-agents] app session`, so keep the prefix as it is. Never changes between messages, so it never restarts a session.
@@ -39,7 +44,7 @@ export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]:
  * orgchart.menu.chat "Open chat", settings.section.connectors) and must change when they change; a test keeps them in sync.
  */
 export const APP_SESSION_PROMPT =
-  '[ceo-of-agents] app session: this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.';
+  `[ceo-of-agents] app session (app ${APP_VERSION}): this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.`;
 
 /** Development overrides, read from the environment. */
 export const DEV = {
