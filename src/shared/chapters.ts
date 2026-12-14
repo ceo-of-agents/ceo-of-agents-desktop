@@ -4,6 +4,7 @@
 //
 // The log of the chief of staff (`cos.jsonl`) is never rewritten: a chapter points into it by entry id only.
 import { dict, own } from './own';
+import type { PeriodSummaries } from './periods';
 import type { ThreadEntry } from './types';
 
 export type ChapterState = 'open' | 'waiting' | 'closed';
@@ -395,6 +396,8 @@ export interface ChaptersInfo {
   backfill: BackfillProgress;
   /** The user dismissed the backfill offer for this org. */
   dismissed: boolean;
+  /** The read-only period summaries file (`periods/1`); empty when missing or unreadable (optional only for the screenshot mock). */
+  periods?: PeriodSummaries;
   /** `updateOrg`: the hq has no `company/threads/` folder yet (the plugin's migration creates it): no cards, and the backfill is not offered. */
   notReady?: 'updateOrg';
 }

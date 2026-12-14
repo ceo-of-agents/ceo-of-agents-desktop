@@ -48,6 +48,8 @@ import type { ResumeQuoteInput, Tip, AboutInfo, AppEvent, ConnectorsInfo, Decisi
 import { countAsks } from '../../shared/waiting';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
+import { readPeriodSummaries } from '../hq/period-summaries';
+import { dict } from '../../shared/own';
 import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
@@ -919,9 +921,10 @@ export class OrgManager {
   getChapters(orgId: OrgId): ChaptersInfo {
     const e = this.registry.get(orgId);
     const b = this.backfill(orgId);
-    if (!e || !b) return { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, notReady: 'updateOrg' };
+    if (!e || !b) return { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict(), problems: [] }, notReady: 'updateOrg' };
     return {
       cards: readThreadCards(e.path),
+      periods: readPeriodSummaries(e.path),
       backfillChapters: b.chapters(),
       backfill: b.status(),
       dismissed: this.d.settings.chapterBackfillDismissed(orgId),
