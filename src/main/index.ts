@@ -19,6 +19,7 @@ import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
 import { registerIpc } from './ipc';
 import { setAppMenu, setWaitingFocusAvailable } from './menu';
+import { applyBadgeCount } from './badge';
 import { t } from '../shared/strings';
 import type { AppEvent, PermissionRequest } from '../shared/types';
 
@@ -149,7 +150,7 @@ async function main(): Promise<void> {
     else await show({ type: 'info', message: t('appUpdate.check.busy') });
   };
 
-  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, appUpdate, userDataDir: dataDir });
+  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,

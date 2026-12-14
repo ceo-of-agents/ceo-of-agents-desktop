@@ -196,6 +196,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getSetupThread: (runId) => Promise.resolve(s.threads[`setup|setup:${runId}`] ?? stub('setup', `setup:${runId}`)),
     getSetupState: (runId) => Promise.resolve({ runId, busy: false, exited: false, hqReady: false, facts: EMPTY_FACTS, answersFile: '/tmp/coa-setup-x/answers.yaml', error: null }),
     setWaitingFocusAvailable: done,
+    setNeedsInputCount: done,
     getDispatches: (orgId) => Promise.resolve(s.dispatches?.[orgId] ?? []),
     ackDispatches: done,
     onEvent: (listener) => {

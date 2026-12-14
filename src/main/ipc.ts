@@ -36,6 +36,8 @@ export interface IpcDeps {
   setup: SetupManager;
   /** Enables or disables the View menu item of the waiting focus view. */
   setWaitingFocusAvailable?: (available: boolean) => void;
+  /** Sets the dock or taskbar badge. */
+  setNeedsInputCount?: (count: number) => void;
   /** The app's own update. */
   appUpdate: AppUpdater;
   /** The app's data folder (`<userData>`), for the Skills backend's own files. Without it (and without `skills`) the skills methods are not registered. */
@@ -350,6 +352,7 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('getSetupState', (runId: string) => (typeof runId === 'string' ? d.setup.status(runId) : null));
   h('setWaitingFocusAvailable', (available: boolean) => d.setWaitingFocusAvailable?.(available === true));
+  h('setNeedsInputCount', (count: number) => d.setNeedsInputCount?.(count));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
   // ---- Chat chapters. The renderer is not trusted: the org, the cap, the slug and the quote are checked again in main. The backfill never starts by itself, only from `startChapterBackfill`.
   h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, notReady: 'updateOrg' as const }));

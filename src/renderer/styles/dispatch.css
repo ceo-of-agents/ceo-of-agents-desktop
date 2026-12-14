@@ -37,6 +37,9 @@
 .dp-helpers-title { min-width: 0; overflow-wrap: anywhere; }
 .dp-helpers-list { padding-left: calc(var(--sp-3) + 12px + 6px); margin-bottom: 0; }
 
+/* org rail: "needs your input" takes the busy mark's slot (bottom right) and hides it. A rounded square with a "?" (the busy mark is a round pulsing dot, the count badge a violet pill at the top right); it does not move. */
+.org-needs-input { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: var(--r-s); background: var(--status-attention); color: var(--ink); box-shadow: 0 0 0 2px var(--bg); font-size: var(--fs-label); line-height: 16px; font-weight: 700; text-align: center; }
+
 /* org rail: a busy mark on the icon of an org with running work (bottom right: the waiting badge is top right) */
 .org-busy { position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 2px var(--bg); animation: dp-pulse 1600ms var(--ease-draw) infinite; }
 @media (prefers-reduced-motion: reduce) {

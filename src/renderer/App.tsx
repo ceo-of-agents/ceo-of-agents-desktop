@@ -3,6 +3,7 @@ import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInf
 import { t } from '../shared/strings';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
+import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, nextTabId, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
 import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
@@ -254,6 +255,24 @@ export function App() {
   }, [data?.view?.waiting, waitingItems]);
   const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision, pending: pendingCodes }), [codePrefix, openItem, openDecision, pendingCodes]);
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
+  const needsInput = useMemo(() => needsInputByOrg(state.orgs.map((o) => o.id), state.permissions), [state.orgs, state.permissions]);
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const on = (): void => setWindowFocused(true);
+    const off = (): void => setWindowFocused(false);
+    window.addEventListener('focus', on);
+    window.addEventListener('blur', off);
+    return () => {
+      window.removeEventListener('focus', on);
+      window.removeEventListener('blur', off);
+    };
+  }, []);
+  // Dock badge and window title: the orgs with an open permission or question prompt, not counting the one in view while the window has focus.
+  const orgsNeedingYou = orgsNeedingInput(needsInput, windowFocused ? orgId : null);
+  useEffect(() => {
+    document.title = windowTitle(orgsNeedingYou);
+    void api().setNeedsInputCount(orgsNeedingYou).catch(() => undefined);
+  }, [orgsNeedingYou]);
   const focusAvailable = !!orgId && askCount > 0;
   useEffect(() => {
     void api().setWaitingFocusAvailable(focusAvailable).catch(() => undefined);
@@ -786,6 +805,7 @@ export function App() {
       <Sidebar
         orgs={state.orgs}
         activeOrgId={orgId}
+        needsInput={needsInput}
         running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
         onSelect={(id) => void loadOrg(id)}
         onAdd={() => void addOrg()}
