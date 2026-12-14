@@ -14,9 +14,12 @@ describe('chapters.css', () => {
     expect(rule('.old-actions')).toMatch(/opacity:\s*0/);
     expect(css).toMatch(/\.msg:hover > \.old-actions,\s*\.old-actions:focus-within\s*\{\s*opacity:\s*1/);
   });
-  it('turns the motion off under reduced motion and keeps the tint static', () => {
+  it('turns the motion off under reduced motion', () => {
     const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? '';
-    expect(reduced).toMatch(/\.row-wrap\.flash \.ch-marker\s*\{[^}]*animation:\s*none/);
+    expect(reduced).toMatch(/\.old-actions\s*\{[^}]*animation:\s*none/);
+  });
+  it('leaves the jump tint of a message row to thread.css', () => {
+    expect(css).not.toContain('.row-wrap.flash');
   });
   it('uses no uppercase labels and no raw colours', () => {
     expect(css).not.toMatch(/text-transform:\s*uppercase/);

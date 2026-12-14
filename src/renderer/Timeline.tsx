@@ -1,9 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { localDayOf } from '../shared/chapters';
-import type { PeriodSummaries } from '../shared/periods';
 import { tl, type TimelineLocale } from '../shared/strings';
-import { buildTimeline, isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
+import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
 import { fmtRange, fmtShortDate, shortcutText } from '../shared/timeline-format';
 import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
 import type { ThreadEntry } from '../shared/types';
@@ -27,12 +25,13 @@ export function focusTimelineSearch(): void {
 interface Props {
   orgId: string;
   topics: TimelineTopic[];
-  periods: PeriodSummaries;
+  /** The period tree built from the topics (ThreadView builds it: the sticky topic line reads it too). */
+  nodes: TimelineNode[];
   /** The whole chat log and the topic that owns each message: the search reads these, not the rows on screen. */
   entries: ThreadEntry[];
   owners: ReadonlyMap<string, string>;
   locale: TimelineLocale;
-  /** The slug of the topic the reader is looking at (today: the owner of the newest message). Marks its rows and tells where the open panel scrolls. */
+  /** The slug of the topic the reader is looking at (from the scroll position of the chat). Marks its rows and tells where the open panel scrolls. */
   inViewSlug: string | null;
   panel: TimelinePanel;
   /** A topic row or a "picked up from" link was clicked: ThreadView scrolls the chat to the topic (or opens its card when it has no messages here). */
@@ -168,10 +167,8 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
  * The search box sits between the header and the list; its results replace the tree.
  */
-export function Timeline({ orgId, topics, periods, entries, owners, locale, inViewSlug, panel, onJump }: Props) {
+export function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump }: Props) {
   const panelId = useId();
-  const today = localDayOf(new Date()) ?? '';
-  const nodes = useMemo(() => buildTimeline(topics, today, locale, periods), [topics, today, locale, periods]);
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const st = openStateOf(orgId);

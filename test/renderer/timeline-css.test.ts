@@ -45,3 +45,35 @@ describe('tokens.css', () => {
     expect(tokens).toMatch(/--h-sticky-topic:\s*36px;/);
   });
 });
+
+describe('the sticky topic line and the jump tint (thread.css)', () => {
+  const thread = strip(readFileSync(join(__dirname, '../../src/renderer/styles/thread.css'), 'utf8'));
+  const trule = (sel: string): string => new RegExp(`${sel.replace(/[.[\]()]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(thread)?.[1] ?? '';
+  const lineCss = ['.thread-topic', '.thread-topic-period', '.thread-topic-sep', '.thread-topic-title', '.thread-content.has-topic'].map(trule).join('\n');
+  it('draws the line from tokens only, 36 px tall, with no transition', () => {
+    expect(trule('.thread-topic')).toMatch(/height:\s*var\(--h-sticky-topic\)/);
+    expect(trule('.thread-topic')).toMatch(/background:\s*var\(--bg\)/);
+    expect(trule('.thread-topic')).toMatch(/border-bottom:\s*1px solid var\(--line\)/);
+    expect(trule('.thread-topic')).toMatch(/font-size:\s*var\(--fs-ui\)/);
+    expect(trule('.thread-topic')).toMatch(/gap:\s*var\(--sp-4\)/);
+    expect(trule('.thread-topic-period')).toMatch(/color:\s*var\(--text-2\)/);
+    expect(trule('.thread-topic-period')).toMatch(/white-space:\s*nowrap/);
+    expect(trule('.thread-topic-sep')).toMatch(/color:\s*var\(--connector\)/);
+    expect(trule('.thread-topic-title')).toMatch(/color:\s*var\(--text\)/);
+    expect(trule('.thread-topic-title')).toMatch(/font-weight:\s*600/);
+    expect(trule('.thread-topic-title')).toMatch(/text-overflow:\s*ellipsis/);
+    expect(lineCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b|\brgba?\(/);
+    expect(lineCss).not.toMatch(/transition|animation/);
+  });
+  it('leaves 36 px at the top of the content for the line', () => {
+    expect(trule('.thread-content.has-topic')).toMatch(/padding-top:\s*var\(--h-sticky-topic\)/);
+  });
+  it('tints the row of a message a jump led to, and keeps it static under reduced motion', () => {
+    expect(trule('.row-wrap.flash')).toMatch(/animation:\s*row-flash/);
+    const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(thread)?.[1] ?? '';
+    expect(reduced).toMatch(/\.row-wrap\.flash\s*\{[^}]*animation:\s*none[^}]*background:\s*var\(--chip-violet\)/);
+  });
+  it('draws no outline on the row that takes focus after a jump', () => {
+    expect(trule('.row-wrap[tabindex]:focus')).toMatch(/outline:\s*none/);
+  });
+});

@@ -9,8 +9,6 @@
 /* A quiet divider: the title in the text colour, the date in the secondary one. */
 .ch-marker-title { min-width: 0; color: var(--text); font: 600 var(--fs-ui) / var(--lh-ui) var(--sans); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-label:focus-visible, .quote-jump:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.row-wrap.flash .ch-marker { animation: ch-flash 1.8s var(--ease-draw) both; border-radius: var(--r-s); }
-@keyframes ch-flash { 0% { background: var(--chip-violet); box-shadow: var(--glow-violet); } 100% { background: transparent; box-shadow: 0 0 0 3px transparent; } }
 .ch-resumed { display: flex; align-items: center; gap: var(--sp-4); margin: 0 0 var(--sp-4); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .ch-resumed::before, .ch-resumed::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 
@@ -65,6 +63,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .old-actions { animation: none; transition: none; }
-  .row-wrap.flash .ch-marker { animation: none; background: var(--chip-violet); box-shadow: var(--glow-violet); }
   .modal-backdrop[data-state] .modal:has(> .ch-card), .modal-backdrop[data-state] .modal:has(> .ch-backfill) { animation: none; }
 }

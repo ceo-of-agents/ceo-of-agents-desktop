@@ -84,3 +84,61 @@ export function openStateOf(orgId: string): TimelineOpenState {
 export function resetOpenStates(): void {
   states.clear();
 }
+
+// ---------- the topic in view, and where a jump lands ----------
+
+/** The height of the sticky topic line (the `--h-sticky-topic` token), and the space left between it and a message a jump brought in. */
+export const STICKY_TOPIC_H = 36;
+export const JUMP_GAP = 24;
+/** The reading line sits this far under the top of the scroll box: the line, the gap and one pixel. */
+export const READING_OFFSET = STICKY_TOPIC_H + JUMP_GAP + 1;
+/** A jump over more than this distance first moves instantly to a point `JUMP_NEAR_PX` from the target, then glides the rest. */
+export const JUMP_LONG_PX = 1500;
+export const JUMP_NEAR_PX = 700;
+
+/** One rendered message row: its id and its bottom edge in scroll-content coordinates. */
+export interface RowEdge {
+  id: string;
+  bottom: number;
+}
+
+/**
+ * The topic the reader is looking at: the owner of the first message (rows are in document order) whose bottom edge is below the reading line.
+ * A message with no owner takes the nearest earlier owned one, or the nearest later one when none comes before it. When every row ends above
+ * the line (the end of the chat), the last row counts. Null when there are no rows or no owner at all.
+ */
+export function topicInView(rows: readonly RowEdge[], readingLine: number, ownerOf: (id: string) => string | undefined): string | null {
+  if (rows.length === 0) return null;
+  let at = rows.findIndex((r) => r.bottom > readingLine);
+  if (at < 0) at = rows.length - 1;
+  for (let i = at; i >= 0; i--) {
+    const o = ownerOf(rows[i].id);
+    if (o) return o;
+  }
+  for (let i = at + 1; i < rows.length; i++) {
+    const o = ownerOf(rows[i].id);
+    if (o) return o;
+  }
+  return null;
+}
+
+/** The scrollTop that puts a message whose top is at `targetOffset` (in scroll-content coordinates) 24 px under the sticky line, or 24 px under the top when there is no line. Never negative. */
+export function jumpTop(targetOffset: number, lineShown: boolean): number {
+  return Math.max(0, Math.round(targetOffset - (lineShown ? STICKY_TOPIC_H : 0) - JUMP_GAP));
+}
+
+export interface JumpPlan {
+  /** An instant move made first (a long jump), or null. */
+  first: number | null;
+  /** Where the scroll ends. */
+  top: number;
+  behavior: 'auto' | 'smooth';
+}
+
+/** How to scroll from `current` to a message: smooth, preceded by an instant move to 700 px from the target when the distance is over 1500 px; one instant move under reduced motion. */
+export function planJump(o: { current: number; targetOffset: number; lineShown: boolean; reducedMotion: boolean }): JumpPlan {
+  const top = jumpTop(o.targetOffset, o.lineShown);
+  if (o.reducedMotion) return { first: null, top, behavior: 'auto' };
+  if (Math.abs(top - o.current) > JUMP_LONG_PX) return { first: Math.max(0, top + (o.current > top ? JUMP_NEAR_PX : -JUMP_NEAR_PX)), top, behavior: 'smooth' };
+  return { first: null, top, behavior: 'smooth' };
+}
