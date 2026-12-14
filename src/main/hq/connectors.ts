@@ -82,7 +82,7 @@ export function emptyConnectors(error: string | null = null): ConnectorsInfo {
 
 /** The session part of `ConnectorsInfo` before any chat of the org has started (`OrgManager.getConnectors` fills it in). */
 export function emptySession(): ConnectorsInfo['session'] {
-  return { started: false, loaded: [], keptOut: [], claudeAiOff: false, forbiddenRules: [], mcpLocked: false };
+  return { started: false, loaded: [], keptOut: [], claudeAiOff: false, claudeAiTurnedOff: [], forbiddenRules: [], mcpLocked: false };
 }
 
 function reason(e: unknown): string {

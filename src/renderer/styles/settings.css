@@ -109,6 +109,14 @@
 .rule-chip.conn-bad { color: var(--status-error); }
 .rule-chip.conn-blocked { color: var(--status-degraded); }
 
+.conn-row-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); flex: 0 0 auto; }
+.conn-claudeai { display: flex; flex-direction: column; gap: var(--sp-2); }
+.conn-pending { display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* connect a service: two columns on a wide window, one on a narrow one */
+.conn-catalog { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-3); }
+.conn-catalog-item { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-m); min-width: 0; }
+.conn-catalog-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 
 /* Windows has a native title bar: no room to leave for the macOS window buttons. */
 [data-platform='win32'] .settings-strip { padding-left: var(--sp-6); }

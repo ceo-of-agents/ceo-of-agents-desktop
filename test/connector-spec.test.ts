@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAddArgv, buildLoginArgv, buildRemoveArgv, cleanUrl, redactUrl, validateSpec, validName } from '../src/shared/connector-spec';
+import { buildAddArgv, buildAddWebArgv, buildLoginArgv, buildRemoveArgv, CLAUDE_AI_CONNECTORS_URL, CLAUDE_AI_NAME, cleanUrl, redactUrl, validateSpec, validateWebSpec, validName } from '../src/shared/connector-spec';
 import { emptyConnectorForm, formToSpec } from '../src/renderer/connector-form';
 
 const ok = (v: ReturnType<typeof validateSpec>) => {
@@ -101,5 +101,30 @@ describe('looksLikeSecret', () => {
     expect(looksLikeSecretFn('node', ['server.js', '--token'])).toBe(false);
     expect(looksLikeSecretFn('uvx', ['mcp-server-git', '--repository', '/tmp/repo'])).toBe(false);
     expect(looksLikeSecretFn('', [])).toBe(false);
+  });
+});
+
+describe('claude.ai helpers', () => {
+  it('points at the claude.ai connectors page', () => {
+    expect(CLAUDE_AI_CONNECTORS_URL).toBe('https://claude.ai/customize/connectors');
+  });
+  it('knows a claude.ai connector name', () => {
+    expect(CLAUDE_AI_NAME.test('claude.ai Example Tracker')).toBe(true);
+    expect(CLAUDE_AI_NAME.test('claude.ai Jira (Cloud) & more')).toBe(true);
+    expect(CLAUDE_AI_NAME.test('claude.ai ')).toBe(false);
+    expect(CLAUDE_AI_NAME.test('claude.ai x;y')).toBe(false);
+    expect(CLAUDE_AI_NAME.test('files')).toBe(false);
+    expect(CLAUDE_AI_NAME.test('-claude.ai x')).toBe(false);
+  });
+  it('validates the add-to-claude.ai input: a trimmed name, https only', () => {
+    expect(validateWebSpec({ name: ' My Tool ', url: 'https://example.com/mcp' })).toEqual({ ok: true, name: 'My Tool', url: 'https://example.com/mcp' });
+    expect(validateWebSpec({ name: '-x', url: 'https://example.com' }).ok).toBe(false);
+    expect(validateWebSpec({ name: 'a;b', url: 'https://example.com' }).ok).toBe(false);
+    expect(validateWebSpec({ name: 'ok', url: 'http://example.com' }).ok).toBe(false);
+    expect(validateWebSpec({ name: 'ok', url: 'http://localhost:3000' }).ok).toBe(false);
+    expect(validateWebSpec('x').ok).toBe(false);
+  });
+  it('builds the argv list', () => {
+    expect(buildAddWebArgv('My Tool', 'https://example.com/mcp')).toEqual(['mcp', 'add', '--web', 'My Tool', 'https://example.com/mcp']);
   });
 });

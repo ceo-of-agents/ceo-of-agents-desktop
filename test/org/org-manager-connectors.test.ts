@@ -41,6 +41,14 @@ afterEach(() => {
 });
 
 describe('OrgManager.getConnectors', () => {
+  it('lists the claude.ai connectors turned off in the git-ignored local settings, names only', () => {
+    fs.mkdirSync(path.join(hqDir, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(hqDir, '.claude', 'settings.local.json'), JSON.stringify({ deniedMcpServers: [{ serverName: 'claude.ai Example' }, { serverName: 'plain' }, { serverName: 'claude.ai Other', extra: 1 }, 'x'] }));
+    expect(manager.getConnectors(orgId).session.claudeAiTurnedOff).toEqual(['claude.ai Example', 'claude.ai Other']);
+    fs.writeFileSync(path.join(hqDir, '.claude', 'settings.local.json'), '{ not json');
+    expect(manager.getConnectors(orgId).session.claudeAiTurnedOff).toEqual([]);
+  });
+
   it('without a live session: nothing loaded yet, kept-out servers and claude.ai from the deny list a new chat would get', () => {
     fs.writeFileSync(path.join(hqDir, 'accounts.local.yaml'), 'repo_paths:\n  x: /home/example\nforbidden_connectors:\n  - {pattern: mcp__example-local__*, account: secret-label}\n  - mcp__claude_ai_*\n');
     userDeny = ['mcp__example-user'];
@@ -50,6 +58,7 @@ describe('OrgManager.getConnectors', () => {
       loaded: [],
       keptOut: ['example-local', 'example-org', 'example-user'],
       claudeAiOff: true,
+      claudeAiTurnedOff: [],
       forbiddenRules: ['mcp__example-org__*', 'mcp__example-local__*', 'mcp__claude_ai_*'],
       mcpLocked: false,
     });

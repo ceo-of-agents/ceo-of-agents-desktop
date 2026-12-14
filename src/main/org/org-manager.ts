@@ -1,4 +1,5 @@
 // The app's org list and everything per org that is not a chat: watchers, prerequisites, plugin, hq health, auto push.
+import { readClaudeAiTurnedOff } from '../claude/local-settings';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -877,7 +878,7 @@ export class OrgManager {
       local: readLocalConnectors(hqPath),
       forbiddenProblems: d.problems,
       forbiddenWarnings: caseWarnings(d.forbidden, known),
-      session: { ...live, keptOut: launch.keptOut, claudeAiOff: launch.claudeAiOff, forbiddenRules: d.forbidden, mcpLocked: d.problems.length > 0 },
+      session: { ...live, keptOut: launch.keptOut, claudeAiOff: launch.claudeAiOff, claudeAiTurnedOff: readClaudeAiTurnedOff(hqPath), forbiddenRules: d.forbidden, mcpLocked: d.problems.length > 0 },
     };
   }
 

@@ -47,6 +47,19 @@ beforeEach(() => {
 });
 
 describe('connector handlers', () => {
+  it('connectCatalog, refreshConnectors, addConnectorToClaudeAi and setClaudeAiConnectorOff are wired and validated in main', async () => {
+    expect(await call('connectCatalog', 'o1', 'nope')).toMatchObject({ ok: false });
+    expect(runMock).not.toHaveBeenCalled();
+    expect(await call('connectCatalog', 'o1', 'linear')).toEqual({ ok: true, restart: 'done' });
+    expect(runMock).toHaveBeenNthCalledWith(1, '/bin/claude', ['mcp', 'add', '--scope', 'local', '--transport', 'http', 'linear', 'https://mcp.linear.app/mcp'], expect.anything());
+    expect(runMock).toHaveBeenNthCalledWith(2, '/bin/claude', ['mcp', 'login', 'linear'], expect.anything());
+    expect(await call('refreshConnectors', 'o1')).toEqual({ ok: true, restart: 'done' });
+    expect(await call('addConnectorToClaudeAi', 'o1', { name: 'x', url: 'http://example.com' })).toMatchObject({ ok: false });
+    expect(await call('setClaudeAiConnectorOff', 'o1', 'files', true)).toMatchObject({ ok: false });
+  });
+  it('addConnectorToClaudeAi needs a known Claude Code version', async () => {
+    expect(await call('addConnectorToClaudeAi', 'o1', { name: 'x', url: 'https://example.com' })).toMatchObject({ ok: false, error: expect.stringContaining('2.1.330') });
+  });
   it('add: runs the CLI at local scope, restarts the chats, tells the window', async () => {
     const r = await call('addConnector', 'o1', { name: 'new', transport: 'http', url: 'https://example.com/m' });
     expect(r).toEqual({ ok: true, restart: 'done' });

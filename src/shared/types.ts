@@ -812,7 +812,10 @@ export interface LocalConnector {
 }
 
 /** What an add, a remove or a sign-in did. `restart`: `done` (the org's chats restarted), `queued` (they restart when their work ends) or `skipped` (the user chose not to interrupt; the change applies at the next start). */
-export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string };
+export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true };
+
+/** What "Add to claude.ai" did: `confirmUrl` is the claude.ai page where the user confirms the new connector (opened by main), or null when the CLI gave none. */
+export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string };
 
 /** The connectors of one org for the Settings window: grants per department, the forbidden list, what this hq offers. Read only. */
 export interface ConnectorsInfo {
@@ -840,6 +843,8 @@ export interface ConnectorsInfo {
     keptOut: string[];
     /** A forbidden pattern covers every claude.ai connector, so they are turned off for the org's chats. */
     claudeAiOff: boolean;
+    /** claude.ai connectors turned off for this org: the `claude.ai <name>` entries of `deniedMcpServers` in the hq's git-ignored `.claude/settings.local.json`. */
+    claudeAiTurnedOff: string[];
     /** The forbidden patterns as deny rules (what chats get in `--disallowedTools` besides the hq's and the user's). */
     forbiddenRules: string[];
     /** The forbidden lists have a problem: chats run with `--strict-mcp-config` and claude.ai connectors off (only the app's own server loads). */
@@ -1059,6 +1064,14 @@ export interface CoaApi {
   removeConnector(orgId: OrgId, name: string): Promise<ConnectorEditResult>;
   /** Runs Claude Code's sign-in for a server (`claude mcp login`): the browser opens, the call ends when the sign-in does. */
   signInConnector(orgId: OrgId, name: string): Promise<ConnectorEditResult>;
+  /** Connects a well-known service of the catalog (`connector-catalog.ts`): adds it at local scope, then signs in. */
+  connectCatalog(orgId: OrgId, id: string): Promise<ConnectorEditResult>;
+  /** Adds a connector to the user's claude.ai account (`claude mcp add --web`); main opens the confirmation page. */
+  addConnectorToClaudeAi(orgId: OrgId, input: { name: string; url: string }): Promise<ClaudeAiAddResult>;
+  /** Restarts the org's chats so the claude.ai list is fetched again. */
+  refreshConnectors(orgId: OrgId): Promise<ConnectorEditResult>;
+  /** Turns a claude.ai connector off or on for this org only (`deniedMcpServers` in the hq's git-ignored settings.local.json). */
+  setClaudeAiConnectorOff(orgId: OrgId, name: string, off: boolean): Promise<ConnectorEditResult>;
   /** One decision record by number (1 to 6 digits, padded to 4); null on any problem (missing, unreadable, too big, a link). */
   readDecision(orgId: OrgId, number: string): Promise<DecisionRecord | null>;
   /** The thread cards of `company/threads/`, the chapters the app's backfill found, and the backfill progress. Merge with the thread's entries through `chaptersFromEntries`. Changes arrive as `chapters` and `chapter-backfill` events. */
