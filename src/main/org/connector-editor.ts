@@ -136,15 +136,17 @@ export class ConnectorEditor {
     if (!entry) return Promise.resolve({ ok: false, error: t('connector.err.catalogUnknown') });
     return this.exclusive(orgId, async (org, hq, claude) => {
       const key = sameUrlKey(entry.url);
-      const present = this.d.local(hq).some((c) => c.name === entry.cliName || (c.target !== '' && sameUrlKey(c.target) === key));
+      const existing = this.d.local(hq).find((c) => c.name === entry.cliName || (c.target !== '' && sameUrlKey(c.target) === key));
+      const loginName = existing ? existing.name : entry.cliName;
+      if (!/^[A-Za-z0-9_.-]{1,100}$/.test(loginName) || loginName.startsWith('-')) return { ok: false, error: t('connector.err.notKnown', { name: loginName }) };
       let added = false;
-      if (!present) {
+      if (!existing) {
         const spec = { name: entry.cliName, transport: 'http' as const, url: entry.url };
         const a = await this.d.run(claude, buildAddArgv(spec), { cwd: hq, timeoutMs: CLI_TIMEOUT_MS, input: '' });
         if (a.code !== 0) return { ok: false, error: t('connector.err.cli', { reason: reasonOf(a.stderr, a.stdout, a.error, secretValues(spec)) }) };
         added = true;
       }
-      const r = await this.d.run(claude, buildLoginArgv(entry.cliName), { cwd: hq, timeoutMs: this.d.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS, input: '' });
+      const r = await this.d.run(claude, buildLoginArgv(loginName), { cwd: hq, timeoutMs: this.d.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS, input: '' });
       if (r.code !== 0) {
         if (added) {
           // The server stays: tell the window and restart the chats so it shows in the list, where the user can sign in later.

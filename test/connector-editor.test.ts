@@ -171,12 +171,16 @@ describe('ConnectorEditor.connectCatalog', () => {
     expect(f.restart).toHaveBeenCalledWith('org1');
   });
   it('skips the add when a local server has the same name or the same address', async () => {
-    for (const local of [[{ name: 'linear', transport: 'stdio', target: 'node' }], [{ name: 'tracker', transport: 'http', target: 'https://mcp.linear.app/mcp/' }]]) {
-      const f = make({}, local);
-      expect((await f.ed.connectCatalog('org1', 'linear')).ok).toBe(true);
-      expect(f.run).toHaveBeenCalledTimes(1);
-      expect(f.run).toHaveBeenCalledWith('/bin/claude', ['mcp', 'login', 'linear'], expect.anything());
-    }
+    const f = make({}, [{ name: 'linear', transport: 'stdio', target: 'node' }]);
+    expect((await f.ed.connectCatalog('org1', 'linear')).ok).toBe(true);
+    expect(f.run).toHaveBeenCalledTimes(1);
+    expect(f.run).toHaveBeenCalledWith('/bin/claude', ['mcp', 'login', 'linear'], expect.anything());
+  });
+  it('signs in to the existing server when the address is already added under another name', async () => {
+    const f = make({}, [{ name: 'my-notion', transport: 'http', target: 'https://mcp.notion.com/mcp/' }]);
+    expect((await f.ed.connectCatalog('org1', 'notion')).ok).toBe(true);
+    expect(f.run).toHaveBeenCalledTimes(1);
+    expect(f.run).toHaveBeenCalledWith('/bin/claude', ['mcp', 'login', 'my-notion'], expect.anything());
   });
   it('refuses an unknown id, a bad org and anything that is not a string without running', async () => {
     const f = make();
