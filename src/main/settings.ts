@@ -1,7 +1,7 @@
 // Settings per org. No app-wide level.
 //  - permissionMode, effort, model: the hq's git-ignored .claude/settings.local.json (the same keys Claude Code reads),
 //    so a terminal session in that hq sees the same values. Written only when the user changes a value.
-//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed and chartShowSkills (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
+//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed and chartShowSkills (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -196,6 +196,17 @@ export class SettingsStore {
   /** The org chart's "Show skills" switch (default off). */
   chartShowSkills(orgId: OrgId): boolean {
     return readJsonObject(this.orgFile(orgId)).chartShowSkills === true;
+  }
+
+  /** The user dismissed the offer to find chapters in the old chat (`chapterBackfillDismissed`, default false). */
+  chapterBackfillDismissed(orgId: OrgId): boolean {
+    return readJsonObject(this.orgFile(orgId)).chapterBackfillDismissed === true;
+  }
+
+  dismissChapterBackfill(orgId: OrgId): void {
+    if (this.chapterBackfillDismissed(orgId)) return;
+    const file = this.orgFile(orgId);
+    writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), chapterBackfillDismissed: true }, null, 2) + '\n');
   }
 
   /** Ids of the tips the user chose not to see again in this org. */

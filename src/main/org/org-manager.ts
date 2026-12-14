@@ -43,8 +43,13 @@ import { MAX_SKILLS_YAML } from '../../shared/skills-yaml';
 import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
-import type { Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
+import type { ResumeQuoteInput, Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countAsks } from '../../shared/waiting';
+import { EMPTY_BACKFILL, type BackfillCap, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
+import { readThreadCards, threadsFolderReady } from '../hq/threads';
+import { ChapterBackfill } from '../chapters/backfill';
+import { chaptersFile } from '../chapters/store';
+import { buildResume } from '../chapters/resume';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -111,6 +116,8 @@ export class OrgManager {
   readonly usageRefresh: UsageRefresher;
   /** Contextual tips above the composer: the installed plugin's tips file plus the app's own. */
   private readonly tips: TipsService;
+  /** The chapter backfill of each org (made when first asked for; its store is read then). */
+  private readonly backfills = new Map<OrgId, ChapterBackfill>();
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -153,6 +160,7 @@ export class OrgManager {
     this.d.ledger?.close();
     if (this.timer) clearInterval(this.timer);
     this.usageRefresh.stop();
+    for (const b of this.backfills.values()) b.pause(); // a headless call in flight is stopped; the cursor stays for the next start
     try {
       for (const r of this.rt.values()) {
         r.watcher?.close();
@@ -371,10 +379,11 @@ export class OrgManager {
       if (what === 'org') r.session?.refreshNames();
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
+      if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
       if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
       if (what === 'org') void this.refreshPrereqs(orgId);
       if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
-      if (what !== 'inbox' && what !== 'agents' && what !== 'look' && what !== 'settings' && what !== 'icon') this.emitView(orgId);
+      if (what !== 'inbox' && what !== 'agents' && what !== 'look' && what !== 'settings' && what !== 'icon' && what !== 'threads') this.emitView(orgId);
       if (affectsChart(what)) this.emitChart(orgId);
     });
   }
@@ -876,6 +885,72 @@ export class OrgManager {
   readDecision(orgId: OrgId, number: string): DecisionRecord | null {
     const e = this.registry.get(orgId);
     return e ? readDecisionRecord(e.path, number) : null;
+  }
+
+  // ---------- chat chapters ----------
+
+  private backfill(orgId: OrgId): ChapterBackfill | null {
+    const e = this.registry.get(orgId);
+    if (!e) return null;
+    let b = this.backfills.get(orgId);
+    if (!b) {
+      b = new ChapterBackfill({
+        file: chaptersFile(this.d.dataDir, orgId),
+        hqPath: e.path,
+        entries: () => this.session(orgId).cosEntries(),
+        claudePath: () => this.claudePath,
+        canStart: () => this.canStart(),
+        model: () => DEV.model,
+        spawn: spawnProcess,
+        existingSlugs: () => readThreadCards(e.path).map((c) => c.slug),
+        emit: (status) => this.d.emit({ type: 'chapter-backfill', orgId, status }),
+        cardsWritten: () => this.d.emit({ type: 'chapters', orgId }),
+      });
+      this.backfills.set(orgId, b);
+    }
+    return b;
+  }
+
+  /** The thread cards of `company/threads/`, the chapters of the backfill and its progress. A missing folder gives `notReady: 'updateOrg'` and no cards. */
+  getChapters(orgId: OrgId): ChaptersInfo {
+    const e = this.registry.get(orgId);
+    const b = this.backfill(orgId);
+    if (!e || !b) return { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, notReady: 'updateOrg' };
+    return {
+      cards: readThreadCards(e.path),
+      backfillChapters: b.chapters(),
+      backfill: b.status(),
+      dismissed: this.d.settings.chapterBackfillDismissed(orgId),
+      ...(threadsFolderReady(e.path) ? {} : { notReady: 'updateOrg' as const }),
+    };
+  }
+
+  estimateChapterBackfill(orgId: OrgId, cap: BackfillCap): ChapterBackfillEstimateResult {
+    return this.backfill(orgId)?.estimate(cap === 'all' ? 'all' : '30d') ?? { ok: false, reason: 'unknownOrg' };
+  }
+
+  startChapterBackfill(orgId: OrgId, cap: BackfillCap): Promise<ChapterBackfillResult> {
+    return this.backfill(orgId)?.start(cap === 'all' ? 'all' : '30d') ?? Promise.resolve({ ok: false, reason: 'unknownOrg' });
+  }
+
+  pauseChapterBackfill(orgId: OrgId): BackfillProgress | null {
+    return this.backfill(orgId)?.pause() ?? null;
+  }
+
+  dismissChapterBackfill(orgId: OrgId): void {
+    if (this.registry.get(orgId)) this.d.settings.dismissChapterBackfill(orgId);
+  }
+
+  /** Continues a chapter: the chief of staff gets the resume message, the thread shows only the user's text with "Resumed from" (chief of staff thread only). */
+  resumeChapter(orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput): ResumeResult {
+    const e = this.registry.get(orgId);
+    const b = this.backfill(orgId);
+    if (!e || !b) return { ok: false, reason: 'unknownOrg' };
+    const session = this.session(orgId);
+    const r = buildResume(session.cosEntries(), readThreadCards(e.path), b.chapters(), slug, text, quote && typeof quote === 'object' ? quote : null);
+    if (!r.ok) return r;
+    session.sendResume(r.wire, r.shown, r.resumeOf);
+    return { ok: true };
   }
 
   /** The hq folder of a known org, null for an unknown one. */

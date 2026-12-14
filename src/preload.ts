@@ -9,6 +9,7 @@ const methods = [
   'applySettings',
   'getHealth', 'sync', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'openExternal',
   'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'readDecision',
+  'getChapters', 'estimateChapterBackfill', 'startChapterBackfill', 'pauseChapterBackfill', 'dismissChapterBackfill', 'resumeChapter',
   'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable',

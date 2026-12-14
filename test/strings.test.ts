@@ -20,3 +20,15 @@ describe('skills strings built from a code', () => {
     for (const r of ['network', 'timeout', 'notFound', 'badStatus', 'tooLarge', 'badFile', 'commandFailed', 'redirect', 'unknown']) has(`skills.discover.reason.${r}`);
   });
 });
+
+describe('chapters strings built from a code', () => {
+  const has = (key: string) => expect(t(key), key).not.toBe(key);
+  it('every backfill failure, refusal, resume refusal and card problem has a text', () => {
+    for (const r of ['timeout', 'commandFailed', 'notSignedIn', 'badOutput', 'unsafeFolder']) has(`chapters.backfill.err.${r}`);
+    for (const r of ['updateOrg', 'unknownOrg', 'cantStart']) has(`chapters.backfill.refused.${r}`);
+    for (const r of ['badSlug', 'empty', 'unknownOrg']) has(`chapters.resume.err.${r}`);
+    for (const r of ['unknownSchema', 'badState', 'tooManyWords', 'invalidFrontmatter', 'missingTitle', 'badTheme', 'badDate', 'badSource', 'tooLarge', 'unreadable']) has(`chapters.problem.${r}`);
+    for (const s of ['open', 'waiting', 'closed']) has(`chapters.state.${s}`);
+    expect(t('chapters.resumedFrom', { date: '14 Dec' })).toBe('Resumed from 14 Dec');
+  });
+});
