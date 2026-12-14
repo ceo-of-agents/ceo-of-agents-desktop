@@ -33,7 +33,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
   const rulesOf = (orgId: string): PermissionRules => s.rules?.[orgId] ?? { hqAllow: [], savedAllow: [], deny: [] };
   const emptyConnectors: ConnectorsInfo = {
     departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [], local: [],
-    session: { started: false, loaded: [], keptOut: [], claudeAiOff: false, forbiddenRules: [], mcpLocked: false }, error: null,
+    session: { started: false, loaded: [], keptOut: [], claudeAiOff: false, claudeAiTurnedOff: [], forbiddenRules: [], mcpLocked: false }, error: null,
   };
   const defaultAbout = (orgId: string): AboutInfo => ({
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
@@ -103,6 +103,10 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
+    connectCatalog: () => Promise.resolve({ ok: true, restart: 'done' }),
+    addConnectorToClaudeAi: () => Promise.resolve({ ok: true, confirmUrl: null }),
+    refreshConnectors: () => Promise.resolve({ ok: true, restart: 'done' }),
+    setClaudeAiConnectorOff: () => Promise.resolve({ ok: true, restart: 'done' }),
     getConnectors: (orgId) => Promise.resolve(s.connectors?.[orgId] ?? emptyConnectors),
     readDecision: () => Promise.resolve(null),
     listSkillSources: () => Promise.resolve(s.skills?.sources ?? []),

@@ -173,5 +173,27 @@ export function buildLoginArgv(name: string): string[] {
   return ['mcp', 'login', name];
 }
 
-/** Where the sign-in of a claude.ai connector happens. */
-export const CLAUDE_AI_CONNECTORS_URL = 'https://claude.ai/settings/connectors';
+/** Where claude.ai connectors are connected, signed in to and removed. */
+export const CLAUDE_AI_CONNECTORS_URL = 'https://claude.ai/customize/connectors';
+
+/** A claude.ai connector as Claude Code names it: `claude.ai <display name>`. It cannot start with `-`. */
+export const CLAUDE_AI_NAME = /^claude\.ai [\p{L}\p{N} _.&()'+-]{1,100}$/u;
+
+/** The name of a connector added to claude.ai: letters, digits, `_`, `-` and inner spaces; no leading `-` or space. */
+const WEB_NAME = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$/;
+
+/** Checks the input of "Add to claude.ai": a name (trimmed) and an https address. Returns a clean copy, or an error text. Never throws. */
+export function validateWebSpec(input: unknown): { ok: true; name: string; url: string } | { ok: false; error: string } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: t('connector.err.shape') };
+  const i = input as Record<string, unknown>;
+  const name = typeof i.name === 'string' ? i.name.trim() : '';
+  if (!WEB_NAME.test(name)) return { ok: false, error: t('connector.err.webName', { max: CONNECTOR_NAME_MAX }) };
+  const url = cleanUrl(i.url);
+  if (!url || !url.startsWith('https://')) return { ok: false, error: t('connector.err.webUrl') };
+  return { ok: true, name, url };
+}
+
+/** `claude mcp add --web <name> <url>`: adds a connector to the claude.ai account (needs Claude Code 2.1.330 or later). */
+export function buildAddWebArgv(name: string, url: string): string[] {
+  return ['mcp', 'add', '--web', name, url];
+}

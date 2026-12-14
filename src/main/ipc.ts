@@ -56,6 +56,10 @@ export function registerIpc(d: IpcDeps): void {
       return r === 'done' ? 'done' : r === 'queued' ? 'queued' : 'skipped';
     },
     changed: (orgId) => d.emit({ type: 'connectors', orgId }),
+    claudeVersion: () => d.orgs.lastPrereq()?.claude.version ?? null,
+    openExternal: (url) => {
+      if (url.startsWith('https://claude.ai/')) void shell.openExternal(url);
+    },
   });
   // Skills: the orgs are read from the manager (cached for a moment: one skills call asks for them several times).
   let orgCache: { at: number; list: Array<{ id: string; name: string; hqPath: string }> } | null = null;
@@ -310,6 +314,10 @@ export function registerIpc(d: IpcDeps): void {
   h('addConnector', (orgId: OrgId, spec: unknown) => connectors.add(orgId, spec));
   h('removeConnector', (orgId: OrgId, name: string) => connectors.remove(orgId, name));
   h('signInConnector', (orgId: OrgId, name: string) => connectors.signIn(orgId, name));
+  h('connectCatalog', (orgId: OrgId, id: unknown) => connectors.connectCatalog(orgId, id));
+  h('addConnectorToClaudeAi', (orgId: OrgId, input: unknown) => connectors.addToClaudeAi(orgId, input));
+  h('refreshConnectors', (orgId: OrgId) => connectors.refresh(orgId));
+  h('setClaudeAiConnectorOff', (orgId: OrgId, name: unknown, off: unknown) => connectors.setClaudeAiOff(orgId, name, off));
   h('setupData', () => d.setup.data());
   h('pickSetupFolder', () => d.setup.pickFolder(d.win()));
   h('pickNotesFolder', () => d.setup.pickNotesFolder(d.win()));

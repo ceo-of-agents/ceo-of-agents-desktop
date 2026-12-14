@@ -1344,7 +1344,7 @@ export function buildScenes(): Scene[] {
         { name: 'claude.ai Example', status: 'needs-auth', source: 'claudeai', chats: ['Ada'], block: { kind: 'some', rule: 'mcp__claude_ai_Example__send' } },
       ],
       keptOut: ['mail'],
-      claudeAiOff: false,
+      claudeAiOff: false, claudeAiTurnedOff: [],
       forbiddenRules: ['mcp__mail__*'],
       mcpLocked: false,
     },

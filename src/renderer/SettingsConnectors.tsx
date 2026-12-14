@@ -6,8 +6,9 @@ import { ipcReason } from './logic';
 import { cleanReason, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, statusLabel, type SectionProps } from './settings-logic';
 import { stripMarkdown } from './markdown-safety';
 import { ChevronRight } from './icons';
-import { CLAUDE_AI_CONNECTORS_URL, looksLikeSecret, redactUrl } from '../shared/connector-spec';
-import type { ConnectorEditResult, ConnectorSpec, LocalConnector } from '../shared/types';
+import { CLAUDE_AI_CONNECTORS_URL, looksLikeSecret, redactUrl, validateWebSpec } from '../shared/connector-spec';
+import { CONNECTOR_CATALOG, isCatalogConnected } from '../shared/connector-catalog';
+import type { ClaudeAiAddResult, ConnectorEditResult, ConnectorSpec, LocalConnector } from '../shared/types';
 import { emptyConnectorForm, formToSpec, type ConnectorForm } from './connector-form';
 import { Modal } from './ui/Modal';
 import { Button } from './ui/Button';
@@ -78,6 +79,7 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
               </p>
             </div>
           )}
+          <CatalogSection orgId={orgId} local={info.local} loaded={info.session.loaded} />
           <LocalConnectors orgId={orgId} cosName={cosName} local={info.local} />
           <section className="settings-group" aria-labelledby="conn-session">
             <h4 className="setting-label" id="conn-session">
@@ -90,11 +92,14 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
               <p className="rule-empty muted">{t('settings.connectors.session.none')}</p>
             ) : (
               <ul className="rule-list">
-                {info.session.loaded.map((c) => (
-                  <LoadedRow key={c.name} c={c} orgId={orgId} local={info.local} />
-                ))}
+                {info.session.loaded
+                  .filter((c) => c.source !== 'claudeai')
+                  .map((c) => (
+                    <LoadedRow key={c.name} c={c} orgId={orgId} local={info.local} />
+                  ))}
               </ul>
             )}
+            <ClaudeAiBlock orgId={orgId} loaded={info.session.loaded.filter((c) => c.source === 'claudeai')} turnedOff={info.session.claudeAiTurnedOff} />
             <h5 className="setting-sublabel">{t('settings.connectors.keptOut')}</h5>
             <p className="setting-note muted">{t('settings.connectors.keptOut.note')}</p>
             {info.session.keptOut.length === 0 && !info.session.claudeAiOff && <p className="rule-empty muted">{t('settings.connectors.keptOut.none')}</p>}
@@ -154,15 +159,22 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
   const source = sourceLabel(c.source);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hosted, setHosted] = useState(false);
+  const [offBusy, setOffBusy] = useState(false);
   const claudeAi = c.source === 'claudeai';
   // `claude mcp login` is for HTTP and SSE servers: a server known to be a command (stdio) never gets the button.
   const isCommand = local.some((l) => l.name === c.name && l.transport === 'stdio');
   const signIn = () => {
     setBusy(true);
     setError(null);
+    setHosted(false);
     api()
       .signInConnector(orgId, c.name)
-      .then((r) => !r.ok && setError(r.error))
+      .then((r) => {
+        if (r.ok) return;
+        setError(r.error);
+        setHosted(r.connectOnClaudeAi === true);
+      })
       .catch((e: unknown) => setError(ipcReason(e)))
       .finally(() => setBusy(false));
   };
@@ -184,24 +196,48 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
         </span>
         {c.block && <span className="setting-note muted">{t('settings.connectors.block.rule', { rule: c.block.rule })}</span>}
         {busy && <span className="setting-note muted">{t('settings.connectors.signIn.note')}</span>}
+        {hosted && <span className="setting-note muted">{t('settings.connectors.claudeAi.connect.note')}</span>}
         {error && (
           <span className="error-text" role="alert">
             {error}
           </span>
         )}
       </div>
-      {c.status === 'needs-auth' && !claudeAi && !isCommand && (
-        <Button small variant="primary" loading={busy} loadingLabel={t('settings.connectors.signIn.working')} aria-label={t('settings.connectors.signIn.label', { name: c.name })} onClick={signIn}>
-          {t('settings.connectors.signIn')}
-        </Button>
-      )}
-      {claudeAi && (
-        <Button small variant="quiet" aria-label={t('settings.connectors.claudeAiLink.label', { name: c.name })} onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>
-          {t('settings.connectors.claudeAiLink')}
-        </Button>
-      )}
+      <div className="conn-row-actions">
+        {c.status === 'needs-auth' && !isCommand && !hosted && (
+          <Button small variant="primary" loading={busy} loadingLabel={t('settings.connectors.signIn.working')} aria-label={t('settings.connectors.signIn.label', { name: c.name })} onClick={signIn}>
+            {t('settings.connectors.signIn')}
+          </Button>
+        )}
+        {claudeAi && hosted && (
+          <Button small variant="primary" aria-label={t('settings.connectors.claudeAi.connect.label', { name: c.name })} onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>
+            {t('settings.connectors.claudeAi.connect')}
+          </Button>
+        )}
+        {claudeAi && (
+          <>
+            <Button small variant="quiet" loading={offBusy} disabled={busy} aria-label={t('settings.connectors.claudeAi.off.label', { name: c.name })} onClick={() => setOff(orgId, c.name, true, setOffBusy, setError)}>
+              {t('settings.connectors.claudeAi.off')}
+            </Button>
+            <Button small variant="quiet" aria-label={t('settings.connectors.claudeAiLink.label', { name: c.name })} onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>
+              {t('settings.connectors.claudeAiLink')}
+            </Button>
+          </>
+        )}
+      </div>
     </li>
   );
+}
+
+/** Turns a claude.ai connector off or on for this org (main writes `deniedMcpServers` in the org's local settings). */
+function setOff(orgId: string, name: string, off: boolean, busy: (b: boolean) => void, fail: (text: string | null) => void): void {
+  busy(true);
+  fail(null);
+  api()
+    .setClaudeAiConnectorOff(orgId, name, off)
+    .then((r) => !r.ok && fail(r.error))
+    .catch((e: unknown) => fail(ipcReason(e)))
+    .finally(() => busy(false));
 }
 
 function PatternList({ items, empty }: { items: string[]; empty: string }) {
@@ -573,5 +609,227 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
         )}
       </Modal>
     </section>
+  );
+}
+
+
+/** "Connect a service": well-known services in one step (added at local scope in main, then the sign-in page opens). One at a time. */
+function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalConnector[]; loaded: LoadedConnector[] }) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<{ id: string; result: ConnectorEditResult } | null>(null);
+  const connect = (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    setOutcome(null);
+    api()
+      .connectCatalog(orgId, id)
+      .then((result) => setOutcome({ id, result }))
+      .catch((e: unknown) => setOutcome({ id, result: { ok: false, error: ipcReason(e) } }))
+      .finally(() => setBusyId(null));
+  };
+  return (
+    <section className="settings-group" aria-labelledby="conn-catalog">
+      <h4 className="setting-label" id="conn-catalog">
+        {t('settings.connectors.catalog')}
+      </h4>
+      <p className="setting-note muted">{t('settings.connectors.catalog.note')}</p>
+      <ul className="conn-catalog">
+        {CONNECTOR_CATALOG.map((e) => {
+          const connected = isCatalogConnected(e, local, loaded);
+          const mine = outcome?.id === e.id ? outcome.result : null;
+          return (
+            <li key={e.id} className="conn-catalog-item">
+              <div className="conn-catalog-text">
+                <span className="conn-name">{e.name}</span>
+                <span className="setting-note muted">{t(e.blurbKey)}</span>
+                {mine && !mine.ok && (
+                  <span className="error-text" role="alert">
+                    {mine.error}
+                  </span>
+                )}
+              </div>
+              {connected ? (
+                <span className="rule-chip">{t('settings.connectors.catalog.connected')}</span>
+              ) : (
+                <Button small variant="primary" loading={busyId === e.id} loadingLabel={t('settings.connectors.catalog.working')} disabled={busyId !== null} aria-label={t('settings.connectors.catalog.connect.label', { name: e.name })} onClick={() => connect(e.id)}>
+                  {t('settings.connectors.catalog.connect')}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {outcome?.result.ok && (
+        <p className="setting-note muted" role="status">
+          {t(`settings.connectors.edit.done.${outcome.result.restart}`)}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * claude.ai connectors in this org's chats: sign in, turn off for this org, remove on claude.ai; the ones turned off for this org
+ * with "Turn on"; and a form that adds a connector to the claude.ai account (behind a confirmation: it reaches every app of the account).
+ */
+function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: LoadedConnector[]; turnedOff: string[] }) {
+  const [form, setForm] = useState({ name: '', url: '' });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ name: string; url: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Extract<ClaudeAiAddResult, { ok: true }> | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+
+  const review = () => {
+    const v = validateWebSpec(form);
+    if (!v.ok) return setFormError(v.error);
+    setFormError(null);
+    setPending(null);
+    setConfirm({ name: v.name, url: v.url });
+  };
+  const go = () => {
+    if (!confirm || busy) return;
+    setBusy(true);
+    api()
+      .addConnectorToClaudeAi(orgId, confirm)
+      .then((r) => {
+        setConfirm(null);
+        if (r.ok) {
+          setPending(r);
+          setForm({ name: '', url: '' });
+        } else setFormError(r.error);
+      })
+      .catch((e: unknown) => {
+        setConfirm(null);
+        setFormError(ipcReason(e));
+      })
+      .finally(() => setBusy(false));
+  };
+  const check = () => {
+    setChecking(true);
+    setCheckError(null);
+    api()
+      .refreshConnectors(orgId)
+      .then((r) => (r.ok ? setPending(null) : setCheckError(r.error)))
+      .catch((e: unknown) => setCheckError(ipcReason(e)))
+      .finally(() => setChecking(false));
+  };
+
+  return (
+    <div className="conn-claudeai">
+      <h5 className="setting-sublabel">{t('settings.connectors.claudeAiBlock')}</h5>
+      <p className="setting-note muted">{t('settings.connectors.claudeAiBlock.note')}</p>
+      {loaded.length === 0 ? (
+        <p className="rule-empty muted">{t('settings.connectors.claudeAiBlock.none')}</p>
+      ) : (
+        <ul className="rule-list">
+          {loaded.map((c) => (
+            <LoadedRow key={c.name} c={c} orgId={orgId} local={[]} />
+          ))}
+        </ul>
+      )}
+      <h5 className="setting-sublabel">{t('settings.connectors.claudeAi.turnedOff')}</h5>
+      {turnedOff.length === 0 ? (
+        <p className="rule-empty muted">{t('settings.connectors.claudeAi.turnedOff.none')}</p>
+      ) : (
+        <ul className="rule-list">
+          {turnedOff.map((n) => (
+            <TurnedOffRow key={n} orgId={orgId} name={n} />
+          ))}
+        </ul>
+      )}
+      <h5 className="setting-sublabel">{t('settings.connectors.claudeAiAdd')}</h5>
+      <p className="setting-note muted">{t('settings.connectors.claudeAiAdd.note')}</p>
+      <form
+        className="conn-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          review();
+        }}
+      >
+        <label className="conn-field">
+          <span className="setting-note muted">{t('settings.connectors.claudeAiAdd.name')}</span>
+          <input className="input" type="text" maxLength={64} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label className="conn-field">
+          <span className="setting-note muted">{t('settings.connectors.claudeAiAdd.url')}</span>
+          <input className="input mono-input" type="text" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} spellCheck={false} placeholder="https://" />
+        </label>
+        {formError && (
+          <p className="error-text" role="alert">
+            {formError}
+          </p>
+        )}
+        <div className="conn-actions">
+          <Button small variant="primary" type="submit" disabled={busy || !form.name.trim() || !form.url.trim()}>
+            {t('settings.connectors.claudeAiAdd')}
+          </Button>
+        </div>
+      </form>
+      {pending && (
+        <div className="conn-pending" role="status">
+          <p className="setting-note">{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink')}</p>
+          <div className="conn-actions">
+            <Button small variant="primary" loading={checking} loadingLabel={t('settings.connectors.claudeAiAdd.checking')} onClick={check}>
+              {t('settings.connectors.claudeAiAdd.again')}
+            </Button>
+            {pending.confirmUrl && (
+              <Button small variant="quiet" onClick={() => void api().openExternal(pending.confirmUrl as string)}>
+                {t('settings.connectors.claudeAiAdd.reopen')}
+              </Button>
+            )}
+          </div>
+          {checkError && (
+            <p className="error-text" role="alert">
+              {checkError}
+            </p>
+          )}
+        </div>
+      )}
+      <Modal open={confirm !== null} onClose={() => !busy && setConfirm(null)} label={t('settings.connectors.claudeAiAdd.confirmTitle', { name: confirm?.name ?? '' })} role="alertdialog" describedBy="conn-claudeai-confirm-body">
+        {confirm && (
+          <div id="conn-claudeai-confirm-body" className="conn-confirm">
+            <h2>{t('settings.connectors.claudeAiAdd.confirmTitle', { name: confirm.name })}</h2>
+            <ul className="conn-confirm-list">
+              <li>{t('settings.connectors.confirm.name', { name: confirm.name })}</li>
+              <li>{t('settings.connectors.confirm.url', { url: redactUrl(confirm.url) })}</li>
+            </ul>
+            <p className="setting-note muted">{t('settings.connectors.claudeAiAdd.confirmBody')}</p>
+            <div className="row end">
+              <Button variant="quiet" disabled={busy} onClick={() => setConfirm(null)}>
+                {t('settings.connectors.edit.cancel')}
+              </Button>
+              <Button variant="primary" loading={busy} loadingLabel={t('settings.connectors.claudeAiAdd.working')} onClick={go}>
+                {t('settings.connectors.claudeAiAdd.confirm')}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+/** A claude.ai connector turned off for this org, with "Turn on". */
+function TurnedOffRow({ orgId, name }: { orgId: string; name: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li className="rule-row conn-loaded">
+      <div className="conn-loaded-main">
+        <code className="rule-text">{name}</code>
+        {error && (
+          <span className="error-text" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+      <div className="conn-row-actions">
+        <Button small variant="quiet" loading={busy} aria-label={t('settings.connectors.claudeAi.on.label', { name })} onClick={() => setOff(orgId, name, false, setBusy, setError)}>
+          {t('settings.connectors.claudeAi.on')}
+        </Button>
+      </div>
+    </li>
   );
 }
