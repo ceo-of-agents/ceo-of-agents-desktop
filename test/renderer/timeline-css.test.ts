@@ -20,6 +20,15 @@ describe('timeline.css', () => {
     expect(rule(".tl-dock[data-mode='docked'][data-open='true']")).toMatch(/width:\s*var\(--w-timeline-panel\)/);
     expect(rule('.tl-panel')).toMatch(/width:\s*var\(--w-timeline-panel\)/);
   });
+  it('marks matches with the teal chip and styles the tooltip from the tokens', () => {
+    expect(rule('.tl-hit mark')).toMatch(/background:\s*var\(--chip-teal\)/);
+    expect(rule('.tl-hit mark')).toMatch(/color:\s*var\(--text\)/);
+    expect(rule('.tl-tip')).toMatch(/position:\s*fixed/);
+    expect(rule('.tl-tip')).toMatch(/background:\s*var\(--bg-raised\)/);
+    expect(rule('.tl-tip')).toMatch(/box-shadow:\s*var\(--shadow-pop\)/);
+    expect(rule('.tl-search')).toMatch(/background:\s*var\(--bg\)/);
+    expect(rule('.tl-search:focus-within')).toMatch(/outline:\s*var\(--focus-ring\)/);
+  });
   it('turns the transitions and the tint animation off under reduced motion', () => {
     const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(css)?.[1] ?? '';
     expect(reduced).toMatch(/transition:\s*none/);

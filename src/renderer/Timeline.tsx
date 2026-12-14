@@ -1,21 +1,36 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { localDayOf } from '../shared/chapters';
 import type { PeriodSummaries } from '../shared/periods';
 import { tl, type TimelineLocale } from '../shared/strings';
 import { buildTimeline, isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
 import { fmtRange, fmtShortDate, shortcutText } from '../shared/timeline-format';
-import { ChevronRight, ChevronsLeft, ChevronsRight } from './icons';
+import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
+import type { ThreadEntry } from '../shared/types';
+import { ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from './icons';
 import { isMac } from './platform';
 import { autoOpenChild, chainFor, defaultOpenIds, inertProps, openStateOf } from './timeline-logic';
 import type { TimelinePanel } from './useTimelinePanel';
 
 /** How long the tint on a topic found after opening the panel stays. */
 export const FOUND_MS = 1400;
+/** How long the pointer rests on a column button before its tooltip shows. */
+export const TIP_HOVER_MS = 300;
+/** The search box of the panel; focus it with `focusTimelineSearch`. */
+export const TIMELINE_SEARCH_SELECTOR = '.tl-search-input';
+
+/** Puts the cursor in the timeline's search box (the panel must be open). */
+export function focusTimelineSearch(): void {
+  document.querySelector<HTMLInputElement>(TIMELINE_SEARCH_SELECTOR)?.focus();
+}
 
 interface Props {
   orgId: string;
   topics: TimelineTopic[];
   periods: PeriodSummaries;
+  /** The whole chat log and the topic that owns each message: the search reads these, not the rows on screen. */
+  entries: ThreadEntry[];
+  owners: ReadonlyMap<string, string>;
   locale: TimelineLocale;
   /** The slug of the topic the reader is looking at (today: the owner of the newest message). Marks its rows and tells where the open panel scrolls. */
   inViewSlug: string | null;
@@ -57,6 +72,45 @@ function TopicRow({ topic, ctx }: { topic: TimelineTopic; ctx: RowsCtx }) {
           <span>{tl(locale, 'timeline.resumedFrom', { title: earlier.title })}</span>
         </button>
       )}
+    </li>
+  );
+}
+
+/** The text with its matches wrapped in `mark`. Ranges are sorted and do not overlap. */
+function marked(text: string, ranges: Range[]): ReactNode {
+  if (ranges.length === 0) return text;
+  const out: ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([a, b], i) => {
+    if (a > at) out.push(text.slice(at, a));
+    out.push(<mark key={i}>{text.slice(a, b)}</mark>);
+    at = b;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <Fragment>{out}</Fragment>;
+}
+
+function HitRow({ hit, locale, onOpen }: { hit: SearchHit; locale: TimelineLocale; onOpen(hit: SearchHit): void }) {
+  const s = hit.snippet;
+  return (
+    <li className="tl-item" data-topic-id={hit.topicId}>
+      <button type="button" className="tl-row tl-hit" onClick={() => onOpen(hit)}>
+        <span className="tl-label">{marked(hit.title, hit.titleRanges)}</span>
+        <span className="tl-where">{hit.where}</span>
+        {s && (
+          <span className="tl-snip">
+            {s.kind === 'message' ? (
+              <>
+                <strong>{s.who === 'you' ? tl(locale, 'timeline.you') : `${s.author}:`}</strong> {s.cutStart && '…'}
+                {marked(s.text, s.ranges)}
+                {s.cutEnd && '…'}
+              </>
+            ) : (
+              marked(s.text, s.ranges)
+            )}
+          </span>
+        )}
+      </button>
     </li>
   );
 }
@@ -112,9 +166,9 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
 /**
  * The chat timeline: a slim column of period buttons, and the panel with the period tree. The column and the panel are one element that grows
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
- * The search box goes between the header and the list (see the marker below).
+ * The search box sits between the header and the list; its results replace the tree.
  */
-export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, onJump }: Props) {
+export function Timeline({ orgId, topics, periods, entries, owners, locale, inViewSlug, panel, onJump }: Props) {
   const panelId = useId();
   const today = localDayOf(new Date()) ?? '';
   const nodes = useMemo(() => buildTimeline(topics, today, locale, periods), [topics, today, locale, periods]);
@@ -130,6 +184,52 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
 
   const dockRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Search: the box holds `query`; the results follow it after a short pause.
+  const [query, setQuery] = useState('');
+  const [applied, setApplied] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => {
+    if (!query.trim()) {
+      setApplied('');
+      return;
+    }
+    const id = setTimeout(() => setApplied(query), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(id);
+  }, [query]);
+  useEffect(() => setShowAll(false), [applied]);
+  const result = useMemo(() => searchChat({ entries, owners, topics, tree: nodes, locale }, applied), [entries, owners, topics, nodes, locale, applied]);
+  const paged = result ? pageHits(result, showAll) : null;
+  const clearSearch = () => {
+    setQuery('');
+    setApplied('');
+    inputRef.current?.focus();
+  };
+  const openHit = (hit: SearchHit) => {
+    const topic = topicsById.get(hit.topicId);
+    if (topic) onJump({ ...topic, startEntryId: hit.targetEntryId });
+  };
+
+  // Tooltip of a column button: at once on keyboard focus, after a rest on hover; never while the panel is open.
+  const [tip, setTip] = useState<{ node: TimelineNode; left: number; top: number } | null>(null);
+  const tipId = useId();
+  const tipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(tipTimer.current), []);
+  const showTip = (node: TimelineNode, btn: HTMLElement, delay: number) => {
+    clearTimeout(tipTimer.current);
+    const place = () => {
+      const rail = railRef.current?.getBoundingClientRect();
+      setTip({ node, left: (rail?.right ?? 0) + 8, top: Math.max(8, btn.getBoundingClientRect().top - 4) });
+    };
+    if (delay === 0) place();
+    else tipTimer.current = setTimeout(place, delay);
+  };
+  const hideTip = useCallback(() => {
+    clearTimeout(tipTimer.current);
+    setTip(null);
+  }, []);
 
   // Opening the panel opens the rows that hold the topic in view (and the period a column button asked for), then scrolls there.
   const handled = useRef(-1);
@@ -174,6 +274,17 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
     }
   }, [pending]);
 
+  // Opened by a click or a key: the cursor goes to the search box.
+  const focused = useRef(0);
+  useLayoutEffect(() => {
+    if (!panelOpen || !request.focusSearch || request.nonce === focused.current) return;
+    focused.current = request.nonce;
+    inputRef.current?.focus({ preventScroll: true });
+  }, [panelOpen, request]);
+  useEffect(() => {
+    if (panelOpen) hideTip();
+  }, [panelOpen, hideTip]);
+
   // A floating panel closes on a press outside the column and the panel.
   const { mode, closePanel } = panel;
   useEffect(() => {
@@ -217,12 +328,13 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
       data-instant={panel.instant ? 'true' : undefined}
     >
       <aside
+        ref={railRef}
         className="tl-rail"
         aria-label={tl(locale, 'timeline.columnLabel')}
         {...inertProps(panel.open)}
         onClick={(e) => {
           // A press on empty column space opens the panel too.
-          if (!(e.target as HTMLElement).closest('button')) panel.openPanel();
+          if (!(e.target as HTMLElement).closest('button')) panel.openPanel(undefined, true);
         }}
       >
         <ul className="tl-rail-list">
@@ -233,7 +345,12 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
                 className="tl-rail-btn"
                 aria-label={n.ariaLabel ?? n.name}
                 aria-current={chainSet.has(n.id) ? 'true' : undefined}
-                onClick={() => panel.openPanel(n.id)}
+                aria-describedby={tip?.node.id === n.id && !panel.open ? tipId : undefined}
+                onClick={() => panel.openPanel(n.id, true)}
+                onFocus={(e) => showTip(n, e.currentTarget, 0)}
+                onBlur={hideTip}
+                onMouseEnter={(e) => showTip(n, e.currentTarget, TIP_HOVER_MS)}
+                onMouseLeave={hideTip}
               >
                 {(n.rail?.lines ?? [n.name]).map((line, i) => (
                   <span key={i} className="tl-rail-line">
@@ -251,7 +368,7 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
           aria-expanded={panel.open}
           aria-controls={panelId}
           aria-keyshortcuts={isMac() ? 'Meta+J' : 'Control+J'}
-          onClick={() => panel.openPanel()}
+          onClick={() => panel.openPanel(undefined, true)}
         >
           <ChevronsRight />
         </button>
@@ -264,15 +381,63 @@ export function Timeline({ orgId, topics, periods, locale, inViewSlug, panel, on
           <h2 className="tl-title">{tl(locale, 'timeline.title')}</h2>
           <span className="tl-hint">{shortcut}</span>
         </div>
-        {/* Search box slot: the whole-chat search sits here, between the header and the list. */}
+        <div className="tl-search">
+          <span className="tl-search-icon" aria-hidden="true">
+            <Search size={16} />
+          </span>
+          <input
+            ref={inputRef}
+            type="text"
+            className="tl-search-input"
+            value={query}
+            placeholder={tl(locale, 'timeline.searchPlaceholder')}
+            aria-label={tl(locale, 'timeline.searchPlaceholder')}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button type="button" className="tl-search-clear" aria-label={tl(locale, 'timeline.searchClear')} onClick={clearSearch}>
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <p className="tl-status" role="status" aria-live="polite" data-empty={result && result.total === 0 ? 'true' : undefined}>
+          {result ? (result.total === 0 ? searchEmptyText(applied, locale) : searchStatusText(result.total, locale)) : ''}
+        </p>
         <div className="tl-list" ref={listRef} data-instant={pending || panel.instant ? 'true' : undefined}>
-          <ul className="tl-tree">
-            {nodes.map((n) => (
-              <PeriodRow key={n.id} node={n} depth={0} parent={null} ctx={ctx} />
-            ))}
-          </ul>
+          {paged ? (
+            <ul className="tl-hits">
+              {paged.shown.map((h) => (
+                <HitRow key={h.topicId} hit={h} locale={locale} onOpen={openHit} />
+              ))}
+              {paged.more > 0 && (
+                <li className="tl-item">
+                  <button type="button" className="tl-more" onClick={() => setShowAll(true)}>
+                    {showMoreText(paged.more, locale)}
+                  </button>
+                </li>
+              )}
+            </ul>
+          ) : (
+            <ul className="tl-tree">
+              {nodes.map((n) => (
+                <PeriodRow key={n.id} node={n} depth={0} parent={null} ctx={ctx} />
+              ))}
+            </ul>
+          )}
         </div>
       </div>
+      {tip &&
+        !panel.open &&
+        createPortal(
+          <div id={tipId} role="tooltip" className="tl-tip" style={{ left: tip.left, top: tip.top }}>
+            <span className="tl-tip-name">{tip.node.name}</span>
+            <span className="tl-tip-sum">{tip.node.summary}</span>
+            <span className="tl-tip-meta">{tip.node.meta}</span>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

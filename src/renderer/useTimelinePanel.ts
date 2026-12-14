@@ -5,6 +5,8 @@ import { timelineMode, type TimelineMode } from './timeline-logic';
 export interface OpenRequest {
   nonce: number;
   periodId: string | null;
+  /** Move focus to the search box once the panel shows (a click or key opened it, not a restore at launch). */
+  focusSearch: boolean;
 }
 
 export interface TimelinePanel {
@@ -13,8 +15,8 @@ export interface TimelinePanel {
   /** True for a moment after the mode changed: the layout switches without animation. */
   instant: boolean;
   request: OpenRequest;
-  /** Opens the panel (and the given period when it comes from a column button). */
-  openPanel(periodId?: string): void;
+  /** Opens the panel (and the given period when it comes from a column button); `focusSearch` puts the cursor in the search box. */
+  openPanel(periodId?: string, focusSearch?: boolean): void;
   closePanel(): void;
   toggle(): void;
   /** A jump to a topic was made: the floating panel closes, the docked one stays. */
@@ -43,11 +45,11 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
   const mode = timelineMode(width, rightPanelOpen);
 
   const [choice, setChoice] = useState<boolean | null>(() => (saved === true && mode === 'docked' ? true : null));
-  const [request, setRequest] = useState<OpenRequest>({ nonce: 0, periodId: null });
+  const [request, setRequest] = useState<OpenRequest>({ nonce: 0, periodId: null, focusSearch: false });
   const nonce = useRef(0);
-  const ask = useCallback((periodId: string | null) => {
+  const ask = useCallback((periodId: string | null, focusSearch = false) => {
     nonce.current += 1;
-    setRequest({ nonce: nonce.current, periodId });
+    setRequest({ nonce: nonce.current, periodId, focusSearch });
   }, []);
   // The saved value can arrive after the first render (settings load later): restore it once, if the reader has not chosen yet.
   useEffect(() => {
@@ -73,8 +75,8 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
   const latest = useRef({ open, persist });
   latest.current = { open, persist };
   const openPanel = useCallback(
-    (periodId?: string) => {
-      ask(periodId ?? null);
+    (periodId?: string, focusSearch = false) => {
+      ask(periodId ?? null, focusSearch);
       if (!latest.current.open) {
         setChoice(true);
         latest.current.persist(true);

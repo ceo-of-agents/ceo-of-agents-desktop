@@ -1550,7 +1550,7 @@ export function ThreadView(p: Props) {
       </div>
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} periods={chInfo?.periods ?? EMPTY_PERIOD_SUMMARIES} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} />,
+          <Timeline orgId={p.orgId} topics={topics} periods={chInfo?.periods ?? EMPTY_PERIOD_SUMMARIES} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} />,
           p.timelineSlot,
         )}
       {p.isCos && (
