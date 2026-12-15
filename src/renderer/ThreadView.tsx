@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
@@ -35,6 +35,7 @@ import { READING_OFFSET, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
 import { useTimelineShortcut } from './timeline-shortcut';
 import { stripMarkdown } from './markdown-safety';
+import { copyTextWithQuotes, placeQuotes, splitQuoteMarkers, type PlacedQuotes } from './quote-markers';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
   replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
@@ -282,6 +283,48 @@ interface EntryProps {
   onReply?(entryId: string): void;
 }
 
+const noGo = (): void => undefined;
+
+/** One answered message as a quote button: the first line, the whole text as tooltip; a click goes to the message. */
+function QuoteButton({ quote, onGo }: { quote: AnsweredMessage; onGo(id: string): void }) {
+  return (
+    <button type="button" className="reply-quote" title={quote.full} aria-label={t('thread.quote.open', { text: quote.line })} onClick={() => onGo(quote.id)}>
+      <span className="reply-quote-text">{quote.line}</span>
+    </button>
+  );
+}
+
+/**
+ * A reply whose text has quote markers (`quote-markers.ts`): the quotes no marker claimed at the top, then the lead and each section with
+ * its quote right above it (clickable when the marker names an answered message, else the model's label as a plain line). `summary` sits
+ * between the top quotes and the text, as in a reply without markers.
+ */
+function QuotedSections({ placed, onGo, summary }: { placed: PlacedQuotes; onGo(id: string): void; summary?: ReactNode }) {
+  return (
+    <>
+      {placed.top.length > 0 && <ReplyQuote quotes={placed.top} onGo={onGo} />}
+      {summary}
+      {placed.lead !== '' && (
+        <div className="text md">
+          <Markdown text={placed.lead} itemCodes />
+        </div>
+      )}
+      {placed.sections.map((s, i) => (
+        <Fragment key={i}>
+          <div className="reply-quotes reply-quotes-inline">
+            {s.quote ? <QuoteButton quote={s.quote} onGo={onGo} /> : <div className="reply-quote reply-quote-static"><span className="reply-quote-text">{s.label}</span></div>}
+          </div>
+          {s.text !== '' && (
+            <div className="text md">
+              <Markdown text={s.text} itemCodes />
+            </div>
+          )}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /**
  * The user messages a reply answers, as quotes at the top of the reply: the first line of each, cut by CSS, the whole text in the
  * tooltip; a click goes to that message. Up to two are listed; more fold into "N messages" that opens the list.
@@ -289,11 +332,7 @@ interface EntryProps {
 function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: string): void }) {
   const [open, setOpen] = useState(false);
   const fold = quotes.length > QUOTE_LISTED;
-  const item = (q: AnsweredMessage) => (
-    <button key={q.id} type="button" className="reply-quote" title={q.full} aria-label={t('thread.quote.open', { text: q.line })} onClick={() => onGo(q.id)}>
-      <span className="reply-quote-text">{q.line}</span>
-    </button>
-  );
+  const item = (q: AnsweredMessage) => <QuoteButton key={q.id} quote={q} onGo={onGo} />;
   if (!fold) return <div className="reply-quotes">{quotes.map(item)}</div>;
   const count = quotes.length;
   return (
@@ -343,27 +382,37 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           )}
         </div>
       );
-    case 'assistant':
+    case 'assistant': {
+      // Quote markers in the text (after the chapter marker is cut): each quote goes above the part that answers it.
+      const split = splitQuoteMarkers(marked ? withoutMarker(entry.text) : entry.text);
+      const placed = split.sections.length > 0 ? placeQuotes(split, quotes) : null;
       return (
         // With a summary the swap from the live line is the summary's own 180 ms fade; the text was already on screen.
         <div className={`msg assistant${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${activity ? '' : enter}`}>
           <MsgAvatar who={avatars?.self} name={entry.author || speaker} />
           {old && <OldActions entry={entry} canReply={!!canReply} onReply={onReply ?? (() => undefined)} />}
           {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
-          {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
-          {activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />}
-          {(!marked || withoutMarker(entry.text) !== '') && (
-            <div className="text md">
-              <Markdown text={marked ? withoutMarker(entry.text) : entry.text} itemCodes />
-            </div>
+          {placed ? (
+            <QuotedSections placed={placed} onGo={onGo} summary={activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />} />
+          ) : (
+            <>
+              {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
+              {activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />}
+              {(!marked || withoutMarker(entry.text) !== '') && (
+                <div className="text md">
+                  <Markdown text={marked ? withoutMarker(entry.text) : entry.text} itemCodes />
+                </div>
+              )}
+            </>
           )}
           {entry.text && !old && (
             <div className="msg-actions">
-              <CopyButton text={entry.text} label={t('copy.message')} />
+              <CopyButton text={copyTextWithQuotes(entry.text, quotes)} label={t('copy.message')} />
             </div>
           )}
         </div>
       );
+    }
     case 'activity':
       // A turn that wrote no message (it failed or said nothing): the summary still sits under the name line.
       return (
@@ -832,6 +881,12 @@ export function ThreadView(p: Props) {
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
   const baseRows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
+  // The reply being written: markers already in the text show as plain quotes (it answers no known messages yet).
+  const streamText = thread?.streaming;
+  const streamPlaced = useMemo(() => {
+    const split = streamText ? splitQuoteMarkers(streamText) : null;
+    return split && split.sections.length > 0 ? placeQuotes(split, undefined) : null;
+  }, [streamText]);
 
   // ----- chapters (the chief of staff chat only) -----
   const itemCtx = useContext(ItemCodeContext);
@@ -1428,11 +1483,13 @@ export function ThreadView(p: Props) {
                       permissionPending={permissions.some((x) => !x.leaving && !isQuestionRequest(x.item))}
                       questionPending={permissions.some((x) => !x.leaving && isQuestionRequest(x.item))}
                     />}
-                  {thread.streaming && (
+                  {thread.streaming && (streamPlaced ? (
+                    <QuotedSections placed={streamPlaced} onGo={noGo} />
+                  ) : (
                     <div className="text md">
                       <Markdown text={thread.streaming} itemCodes />
                     </div>
-                  )}
+                  ))}
                 </div>
               </div>
             )}

@@ -75,6 +75,10 @@
 .reply-quote:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .reply-quote-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-quote-fold { border-left-color: var(--connector); }
+/* A quote above one part of the reply: room above it after the text before. A static one (the marker names no message) is a label, not a control. */
+.reply-quotes-inline { margin-top: var(--sp-4); }
+.reply-quote-static { cursor: default; }
+.reply-quote-static:hover { color: var(--text-2); background: none; }
 /* The message a jump led to: its whole row takes the tint and fades once (the text stays above 4.5:1 on the peak, see test/renderer/flash-contrast.test.ts). */
 .row-wrap.flash { border-radius: var(--r-m); animation: row-flash 1.8s var(--ease-draw) both; }
 @keyframes row-flash { 0% { background: var(--chip-violet); } 100% { background: transparent; } }
