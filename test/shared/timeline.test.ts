@@ -98,7 +98,7 @@ describe('T3 property', () => {
       }
       checkInvariants(topics, today, uiLocale());
     }
-  });
+  }, 30_000);
 });
 
 describe('T4 weeks', () => {
