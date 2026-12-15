@@ -57,6 +57,8 @@ export function topicsFromChapters(chapters: Chapter[], entries: ThreadEntry[], 
       }
     }
     if (!start || !end) continue;
+    // Card dates only ever move the last day later (a reused card keeps an old `opened`); a missing or invalid date is skipped.
+    for (const d of [c.card?.updated, c.card?.lineAsOf]) if (isRealDate(d) && d > end) end = d;
     if (end < start) [start, end] = [end, start];
     const card = c.card;
     const bf = backfillBySlug.get(c.slug);
@@ -234,7 +236,7 @@ function monthNode(ctx: Ctx, y: number, m0: number, topics: TimelineTopic[], top
   } else {
     const byWeek = new Map<string, TimelineTopic[]>();
     for (const t of topics) {
-      const mon = weekMonday(t.start);
+      const mon = weekMonday(t.end);
       const list = byWeek.get(mon);
       if (list) list.push(t);
       else byWeek.set(mon, [t]);
@@ -400,7 +402,13 @@ function buildUnit(ctx: Ctx, u: Unit, mondays: [string, string]): TimelineNode {
   }
 }
 
-/** The top-level rows of the timeline, newest first: at most 6, built by the rules of the spec. Same input and `today` always give the same output. */
+/**
+ * The top-level rows of the timeline, newest first: at most 6, built by the rules of the spec.
+ * Placement rule: a topic sits once, in the period of its latest activity (`end`), never of its start. `end` is the last day of
+ * an entry the chat log gives the topic, or the card's `updated` / `line_as_of`, whichever is latest, so a topic opened last
+ * month and resumed today is shown today. `start` (the opening day) is kept for display only.
+ * Same input and `today` always give the same output.
+ */
 export function buildTimeline(topics: TimelineTopic[], today: string, locale: TimelineLocale, periods?: PeriodSummaries): TimelineNode[] {
   const ctx: Ctx = { today, todayYear: yearOf(today), todayMonth: m0Of(today), locale, periods };
   const w0 = weekMonday(today);
@@ -409,13 +417,13 @@ export function buildTimeline(topics: TimelineTopic[], today: string, locale: Ti
   const lastWeek: TimelineTopic[] = [];
   const byMonth = new Map<string, { y: number; m0: number; topics: TimelineTopic[] }>();
   for (const t of topics) {
-    if (t.start >= w0) thisWeek.push(t);
-    else if (t.start >= w1) lastWeek.push(t);
+    if (t.end >= w0) thisWeek.push(t);
+    else if (t.end >= w1) lastWeek.push(t);
     else {
-      const key = t.start.slice(0, 7);
+      const key = t.end.slice(0, 7);
       const m = byMonth.get(key);
       if (m) m.topics.push(t);
-      else byMonth.set(key, { y: yearOf(t.start), m0: m0Of(t.start), topics: [t] });
+      else byMonth.set(key, { y: yearOf(t.end), m0: m0Of(t.end), topics: [t] });
     }
   }
   const weeks: Unit[] = [];
