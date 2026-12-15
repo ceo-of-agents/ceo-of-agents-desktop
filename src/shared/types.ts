@@ -468,6 +468,8 @@ export type PermissionDecision = 'allow' | 'always' | 'deny';
 export interface ClaudeStatus {
   found: boolean;
   path: string | null;
+  /** `path` with links resolved (set when it differs): tells how Claude Code was installed. */
+  realPath?: string;
   version: string | null;
   supported: boolean;
   /** Human-readable supported range, for example ">=2.1.326 <2.2.0". */
@@ -818,6 +820,9 @@ export interface LocalConnector {
   target: string;
 }
 
+/** What "Update for me" did: `error` is the plain reason, `detail` the full output for "Copy details". */
+export type ClaudeUpdateResult = { ok: true } | { ok: false; error: string; detail?: string };
+
 /** What an add, a remove or a sign-in did. `restart`: `done` (the org's chats restarted), `queued` (they restart when their work ends) or `skipped` (the user chose not to interrupt; the change applies at the next start). */
 export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true };
 
@@ -1025,6 +1030,8 @@ export interface CoaApi {
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
   installPlugin(orgId: OrgId): Promise<void>;
+  /** "Update for me": runs `claude update` (native installs only; main decides, not the caller). The caller checks the prerequisites again afterwards. */
+  updateClaude(): Promise<ClaudeUpdateResult>;
   /** The app's own update status (checks GitHub at most once an hour; `force` skips that cache). Changes arrive as `app-update` events. */
   getAppUpdate(force?: boolean): Promise<AppUpdateStatus>;
   /** "Update app": downloads and stages the newest release, then asks the app to quit through the usual quit path (handover check, run guard). The new version is installed when the app exits. While one is staged, calling it again only asks to quit again. */

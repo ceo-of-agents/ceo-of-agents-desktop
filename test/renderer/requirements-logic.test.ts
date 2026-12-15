@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import type { PrereqStatus, SignInState } from '../../src/shared/types';
-import { CLAUDE_INSTALL_URL, GIT_WINDOWS_URL, requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
+import { CLAUDE_INSTALL_URL, CLAUDE_UPDATE_URL, GIT_WINDOWS_URL, requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
 
 const table = en as Record<string, string>;
 const idle: SignInState = { running: false, url: null, error: null };
@@ -35,7 +35,8 @@ describe('requirement rows', () => {
   it('reports all the failures together, not one at a time', () => {
     const rows = requirementRows(input({ claude: { ...good.claude, found: false, supported: false }, signedIn: null, git: { found: false, version: null, devToolsMissing: false }, plugin: null }));
     expect(requirementsMet(rows)).toBe(false);
-    expect(requirementsLeft(rows).map((r) => r.id)).toEqual(['claude', 'signin', 'git', 'plugin']);
+    // Sign-in and the add-on only wait for Claude Code: one fix clears them, so they are not counted.
+    expect(requirementsLeft(rows).map((r) => r.id)).toEqual(['claude', 'git']);
   });
   it('Claude Code missing: the Windows text and install guide; the npm shim case has its own text', () => {
     const missing = { claude: { found: false, path: null, version: null, supported: false, range: '' } };
@@ -78,5 +79,66 @@ describe('requirement rows', () => {
   it('a recheck shows Checking on rows that are not done', () => {
     expect(byId(input({ signedIn: false }, { rechecking: true })).signin.mark).toBe('checking');
     expect(byId(input({}, { rechecking: true })).claude.mark).toBe('done');
+  });
+
+  describe('Claude Code outside the supported range, with the add-on read before any org exists', () => {
+    const old = { claude: { found: true, path: '/Users/me/.local/bin/claude', version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' }, plugin: null };
+    const unreachable = { ok: false, error: 'The ceo-of-agents plugin is not installed on this computer yet.' };
+
+    it('too old: says update with the plain minimum, shows the command and the update guide', () => {
+      const r = byId(input(old, { pluginReady: unreachable })).claude;
+      expect(r.textKey).toBe('claude.unsupported');
+      expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326' });
+      expect(r.update).toEqual({ command: 'claude update', native: true });
+      expect(r.link).toEqual({ url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' });
+      expect(table['claude.unsupported']).not.toMatch(/<|>=/);
+    });
+    it('too old: the add-on waits, with no failure or internet text, and one thing is left', () => {
+      const rows = requirementRows(input(old, { pluginReady: unreachable }));
+      const addon = rows.find((x) => x.id === 'plugin')!;
+      expect(addon.mark).toBe('waiting');
+      expect(addon.textKey).toBe('req.plugin.waitingUpdate');
+      expect(addon.statusKey).toBe('req.plugin.waitsForClaude');
+      expect(table[addon.textKey]).toMatch(/updated/);
+      expect(`${table[addon.textKey]} ${table[addon.statusKey!]}`).not.toMatch(/internet|not installed/i);
+      expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['claude']);
+      expect(requirementsMet(rows)).toBe(false);
+    });
+    it('Homebrew and npm installs get their own command and cannot be updated by the app', () => {
+      const brew = byId(input({ claude: { ...old.claude, path: '/opt/homebrew/bin/claude' } })).claude;
+      expect(brew.update).toEqual({ command: 'brew upgrade claude-code', native: false });
+    });
+    it('too new: the app is behind; no update command and no install link', () => {
+      const r = byId(input({ ...old, claude: { ...old.claude, version: '2.3.0' } }, { pluginReady: unreachable })).claude;
+      expect(r.textKey).toBe('claude.tooNew');
+      expect(r.update).toBeUndefined();
+      expect(r.link).toBeNull();
+      expect(table['claude.tooNew']).toMatch(/Update this app/);
+    });
+    it('unreadable version: asks for an update too', () => {
+      const r = byId(input({ claude: { ...old.claude, version: null } })).claude;
+      expect(r.textKey).toBe('claude.unreadable');
+      expect(r.update?.command).toBe('claude update');
+    });
+  });
+  it('Claude Code missing: install text, the add-on waits (not failed), one thing left', () => {
+    const missing = { claude: { found: false, path: null, version: null, supported: false, range: '>=2.1.326 <2.2.0' }, signedIn: null, plugin: null };
+    const rows = requirementRows(input(missing, { pluginReady: { ok: false, error: 'Claude Code is not installed yet.' } }));
+    const addon = rows.find((x) => x.id === 'plugin')!;
+    expect(rows.find((x) => x.id === 'claude')!.textKey).toBe('req.claude.missing');
+    expect(addon.mark).toBe('waiting');
+    expect(addon.textKey).toBe('prereq.plugin.waiting');
+    expect(table[addon.textKey]).toBe('Checked once Claude Code is installed.');
+    expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['claude']);
+    expect(requirementsMet(rows)).toBe(false);
+  });
+  it('Claude Code fine and the add-on cannot be read: the add-on fails with its own text, no internet hint, and counts', () => {
+    const rows = requirementRows(input({ plugin: null }, { pluginReady: { ok: false, error: 'Could not read the plugin catalog' } }));
+    const addon = rows.find((x) => x.id === 'plugin')!;
+    expect(addon.mark).toBe('failed');
+    expect(addon.textKey).toBe('req.plugin.failed');
+    expect(addon.waitsOnClaude).toBeUndefined();
+    expect(table['req.plugin.failed']).not.toMatch(/internet/i);
+    expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['plugin']);
   });
 });

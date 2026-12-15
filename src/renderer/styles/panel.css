@@ -15,6 +15,7 @@
 .check-state.failed { color: var(--status-error); }
 .check-purpose { font-weight: 500; color: var(--text); }
 .check-body .check-actions { margin-top: var(--sp-2); }
+.req-command { display: block; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-meta); overflow-wrap: anywhere; user-select: all; }
 .checklist .btn { flex: none; }
 /* The 20 px status mark: a disc with an ink glyph (done, needs your action, failed), the teal spinner, or a ring. */
 .mark20 { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; border-radius: 50%; color: var(--ink); font: 700 12px / 1 var(--sans); }

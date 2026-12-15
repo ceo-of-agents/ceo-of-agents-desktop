@@ -11,7 +11,7 @@ import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bun
 import { dialog } from 'electron';
 import { SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
-import type { OrgSummary } from '../../src/shared/types';
+import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
 import { FAKE_ORG, waitFor } from '../org/helpers';
 
@@ -47,7 +47,7 @@ const runner: Runner = (cmd, args, opts) => {
   return run(cmd, args, opts);
 };
 
-function make(over: { canStart?: () => string | null; claude?: string | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner } = {}): SetupManager {
+function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner } = {}): SetupManager {
   const spawner: Spawner = (_c, a, opts) => {
     spawns++;
     return spawn(process.execPath, [FAKE_ORG, ...a], { ...opts, env: { ...process.env, FAKE_LOG: log, FAKE_REPLY: 'done', FAKE_DELAY_MS: String(over.delayMs ?? 0) } });
@@ -59,6 +59,7 @@ function make(over: { canStart?: () => string | null; claude?: string | null; de
     nodePath: 'node',
     emit: (e) => events.push(e),
     claudePath: () => (over.claude === undefined ? 'claude' : over.claude),
+    claudeStatus: () => over.status ?? null,
     canStart: over.canStart ?? (() => null),
     addFromFolder: over.addFromFolder ?? (() => null),
     runner: over.runner ?? runner,
@@ -103,6 +104,18 @@ describe('SetupManager', () => {
     expect(await make({ claude: null }).start(answers(), folder)).toHaveProperty('error');
   });
 
+  it('data(): an installed but unsupported Claude Code is not reported as missing; a missing one is; signed out still reads', async () => {
+    const range = '>=2.1.326 <2.2.0';
+    const old = await make({ claude: null, status: { found: true, path: '/x/claude', version: '2.1.248', supported: false, range } }).data();
+    expect(old).toHaveProperty('error');
+    expect((old as { error: string }).error).toContain('2.1.248');
+    expect((old as { error: string }).error).toContain('2.1.326 or newer');
+    expect((old as { error: string }).error).not.toContain('not installed');
+    const missing = await make({ claude: null, status: { found: false, path: null, version: null, supported: false, range } }).data();
+    expect((missing as { error: string }).error).toContain('not installed');
+    const signedOut = await make({ claude: null, status: { found: true, path: 'claude', version: '2.1.330', supported: true, range } }).data();
+    expect(signedOut).not.toHaveProperty('error');
+  });
   it('writes the answers file (mode 600) and sends the init-fleet call as the first message', async () => {
     const r = await manager.start(answers(), folder);
     expect('runId' in r).toBe(true);

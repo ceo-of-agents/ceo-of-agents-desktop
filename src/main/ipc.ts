@@ -17,6 +17,7 @@ import { DEV } from './config';
 import { SkillsService } from './skills/service';
 import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
+import { updateClaude } from './system/claude-update';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
 import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
@@ -282,6 +283,7 @@ export function registerIpc(d: IpcDeps): void {
     });
     flow.start(claude);
   });
+  h('updateClaude', () => updateClaude(d.orgs.lastPrereq()?.claude));
   h('cancelSignIn', () => {
     signIn?.cancel();
     signIn = null;

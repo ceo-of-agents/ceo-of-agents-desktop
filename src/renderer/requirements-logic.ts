@@ -1,5 +1,6 @@
 // The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
 // Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
+import { claudeFit, rangeMinimum, updateCommandFor, type UpdateCommand } from '../shared/claude-update';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import type { PrereqId } from './logic';
 import { prereqMark, type PrereqMark } from './panel-logic';
@@ -35,16 +36,29 @@ export interface Requirement {
   textVars: Record<string, string | number>;
   /** A link that fixes it (opened in the browser). */
   link: { url: string; labelKey: string } | null;
+  /** Claude Code only, when it is installed but too old (or its version is unreadable): the command that updates it. */
+  update?: UpdateCommand;
+  /** Replaces the status words of the mark (for example "Waits for Claude Code"). */
+  statusKey?: string;
+  /** The row is waiting only because Claude Code is not ready: it is not a fix of its own and does not count as a thing left. */
+  waitsOnClaude?: boolean;
 }
 
 export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
+export const CLAUDE_UPDATE_URL = 'https://code.claude.com/docs/en/setup#update-claude-code';
 export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
 
-function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
+function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update'> {
   const { claude } = p;
   const link = { url: CLAUDE_INSTALL_URL, labelKey: 'req.claude.link' };
-  if (!claude.found) return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: {}, link };
-  if (!claude.supported) return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', range: claude.range }, link };
+  const fit = claudeFit(claude);
+  if (fit === 'missing') return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: {}, link };
+  // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
+  if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?' }, link: null };
+  const updateLink = { url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' };
+  const update = updateCommandFor(claude.path, claude.realPath);
+  if (fit === 'unreadable') return { textKey: 'claude.unreadable', textVars: {}, link: updateLink, update };
+  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' }, link: updateLink, update };
   return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' }, link: null };
 }
 
@@ -56,10 +70,12 @@ function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' 
   return { textKey: 'req.git.missing', textVars: {}, link: null };
 }
 
-function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark'> {
+function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude'> {
   const { prereq: p, pluginAction } = i;
   if (i.pluginReady !== undefined) {
-    if (!p.claude.found) return { textKey: 'prereq.plugin.waiting', textVars: {}, mark: 'waiting' };
+    // Without a working Claude Code the add-on cannot be read, and whatever error that gives is not the add-on's.
+    const fit = claudeFit(p.claude);
+    if (fit !== 'ok') return { textKey: fit === 'missing' ? 'prereq.plugin.waiting' : 'req.plugin.waitingUpdate', textVars: {}, mark: 'waiting', statusKey: 'req.plugin.waitsForClaude', waitsOnClaude: true };
     if (i.pluginReady === null) return { textKey: 'prereq.plugin.reading', textVars: {}, mark: 'checking' };
     return i.pluginReady.ok ? { textKey: 'req.plugin.ready', textVars: {}, mark: 'done' } : { textKey: 'req.plugin.failed', textVars: {}, mark: 'failed' };
   }
@@ -76,7 +92,7 @@ function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars
         : plugin.state === 'enabled-not-installed'
           ? 'prereq.plugin.enabledNotInstalled'
           : 'prereq.plugin.unknown';
-  return { textKey, textVars: {}, mark };
+  return { textKey, textVars: {}, mark, ...(mark === 'waiting' && claudeFit(p.claude) !== 'ok' ? { waitsOnClaude: true } : {}) };
 }
 
 /** The rows of the requirements screen, in the order the person meets them. GitHub is last and optional. */
@@ -94,6 +110,7 @@ export function requirementRows(i: RequirementInput): Requirement[] {
       textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? 'req.signin.no' : 'prereq.signedIn.unknown',
       textVars: {},
       link: null,
+      ...(mark('signin') === 'waiting' && claudeFit(i.prereq.claude) !== 'ok' ? { waitsOnClaude: true } : {}),
     },
     { id: 'git', optional: false, mark: mark('git'), purposeKey: 'req.git.purpose', ...gitRow(i.prereq, i.windows) },
     { id: 'plugin', optional: false, purposeKey: 'req.plugin.purpose', link: null, ...plugin },
@@ -104,5 +121,5 @@ export function requirementRows(i: RequirementInput): Requirement[] {
 /** True when every required row is done (GitHub never counts). */
 export const requirementsMet = (rows: readonly Requirement[]): boolean => rows.every((r) => r.optional || r.mark === 'done');
 
-/** The required rows that are not done yet, in order: the screen can say "2 things left". */
-export const requirementsLeft = (rows: readonly Requirement[]): Requirement[] => rows.filter((r) => !r.optional && r.mark !== 'done');
+/** The required rows that are not done yet, in order: the screen can say "2 things left". It counts fixes: a row that only waits for Claude Code is cleared by fixing Claude Code, so it is not counted (it still keeps `requirementsMet` false). */
+export const requirementsLeft = (rows: readonly Requirement[]): Requirement[] => rows.filter((r) => !r.optional && r.mark !== 'done' && !r.waitsOnClaude);

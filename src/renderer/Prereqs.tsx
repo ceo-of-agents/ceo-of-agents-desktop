@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
+import type { ClaudeUpdateResult, PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
 import { writeClipboard } from './copy-logic';
@@ -65,6 +65,9 @@ const failureText = (a: PluginActionState): string => [a.error, a.detail].filter
 export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, pluginReady, title, subtitle }: Props) {
   const [rechecking, setRechecking] = useState(false);
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [cmdCopied, setCmdCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [updating, setUpdating] = useState(false);
+  const [updateFailure, setUpdateFailure] = useState<Extract<ClaudeUpdateResult, { ok: false }> | null>(null);
   const windows = isWindows();
   // A recheck shows "Checking…" on the rows that are not done until the new status arrives.
   useEffect(() => setRechecking(false), [prereq.checkedAt]);
@@ -77,10 +80,23 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, plugin
     setRechecking(true);
     onRecheck();
   };
+  // "Update for me": main runs the update; on success the whole list is checked again.
+  const updateForMe = () => {
+    setUpdating(true);
+    setUpdateFailure(null);
+    api()
+      .updateClaude()
+      .then((r) => {
+        if (r.ok) recheck();
+        else setUpdateFailure(r);
+      })
+      .catch((e: unknown) => setUpdateFailure({ ok: false, error: e instanceof Error ? e.message : String(e) }))
+      .finally(() => setUpdating(false));
+  };
   const installing = pluginAction?.running && pluginAction.action === 'install';
   const rows = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, pluginReady });
   const left = requirementsLeft(rows).length;
-  const words = (r: Requirement) => (r.id === 'signin' && r.mark === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(`prereq.status.${r.mark}`));
+  const words = (r: Requirement) => (r.statusKey ? t(r.statusKey) : r.id === 'signin' && r.mark === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(`prereq.status.${r.mark}`));
   const text = (r: Requirement) => t(r.textKey, r.textVars);
   const linkOf = (r: Requirement) =>
     r.link && (
@@ -98,6 +114,37 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, plugin
   const copy = (text: string) => void writeClipboard(text).then((ok) => setCopied(ok ? 'copied' : 'failed'));
 
   const rowFor = (r: Requirement) => {
+    if (r.id === 'claude' && r.update) {
+      return (
+        <Row key={r.id} mark={r.mark} words={words(r)} purpose={t(r.purposeKey)}>
+          <div>{text(r)}</div>
+          <div className="hint">{t('req.claude.updateStep')}</div>
+          <code className="req-command">{r.update.command}</code>
+          <div className="check-actions">
+            {r.update.native && (
+              <Button variant="primary" small loading={updating} loadingLabel={t('req.claude.updating')} onClick={updateForMe}>{t('req.claude.updateForMe')}</Button>
+            )}
+            <Button small onClick={() => void writeClipboard(r.update?.command ?? '').then((ok) => setCmdCopied(ok ? 'copied' : 'failed'))}>
+              {t(cmdCopied === 'copied' ? 'prereq.plugin.copied' : cmdCopied === 'failed' ? 'copy.failed' : 'req.claude.copyCommand')}
+            </Button>
+            <Button small variant="quiet" onClick={() => void api().openTerminal()}>{t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal')}</Button>
+          </div>
+          {updateFailure && (
+            <>
+              <div className="error-text">{updateFailure.error}</div>
+              {updateFailure.detail && (
+                <div className="check-actions">
+                  <Button small variant="quiet" onClick={() => copy(updateFailure.detail ?? '')}>
+                    {t(copied === 'copied' ? 'prereq.plugin.copied' : copied === 'failed' ? 'copy.failed' : 'prereq.plugin.copyDetails')}
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+          {linkOf(r)}
+        </Row>
+      );
+    }
     if (r.id === 'signin') {
       return (
         <Row
