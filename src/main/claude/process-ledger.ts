@@ -14,6 +14,9 @@ import { t } from '../../shared/strings';
 const SIGNATURE = '--permission-prompt-tool mcp__coa__permission_prompt';
 /** The start time `ps` reports may differ this much from the time the app recorded (guards against a reused pid). */
 const START_TOLERANCE_MS = 10_000;
+/** How long the process lookup may run: a cold PowerShell start plus the first WMI query can take over 15 s on a busy Windows machine. */
+const LOOKUP_TIMEOUT_WIN_MS = 30_000;
+const LOOKUP_TIMEOUT_PS_MS = 5_000;
 const MAX_ENTRIES = 200;
 
 /** One line of the ledger file. No arguments, no environment, no tokens: only who, where and when. */
@@ -57,6 +60,8 @@ export interface LedgerOptions {
   platform?: NodeJS.Platform;
   /** Windows: ends the process tree of a pid (default `taskkill /pid <pid> /T /F`; tests). */
   taskkill?: (pid: number) => void;
+  /** How long the process lookup may run (default 30 s on Windows, 5 s for `ps`). */
+  lookupTimeoutMs?: number;
 }
 
 /** `ps` elapsed time `[[dd-]hh:]mm:ss` in ms, or null when it does not parse. */
@@ -158,6 +163,7 @@ export class ProcessLedger {
   private readonly termGraceMs: number;
   private readonly platform: NodeJS.Platform;
   private readonly taskkill?: (pid: number) => void;
+  private readonly lookupTimeoutMs: number;
   /** The children of THIS run that are still alive. */
   private readonly live = new Map<number, ChildProcess>();
   private _closed = false;
@@ -173,6 +179,7 @@ export class ProcessLedger {
     this.termGraceMs = o.termGraceMs ?? 4000;
     this.platform = o.platform ?? process.platform;
     this.taskkill = o.taskkill;
+    this.lookupTimeoutMs = o.lookupTimeoutMs ?? (this.platform === 'win32' ? LOOKUP_TIMEOUT_WIN_MS : LOOKUP_TIMEOUT_PS_MS);
   }
 
   private tree(): Pick<LedgerOptions, 'platform' | 'taskkill'> {
@@ -265,10 +272,10 @@ export class ProcessLedger {
       const ids = pids.filter((p) => Number.isInteger(p));
       const filter = ids.map((p) => `ProcessId=${p}`).join(' OR ');
       const command = `Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress`;
-      const res = await this.runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { timeoutMs: 15000 });
+      const res = await this.runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { timeoutMs: this.lookupTimeoutMs });
       return res.error ? null : parseCim(res.stdout);
     }
-    const res = await this.runner('ps', ['-ww', '-o', 'pid=,etime=,command=', '-p', pids.join(',')], { timeoutMs: 5000 });
+    const res = await this.runner('ps', ['-ww', '-o', 'pid=,etime=,command=', '-p', pids.join(',')], { timeoutMs: this.lookupTimeoutMs });
     if (res.error) return null;
     const rows = new Map<number, { startedAt: number; ours: boolean }>();
     for (const [pid, r] of parsePs(res.stdout)) rows.set(pid, { startedAt: now - r.elapsedMs, ours: r.ours });

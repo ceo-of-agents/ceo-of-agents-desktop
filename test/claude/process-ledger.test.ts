@@ -27,12 +27,18 @@ afterEach(() => {
   for (const pid of spawned.splice(0)) {
     if (!Number.isInteger(pid) || pid <= 1) continue; // never a group of ours or of everyone
     try {
-      process.kill(-pid, 'SIGKILL');
+      // Windows has no process groups: a negative pid kills nothing there.
+      process.kill(process.platform === 'win32' ? pid : -pid, 'SIGKILL');
     } catch {
-      // already gone
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
     }
   }
-  fs.rmSync(dir, { recursive: true, force: true });
+  // A killed Windows process releases its cwd handle shortly after exit: let Node retry EBUSY/EPERM.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const alive = (pid: number): boolean => {
@@ -142,6 +148,13 @@ describe('findLeftovers', () => {
     expect(found.get('o2')).toEqual([{ pid: 4102, startedAt: NOW - 301_000 }]);
     // ps is asked only about the earlier run's pids, with no shell in between.
     expect(runner).toHaveBeenCalledWith('ps', ['-ww', '-o', 'pid=,etime=,command=', '-p', '4101,4102'], expect.anything());
+  });
+
+  it('gives the ps lookup 5 s', async () => {
+    const runner = vi.fn(async () => ps([4101, '05:00', CLAUDE]));
+    writeEntries([entry(4101)]);
+    await ledgerWith(runner, { platform: 'linux' }).findLeftovers(orgs);
+    expect(runner).toHaveBeenCalledWith('ps', expect.any(Array), { timeoutMs: 5000 });
   });
 
   it('rejects and prunes a reused pid (start time far from the recorded one)', async () => {
@@ -293,7 +306,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     await waitFor(() => !alive(pid));
     expect(entries()).toEqual([]);
     expect(ledgerB.hasForeign()).toBe(false);
-  });
+  }, 90_000); // on Windows this makes up to two real PowerShell lookups (find, then the re-check when stopping)
 
   it('a pid that is not ours is never stopped: a real process the ledger did not start is not listed', async () => {
     // A process with the signature but no ledger line: nothing to find, nothing to stop.
@@ -411,6 +424,16 @@ describe('Windows', () => {
     expect(cmd).toBe('powershell.exe');
     expect(args.slice(0, 3)).toEqual(['-NoProfile', '-NonInteractive', '-Command']);
     expect(args[3]).toContain("-Filter 'ProcessId=4401 OR ProcessId=4402 OR ProcessId=4403'");
+  });
+
+  it('gives the PowerShell lookup 30 s by default and lets lookupTimeoutMs override it', async () => {
+    const runner = vi.fn(async () => cim());
+    writeEntries([entry(4401)]);
+    await ledgerWith(runner, { platform: 'win32' }).findLeftovers(orgs);
+    expect(runner).toHaveBeenLastCalledWith('powershell.exe', expect.any(Array), { timeoutMs: 30000 });
+    writeEntries([entry(4401)]); // the first run pruned it
+    await ledgerWith(runner, { platform: 'win32', lookupTimeoutMs: 45_000 }).findLeftovers(orgs);
+    expect(runner).toHaveBeenLastCalledWith('powershell.exe', expect.any(Array), { timeoutMs: 45000 });
   });
 
   it('prunes a reused pid on Windows too', async () => {
