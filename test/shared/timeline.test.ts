@@ -256,3 +256,39 @@ describe('labels with Italian content', () => {
     expect(moreTopicsText(3)).toBe('and 3 more topics');
   });
 });
+
+describe('placement of a resumed topic', () => {
+  const entry = (id: string, time: string): ThreadEntry => ({ id, kind: 'assistant', author: 'x', text: '', time });
+  const card = (over: Partial<ThreadCard>): ThreadCard => ({
+    slug: 'pricing', title: 'Pricing', schema: 'thread/2', theme: '', opened: '2026-11-10', updated: '2026-11-10', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 0, problems: [], ...over,
+  });
+  const chapter = (segs: string[], c: ThreadCard): Chapter => ({ slug: c.slug, title: c.title, startEntryId: segs[0] ?? null, segments: segs, firstTime: '', lastTime: '', source: 'chat', card: c });
+  const today = '2026-12-16';
+  const names = (topics: TimelineTopic[]): string[] => buildTimeline(topics, today, uiLocale()).map((n) => n.name);
+
+  it('opened last month, updated today: placed this week, once', () => {
+    const topics = topicsFromChapters([chapter([], card({ updated: '2026-12-16' }))], [], new Map(), []);
+    expect(topics[0].start).toBe('2026-11-10');
+    expect(topics[0].end).toBe('2026-12-16');
+    const tree = buildTimeline(topics, today, uiLocale());
+    expect(tree.map((n) => n.name)).toEqual(['This week']);
+    expect(topicIdsInTree(tree)).toEqual(['pricing']);
+  });
+  it('opened last month, stale card, but a message today: placed this week', () => {
+    const entries = [entry('e1', '2026-11-10T09:00:00'), entry('e2', '2026-12-16T09:00:00')];
+    const owners = new Map([['e1', 'pricing'], ['e2', 'pricing']]);
+    const topics = topicsFromChapters([chapter(['e1', 'e2'], card({}))], entries, owners, []);
+    expect(names(topics)).toEqual(['This week']);
+  });
+  it('an untouched old topic stays in its old period', () => {
+    const topics = topicsFromChapters([chapter([], card({ opened: '2026-10-02', updated: '2026-10-20' }))], [], new Map(), []);
+    expect(names(topics)).toEqual(['October']);
+  });
+  it('a missing or invalid updated falls back to opened', () => {
+    for (const updated of ['', 'not a date', '2026-13-45']) {
+      const topics = topicsFromChapters([chapter([], card({ opened: '2026-11-10', updated }))], [], new Map(), []);
+      expect([topics[0].start, topics[0].end]).toEqual(['2026-11-10', '2026-11-10']);
+      expect(names(topics)).toEqual(['November']);
+    }
+  });
+});
