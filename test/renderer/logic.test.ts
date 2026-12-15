@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthColor, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
-import { chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
+import { autoModeFallback, autoModeFallbackReason, chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
 
 const entry = (id: string, d: Date, kind: ThreadEntry['kind'] = 'user'): ThreadEntry => ({ id, kind, author: 'x', text: id, time: d.toISOString() });
 
@@ -372,12 +372,12 @@ describe('settings changes: Auto mode confirm and save errors', () => {
     expect(needsAutoConfirm('auto', 'auto')).toBe(false);
     for (const m of ['default', 'acceptEdits', 'plan'] as const) expect(needsAutoConfirm('auto', m)).toBe(false);
   });
-  it('the confirm says commands run without asking, destructive git included, and deny rules are the only hard stop', async () => {
+  it('the confirm says most steps run without asking, "ask first" steps still ask, and deny rules block the rest', async () => {
     const { t } = await import('../../src/shared/strings');
     const text = t('settings.mode.auto.confirm');
     expect(text).toMatch(/without asking/);
-    expect(text).toMatch(/destructive git commands/);
-    expect(text).toMatch(/deny rules are the only hard stop/);
+    expect(text).toMatch(/still asks before the steps the hq marks as "ask first"/);
+    expect(text).toMatch(/deny rules block the rest/);
   });
   it('strips Electron\'s remote-method prefix from a save error and names the file', async () => {
     const { ipcReason, settingsTarget } = await import('../../src/renderer/logic');
@@ -431,5 +431,24 @@ describe('leftover processes (health popover)', () => {
     expect(leftoverOnly({ ...base, autoPushFailing: true })).toBe(false);
     expect(leftoverOnly({ ...base, leftoverProcesses: [] })).toBe(false);
     expect(leftoverOnly({ ...base, color: 'red' })).toBe(false);
+  });
+});
+
+describe('autoModeFallback', () => {
+  const th = (over: Partial<ThreadInfo>) => over as ThreadInfo;
+  it('is true only when the chat started in auto mode and Claude Code fell back', () => {
+    expect(autoModeFallback(th({ startedMode: 'default', modeInEffect: 'default' }))).toBe(false);
+    expect(autoModeFallback(th({ startedMode: 'auto', autoOffBy: 'auto_mode_settings' }))).toBe(true);
+    expect(autoModeFallback(th({ startedMode: 'auto', modeInEffect: 'default' }))).toBe(true);
+    expect(autoModeFallback(th({ startedMode: 'auto', modeInEffect: 'auto' }))).toBe(false);
+    expect(autoModeFallback(th({ startedMode: 'auto', modeInEffect: 'plan' }))).toBe(false);
+    expect(autoModeFallback(th({ startedMode: 'auto', modeInEffect: '' }))).toBe(false);
+    expect(autoModeFallback(th({ startedMode: null, autoOffBy: 'x', modeInEffect: 'default' }))).toBe(false);
+    expect(autoModeFallback(undefined)).toBe(false);
+  });
+  it('explains the reason', () => {
+    expect(autoModeFallbackReason(th({ autoOffBy: 'auto_mode_settings' }))).toMatch(/setting on this computer/);
+    expect(autoModeFallbackReason(th({ autoOffBy: 'other' }))).toMatch(/not available for this account or model/);
+    expect(autoModeFallbackReason(th({ autoOffBy: null }))).toMatch(/not available for this account or model/);
   });
 });

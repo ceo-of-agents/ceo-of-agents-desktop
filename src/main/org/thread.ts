@@ -111,7 +111,7 @@ export interface ThreadOptions {
   emit: (e: AppEvent) => void;
   now?: () => Date;
   /** Model, effort and choice of the thread, shown in the header (the fields of ThreadState). */
-  runInfo?: () => Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels' | 'inbox'>;
+  runInfo?: () => Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels' | 'startedMode' | 'inbox'>;
   /** Called with the resolved model id of every init message (the app remembers the ids it has seen). */
   onModelSeen?: (model: string) => void;
   /** Every dispatch-related stream event of the live session (see ClaudeSession 'stream'). */
@@ -167,6 +167,9 @@ export class Thread {
   private streaming = '';
   /** The resolved model id of the latest init message; kept across process restarts until a new init arrives. */
   private resolvedModel: string | null = null;
+  /** The permission mode Claude Code last reported for the live process, and why auto mode is off (sticky per process). */
+  private modeInEffect: string | null = null;
+  private autoOffBy: string | null = null;
   /** The MCP servers of the latest init of this thread's process (the app's own `coa` left out). Memory only: never in the log or on disk. */
   private mcpList: McpServerInfo[] = [];
   private mcpJson = '[]';
@@ -374,7 +377,7 @@ export class Thread {
   }
 
   state(): ThreadState {
-    return { canWithdraw: this.canWithdraw(), messageStates: this.messageStates(), orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, reportPending: !!this.session?.reportPending, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
+    return { canWithdraw: this.canWithdraw(), messageStates: this.messageStates(), orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, modeInEffect: this.modeInEffect, autoOffBy: this.autoOffBy, reportPending: !!this.session?.reportPending, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
   }
 
   private activity(): ThreadActivity | null {
@@ -681,6 +684,8 @@ export class Thread {
     this.session = s;
     this.resumedWith = resumeId;
     this.turnsInSession = 0;
+    this.modeInEffect = null;
+    this.autoOffBy = null;
     s.on('state', () => {
       // emitState also tells the busy listener; a lifecycle change moves the ticks of the messages.
       if (this.session === s) this.emitState();
@@ -710,6 +715,15 @@ export class Thread {
         this.o.onModelSeen?.(model);
         this.emitState();
       }
+    });
+    s.on('permission-mode', (mode: string, offBy: string | null) => {
+      if (this.session !== s) return;
+      const nextMode = mode || this.modeInEffect;
+      const nextOff = offBy ?? this.autoOffBy;
+      if (nextMode === this.modeInEffect && nextOff === this.autoOffBy) return;
+      this.modeInEffect = nextMode;
+      this.autoOffBy = nextOff;
+      this.emitState();
     });
     s.on('delta', (text: string) => {
       if (this.session !== s) return;

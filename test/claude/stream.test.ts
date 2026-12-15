@@ -6,6 +6,26 @@ import { StreamParser } from '../../src/main/claude/stream';
 const FIX = path.join(__dirname, '..', 'fixtures', 'claude');
 const read = (n: string) => fs.readFileSync(path.join(FIX, n), 'utf8');
 
+describe('StreamParser permission mode', () => {
+  it('reports the init mode, why auto mode is off, and a later status message (fixture)', () => {
+    const ev = new StreamParser().feed(read('auto-mode-off.jsonl'));
+    expect(ev[0]).toMatchObject({ kind: 'init', sessionId: 'sess-1' });
+    expect(ev.filter((e) => e.kind === 'permission-mode')).toEqual([
+      { kind: 'permission-mode', mode: 'auto', offBy: 'auto_mode_settings' },
+      { kind: 'permission-mode', mode: 'default', offBy: null },
+    ]);
+    expect(ev[1]).toMatchObject({ kind: 'permission-mode' });
+  });
+  it('a normal init gives mode auto and no reason; unrelated system messages give none', () => {
+    const feed = (o: object) => new StreamParser().feed(JSON.stringify(o) + '\n');
+    expect(feed({ type: 'system', subtype: 'init', session_id: 's', permissionMode: 'auto' })).toEqual([expect.objectContaining({ kind: 'init' }), { kind: 'permission-mode', mode: 'auto', offBy: null }]);
+    expect(feed({ type: 'system', subtype: 'init', session_id: 's' }).filter((e) => e.kind === 'permission-mode')).toEqual([]);
+    expect(feed({ type: 'system', subtype: 'status', status: null })).toEqual([]);
+    expect(feed({ type: 'system', subtype: 'hook_started', permissionMode: 'auto' })).toEqual([]);
+    expect(feed({ type: 'system', subtype: 'init', session_id: 's', auto_mode_off_by: ' ' + 'x'.repeat(150) })[1]).toEqual({ kind: 'permission-mode', mode: '', offBy: 'x'.repeat(100) });
+  });
+});
+
 describe('StreamParser', () => {
   it('reads plan usage from rate_limit_event and the HTTP status of a failed result (fixtures)', () => {
     const ok = new StreamParser().feed(read('rate-limit-allowed.jsonl'));

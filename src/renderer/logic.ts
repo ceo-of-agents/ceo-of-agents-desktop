@@ -373,6 +373,17 @@ export function runPendingNote(thread: ThreadInfo | undefined): string {
   return thread?.runPending ? t('thread.run.pending') : '';
 }
 
+/** Auto mode was asked for but Claude Code fell back to asking before each step. Other modes (for example plan, which the model may enter itself) are not a fallback. */
+export function autoModeFallback(thread: ThreadInfo | undefined): boolean {
+  if (thread?.startedMode !== 'auto') return false;
+  return thread.autoOffBy != null || thread.modeInEffect === 'default';
+}
+
+/** The tooltip text for the auto mode fallback note. */
+export function autoModeFallbackReason(thread: ThreadInfo | undefined): string {
+  return thread?.autoOffBy === 'auto_mode_settings' ? t('thread.autoOff.reason.settings') : t('thread.autoOff.reason.other');
+}
+
 // ---------- health ----------
 
 export function healthLabel(color: HealthColor): string {
@@ -516,7 +527,9 @@ export function reducer(s: AppState, a: Action): AppState {
         reportPending: !!a.state.reportPending,
         ticks: nextTicks(old.ticks, a.state.messageStates),
         commands: a.state.commands ?? [],
-        ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, seenModels: a.state.seenModels } : {}),
+        ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, seenModels: a.state.seenModels, startedMode: a.state.startedMode } : {}),
+        modeInEffect: a.state.modeInEffect ?? null,
+        autoOffBy: a.state.autoOffBy ?? null,
         ...(a.state.resolvedModel ? { resolvedModel: a.state.resolvedModel } : {}),
         streaming: a.state.busy ? old.streaming : '',
       }));
