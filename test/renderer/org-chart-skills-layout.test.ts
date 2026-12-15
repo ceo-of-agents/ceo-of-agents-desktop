@@ -5,6 +5,8 @@ import {
   BAND_ROW_GAP,
   MAX_BAND_ROWS,
   MAX_PILLS,
+  BADGE_SIZE,
+  BADGE_W,
   PILL_GAP,
   PILL_H,
   PILL_MAX_W,
@@ -83,6 +85,12 @@ describe('pill width', () => {
     expect(pillWidth('a', 0, false)).toBe(40);
     expect(pillWidth('brand-review', 0, false)).toBeLessThan(pillWidth('brand-review', 2, false));
     expect(pillWidth('a'.repeat(80), 0, false)).toBe(PILL_MAX_W);
+  });
+
+  it('a badged pill is wider by the 16 px badge and its 4 px gap, so the label keeps its room', () => {
+    expect(BADGE_SIZE).toBe(16);
+    expect(BADGE_W).toBe(BADGE_SIZE + 4);
+    expect(pillWidth('release-notes', 0, true) - pillWidth('release-notes', 0, false)).toBe(BADGE_W);
   });
 });
 

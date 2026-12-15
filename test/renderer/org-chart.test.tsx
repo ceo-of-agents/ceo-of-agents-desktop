@@ -170,6 +170,16 @@ describe('the chief of staff badge on skill pills', () => {
     expect(h).toMatch(/aria-label="solo, skill"[^>]*aria-description="Used by Max\."/);
   });
 
+  it('the badge is a mini avatar of the chief of staff (initial on their colour), the same on the pill and in the legend', () => {
+    const h = html(skillsProps(true, ['shared']));
+    const badges = h.match(/<span class="oc-pill-badge"[^>]*>[^<]*<\/span>/g) ?? [];
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toBe(badges[1]);
+    expect(badges[0]).toMatch(/background:#[0-9A-F]{6}/);
+    expect(badges[0]).toContain('>A<');
+    expect(h).toMatch(/<span class="oc-sample" aria-hidden="true"><span class="oc-pill-badge"/);
+  });
+
   it('no legend line with skills hidden, or when no pill has the badge', () => {
     expect(html(skillsProps(false, ['shared']))).not.toContain(legend);
     const h = html(skillsProps(true, ['only-cos']));

@@ -6,7 +6,9 @@ import { t } from '../shared/strings';
 import { GitFork, TriangleAlert, Wrench } from './icons';
 import { cosBadgeText, listText, countLabelName, countText, moreName, pillDescription, pillName, plusName, roleInSentence, type ChartSkill, type Hot, type HotSets, type RoleSummary, type SkillMarker } from './org-chart-skills-logic';
 import { NODE_H } from './org-chart-layout';
-import { nextPill, type PlacedPill, type SkillsLayout } from './org-chart-skills-layout';
+import { BADGE_ICON, nextPill, type PlacedPill, type SkillsLayout } from './org-chart-skills-layout';
+import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../shared/looks';
+import { LookIcon, useLookIcon } from './look-icon';
 import { Popover } from './ui/Popover';
 import { Tooltip } from './ui/Tooltip';
 
@@ -66,8 +68,8 @@ interface LayerProps {
   names: Readonly<Record<string, string>>;
   hot: HotSets | null;
   onHot(h: Hot): void;
-  /** The chief of staff's look colour, for the badge. */
-  cosFill?: string;
+  /** The chief of staff's look, for the badge. */
+  cosLook?: ResolvedLook | null;
   /** The chief of staff's display name, for "Also used by <name>" on a badged pill. */
   cosName: string;
   onOpenSkill(ref: string, opts?: { check?: boolean }): void;
@@ -89,9 +91,16 @@ function pillTooltip(s: ChartSkill, names: Readonly<Record<string, string>>, cos
   };
 }
 
-/** The marker of the chief of staff badge, in their colour: a pill's dot and the legend's sample. */
-export function CosBadge({ fill }: { fill?: string }) {
-  return <span className="oc-pill-badge" aria-hidden="true" style={fill ? { background: fill } : undefined} />;
+/** The chief of staff badge: a mini version of their avatar (colour, then icon, else initials), on a pill and in the legend, at one size. */
+export function CosBadge({ look, name }: { look?: ResolvedLook | null; name: string }) {
+  const resolved = look ?? resolveLook({ subject: 'cos', name, entry: null, roleDefault: CUSTOM_DEFAULT, picture: null });
+  const icon = useLookIcon(resolved.icon);
+  const content = resolved.icon && !icon.failed ? <LookIcon name={resolved.icon} size={BADGE_ICON} /> : resolved.initials.slice(0, 1);
+  return (
+    <span className="oc-pill-badge" aria-hidden="true" style={{ background: resolved.fill, color: resolved.glyphColour }}>
+      {content}
+    </span>
+  );
 }
 
 /** The links (an SVG under the pills) and the pills as one group, one tab stop. */
@@ -188,7 +197,7 @@ export function SkillsLayer(p: LayerProps) {
               ) : (
                 <span className="oc-pill-text">{skill ? skill.name : pill.kind === 'plus' ? `+${pill.count}` : t('skills.chart.more', { count: pill.count })}</span>
               )}
-              {pill.badge && <CosBadge fill={p.cosFill} />}
+              {pill.badge && <CosBadge look={p.cosLook} name={p.cosName} />}
             </button>
           );
           return (

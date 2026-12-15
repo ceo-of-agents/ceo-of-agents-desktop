@@ -338,7 +338,7 @@ function NodeMenu(p: {
   );
 }
 
-function Legend({ cosName, noDepartments, readAt, path, left, chartWidth, badge }: { cosName: string; noDepartments: boolean; readAt: string | null; path: string; left: number; chartWidth: number; badge?: { fill?: string } }) {
+function Legend({ cosName, noDepartments, readAt, path, left, chartWidth, badge }: { cosName: string; noDepartments: boolean; readAt: string | null; path: string; left: number; chartWidth: number; badge?: { look?: ResolvedLook | null } }) {
   // Same width and centring as the chart, so `left` (the chart's leftmost element) is measured from the same edge.
   return (
     <ul className="oc-legend" style={{ width: chartWidth - Math.max(0, left), marginLeft: `calc((100% - ${chartWidth}px) / 2 + ${left}px)`, marginRight: 'auto' }}>
@@ -359,7 +359,7 @@ function Legend({ cosName, noDepartments, readAt, path, left, chartWidth, badge 
       {badge && (
         <li>
           <span className="oc-sample" aria-hidden="true">
-            <CosBadge fill={badge.fill} />
+            <CosBadge look={badge.look} name={cosName} />
           </span>
           <span>{cosBadgeText(cosName)}</span>
         </li>
@@ -828,7 +828,7 @@ export function OrgChart(p: OrgChartProps) {
               names={roleNames}
               hot={hotNow}
               onHot={setHot}
-              cosFill={chart.looks?.cos.resolved?.fill}
+              cosLook={chart.looks?.cos.resolved}
               cosName={cosName}
               onOpenSkill={(ref, opts) => {
                 const key = skillKeyOf(sk.orgId, ref, sk.items);
@@ -852,7 +852,7 @@ export function OrgChart(p: OrgChartProps) {
         </div>
       )}
 
-      <Legend cosName={cosName} noDepartments={staying.length === 0} readAt={chart.readAt} path={`${p.orgPath}/org.yaml`} left={layout.legendX} chartWidth={layout.width} badge={skillsLayout?.pills.some((x) => x.badge) ? { fill: chart.looks?.cos.resolved?.fill } : undefined} />
+      <Legend cosName={cosName} noDepartments={staying.length === 0} readAt={chart.readAt} path={`${p.orgPath}/org.yaml`} left={layout.legendX} chartWidth={layout.width} badge={skillsLayout?.pills.some((x) => x.badge) ? { look: chart.looks?.cos.resolved } : undefined} />
       <div className="sr-only" role="status" aria-live="polite">
         {message}
       </div>
