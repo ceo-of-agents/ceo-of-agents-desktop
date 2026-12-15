@@ -1,5 +1,5 @@
 // The application menu. Cmd+W closes the selected department tab (the renderer decides), so the window's own
-// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), Cmd+, opens Settings. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
+// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { t } from '../shared/strings';
 import type { AppEvent } from '../shared/types';
@@ -39,6 +39,8 @@ export function buildMenuTemplate(
       label: t('menu.view'),
       submenu: [
         { label: t('menu.focusWaiting'), accelerator: 'CmdOrCtrl+Shift+F', enabled: focusAvailable, click: () => emit({ type: 'menu', command: 'focus-waiting' }) },
+        // Toggles the chat timeline of the chief of staff chat; in a department chat the renderer ignores it. The shortcut works with focus in the composer.
+        { label: t('timeline.menu'), accelerator: 'CmdOrCtrl+J', click: () => emit({ type: 'menu', command: 'toggle-timeline' }) },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'forceReload' },

@@ -33,6 +33,7 @@ import { Timeline } from './Timeline';
 import { jumpToRow } from './jump-scroll';
 import { READING_OFFSET, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
+import { useTimelineShortcut } from './timeline-shortcut';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
@@ -851,6 +852,7 @@ export function ThreadView(p: Props) {
   const stickyShown = p.isCos && !!inViewTopic;
   const onSetSettings = p.onSetSettings;
   const timeline = useTimelinePanel({ saved: p.timelineSaved, rightPanelOpen: p.rightPanelOpen ?? false, persist: (open) => onSetSettings({ timelineOpen: open }) });
+  useTimelineShortcut(timeline.toggle, p.isCos);
   const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);

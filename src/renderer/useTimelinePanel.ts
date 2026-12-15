@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { timelineMode, type TimelineMode } from './timeline-logic';
 
 /** A request to show the open panel: the node to open and scroll to (a column button), or none (the topic in view). `nonce` grows with every request. */
@@ -15,8 +15,10 @@ export interface TimelinePanel {
   /** True for a moment after the mode changed: the layout switches without animation. */
   instant: boolean;
   request: OpenRequest;
-  /** Opens the panel (and the given period when it comes from a column button); `focusSearch` puts the cursor in the search box. */
-  openPanel(periodId?: string, focusSearch?: boolean): void;
+  /** Opens the panel (and the given period when it comes from a column button); `focusSearch` puts the cursor in the search box. `opener` is the control that asked (default: the focused element); closing gives focus back to it. */
+  openPanel(periodId?: string, focusSearch?: boolean, opener?: HTMLElement | null): void;
+  /** The control that opened the panel; null when it was restored at launch. */
+  opener: MutableRefObject<HTMLElement | null>;
   closePanel(): void;
   toggle(): void;
   /** A jump to a topic was made: the floating panel closes, the docked one stays. */
@@ -74,10 +76,13 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
 
   const latest = useRef({ open, persist });
   latest.current = { open, persist };
+  const opener = useRef<HTMLElement | null>(null);
   const openPanel = useCallback(
-    (periodId?: string, focusSearch = false) => {
+    (periodId?: string, focusSearch = false, from?: HTMLElement | null) => {
       ask(periodId ?? null, focusSearch);
       if (!latest.current.open) {
+        const now = document.activeElement;
+        opener.current = from ?? (now instanceof HTMLElement && now !== document.body ? now : null);
         setChoice(true);
         latest.current.persist(true);
       }
@@ -89,13 +94,13 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
     setChoice(false);
     latest.current.persist(false);
   }, []);
-  const toggle = useCallback(() => (latest.current.open ? closePanel() : openPanel()), [openPanel, closePanel]);
+  const toggle = useCallback(() => (latest.current.open ? closePanel() : openPanel(undefined, true)), [openPanel, closePanel]);
   const afterJump = useCallback(() => {
     if (mode === 'overlay') closePanel();
   }, [mode, closePanel]);
 
   return useMemo(
-    () => ({ open, mode, instant, request, openPanel, closePanel, toggle, afterJump }),
-    [open, mode, instant, request, openPanel, closePanel, toggle, afterJump],
+    () => ({ open, mode, instant, request, openPanel, opener, closePanel, toggle, afterJump }),
+    [open, mode, instant, request, openPanel, opener, closePanel, toggle, afterJump],
   );
 }

@@ -7,6 +7,7 @@ import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, 
 import type { ThreadEntry } from '../shared/types';
 import { ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from './icons';
 import { isMac } from './platform';
+import { FOCUSABLE, trapIndex } from './ui/hooks';
 import { autoOpenChild, chainFor, defaultOpenIds, inertProps, openStateOf } from './timeline-logic';
 import type { TimelinePanel } from './useTimelinePanel';
 
@@ -16,6 +17,21 @@ export const FOUND_MS = 1400;
 export const TIP_HOVER_MS = 300;
 /** The search box of the panel; focus it with `focusTimelineSearch`. */
 export const TIMELINE_SEARCH_SELECTOR = '.tl-search-input';
+
+/** The rows the arrow keys visit in the panel, in DOM order: the search box, the rows, the "picked up from" links and the "more" buttons. */
+const PANEL_ITEMS = '.tl-search-input, .tl-list .tl-row, .tl-list .tl-resumed, .tl-list .tl-more';
+const CLOSED_FOLD = '.tl-fold[data-open="false"]';
+
+/** The items of the panel that can be reached now: those inside a closed fold are skipped. */
+function visibleItems(panel: HTMLElement): HTMLElement[] {
+  return Array.from(panel.querySelectorAll<HTMLElement>(PANEL_ITEMS)).filter((el) => !el.closest(CLOSED_FOLD));
+}
+
+/** The period row that holds `el` (its parent in the tree), or null at the top level. */
+function parentPeriod(el: HTMLElement): HTMLElement | null {
+  const holder = el.closest('.tl-fold')?.parentElement;
+  return (holder && Array.from(holder.children).find((c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains('tl-period'))) || null;
+}
 
 /** Puts the cursor in the timeline's search box (the panel must be open). */
 export function focusTimelineSearch(): void {
@@ -58,7 +74,7 @@ function TopicRow({ topic, ctx }: { topic: TimelineTopic; ctx: RowsCtx }) {
   const stale = isLineStale(topic);
   return (
     <li className="tl-item" data-topic-id={topic.id} data-here={ctx.inViewSlug === topic.id ? 'true' : undefined} data-found={ctx.foundSlug === topic.id ? 'true' : undefined}>
-      <button type="button" className="tl-row tl-topic" onClick={() => ctx.onJump(topic)}>
+      <button type="button" className="tl-row tl-topic" data-fk={`t:${topic.id}`} onClick={() => ctx.onJump(topic)}>
         <span className="tl-top">
           <span className="tl-label">{topic.title}</span>
           <span className="tl-meta">{fmtRange(topic.start, topic.end, locale)}</span>
@@ -67,7 +83,7 @@ function TopicRow({ topic, ctx }: { topic: TimelineTopic; ctx: RowsCtx }) {
         {stale && topic.lineAsOf && <span className="tl-stale">{tl(locale, 'timeline.stale', { date: fmtShortDate(topic.lineAsOf, locale) })}</span>}
       </button>
       {earlier && (
-        <button type="button" className="tl-resumed" aria-label={tl(locale, 'timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
+        <button type="button" className="tl-resumed" data-fk={`r:${topic.id}`} aria-label={tl(locale, 'timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
           <span>{tl(locale, 'timeline.resumedFrom', { title: earlier.title })}</span>
         </button>
       )}
@@ -93,7 +109,7 @@ function HitRow({ hit, locale, onOpen }: { hit: SearchHit; locale: TimelineLocal
   const s = hit.snippet;
   return (
     <li className="tl-item" data-topic-id={hit.topicId}>
-      <button type="button" className="tl-row tl-hit" onClick={() => onOpen(hit)}>
+      <button type="button" className="tl-row tl-hit" data-fk={`h:${hit.topicId}`} onClick={() => onOpen(hit)}>
         <span className="tl-label">{marked(hit.title, hit.titleRanges)}</span>
         <span className="tl-where">{hit.where}</span>
         {s && (
@@ -125,6 +141,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
       <button
         type="button"
         className="tl-row tl-period"
+        data-fk={`p:${node.id}`}
         data-strong={strong ? 'true' : undefined}
         aria-expanded={open}
         aria-controls={kidsId}
@@ -150,7 +167,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
               : shown.map((t) => <TopicRow key={t.id} topic={t} ctx={ctx} />)}
             {c.type === 'topics' && c.hiddenCount > 0 && !ctx.more.has(node.id) && (
               <li className="tl-item">
-                <button type="button" className="tl-more" onClick={() => ctx.showMore(node.id)}>
+                <button type="button" className="tl-more" data-fk={`m:${node.id}`} onClick={() => ctx.showMore(node.id)}>
                   {moreTopicsText(c.hiddenCount, ctx.locale)}
                 </button>
               </li>
@@ -183,6 +200,8 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
   const listRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
 
   // Search: the box holds `query`; the results follow it after a short pause.
   const [query, setQuery] = useState('');
@@ -206,7 +225,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
   };
   const openHit = (hit: SearchHit) => {
     const topic = topicsById.get(hit.topicId);
-    if (topic) onJump({ ...topic, startEntryId: hit.targetEntryId });
+    if (topic) jump({ ...topic, startEntryId: hit.targetEntryId });
   };
 
   // Tooltip of a column button: at once on keyboard focus, after a rest on hover; never while the panel is open.
@@ -282,16 +301,151 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
     if (panelOpen) hideTip();
   }, [panelOpen, hideTip]);
 
-  // A floating panel closes on a press outside the column and the panel.
-  const { mode, closePanel } = panel;
+  // Closing gives focus back to the control that opened the panel (the expand button when it is gone), unless focus has already gone elsewhere:
+  // a press outside or a jump in the floating panel puts it where the reader pointed.
+  const { mode, closePanel, opener } = panel;
+  const wasOpen = useRef(panelOpen);
+  const skipRestore = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !panelOpen) {
+      const skip = skipRestore.current;
+      skipRestore.current = false;
+      const active = document.activeElement;
+      const inside = !active || active === document.body || !!panelRef.current?.contains(active);
+      if (!skip && inside) {
+        const from = opener.current;
+        (from?.isConnected ? from : expandRef.current)?.focus({ preventScroll: true });
+      }
+      opener.current = null;
+    }
+    wasOpen.current = panelOpen;
+  }, [panelOpen, opener]);
+  const jump = useCallback(
+    (topic: TimelineTopic) => {
+      if (mode === 'overlay') {
+        skipRestore.current = true;
+        setTimeout(() => (skipRestore.current = false), 0);
+      }
+      onJump(topic);
+    },
+    [mode, onJump],
+  );
+
+  // A floating panel closes on a press outside the column and the panel, and on Esc; Tab stays inside it.
   useEffect(() => {
     if (!panelOpen || mode !== 'overlay') return;
     const onDown = (e: MouseEvent) => {
-      if (!dockRef.current?.contains(e.target as Node)) closePanel();
+      if (dockRef.current?.contains(e.target as Node)) return;
+      skipRestore.current = true;
+      setTimeout(() => (skipRestore.current = false), 0);
+      closePanel();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const el = panelRef.current;
+      if (e.defaultPrevented || !el) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closePanel();
+      } else if (e.key === 'Tab') {
+        const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => !x.closest(CLOSED_FOLD) && !x.closest('[inert]'));
+        if (items.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const idx = items.indexOf(document.activeElement as HTMLElement);
+        if (idx < 0 || (e.shiftKey ? idx === 0 : idx === items.length - 1)) {
+          e.preventDefault();
+          items[trapIndex(items.length, idx, e.shiftKey)].focus();
+        }
+      }
     };
     document.addEventListener('mousedown', onDown, true);
-    return () => document.removeEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [panelOpen, mode, closePanel]);
+
+  // Focus in the panel is remembered by a stable key (data-fk). When a render removes the focused element (a "more" button that has done its job),
+  // focus goes to the element with the same key, else to the item now at the same place.
+  const lastFocus = useRef<{ key: string; index: number } | null>(null);
+  const onPanelFocus = (e: React.FocusEvent<HTMLDivElement>) => {
+    const el = e.target as HTMLElement;
+    const key = el.dataset.fk;
+    lastFocus.current = key ? { key, index: visibleItems(e.currentTarget).indexOf(el) } : null;
+  };
+  useEffect(() => {
+    const forget = (e: Event) => {
+      if (!panelRef.current?.contains(e.target as Node)) lastFocus.current = null;
+    };
+    document.addEventListener('focusin', forget);
+    document.addEventListener('mousedown', forget, true);
+    return () => {
+      document.removeEventListener('focusin', forget);
+      document.removeEventListener('mousedown', forget, true);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    const last = lastFocus.current;
+    if (!panelOpen || !el || !last) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const items = visibleItems(el);
+    const same = items.find((x) => x.dataset.fk === last.key);
+    const target = same ?? items[Math.min(Math.max(last.index, 0), items.length - 1)];
+    if (target) {
+      target.focus({ preventScroll: true });
+      lastFocus.current = { key: target.dataset.fk ?? last.key, index: items.indexOf(target) };
+    }
+  });
+
+  const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closePanel();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const target = e.target as HTMLElement;
+    const items = visibleItems(e.currentTarget);
+    const at = items.indexOf(target);
+    if (at < 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[Math.min(Math.max(at + (e.key === 'ArrowDown' ? 1 : -1), 0), items.length - 1)]?.focus();
+    } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && target.tagName === 'BUTTON') {
+      const isPeriod = target.classList.contains('tl-period');
+      const expanded = target.getAttribute('aria-expanded') === 'true';
+      if (e.key === 'ArrowRight') {
+        if (isPeriod && !expanded) {
+          e.preventDefault();
+          target.click();
+        }
+      } else if (isPeriod && expanded) {
+        e.preventDefault();
+        target.click();
+      } else {
+        const up = parentPeriod(target);
+        if (up) {
+          e.preventDefault();
+          up.focus();
+        }
+      }
+    }
+  };
+  // The column: Up and Down move between the period buttons and the expand button.
+  const onRailKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const btns = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button'));
+    const at = btns.indexOf(e.target as HTMLElement);
+    if (at < 0) return;
+    e.preventDefault();
+    btns[Math.min(Math.max(at + (e.key === 'ArrowDown' ? 1 : -1), 0), btns.length - 1)].focus();
+  };
 
   const toggle = useCallback(
     (node: TimelineNode) => {
@@ -313,7 +467,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
     [st],
   );
 
-  const ctx: RowsCtx = { locale, panelId, open: st.open, more: st.more, chain: chainSet, inViewSlug, foundSlug, topicsById, toggle, showMore, onJump };
+  const ctx: RowsCtx = { locale, panelId, open: st.open, more: st.more, chain: chainSet, inViewSlug, foundSlug, topicsById, toggle, showMore, onJump: jump };
   const shortcut = shortcutText(isMac() ? 'darwin' : 'other');
 
   return (
@@ -329,6 +483,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
         className="tl-rail"
         aria-label={tl(locale, 'timeline.columnLabel')}
         {...inertProps(panel.open)}
+        onKeyDown={onRailKey}
         onClick={(e) => {
           // A press on empty column space opens the panel too.
           if (!(e.target as HTMLElement).closest('button')) panel.openPanel(undefined, true);
@@ -343,7 +498,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
                 aria-label={n.ariaLabel ?? n.name}
                 aria-current={chainSet.has(n.id) ? 'true' : undefined}
                 aria-describedby={tip?.node.id === n.id && !panel.open ? tipId : undefined}
-                onClick={() => panel.openPanel(n.id, true)}
+                onClick={(e) => panel.openPanel(n.id, true, e.currentTarget)}
                 onFocus={(e) => showTip(n, e.currentTarget, 0)}
                 onBlur={hideTip}
                 onMouseEnter={(e) => showTip(n, e.currentTarget, TIP_HOVER_MS)}
@@ -359,18 +514,19 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
           ))}
         </ul>
         <button
+          ref={expandRef}
           type="button"
           className="icon-btn tl-expand"
           aria-label={tl(locale, 'timeline.open', { shortcut })}
           aria-expanded={panel.open}
           aria-controls={panelId}
           aria-keyshortcuts={isMac() ? 'Meta+J' : 'Control+J'}
-          onClick={() => panel.openPanel(undefined, true)}
+          onClick={(e) => panel.openPanel(undefined, true, e.currentTarget)}
         >
           <ChevronsRight />
         </button>
       </aside>
-      <div className="tl-panel" id={panelId} {...inertProps(!panel.open)}>
+      <div ref={panelRef} className="tl-panel" id={panelId} onKeyDown={onPanelKey} onFocus={onPanelFocus} {...inertProps(!panel.open)}>
         <div className="tl-head">
           <button type="button" className="icon-btn" aria-label={tl(locale, 'timeline.close')} onClick={() => panel.closePanel()}>
             <ChevronsLeft />
@@ -384,6 +540,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
           </span>
           <input
             ref={inputRef}
+            data-fk="s"
             type="text"
             className="tl-search-input"
             value={query}
@@ -410,7 +567,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
               ))}
               {paged.more > 0 && (
                 <li className="tl-item">
-                  <button type="button" className="tl-more" onClick={() => setShowAll(true)}>
+                  <button type="button" className="tl-more" data-fk="m:hits" onClick={() => setShowAll(true)}>
                     {showMoreText(paged.more, locale)}
                   </button>
                 </li>

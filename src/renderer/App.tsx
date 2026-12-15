@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
+import { requestTimelineToggle } from './timeline-shortcut';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
@@ -518,6 +519,7 @@ export function App() {
         else if (e.command === 'settings') menuSettings.current();
         else if (e.command === 'new-session') menuNewSession.current();
         else if (e.command === 'focus-waiting') menuFocusWaiting.current();
+        else if (e.command === 'toggle-timeline') requestTimelineToggle('menu');
       }),
     [],
   );

@@ -871,7 +871,7 @@ export type AppEvent =
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
-  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'settings' | 'new-session' | 'focus-waiting' }
+  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }

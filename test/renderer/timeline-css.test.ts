@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { FOUND_MS } from '../../src/renderer/Timeline';
 
 const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const css = strip(readFileSync(join(__dirname, '../../src/renderer/styles/timeline.css'), 'utf8'));
@@ -75,5 +76,40 @@ describe('the sticky topic line and the jump tint (thread.css)', () => {
   });
   it('draws no outline on the row that takes focus after a jump', () => {
     expect(trule('.row-wrap[tabindex]:focus')).toMatch(/outline:\s*none/);
+  });
+});
+
+describe('reduced motion', () => {
+  const reducedOf = (text: string): string => /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(text)?.[1] ?? '';
+  const reduced = reducedOf(css);
+  const block = (sel: string): string => new RegExp(`${sel.replace(/[.[\]()']/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(reduced)?.[1] ?? '';
+  const selectorsOf = (text: string): string[] => Array.from(text.matchAll(/([^{}]+)\{[^}]*\}/g), (m) => m[1]).flatMap((s) => s.split(',').map((x) => x.trim()));
+  it('switches off the fold, the chevron, the dock width and the panel and column fades', () => {
+    const transitionSelectors = selectorsOf(reduced.replace(/[^{}]*\{[^}]*animation[^}]*\}/g, ''));
+    for (const sel of ['.tl-dock', ".tl-dock[data-mode='docked']:not([data-instant='true'])", '.tl-dock[data-open] .tl-rail', '.tl-dock[data-open] .tl-panel', '.tl-fold', '.tl-fold[data-open]', '.tl-chev']) {
+      expect(transitionSelectors).toContain(sel);
+    }
+    expect(reduced).toMatch(/\{\s*transition:\s*none;\s*\}/);
+  });
+  it('has no transition left that the reduced block does not cover', () => {
+    const outside = css.replace(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\}\s*$/, '');
+    const animated = Array.from(outside.matchAll(/([^{}]+)\{[^}]*\btransition:\s*(?!none)[^}]*\}/g), (m) => m[1].trim());
+    // Each animated element has a rule in the reduced block that targets the same class.
+    for (const sel of animated) {
+      const cls = /\.tl-[a-z-]+/.exec(sel.split(',')[0].split(' ').pop() ?? '')?.[0];
+      expect(cls && reduced.includes(cls), sel).toBe(true);
+    }
+  });
+  it('makes the found tint static and removes it after the same time as the fade took', () => {
+    expect(block(".tl-item[data-found='true'] > .tl-topic")).toMatch(/animation:\s*none/);
+    expect(block(".tl-item[data-found='true'] > .tl-topic")).toMatch(/background:\s*var\(--bg-hover\)/);
+    expect(rule(".tl-item[data-found='true'] > .tl-topic")).toMatch(/animation:\s*tl-found 1\.4s/);
+    expect(FOUND_MS).toBe(1400);
+  });
+  it('makes the jump tint of the chat static and uses no smooth scrolling in the timeline', () => {
+    const thread = strip(readFileSync(join(__dirname, '../../src/renderer/styles/thread.css'), 'utf8'));
+    expect(thread).toMatch(/\.row-wrap\.flash\s*\{[^}]*animation:\s*row-flash 1\.8s/);
+    expect(thread.slice(thread.indexOf('.row-wrap.flash', thread.indexOf('prefers-reduced-motion')))).toMatch(/\.row-wrap\.flash\s*\{\s*animation:\s*none;\s*background:\s*var\(--chip-violet\)/);
+    expect(css).not.toMatch(/scroll-behavior:\s*smooth/);
   });
 });
