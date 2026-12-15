@@ -594,6 +594,10 @@ export class ClaudeSession extends EventEmitter {
           if (changed) this.emitState();
           break;
         }
+        case 'compacted':
+          // Claude Code shrank the context inside the running turn: only a notice, the turn goes on (a compaction can be silent for minutes; no timer watches an open turn).
+          this.emit('compacted', ev.trigger, ev.preTokens);
+          break;
         case 'rate-limit':
           this.lastLimit = ev.info;
           this.emit('rate-limit', ev.info);

@@ -25,6 +25,7 @@ import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type Ro
 import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
 import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
 import { commandProblem, startUserCommand, type CommandProblem, type RunningUserCommand } from '../system/user-command';
+import { compactWindowEnv } from '../claude/compact-window';
 import { childEnv, type Spawner } from '../system/exec';
 import { Thread, type TurnResult } from './thread';
 import { DispatchTracker } from './dispatches';
@@ -134,7 +135,7 @@ export class OrgSession {
   private readonly sessions: SessionStore;
   private readonly tabsFile: string;
   /** Model, effort, permission mode and rule lists each thread's latest process was started with, by thread id. */
-  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string }>();
+  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string; compact: Record<string, string> }>();
   /** The user's model and effort choice per chat. */
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
@@ -869,7 +870,7 @@ export class OrgSession {
     const permissionMode = this.deps.settings().permissionMode;
     const pluginDir = this.pluginDir();
     const agentsJson = this.agentsJsonFor(agent, skills);
-    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson) });
+    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson), compact: this.compactEnv() });
     // The role's assigned skills, as a file outside the hq (rewritten only when its content changed, so the prompt cache holds). A problem never stops the chat.
     for (const w of skills.warnings) console.warn(`skills of ${threadId}: ${w}`);
     const skillsFile = syncSessionSkillsFile(path.join(this.dataDir, 'session-skills'), skills.role, skills.text);
@@ -877,6 +878,8 @@ export class OrgSession {
     // No server definition of the user's goes on the command line: only deny rules, server names to keep out and the app's own server.
     // Locked: also `--strict-mcp-config` (only the app's own server loads, so the permission prompt tool still works) and claude.ai off.
     const launch = mcpLaunch(rules.deny, keptOut, locked);
+    // Claude Code compacts inside a long turn once the context passes the renewal limit (the between-turn renewal never runs there).
+    const compact = this.compactEnv();
     const args = buildClaudeArgs({
       permissionMode,
       mcpConfigJson,
@@ -892,7 +895,12 @@ export class OrgSession {
       allowedTools: rules.allow,
       disallowedTools: rules.deny,
     });
-    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...launch.env }) });
+    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...compact, ...launch.env }) });
+  }
+
+  /** The mid-turn compaction env for the org's current `renewSessionAtTokens` (see `compactWindowEnv`). */
+  private compactEnv(): Record<string, string> {
+    return compactWindowEnv(this.deps.renewSessionAtTokens?.() ?? 100_000, process.env);
   }
 
   /** `--agents` JSON for a user-level agent: its definition plus the role's assigned skills (and `Skill` disallowed in "Only assigned"). Null for the chief of staff and for an agent that has an hq file. */
@@ -1009,6 +1017,7 @@ export class OrgSession {
     if (started.model !== now.model || started.effort !== now.effort) return true;
     if (started.permissionMode !== this.deps.settings().permissionMode) return true;
     if (started.pluginDir !== this.pluginDir()) return true;
+    if (JSON.stringify(started.compact) !== JSON.stringify(this.compactEnv())) return true;
     const { allow, deny, locked, keptOut, skills } = this.ruleDetail(agent);
     if (started.locked !== locked || JSON.stringify(started.keptOut) !== JSON.stringify(keptOut)) return true;
     if (started.skillsKey !== skillsKey(skills, this.agentsJsonFor(agent, skills))) return true;

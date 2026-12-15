@@ -1,0 +1,1 @@
+{"type":"system","subtype":"compact_boundary","uuid":"fake-id-9_021","compact_metadata":{"trigger":"auto","pre_tokens":72983,"post_tokens":12459,"cumulative_dropped_tokens":100303,"duration_ms":8030},"logical_parent_uuid":"fake-id-9_020","session_id":"fake-id-9_001","written_at":"2026-01-01T00:00:00.000Z"}

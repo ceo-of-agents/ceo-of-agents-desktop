@@ -237,6 +237,7 @@
   "thread.quote.many": "{count} messages",
   "thread.quote.manyOpen": "Show the {count} messages this reply answers",
   "thread.quote.manyClose": "Hide the {count} messages this reply answers",
+  "thread.compacted": "Context compacted to keep the work going.",
   "thread.noReply": "The turn ended without a reply.",
   "activity.summary": "{count} steps · {time}",
   "activity.summaryOne": "1 step · {time}",

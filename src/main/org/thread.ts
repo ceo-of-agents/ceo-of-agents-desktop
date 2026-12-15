@@ -782,6 +782,12 @@ export class Thread {
       const limit = this.o.fresh.sizeTokens();
       if (limit > 0 && tokens >= limit && this.sessionTurns >= 2) this.renewForSize = true;
     });
+    // Claude Code compacted the context inside a running turn (the renewal limit passed): one line in the chat, nothing else changes.
+    s.on('compacted', () => {
+      if (this.session !== s || this.disposed || !this.busy) return;
+      this.lastActive = this.now();
+      this.append('system', '', t('thread.compacted'));
+    });
     s.on('rate-limit', (info: RateLimitInfo) => {
       if (this.session !== s) return;
       this.lastActive = this.now();

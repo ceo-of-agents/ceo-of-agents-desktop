@@ -364,6 +364,23 @@ describe('StreamParser activity', () => {
   });
 });
 
+describe('StreamParser compact_boundary', () => {
+  const line = (o: object) => JSON.stringify(o) + '\n';
+  it('is a compacted event with the trigger and the size before', () => {
+    expect(new StreamParser().feed(line({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 133000 } }))).toEqual([{ kind: 'compacted', trigger: 'auto', preTokens: 133000 }]);
+    expect(new StreamParser().feed(line({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 5 } }))).toEqual([{ kind: 'compacted', trigger: 'manual', preTokens: 5 }]);
+  });
+  it('reads the line a real Claude Code 2.1.347 wrote mid-turn with CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000 (fixture)', () => {
+    expect(new StreamParser().feed(read('compact-boundary.jsonl'))).toEqual([{ kind: 'compacted', trigger: 'auto', preTokens: 72983 }]);
+  });
+  it('malformed or missing metadata never throws and gives safe values', () => {
+    for (const m of [undefined, null, 'x', 7, [], { trigger: 3, pre_tokens: 'many' }]) {
+      const ev = new StreamParser().feed(line({ type: 'system', subtype: 'compact_boundary', compact_metadata: m }));
+      expect(ev).toEqual([{ kind: 'compacted', trigger: 'unknown', preTokens: null }]);
+    }
+  });
+});
+
 describe('StreamParser sub-agent tool calls', () => {
   it('a tool_use of a sub-agent gives a sub-tool-use event next to the sign of life', () => {
     const l = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Write', input: { file_path: 'inbox/a.md' } }] }, parent_tool_use_id: 'toolu_x' });
