@@ -288,11 +288,12 @@ export function App() {
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const showChart = !!orgId && isChartOpen(chartOpen, orgId);
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
-  // The chart's "Show skills" switch is remembered in the org's settings: read them when the chart opens.
+  // The chart's "Show skills" switch and the timeline panel's open state are remembered in the org's settings: read them as soon as the org is active,
+  // so the timeline can come back open at launch.
   const settingsLoaded = !!orgId && !!state.orgData[orgId]?.settings;
   useEffect(() => {
-    if (showChart && orgId && !settingsLoaded) loadSettings(orgId);
-  }, [showChart, orgId, settingsLoaded, loadSettings]);
+    if (orgId && !settingsLoaded) loadSettings(orgId);
+  }, [orgId, settingsLoaded, loadSettings]);
 
   // Load the thread of any visible tab we have not asked for yet.
   useEffect(() => {
