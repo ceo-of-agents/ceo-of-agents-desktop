@@ -357,7 +357,7 @@ export function registerIpc(d: IpcDeps): void {
   h('setNeedsInputCount', (count: number) => d.setNeedsInputCount?.(count));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
   // ---- Chat chapters. The renderer is not trusted: the org, the cap, the slug and the quote are checked again in main. The backfill never starts by itself, only from `startChapterBackfill`.
-  h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict<PeriodSummary>(), problems: [] }, chatLanguage: null, notReady: 'updateOrg' as const }));
+  h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict<PeriodSummary>(), problems: [] }, notReady: 'updateOrg' as const }));
   h('estimateChapterBackfill', (orgId: OrgId, cap: BackfillCap, mode?: BackfillMode) => (typeof orgId === 'string' ? d.orgs.estimateChapterBackfill(orgId, cap, mode) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('startChapterBackfill', (orgId: OrgId, cap: BackfillCap, mode?: BackfillMode) => (typeof orgId === 'string' ? d.orgs.startChapterBackfill(orgId, cap, mode) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('pauseChapterBackfill', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseChapterBackfill(orgId) : null));

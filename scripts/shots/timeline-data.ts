@@ -184,7 +184,6 @@ export function timelineSample(lang: Lang): TimelineSample {
     backfill: { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null },
     dismissed: true,
     periods: { summaries, problems: [] },
-    chatLanguage: lang,
   };
   return { entries, chapters };
 }

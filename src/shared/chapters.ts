@@ -330,8 +330,6 @@ export interface ChaptersInfo {
   dismissed: boolean;
   /** The read-only period summaries file (`periods/1`); empty when missing or unreadable. */
   periods: PeriodSummaries;
-  /** The org's `language.chat` (a code such as `it`), or null when the org does not say. The timeline's wording follows it. */
-  chatLanguage: string | null;
   /** `updateOrg`: the hq has no `company/threads/` folder yet (the plugin's migration creates it): no cards, and the backfill is not offered. */
   notReady?: 'updateOrg';
 }

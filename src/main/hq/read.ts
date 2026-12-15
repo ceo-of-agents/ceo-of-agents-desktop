@@ -107,13 +107,6 @@ export function readDecisionRecord(hqPath: string, number: string): DecisionReco
   }
 }
 
-/** The org's `language.chat` from `org.yaml`, or null when it is missing or empty. */
-export function readChatLanguage(hqPath: string): string | null {
-  const text = readText(path.join(hqPath, 'org.yaml'));
-  const lang = text ? parseOrgYaml(text).chatLanguage.trim() : '';
-  return lang || null;
-}
-
 export function loadHq(hqPath: string): LoadedHq {
   const orgText = readText(path.join(hqPath, 'org.yaml'));
   const org = orgText ? parseOrgYaml(orgText) : emptyOrg();

@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { BackfillChapter, Chapter, ThreadCard } from '../../src/shared/chapters';
 import type { PeriodSummaries } from '../../src/shared/periods';
-import { tl } from '../../src/shared/strings';
+import { uiLocale, type TimelineLocale } from '../../src/shared/strings';
 import {
-  buildTimeline, compareTopics, isLineStale, isoWeekKey, maxListLength, topicIdsInTree, topicsFromChapters, weekMonday,
+  buildTimeline, compareTopics, moreTopicsText, isLineStale, isoWeekKey, maxListLength, topicIdsInTree, topicsFromChapters, weekMonday,
   type TimelineNode, type TimelineTopic,
 } from '../../src/shared/timeline';
 import type { ThreadEntry } from '../../src/shared/types';
@@ -26,7 +26,7 @@ function mulberry32(seed: number): () => number {
 const iso = (n: number): string => new Date(n * 86400000).toISOString().slice(0, 10);
 const num = (d: string): number => Date.parse(`${d}T00:00:00Z`) / 86400000;
 
-function checkInvariants(topics: TimelineTopic[], today: string, locale: 'it' | 'en', periods?: PeriodSummaries): TimelineNode[] {
+function checkInvariants(topics: TimelineTopic[], today: string, locale: TimelineLocale, periods?: PeriodSummaries): TimelineNode[] {
   const a = buildTimeline(topics, today, locale, periods);
   expect(a.length).toBeLessThanOrEqual(6);
   expect(maxListLength(a)).toBeLessThanOrEqual(7);
@@ -38,8 +38,8 @@ function checkInvariants(topics: TimelineTopic[], today: string, locale: 'it' | 
 describe('T1 sample chat', () => {
   it('has 33 topics', () => expect(sample.length).toBe(33));
   it('builds the expected top level', () => {
-    const nodes = checkInvariants(sample, fixture.today, 'it');
-    expect(nodes.map((n) => n.name)).toEqual(['Questa settimana', 'Settimana scorsa', 'Novembre', 'Ottobre', 'Settembre']);
+    const nodes = checkInvariants(sample, fixture.today, uiLocale());
+    expect(nodes.map((n) => n.name)).toEqual(['This week', 'Last week', 'November', 'October', 'September']);
     const nov = nodes[2];
     expect(nov.topicCount).toBe(14);
     expect(nov.children.type).toBe('periods');
@@ -47,13 +47,13 @@ describe('T1 sample chat', () => {
     expect(nov.children.nodes.every((n) => n.kind === 'week')).toBe(true);
     expect(nov.children.nodes[0].openByDefault).toBe(true);
     expect(nov.children.nodes.slice(1).every((n) => !n.openByDefault)).toBe(true);
-    const wk = nov.children.nodes.find((n) => n.name === '9-15 nov');
+    const wk = nov.children.nodes.find((n) => n.name === '9-15 Nov');
     expect(wk?.topicCount).toBe(9);
     if (wk?.children.type !== 'topics') throw new Error('x');
     expect(wk.children.topics.length).toBe(6);
     expect(wk.children.hiddenCount).toBe(3);
     expect(wk.children.hiddenTopics.length).toBe(3);
-    expect(tl('it', 'timeline.moreTopics', { count: wk.children.hiddenCount })).toBe('e altri 3 argomenti');
+    expect(moreTopicsText(wk.children.hiddenCount)).toBe('and 3 more topics');
     expect(nodes.filter((n) => n.openByDefault).length).toBe(1);
   });
 });
@@ -71,17 +71,15 @@ describe('T2 long chats', () => {
     return out;
   };
   it('14 months, 3 years', () => {
-    for (const months of [14, 36]) for (const locale of ['it', 'en'] as const) checkInvariants(synth(months, '2026-12-10'), '2026-12-10', locale);
+    for (const months of [14, 36]) checkInvariants(synth(months, '2026-12-10'), '2026-12-10', uiLocale());
   });
   it('5 years ends with an up-to row', () => {
     const topics = synth(60, '2026-12-10');
-    const it = checkInvariants(topics, '2026-12-10', 'it');
-    const en = checkInvariants(topics, '2026-12-10', 'en');
-    const last = it[it.length - 1];
+    const en = checkInvariants(topics, '2026-12-10', uiLocale());
+    const last = en[en.length - 1];
     expect(last.kind).toBe('upTo');
-    expect(last.name).toMatch(/^Fino al \d{4}$/);
-    expect(en[en.length - 1].name).toMatch(/^Up to \d{4}$/);
-    expect(last.summary).toContain('argoment');
+    expect(last.name).toMatch(/^Up to \d{4}$/);
+    expect(last.summary).toMatch(/^You followed \d+ topics from \d{4} to \d{4}\.$/);
   });
 });
 
@@ -98,7 +96,7 @@ describe('T3 property', () => {
         const end = iso(Math.min(num(today), num(start) + Math.floor(rnd() * 20)));
         topics.push(topicOf(`p${i}-${k}`, start, end < start ? start : end, `Topic ${k}`));
       }
-      checkInvariants(topics, today, rnd() < 0.5 ? 'it' : 'en');
+      checkInvariants(topics, today, uiLocale());
     }
   });
 });
@@ -132,13 +130,13 @@ describe('T22 period summaries', () => {
     const periods = sum({
       '2026-W50': 'WRITTEN this week', '2026-W49': 'WRITTEN last week', '2026-11': 'WRITTEN nov', '2026-10': 'WRITTEN oct', '2026-12': 'WRITTEN dec', '2026-Q4': 'WRITTEN q4', '2026': 'WRITTEN year',
     });
-    const nodes = checkInvariants(sample, today, 'it', periods);
+    const nodes = checkInvariants(sample, today, uiLocale(), periods);
     const by = (n: string): TimelineNode => nodes.find((x) => x.name === n) as TimelineNode;
-    expect(by('Questa settimana').summary).not.toContain('WRITTEN');
-    expect(by('Settimana scorsa').summary).toBe('WRITTEN last week');
-    expect(by('Novembre').summary).toBe('WRITTEN nov');
-    expect(by('Ottobre').summary).toBe('WRITTEN oct');
-    expect(by('Settembre').summary).not.toContain('WRITTEN');
+    expect(by('This week').summary).not.toContain('WRITTEN');
+    expect(by('Last week').summary).toBe('WRITTEN last week');
+    expect(by('November').summary).toBe('WRITTEN nov');
+    expect(by('October').summary).toBe('WRITTEN oct');
+    expect(by('September').summary).not.toContain('WRITTEN');
   });
   it('current month, quarter and year never use their entry', () => {
     const topics = [topicOf('a', '2026-12-01'), topicOf('b', '2026-11-02'), topicOf('c', '2026-10-05'), topicOf('d', '2026-02-03')];
@@ -227,5 +225,34 @@ describe('topicsFromChapters', () => {
   it('orders topics', () => {
     const l = [topicOf('a', '2026-01-01', '2026-01-02', 'B'), topicOf('b', '2026-01-01', '2026-01-02', 'A'), topicOf('c', '2026-01-02', '2026-01-02', 'Z')].sort(compareTopics);
     expect(l.map((t) => t.id)).toEqual(['c', 'b', 'a']);
+  });
+});
+
+describe('labels with Italian content', () => {
+  const ti = (id: string, title: string, start: string, end = start): TimelineTopic => ({ id, title, start, end, startEntryId: null });
+  const topics = [
+    ti('a', 'Prezzo della beta', '2026-12-09'),
+    ti('b', 'Piano del rilascio', '2026-12-02'),
+    ti('c', 'Nomi dei reparti', '2026-11-10'),
+    ti('d', 'Regole della voce', '2026-11-11'),
+    ti('e', 'Revisione del logo', '2026-11-12'),
+    ti('f', 'Colori del marchio', '2026-10-05'),
+  ];
+  const written: PeriodSummaries = { summaries: { '2026-11': { text: 'Hai deciso i nomi e la voce.', written: '2026-12-01' } }, problems: [] };
+
+  it('names, counts and fallback summaries are English; titles and written summaries stay as written', () => {
+    const nodes = buildTimeline(topics, '2026-12-10', uiLocale(), written);
+    expect(nodes.map((n) => n.name)).toEqual(['This week', 'Last week', 'November', 'October']);
+    const nov = nodes[2];
+    expect(nov.meta).toBe('3 topics');
+    expect(nov.summary).toBe('Hai deciso i nomi e la voce.');
+    expect(nodes[0].summary).toBe('You followed “Prezzo della beta”.');
+    expect(nodes[1].summary).toBe('You followed “Piano del rilascio”.');
+    expect(nodes[3].summary).toBe('You followed “Colori del marchio”.');
+    const titles = (nov.children as { topics: TimelineTopic[] }).topics.map((x) => x.title);
+    expect(titles).toEqual(['Revisione del logo', 'Regole della voce', 'Nomi dei reparti']);
+  });
+  it('the hidden-topics line is English', () => {
+    expect(moreTopicsText(3)).toBe('and 3 more topics');
   });
 });

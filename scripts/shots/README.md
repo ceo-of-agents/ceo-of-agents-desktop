@@ -154,7 +154,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `timeline-more` | November opened as weeks: the 9-15 Nov week lists 6 topics and "and 3 more topics" |
 | `timeline-search` | "beta" typed: "12 topics found", highlighted matches in titles and message snippets, "Show 5 more topics" (1440 x 980) |
 | `timeline-jump` | After a click on "Beta price" in the October rows: the chat lands on it under the sticky "October / Beta price" line, the row flashing |
-| `timeline-it` | Italian chat language: "Percorso", "Questa settimana", "Novembre", "nov", "e altri 3 argomenti", "Ripreso da" |
+| `timeline-it-content` | Italian chat content with the app's English labels: Italian topic titles, lines and written summaries as written; "Timeline", "This week", "November", "Nov" and "and 3 more topics" in English |
 | `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
 | `timeline-department` | A department chat: no column, no sticky line |
 | `rail` | Three orgs in the rail, second active with badge 3, third unavailable |

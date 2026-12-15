@@ -1,8 +1,9 @@
 // Pure formatting for the chat timeline. No DOM. Dates are local calendar dates as 'YYYY-MM-DD' strings;
 // everything is computed from the parts of the string, never from the machine's time zone.
-import { tl, tln, type TimelineLocale } from './strings';
+import { t, tn, type TimelineLocale } from './strings';
 
-const intlTag = (locale: TimelineLocale): string => (locale === 'it' ? 'it' : 'en-US');
+const INTL_TAG: Record<TimelineLocale, string> = { en: 'en-US' };
+const intlTag = (locale: TimelineLocale): string => INTL_TAG[locale];
 
 function monthIntl(m0: number, locale: TimelineLocale, style: 'short' | 'long'): string {
   return new Intl.DateTimeFormat(intlTag(locale), { month: style, timeZone: 'UTC' }).format(new Date(Date.UTC(2001, m0, 1)));
@@ -67,30 +68,30 @@ export function yearSpan(firstM0: number, lastM0: number, locale: TimelineLocale
   return `${monthShort(firstM0, locale)}-${monthShort(lastM0, locale)}`;
 }
 
-export function upToName(year: number, locale: TimelineLocale): string {
-  return tl(locale, 'timeline.period.upTo', { year });
+export function upToName(year: number): string {
+  return t('timeline.period.upTo', { year });
 }
 
-export function countText(n: number, locale: TimelineLocale): string {
-  return n === 0 ? tl(locale, 'timeline.count.none') : tln(locale, 'timeline.count', n);
+export function countText(n: number): string {
+  return n === 0 ? t('timeline.count.none') : tn('timeline.count', n);
 }
 
-export function periodMeta(span: string | null, n: number, locale: TimelineLocale): string {
-  const c = countText(n, locale);
+export function periodMeta(span: string | null, n: number): string {
+  const c = countText(n);
   return span ? `${span}, ${c}` : c;
 }
 
 /** Titles are newest-active first. */
-export function composedSummary(titles: string[], locale: TimelineLocale): string {
+export function composedSummary(titles: string[]): string {
   const n = titles.length;
   if (n === 0) return '';
-  if (n === 1) return tl(locale, 'timeline.summary.one', { a: titles[0] });
-  if (n === 2) return tl(locale, 'timeline.summary.two', { a: titles[0], b: titles[1] });
-  return tl(locale, 'timeline.summary.many', { a: titles[0], b: titles[1], count: n - 2 });
+  if (n === 1) return t('timeline.summary.one', { a: titles[0] });
+  if (n === 2) return t('timeline.summary.two', { a: titles[0], b: titles[1] });
+  return t('timeline.summary.many', { a: titles[0], b: titles[1], count: n - 2 });
 }
 
-export function upToSummary(n: number, fromYear: number, toYear: number, locale: TimelineLocale): string {
-  return tl(locale, 'timeline.summary.upTo', { count: n, from: fromYear, to: toYear });
+export function upToSummary(n: number, fromYear: number, toYear: number): string {
+  return t('timeline.summary.upTo', { count: n, from: fromYear, to: toYear });
 }
 
 /** What the column label needs from a period; independent of the tree type. */
@@ -113,16 +114,16 @@ export function railLabel(node: RailNode, todayYear: number, locale: TimelineLoc
       return node.year === todayYear ? { lines: [m] } : { lines: [m, String(node.year)] };
     }
     case 'quarter':
-      return { lines: [tl(locale, 'timeline.rail.quarter', { n: node.quarter }), String(node.year)] };
+      return { lines: [t('timeline.rail.quarter', { n: node.quarter }), String(node.year)] };
     case 'year':
       return { lines: [String(node.year)] };
     case 'upTo':
-      return { lines: [tl(locale, 'timeline.rail.upTo'), String(node.year)] };
+      return { lines: [t('timeline.rail.upTo'), String(node.year)] };
   }
 }
 
-export function railAriaLabel(fullName: string, count: number, locale: TimelineLocale): string {
-  return tl(locale, 'timeline.openPeriod', { name: fullName, count: countText(count, locale) });
+export function railAriaLabel(fullName: string, count: number): string {
+  return t('timeline.openPeriod', { name: fullName, count: countText(count) });
 }
 
 export function shortcutText(platform: string): string {

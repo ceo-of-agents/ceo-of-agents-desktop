@@ -45,7 +45,7 @@ const defaultCards = (): ThreadCard[] => [
   card('beta', { line: 'You are choosing the name.', lineAsOf: '2026-01-05', resumedFrom: 'alpha' }),
   card('gamma', { opened: '2025-12-20', updated: '2025-12-22' }),
 ];
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: defaultCards(), backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: defaultCards(), backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
 
 let host: HTMLDivElement;
 let root: Root | null = null;

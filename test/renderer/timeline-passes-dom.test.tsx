@@ -30,7 +30,7 @@ const props = () => ({
   speakerFallback: 'Ada', isCos: true, cosName: 'Ada', tabStatus: null, persona: '', permissions: [], reply: null, focusNonce: 0,
   onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: onSet, timelineSlot: slot, rightPanelOpen: false,
 });
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: true, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: true, periods: { summaries: {}, problems: [] }, ...over });
 let onSet = vi.fn();
 const coa = {
   getChapters: vi.fn(), onEvent: vi.fn(), resumeChapter: vi.fn(), send: vi.fn(),
@@ -118,11 +118,6 @@ describe('the passes under the timeline', () => {
     expect(passes()).toEqual(['Redo topics with the new rules', 'Write missing lines']);
     await mount({ backfill: { ...done, mode: 'redo' }, backfillChapters: [old('a')] });
     expect(passes()).toEqual(['Write missing lines']);
-  });
-
-  it('follow the chat language', async () => {
-    await mount({ chatLanguage: 'it', backfillChapters: [old('a')] });
-    expect(passes()).toEqual(['Riscrivi gli argomenti con le nuove regole', 'Scrivi le righe mancanti']);
   });
 
   it('redo: a click shows the estimate for redo and starts nothing; Start runs redo', async () => {

@@ -44,7 +44,7 @@ const props = (extra: Record<string, unknown> = {}) => ({
   onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: noop,
   timelineSlot: slot, rightPanelOpen: false, ...extra,
 });
-const info = (cards: ThreadCard[]): ChaptersInfo => ({ cards, backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: 'en' });
+const info = (cards: ThreadCard[]): ChaptersInfo => ({ cards, backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] } });
 const withEntries = (entries: ThreadEntry[]) => ({ thread: { entries, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo });
 
 const rect = (top: number, bottom: number): DOMRect => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -163,11 +163,11 @@ describe('the sticky topic line', () => {
     await scrollTo(100); // the key moved the box; the scroll event is what it produces
     expect($('.thread-topic-title')!.textContent).toBe('Alpha topic');
   });
-  it('reads "<period> / <topic>" in the chat language', async () => {
-    coa.getChapters.mockResolvedValue({ ...info([card('alpha'), card('beta')]), chatLanguage: 'it' });
+  it('keeps the label "Topic in view:" in English when the chat is in Italian', async () => {
     await mount();
-    expect($('.thread-topic .sr-only')!.textContent).toBe('Argomento in vista: ');
+    expect($('.thread-topic .sr-only')!.textContent).toBe('Topic in view: ');
   });
+
 });
 
 describe('a jump', () => {

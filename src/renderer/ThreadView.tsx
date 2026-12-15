@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
-import { t, timelineLocale, tl } from '../shared/strings';
+import { t, uiLocale } from '../shared/strings';
 import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
 import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared/timeline';
 import { topLevelByTopic } from '../shared/timeline-search';
@@ -836,12 +836,12 @@ export function ThreadView(p: Props) {
   const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
   const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? []) : []), [p.isCos, entries, chInfo]);
   const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
-  const timelineLocaleOf = timelineLocale(chInfo?.chatLanguage);
+  const uiLoc = uiLocale();
   const topics = useMemo(() => (p.isCos ? topicsFromChapters(chapters, entries, owners, chInfo?.backfillChapters ?? []) : []), [p.isCos, chapters, entries, owners, chInfo]);
   // The tree of periods is built once: the timeline shows it and the sticky line names the period of the topic in view.
   const periodSummaries = chInfo?.periods ?? EMPTY_PERIOD_SUMMARIES;
   const today = localDayOf(new Date()) ?? '';
-  const nodes = useMemo(() => (p.isCos ? buildTimeline(topics, today, timelineLocaleOf, periodSummaries) : []), [p.isCos, topics, today, timelineLocaleOf, periodSummaries]);
+  const nodes = useMemo(() => (p.isCos ? buildTimeline(topics, today, uiLoc, periodSummaries) : []), [p.isCos, topics, today, uiLoc, periodSummaries]);
   const newestSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
   // The topic the reader is looking at comes from the scroll position (measured below); the newest message's topic stands in until then.
   const [measuredSlug, setMeasuredSlug] = useState<string | null>(null);
@@ -1332,7 +1332,7 @@ export function ThreadView(p: Props) {
       <div className="thread-scroll">
         {stickyShown && inViewTopic && (
           <div className="thread-topic" style={{ right: scrollbarW }}>
-            <span className="sr-only">{tl(timelineLocaleOf, 'timeline.stickyPrefix')} </span>
+            <span className="sr-only">{t('timeline.stickyPrefix')} </span>
             {periodOfTopic.get(inViewTopic.id) && (
               <>
                 <span className="thread-topic-period">{periodOfTopic.get(inViewTopic.id)!.name}</span>
@@ -1634,7 +1634,7 @@ export function ThreadView(p: Props) {
       </div>
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
           p.timelineSlot,
         )}
       {p.isCos && (
@@ -1651,7 +1651,7 @@ export function ThreadView(p: Props) {
               if (c.startEntryId) onGo(c.startEntryId);
             }}
           />
-          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} locale={timelineLocaleOf} busy={chInfo?.backfill.status === 'running'} />
+          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}
     </section>

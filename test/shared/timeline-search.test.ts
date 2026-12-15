@@ -3,13 +3,14 @@ import { buildTimeline, type TimelineTopic } from '../../src/shared/timeline';
 import {
   findRanges, normalizeForSearch, pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_PAGE, type SearchInput,
 } from '../../src/shared/timeline-search';
+import { uiLocale, type TimelineLocale } from '../../src/shared/strings';
 import type { ThreadEntry } from '../../src/shared/types';
 
 const entry = (id: string, kind: 'user' | 'assistant', text: string, author = kind === 'user' ? 'You' : 'Ada'): ThreadEntry => ({
   id, kind, author, text, time: '2026-12-10T10:00:00.000Z',
 });
 
-function setup(topicCount: number, perTopic: number, edit: (e: ThreadEntry[], i: number) => void = () => {}, titles: string[] = [], locale: 'it' | 'en' = 'it'): SearchInput {
+function setup(topicCount: number, perTopic: number, edit: (e: ThreadEntry[], i: number) => void = () => {}, titles: string[] = [], locale: TimelineLocale = uiLocale()): SearchInput {
   const entries: ThreadEntry[] = [];
   const owners = new Map<string, string>();
   const topics: TimelineTopic[] = [];
@@ -80,16 +81,16 @@ describe('searchChat', () => {
     expect(h.snippet.cutEnd).toBe(true);
     expect(h.snippet.text.indexOf('needle')).toBe(36);
     expect(h.snippet.ranges).toEqual([[36, 42]]);
-    expect(h.snippet.author).toBe('Tu:');
+    expect(h.snippet.author).toBe('You:');
     expect(h.snippet.who).toBe('you');
-    expect(h.where).toContain('1 messaggio');
+    expect(h.where).toContain('1 message');
     expect(h.where).toContain(searchChat(input, 'needle') ? input.tree[0].name : '');
   });
   it('uses the English "You:" and the assistant author', () => {
-    const input = setup(1, 2, (es) => { es[1].text = 'findme'; es[1].author = 'Ada'; }, [], 'en');
+    const input = setup(1, 2, (es) => { es[1].text = 'findme'; es[1].author = 'Ada'; }, []);
     const h = searchChat(input, 'findme')?.hits[0];
     expect(h?.snippet && h.snippet.kind === 'message' && h.snippet.author).toBe('Ada');
-    const input2 = setup(1, 2, (es) => { es[0].text = 'findme'; }, [], 'en');
+    const input2 = setup(1, 2, (es) => { es[0].text = 'findme'; }, []);
     const s = searchChat(input2, 'findme')?.hits[0].snippet;
     expect(s && s.kind === 'message' && s.author).toBe('You:');
   });
@@ -120,13 +121,11 @@ describe('paging and copy', () => {
     expect(p.shown.length).toBe(SEARCH_PAGE);
     expect(p.more).toBe(3);
     expect(pageHits(r as NonNullable<typeof r>, true)).toMatchObject({ more: 0 });
-    expect(showMoreText(3, 'it')).toBe('Mostra gli altri 3 argomenti');
+    expect(showMoreText(3)).toBe('Show 3 more topics');
   });
   it('has exact empty and status copy', () => {
-    expect(searchEmptyText(' xyz ', 'it')).toBe("Nessun argomento con «xyz». Prova un'altra parola.");
-    expect(searchEmptyText('xyz', 'en')).toBe('No topic mentions “xyz”. Try another word.');
-    expect(searchStatusText(1, 'it')).toBe('1 argomento trovato');
-    expect(searchStatusText(4, 'it')).toBe('4 argomenti trovati');
-    expect(searchStatusText(1, 'en')).toBe('1 topic found');
+    expect(searchEmptyText(' xyz ')).toBe('No topic mentions “xyz”. Try another word.');
+    expect(searchStatusText(4)).toBe('4 topics found');
+    expect(searchStatusText(1)).toBe('1 topic found');
   });
 });

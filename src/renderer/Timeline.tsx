@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { tl, type TimelineLocale } from '../shared/strings';
+import { t, type TimelineLocale } from '../shared/strings';
 import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
 import { fmtRange, fmtShortDate, shortcutText } from '../shared/timeline-format';
 import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
@@ -94,11 +94,11 @@ function TopicRow({ topic, ctx }: { topic: TimelineTopic; ctx: RowsCtx }) {
           <span className="tl-meta">{fmtRange(topic.start, topic.end, locale)}</span>
         </span>
         {topic.line && <span className="tl-line">{topic.line}</span>}
-        {stale && topic.lineAsOf && <span className="tl-stale">{tl(locale, 'timeline.stale', { date: fmtShortDate(topic.lineAsOf, locale) })}</span>}
+        {stale && topic.lineAsOf && <span className="tl-stale">{t('timeline.stale', { date: fmtShortDate(topic.lineAsOf, locale) })}</span>}
       </button>
       {earlier && (
-        <button type="button" className="tl-resumed" data-fk={`r:${topic.id}`} aria-label={tl(locale, 'timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
-          <span>{tl(locale, 'timeline.resumedFrom', { title: earlier.title })}</span>
+        <button type="button" className="tl-resumed" data-fk={`r:${topic.id}`} aria-label={t('timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
+          <span>{t('timeline.resumedFrom', { title: earlier.title })}</span>
         </button>
       )}
     </li>
@@ -119,7 +119,7 @@ function marked(text: string, ranges: Range[]): ReactNode {
   return <Fragment>{out}</Fragment>;
 }
 
-function HitRow({ hit, locale, onOpen }: { hit: SearchHit; locale: TimelineLocale; onOpen(hit: SearchHit): void }) {
+function HitRow({ hit, onOpen }: { hit: SearchHit; onOpen(hit: SearchHit): void }) {
   const s = hit.snippet;
   return (
     <li className="tl-item" data-topic-id={hit.topicId}>
@@ -130,7 +130,7 @@ function HitRow({ hit, locale, onOpen }: { hit: SearchHit; locale: TimelineLocal
           <span className="tl-snip">
             {s.kind === 'message' ? (
               <>
-                <strong>{s.who === 'you' ? tl(locale, 'timeline.you') : `${s.author}:`}</strong> {s.cutStart && '…'}
+                <strong>{s.who === 'you' ? t('timeline.you') : `${s.author}:`}</strong> {s.cutStart && '…'}
                 {marked(s.text, s.ranges)}
                 {s.cutEnd && '…'}
               </>
@@ -186,7 +186,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
               {c.type === 'topics' && c.hiddenCount > 0 && !ctx.more.has(node.id) && (
                 <li className="tl-item">
                   <button type="button" className="tl-more" data-fk={`m:${node.id}`} onClick={() => ctx.showMore(node.id)}>
-                    {moreTopicsText(c.hiddenCount, ctx.locale)}
+                    {moreTopicsText(c.hiddenCount)}
                   </button>
                 </li>
               )}
@@ -519,7 +519,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
       <aside
         ref={railRef}
         className="tl-rail"
-        aria-label={tl(locale, 'timeline.columnLabel')}
+        aria-label={t('timeline.columnLabel')}
         {...inertProps(panel.open)}
         onKeyDown={onRailKey}
         onClick={(e) => {
@@ -557,7 +557,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
           ref={expandRef}
           type="button"
           className="icon-btn tl-expand"
-          aria-label={tl(locale, 'timeline.open', { shortcut })}
+          aria-label={t('timeline.open', { shortcut })}
           aria-expanded={panel.open}
           aria-controls={panelId}
           aria-keyshortcuts={isMac() ? 'Meta+J' : 'Control+J'}
@@ -568,10 +568,10 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
       </aside>
       <div ref={panelRef} className="tl-panel" id={panelId} onKeyDown={onPanelKey} onFocus={onPanelFocus} {...inertProps(!panel.open)}>
         <div className="tl-head">
-          <button type="button" className="icon-btn" aria-label={tl(locale, 'timeline.close')} onClick={() => panel.closePanel()}>
+          <button type="button" className="icon-btn" aria-label={t('timeline.close')} onClick={() => panel.closePanel()}>
             <ChevronsLeft />
           </button>
-          <h2 className="tl-title">{tl(locale, 'timeline.title')}</h2>
+          <h2 className="tl-title">{t('timeline.title')}</h2>
           <span className="tl-hint">{shortcut}</span>
         </div>
         <div className="tl-search">
@@ -584,31 +584,31 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
             type="text"
             className="tl-search-input"
             value={query}
-            placeholder={tl(locale, 'timeline.searchPlaceholder')}
-            aria-label={tl(locale, 'timeline.searchPlaceholder')}
+            placeholder={t('timeline.searchPlaceholder')}
+            aria-label={t('timeline.searchPlaceholder')}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => setQuery(e.target.value)}
           />
           {query && (
-            <button type="button" className="tl-search-clear" aria-label={tl(locale, 'timeline.searchClear')} onClick={clearSearch}>
+            <button type="button" className="tl-search-clear" aria-label={t('timeline.searchClear')} onClick={clearSearch}>
               <X size={14} />
             </button>
           )}
         </div>
         <p className="tl-status" role="status" aria-live="polite" data-empty={result && result.total === 0 ? 'true' : undefined}>
-          {result ? (result.total === 0 ? searchEmptyText(applied, locale) : searchStatusText(result.total, locale)) : ''}
+          {result ? (result.total === 0 ? searchEmptyText(applied) : searchStatusText(result.total)) : ''}
         </p>
         <div className="tl-list" ref={listRef} data-instant={pending || panel.instant ? 'true' : undefined}>
           {paged ? (
             <ul className="tl-hits">
               {paged.shown.map((h) => (
-                <HitRow key={h.topicId} hit={h} locale={locale} onOpen={openHit} />
+                <HitRow key={h.topicId} hit={h} onOpen={openHit} />
               ))}
               {paged.more > 0 && (
                 <li className="tl-item">
                   <button type="button" className="tl-more" data-fk="m:hits" onClick={() => setShowAll(true)}>
-                    {showMoreText(paged.more, locale)}
+                    {showMoreText(paged.more)}
                   </button>
                 </li>
               )}
@@ -624,7 +624,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
             <div className="tl-passes">
               {passes.map((pass) => (
                 <button key={pass} type="button" className="tl-pass" data-fk={`p:${pass}`} onClick={() => openPass(pass)}>
-                  {tl(locale, `timeline.backfill.${pass}`)}
+                  {t(`timeline.backfill.${pass}`)}
                 </button>
               ))}
             </div>

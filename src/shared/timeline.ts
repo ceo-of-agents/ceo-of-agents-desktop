@@ -3,7 +3,7 @@
 import { localDayOf, isRealDate, type BackfillChapter, type Chapter } from './chapters';
 import { own } from './own';
 import type { PeriodSummaries } from './periods';
-import { tl, type TimelineLocale } from './strings';
+import { t, type TimelineLocale } from './strings';
 import {
   composedSummary, countText, fmtRange, monthName, periodMeta, quarterName, railAriaLabel, railLabel, upToName, upToSummary, weekRangeName,
   yearName, yearSpan, type RailNode,
@@ -178,13 +178,13 @@ function summaryOf(ctx: Ctx, topics: TimelineTopic[], key: string | null, from: 
     const s = own(ctx.periods.summaries, key);
     if (s && s.text) return s.text;
   }
-  return composedSummary(sortedTopics(topics).map((t) => t.title), ctx.locale);
+  return composedSummary(sortedTopics(topics).map((t) => t.title));
 }
 
 function decorate(ctx: Ctx, node: TimelineNode, rail: RailNode | null): TimelineNode {
   if (rail) {
     node.rail = railLabel(rail, ctx.todayYear, ctx.locale);
-    node.ariaLabel = railAriaLabel(node.name, node.topicCount, ctx.locale);
+    node.ariaLabel = railAriaLabel(node.name, node.topicCount);
   }
   return node;
 }
@@ -218,7 +218,7 @@ function weekNode(ctx: Ctx, topics: TimelineTopic[], o: WeekOpts): TimelineNode 
     from: o.from,
     to: o.to,
     topicCount: topics.length,
-    meta: periodMeta(o.top ? fmtRange(o.monday, sunday, ctx.locale) : null, topics.length, ctx.locale),
+    meta: periodMeta(o.top ? fmtRange(o.monday, sunday, ctx.locale) : null, topics.length),
     summary: summaryOf(ctx, topics, key, o.monday, sunday),
     children: topicsChildren(topics),
   };
@@ -259,7 +259,7 @@ function monthNode(ctx: Ctx, y: number, m0: number, topics: TimelineTopic[], top
     from,
     to,
     topicCount: topics.length,
-    meta: countText(topics.length, ctx.locale),
+    meta: countText(topics.length),
     summary: summaryOf(ctx, topics, ym(y, m0), from, to),
     children,
   };
@@ -283,7 +283,7 @@ function quarterNode(ctx: Ctx, y: number, q: number, months: MonthMap, top: bool
     from,
     to,
     topicCount: topics.length,
-    meta: countText(topics.length, ctx.locale),
+    meta: countText(topics.length),
     summary: summaryOf(ctx, topics, quarterKey(y, q), from, to),
     children: { type: 'periods', nodes: ms.map((m) => monthNode(ctx, y, m, months.get(m) as TimelineTopic[], false)) },
   };
@@ -314,7 +314,7 @@ function yearNode(ctx: Ctx, y: number, months: MonthMap, top: boolean): Timeline
     from,
     to,
     topicCount: topics.length,
-    meta: periodMeta(yearSpan(ms[ms.length - 1], ms[0], ctx.locale), topics.length, ctx.locale),
+    meta: periodMeta(yearSpan(ms[ms.length - 1], ms[0], ctx.locale), topics.length),
     summary: summaryOf(ctx, topics, String(y), from, to),
     children: { type: 'periods', nodes },
   };
@@ -338,12 +338,12 @@ function upToNode(ctx: Ctx, years: YearEntry[], top: boolean): TimelineNode {
   const node: TimelineNode = {
     id: `upTo:${newestYear}`,
     kind: 'upTo',
-    name: upToName(newestYear, ctx.locale),
+    name: upToName(newestYear),
     from: `${oldestYear}-01-01`,
     to: `${newestYear}-12-31`,
     topicCount: count,
-    meta: countText(count, ctx.locale),
-    summary: upToSummary(count, oldestYear, newestYear, ctx.locale),
+    meta: countText(count),
+    summary: upToSummary(count, oldestYear, newestYear),
     children: { type: 'periods', nodes },
   };
   return decorate(ctx, node, top ? { kind: 'upTo', year: newestYear } : null);
@@ -383,7 +383,7 @@ function buildUnit(ctx: Ctx, u: Unit, mondays: [string, string]): TimelineNode {
       const sunday = numDay(dayNum(monday) + 6);
       return weekNode(ctx, u.topics, {
         id: `week:${isoWeekKey(monday)}`,
-        name: tl(ctx.locale, u.which === 0 ? 'timeline.period.thisWeek' : 'timeline.period.lastWeek'),
+        name: t(u.which === 0 ? 'timeline.period.thisWeek' : 'timeline.period.lastWeek'),
         from: monday,
         to: sunday,
         monday,
@@ -489,4 +489,4 @@ export function maxListLength(nodes: TimelineNode[]): number {
 }
 
 /** The "and N more topics" text of a week with hidden topics. */
-export const moreTopicsText = (n: number, locale: TimelineLocale): string => tl(locale, 'timeline.moreTopics', { count: n });
+export const moreTopicsText = (n: number): string => t('timeline.moreTopics', { count: n });

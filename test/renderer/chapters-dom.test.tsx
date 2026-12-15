@@ -42,7 +42,7 @@ const props = (entries: ThreadEntry[]) => ({
   onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: noop,
 });
 
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
 
 let host: HTMLDivElement;
 let root: Root | null = null;

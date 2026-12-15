@@ -44,7 +44,7 @@ const defaultCards = (): ThreadCard[] => [
   card('beta', { line: 'You are choosing the name.', lineAsOf: '2026-01-05', resumedFrom: 'alpha' }),
   card('gamma', { opened: '2025-12-20', updated: '2025-12-22' }),
 ];
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: defaultCards(), backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: defaultCards(), backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
 
 let host: HTMLDivElement;
 let root: Root | null = null;
@@ -134,11 +134,14 @@ describe('the column', () => {
     await remount({ timelineSlot: null });
     expect(document.querySelector('.tl-dock')).toBeNull();
   });
-  it('uses the chat language for its words', async () => {
-    coa.getChapters.mockResolvedValue(info({ chatLanguage: 'it' }));
+  it('keeps its labels in English when the chat is in Italian, and shows the Italian line as written', async () => {
+    coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', { line: 'Hai scelto il nome.', lineAsOf: '2026-01-05' }), card('beta', { line: 'Aspetti la risposta.', lineAsOf: '2026-01-05' })] }));
     await mount();
-    expect(slot.querySelector('aside')!.getAttribute('aria-label')).toBe('Percorso della chat');
+    expect(slot.querySelector('aside')!.getAttribute('aria-label')).toBe('Chat timeline');
+    expect(slot.textContent).toContain('Hai scelto il nome.');
+    expect(slot.textContent).not.toMatch(/Percorso|argoment/);
   });
+
 });
 
 describe('opening and closing', () => {

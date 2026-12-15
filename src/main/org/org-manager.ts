@@ -9,7 +9,7 @@ import { buildPermissionRules, removeSavedAllowRule } from '../claude/rule-lists
 import { parseOrgYaml } from '../hq/parse';
 import { buildAbout } from './about';
 import { orgIconStamp } from '../hq/org-icon';
-import { isHq, loadHq, readChatLanguage, readDecisionRecord, type LoadedHq } from '../hq/read';
+import { isHq, loadHq, readDecisionRecord, type LoadedHq } from '../hq/read';
 import { findHqs, scanUsualPlaces } from '../hq/discover';
 import { OrgRegistry } from '../hq/registry';
 import { watchHq } from '../hq/watch';
@@ -921,11 +921,10 @@ export class OrgManager {
   getChapters(orgId: OrgId): ChaptersInfo {
     const e = this.registry.get(orgId);
     const b = this.backfill(orgId);
-    if (!e || !b) return { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict(), problems: [] }, chatLanguage: null, notReady: 'updateOrg' };
+    if (!e || !b) return { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict(), problems: [] }, notReady: 'updateOrg' };
     return {
       cards: readThreadCards(e.path),
       periods: readPeriodSummaries(e.path),
-      chatLanguage: readChatLanguage(e.path),
       backfillChapters: b.chapters(),
       backfill: b.status(),
       dismissed: this.d.settings.chapterBackfillDismissed(orgId),

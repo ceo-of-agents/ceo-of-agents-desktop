@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BackfillCap, BackfillMode, ChapterBackfillEstimate, ChaptersInfo } from '../shared/chapters';
-import { t, tl, type TimelineLocale } from '../shared/strings';
+import { t } from '../shared/strings';
 import { api } from './api';
 import { shortDate, type BackfillNotice, type BackfillPass } from './chapter-logic';
 import { X } from './icons';
@@ -91,8 +91,8 @@ export function BackfillLine({ orgId, notice, info, onReview, onHideDone, varian
  * With a `pass` it offers that pass for a chat that was already backfilled (redo the topics, write the missing lines), titled in the chat's language; `busy` (a run is
  * going) disables Start.
  */
-export function BackfillDialog({ orgId, cosName, open, onClose, pass, locale, busy }: { orgId: string; cosName: string; open: boolean; onClose(): void; pass?: BackfillPass | null; locale?: TimelineLocale; busy?: boolean }) {
-  const label = pass ? tl(locale ?? 'en', `timeline.backfill.${pass}`) : t('chapters.backfill.title');
+export function BackfillDialog({ orgId, cosName, open, onClose, pass, busy }: { orgId: string; cosName: string; open: boolean; onClose(): void; pass?: BackfillPass | null; busy?: boolean }) {
+  const label = pass ? t(`timeline.backfill.${pass}`) : t('chapters.backfill.title');
   return (
     <Modal open={open} onClose={onClose} label={label}>
       {open && <DialogBody orgId={orgId} cosName={cosName} onClose={onClose} mode={pass ?? 'find'} title={label} busy={busy ?? false} />}

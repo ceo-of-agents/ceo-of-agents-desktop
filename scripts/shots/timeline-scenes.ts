@@ -58,7 +58,7 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
       [{ waitFor: tlSel.dockOpen }, { click: { selector: tlSel.period, index: 0 } }, { click: { selector: tlSel.period, text: 'October' } }, { wait: 500 }, { click: { selector: tlSel.topic, text: 'Beta price' } }, { wait: 1100 }],
       { settleMs: 100 },
     ),
-    scene('timeline-it', tl('it', true), monthAsWeeks('Novembre', '9-15 nov')),
+    scene('timeline-it-content', tl('it', true), monthAsWeeks('November', '9-15 Nov')),
     scene('timeline-tooltip', tl('en', false), [{ waitFor: tlSel.railButton }, { focus: { selector: tlSel.railButton, text: 'November' } }, { waitFor: '.tl-tip' }, { wait: 400 }], { storage: sidePanelHidden }),
   ];
 

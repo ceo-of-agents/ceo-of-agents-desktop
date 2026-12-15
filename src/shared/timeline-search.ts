@@ -1,6 +1,6 @@
 // Whole-chat search for the timeline. Pure: no DOM, no IPC; it runs over every entry the renderer holds.
 import { chapterMarkerOf } from './chapters';
-import { tl, tln, type TimelineLocale } from './strings';
+import { t, tn, type TimelineLocale } from './strings';
 import { compareTopics, type TimelineNode, type TimelineTopic } from './timeline';
 import { fmtRange } from './timeline-format';
 import type { ThreadEntry } from './types';
@@ -108,7 +108,7 @@ function searchableText(e: ThreadEntry): string {
   return body.slice(first.length).replace(/^\s+/, '');
 }
 
-function snippetOf(e: ThreadEntry, text: string, query: string, locale: TimelineLocale): SearchSnippetMessage {
+function snippetOf(e: ThreadEntry, text: string, query: string): SearchSnippetMessage {
   const flat = text.replace(/\s+/g, ' ').trim();
   const all = findRanges(flat, query);
   const hit = all[0] ?? [0, 0];
@@ -124,7 +124,7 @@ function snippetOf(e: ThreadEntry, text: string, query: string, locale: Timeline
   return {
     kind: 'message',
     who: user ? 'you' : 'assistant',
-    author: user ? tl(locale, 'timeline.you') : e.author,
+    author: user ? t('timeline.you') : e.author,
     text: flat.slice(start, end),
     ranges,
     cutStart: start > 0,
@@ -157,9 +157,9 @@ export function searchChat(input: SearchInput, query: string): SearchResult | nu
     if (!titleRanges.length && !lineRanges.length && !msgs.length) continue;
     const period = tops.get(topic.id)?.name;
     let where = [period, fmtRange(topic.start, topic.end, locale)].filter(Boolean).join(', ');
-    if (msgs.length >= 1) where += `, ${tln(locale, 'timeline.messages', msgs.length)}`;
+    if (msgs.length >= 1) where += `, ${tn('timeline.messages', msgs.length)}`;
     let snippet: SearchHit['snippet'] = null;
-    if (msgs.length) snippet = snippetOf(msgs[0].entry, msgs[0].text, q, locale);
+    if (msgs.length) snippet = snippetOf(msgs[0].entry, msgs[0].text, q);
     else if (topic.line) snippet = { kind: 'line', text: topic.line, ranges: lineRanges };
     hits.push({
       topicId: topic.id,
@@ -179,6 +179,6 @@ export function pageHits(result: SearchResult, showAll: boolean): { shown: Searc
   return { shown: result.hits.slice(0, SEARCH_PAGE), more: Math.max(0, result.hits.length - SEARCH_PAGE) };
 }
 
-export const searchStatusText = (total: number, locale: TimelineLocale): string => tln(locale, 'timeline.found', total);
-export const searchEmptyText = (query: string, locale: TimelineLocale): string => tl(locale, 'timeline.empty', { query: query.trim() });
-export const showMoreText = (n: number, locale: TimelineLocale): string => tl(locale, 'timeline.showMore', { count: n });
+export const searchStatusText = (total: number): string => tn('timeline.found', total);
+export const searchEmptyText = (query: string): string => t('timeline.empty', { query: query.trim() });
+export const showMoreText = (n: number): string => t('timeline.showMore', { count: n });
