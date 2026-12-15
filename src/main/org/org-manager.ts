@@ -437,6 +437,8 @@ export class OrgManager {
     if (!c || !c.found || !this.claudePath) return t('claude.missing');
     if (!c.supported && process.env[ALLOW_UNSUPPORTED_ENV] !== '1') return claudeUnsupportedText(c);
     if (this.prereq?.signedIn === false) return t('signin.required');
+    const git = this.prereq?.git;
+    if (git && (!git.found || git.devToolsMissing)) return t('git.notReady');
     return null;
   }
 

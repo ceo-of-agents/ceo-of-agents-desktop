@@ -48,12 +48,44 @@ describe('checkSignedIn', () => {
 describe('checkGit', () => {
   it('never runs git when devtools are missing', async () => {
     const { runner, calls } = mockRunner((l) => (l.startsWith('xcode-select') ? fail('error') : ok('git version 2.0.0')));
-    expect(await checkGit(runner, 'darwin')).toEqual({ found: false, version: null, devToolsMissing: true });
+    expect(await checkGit(runner, 'darwin')).toEqual({ found: false, version: null, devToolsMissing: true, cause: 'devTools' });
     expect(calls.some((c) => c.cmd === 'git')).toBe(false);
   });
   it('finds git', async () => {
     const { runner } = mockRunner((l) => (l.startsWith('xcode-select') ? ok('/Library/Developer/CommandLineTools') : ok('git version 2.39.5 (Apple Git-154)')));
     expect(await checkGit(runner, 'darwin')).toEqual({ found: true, version: '2.39.5', devToolsMissing: false });
+  });
+});
+
+describe('checkGit: why git failed (macOS)', () => {
+  const gitFails = (r: ReturnType<typeof fail>) => mockRunner((l) => (l.startsWith('xcode-select') ? ok('/Library/Developer/CommandLineTools') : r)).runner;
+  const licenseText = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' from within a Terminal window to review and agree to the Xcode and Apple SDKs license.";
+  it('license not accepted', async () => {
+    for (const code of [69, 1]) {
+      const s = await checkGit(gitFails(fail(licenseText, code)), 'darwin');
+      expect(s).toMatchObject({ found: false, devToolsMissing: false, cause: 'license' });
+      expect(s.detail).toContain('Xcode license');
+    }
+  });
+  it('developer tools missing: invalid active developer path', async () => {
+    const s = await checkGit(gitFails(fail('xcrun: error: invalid active developer path (/Library/Developer/CommandLineTools), missing xcrun at: /Library/Developer/CommandLineTools/usr/bin/xcrun')), 'darwin');
+    expect(s).toMatchObject({ found: false, devToolsMissing: true, cause: 'devTools' });
+  });
+  it('developer tools missing: requesting install', async () => {
+    const s = await checkGit(gitFails(fail('xcode-select: note: No developer tools were found, requesting install.')), 'darwin');
+    expect(s).toMatchObject({ found: false, devToolsMissing: true, cause: 'devTools' });
+  });
+  it('anything else is "failed" with the first line, never "not installed"', async () => {
+    const s = await checkGit(gitFails(fail('\n  fatal: something broke  \nmore')), 'darwin');
+    expect(s).toEqual({ found: false, version: null, devToolsMissing: false, cause: 'failed', detail: 'fatal: something broke' });
+  });
+  it('caps a long detail', async () => {
+    const s = await checkGit(gitFails(fail('x'.repeat(500))), 'darwin');
+    expect(s.detail?.length).toBeLessThanOrEqual(200);
+  });
+  it('git absent (ENOENT) is missing', async () => {
+    const s = await checkGit(gitFails({ code: null, stdout: '', stderr: '', error: 'spawn git ENOENT' }), 'darwin');
+    expect(s).toMatchObject({ found: false, cause: 'missing', devToolsMissing: false });
   });
 });
 

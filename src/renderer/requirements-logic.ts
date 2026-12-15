@@ -78,6 +78,8 @@ function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKe
 
 function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
   const { git } = p;
+  if (git.cause === 'license') return { textKey: 'req.git.license', textVars: {}, link: null };
+  if (git.cause === 'failed') return git.detail ? { textKey: 'req.git.failed', textVars: { detail: git.detail }, link: null } : { textKey: 'req.git.failed.noDetail', textVars: {}, link: null };
   if (git.found && !git.devToolsMissing) return { textKey: 'prereq.git.ok', textVars: { version: git.version ?? '?' }, link: null };
   if (git.gitForWindowsMissing || (windows && !git.found)) return { textKey: 'req.git.missing.windows', textVars: {}, link: { url: GIT_WINDOWS_URL, labelKey: 'req.git.link' } };
   if (git.devToolsMissing) return { textKey: 'git.devToolsMissing', textVars: {}, link: null };

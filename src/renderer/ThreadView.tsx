@@ -801,6 +801,8 @@ interface Props {
   avatars?: ChatAvatars;
   /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
   timelineSlot?: HTMLElement | null;
+  /** A requirement fails (the prerequisite banner is shown): the composer cannot send until it is fixed. */
+  sendPaused?: boolean;
   /** The right side panel is open (it takes room the docked timeline panel needs). */
   rightPanelOpen?: boolean;
   /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
@@ -1117,6 +1119,8 @@ export function ThreadView(p: Props) {
   const touchY = useRef(0);
 
   const canWrite = !handingOver;
+  // A requirement fails (the banner is up): typing stays possible, sending waits.
+  const sendPaused = !!p.sendPaused;
   const hasAttachments = imgs.length > 0 || fls.length > 0;
   // Screens the files (type, size, count), reads the accepted ones and adds them to the composer; the first problem shows as one line under the box.
   // PNG, JPEG, GIF and WebP go as images (thumbnails); every other file goes as a file (chip).
@@ -1157,7 +1161,7 @@ export function ThreadView(p: Props) {
   const submit = () => {
     const typed = draftText.get(draftKey);
     const text = typed.trim();
-    if ((!text && !hasAttachments) || !canWrite) return;
+    if ((!text && !hasAttachments) || !canWrite || sendPaused) return;
     // "!" runs a command as the user (the main process confirms first): images and the reply chip stay for the next message.
     const command = commandOf(text);
     if (command !== null) {
@@ -1236,7 +1240,7 @@ export function ThreadView(p: Props) {
     }
   };
   // "Ask {persona} to write it" (under a hand-over that found no note): only in an open, idle chat that can be written to.
-  const canAskNote = !p.isCos && p.tabStatus === 'open' && canWrite && !thread?.busy;
+  const canAskNote = !p.isCos && p.tabStatus === 'open' && canWrite && !sendPaused && !thread?.busy;
   const askNote = () => {
     if (!canAskNote) return;
     act((m) => stick.onSend(m));
@@ -1457,7 +1461,7 @@ export function ThreadView(p: Props) {
         </Presence>
       </div>
 
-      <InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite} busy={!!thread?.busy} onAsk={askInbox} />
+      <InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />
 
       <div className="composer-wrap">
         {confirmWithdraw && withdrawOffered && (
@@ -1550,7 +1554,7 @@ export function ThreadView(p: Props) {
               onSubmit={submit}
               onEscape={p.onClearReply}
             />
-            <SendButton draftKey={draftKey} hasAttachments={hasAttachments} canWrite={canWrite} onClick={submit} />
+            <SendButton draftKey={draftKey} hasAttachments={hasAttachments} canWrite={canWrite && !sendPaused} onClick={submit} />
           </div>
         </div>
         {hasVideo(fls) && <p className="composer-note">{t('composer.videoHint')}</p>}

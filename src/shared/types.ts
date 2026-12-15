@@ -485,6 +485,13 @@ export interface GitStatus {
   devToolsMissing: boolean;
   /** Windows: git was not found (Git for Windows is missing). */
   gitForWindowsMissing?: boolean;
+  /**
+   * Why git is not usable (set when it is not): `missing` not installed, `license` macOS wants the Xcode license accepted again,
+   * `devTools` the developer tools are missing, `failed` git is there but did not start (see `detail`).
+   */
+  cause?: 'missing' | 'license' | 'devTools' | 'failed';
+  /** The first line git said when it failed, trimmed and capped (null when it said nothing). */
+  detail?: string | null;
 }
 
 export type PluginInstallState = 'ok' | 'missing' | 'enabled-not-installed' | 'unknown';
