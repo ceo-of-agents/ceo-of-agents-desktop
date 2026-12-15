@@ -115,11 +115,15 @@ export function listText(items: readonly string[]): string {
 /** The name of a role inside a sentence: departments by their display name, the chief of staff as "the chief of staff". */
 export const roleInSentence = (roleId: string, names: Readonly<Record<string, string>>): string => (roleId === COS_ROLE ? t('skills.chart.cosLower') : (names[roleId] ?? roleId));
 
+/** "Also used by Ada": what the chief of staff badge on a pill (and its legend line) says. */
+export const cosBadgeText = (cosName: string): string => t('skills.chart.cosBadge', { name: cosName });
+
 export const pillName = (s: Pick<ChartSkill, 'text'>): string => t('skills.chart.pill', { name: s.text });
 
 /** "Used by Design and brand, Engineering and the chief of staff. Adapted by this org. The original changed. Needs a tool Engineering lacks." Only the parts that apply. */
-export function pillDescription(s: ChartSkill, names: Readonly<Record<string, string>>): string {
+export function pillDescription(s: ChartSkill, names: Readonly<Record<string, string>>, cosBadgeName?: string): string {
   const parts = [t('skills.chart.desc.usedBy', { roles: listText(s.roles.map((r) => roleInSentence(r, names))) })];
+  if (cosBadgeName) parts.push(`${cosBadgeText(cosBadgeName)}.`);
   if (s.adapted) parts.push(t('skills.chart.desc.adapted'));
   if (s.originalChanged) parts.push(t('skills.chart.desc.changed'));
   if (s.needsCheck) parts.push(t('skills.chart.desc.needsCheck'));

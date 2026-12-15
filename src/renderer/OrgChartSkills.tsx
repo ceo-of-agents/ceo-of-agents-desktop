@@ -4,7 +4,7 @@
 import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { t } from '../shared/strings';
 import { GitFork, TriangleAlert, Wrench } from './icons';
-import { listText, countLabelName, countText, moreName, pillDescription, pillName, plusName, roleInSentence, type ChartSkill, type Hot, type HotSets, type RoleSummary, type SkillMarker } from './org-chart-skills-logic';
+import { cosBadgeText, listText, countLabelName, countText, moreName, pillDescription, pillName, plusName, roleInSentence, type ChartSkill, type Hot, type HotSets, type RoleSummary, type SkillMarker } from './org-chart-skills-logic';
 import { NODE_H } from './org-chart-layout';
 import { nextPill, type PlacedPill, type SkillsLayout } from './org-chart-skills-layout';
 import { Popover } from './ui/Popover';
@@ -68,12 +68,14 @@ interface LayerProps {
   onHot(h: Hot): void;
   /** The chief of staff's look colour, for the badge. */
   cosFill?: string;
+  /** The chief of staff's display name, for "Also used by <name>" on a badged pill. */
+  cosName: string;
   onOpenSkill(ref: string, opts?: { check?: boolean }): void;
   onOpenRole(roleId: string): void;
   onOpenOrg(): void;
 }
 
-function pillTooltip(s: ChartSkill, names: Readonly<Record<string, string>>): { label: string; content: JSX.Element } {
+function pillTooltip(s: ChartSkill, names: Readonly<Record<string, string>>, cosName?: string): { label: string; content: JSX.Element } {
   const roles = listText(s.roles.map((r) => roleInSentence(r, names)));
   return {
     label: s.text,
@@ -81,9 +83,15 @@ function pillTooltip(s: ChartSkill, names: Readonly<Record<string, string>>): { 
       <>
         <div>{s.text}</div>
         <div>{t('skills.chart.desc.usedBy', { roles })}</div>
+        {cosName && <div>{cosBadgeText(cosName)}</div>}
       </>
     ),
   };
+}
+
+/** The marker of the chief of staff badge, in their colour: a pill's dot and the legend's sample. */
+export function CosBadge({ fill }: { fill?: string }) {
+  return <span className="oc-pill-badge" aria-hidden="true" style={fill ? { background: fill } : undefined} />;
 }
 
 /** The links (an SVG under the pills) and the pills as one group, one tab stop. */
@@ -135,7 +143,8 @@ export function SkillsLayer(p: LayerProps) {
           const skill = pill.kind === 'skill' ? p.skills.get(pill.id) : undefined;
           const roleName = pill.kind === 'plus' ? roleInSentence(pill.roles[0], p.names) : '';
           const label = skill ? pillName(skill) : pill.kind === 'plus' ? plusName(pill.count, roleName) : moreName(pill.count, p.orgName);
-          const tip = skill ? pillTooltip(skill, p.names) : null;
+          const badgeName = skill && pill.badge ? p.cosName : undefined;
+          const tip = skill ? pillTooltip(skill, p.names, badgeName) : null;
           const lit = !!hot?.pills.has(pill.id);
           const menuOpen = menuFor === pill.id;
           const btn = (
@@ -144,7 +153,7 @@ export function SkillsLayer(p: LayerProps) {
               className="oc-pill"
               data-kind={pill.kind}
               aria-label={label}
-              aria-description={skill ? pillDescription(skill, p.names) : undefined}
+              aria-description={skill ? pillDescription(skill, p.names, badgeName) : undefined}
               aria-haspopup={skill ? 'menu' : undefined}
               aria-expanded={skill ? menuOpen : undefined}
               tabIndex={current === pill.id ? 0 : -1}
@@ -179,7 +188,7 @@ export function SkillsLayer(p: LayerProps) {
               ) : (
                 <span className="oc-pill-text">{skill ? skill.name : pill.kind === 'plus' ? `+${pill.count}` : t('skills.chart.more', { count: pill.count })}</span>
               )}
-              {pill.badge && <span className="oc-pill-badge" aria-hidden="true" style={p.cosFill ? { background: p.cosFill } : undefined} />}
+              {pill.badge && <CosBadge fill={p.cosFill} />}
             </button>
           );
           return (

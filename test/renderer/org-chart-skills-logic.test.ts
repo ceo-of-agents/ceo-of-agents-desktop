@@ -3,6 +3,7 @@ import {
   assignedMarkers,
   chartSkills,
   countLabelName,
+  cosBadgeText,
   countText,
   hotSets,
   listText,
@@ -88,6 +89,10 @@ describe('pill names and descriptions (spec 11.5)', () => {
   it('only the parts that apply', () => {
     expect(pillDescription({ ...skill, roles: ['engineering'], needsToolsRoles: [], originalChanged: false, adapted: false }, names)).toBe('Used by Engineering.');
     expect(pillDescription({ ...skill, needsCheck: true, pluginFiles: true, needsToolsRoles: ['engineering', 'cos'] }, names)).toContain('Needs a check. Needs plugin files. Needs tools that Engineering and the chief of staff lack.');
+  });
+  it('a badged pill adds who else uses it, by display name', () => {
+    expect(cosBadgeText('Ada')).toBe('Also used by Ada');
+    expect(pillDescription({ ...skill, roles: ['engineering', 'cos'], needsToolsRoles: [], originalChanged: false, adapted: false }, names, 'Ada')).toBe('Used by Engineering and the chief of staff. Also used by Ada.');
   });
   it('lists read like prose', () => {
     expect(listText(['A'])).toBe('A');
