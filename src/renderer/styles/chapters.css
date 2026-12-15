@@ -43,11 +43,13 @@
 .md .item-done { color: var(--text-2); cursor: default; }
 .item-done-mark { display: inline-block; margin-right: var(--sp-2); vertical-align: -1px; }
 
-/* ----- Copy and Reply on a message from an earlier session: shown on hover and on keyboard focus. It sits inside the message box at the top right (clear of the avatar, which is outside on the left), and never wraps: .msg breaks anywhere, which would split "Reply" letter by letter. ----- */
+/* ----- Copy and Reply on a message from an earlier session: shown on hover and on keyboard focus. It sits inside the message box at the top right (clear of the avatar, which is outside on the left), and never wraps: .msg breaks anywhere, which would split "Reply" letter by letter. A short user message ("ok") is narrower than the toolbar, which would reach over the avatar: its box gets a minimum width that fits the toolbar, and the bubble keeps the width of its text. ----- */
 .old-actions { position: absolute; z-index: 2; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1); border: 1px solid var(--line); border-radius: var(--r-m); background: var(--bg-raised); width: max-content; white-space: nowrap; overflow-wrap: normal; opacity: 0; transition: opacity var(--fade-fast) var(--ease-draw); }
 .msg.assistant > .old-actions { top: -4px; right: 0; }
 .msg.assistant.cont > .old-actions { right: 48px; }
 .msg.user > .old-actions { top: -4px; right: 0; }
+.msg.user:has(> .old-actions) { min-width: 9rem; }
+.msg.user:has(> .old-actions) > .plate-user { width: fit-content; margin-left: auto; }
 .msg:hover > .old-actions, .old-actions:focus-within { opacity: 1; }
 .old-actions .copy-btn { opacity: 1; }
 .old-reply { display: inline-flex; align-items: center; gap: var(--sp-2); height: 24px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-s); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-meta); line-height: var(--lh-meta); cursor: pointer; }
