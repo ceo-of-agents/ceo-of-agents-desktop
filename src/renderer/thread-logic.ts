@@ -97,6 +97,8 @@ export function groupRows(rows: ThreadRow[]): GroupedRow[] {
 /** One user message a reply answers: what the quote shows (the first line, capped), and the full text for the tooltip (capped). */
 export interface AnsweredMessage {
   id: string;
+  /** Its number, from 1, among the messages the reply answers in send order, handoffs included: the number the model's markers use. */
+  n: number;
   line: string;
   full: string;
 }
@@ -107,8 +109,9 @@ const capText = (s: string, max: number): string => (s.length > max ? `${s.slice
 
 /**
  * The user messages each assistant reply answers, by the reply's entry id (`ThreadEntry.answers`: the entry ids the thread recorded
- * when the turn ended). Only user entries count: an unknown id (an entry no longer in the log), a handoff and a repeated id are dropped,
- * and a reply left with none (logs from before the field, asides) has no key. The messages come in the order of the thread. When a reply
+ * when the turn ended). User and handoff entries are numbered, from 1 in the order of the thread (a handoff note reaches the model as a
+ * message, so it takes a number); only the user ones are listed, each with its number. An unknown id (an entry no longer in the log), a
+ * later entry and a repeated id are dropped, and a reply left with no user message (logs from before the field, asides) has no key. When a reply
  * answers exactly one message and no other message (user, assistant, handoff or command) lies between the two, the quote adds nothing and
  * is left out; activity, system and permission lines do not count as in between. Several answered messages are always listed.
  */
@@ -121,18 +124,19 @@ export function answeredMessages(entries: ThreadEntry[]): Map<string, AnsweredMe
     if (reply.kind !== 'assistant' || !reply.answers?.length) return;
     const found = [...new Set(reply.answers)]
       .map((id) => index.get(id))
-      .filter((i): i is number => i !== undefined && i < at && entries[i].kind === 'user')
+      .filter((i): i is number => i !== undefined && i < at && (entries[i].kind === 'user' || entries[i].kind === 'handoff'))
       .sort((a, b) => a - b);
-    if (found.length === 0) return;
-    if (found.length === 1 && !entries.slice(found[0] + 1, at).some((e) => talk.has(e.kind))) return;
+    const users = found.map((i, k) => ({ i, n: k + 1 })).filter((f) => entries[f.i].kind === 'user');
+    if (users.length === 0) return;
+    if (users.length === 1 && !entries.slice(users[0].i + 1, at).some((e) => talk.has(e.kind))) return;
     out.set(
       reply.id,
-      found.map((i) => {
+      users.map(({ i, n }) => {
         const e = entries[i];
         const text = e.text.trim();
         const first = text.split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
         const attachment = t('thread.quote.attachment');
-        return { id: e.id, line: capText(first || attachment, QUOTE_LINE_MAX), full: capText(text || attachment, QUOTE_FULL_MAX) };
+        return { id: e.id, n, line: capText(first || attachment, QUOTE_LINE_MAX), full: capText(text || attachment, QUOTE_FULL_MAX) };
       }),
     );
   });

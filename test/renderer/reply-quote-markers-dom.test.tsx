@@ -10,8 +10,8 @@ import type { AnsweredMessage } from '../../src/renderer/thread-logic';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const quotes: AnsweredMessage[] = [
-  { id: 'u1', line: 'Plan the launch', full: 'Plan the launch' },
-  { id: 'u2', line: 'Check the budget', full: 'Check the budget' },
+  { id: 'u1', n: 1, line: 'Plan the launch', full: 'Plan the launch' },
+  { id: 'u2', n: 2, line: 'Check the budget', full: 'Check the budget' },
 ];
 const entry = (text: string): ThreadEntry => ({ id: 'a1', kind: 'assistant', author: 'Ada', text, time: new Date(Date.UTC(2026, 0, 5, 10)).toISOString(), answers: ['u1', 'u2'] });
 

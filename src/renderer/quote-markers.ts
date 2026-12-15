@@ -63,20 +63,20 @@ export function splitQuoteMarkers(text: string): QuoteSplit {
 }
 
 /**
- * Matches the markers to the quotes the reply answers (`quotes` is in send order, n is the position from 1). A marker whose n names a
- * quote not used before resolves it: that quote moves from the top stack to its section. Any other marker (no such quote, a repeated n,
+ * Matches the markers to the quotes the reply answers (`quotes` is in send order; each carries its own n, which may skip numbers
+ * taken by handoffs). A marker whose n is a quote's n and not used before resolves it: that quote moves from the top stack to its section. Any other marker (no such quote, a handoff's n, a repeated n,
  * no quotes at all) keeps its label and no quote; the top stack stays as it is.
  */
 export function placeQuotes(split: QuoteSplit, quotes: AnsweredMessage[] | undefined): PlacedQuotes {
   const list = quotes ?? [];
   const used = new Set<number>();
   const sections = split.sections.map((s): PlacedSection => {
-    const quote = list[s.n - 1];
+    const quote = list.find((q) => q.n === s.n);
     if (!quote || used.has(s.n)) return { quote: null, label: s.label, text: s.text };
     used.add(s.n);
     return { quote, label: s.label, text: s.text };
   });
-  return { top: list.filter((_, i) => !used.has(i + 1)), sections, lead: split.lead };
+  return { top: list.filter((q) => !used.has(q.n)), sections, lead: split.lead };
 }
 
 /**

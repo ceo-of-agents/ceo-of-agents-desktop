@@ -196,13 +196,18 @@ describe('answeredMessages', () => {
   it('lists the message a reply answers when another message lies between them', () => {
     const entries = [e('u1', 'user', { text: 'First question\nwith a second line' }), e('a0', 'assistant'), e('u2', 'user'), e('a1', 'assistant', { answers: ['u1'] })];
     const m = answeredMessages(entries);
-    expect(m.get('a1')).toEqual([{ id: 'u1', line: 'First question', full: 'First question\nwith a second line' }]);
+    expect(m.get('a1')).toEqual([{ id: 'u1', n: 1, line: 'First question', full: 'First question\nwith a second line' }]);
     expect(m.has('a0')).toBe(false);
   });
 
   it('lists several messages absorbed into one turn, in thread order', () => {
     const entries = [e('u1', 'user'), e('u2', 'user'), e('u3', 'user'), e('a1', 'assistant', { answers: ['u3', 'u1', 'u2', 'u1'] })];
     expect(answeredMessages(entries).get('a1')?.map((q) => q.id)).toEqual(['u1', 'u2', 'u3']);
+  });
+
+  it('numbers handoffs like messages but lists only the user ones', () => {
+    const entries = [e('u1', 'user'), e('h1', 'handoff'), e('u2', 'user'), e('a1', 'assistant', { answers: ['u1', 'h1', 'u2'] })];
+    expect(answeredMessages(entries).get('a1')?.map((q) => ({ id: q.id, n: q.n }))).toEqual([{ id: 'u1', n: 1 }, { id: 'u2', n: 3 }]);
   });
 
   it('leaves the quote out when the reply follows its only message', () => {

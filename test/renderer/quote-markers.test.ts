@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { copyTextWithQuotes, placeQuotes, splitQuoteMarkers } from '../../src/renderer/quote-markers';
 import type { AnsweredMessage } from '../../src/renderer/thread-logic';
 
-const q = (id: string, line: string): AnsweredMessage => ({ id, line, full: `${line} (full)` });
-const quotes = [q('u1', 'Plan the launch'), q('u2', 'Check the budget')];
+const q = (id: string, line: string, n: number): AnsweredMessage => ({ id, n, line, full: `${line} (full)` });
+const quotes = [q('u1', 'Plan the launch', 1), q('u2', 'Check the budget', 2)];
 
 describe('splitQuoteMarkers', () => {
   it('finds no sections without a marker', () => {
@@ -61,6 +61,14 @@ describe('placeQuotes', () => {
     const r = placeQuotes(splitQuoteMarkers('[a](coa:quote/1) A\n[b](coa:quote/1) B'), quotes);
     expect(r.sections.map((s) => s.quote)).toEqual([quotes[0], null]);
     expect(r.top).toEqual([quotes[1]]);
+  });
+
+  it('resolves by the quote\'s n when a handoff took a number', () => {
+    const gap = [{ ...quotes[0], n: 1 }, { ...quotes[1], n: 3 }];
+    const r = placeQuotes(splitQuoteMarkers('[b](coa:quote/3) B\n[h](coa:quote/2) H'), gap);
+    expect(r.sections[0].quote).toBe(gap[1]);
+    expect(r.sections[1]).toEqual({ quote: null, label: 'h', text: 'H' });
+    expect(r.top).toEqual([gap[0]]);
   });
 
   it('gives only labelled sections without quotes', () => {
