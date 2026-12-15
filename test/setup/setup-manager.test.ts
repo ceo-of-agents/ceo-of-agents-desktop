@@ -9,6 +9,7 @@ import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
 import { dialog } from 'electron';
+import { fileUserAddonRecord } from '../../src/main/system/user-addon';
 import { SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
@@ -47,7 +48,7 @@ const runner: Runner = (cmd, args, opts) => {
   return run(cmd, args, opts);
 };
 
-function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner } = {}): SetupManager {
+function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner; userAddon?: ReturnType<typeof fileUserAddonRecord> } = {}): SetupManager {
   const spawner: Spawner = (_c, a, opts) => {
     spawns++;
     return spawn(process.execPath, [FAKE_ORG, ...a], { ...opts, env: { ...process.env, FAKE_LOG: log, FAKE_REPLY: 'done', FAKE_DELAY_MS: String(over.delayMs ?? 0) } });
@@ -63,6 +64,7 @@ function make(over: { canStart?: () => string | null; claude?: string | null; st
     canStart: over.canStart ?? (() => null),
     addFromFolder: over.addFromFolder ?? (() => null),
     runner: over.runner ?? runner,
+    userAddon: over.userAddon,
     spawner,
   });
 }
@@ -203,6 +205,26 @@ describe('SetupManager', () => {
         expect(calls.filter((c) => c.startsWith('plugin install'))).toEqual(['plugin install ceo-of-agents@ceo-of-agents --scope user']);
         await m.installPlugin();
         expect(calls.filter((c) => c.startsWith('plugin install'))).toHaveLength(2);
+      });
+      it('records an install the app made itself, only on success and only when no user-scope copy was listed', async () => {
+        const listing = (entries: unknown[], installCode = 0): Runner => (_cmd, args) => {
+          if (args.join(' ').startsWith('plugin marketplace list')) return Promise.resolve({ code: 0, stdout: '[{"name":"ceo-of-agents"}]', stderr: '', error: null });
+          if (args.join(' ') === 'plugin list --json') return Promise.resolve({ code: 0, stdout: JSON.stringify(entries), stderr: '', error: null });
+          return Promise.resolve({ code: installCode, stdout: '', stderr: installCode ? 'plugin not found' : '', error: null });
+        };
+        const mk = (name: string) => fileUserAddonRecord(path.join(root, name));
+        const fresh = mk('fresh');
+        expect(await make({ runner: listing([]), userAddon: fresh }).installPlugin()).toEqual({ ok: true });
+        expect(fresh.has()).toBe(true);
+        const existed = mk('existed');
+        expect(await make({ runner: listing([{ id: 'ceo-of-agents@ceo-of-agents', scope: 'user', enabled: true, version: '1.0.0' }]), userAddon: existed }).installPlugin()).toEqual({ ok: true });
+        expect(existed.has()).toBe(false);
+        const failed = mk('failed');
+        expect(await make({ runner: listing([], 1), userAddon: failed }).installPlugin()).toMatchObject({ ok: false });
+        expect(failed.has()).toBe(false);
+        const unreadable = mk('unreadable'); // the list could not be read: install, but never claim the copy
+        expect(await make({ runner: recorder({ code: 0, stderr: '' }).r, userAddon: unreadable }).installPlugin()).toEqual({ ok: true });
+        expect(unreadable.has()).toBe(false);
       });
       it('maps a no-connection failure to offline and another failure to not offline', async () => {
         const off = await make({ runner: recorder({ code: 1, stderr: 'getaddrinfo ENOTFOUND github.com' }).r }).installPlugin();

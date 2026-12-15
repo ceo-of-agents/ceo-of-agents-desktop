@@ -10,6 +10,7 @@ import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/p
 import { spawnProcess } from './system/exec';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { bundledPlugin, initBundledPlugin } from './system/bundled-plugin';
+import { fileUserAddonRecord } from './system/user-addon';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
@@ -62,6 +63,16 @@ async function main(): Promise<void> {
   // The copy of the plugin bundled in the app (packaged builds), looked up from the app's own paths.
   initBundledPlugin({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
   const settings = new SettingsStore({ dataDir });
+  // Remembers a user-scope add-on this app installed itself, so it can be removed once the org has its own copy.
+  const userAddon = fileUserAddonRecord(dataDir);
+  const logLine = (line: string): void => {
+    console.error(line);
+    try {
+      fs.appendFileSync(path.join(dataDir, 'app.log'), `${new Date().toISOString()} ${line}\n`);
+    } catch {
+      // logging is best effort
+    }
+  };
   const broker = new PermissionBroker({ userDeny: () => settings.userDenyRules() });
   await broker.start(defaultSocketPath());
 
@@ -76,6 +87,8 @@ async function main(): Promise<void> {
     settings,
     broker,
     ledger,
+    userAddon,
+    log: logLine,
     serverScript,
     nodePath: process.execPath,
     emit,
@@ -96,6 +109,7 @@ async function main(): Promise<void> {
     // The wizard's process is in the ledger too: stopped when the app ends, whatever way.
     spawner: (cmd, args, opts) => trackedSpawner(ledger, spawnProcess, { orgId: SETUP_ORG_ID, hqPath: String(opts.cwd ?? '') })(cmd, args, opts),
     canStart: () => orgs.canStart(),
+    userAddon,
     addFromFolder: (dir) => orgs.addFromFolder(dir),
     onRunningChange: () => guard?.changed(),
   });

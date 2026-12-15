@@ -23,6 +23,7 @@ import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
 import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
 import { installPlugin, invalidatePluginList } from '../system/plugin';
+import { hasUserScopeCopy, type UserAddonRecord } from '../system/user-addon';
 import { findPluginDir, readSetupData } from './plugin-data';
 
 export interface SetupManagerDeps {
@@ -44,6 +45,8 @@ export interface SetupManagerDeps {
   onRunningChange?: () => void;
   runner?: Runner;
   spawner?: Spawner;
+  /** Remembers that the app installed the user-scope add-on itself (see system/user-addon.ts). */
+  userAddon?: UserAddonRecord;
 }
 
 interface Run {
@@ -182,8 +185,11 @@ export class SetupManager {
     try {
       const c = this.resolveClaude();
       if (!('claude' in c)) return { ok: false, offline: false, error: t('claude.missing'), detail: null };
+      // Record the install only when the list shows no user-scope copy before it: a copy the user already had is never ours to remove.
+      const existed = await hasUserScopeCopy(c.claude, os.tmpdir(), this.d.runner).catch(() => null);
       const res = await installPlugin(c.claude, os.tmpdir(), this.d.runner, 'user');
       if (res.ok) {
+        if (existed === false) this.d.userAddon?.set();
         invalidatePluginList();
         return { ok: true };
       }
