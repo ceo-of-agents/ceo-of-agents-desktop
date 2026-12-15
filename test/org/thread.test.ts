@@ -91,6 +91,27 @@ describe('Thread resolved model', () => {
   });
 });
 
+describe('Thread permission mode', () => {
+  // The fake process does not report a mode, so the session's event is driven directly (the parser has its own tests).
+  it('keeps the reported mode and the sticky auto-off reason per process, and resets them on a new process', async () => {
+    const { th, events } = setup();
+    th.enqueue('one', 'user', user('one'));
+    await idle(th);
+    expect(th.state()).toMatchObject({ modeInEffect: null, autoOffBy: null });
+    const s = factory.sessions[0];
+    s.emit('permission-mode', 'auto', 'auto_mode_settings');
+    s.emit('permission-mode', 'default', null);
+    expect(th.state()).toMatchObject({ modeInEffect: 'default', autoOffBy: 'auto_mode_settings' });
+    const n = events.length;
+    s.emit('permission-mode', 'default', null);
+    expect(events.length).toBe(n);
+    await th.restart();
+    th.enqueue('two', 'user', user('two'));
+    await idle(th);
+    expect(th.state()).toMatchObject({ modeInEffect: null, autoOffBy: null });
+  });
+});
+
 describe('Thread failed connectors', () => {
   const errors = (th: Thread) => th.info().entries.filter((e) => e.kind === 'error').map((e) => e.text);
 
