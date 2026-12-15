@@ -15,5 +15,5 @@
 
 ## Add a language
 1. Copy `src/shared/strings/en.json` to `src/shared/strings/<code>.json`, with a BCP 47 code (`it`, `pt-BR`).
-2. Translate the values. Keep every key and every `{placeholder}`; set `language.name` to the language's own name ("Italiano"). A language with more plural forms than one and many adds keys such as `<key>.few`.
+2. Translate the values. Keep every key and every `{placeholder}`; set `language.name` to the language's own name ("Italiano"). A language with more plural forms than one and many adds keys such as `<key>.few`, only for a key that has `<key>.many` in English.
 3. Run `npm run check`. No code change is needed: the app finds the file and lists it in Settings > General > Language.

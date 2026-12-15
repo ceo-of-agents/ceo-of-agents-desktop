@@ -8,6 +8,19 @@ import { localesModuleSource } from '../scripts/locales-plugin.mjs';
 const dir = 'src/shared/strings';
 const read = (file: string): Record<string, string> => JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, string>;
 const placeholders = (s: string): string => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort().join(',');
+// A language with more plural forms than en may add `<base>.<category>` when en has `<base>.many`.
+const PLURAL = /^(.+)\.(zero|one|two|few|many|other)$/;
+const pluralBase = (key: string, source: Record<string, string>): string | null => {
+  const m = PLURAL.exec(key);
+  return m && `${m[1]}.many` in source ? `${m[1]}.many` : null;
+};
+export const extraKeys = (table: Record<string, string>, source: Record<string, string>): string[] =>
+  Object.keys(table).filter((k) => !(k in source) && pluralBase(k, source) === null);
+export const badPlaceholders = (table: Record<string, string>, source: Record<string, string>): string[] =>
+  Object.keys(table).filter((k) => {
+    const ref = k in source ? k : pluralBase(k, source);
+    return ref !== null && typeof table[k] === 'string' && placeholders(table[k]) !== placeholders(source[ref]);
+  });
 const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
 const en = read('en.json');
 
@@ -24,19 +37,34 @@ describe('locale files', () => {
         expect(typeof table['language.name'] === 'string' && table['language.name'].trim() !== '').toBe(true);
       });
       it('has exactly the keys of en.json (no missing, no extra)', () => {
-        const keys = Object.keys(table);
         expect(Object.keys(en).filter((k) => !(k in table)), 'missing').toEqual([]);
-        expect(keys.filter((k) => !(k in en)), 'extra').toEqual([]);
+        expect(extraKeys(table, en), 'extra').toEqual([]);
       });
       it('uses the same {placeholders} as en.json for every key', () => {
-        const bad = Object.keys(en).filter((k) => typeof table[k] === 'string' && placeholders(table[k]) !== placeholders(en[k]));
-        expect(bad).toEqual([]);
+        expect(badPlaceholders(table, en)).toEqual([]);
       });
       it('has no empty text where English has some', () => {
         expect(Object.keys(table).filter((k) => table[k].trim() === '' && (en[k] ?? '').trim() !== '')).toEqual([]);
       });
     });
   }
+});
+
+describe('extra plural forms', () => {
+  const source = { 'n.one': '{count} item', 'n.many': '{count} items', 'x.one': 'a' };
+  it('allows <base>.few when en has <base>.many', () => {
+    expect(extraKeys({ 'n.one': 'a', 'n.few': 'b', 'n.many': 'c' }, source)).toEqual([]);
+  });
+  it('rejects <base>.few without <base>.many in en', () => {
+    expect(extraKeys({ 'x.few': 'b' }, source)).toEqual(['x.few']);
+  });
+  it('rejects an unrelated extra key', () => {
+    expect(extraKeys({ 'other.key': 'b' }, source)).toEqual(['other.key']);
+  });
+  it('compares an extra plural key with <base>.many placeholders', () => {
+    expect(badPlaceholders({ 'n.few': '{count} elementy' }, source)).toEqual([]);
+    expect(badPlaceholders({ 'n.few': '{num} elementy' }, source)).toEqual(['n.few']);
+  });
 });
 
 describe('finding the locale files for the bundlers', () => {
