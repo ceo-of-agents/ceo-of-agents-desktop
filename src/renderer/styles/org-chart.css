@@ -139,7 +139,7 @@
 .oc-pill-plugin { color: var(--text-2); }
 .oc-pill[data-kind='plus'], .oc-pill[data-kind='more'] { justify-content: center; color: var(--text-2); border-style: dashed; }
 .oc-pill[data-kind='plus'] .oc-pill-text, .oc-pill[data-kind='more'] .oc-pill-text { flex: none; }
-.oc-pill-badge { flex: none; width: 12px; height: 12px; border-radius: var(--r-pill); background: var(--line); box-shadow: 0 0 0 1px var(--bg); }
+.oc-pill-badge { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; background: var(--line); font: 600 9px / 1 var(--sans); overflow: hidden; }
 
 /* hover and focus: the roles and links of the pill (or the skills of the role) stand out, the rest is dimmed while it lasts */
 .oc-pill-wrap[data-lit='true'] .oc-pill { background: var(--bg-selected); border-color: var(--text); }

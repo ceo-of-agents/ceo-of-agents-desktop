@@ -33,7 +33,10 @@ const GUTTER_X = GAP / 2;
 const PILL_CHAR_W = 6.4;
 const PILL_PAD_W = 18;
 const MARKER_W = 16;
-const BADGE_W = 16;
+/** The chief of staff badge: a 16 px circle (the same on a pill and in the legend), its icon, and the 4 px gap before it. */
+export const BADGE_SIZE = 16;
+export const BADGE_ICON = 10;
+export const BADGE_W = BADGE_SIZE + 4;
 
 /** Estimated pill width: border and padding, markers (12 px and 4 px gap), text (12 px sans, estimated per character) and the chief of staff badge. */
 export function pillWidth(text: string, markers: number, badge: boolean): number {

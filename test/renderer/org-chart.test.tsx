@@ -7,6 +7,8 @@ import { preloadIcons } from '../../src/renderer/look-icon';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { CUSTOM_DEFAULT, resolveLook } from '../../src/shared/looks';
 import type { OrgChartLive } from '../../src/shared/types';
+import type { AssignedSkill } from '../../src/shared/skills-api';
+import { orgSkills, roleSkills } from './skills-helpers';
 
 const chart = readOrgChart(path.join(__dirname, '..', 'fixtures', 'org-chart', 'coa'), new Date('2026-11-18T10:42:00'));
 const noop = () => undefined;
@@ -148,5 +150,40 @@ describe('LookAvatar in the chart', () => {
     expect(dark).toContain('background:#1E40AF');
     expect(dark).toContain('color:#F8FAFC');
     expect(dark).toContain('>LE<');
+  });
+});
+
+describe('the chief of staff badge on skill pills', () => {
+  const skill = (name: string): AssignedSkill => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 10, needsTools: [], problems: [] });
+  const skillsProps = (show: boolean, cosSkills: string[]): Partial<OrgChartProps> => ({
+    skills: {
+      orgId: 'ACME', orgName: 'ACME', items: [], show, onShow: noop, reload: noop, onOpenRole: noop, onOpenSkill: noop, onOpenOrg: noop,
+      org: orgSkills('ACME', { roles: [roleSkills('cos', 'Ada', cosSkills.map(skill)), roleSkills('engineering', 'Max', [skill('shared'), skill('solo')]), roleSkills('design-brand', 'Lena')] }),
+    },
+  });
+  const legend = 'Also used by Ada';
+
+  it('with skills shown and a skill shared with a department: the legend line, and the same words on the pill description', () => {
+    const h = html(skillsProps(true, ['shared']));
+    expect(h).toContain(`<span>${legend}</span>`);
+    expect(h).toMatch(/aria-label="shared, skill"[^>]*aria-description="Used by the chief of staff and Max\. Also used by Ada\."/);
+    expect(h).toMatch(/aria-label="solo, skill"[^>]*aria-description="Used by Max\."/);
+  });
+
+  it('the badge is a mini avatar of the chief of staff (initial on their colour), the same on the pill and in the legend', () => {
+    const h = html(skillsProps(true, ['shared']));
+    const badges = h.match(/<span class="oc-pill-badge"[^>]*>[^<]*<\/span>/g) ?? [];
+    expect(badges).toHaveLength(2);
+    expect(badges[0]).toBe(badges[1]);
+    expect(badges[0]).toMatch(/background:#[0-9A-F]{6}/);
+    expect(badges[0]).toContain('>A<');
+    expect(h).toMatch(/<span class="oc-sample" aria-hidden="true"><span class="oc-pill-badge"/);
+  });
+
+  it('no legend line with skills hidden, or when no pill has the badge', () => {
+    expect(html(skillsProps(false, ['shared']))).not.toContain(legend);
+    const h = html(skillsProps(true, ['only-cos']));
+    expect(h).toContain('class="oc-pill"');
+    expect(h).not.toContain(legend);
   });
 });
