@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { tl, type TimelineLocale } from '../shared/strings';
 import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
@@ -32,6 +32,15 @@ function visibleItems(panel: HTMLElement): HTMLElement[] {
 function parentPeriod(el: HTMLElement): HTMLElement | null {
   const holder = el.closest('.tl-fold')?.parentElement;
   return (holder && Array.from(holder.children).find((c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains('tl-period'))) || null;
+}
+
+/** Focus reached by keyboard (not by a mouse click). False where the browser cannot tell. */
+function focusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(':focus-visible');
+  } catch {
+    return false;
+  }
 }
 
 /** Puts the cursor in the timeline's search box (the panel must be open). */
@@ -137,6 +146,9 @@ function HitRow({ hit, locale, onOpen }: { hit: SearchHit; locale: TimelineLocal
 
 function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: number; parent: TimelineNode | null; ctx: RowsCtx }) {
   const open = ctx.open.has(node.id);
+  // The rows of a fold are built when it is first opened and stay mounted after, so closing it still animates.
+  const [seen, setSeen] = useState(open);
+  if (open && !seen) setSeen(true);
   const kidsId = `${ctx.panelId}-${node.id}`;
   const strong = depth === 0 || (node.kind === 'week' && parent?.kind === 'month');
   const c = node.children;
@@ -166,18 +178,20 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
       </button>
       <div className="tl-fold" id={kidsId} data-open={open ? 'true' : 'false'} {...inertProps(!open)}>
         <div className="tl-fold-inner">
-          <ul className="tl-kids">
-            {c.type === 'periods'
-              ? c.nodes.map((n) => <PeriodRow key={n.id} node={n} depth={depth + 1} parent={node} ctx={ctx} />)
-              : shown.map((t) => <TopicRow key={t.id} topic={t} ctx={ctx} />)}
-            {c.type === 'topics' && c.hiddenCount > 0 && !ctx.more.has(node.id) && (
-              <li className="tl-item">
-                <button type="button" className="tl-more" data-fk={`m:${node.id}`} onClick={() => ctx.showMore(node.id)}>
-                  {moreTopicsText(c.hiddenCount, ctx.locale)}
-                </button>
-              </li>
-            )}
-          </ul>
+          {seen && (
+            <ul className="tl-kids">
+              {c.type === 'periods'
+                ? c.nodes.map((n) => <PeriodRow key={n.id} node={n} depth={depth + 1} parent={node} ctx={ctx} />)
+                : shown.map((t) => <TopicRow key={t.id} topic={t} ctx={ctx} />)}
+              {c.type === 'topics' && c.hiddenCount > 0 && !ctx.more.has(node.id) && (
+                <li className="tl-item">
+                  <button type="button" className="tl-more" data-fk={`m:${node.id}`} onClick={() => ctx.showMore(node.id)}>
+                    {moreTopicsText(c.hiddenCount, ctx.locale)}
+                  </button>
+                </li>
+              )}
+            </ul>
+          )}
         </div>
       </div>
     </li>
@@ -189,7 +203,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
  * The search box sits between the header and the list; its results replace the tree.
  */
-export function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, passes = [], onPass }: Props) {
+export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, passes = [], onPass }: Props) {
   const panelId = useId();
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -221,7 +235,13 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
     return () => clearTimeout(id);
   }, [query]);
   useEffect(() => setShowAll(false), [applied]);
-  const result = useMemo(() => searchChat({ entries, owners, topics, tree: nodes, locale }, applied), [entries, owners, topics, nodes, locale, applied]);
+  // Scanned only while the panel is open and a query is applied, and on a deferred copy of the chat so streaming never waits for it.
+  const lateEntries = useDeferredValue(entries);
+  const searching = panel.open && applied !== '';
+  const result = useMemo(
+    () => (searching ? searchChat({ entries: lateEntries, owners, topics, tree: nodes, locale }, applied) : null),
+    [searching, lateEntries, owners, topics, nodes, locale, applied],
+  );
   const paged = result ? pageHits(result, showAll) : null;
   const clearSearch = () => {
     setQuery('');
@@ -233,11 +253,12 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
     if (topic) jump({ ...topic, startEntryId: hit.targetEntryId });
   };
 
-  // Tooltip of a column button: at once on keyboard focus, after a rest on hover; never while the panel is open.
+  // Tooltip of a column button: at once on keyboard focus (not on a click), after a rest on hover; never while the panel is open.
   const [tip, setTip] = useState<{ node: TimelineNode; left: number; top: number } | null>(null);
   const tipId = useId();
   const tipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(tipTimer.current), []);
+  const restoringFocus = useRef(false);
   const showTip = (node: TimelineNode, btn: HTMLElement, delay: number) => {
     clearTimeout(tipTimer.current);
     const place = () => {
@@ -319,7 +340,10 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
       const inside = !active || active === document.body || !!panelRef.current?.contains(active);
       if (!skip && inside) {
         const from = opener.current;
+        // Focus coming back is not the reader arriving on a column button: no tooltip for it.
+        restoringFocus.current = true;
         (from?.isConnected ? from : expandRef.current)?.focus({ preventScroll: true });
+        restoringFocus.current = false;
       }
       opener.current = null;
     }
@@ -352,6 +376,9 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
         e.preventDefault();
         closePanel();
       } else if (e.key === 'Tab') {
+        // Focus in a dialog opened from the panel (or anywhere else outside it) is not ours to move.
+        const now = document.activeElement;
+        if (now && now !== document.body && !el.contains(now)) return;
         const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => !x.closest(CLOSED_FOLD) && !x.closest('[inert]'));
         if (items.length === 0) {
           e.preventDefault();
@@ -371,6 +398,12 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
       document.removeEventListener('keydown', onKey);
     };
   }, [panelOpen, mode, closePanel]);
+
+  // A pass button opens a dialog over the chat: a floating panel gets out of its way (the saved choice stays).
+  const openPass = (pass: BackfillPass) => {
+    if (mode === 'overlay') closePanel({ persist: false });
+    onPass?.(pass);
+  };
 
   // Focus in the panel is remembered by a stable key (data-fk). When a render removes the focused element (a "more" button that has done its job),
   // focus goes to the element with the same key, else to the item now at the same place.
@@ -504,7 +537,9 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
                 aria-current={chainSet.has(n.id) ? 'true' : undefined}
                 aria-describedby={tip?.node.id === n.id && !panel.open ? tipId : undefined}
                 onClick={(e) => panel.openPanel(n.id, true, e.currentTarget)}
-                onFocus={(e) => showTip(n, e.currentTarget, 0)}
+                onFocus={(e) => {
+                  if (!restoringFocus.current && focusVisible(e.currentTarget)) showTip(n, e.currentTarget, 0);
+                }}
                 onBlur={hideTip}
                 onMouseEnter={(e) => showTip(n, e.currentTarget, TIP_HOVER_MS)}
                 onMouseLeave={hideTip}
@@ -588,7 +623,7 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
           {!paged && passes.length > 0 && (
             <div className="tl-passes">
               {passes.map((pass) => (
-                <button key={pass} type="button" className="tl-pass" data-fk={`p:${pass}`} onClick={() => onPass?.(pass)}>
+                <button key={pass} type="button" className="tl-pass" data-fk={`p:${pass}`} onClick={() => openPass(pass)}>
                   {tl(locale, `timeline.backfill.${pass}`)}
                 </button>
               ))}
@@ -608,4 +643,4 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
         )}
     </div>
   );
-}
+});

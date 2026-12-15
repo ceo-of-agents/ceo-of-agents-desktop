@@ -55,24 +55,32 @@ export function jumpToRow(o: JumpOptions): () => void {
 
   const focusRow = () => findRow(box, id)?.focus({ preventScroll: true });
 
+  const settle = (attempt: number) => {
+    if (cancelled) return;
+    const el = findRow(box, id);
+    if (!el) {
+      cancel();
+      return;
+    }
+    focusRow();
+    const max = Math.max(0, box.scrollHeight - box.clientHeight);
+    const want = Math.min(jumpTop(offsetIn(box, el), lineShown), max);
+    if (Math.abs(want - box.scrollTop) > 1 && attempt < MAX_FIXES) {
+      box.scrollTo({ top: want, behavior: 'auto' });
+      fix(attempt + 1);
+    } else cancel();
+  };
   const fix = (attempt: number) => {
-    stopSettle = onceSettled(box, () => {
-      if (cancelled) return;
-      const el = findRow(box, id);
-      if (!el) return;
-      focusRow();
-      const max = Math.max(0, box.scrollHeight - box.clientHeight);
-      const want = Math.min(jumpTop(offsetIn(box, el), lineShown), max);
-      if (Math.abs(want - box.scrollTop) > 1 && attempt < MAX_FIXES) {
-        box.scrollTo({ top: want, behavior: 'auto' });
-        fix(attempt + 1);
-      } else cancel();
-    });
+    stopSettle = onceSettled(box, () => settle(attempt));
   };
   const glide = (behavior: 'auto' | 'smooth', top: number) => {
+    const max = Math.max(0, box.scrollHeight - box.clientHeight);
+    const moves = Math.abs(Math.min(Math.max(top, 0), max) - box.scrollTop) > 1;
     box.scrollTo({ top, behavior });
     focusRow();
-    fix(0);
+    // Nothing to scroll: no `scrollend` will come, so check the position now instead of after the fallback time.
+    if (moves) fix(0);
+    else settle(0);
   };
 
   const plan = planJump({ current: box.scrollTop, targetOffset: start, lineShown, reducedMotion });

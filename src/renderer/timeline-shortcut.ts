@@ -20,9 +20,14 @@ export function registerTimelineToggle(fn: () => void): () => void {
   };
 }
 
-/** Asks the registered chat to toggle its timeline. False when no chat has one (a department chat) or when the same press just arrived from the other source. */
+/** A modal dialog is open: the page behind it is not the reader's to work with, so the timeline stays as it is. */
+export function isModalOpen(): boolean {
+  return !!document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]');
+}
+
+/** Asks the registered chat to toggle its timeline. False when no chat has one (a department chat), when a modal dialog is open, or when the same press just arrived from the other source. */
 export function requestTimelineToggle(source: ToggleSource): boolean {
-  if (!handler) return false;
+  if (!handler || isModalOpen()) return false;
   const now = performance.now();
   if (last && last.source !== source && now - last.at < TOGGLE_DEDUP_MS) return false;
   last = { source, at: now };
@@ -44,7 +49,7 @@ export function useTimelineShortcut(toggle: () => void, enabled: boolean): void 
     if (!enabled) return;
     const off = registerTimelineToggle(() => latest.current());
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || !isTimelineShortcut(e)) return;
+      if (e.isComposing || !isTimelineShortcut(e) || isModalOpen()) return;
       e.preventDefault();
       if (!e.repeat) requestTimelineToggle('key');
     };

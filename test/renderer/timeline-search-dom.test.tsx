@@ -216,6 +216,29 @@ describe('column tooltip', () => {
     expect($('[role="tooltip"]')).toBeNull();
     expect(btn().getAttribute('aria-describedby')).toBeNull();
   });
+  it('does not show on a mouse focus, nor when focus returns to the button after the panel closes', async () => {
+    await mount();
+    const real = HTMLElement.prototype.matches;
+    let visible = false;
+    vi.spyOn(HTMLElement.prototype, 'matches').mockImplementation(function (this: HTMLElement, sel: string) {
+      return sel === ':focus-visible' ? visible : real.call(this, sel);
+    });
+    await focus(btn());
+    expect($('[role="tooltip"]')).toBeNull();
+    await act(async () => btn().blur());
+    visible = true;
+    await act(async () => {
+      btn().click();
+    });
+    expect(isOpen()).toBe(true);
+    await click($('.tl-head .icon-btn'));
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(btn());
+    expect($('[role="tooltip"]')).toBeNull();
+    await act(async () => btn().blur());
+    await focus(btn());
+    expect($('[role="tooltip"]')).not.toBeNull();
+  });
   it('shows on hover only after 300 ms, and hides on leave', async () => {
     await mount();
     await act(async () => { btn().dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });

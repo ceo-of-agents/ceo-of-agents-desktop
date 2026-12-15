@@ -1087,6 +1087,10 @@ export function ThreadView(p: Props) {
     },
   };
   const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
+  const onPass = useCallback((pass: BackfillPass) => {
+    setDialogPass(pass);
+    setDialogOpen(true);
+  }, []);
   const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
@@ -1630,7 +1634,7 @@ export function ThreadView(p: Props) {
       </div>
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={(pass) => { setDialogPass(pass); setDialogOpen(true); }} />,
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
           p.timelineSlot,
         )}
       {p.isCos && (

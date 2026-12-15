@@ -19,7 +19,8 @@ export interface TimelinePanel {
   openPanel(periodId?: string, focusSearch?: boolean, opener?: HTMLElement | null): void;
   /** The control that opened the panel; null when it was restored at launch. */
   opener: MutableRefObject<HTMLElement | null>;
-  closePanel(): void;
+  /** Closes the panel. `persist: false` leaves the saved choice alone (the panel closed itself, the reader did not choose it). */
+  closePanel(options?: { persist?: boolean }): void;
   toggle(): void;
   /** A jump to a topic was made: the floating panel closes, the docked one stays. */
   afterJump(): void;
@@ -38,13 +39,20 @@ interface Options {
  * after that the reader's choice wins, also across a mode change (resize, side panel toggled), which switches without animation.
  */
 export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): TimelinePanel {
-  const [width, setWidth] = useState(() => window.innerWidth);
+  // Only the mode is state: a resize that does not change it renders nothing.
+  const sideOpen = useRef(rightPanelOpen);
+  sideOpen.current = rightPanelOpen;
+  const [mode, setMode] = useState<TimelineMode>(() => timelineMode(window.innerWidth, rightPanelOpen));
   useEffect(() => {
-    const onResize = () => setWidth(window.innerWidth);
+    const onResize = () => setMode(timelineMode(window.innerWidth, sideOpen.current));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const mode = timelineMode(width, rightPanelOpen);
+  const [seenSide, setSeenSide] = useState(rightPanelOpen);
+  if (seenSide !== rightPanelOpen) {
+    setSeenSide(rightPanelOpen);
+    setMode(timelineMode(window.innerWidth, rightPanelOpen));
+  }
 
   const [choice, setChoice] = useState<boolean | null>(() => (saved === true && mode === 'docked' ? true : null));
   const [request, setRequest] = useState<OpenRequest>({ nonce: 0, periodId: null, focusSearch: false });
@@ -53,8 +61,16 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
     nonce.current += 1;
     setRequest({ nonce: nonce.current, periodId, focusSearch });
   }, []);
-  // The saved value can arrive after the first render (settings load later): restore it once, if the reader has not chosen yet.
+  // The saved value can arrive after the first render (settings load later): restore it once, when it first becomes known and the reader has not
+  // chosen yet. Later changes of the window or the side panel never open the panel by themselves.
+  const restored = useRef(saved !== undefined);
   useEffect(() => {
+    if (saved === undefined) {
+      restored.current = false;
+      return;
+    }
+    if (restored.current) return;
+    restored.current = true;
     if (choice === null && saved === true && mode === 'docked') {
       setChoice(true);
       ask(null);
@@ -89,14 +105,14 @@ export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): T
     },
     [ask],
   );
-  const closePanel = useCallback(() => {
+  const closePanel = useCallback((options?: { persist?: boolean }) => {
     if (!latest.current.open) return;
     setChoice(false);
-    latest.current.persist(false);
+    if (options?.persist !== false) latest.current.persist(false);
   }, []);
   const toggle = useCallback(() => (latest.current.open ? closePanel() : openPanel(undefined, true)), [openPanel, closePanel]);
   const afterJump = useCallback(() => {
-    if (mode === 'overlay') closePanel();
+    if (mode === 'overlay') closePanel({ persist: false });
   }, [mode, closePanel]);
 
   return useMemo(

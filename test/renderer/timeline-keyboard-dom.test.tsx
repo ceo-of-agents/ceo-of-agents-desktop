@@ -184,6 +184,27 @@ describe('the shortcut', () => {
     act(() => { requestTimelineToggle('menu'); });
     expect(isOpen()).toBe(true);
   });
+  it('does nothing while a modal dialog is open, and leaves the key alone', async () => {
+    setPlatform('MacIntel');
+    await mount();
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.append(modal);
+    const ev = key(composer(), 'j', { metaKey: true });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(requestTimelineToggle('menu')).toBe(false);
+    expect(isOpen()).toBe(false);
+    const native = document.createElement('dialog');
+    native.setAttribute('open', '');
+    modal.remove();
+    document.body.append(native);
+    expect(key(composer(), 'j', { metaKey: true }).defaultPrevented).toBe(false);
+    expect(isOpen()).toBe(false);
+    native.remove();
+    expect(key(composer(), 'j', { metaKey: true }).defaultPrevented).toBe(true);
+    expect(isOpen()).toBe(true);
+  });
   it('does nothing in a department chat (no chat has a timeline to toggle)', async () => {
     await mount({ isCos: false, threadId: 'dept', tabStatus: 'open' });
     expect(requestTimelineToggle('menu')).toBe(false);
@@ -345,6 +366,18 @@ describe('the floating panel', () => {
     key(document.body, 'Escape');
     expect(isOpen()).toBe(false);
     expect(active()).toBe(expand());
+  });
+  it('leaves Tab alone when focus is outside the panel (a dialog opened from it)', async () => {
+    setWidth(960);
+    await mount();
+    await open();
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    outside.focus();
+    expect(key(outside, 'Tab').defaultPrevented).toBe(false);
+    expect(key(outside, 'Tab', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(active()).toBe(outside);
+    outside.remove();
   });
   it('does not trap Tab when docked', async () => {
     await mount();

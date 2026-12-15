@@ -179,6 +179,15 @@ describe('opening and closing', () => {
     await remount({ timelineSaved: true });
     expect(isOpen()).toBe(false);
   });
+  it('restores once: a window widened later does not open a panel that was saved open', async () => {
+    setWidth(960);
+    await mount({ timelineSaved: true });
+    expect(isOpen()).toBe(false);
+    setWidth(1440);
+    await act(async () => { window.dispatchEvent(new Event('resize')); });
+    expect($('.tl-dock')!.getAttribute('data-mode')).toBe('docked');
+    expect(isOpen()).toBe(false);
+  });
   it('restores a value that arrives after the first render', async () => {
     await mount({ timelineSaved: undefined });
     expect(isOpen()).toBe(false);
@@ -209,6 +218,21 @@ describe('opening and closing', () => {
     expect($('[data-topic-id="alpha"]')!.getAttribute('data-found')).toBeNull();
     await act(async () => { await new Promise((r) => setTimeout(r, 1450)); });
     expect($('[data-topic-id="beta"]')!.getAttribute('data-found')).toBeNull();
+  });
+});
+
+describe('closed folds', () => {
+  it('build their rows when first opened and keep them after, so closing still animates', async () => {
+    await mount();
+    await click(expand());
+    const dec = () => periodBtn('December').closest('.tl-item')!;
+    expect(dec().querySelector('.tl-kids')).toBeNull();
+    await click(periodBtn('December'));
+    expect(dec().querySelector('.tl-kids')).not.toBeNull();
+    await click(periodBtn('December'));
+    expect(periodBtn('December').getAttribute('aria-expanded')).toBe('false');
+    expect(dec().querySelector('.tl-kids')).not.toBeNull();
+    expect(dec().querySelector('.tl-fold')!.getAttribute('data-open')).toBe('false');
   });
 });
 
@@ -277,6 +301,19 @@ describe('floating panel', () => {
     expect(isOpen()).toBe(true);
     await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     expect(isOpen()).toBe(false);
+  });
+  it('closes after a jump without saving the closed state', async () => {
+    setWidth(960);
+    await mount();
+    await click(expand());
+    expect(onSet).toHaveBeenCalledWith({ timelineOpen: true });
+    onSet.mockClear();
+    await click(topicBtn('alpha'));
+    expect(isOpen()).toBe(false);
+    expect(onSet).not.toHaveBeenCalled();
+    await click(expand());
+    await click($('.tl-head .icon-btn'));
+    expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: false });
   });
   it('keeps an open panel open when the mode switches with the window', async () => {
     await mount();

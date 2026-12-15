@@ -28,15 +28,17 @@ let root: Root | null = null;
 const props = () => ({
   orgId: ORG, threadId: 'cos' as const, title: 'Ada', thread: { entries: chat, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo,
   speakerFallback: 'Ada', isCos: true, cosName: 'Ada', tabStatus: null, persona: '', permissions: [], reply: null, focusNonce: 0,
-  onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: noop, timelineSlot: slot, rightPanelOpen: false,
+  onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: onSet, timelineSlot: slot, rightPanelOpen: false,
 });
 const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: true, periods: { summaries: {}, problems: [] }, chatLanguage: 'en', ...over });
+let onSet = vi.fn();
 const coa = {
   getChapters: vi.fn(), onEvent: vi.fn(), resumeChapter: vi.fn(), send: vi.fn(),
   estimateChapterBackfill: vi.fn(), startChapterBackfill: vi.fn(), pauseChapterBackfill: vi.fn(), dismissChapterBackfill: vi.fn(),
 };
 
 beforeEach(() => {
+  onSet = vi.fn();
   ORG = `o${++orgSeq}`;
   resetOpenStates();
   host = document.createElement('div');
@@ -136,6 +138,28 @@ describe('the passes under the timeline', () => {
     await flush();
     expect(coa.startChapterBackfill).toHaveBeenCalledWith(ORG, '30d', 'redo');
     expect(coa.startChapterBackfill).toHaveBeenCalledTimes(1);
+  });
+
+  it('a floating panel gets out of the way of the dialog without saving the closed state; a docked one stays', async () => {
+    const expandBtn = () => document.querySelector<HTMLButtonElement>('.tl-expand')!;
+    const wide = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 });
+    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done });
+    await click(expandBtn());
+    onSet.mockClear();
+    await click(pass('Redo topics with the new rules'));
+    await flush();
+    expect(expandBtn().getAttribute('aria-expanded')).toBe('false');
+    expect(onSet).not.toHaveBeenCalled();
+    expect(dialog()).not.toBeNull();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done });
+    await click(expandBtn());
+    await click(pass('Redo topics with the new rules'));
+    await flush();
+    expect(expandBtn().getAttribute('aria-expanded')).toBe('true');
+    expect(dialog()).not.toBeNull();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: wide });
   });
 
   it('lines: a click shows the estimate for lines (no range to pick) and starts nothing; Start runs lines', async () => {
