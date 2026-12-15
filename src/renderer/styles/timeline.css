@@ -175,3 +175,12 @@
   .tl-tip { animation: none; }
   .tl-item[data-found='true'] > .tl-topic { animation: none; background: var(--bg-hover); }
 }
+
+/* Passes over the earlier chat: quiet text buttons under the tree */
+.tl-passes { display: flex; flex-direction: column; align-items: flex-start; margin-top: var(--sp-3); }
+.tl-pass {
+  margin: 0 0 0 8px; padding: 4px 8px; background: none; border: 0; border-radius: var(--r-xs);
+  color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--connector);
+}
+.tl-pass:hover { color: var(--text); }

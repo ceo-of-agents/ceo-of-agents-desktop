@@ -5,6 +5,7 @@ import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } fr
 import { fmtRange, fmtShortDate, shortcutText } from '../shared/timeline-format';
 import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
 import type { ThreadEntry } from '../shared/types';
+import type { BackfillPass } from './chapter-logic';
 import { ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from './icons';
 import { isMac } from './platform';
 import { FOCUSABLE, trapIndex } from './ui/hooks';
@@ -19,7 +20,7 @@ export const TIP_HOVER_MS = 300;
 export const TIMELINE_SEARCH_SELECTOR = '.tl-search-input';
 
 /** The rows the arrow keys visit in the panel, in DOM order: the search box, the rows, the "picked up from" links and the "more" buttons. */
-const PANEL_ITEMS = '.tl-search-input, .tl-list .tl-row, .tl-list .tl-resumed, .tl-list .tl-more';
+const PANEL_ITEMS = '.tl-search-input, .tl-list .tl-row, .tl-list .tl-resumed, .tl-list .tl-more, .tl-list .tl-pass';
 const CLOSED_FOLD = '.tl-fold[data-open="false"]';
 
 /** The items of the panel that can be reached now: those inside a closed fold are skipped. */
@@ -52,6 +53,10 @@ interface Props {
   panel: TimelinePanel;
   /** A topic row or a "picked up from" link was clicked: ThreadView scrolls the chat to the topic (or opens its card when it has no messages here). */
   onJump(topic: TimelineTopic): void;
+  /** The passes over the earlier chat that apply now (see `backfillPasses`), offered as quiet buttons under the tree; none by default. */
+  passes?: readonly BackfillPass[];
+  /** A pass button was clicked: ThreadView opens the dialog on that pass (it shows the estimate first and starts nothing). */
+  onPass?(pass: BackfillPass): void;
 }
 
 interface RowsCtx {
@@ -184,7 +189,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
  * The search box sits between the header and the list; its results replace the tree.
  */
-export function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump }: Props) {
+export function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, passes = [], onPass }: Props) {
   const panelId = useId();
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -579,6 +584,15 @@ export function Timeline({ orgId, topics, nodes, entries, owners, locale, inView
                 <PeriodRow key={n.id} node={n} depth={0} parent={null} ctx={ctx} />
               ))}
             </ul>
+          )}
+          {!paged && passes.length > 0 && (
+            <div className="tl-passes">
+              {passes.map((pass) => (
+                <button key={pass} type="button" className="tl-pass" data-fk={`p:${pass}`} onClick={() => onPass?.(pass)}>
+                  {tl(locale, `timeline.backfill.${pass}`)}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </div>

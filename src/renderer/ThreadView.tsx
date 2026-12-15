@@ -24,7 +24,7 @@ import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
-import { backfillNotice, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
+import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
 import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
@@ -856,6 +856,9 @@ export function ThreadView(p: Props) {
   const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // The pass the dialog is on (redo the topics, write the missing lines), or null for the first-run offer.
+  const [dialogPass, setDialogPass] = useState<BackfillPass | null>(null);
+  const passes = useMemo(() => (p.isCos ? backfillPasses(chInfo) : []), [p.isCos, chInfo]);
   const [resume, setResume] = useState<ResumeDraft | null>(null);
   const notice = useMemo(() => (p.isCos ? backfillNotice(chInfo, entries, finishedNow) : null), [p.isCos, chInfo, entries, finishedNow]);
   const handingOver = p.tabStatus === 'handing-over';
@@ -1320,7 +1323,7 @@ export function ThreadView(p: Props) {
         </div>
       )}
 
-      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} />}
+      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />}
 
       <div className="thread-scroll">
         {stickyShown && inViewTopic && (
@@ -1627,7 +1630,7 @@ export function ThreadView(p: Props) {
       </div>
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} />,
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={timelineLocaleOf} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={(pass) => { setDialogPass(pass); setDialogOpen(true); }} />,
           p.timelineSlot,
         )}
       {p.isCos && (
@@ -1644,7 +1647,7 @@ export function ThreadView(p: Props) {
               if (c.startEntryId) onGo(c.startEntryId);
             }}
           />
-          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} />
+          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} locale={timelineLocaleOf} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}
     </section>

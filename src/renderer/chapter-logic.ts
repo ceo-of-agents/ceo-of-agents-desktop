@@ -1,6 +1,6 @@
 // Chat chapters in the renderer: pure helpers (no React) for the marker row, the backfill notice and the
 // separator tooltip. The rules of what a chapter is live in `shared/chapters.ts`; this file only shapes them for the screen.
-import { firstLiveMarkerIndex, lastSessionDivider, localDayOf, type Chapter, type ChaptersInfo } from '../shared/chapters';
+import { firstLiveMarkerIndex, lastSessionDivider, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
 import type { ThreadEntry } from '../shared/types';
 
 // ---------- marker ----------
@@ -79,6 +79,25 @@ export function backfillNotice(info: ChaptersInfo | null, entries: readonly Thre
   if (status === 'paused' || status === 'failed') return info.notReady ? null : status;
   if (!hasEarlierChat(entries)) return null;
   return info.notReady === 'updateOrg' ? 'updateOrg' : 'offer';
+}
+
+/** The two extra passes the timeline offers for a chat that was already backfilled. */
+export type BackfillPass = Exclude<BackfillMode, 'find'>;
+
+/**
+ * Which passes to offer: `redo` for a chat with backfilled chapters or a finished first run, unless the last finished run was already a redo (the store keeps
+ * only the last run); `lines` when a backfilled chapter has no line (only those can be written). Nothing while a run is going, paused or failed (the notice
+ * continues that one), and nothing while the org is not ready.
+ */
+export function backfillPasses(info: ChaptersInfo | null): BackfillPass[] {
+  if (!info || info.notReady) return [];
+  const { status, mode } = info.backfill;
+  if (status !== 'none' && status !== 'done') return [];
+  const out: BackfillPass[] = [];
+  const found = info.backfillChapters.length > 0 || status === 'done';
+  if (found && !(status === 'done' && mode === 'redo')) out.push('redo');
+  if (info.backfillChapters.some((c) => !c.line)) out.push('lines');
+  return out;
 }
 
 // ---------- old messages ----------
