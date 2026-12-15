@@ -132,13 +132,13 @@ describe('OrgManager.updateOrg', () => {
   it('status unreadable: an error, no stuck button', async () => {
     statuses = [null];
     await manager.updateOrg(orgId);
-    expect(finals()).toEqual([{ running: false, action: 'update', error: 'Could not read the plugin status.', step: null }]);
+    expect(finals()).toEqual([{ running: false, action: 'update', error: 'Could not read the add-on status.', step: null }]);
   });
 
   it('version not applied after the plugin update: an error', async () => {
     statuses = [plugin(), plugin()];
     await manager.updateOrg(orgId);
-    expect(finals()[0].error).toBe('The plugin is still at v1.2.0 after the update.');
+    expect(finals()[0].error).toBe('The add-on is still at v1.2.0 after the update.');
     expect(sends).toHaveLength(0);
   });
 

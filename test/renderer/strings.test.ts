@@ -38,3 +38,13 @@ describe('tn (singular and plural strings)', () => {
     for (const k of Object.keys(table).filter((x) => x.endsWith('.one'))) expect(table[k.replace(/\.one$/, '.many')]).toBeTruthy();
   });
 });
+
+describe('actionable wording', () => {
+  it('the generic fix lines name the step', async () => {
+    const en = (await import('../../src/shared/strings/en.json')).default as Record<string, string>;
+    for (const k of ['createOrg.prereqText', 'prereq.subtitle']) {
+      expect(en[k], k).not.toMatch(/\bfix\b/i);
+      expect(en[k], k).toContain('says what to do');
+    }
+  });
+});

@@ -137,6 +137,15 @@ export interface GateAction {
   locked: boolean;
 }
 
+/** Why the add-on's data could not be read: Claude Code is not usable, no copy exists, or the copies found are unreadable. */
+export type SetupDataErrorCode = 'claude' | 'missing' | 'unreadable';
+
+/** The result of `setupData` when it fails: `error` is the raw technical text (for a details fold), `code` the cause. */
+export interface SetupDataError {
+  error: string;
+  code: SetupDataErrorCode;
+}
+
 export interface SetupData {
   pluginVersion: string;
   catalog: CatalogEntry[];

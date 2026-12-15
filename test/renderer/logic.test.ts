@@ -58,7 +58,7 @@ describe('pluginLabel and pluginActions', () => {
   });
   it('plugin behind: Update', () => {
     const s = plugin({ updateAvailable: true, latest: '1.3.0' });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v1.2.0 → v1.3.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v1.2.0 → v1.3.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('managed install behind latest: says it is managed, no Update', () => {
@@ -73,12 +73,12 @@ describe('pluginLabel and pluginActions', () => {
   });
   it('both behind: one label (the plugin) and one Update', () => {
     const s = plugin({ updateAvailable: true, latest: '1.3.0', hqFrameworkVersion: '1.1.0', orgUpdateAvailable: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v1.2.0 → v1.3.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v1.2.0 → v1.3.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('dev folder: no plugin update, the hq can still be updated', () => {
     const s = plugin({ dev: true, latest: '9.0.0', updateAvailable: true, latestCheckFailed: true });
-    expect(pluginLabel(s)).toBe('plugin v1.2.0 (dev folder)');
+    expect(pluginLabel(s)).toBe('add-on v1.2.0 (dev folder)');
     expect(pluginActions(s)).toEqual({ update: false, retry: false });
     const hq = plugin({ dev: true, hqFrameworkVersion: '1.0.0', orgUpdateAvailable: true });
     expect(pluginLabel(hq)).toBe('ceo-of-agents · update available (hq v1.0.0 → v1.2.0)');
@@ -86,7 +86,7 @@ describe('pluginLabel and pluginActions', () => {
   });
   it('latest unknown: says so, with a Retry', () => {
     const s = plugin({ latest: null, latestCheckFailed: true });
-    expect(pluginLabel(s)).toBe('plugin v1.2.0 · latest version unknown');
+    expect(pluginLabel(s)).toBe('add-on v1.2.0 · latest version unknown');
     expect(pluginActions(s)).toEqual({ update: false, retry: true });
   });
   it('latest unknown and hq behind: Update, no separate Retry', () => {
@@ -106,22 +106,22 @@ describe('pluginLabel and pluginActions', () => {
 describe('bundled plugin in the top bar', () => {
   const bundled = plugin({ source: 'bundled', installed: '0.28.0', latest: null, latestCheckFailed: true, updateAvailable: false });
   it('label says bundled; no latest-version retry', () => {
-    expect(pluginLabel(bundled)).toBe('plugin v0.28.0 (bundled)');
+    expect(pluginLabel(bundled)).toBe('add-on v0.28.0 (bundled)');
     expect(pluginActions(bundled)).toEqual({ update: false, retry: false });
   });
   it('an installed copy behind the bundled one reads as an update to the bundled version, even without a latest', () => {
     const s = plugin({ installed: '0.20.0', latest: null, updateTarget: '0.28.0', updateAvailable: true, latestCheckFailed: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (plugin v0.20.0 → v0.28.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v0.20.0 → v0.28.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('a failed first plugin check shows its notice, with or without a status', () => {
-    const notice: PluginActionState = { running: false, action: null, error: 'The plugin check failed, so this chat started without the plugin.', recheck: true };
+    const notice: PluginActionState = { running: false, action: null, error: 'The add-on check failed, so this chat started without the add-on.', recheck: true };
     expect(pluginBadgeView(null, notice, 'Ada', false)).toEqual({ kind: 'error', text: notice.error });
-    expect(pluginBadgeView(bundled, { ...notice, error: null }, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });
+    expect(pluginBadgeView(bundled, { ...notice, error: null }, 'Ada', false)).toEqual({ kind: 'label', text: 'add-on v0.28.0 (bundled)' });
   });
   it('the background install is quiet while it runs and plain when it fails, with a Retry', () => {
     const running: PluginActionState = { running: true, action: 'install', error: null, background: true };
-    expect(pluginBadgeView(bundled, running, 'Ada', false)).toEqual({ kind: 'label', text: 'plugin v0.28.0 (bundled)' });
+    expect(pluginBadgeView(bundled, running, 'Ada', false)).toEqual({ kind: 'label', text: 'add-on v0.28.0 (bundled)' });
     expect(pluginInstallRetry(bundled, running)).toBe(false);
     const failed: PluginActionState = { running: false, action: 'install', error: 'Could not install', detail: 'network down', background: true };
     const view = pluginBadgeView(bundled, failed, 'Ada', false);
@@ -324,7 +324,7 @@ describe('chat picker helpers', () => {
 describe('pluginStepLabel and pluginBadgeView', () => {
   it('names each step in words', () => {
     expect(pluginStepLabel('checking', 'Ada')).toBe('Checking versions…');
-    expect(pluginStepLabel('plugin', 'Ada')).toBe('Updating the plugin…');
+    expect(pluginStepLabel('plugin', 'Ada')).toBe('Updating the add-on…');
     expect(pluginStepLabel('restart', 'Ada')).toBe('Restarting chats…');
     expect(pluginStepLabel('cos', 'Ada')).toBe('Ada is applying the hq update…');
     expect(pluginStepLabel(null, 'Ada')).toBeNull();

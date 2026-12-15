@@ -15,13 +15,13 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
-import { findPluginDirOrBundled } from '../system/bundled-plugin';
+import { bundledPlugin, findPluginDirOrBundled } from '../system/bundled-plugin';
 import { readSetupData } from './plugin-data';
 
 export interface SetupManagerDeps {
@@ -131,18 +131,31 @@ export class SetupManager {
     sweepAnswersDirs(os.tmpdir(), Date.now());
   }
 
-  /** The plugin's catalog and gates, or an error text (the plugin is not installed, or its files cannot be read). */
-  async data(): Promise<SetupData | { error: string }> {
+  /**
+   * The plugin's catalog and gates, or an error with its cause. A copy that cannot be read does not hide a good bundled
+   * copy: the bundled one is tried before giving up.
+   */
+  async data(): Promise<SetupData | SetupDataError> {
     const status = this.d.claudeStatus?.() ?? null;
-    if (status?.found && !status.supported) return { error: claudeUnsupportedText(status) };
+    if (status?.found && !status.supported) return { error: claudeUnsupportedText(status), code: 'claude' };
     const claude = this.d.claudePath() ?? (status?.found ? status.path : null);
-    if (!claude) return { error: t('claude.missing') };
+    if (!claude) return { error: t('claude.missing'), code: 'claude' };
     try {
       const found = await findPluginDirOrBundled(claude, this.d.runner);
-      if (!found) return { error: t('setup.err.noPlugin') };
-      return readSetupData(found.dir);
+      if (!found) return { error: t('setup.err.noPlugin'), code: 'missing' };
+      try {
+        return readSetupData(found.dir);
+      } catch (e) {
+        const bundled = bundledPlugin();
+        if (!bundled || bundled.dir === found.dir) throw e;
+        try {
+          return readSetupData(bundled.dir);
+        } catch {
+          throw e;
+        }
+      }
     } catch (e) {
-      return { error: t('setup.err.dataRead', { reason: String((e as Error).message || e) }) };
+      return { error: t('setup.err.dataRead', { reason: String((e as Error).message || e) }), code: 'unreadable' };
     }
   }
 

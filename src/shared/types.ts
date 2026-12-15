@@ -33,7 +33,7 @@ import type {
   SkillsAccount,
   SourceSkills,
 } from './skills-api';
-import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupFolderPick, SetupState } from './setup';
+import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupState } from './setup';
 
 export type OrgId = string;
 
@@ -1103,8 +1103,8 @@ export interface CoaApi {
   /** Continues a chapter in the chief of staff chat: the thread shows only `text` (with "Resumed from" and the quote), the chief of staff gets the resume message. */
   resumeChapter(orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput): Promise<ResumeResult>;
   openExternal(url: string): Promise<void>;
-  /** The catalog and approval gates of the installed plugin, for the "Create a new org" screens; `error` when the plugin is not installed or unreadable. */
-  setupData(): Promise<SetupData | { error: string }>;
+  /** The catalog and approval gates of the installed plugin, for the "Create a new org" screens; `error` (raw text) and `code` (the cause) when no copy is usable. */
+  setupData(): Promise<SetupData | SetupDataError>;
   /** Folder picker for the new org (can create a folder); null when cancelled. `ok` is false when the folder holds more than `.git` and `.claude/settings.json`. */
   pickSetupFolder(): Promise<SetupFolderPick | null>;
   /** Folder picker for the notes folder of "I already have a system"; null when cancelled. The folder is read once, so macOS asks for access here; `ok` is false when it cannot be read. */

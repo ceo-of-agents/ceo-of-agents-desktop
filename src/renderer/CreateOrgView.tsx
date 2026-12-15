@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
-import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
+import type { SetupData, SetupDataErrorCode, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { t } from '../shared/strings';
 import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
@@ -12,7 +12,8 @@ import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
 import { StageBar } from './create-org/StageBar';
 import { StepList } from './create-org/StepList';
-import { Prereqs } from './Prereqs';
+import { PluginFailure, Prereqs } from './Prereqs';
+import { pluginFailedKey } from './requirements-logic';
 import { currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber, stepUnlockKey } from './create-org-flow';
 import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
 import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
@@ -68,7 +69,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   // ---- before the run
   const [data, setData] = useState<SetupData | null>(null);
   const [prereq, setPrereq] = useState<PrereqStatus | null>(null);
-  const [prereqError, setPrereqError] = useState<string | null>(null);
+  const [prereqError, setPrereqError] = useState<{ text: string; code: SetupDataErrorCode | 'check' } | null>(null);
   // Both languages start on the system's language (the person can change them).
   const startDraft = useMemo(() => withSystemLanguage(emptyDraft(), navigator.languages?.length ? navigator.languages : [navigator.language]), []);
   const [draft, setDraft] = useState<Draft>(startDraft);
@@ -112,7 +113,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         setPrereq(status);
         if ('error' in r) {
           setData(null);
-          setPrereqError(r.error);
+          setPrereqError({ text: r.error, code: r.code });
         } else {
           setData(r);
           setPrereqError(null);
@@ -120,7 +121,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
       })
       .catch((e: unknown) => {
         setPrereq(null);
-        setPrereqError(e instanceof Error ? e.message : String(e));
+        setPrereqError({ text: e instanceof Error ? e.message : String(e), code: 'check' });
       });
   }, []);
   useEffect(checkPrereqs, [checkPrereqs]);
@@ -437,10 +438,11 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         prereq={prereq}
         signIn={signIn}
         pluginAction={null}
-        pluginReady={data ? { ok: true, error: null } : prereqError ? { ok: false, error: prereqError } : null}
+        pluginReady={data ? { ok: true, error: null } : prereqError ? { ok: false, error: prereqError.text, code: prereqError.code } : null}
         title={t('createOrg.prereqTitle')}
         subtitle={t('createOrg.prereqText')}
         onRecheck={checkPrereqs}
+        onRetry={checkPrereqs}
       />
     ) : prereqError ? (
       <div className="prereqs">
@@ -452,7 +454,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
               <X size={12} strokeWidth={3} />
             </span>
             <div className="check-body">
-              <div className="error-text">{prereqError}</div>
+              <PluginFailure message={t(pluginFailedKey('check'))} detail={prereqError.text} onRetry={checkPrereqs} />
             </div>
           </li>
         </ul>

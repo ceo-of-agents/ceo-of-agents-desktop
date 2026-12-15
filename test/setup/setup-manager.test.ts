@@ -116,6 +116,57 @@ describe('SetupManager', () => {
     const signedOut = await make({ claude: null, status: { found: true, path: 'claude', version: '2.1.330', supported: true, range } }).data();
     expect(signedOut).not.toHaveProperty('error');
   });
+  describe('data(): cause codes and the bundled fallback', () => {
+    const list = (installPath?: string): Runner => (cmd, args, opts) => {
+      if (args[0] === 'plugin') return Promise.resolve({ code: 0, stdout: installPath ? JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '9.9.9', installPath }]) : '[]', stderr: '', error: null });
+      return run(cmd, args, opts);
+    };
+    const bundle = () => {
+      const bundled = path.join(root, 'bundled-plugin');
+      fs.cpSync(PLUGIN, bundled, { recursive: true });
+      fs.mkdirSync(path.join(bundled, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(bundled, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '0.28.0' }));
+      process.env[BUNDLED_PLUGIN_ENV] = bundled;
+      initBundledPlugin(null);
+    };
+    afterEach(() => {
+      delete process.env[BUNDLED_PLUGIN_ENV];
+      initBundledPlugin(null);
+    });
+
+    it("'claude' when Claude Code is missing or unsupported", async () => {
+      const range = '>=2.1.326 <2.2.0';
+      expect(await make({ claude: null, status: { found: false, path: null, version: null, supported: false, range } }).data()).toMatchObject({ code: 'claude' });
+      expect(await make({ claude: null, status: { found: true, path: '/x/claude', version: '2.1.248', supported: false, range } }).data()).toMatchObject({ code: 'claude' });
+    });
+    it("'missing' when no copy exists anywhere", async () => {
+      expect(await make({ runner: list() }).data()).toMatchObject({ code: 'missing', error: expect.any(String) });
+    });
+    it("'unreadable' when the only copy is broken", async () => {
+      const broken = path.join(root, 'broken');
+      fs.mkdirSync(broken);
+      expect(await make({ runner: list(broken) }).data()).toMatchObject({ code: 'unreadable', error: expect.stringContaining(broken) });
+    });
+    it('falls back to the bundled copy when the installed one is unreadable', async () => {
+      bundle();
+      const broken = path.join(root, 'broken');
+      fs.mkdirSync(broken);
+      const r = await make({ runner: list(broken) }).data();
+      expect(r).not.toHaveProperty('error');
+      expect(r).toHaveProperty('catalog');
+    });
+    it("'unreadable' when the installed and the bundled copies are both broken", async () => {
+      const broken = path.join(root, 'broken');
+      const emptyBundle = path.join(root, 'empty-bundle');
+      fs.mkdirSync(broken);
+      fs.mkdirSync(path.join(emptyBundle, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(emptyBundle, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '0.28.0' }));
+      process.env[BUNDLED_PLUGIN_ENV] = emptyBundle;
+      initBundledPlugin(null);
+      expect(await make({ runner: list(broken) }).data()).toMatchObject({ code: 'unreadable' });
+    });
+  });
+
   it('writes the answers file (mode 600) and sends the init-fleet call as the first message', async () => {
     const r = await manager.start(answers(), folder);
     expect('runId' in r).toBe(true);
@@ -268,7 +319,7 @@ describe('SetupManager', () => {
       return run(cmd, args, opts);
     };
     const r = await make({ runner: noPlugin }).start(answers(), folder);
-    expect(r).toEqual({ error: expect.stringContaining('plugin is not installed') });
+    expect(r).toEqual({ error: expect.stringContaining('add-on is not installed') });
     expect(installs).toBe(0);
     expect(spawns).toBe(0);
     expect(fs.readdirSync(folder)).toEqual([]);

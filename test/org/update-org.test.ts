@@ -115,13 +115,13 @@ describe('runOrgUpdate', () => {
     const s = setup([null]);
     expect(await runOrgUpdate(s.deps)).toBe('status-failed');
     expect(s.calls).toEqual(['status']);
-    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'Could not read the plugin status.', step: null }]);
+    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'Could not read the add-on status.', step: null }]);
   });
   it('status not ok (plugin missing): error', async () => {
     const s = setup([plugin({ state: 'missing', installed: null, updateAvailable: false })]);
     expect(await runOrgUpdate(s.deps)).toBe('status-failed');
     expect(finals(s.events)).toHaveLength(1);
-    expect(finals(s.events)[0].error).toBe('Could not read the plugin status.');
+    expect(finals(s.events)[0].error).toBe('Could not read the add-on status.');
   });
   it('status null after the restart: error', async () => {
     const s = setup([plugin(), null]);
@@ -138,7 +138,7 @@ describe('runOrgUpdate', () => {
     const s = setup([plugin({ orgUpdateAvailable: true }), plugin({ orgUpdateAvailable: true })]);
     expect(await runOrgUpdate(s.deps)).toBe('plugin-not-applied');
     expect(s.calls).toEqual(['status', 'update', 'restart', 'status']);
-    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'The plugin is still at v1.2.0 after the update.', step: null }]);
+    expect(finals(s.events)).toEqual([{ running: false, action: 'update', error: 'The add-on is still at v1.2.0 after the update.', step: null }]);
   });
   it('hq still behind right after the CoS turn but current at the re-check: success, no error', async () => {
     const s = setup([plugin({ updateAvailable: false, orgUpdateAvailable: true }), plugin({ updateAvailable: false, orgUpdateAvailable: true }), current()]);

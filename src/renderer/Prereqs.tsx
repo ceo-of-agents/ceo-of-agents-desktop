@@ -17,6 +17,8 @@ interface Props {
   signIn: SignInState;
   pluginAction: PluginActionState | null;
   onRecheck(): void;
+  /** The wizard's add-on row: runs the same check as "Check again". */
+  onRetry?(): void;
   /** Without an org: whether the plugin's catalog could be read (null while it is being read). Absent: the open org's plugin status is used. */
   pluginReady?: PluginReady | null;
   title?: string;
@@ -62,7 +64,31 @@ function Row({ mark, words, purpose, children, actions }: { mark: Shown; words: 
 /** The text of a failed install, for "Copy details". */
 const failureText = (a: PluginActionState): string => [a.error, a.detail].filter(Boolean).join('\n');
 
-export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, pluginReady, title, subtitle }: Props) {
+/** A failed add-on row without an org: what is wrong, "Try again", "Copy details" and the raw reason behind "Show details". */
+export function PluginFailure({ message, detail, onRetry }: { message: string; detail: string | null; onRetry?(): void }) {
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  return (
+    <>
+      <div>{message}</div>
+      <div className="check-actions">
+        {onRetry && <Button variant="primary" small onClick={onRetry}>{t('prereq.plugin.tryAgain')}</Button>}
+        {detail && (
+          <Button small variant="quiet" onClick={() => void writeClipboard(detail).then((ok) => setCopied(ok ? 'copied' : 'failed'))}>
+            {t(copied === 'copied' ? 'prereq.plugin.copied' : copied === 'failed' ? 'copy.failed' : 'prereq.plugin.copyDetails')}
+          </Button>
+        )}
+      </div>
+      {detail && (
+        <details className="req-details">
+          <summary>{t('req.plugin.showDetails')}</summary>
+          <pre>{detail}</pre>
+        </details>
+      )}
+    </>
+  );
+}
+
+export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetry, pluginReady, title, subtitle }: Props) {
   const [rechecking, setRechecking] = useState(false);
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [cmdCopied, setCmdCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -213,10 +239,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, plugin
             )
           }
         >
-          <div>{text(r)}</div>
+          {r.retry ? <PluginFailure message={text(r)} detail={r.detail ?? null} onRetry={onRetry ?? recheck} /> : <div>{text(r)}</div>}
           {plugin?.installed && <div className="hint">{t('prereq.plugin.version', { version: plugin.installed })}</div>}
           {plugin?.belowMinimum && <div className="hint">{t('prereq.plugin.minimum', { minimum: plugin.minimum })}</div>}
-          {pluginReady && !pluginReady.ok && pluginReady.error && <div className="error-text">{pluginReady.error}</div>}
           {failed && (
             <>
               <div className="error-text">{failed.error}</div>
