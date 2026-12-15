@@ -713,6 +713,53 @@ export function buildScenes(): Scene[] {
     steps: [{ waitFor: '.msg-image' }, { wait: 300 }],
   });
 
+  // Three images pasted into the composer, then the second one opened in the lightbox ("2 of 3").
+  const threeImages = [
+    { name: 'first.png', type: 'image/png', data: pngBase64(320, 200, [56, 189, 248]) },
+    { name: 'second.png', type: 'image/png', data: pngBase64(240, 320, [167, 139, 250]) },
+    { name: 'third.png', type: 'image/png', data: pngBase64(300, 300, [52, 211, 153]) },
+  ];
+  scenes.push({
+    name: 'composer-images-three',
+    state: thread(cosThread({ entries: finishedTurn })),
+    steps: [{ files: { event: 'paste', selector: sel.composer, items: threeImages } }, { waitFor: '.thumb' }, { wait: 200 }],
+  });
+  scenes.push({
+    name: 'composer-lightbox',
+    state: thread(cosThread({ entries: finishedTurn })),
+    steps: [
+      { files: { event: 'paste', selector: sel.composer, items: threeImages } },
+      { waitFor: '.thumb-open' },
+      { click: { selector: '.thumb-open', index: 1 } },
+      { waitFor: '.lightbox-count' },
+      { wait: 300 },
+    ],
+  });
+
+  // A user message with four images: 140 px tiles in two columns.
+  scenes.push({
+    name: 'thread-images-grid',
+    state: base(
+      cosThread({
+        entries: [
+          entry('g1', 'user', 'Here are four variants of the welcome screen. Which one reads best?', 4 * MIN, {
+            images: ['a', 'b', 'c', 'd'].map((c) => ({ id: c.repeat(64), mediaType: 'image/png' })),
+          }),
+          entry('g2', 'assistant', 'The second one: the heading and the button have the clearest contrast.', 3 * MIN),
+        ],
+      }),
+      {
+        images: {
+          ['a'.repeat(64)]: `data:image/png;base64,${pngBase64(320, 200, [56, 189, 248])}`,
+          ['b'.repeat(64)]: `data:image/png;base64,${pngBase64(240, 320, [167, 139, 250])}`,
+          ['c'.repeat(64)]: `data:image/png;base64,${pngBase64(300, 300, [52, 211, 153])}`,
+          ['d'.repeat(64)]: `data:image/png;base64,${pngBase64(200, 320, [251, 191, 36])}`,
+        },
+      },
+    ),
+    steps: [{ waitFor: '.msg-images.grid img' }, { wait: 300 }],
+  });
+
   scenes.push({
     name: 'thread-handoff',
     state: thread(cosThread({
