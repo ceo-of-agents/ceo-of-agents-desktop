@@ -50,7 +50,7 @@ beforeEach(() => {
 const PATHS: Array<[string, keyof typeof orgs, string]> = [
   ['updateOrg', 'updateOrg', 'Update'],
   ['applySettings', 'applySettings', 'Apply settings'],
-  ['installPlugin', 'installPlugin', 'Install plugin'],
+  ['installPlugin', 'installPlugin', 'Install add-on'],
 ];
 
 describe.each(PATHS)('%s', (handler, method, label) => {

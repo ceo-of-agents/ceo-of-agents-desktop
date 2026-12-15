@@ -187,7 +187,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getDiscover: () => Promise.resolve(s.skills?.discover ?? { directories: [], results: [] }),
     addDiscoveredSkill: () => Promise.resolve({ ok: false, reason: 'unknownResult' }),
     openExternal: done,
-    setupData: () => Promise.resolve(s.setup?.dataError ? { error: s.setup.dataError } : SETUP_DATA_SAMPLE),
+    setupData: () => Promise.resolve(s.setup?.dataError ? { error: s.setup.dataError, code: 'unreadable' as const } : SETUP_DATA_SAMPLE),
     pickNotesFolder: () => Promise.resolve({ path: '/Users/me/Notes', ok: true }),
     pickSetupFolder: () => Promise.resolve(s.setup?.pick ?? { path: '/Users/me/Orgs/acme-hq', ok: true, entries: [] }),
     startSetup: () => Promise.resolve({ runId: 'r1' }),

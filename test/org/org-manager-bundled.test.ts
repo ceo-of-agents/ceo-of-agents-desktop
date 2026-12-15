@@ -239,7 +239,7 @@ describe('first start with a failed plugin check', () => {
   it('a failed read shows a notice, loads no plugin, and a Retry that works clears it', async () => {
     mocks.checkPrereqs.mockReset().mockRejectedValue(new Error('list failed'));
     await ready();
-    expect(notices().at(-1)).toEqual({ running: false, action: null, error: 'The plugin check failed, so this chat started without the plugin.', recheck: true });
+    expect(notices().at(-1)).toEqual({ running: false, action: null, error: 'The add-on check failed, so this chat started without the add-on.', recheck: true });
     expect(manager.pluginDirFor(orgId)).toBeNull();
     mocks.installPlugin.mockResolvedValue({ ok: false, error: 'offline' }); // keeps the bundled copy in use
     mocks.checkPrereqs.mockReset().mockImplementation(async () => prereq({ ...next! }, signedIn));

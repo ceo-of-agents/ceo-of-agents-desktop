@@ -26,3 +26,23 @@ describe('requirements screen', () => {
     expect(html).toContain(tn('req.left', 2));
   });
 });
+
+describe('failed add-on row in the wizard', () => {
+  const ok: PrereqStatus = { ...none, claude: { found: true, path: '/c', version: '2.1.330', supported: true, range: '' }, signedIn: true, git: { found: true, version: '2.45', devToolsMissing: false } };
+  const raw = 'No catalog or gates found in the folder /x/y';
+  const draw = (code: 'missing' | 'unreadable' | 'check') =>
+    renderToStaticMarkup(<Prereqs orgId={null} prereq={ok} signIn={{ running: false, url: null, error: null }} pluginAction={null} pluginReady={{ ok: false, error: raw, code }} onRecheck={noop} onRetry={noop} />);
+  for (const [code, key] of [['missing', 'req.plugin.missing'], ['unreadable', 'req.plugin.unreadable'], ['check', 'req.plugin.check']] as const) {
+    it(`${code}: message, Try again, Copy details, raw error only inside the fold`, () => {
+      const out = draw(code);
+      expect(out).toContain(t(key).replace(/'/g, '&#x27;'));
+      expect(out).toContain('>Try again</button>');
+      expect(out).toContain('>Copy details</button>');
+      expect(out).toContain('<summary>Show details</summary>');
+      const fold = out.match(/<details[^>]*>[\s\S]*?<\/details>/)?.[0] ?? '';
+      expect(fold).toContain(raw);
+      expect(out.replace(fold, '')).not.toContain(raw);
+      expect(out).not.toContain('error-text');
+    });
+  }
+});

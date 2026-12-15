@@ -132,13 +132,45 @@ describe('requirement rows', () => {
     expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['claude']);
     expect(requirementsMet(rows)).toBe(false);
   });
-  it('Claude Code fine and the add-on cannot be read: the add-on fails with its own text, no internet hint, and counts', () => {
-    const rows = requirementRows(input({ plugin: null }, { pluginReady: { ok: false, error: 'Could not read the plugin catalog' } }));
-    const addon = rows.find((x) => x.id === 'plugin')!;
-    expect(addon.mark).toBe('failed');
-    expect(addon.textKey).toBe('req.plugin.failed');
-    expect(addon.waitsOnClaude).toBeUndefined();
-    expect(table['req.plugin.failed']).not.toMatch(/internet/i);
-    expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['plugin']);
+  describe('the add-on cannot be read (Claude Code fine)', () => {
+    const causes: Array<[string, 'missing' | 'unreadable' | 'check' | undefined, string]> = [
+      ['missing', 'missing', 'req.plugin.missing'],
+      ['unreadable', 'unreadable', 'req.plugin.unreadable'],
+      ['check failed', 'check', 'req.plugin.check'],
+      ['no code', undefined, 'req.plugin.unreadable'],
+    ];
+    for (const [name, code, key] of causes) {
+      it(`${name}: own text, Try again, details, counts, no internet hint`, () => {
+        const rows = requirementRows(input({ plugin: null }, { pluginReady: { ok: false, error: 'raw reason', ...(code ? { code } : {}) } }));
+        const addon = rows.find((x) => x.id === 'plugin')!;
+        expect(addon.mark).toBe('failed');
+        expect(addon.textKey).toBe(key);
+        expect(table[key]).toBeTruthy();
+        expect(addon.retry).toBe(true);
+        expect(addon.detail).toBe('raw reason');
+        expect(addon.waitsOnClaude).toBeUndefined();
+        expect(table[key]).not.toMatch(/fix it/i);
+        expect(table[key]).not.toMatch(/internet|connection/i);
+        expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['plugin']);
+      });
+    }
+    it('no error text: no details', () => {
+      const addon = byId(input({ plugin: null }, { pluginReady: { ok: false, error: null, code: 'missing' } })).plugin;
+      expect(addon.detail).toBeNull();
+      expect(addon.retry).toBe(true);
+    });
+    it('Claude Code not ready still waits, whatever the cause', () => {
+      const noClaude = { claude: { found: false, path: null, version: null, supported: false, range: '' }, plugin: null };
+      for (const code of ['missing', 'unreadable', 'check', 'claude'] as const) {
+        const addon = byId(input(noClaude, { pluginReady: { ok: false, error: 'x', code } })).plugin;
+        expect(addon.mark).toBe('waiting');
+        expect(addon.waitsOnClaude).toBe(true);
+        expect(addon.retry).toBeUndefined();
+      }
+    });
+  });
+  it('the generic "what to do" lines do not say Fix without a step', () => {
+    for (const k of ['createOrg.prereqText', 'prereq.subtitle', 'req.plugin.missing', 'req.plugin.unreadable', 'req.plugin.check', 'req.plugin.purpose', 'req.plugin.ready']) expect(table[k], k).not.toMatch(/\bfix\b/i);
+    expect(table['req.plugin.failed']).toBeUndefined();
   });
 });

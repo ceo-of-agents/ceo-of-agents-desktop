@@ -1,16 +1,21 @@
 // The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
 // Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
 import { claudeFit, rangeMinimum, updateCommandFor, type UpdateCommand } from '../shared/claude-update';
+import type { SetupDataErrorCode } from '../shared/setup';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import type { PrereqId } from './logic';
 import { prereqMark, type PrereqMark } from './panel-logic';
 
 export type RequirementId = PrereqId | 'github';
 
-/** Where the plugin stands when no org is open (the create wizard): judged by whether its catalog could be read. `ok: false` carries the reason. */
+/**
+ * Where the plugin stands when no org is open (the create wizard): judged by whether its catalog could be read. `ok: false`
+ * carries the raw reason (for the details) and the cause; `'check'` means the check itself failed. No code reads as unreadable.
+ */
 export interface PluginReady {
   ok: boolean;
   error: string | null;
+  code?: SetupDataErrorCode | 'check';
 }
 
 export interface RequirementInput {
@@ -42,6 +47,15 @@ export interface Requirement {
   statusKey?: string;
   /** The row is waiting only because Claude Code is not ready: it is not a fix of its own and does not count as a thing left. */
   waitsOnClaude?: boolean;
+  /** The wizard's add-on row failed: the row offers "Try again" (the same check as "Check again"). */
+  retry?: boolean;
+  /** The raw technical reason of a failed add-on row, shown behind "Show details" and copied by "Copy details". */
+  detail?: string | null;
+}
+
+/** The text key of a failed add-on row by cause. Claude Code causes never reach it (the row waits for Claude Code first). */
+export function pluginFailedKey(code: PluginReady['code']): string {
+  return code === 'missing' ? 'req.plugin.missing' : code === 'check' ? 'req.plugin.check' : 'req.plugin.unreadable';
 }
 
 export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
@@ -70,14 +84,15 @@ function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' 
   return { textKey: 'req.git.missing', textVars: {}, link: null };
 }
 
-function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude'> {
+function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude' | 'retry' | 'detail'> {
   const { prereq: p, pluginAction } = i;
   if (i.pluginReady !== undefined) {
     // Without a working Claude Code the add-on cannot be read, and whatever error that gives is not the add-on's.
     const fit = claudeFit(p.claude);
     if (fit !== 'ok') return { textKey: fit === 'missing' ? 'prereq.plugin.waiting' : 'req.plugin.waitingUpdate', textVars: {}, mark: 'waiting', statusKey: 'req.plugin.waitsForClaude', waitsOnClaude: true };
     if (i.pluginReady === null) return { textKey: 'prereq.plugin.reading', textVars: {}, mark: 'checking' };
-    return i.pluginReady.ok ? { textKey: 'req.plugin.ready', textVars: {}, mark: 'done' } : { textKey: 'req.plugin.failed', textVars: {}, mark: 'failed' };
+    if (i.pluginReady.ok) return { textKey: 'req.plugin.ready', textVars: {}, mark: 'done' };
+    return { textKey: pluginFailedKey(i.pluginReady.code), textVars: {}, mark: 'failed', retry: true, detail: i.pluginReady.error || null };
   }
   const mark = prereqMark('plugin', p, i.signIn, pluginAction, i.rechecking);
   const plugin = p.plugin;
