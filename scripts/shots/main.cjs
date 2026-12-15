@@ -4,6 +4,7 @@
 //   SHOTS_DIST    folder with the built app (dist/) and the harness bundles (dist/shots/)
 //   SHOTS_SCENES  comma-separated scene names (empty: all)
 //   REDUCED=1     emulate prefers-reduced-motion: reduce (files get a "-reduced" suffix)
+//   (a scene may set `now` (the page clock, set by preload.ts) and `storage` (localStorage entries, set here); see scenes.ts)
 //   SHOTS_SCALE   device scale factor (default 1; the shared media screenshots use 2). An offscreen window ignores the
 //                 Chromium scale switch, so a scale above 1 is set with the DevTools device metrics override and the
 //                 frames are taken with Page.captureScreenshot (see grab).
@@ -296,6 +297,11 @@ async function shoot(scene) {
     // localStorage (panel state) is shared by all windows of one run: start every scene clean.
     await win.webContents.session.clearStorageData({ storages: ['localstorage'] });
     await win.loadFile(path.join(dist, 'renderer', 'index.html'));
+    // A scene's `storage`: written once the page exists, then the page loads again so the app starts with it.
+    if (scene.storage) {
+      await wc.executeJavaScript(`Object.entries(${JSON.stringify(scene.storage)}).forEach(([k, v]) => localStorage.setItem(k, v)); true`);
+      await win.loadFile(path.join(dist, 'renderer', 'index.html'));
+    }
     if (reduced) {
       if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
       await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

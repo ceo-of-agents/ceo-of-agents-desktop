@@ -1,6 +1,6 @@
 # Screenshot harness
 
-Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a mocked `window.coa` into PNGs, one per scene, 1280 x 820 at scale factor 1 (a scene may set its own `width` and `height` in `scenes.ts`; `SHOTS_SCALE=2` renders at 2x). For design review and before/after checks of a restyle. It runs no Claude Code, no git, no network and touches no real data.
+Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a mocked `window.coa` into PNGs, one per scene, 1280 x 820 at scale factor 1 (a scene may set its own `width` and `height` in `scenes.ts`; `SHOTS_SCALE=2` renders at 2x; a scene may also set `now`, a fixed local time for the page clock, and `storage`, localStorage entries set before the app starts). For design review and before/after checks of a restyle. It runs no Claude Code, no git, no network and touches no real data.
 
 ## No visible window
 
@@ -147,4 +147,14 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `media-scene-department-chat` | Landing page scene, recorded: Max finishes a task, the pointer presses Hand over, "Handing over to Ada" |
 | `media-scene-orgs` | Landing page scene, recorded: the pointer switches ACME, BOLT, KITE, ACME in the rail, each with its own thread and waiting list |
 | `media-skills-add` | Social clip, recorded (960 x 960, 11.6 s, no toasts): Skills view, "Write a new skill" typed in, Connect to the chief of staff, the new row with its avatar and tooltip. Mock keeps the writes (`skills.live`) |
+| `timeline-closed-1440` | Chat timeline, closed: the 56 px column with two-line period labels and the teal bar on the period in view, the sticky topic line, side panel hidden. Page clock fixed at 10 Dec 2026 (`now`), data in `timeline-data.ts` |
+| `timeline-open-1440` | The 360 px docked panel with the side panel open: header, search box, "This week" open with lines, a stale line and a "Picked up from" link, summaries clamped on the closed rows |
+| `timeline-open-1280` | 1280 x 800, side panel hidden: the panel restored open at launch (saved `timelineOpen`), docked |
+| `timeline-overlay-1000` | 1000 px with the side panel open: no room to dock, the panel floats over the chat with its shadow, opened from the "November" column button |
+| `timeline-more` | November opened as weeks: the 9-15 Nov week lists 6 topics and "and 3 more topics" |
+| `timeline-search` | "beta" typed: "12 topics found", highlighted matches in titles and message snippets, "Show 5 more topics" (1440 x 980) |
+| `timeline-jump` | After a click on "Beta price" in the October rows: the chat lands on it under the sticky "October / Beta price" line, the row flashing |
+| `timeline-it` | Italian chat language: "Percorso", "Questa settimana", "Novembre", "nov", "e altri 3 argomenti", "Ripreso da" |
+| `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
+| `timeline-department` | A department chat: no column, no sticky line |
 | `rail` | Three orgs in the rail, second active with badge 3, third unavailable |

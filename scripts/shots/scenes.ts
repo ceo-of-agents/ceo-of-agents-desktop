@@ -13,6 +13,8 @@ import { defaultLooksState } from '../../src/main/hq/looks';
 import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared/looks';
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
+import type { ChaptersInfo } from '../../src/shared/chapters';
+import { timelineScenes } from './timeline-scenes';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
@@ -117,6 +119,8 @@ export interface SceneState {
   skills?: { sources: SkillSource[]; bySource: Record<string, SourceSkills>; orgs?: Record<OrgId, OrgSkills>; account?: SkillsAccount; details?: Record<string, SkillDetail>; editFiles?: Record<string, SkillEditRead>; discover?: DiscoverCatalog; importStage?: ImportStageResult; /** The mock keeps what the view writes (`writeNewSkill`, `applySkillConnections`) and reads it back (the recorded skills scene). */ live?: boolean };
   /** The contextual tip (`getTips`) shown under Departments in the side panel (none: no tip, no box). */
   tip?: Tip | null;
+  /** The chapters of the chief of staff chat (`getChapters`); none: no chapters, no cards, no summaries. */
+  chapters?: ChaptersInfo;
 }
 
 export interface Scene {
@@ -127,6 +131,10 @@ export interface Scene {
   steps: Step[];
   /** Wait after the last step before the capture (ms); default set by the harness. */
   settleMs?: number;
+  /** The page clock, a local time such as `2026-12-10T15:00:00` (the page's Date starts there and runs on); default: the real clock. */
+  now?: string;
+  /** localStorage entries set before the app starts (for example the side panel state). */
+  storage?: Record<string, string>;
   /** Window size in px (default 1280 x 820). */
   width?: number;
   height?: number;
@@ -2133,6 +2141,8 @@ export function buildScenes(): Scene[] {
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.oc-pill' }, { wait: 500 }],
     });
   }
+
+  scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
   for (const s of scenes) {
