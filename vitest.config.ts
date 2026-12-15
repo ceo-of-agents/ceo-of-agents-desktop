@@ -1,6 +1,8 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { localesVitePlugin } from './scripts/locales-plugin.mjs';
 
 export default defineConfig({
+  plugins: [localesVitePlugin()],
   test: {
     include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
     environment: 'node',

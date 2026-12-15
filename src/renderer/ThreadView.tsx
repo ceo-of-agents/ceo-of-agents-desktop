@@ -5,6 +5,7 @@ import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode,
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
 import { t, uiLocale } from '../shared/strings';
+import { useUiLanguage } from './ui-language';
 import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
 import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared/timeline';
 import { topLevelByTopic } from '../shared/timeline-search';
@@ -49,6 +50,7 @@ import { keyTargetOf, nestedScrollerConsumes, scrollKeyIntent, wheelIntent, type
 import { createStickToBottom, type ScrollMetrics, type StickState } from './stick-to-bottom';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
+import { formatWeekdayDayMonth } from '../shared/format';
 
 // ---------- small hooks ----------
 
@@ -535,7 +537,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   if (r.type === 'day') {
     return (
       <div className="day-sep">
-        <span>{new Date(r.time).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+        <span>{formatWeekdayDayMonth(new Date(r.time))}</span>
       </div>
     );
   }
@@ -641,6 +643,7 @@ function VirtualRows(p: MessageListProps) {
 
 /** The thread's rows. Memoized: its props stay the same while the user types, so a keystroke renders no message. */
 const MessageList = memo(function MessageList(p: MessageListProps) {
+  useUiLanguage(); // memoized: re-render when the interface language changes
   const virtual = p.rows.length > VIRTUAL_MIN_ROWS;
   // A short chat has every row in the DOM: scroll the box to the message a quote led to.
   const revealNonce = p.reveal?.nonce;

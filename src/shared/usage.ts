@@ -2,6 +2,7 @@
 // `rate_limit_info.unifiedWindows` (checked with Claude Code 2.1.327). Only the windows' utilization, reset time and
 // status are kept; every other field of the event (overage, billing) is dropped unread.
 import { t } from './strings';
+import { formatTime, formatWeekdayTime } from './format';
 
 /** One usage window: `five_hour`, `seven_day`, or a per-model weekly window (`seven_day_<model>`). */
 export interface UsageWindow {
@@ -101,8 +102,7 @@ export function resetTime(iso: string | null, now: Date = new Date()): string {
   if (!iso) return t('usage.resetUnknown');
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return t('usage.resetUnknown');
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === now.toDateString() ? time : `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
+  return d.toDateString() === now.toDateString() ? formatTime(d) : formatWeekdayTime(d);
 }
 
 /** The thread line for a turn stopped by a usage limit. */
@@ -127,6 +127,7 @@ const RESET = /^(?:([A-Za-z]{3})[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?(?: at)? )?(\d
 /** Minutes the zone is ahead of UTC at `ms`, null when the zone is not known. */
 function zoneOffsetMin(ms: number, zone: string): number | null {
   try {
+    // eslint-disable-next-line no-restricted-syntax -- reads the zone's wall clock as numbers to find its offset; nothing is shown
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(ms));
     const n = (type: string) => Number(parts.find((p) => p.type === type)?.value);
     const wall = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour') % 24, n('minute'));

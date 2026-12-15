@@ -2,6 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PlanUsage } from './usage';
+import type { UiLanguageInfo } from './ui-language';
 import type { BackfillCap, BackfillMode, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
@@ -899,6 +900,8 @@ export type AppEvent =
   | { type: 'app-update'; status: AppUpdateStatus }
   | { type: 'health'; orgId: OrgId; status: HealthStatus }
   | { type: 'settings'; orgId: OrgId; settings: Settings }
+  /** The interface language changed (app-wide). */
+  | { type: 'ui-language'; info: UiLanguageInfo }
   | { type: 'notice'; orgId: OrgId | null; text: string }
   /** The org's dispatches changed (the whole list: running ones and ended ones not yet seen). */
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
@@ -1071,6 +1074,10 @@ export interface CoaApi {
   stopLeftoverProcess(orgId: OrgId, pid: number): Promise<boolean>;
   /** Sets this chat's model and/or effort (a missing key stays, null is the org default). Applies from the next message. */
   setThreadRun(orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }): Promise<ThreadInfo | null>;
+  /** The app-wide interface language: the setting, the language in use and the choices (see `shared/ui-language.ts`). */
+  getUiLanguage(): Promise<UiLanguageInfo>;
+  /** Sets the interface language ('system' or a code); a `ui-language` event follows. Null when the value is not available. */
+  setUiLanguage(setting: string): Promise<UiLanguageInfo | null>;
   getSettings(orgId: OrgId): Promise<Settings>;
   /** The contextual tips that apply to this org now (not dismissed), in display order (the first is the current tip); empty when none or tips are off. */
   getTips(orgId: OrgId): Promise<Tip[]>;

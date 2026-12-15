@@ -2,6 +2,7 @@
 import type { ActivityStep, CommandRun, MessageState, ThreadEntry } from '../shared/types';
 import { t } from '../shared/strings';
 import type { ThreadRow } from './logic';
+import { formatTime } from '../shared/format';
 
 // ---------- clocks ----------
 
@@ -24,7 +25,7 @@ export function sessionDividerLabel(entry: Pick<ThreadEntry, 'time' | 'continued
 /** Time of day of an ISO time, for the name line of a message. */
 export function clockTime(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? '' : formatTime(d);
 }
 
 // ---------- turn activity ----------

@@ -1,6 +1,7 @@
 // Pure helpers of the side panel (restyle pass 3): whole-panel collapse, the keyboard shortcut, option labels,
 // the order of waiting items, the "Recent chats" list of a department. No React, no window: tested in test/renderer/panel-logic.test.ts.
 import type { OrgId, PluginActionState, PrereqStatus, SignInState, WaitingItem } from '../shared/types';
+import { formatDayMonth } from '../shared/format';
 import { stripMarkdown } from './markdown-safety';
 import { prereqChecks, waitingButtons, type KeyValueStorage, type PrereqId } from './logic';
 
@@ -101,15 +102,15 @@ export function sinceLabel(since: string | null, now: Date = new Date(), locale?
   const m = since ? /^(\d{4})-(\d{2})-(\d{2})/.exec(since) : null;
   if (!m) return '';
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString(locale, { day: 'numeric', month: 'long', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return formatDayMonth(d, 'long', d.getFullYear() !== now.getFullYear(), locale);
 }
 
 /** "17 Nov" (with the year when it is not the current one) from a YYYY-MM-DD date, read as a local day. Empty when unknown. */
-export function dayLabel(day: string | null, now: Date = new Date(), locale: string | undefined = 'en-GB'): string {
+export function dayLabel(day: string | null, now: Date = new Date(), locale?: string): string {
   const m = day ? /^(\d{4})-(\d{2})-(\d{2})/.exec(day) : null;
   if (!m) return '';
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return formatDayMonth(d, 'short', d.getFullYear() !== now.getFullYear(), locale);
 }
 
 // ---------- waiting item actions (5.9) ----------

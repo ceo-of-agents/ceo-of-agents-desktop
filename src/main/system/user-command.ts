@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { childEnv } from './exec';
 import { killTree } from './kill-tree';
+import { t } from '../../shared/strings';
 
 /** Longest command accepted: the confirmation shows it whole. */
 export const USER_COMMAND_MAX_LENGTH = 2000;
@@ -140,7 +141,7 @@ export function startUserCommand(command: string, o: StartOptions): RunningUserC
   const done = new Promise<UserCommandResult>((resolve) => {
     if (platform === 'win32' && /[\r\n]/.test(command)) {
       finished = true;
-      resolve({ outcome: 'error', exitCode: null, stdout: '', stderr: '', truncated: false, error: 'Multi-line commands are not supported on Windows.' });
+      resolve({ outcome: 'error', exitCode: null, stdout: '', stderr: '', truncated: false, error: t('command.error.multiLineWindows') });
       return;
     }
     const finish = (r: UserCommandResult) => {

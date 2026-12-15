@@ -9,6 +9,7 @@ import { placeTip, shortDate } from './chapter-logic';
 import { CopyButton } from './CopyButton';
 import { Undo2 } from './icons';
 import { sessionDividerLabel } from './thread-logic';
+import { formatDayMonth } from '../shared/format';
 
 /** The divider above the first message of a topic: the title and the date, nothing to click. */
 export function ChapterMarkerRow({ chapter }: { chapter: Chapter }) {
@@ -68,7 +69,7 @@ export function SessionSeparator({ entry }: { entry: ThreadEntry }) {
   const tip = useRef<HTMLSpanElement>(null);
   const id = useId();
   const date = new Date(entry.time);
-  const dateText = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const dateText = Number.isNaN(date.getTime()) ? '' : formatDayMonth(date, 'short', false);
   useLayoutEffect(() => {
     const a = label.current;
     const b = tip.current;

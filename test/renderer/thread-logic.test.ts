@@ -183,12 +183,12 @@ describe('sessionDividerLabel', () => {
     const label = sessionDividerLabel({ time });
     expect(label).toMatch(/^New session, read from hq at \d{1,2}[:.]\d{2}/);
     expect(label.startsWith('New session, read from hq at ')).toBe(true);
-    expect(label).toBe(`New session, read from hq at ${new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`);
+    expect(label).toBe(`New session, read from hq at ${new Date(time).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}`);
   });
 
   it('is "New session (continued), read from hq at <time>" for a continued session', () => {
     const time = '2026-11-18T10:05:00.000Z';
-    expect(sessionDividerLabel({ time, continued: true })).toBe(`New session (continued), read from hq at ${new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`);
+    expect(sessionDividerLabel({ time, continued: true })).toBe(`New session (continued), read from hq at ${new Date(time).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit' })}`);
   });
 });
 

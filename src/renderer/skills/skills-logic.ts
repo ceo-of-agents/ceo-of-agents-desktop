@@ -9,6 +9,7 @@ import type { ResolvedLook } from '../../shared/looks';
 import { own } from '../../shared/own';
 import type { OrgChart } from '../../shared/types';
 import { t, tn } from '../../shared/strings';
+import { formatNumber } from '../../shared/format';
 
 // ---- Orgs and roles -----------------------------------------------------------------------------------------------
 
@@ -344,7 +345,7 @@ export function accountLine(a: { ok: boolean; email?: string; orgName?: string }
 }
 
 export function tokensText(n: number): string {
-  return t('skills.about.tokens', { count: n.toLocaleString('en-US') });
+  return t('skills.about.tokens', { count: formatNumber(n) });
 }
 
 export function sizeText(bytes: number): string {

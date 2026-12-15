@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import en from '../src/shared/strings/en.json';
 import { t } from '../src/shared/strings';
@@ -34,18 +36,39 @@ describe('chapters strings built from a code', () => {
   });
 });
 
-describe('timeline strings used in code', () => {
-  const files = ['src/shared/timeline.ts', 'src/shared/timeline-format.ts', 'src/shared/timeline-search.ts', 'src/renderer/Timeline.tsx', 'src/renderer/ThreadView.tsx', 'src/renderer/ChapterBackfill.tsx'];
-  const keys = new Set<string>();
-  for (const f of files) {
-    for (const m of readFileSync(f, 'utf8').matchAll(/\b(tn?)\(\s*[^'`)]*?(['`])(timeline\.[A-Za-z.${}]+?)\2/g)) keys.add(m[1] === 'tn' ? `${m[3]}.many` : m[3]);
+/** Every call of t() or tn() under src whose first argument is a string literal (both branches of a condition); a template with ${} is skipped. */
+function literalKeys(): { file: string; key: string; plural: boolean }[] {
+  const out: { file: string; key: string; plural: boolean }[] = [];
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+  const literals = (n: ts.Expression): string[] => {
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return [n.text];
+    if (ts.isConditionalExpression(n)) return [...literals(n.whenTrue), ...literals(n.whenFalse)];
+    if (ts.isParenthesizedExpression(n)) return literals(n.expression);
+    return [];
+  };
+  for (const file of walk('src')) {
+    const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
+    const visit = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && (n.expression.text === 't' || n.expression.text === 'tn') && n.arguments.length > 0) {
+        for (const key of literals(n.arguments[0])) out.push({ file, key, plural: n.expression.text === 'tn' });
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
   }
-  it('every literal timeline key has an English text', () => {
-    expect(keys.size).toBeGreaterThan(20);
-    for (const k of keys) {
-      if (k.includes('${')) continue;
-      expect((en as Record<string, string>)[k], k).toBeTruthy();
-    }
+  return out;
+}
+
+describe('strings used in code', () => {
+  const found = literalKeys();
+  const table = en as Record<string, string>;
+  it('finds the calls (the scan itself works)', () => {
+    expect(found.length).toBeGreaterThan(1000);
+    expect(found.some((k) => k.plural)).toBe(true);
+  });
+  it('every literal key of t() and tn() has an English text (tn: the .one and .many forms)', () => {
+    const missing = found.flatMap((k) => (k.plural ? [`${k.key}.one`, `${k.key}.many`] : [k.key]).filter((x) => !table[x]).map((x) => `${k.file}: ${x}`));
+    expect(missing).toEqual([]);
   });
   it('the backfill pass buttons exist', () => {
     for (const p of ['redo', 'lines']) expect(t(`timeline.backfill.${p}`)).not.toBe(`timeline.backfill.${p}`);
