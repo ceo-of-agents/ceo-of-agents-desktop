@@ -19,7 +19,8 @@ import { readLocalConnectors } from '../hq/local-connectors';
 import { caseWarnings, mcpLaunch } from '../hq/forbidden-connectors';
 import { sessionDeny } from '../claude/session-deny';
 import { checkPrereqs } from '../system/prereqs';
-import { spawnProcess } from '../system/exec';
+import { spawnProcess, type Runner } from '../system/exec';
+import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addon';
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
@@ -90,6 +91,12 @@ export interface OrgManagerDeps {
   updateRecheckMs?: number;
   /** The copy of the plugin bundled in the app (default: `bundledPlugin`; tests). */
   bundled?: () => BundledPlugin | null;
+  /** The record of the user-scope add-on the app installed itself, removed once an org has the add-on at project scope. */
+  userAddon?: UserAddonRecord;
+  /** Command runner for that cleanup (tests). */
+  runner?: Runner;
+  /** Where a failed cleanup is noted. */
+  log?: (line: string) => void;
 }
 
 /** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
@@ -470,7 +477,33 @@ export class OrgManager {
     }
     this.d.emit({ type: 'prereq', orgId, status: p });
     if (orgId && p.plugin?.source === 'bundled') this.startBackgroundInstall(orgId);
+    if (orgId) void this.cleanupUserAddon(orgId);
     return p;
+  }
+
+  private readonly userAddonCleaning = new Map<OrgId, number>();
+
+  /**
+   * Removes the user-scope add-on the app installed itself during Get ready, once this org has the add-on at project
+   * scope (checked after every status read, so after org creation and on app start). At most one run per org at a time
+   * and one per 30 s while the project copy is not there yet. Never throws: a failure keeps the record and the next app start tries again.
+   */
+  async cleanupUserAddon(orgId: OrgId): Promise<void> {
+    const record = this.d.userAddon;
+    const e = this.registry.get(orgId);
+    if (!record?.has() || !e || !this.claudePath || DEV.pluginDir) return;
+    const last = this.userAddonCleaning.get(orgId);
+    if (last !== undefined && (last === 0 || Date.now() - last < 30_000)) return;
+    this.userAddonCleaning.set(orgId, 0);
+    let at = Date.now();
+    try {
+      const r = await cleanupUserScopeAddon(this.claudePath, e.path, { record, runner: this.d.runner, log: this.d.log });
+      if (r === 'removed') invalidatePluginList();
+      if (r === 'failed') at = Number.POSITIVE_INFINITY; // not again in this run: the next app start retries
+    } catch {
+      // never blocks anything
+    }
+    this.userAddonCleaning.set(orgId, at);
   }
 
   private bundled(): BundledPlugin | null {

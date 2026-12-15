@@ -5,6 +5,8 @@ import path from 'node:path';
 import { findPluginDir, pluginVersionAt } from '../setup/plugin-data';
 import { run, type Runner } from './exec';
 import { isPackagedBuild } from './app-update';
+import { DEV } from '../config';
+import { compareVersions } from './version';
 
 /** Development and test override: a folder that holds `.claude-plugin/plugin.json`, used as the bundled copy. */
 export const BUNDLED_PLUGIN_ENV = 'COA_BUNDLED_PLUGIN_DIR';
@@ -45,9 +47,23 @@ export function bundledPlugin(): BundledPlugin | null {
 }
 
 /**
- * The plugin folder for a place with no org folder yet (the setup wizard, the tips): the installed copy found by
- * `findPluginDir` (or the development folder), else the bundled copy. No hq exists then, so no project copy can conflict.
+ * The copies to try, in order, without duplicates (same folder). The installed copy comes first, unless the bundled one is
+ * strictly newer (an empty or unparseable installed version counts as older). With `devFirst` (the development folder is
+ * set) the installed copy always stays first.
+ */
+export function pluginCandidates(installed: BundledPlugin | null, bundled: BundledPlugin | null, devFirst = false): BundledPlugin[] {
+  const bundledWins = !!installed && !!bundled && !devFirst && compareVersions(installed.version, bundled.version) < 0;
+  const ordered = bundledWins ? [bundled, installed] : [installed, bundled];
+  const out: BundledPlugin[] = [];
+  for (const c of ordered) if (c && !out.some((o) => o.dir === c.dir)) out.push(c);
+  return out;
+}
+
+/**
+ * The plugin folder for a place with no org folder yet (the setup wizard, the tips): the newer of the installed copy found
+ * by `findPluginDir` (or the development folder) and the bundled copy; the installed one wins a tie, the development
+ * folder always wins. No hq exists then, so no project copy can conflict.
  */
 export async function findPluginDirOrBundled(claudePath: string, runner: Runner = run): Promise<BundledPlugin | null> {
-  return (await findPluginDir(claudePath, runner)) ?? bundledPlugin();
+  return pluginCandidates(await findPluginDir(claudePath, runner), bundledPlugin(), !!DEV.pluginDir)[0] ?? null;
 }

@@ -9,6 +9,7 @@ import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
 import { dialog } from 'electron';
+import { fileUserAddonRecord } from '../../src/main/system/user-addon';
 import { SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
@@ -47,7 +48,7 @@ const runner: Runner = (cmd, args, opts) => {
   return run(cmd, args, opts);
 };
 
-function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner } = {}): SetupManager {
+function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner; userAddon?: ReturnType<typeof fileUserAddonRecord> } = {}): SetupManager {
   const spawner: Spawner = (_c, a, opts) => {
     spawns++;
     return spawn(process.execPath, [FAKE_ORG, ...a], { ...opts, env: { ...process.env, FAKE_LOG: log, FAKE_REPLY: 'done', FAKE_DELAY_MS: String(over.delayMs ?? 0) } });
@@ -63,6 +64,7 @@ function make(over: { canStart?: () => string | null; claude?: string | null; st
     canStart: over.canStart ?? (() => null),
     addFromFolder: over.addFromFolder ?? (() => null),
     runner: over.runner ?? runner,
+    userAddon: over.userAddon,
     spawner,
   });
 }
@@ -154,6 +156,87 @@ describe('SetupManager', () => {
       const r = await make({ runner: list(broken) }).data();
       expect(r).not.toHaveProperty('error');
       expect(r).toHaveProperty('catalog');
+    });
+    /** An installed copy of the fixture with its own manifest version, listed with that version. */
+    const installedAt = (version: string): Runner => {
+      const dir = path.join(root, `installed-${version}`);
+      fs.cpSync(PLUGIN, dir, { recursive: true });
+      fs.mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ version }));
+      return (cmd, args, opts) => {
+        if (args[0] === 'plugin') return Promise.resolve({ code: 0, stdout: JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version, installPath: dir }]), stderr: '', error: null });
+        return run(cmd, args, opts);
+      };
+    };
+    it('a stale installed copy loses to a newer bundled copy', async () => {
+      bundle();
+      expect(await make({ runner: installedAt('0.1.0') }).data()).toMatchObject({ pluginVersion: '0.28.0' });
+    });
+    it('a newer installed copy, or an equal one, is read first', async () => {
+      bundle();
+      expect(await make({ runner: installedAt('0.30.0') }).data()).toMatchObject({ pluginVersion: '0.30.0' });
+      expect(await make({ runner: installedAt('0.28.0') }).data()).toMatchObject({ pluginVersion: '0.28.0' });
+    });
+    it('a newer bundled copy that cannot be read falls back to the installed one', async () => {
+      const bad = path.join(root, 'bad-bundle');
+      fs.mkdirSync(path.join(bad, '.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(bad, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '0.28.0' }));
+      process.env[BUNDLED_PLUGIN_ENV] = bad;
+      initBundledPlugin(null);
+      expect(await make({ runner: installedAt('0.1.0') }).data()).toMatchObject({ pluginVersion: '0.1.0' });
+    });
+    describe('installPlugin()', () => {
+      const recorder = (installResult: { code: number | null; stderr: string; error?: string | null }) => {
+        const calls: string[] = [];
+        const r: Runner = (_cmd, args) => {
+          calls.push(args.join(' '));
+          if (args.join(' ').startsWith('plugin marketplace list')) return Promise.resolve({ code: 0, stdout: '[{"name":"ceo-of-agents"}]', stderr: '', error: null });
+          if (args[1] === 'install') return Promise.resolve({ code: installResult.code, stdout: '', stderr: installResult.stderr, error: installResult.error ?? null });
+          return Promise.resolve({ code: 0, stdout: '', stderr: '', error: null });
+        };
+        return { r, calls };
+      };
+      it('installs for this user and shares one run between concurrent calls', async () => {
+        const { r, calls } = recorder({ code: 0, stderr: '' });
+        const m = make({ runner: r });
+        const [a, b] = await Promise.all([m.installPlugin(), m.installPlugin()]);
+        expect(a).toEqual({ ok: true });
+        expect(b).toEqual({ ok: true });
+        expect(calls.filter((c) => c.startsWith('plugin install'))).toEqual(['plugin install ceo-of-agents@ceo-of-agents --scope user']);
+        await m.installPlugin();
+        expect(calls.filter((c) => c.startsWith('plugin install'))).toHaveLength(2);
+      });
+      it('records an install the app made itself, only on success and only when no user-scope copy was listed', async () => {
+        const listing = (entries: unknown[], installCode = 0): Runner => (_cmd, args) => {
+          if (args.join(' ').startsWith('plugin marketplace list')) return Promise.resolve({ code: 0, stdout: '[{"name":"ceo-of-agents"}]', stderr: '', error: null });
+          if (args.join(' ') === 'plugin list --json') return Promise.resolve({ code: 0, stdout: JSON.stringify(entries), stderr: '', error: null });
+          return Promise.resolve({ code: installCode, stdout: '', stderr: installCode ? 'plugin not found' : '', error: null });
+        };
+        const mk = (name: string) => fileUserAddonRecord(path.join(root, name));
+        const fresh = mk('fresh');
+        expect(await make({ runner: listing([]), userAddon: fresh }).installPlugin()).toEqual({ ok: true });
+        expect(fresh.has()).toBe(true);
+        const existed = mk('existed');
+        expect(await make({ runner: listing([{ id: 'ceo-of-agents@ceo-of-agents', scope: 'user', enabled: true, version: '1.0.0' }]), userAddon: existed }).installPlugin()).toEqual({ ok: true });
+        expect(existed.has()).toBe(false);
+        const failed = mk('failed');
+        expect(await make({ runner: listing([], 1), userAddon: failed }).installPlugin()).toMatchObject({ ok: false });
+        expect(failed.has()).toBe(false);
+        const unreadable = mk('unreadable'); // the list could not be read: install, but never claim the copy
+        expect(await make({ runner: recorder({ code: 0, stderr: '' }).r, userAddon: unreadable }).installPlugin()).toEqual({ ok: true });
+        expect(unreadable.has()).toBe(false);
+      });
+      it('maps a no-connection failure to offline and another failure to not offline', async () => {
+        const off = await make({ runner: recorder({ code: 1, stderr: 'getaddrinfo ENOTFOUND github.com' }).r }).installPlugin();
+        expect(off).toMatchObject({ ok: false, offline: true, detail: expect.stringContaining('ENOTFOUND') });
+        const other = await make({ runner: recorder({ code: 1, stderr: 'plugin not found' }).r }).installPlugin();
+        expect(other).toMatchObject({ ok: false, offline: false, error: expect.any(String), detail: expect.stringContaining('plugin not found') });
+      });
+      it('says Claude Code is missing, and never throws', async () => {
+        expect(await make({ claude: null }).installPlugin()).toMatchObject({ ok: false, offline: false, detail: null });
+        const boom: Runner = () => Promise.reject(new Error('spawn failed'));
+        expect(await make({ runner: boom }).installPlugin()).toMatchObject({ ok: false, offline: false });
+      });
     });
     it("'unreadable' when the installed and the bundled copies are both broken", async () => {
       const broken = path.join(root, 'broken');

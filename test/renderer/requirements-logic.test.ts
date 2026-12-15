@@ -134,8 +134,9 @@ describe('requirement rows', () => {
     expect(requirementsMet(rows)).toBe(false);
   });
   describe('the add-on cannot be read (Claude Code fine)', () => {
-    const causes: Array<[string, 'missing' | 'unreadable' | 'check' | undefined, string]> = [
-      ['missing', 'missing', 'req.plugin.missing'],
+    const causes: Array<[string, 'missing' | 'unreadable' | 'check' | 'installFailed' | undefined, string]> = [
+      ['missing', 'missing', 'req.plugin.installFailed'],
+      ['install failed', 'installFailed', 'req.plugin.installFailed'],
       ['unreadable', 'unreadable', 'req.plugin.unreadable'],
       ['check failed', 'check', 'req.plugin.check'],
       ['no code', undefined, 'req.plugin.unreadable'],
@@ -155,6 +156,12 @@ describe('requirement rows', () => {
         expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['plugin']);
       });
     }
+    it('only a failed install offers Download the app', () => {
+      const dl = (code: 'missing' | 'unreadable' | 'check' | 'installFailed' | 'offline') => byId(input({ plugin: null }, { pluginReady: { ok: false, error: 'x', code } })).plugin.download;
+      expect([dl('missing'), dl('installFailed')]).toEqual([true, true]);
+      expect([dl('unreadable'), dl('check'), dl('offline')]).toEqual([undefined, undefined, undefined]);
+      expect(table['req.plugin.download']).toBe('Download the app');
+    });
     it('no error text: no details', () => {
       const addon = byId(input({ plugin: null }, { pluginReady: { ok: false, error: null, code: 'missing' } })).plugin;
       expect(addon.detail).toBeNull();
@@ -170,8 +177,21 @@ describe('requirement rows', () => {
       }
     });
   });
+  it('installing: a neutral checking row without error, retry or details', () => {
+    const addon = byId(input({ plugin: null }, { pluginReady: { ok: false, error: null, installing: true } })).plugin;
+    expect(addon).toMatchObject({ mark: 'checking', textKey: 'req.plugin.installing' });
+    expect(addon.retry).toBeUndefined();
+    expect(addon.detail).toBeUndefined();
+    expect(table['req.plugin.installing']).toBe('Getting the add-on ready…');
+  });
+  it('offline: Try again, no details, no download, says the connection', () => {
+    const addon = byId(input({ plugin: null }, { pluginReady: { ok: false, error: 'raw', code: 'offline' } })).plugin;
+    expect(addon).toMatchObject({ mark: 'failed', textKey: 'req.plugin.offline', retry: true, detail: null });
+    expect(addon.download).toBeUndefined();
+    expect(table['req.plugin.offline']).toMatch(/internet/);
+  });
   it('the generic "what to do" lines do not say Fix without a step', () => {
-    for (const k of ['createOrg.prereqText', 'prereq.subtitle', 'req.plugin.missing', 'req.plugin.unreadable', 'req.plugin.check', 'req.plugin.purpose', 'req.plugin.ready']) expect(table[k], k).not.toMatch(/\bfix\b/i);
+    for (const k of ['createOrg.prereqText', 'prereq.subtitle', 'req.plugin.installFailed', 'req.plugin.offline', 'req.plugin.installing', 'req.plugin.unreadable', 'req.plugin.check', 'req.plugin.purpose', 'req.plugin.ready']) expect(table[k], k).not.toMatch(/\bfix\b/i);
     expect(table['req.plugin.failed']).toBeUndefined();
   });
 });

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { bundledPluginStatus, PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import { bundledPluginStatus, PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, isOfflineFailure, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
 import type { Runner } from '../../src/main/system/exec';
 import { fail, fixture, mockRunner, ok } from './helpers';
 
@@ -156,6 +156,28 @@ describe('installPlugin / updatePlugin', () => {
     const b = mockRunner((l) => (l.includes('marketplace list') ? ok(fixture('marketplace-list.json')) : ok()));
     await installPlugin('/c', dir, b.runner);
     expect(b.calls.some((c) => c.args.includes('add'))).toBe(false);
+  });
+  it('install with scope user passes --scope user; the default stays project', async () => {
+    const u = mockRunner((l) => (l.includes('marketplace list') ? ok(fixture('marketplace-list.json')) : ok()));
+    expect(await installPlugin('/c', dir, u.runner, 'user')).toEqual({ ok: true, error: null });
+    expect(u.calls.at(-1)?.args.join(' ')).toBe('plugin install ceo-of-agents@ceo-of-agents --scope user');
+    const d = mockRunner((l) => (l.includes('marketplace list') ? ok(fixture('marketplace-list.json')) : ok()));
+    await installPlugin('/c', dir, d.runner);
+    expect(d.calls.at(-1)?.args.join(' ')).toBe('plugin install ceo-of-agents@ceo-of-agents --scope project');
+  });
+  it('install failure flags a missing connection as offline, another error not', async () => {
+    const offline = mockRunner((l) => (l.includes('marketplace list') ? ok(fixture('marketplace-list.json')) : fail('fatal: unable to access: Could not resolve host: github.com')));
+    expect(await installPlugin('/c', dir, offline.runner)).toMatchObject({ ok: false, offline: true });
+    const addOffline = mockRunner((l) => (l.includes('marketplace list') ? ok('[]') : fail('getaddrinfo ENOTFOUND github.com')));
+    expect(await installPlugin('/c', dir, addOffline.runner)).toMatchObject({ ok: false, offline: true });
+    const other = mockRunner((l) => (l.includes('marketplace list') ? ok(fixture('marketplace-list.json')) : fail('plugin not found')));
+    const r = await installPlugin('/c', dir, other.runner);
+    expect(r.ok).toBe(false);
+    expect(r.offline).toBeUndefined();
+  });
+  it('isOfflineFailure matches no-connection wording only', () => {
+    for (const s of ['getaddrinfo ENOTFOUND github.com', 'EAI_AGAIN', 'Could not resolve host: x', 'Network is unreachable', 'connect ECONNREFUSED 1.2.3.4:443', 'ETIMEDOUT', 'Connection timed out', 'Failed to connect to github.com port 443', 'TypeError: fetch failed']) expect(isOfflineFailure(s), s).toBe(true);
+    for (const s of ['', 'plugin not found', 'Permission denied (publickey)', 'confirmation required']) expect(isOfflineFailure(s), s).toBe(false);
   });
   it('install failure carries stderr tail', async () => {
     const { runner } = mockRunner((l) => (l.includes('marketplace list') ? ok('[]') : l.includes('install') ? fail('l1\nl2\nboom') : ok()));

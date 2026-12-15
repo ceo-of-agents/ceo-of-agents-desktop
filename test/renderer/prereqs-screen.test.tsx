@@ -33,7 +33,7 @@ describe('failed add-on row in the wizard', () => {
   const raw = 'No catalog or gates found in the folder /x/y';
   const draw = (code: 'missing' | 'unreadable' | 'check') =>
     renderToStaticMarkup(<Prereqs orgId={null} prereq={ok} signIn={{ running: false, url: null, error: null }} pluginAction={null} pluginReady={{ ok: false, error: raw, code }} onRecheck={noop} onRetry={noop} />);
-  for (const [code, key] of [['missing', 'req.plugin.missing'], ['unreadable', 'req.plugin.unreadable'], ['check', 'req.plugin.check']] as const) {
+  for (const [code, key] of [['missing', 'req.plugin.installFailed'], ['unreadable', 'req.plugin.unreadable'], ['check', 'req.plugin.check']] as const) {
     it(`${code}: message, Try again, Copy details, raw error only inside the fold`, () => {
       const out = draw(code);
       expect(out).toContain(t(key).replace(/'/g, '&#x27;'));
@@ -44,6 +44,7 @@ describe('failed add-on row in the wizard', () => {
       expect(fold).toContain(raw);
       expect(out.replace(fold, '')).not.toContain(raw);
       expect(out).not.toContain('error-text');
+      expect(out.includes('>Download the app</button>')).toBe(code === 'missing');
     });
   }
 });

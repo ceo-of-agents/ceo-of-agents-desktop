@@ -331,6 +331,7 @@ export function registerIpc(d: IpcDeps): void {
   h('refreshConnectors', (orgId: OrgId) => connectors.refresh(orgId));
   h('setClaudeAiConnectorOff', (orgId: OrgId, name: unknown, off: unknown) => connectors.setClaudeAiOff(orgId, name, off));
   h('setupData', () => d.setup.data());
+  h('installSetupPlugin', () => d.setup.installPlugin());
   h('pickSetupFolder', () => d.setup.pickFolder(d.win()));
   h('pickNotesFolder', () => d.setup.pickNotesFolder(d.win()));
   h('startSetup', (answers: SetupAnswers | ExpressAnswers, folder: string) =>

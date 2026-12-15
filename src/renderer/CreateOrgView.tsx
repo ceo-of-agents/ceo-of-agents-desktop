@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
-import type { SetupData, SetupDataErrorCode, SetupFolderPick, SetupState } from '../shared/setup';
+import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { t } from '../shared/strings';
 import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
@@ -13,7 +13,8 @@ import { RunView } from './create-org/RunView';
 import { StageBar } from './create-org/StageBar';
 import { StepList } from './create-org/StepList';
 import { PluginFailure, Prereqs } from './Prereqs';
-import { pluginFailedKey } from './requirements-logic';
+import { pluginFailedKey, type PluginFailCode } from './requirements-logic';
+import { readSetupDataWithInstall } from './setup-plugin-check';
 import { currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber, stepUnlockKey } from './create-org-flow';
 import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
 import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
@@ -69,7 +70,9 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   // ---- before the run
   const [data, setData] = useState<SetupData | null>(null);
   const [prereq, setPrereq] = useState<PrereqStatus | null>(null);
-  const [prereqError, setPrereqError] = useState<{ text: string; code: SetupDataErrorCode | 'check' } | null>(null);
+  const [prereqError, setPrereqError] = useState<{ text: string; code: PluginFailCode } | null>(null);
+  // The app is installing the add-on by itself (the Get ready check found none).
+  const [installing, setInstalling] = useState(false);
   // Both languages start on the system's language (the person can change them).
   const startDraft = useMemo(() => withSystemLanguage(emptyDraft(), navigator.languages?.length ? navigator.languages : [navigator.language]), []);
   const [draft, setDraft] = useState<Draft>(startDraft);
@@ -109,17 +112,28 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     api()
       .checkPrereqs(null, true)
       .then(async (status) => {
-        const r = await api().setupData();
+        const r = await readSetupDataWithInstall({
+          setupData: () => api().setupData(),
+          installSetupPlugin: () => api().installSetupPlugin(),
+          onInstalling: () => {
+            setPrereq(status);
+            setData(null);
+            setPrereqError(null);
+            setInstalling(true);
+          },
+        });
         setPrereq(status);
+        setInstalling(false);
         if ('error' in r) {
           setData(null);
           setPrereqError({ text: r.error, code: r.code });
         } else {
-          setData(r);
+          setData(r.data);
           setPrereqError(null);
         }
       })
       .catch((e: unknown) => {
+        setInstalling(false);
         setPrereq(null);
         setPrereqError({ text: e instanceof Error ? e.message : String(e), code: 'check' });
       });
@@ -438,7 +452,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         prereq={prereq}
         signIn={signIn}
         pluginAction={null}
-        pluginReady={data ? { ok: true, error: null } : prereqError ? { ok: false, error: prereqError.text, code: prereqError.code } : null}
+        pluginReady={data ? { ok: true, error: null } : installing ? { ok: false, error: null, installing: true } : prereqError ? { ok: false, error: prereqError.text, code: prereqError.code } : null}
         title={t('createOrg.prereqTitle')}
         subtitle={t('createOrg.prereqText')}
         onRecheck={checkPrereqs}

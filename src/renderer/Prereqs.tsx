@@ -6,7 +6,7 @@ import { writeClipboard } from './copy-logic';
 import { Check, X } from './icons';
 import { isWindows } from './platform';
 import { type PrereqMark } from './panel-logic';
-import { requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
+import { APP_DOWNLOAD_URL, requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
 import { CommandFix } from './CommandFix';
@@ -67,7 +67,7 @@ function Row({ mark, words, purpose, children, actions }: { mark: Shown; words: 
 const failureText = (a: PluginActionState): string => [a.error, a.detail].filter(Boolean).join('\n');
 
 /** A failed add-on row without an org: what is wrong, "Try again", "Copy details" and the raw reason behind "Show details". */
-export function PluginFailure({ message, detail, onRetry }: { message: string; detail: string | null; onRetry?(): void }) {
+export function PluginFailure({ message, detail, download, onRetry }: { message: string; detail: string | null; download?: boolean; onRetry?(): void }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   return (
     <>
@@ -77,6 +77,11 @@ export function PluginFailure({ message, detail, onRetry }: { message: string; d
         {detail && (
           <Button small variant="quiet" onClick={() => void writeClipboard(detail).then((ok) => setCopied(ok ? 'copied' : 'failed'))}>
             {t(copied === 'copied' ? 'prereq.plugin.copied' : copied === 'failed' ? 'copy.failed' : 'prereq.plugin.copyDetails')}
+          </Button>
+        )}
+        {download && (
+          <Button small variant="quiet" onClick={() => void api().openExternal(APP_DOWNLOAD_URL)}>
+            {t('req.plugin.download')}
           </Button>
         )}
       </div>
@@ -241,7 +246,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
             )
           }
         >
-          {r.retry ? <PluginFailure message={text(r)} detail={r.detail ?? null} onRetry={onRetry ?? recheck} /> : <div>{text(r)}</div>}
+          {r.retry ? <PluginFailure message={text(r)} detail={r.detail ?? null} download={r.download} onRetry={onRetry ?? recheck} /> : <div>{text(r)}</div>}
           {plugin?.installed && <div className="hint">{t('prereq.plugin.version', { version: plugin.installed })}</div>}
           {plugin?.belowMinimum && <div className="hint">{t('prereq.plugin.minimum', { minimum: plugin.minimum })}</div>}
           {failed && (
