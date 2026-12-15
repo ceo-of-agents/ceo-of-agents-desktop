@@ -17,7 +17,7 @@ describe('ComposerThumbs', () => {
     );
     expect(html.match(/<img /g)).toHaveLength(2);
     expect(html).toContain(`src="data:image/png;base64,${a.data}"`);
-    expect(html).toContain(`alt="${t('images.attached', { n: 2 })}"`);
+    expect(html).toContain(`aria-label="${t('images.open', { name: t('images.attached', { n: 2 }) })}"`);
     expect(html.match(new RegExp(`aria-label="${t('composer.removeImage')}"`, 'g'))).toHaveLength(2);
   });
 });
