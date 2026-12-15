@@ -475,6 +475,7 @@
   "settings.newSessionAfter.240": "4 hours",
   "settings.newSessionAfter.0": "Never (only on app start, a new day or Chat > New Session)",
   "settings.renewSessionAt": "Continue in a new session when the context passes",
+  "settings.renewSessionAt.help": "During a long reply, the work so far is summarized when the context nears this limit, but never below about 67k tokens. Lower limits still start a new session between messages.",
   "settings.renewSessionAt.50000": "50k tokens",
   "settings.renewSessionAt.100000": "100k tokens",
   "settings.renewSessionAt.150000": "150k tokens",

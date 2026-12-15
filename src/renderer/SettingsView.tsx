@@ -263,6 +263,7 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
             <ChevronRight size={12} className="select-chev" />
           </span>
           <p className="setting-note muted">{t('settings.source.autoPush')}. {t('settings.when.now')}</p>
+          <p className="setting-note muted">{t('settings.renewSessionAt.help')}</p>
         </div>
         <div className="setting-row">
           <label className="setting-label" htmlFor="setting-autopush">
