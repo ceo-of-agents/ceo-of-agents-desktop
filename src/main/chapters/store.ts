@@ -1,10 +1,11 @@
-// The backfill store: `<dataDir>/orgs/<orgId>/chapters.json` (schema `chapters/1`). The chat log is never touched; chapters point into it by entry id.
+// The backfill store: `<dataDir>/orgs/<orgId>/chapters.json` (schema `chapters/2`; `chapters/1` is upgraded in memory). The chat log is never touched; chapters point into it by entry id.
 import path from 'node:path';
-import { EMPTY_BACKFILL, isChapterSlug, isChapterState, type BackfillCap, type BackfillChapter, type BackfillProgress, type BackfillRunStatus } from '../../shared/chapters';
+import { EMPTY_BACKFILL, isChapterLine, isChapterSlug, isRealDate, type BackfillCap, type BackfillChapter, type BackfillMode, type BackfillProgress, type BackfillRunStatus } from '../../shared/chapters';
 import { own } from '../../shared/own';
 import { readJsonFile, writeFileAtomic } from '../skills/safe-fs';
 
-export const STORE_SCHEMA = 'chapters/1';
+export const STORE_SCHEMA = 'chapters/2';
+export const STORE_SCHEMA_1 = 'chapters/1';
 
 export interface ChaptersStore {
   schema: typeof STORE_SCHEMA;
@@ -28,20 +29,25 @@ function chapterOf(v: unknown): BackfillChapter | null {
   const startEntryId = own(o, 'startEntryId');
   const title = str(own(o, 'title'), 80).trim();
   if (!isChapterSlug(slug) || typeof startEntryId !== 'string' || !startEntryId || !title) return null;
-  const state = own(o, 'state');
-  const stillOpen = own(o, 'stillOpen');
-  const where = own(o, 'whereItStands');
+  const line = own(o, 'line');
+  const lineAsOf = own(o, 'lineAsOf');
+  const resumedFrom = own(o, 'resumedFrom');
   return {
     slug,
     title,
     startEntryId: startEntryId.slice(0, 200),
-    theme: str(own(o, 'theme'), 60),
-    state: isChapterState(state) ? state : 'closed',
-    summary: str(own(o, 'summary'), 1000),
-    ...(typeof where === 'string' ? { whereItStands: where.slice(0, 1000) } : {}),
-    ...(Array.isArray(stillOpen) ? { stillOpen: stillOpen.filter((x): x is string => typeof x === 'string').slice(0, 8).map((x) => x.slice(0, 300)) } : {}),
+    ...(isChapterLine(line) ? { line } : {}),
+    ...(isRealDate(lineAsOf) ? { lineAsOf } : {}),
+    ...(isChapterSlug(resumedFrom) ? { resumedFrom } : {}),
     source: 'backfill',
   };
+}
+
+/** A chapters/1 chapter keeps only slug, title and start entry. */
+function stripV1(v: unknown): unknown {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  return { slug: own(o, 'slug'), title: own(o, 'title'), startEntryId: own(o, 'startEntryId') };
 }
 
 /** The store as stored; an empty one for a missing, unreadable or foreign file. Never throws; a chapter that does not validate is dropped. */
@@ -49,12 +55,14 @@ export function readStore(file: string): ChaptersStore {
   const raw = readJsonFile<unknown>(file, null);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyStore();
   const o = raw as Record<string, unknown>;
-  if (own(o, 'schema') !== STORE_SCHEMA) return emptyStore();
+  const schema = own(o, 'schema');
+  if (schema !== STORE_SCHEMA && schema !== STORE_SCHEMA_1) return emptyStore();
+  const upgrade = schema === STORE_SCHEMA_1;
   const list = own(o, 'chapters');
   const chapters: BackfillChapter[] = [];
   const seen = new Set<string>();
   for (const c of Array.isArray(list) ? list : []) {
-    const ch = chapterOf(c);
+    const ch = chapterOf(upgrade ? stripV1(c) : c);
     if (ch && !seen.has(ch.slug)) {
       seen.add(ch.slug);
       chapters.push(ch);
@@ -66,6 +74,7 @@ export function readStore(file: string): ChaptersStore {
   const cap = own(bo, 'cap');
   const backfill: BackfillProgress = {
     status: STATUSES.includes(status as BackfillRunStatus) ? (status as BackfillRunStatus) : 'none',
+    mode: (own(bo, 'mode') === 'redo' ? 'redo' : own(bo, 'mode') === 'lines' ? 'lines' : 'find') as BackfillMode,
     cap: (cap === 'all' ? 'all' : '30d') as BackfillCap,
     fromEntryId: strOrNull(own(bo, 'fromEntryId')),
     cursorEntryId: strOrNull(own(bo, 'cursorEntryId')),

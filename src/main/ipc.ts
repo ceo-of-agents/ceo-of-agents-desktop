@@ -22,7 +22,9 @@ import { runCommand, sendMessage } from './send';
 import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
-import { EMPTY_BACKFILL, type BackfillCap } from '../shared/chapters';
+import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
+import { dict } from '../shared/own';
+import type { PeriodSummary } from '../shared/periods';
 import type { AppEvent, EffortLevel, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 export interface IpcDeps {
@@ -355,9 +357,9 @@ export function registerIpc(d: IpcDeps): void {
   h('setNeedsInputCount', (count: number) => d.setNeedsInputCount?.(count));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
   // ---- Chat chapters. The renderer is not trusted: the org, the cap, the slug and the quote are checked again in main. The backfill never starts by itself, only from `startChapterBackfill`.
-  h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, notReady: 'updateOrg' as const }));
-  h('estimateChapterBackfill', (orgId: OrgId, cap: BackfillCap) => (typeof orgId === 'string' ? d.orgs.estimateChapterBackfill(orgId, cap) : { ok: false as const, reason: 'unknownOrg' as const }));
-  h('startChapterBackfill', (orgId: OrgId, cap: BackfillCap) => (typeof orgId === 'string' ? d.orgs.startChapterBackfill(orgId, cap) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('getChapters', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getChapters(orgId) : { cards: [], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: dict<PeriodSummary>(), problems: [] }, notReady: 'updateOrg' as const }));
+  h('estimateChapterBackfill', (orgId: OrgId, cap: BackfillCap, mode?: BackfillMode) => (typeof orgId === 'string' ? d.orgs.estimateChapterBackfill(orgId, cap, mode) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('startChapterBackfill', (orgId: OrgId, cap: BackfillCap, mode?: BackfillMode) => (typeof orgId === 'string' ? d.orgs.startChapterBackfill(orgId, cap, mode) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('pauseChapterBackfill', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseChapterBackfill(orgId) : null));
   h('dismissChapterBackfill', (orgId: OrgId) => {
     if (typeof orgId === 'string') d.orgs.dismissChapterBackfill(orgId);

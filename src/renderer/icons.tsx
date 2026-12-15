@@ -8,6 +8,8 @@ import {
   ArrowUp as LArrowUp,
   Check as LCheck,
   ChevronLeft as LChevronLeft,
+  ChevronsLeft as LChevronsLeft,
+  ChevronsRight as LChevronsRight,
   ChevronRight as LChevronRight,
   CircleDot as LCircleDot,
   ExternalLink as LExternalLink,
@@ -67,6 +69,8 @@ export const Settings = withDefaults(LSettings);
 export const Plus = withDefaults(LPlus);
 export const ChevronRight = withDefaults(LChevronRight);
 export const ChevronLeft = withDefaults(LChevronLeft);
+export const ChevronsLeft = withDefaults(LChevronsLeft);
+export const ChevronsRight = withDefaults(LChevronsRight);
 export const CircleDot = withDefaults(LCircleDot);
 export const ExternalLink = withDefaults(LExternalLink);
 export const GitPullRequest = withDefaults(LGitPullRequest);

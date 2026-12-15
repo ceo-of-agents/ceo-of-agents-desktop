@@ -1,45 +1,22 @@
-// The small pieces chapters add to the thread's rows: the marker above a chapter's first message, a folded chapter, the "Resumed from" line,
+// The small pieces chapters add to the thread's rows: the divider above a topic's first message, the "Resumed from" line,
 // the session separator with its tooltip, and the Copy and Reply actions of an old message.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Chapter } from '../shared/chapters';
 import { t } from '../shared/strings';
 import type { ResumeOf, ThreadEntry } from '../shared/types';
-import { StateChip } from './ChapterIndex';
 import { placeTip, shortDate } from './chapter-logic';
 import { CopyButton } from './CopyButton';
-import { ChevronRight, Undo2 } from './icons';
+import { Undo2 } from './icons';
 import { sessionDividerLabel } from './thread-logic';
 
-/** The marker above the first message of a chapter: a dot, the title (a button that opens the card), the state and the date. A closed chapter the reader unfolded can fold again. */
-export function ChapterMarkerRow({ chapter, onOpen, onFold }: { chapter: Chapter; onOpen(slug: string): void; onFold?(slug: string): void }) {
+/** The divider above the first message of a topic: the title and the date, nothing to click. */
+export function ChapterMarkerRow({ chapter }: { chapter: Chapter }) {
   return (
-    <div className="ch-marker" data-state={chapter.state} data-slug={chapter.slug}>
-      <span className="ch-dot" data-state={chapter.state} aria-hidden="true" />
-      <button type="button" className="ch-marker-title" aria-label={t('chapters.marker.details', { title: chapter.title })} onClick={() => onOpen(chapter.slug)}>
-        {chapter.title}
-      </button>
-      <StateChip state={chapter.state} />
+    <div className="ch-marker" data-slug={chapter.slug}>
+      <span className="ch-marker-title">{chapter.title}</span>
       <time className="ch-date">{shortDate(chapter.firstTime)}</time>
-      {onFold && (
-        <button type="button" className="ch-marker-fold" aria-label={t('chapters.fold.collapse', { title: chapter.title })} onClick={() => onFold(chapter.slug)}>
-          <ChevronRight size={12} className="chev open" />
-        </button>
-      )}
     </div>
-  );
-}
-
-/** A closed chapter that is not the current one, folded into one line with its summary; the button unfolds it (kept for the rest of the app session). */
-export function ChapterFoldRow({ chapter, onExpand }: { chapter: Chapter; onExpand(slug: string): void }) {
-  const summary = chapter.card?.summary || chapter.summary || '';
-  return (
-    <button type="button" className="ch-fold" aria-expanded={false} aria-label={t('chapters.fold.expand', { title: chapter.title })} data-slug={chapter.slug} onClick={() => onExpand(chapter.slug)}>
-      <ChevronRight size={12} className="chev" />
-      <span className="ch-fold-title">{chapter.title}</span>
-      {summary && <span className="ch-fold-summary">{summary}</span>}
-      <StateChip state="closed" />
-    </button>
   );
 }
 

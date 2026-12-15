@@ -8,7 +8,7 @@ export type ResumeBuild = { ok: true; wire: string; shown: string; resumeOf: Res
 export function buildResume(entries: readonly ThreadEntry[], cards: readonly ThreadCard[], backfill: readonly BackfillChapter[], slug: unknown, text: unknown, quote?: ResumeQuoteInput | null): ResumeBuild {
   if (typeof text !== 'string' || !text.trim()) return { ok: false, reason: 'empty' };
   if (!isChapterSlug(slug)) return { ok: false, reason: 'badSlug' };
-  const chapter = chaptersFromEntries(entries, backfill, cards, []).find((c) => c.slug === slug);
+  const chapter = chaptersFromEntries(entries, backfill, cards).find((c) => c.slug === slug);
   if (!chapter) return { ok: false, reason: 'badSlug' };
   const old = quote && typeof quote.entryId === 'string' ? entries.find((e) => e.id === quote.entryId && (e.kind === 'user' || e.kind === 'assistant')) : undefined;
   const q: ResumeQuote | null = old ? { author: old.author || '', time: old.time, text: old.text } : null;

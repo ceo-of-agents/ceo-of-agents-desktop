@@ -104,4 +104,18 @@ describe('application menu', () => {
     expect(file.some((i) => i.role === 'quit')).toBe(false);
     expect(file).toHaveLength(3);
   });
+  it('View > Timeline is Cmd+J (Ctrl+J elsewhere), sends the toggle-timeline event and no other item uses that key', () => {
+    for (const mac of [true, false]) {
+      const emit = vi.fn();
+      const tpl = buildMenuTemplate(emit, mac);
+      const view = tpl.find((m) => m.label === 'View')?.submenu as Array<{ label?: string; accelerator?: string; enabled?: boolean; click?: () => void }>;
+      const item = view.find((i) => i.label === 'Timeline')!;
+      expect(item.accelerator).toBe('CmdOrCtrl+J');
+      expect(item.enabled).not.toBe(false);
+      item.click!();
+      expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'toggle-timeline' });
+      const accelerators = tpl.flatMap((m) => (Array.isArray(m.submenu) ? (m.submenu as Array<{ accelerator?: string }>).map((i) => i.accelerator) : []));
+      expect(accelerators.filter((a) => a === 'CmdOrCtrl+J' || a === 'Ctrl+J' || a === 'Cmd+J')).toHaveLength(1);
+    }
+  });
 });

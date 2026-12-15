@@ -7,9 +7,9 @@ export const CHUNK_TOKENS = 12_000;
 /** Each entry's text is cut to this many characters in the chunk. */
 export const ENTRY_MAX_CHARS = 4_000;
 /** The fixed part of every prompt (instructions and the previous chapter), in tokens. */
-export const PROMPT_TOKENS = 700;
+export const PROMPT_TOKENS = 1_100;
 /** The answer of one call, in tokens, for the estimate. */
-export const OUTPUT_TOKENS = 800;
+export const OUTPUT_TOKENS = 600;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const CAP_DAYS = 30;
 
@@ -89,4 +89,54 @@ export function chunkEntries(range: readonly RangeEntry[], maxTokens = CHUNK_TOK
   }
   flush();
   return chunks;
+}
+
+// ---------- the `lines` pass ----------
+
+/** In the `lines` pass: the last this many characters of a chapter's transcript are kept. */
+export const LINES_TAIL_CHARS = 8_000;
+
+/** The user and assistant entries with text at log positions `from` (included) to `to` (excluded), each cut like in a chunk. */
+export function spanEntries(entries: readonly ThreadEntry[], from: number, to: number): RangeEntry[] {
+  const out: RangeEntry[] = [];
+  for (let i = Math.max(0, from); i < Math.min(to, entries.length); i++) {
+    const e = entries[i];
+    if ((e.kind !== 'user' && e.kind !== 'assistant') || typeof e.text !== 'string' || !e.text.trim()) continue;
+    out.push({ id: e.id, index: i, author: e.author, time: e.time, text: e.text.length > ENTRY_MAX_CHARS ? e.text.slice(0, ENTRY_MAX_CHARS) : e.text });
+  }
+  return out;
+}
+
+/** The end of a chapter's transcript: the last whole entries that fit in `maxChars` (at least the last one), in log order. Null with no entries. */
+export function tailOf(range: readonly RangeEntry[], maxChars = LINES_TAIL_CHARS): { entries: RangeEntry[]; text: string } | null {
+  if (range.length === 0) return null;
+  const kept: RangeEntry[] = [];
+  let size = 0;
+  for (let i = range.length - 1; i >= 0; i--) {
+    const len = entryBlock(range[i]).length + 2;
+    if (kept.length > 0 && size + len > maxChars) break;
+    kept.unshift(range[i]);
+    size += len;
+  }
+  return { entries: kept, text: kept.map(entryBlock).join('\n\n') };
+}
+
+/** Groups items into batches of at most `maxTokens` (characters / 4) of text; an item never splits and a batch holds at least one. */
+export function batchItems<T extends { text: string }>(items: readonly T[], maxTokens = CHUNK_TOKENS): T[][] {
+  const budget = maxTokens * 4;
+  const out: T[][] = [];
+  let cur: T[] = [];
+  let size = 0;
+  for (const it of items) {
+    const len = it.text.length + 100; // the heading of the chapter
+    if (cur.length > 0 && size + len > budget) {
+      out.push(cur);
+      cur = [];
+      size = 0;
+    }
+    cur.push(it);
+    size += len;
+  }
+  if (cur.length) out.push(cur);
+  return out;
 }

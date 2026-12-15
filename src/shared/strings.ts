@@ -14,3 +14,11 @@ export function t(key: StringKey | string, vars: Record<string, string | number>
 export function tn(base: string, count: number, vars: Record<string, string | number> = {}): string {
   return t(`${base}.${count === 1 ? 'one' : 'many'}`, { ...vars, count });
 }
+
+/** The app's UI locale. Always English today; follows the app's UI language once the app is translated. */
+export type UiLocale = 'en';
+export function uiLocale(): UiLocale {
+  return 'en';
+}
+/** The locale the timeline code formats dates and names with: the UI locale. */
+export type TimelineLocale = UiLocale;

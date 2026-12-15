@@ -5,9 +5,7 @@ import {
   chapterMarkerOf,
   chaptersFromEntries,
   currentSessionStart,
-  groupChaptersForIndex,
   isOldSession,
-  liveState,
   parseChapterHref,
   resumeWireText,
   type BackfillChapter,
@@ -68,22 +66,7 @@ describe('chapterMarkerOf', () => {
   });
 });
 
-const card = (over: Partial<ThreadCard> = {}): ThreadCard => ({ slug: 'beta', title: 'Beta pricing', theme: 'Pricing', state: 'open', opened: '2026-12-01', updated: '2026-12-02', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 10, problems: [], ...over });
-
-describe('liveState', () => {
-  it('keeps closed closed', () => {
-    expect(liveState(card({ state: 'closed', pending: ['ACME-A1'] }), ['ACME-A1'])).toBe('closed');
-  });
-  it('is waiting when a pending code is on the live list', () => {
-    expect(liveState(card({ pending: ['ACME-A1', 'ACME-D2'] }), new Set(['ACME-D2']))).toBe('waiting');
-    expect(liveState(card({ pending: ['ACME-A1'] }), ['ACME-A9'])).toBe('open');
-  });
-  it('trusts a waiting card only when it has no pending key', () => {
-    expect(liveState(card({ state: 'waiting' }), [])).toBe('waiting');
-    expect(liveState(card({ state: 'waiting', pending: [] }), [])).toBe('open');
-    expect(liveState(card({ state: 'waiting', pending: ['ACME-A1'] }), [])).toBe('open');
-  });
-});
+const card = (over: Partial<ThreadCard> = {}): ThreadCard => ({ slug: 'beta', title: 'Beta pricing', schema: 'thread/1', theme: 'Pricing', state: 'open', opened: '2026-12-01', updated: '2026-12-02', source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 10, problems: [], ...over });
 
 let n = 0;
 const e = (kind: ThreadEntry['kind'], text: string, time: string, id = `e${++n}`): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time });
@@ -100,11 +83,11 @@ const log = (): ThreadEntry[] => [
   e('user', 'back to pricing', '2026-12-03T09:00:00Z', 'u5'),
   e('assistant', marker('Beta pricing', 'beta', 'Again.'), '2026-12-03T09:01:00Z', 'a5'),
 ];
-const bf = (slug: string, startEntryId: string, over: Partial<BackfillChapter> = {}): BackfillChapter => ({ slug, title: slug, startEntryId, theme: 'Old', state: 'closed', summary: 's', source: 'backfill', ...over });
+const bf = (slug: string, startEntryId: string, over: Partial<BackfillChapter> = {}): BackfillChapter => ({ slug, title: slug, startEntryId, source: 'backfill', ...over });
 
 describe('chaptersFromEntries', () => {
   it('finds live markers and joins a slug seen again as one more segment', () => {
-    const cs = chaptersFromEntries(log(), [], [], []);
+    const cs = chaptersFromEntries(log(), [], []);
     expect(cs.map((c) => c.slug)).toEqual(['beta', 'logo']);
     const beta = cs[0];
     expect(beta.segments).toEqual(['a3', 'a5']);
@@ -112,41 +95,41 @@ describe('chaptersFromEntries', () => {
     expect(beta.firstTime).toBe('2026-12-01T09:01:00Z');
     expect(beta.lastTime).toBe('2026-12-03T09:01:00Z');
     expect(beta.source).toBe('chat');
-    expect(beta.state).toBe('open');
     expect(cs[1].lastTime).toBe('2026-12-03T09:00:00Z'); // ends with the entry before the next marker
   });
   it('adds backfill chapters before the first live marker, in log order, and drops the ones after it', () => {
-    const cs = chaptersFromEntries(log(), [bf('older', 'u2'), bf('oldest', 'u1'), bf('late', 'u4'), bf('ghost', 'nope')], [], []);
+    const cs = chaptersFromEntries(log(), [bf('older', 'u2'), bf('oldest', 'u1'), bf('late', 'u4'), bf('ghost', 'nope')], []);
     expect(cs.map((c) => c.slug)).toEqual(['oldest', 'older', 'beta', 'logo']);
-    expect(cs[0]).toMatchObject({ source: 'backfill', startEntryId: 'u1', theme: 'Old', summary: 's', segments: ['u1'] });
+    expect(cs[0]).toMatchObject({ source: 'backfill', startEntryId: 'u1', segments: ['u1'] });
     expect(cs[0].lastTime).toBe('2026-11-01T10:01:00Z');
     expect(cs[1].lastTime).toBe('2026-12-01T09:00:10Z'); // runs up to the first live marker
   });
   it('merges a backfill chapter and a marker of the same slug', () => {
-    const cs = chaptersFromEntries(log(), [bf('beta', 'u1')], [], []);
+    const cs = chaptersFromEntries(log(), [bf('beta', 'u1')], []);
     const beta = cs.find((c) => c.slug === 'beta') as Chapter;
     expect(beta.segments).toEqual(['u1', 'a3', 'a5']);
     expect(beta.source).toBe('chat');
   });
-  it('lets a card give title, theme and the live state', () => {
+  it('lets a card give the title, and ignores its state, pending and theme', () => {
     const cards = [card({ slug: 'beta', title: 'Beta pricing (card)', theme: 'Pricing', pending: ['ACME-A12'] }), card({ slug: 'logo', state: 'closed', closed: '2026-12-05' })];
-    const cs = chaptersFromEntries(log(), [], cards, ['ACME-A12']);
-    expect(cs[0]).toMatchObject({ title: 'Beta pricing (card)', theme: 'Pricing', state: 'waiting' });
-    expect(cs[1].state).toBe('closed');
-    expect(chaptersFromEntries(log(), [], cards, [])[0].state).toBe('open');
+    const cs = chaptersFromEntries(log(), [], cards);
+    expect(cs[0].title).toBe('Beta pricing (card)');
+    expect(cs[0].card).toBe(cards[0]);
+    expect(cs[1].card).toBe(cards[1]);
+    expect(Object.keys(cs[0])).not.toEqual(expect.arrayContaining(['state']));
   });
   it('shows a card whose chapter is not in the log, first', () => {
-    const cs = chaptersFromEntries(log(), [], [card({ slug: 'elsewhere', title: 'From another computer', updated: '2026-10-01', opened: '2026-09-30' })], []);
+    const cs = chaptersFromEntries(log(), [], [card({ slug: 'elsewhere', title: 'From another computer', updated: '2026-10-01', opened: '2026-09-30' })]);
     expect(cs[0]).toMatchObject({ slug: 'elsewhere', startEntryId: null, segments: [], lastTime: '2026-10-01' });
     expect(cs).toHaveLength(3);
   });
   it('ignores a marker in a user entry and a backfill chapter with a bad slug', () => {
     const l = [e('user', marker('X', 'x'), '2026-12-01T00:00:00Z', 'ux'), e('assistant', 'plain', '2026-12-01T00:01:00Z', 'ax')];
-    expect(chaptersFromEntries(l, [bf('Bad Slug', 'ux')], [], [])).toEqual([]);
+    expect(chaptersFromEntries(l, [bf('Bad Slug', 'ux')], [])).toEqual([]);
   });
   it('is safe with odd slugs', () => {
     const l = [e('assistant', marker('P', 'constructor'), '2026-12-01T00:00:00Z', 'ap')];
-    expect(chaptersFromEntries(l, [], [], []).map((c) => c.slug)).toEqual(['constructor']);
+    expect(chaptersFromEntries(l, [], []).map((c) => c.slug)).toEqual(['constructor']);
   });
 });
 
@@ -160,38 +143,6 @@ describe('the current session', () => {
     expect(isOldSession({ id: 'unknown' }, l)).toBe(false);
     expect(currentSessionStart([l[0]])).toBe(0);
     expect(isOldSession(l[0], [l[0]])).toBe(false);
-  });
-});
-
-const ch = (slug: string, state: Chapter['state'], lastTime: string, over: Partial<Chapter> = {}): Chapter => ({ slug, title: slug, state, startEntryId: slug, segments: [slug], firstTime: lastTime, lastTime, source: 'chat', ...over });
-
-describe('groupChaptersForIndex', () => {
-  const now = new Date(2026, 11, 14, 12, 0, 0); // local noon, 14 December 2026
-  const at = (m: number, d: number, h = 10) => new Date(2026, m - 1, d, h).toISOString();
-  it('puts waiting first, open next, then closed by day for 7 days, then older closed by theme', () => {
-    const chapters = [
-      ch('w1', 'waiting', at(12, 10)),
-      ch('o1', 'open', at(12, 9)),
-      ch('o2', 'open', at(12, 13)),
-      ch('c-today', 'closed', at(12, 14, 9)),
-      ch('c-today2', 'closed', at(12, 14, 11)),
-      ch('c-6days', 'closed', at(12, 8)),
-      ch('c-7days', 'closed', at(12, 7), { theme: 'Pricing' }),
-      ch('c-old-b', 'closed', at(11, 1), { theme: 'Brand' }),
-      ch('c-old-p', 'closed', at(11, 2), { theme: 'Pricing' }),
-      ch('c-old-none', 'closed', at(10, 1)),
-    ];
-    const s = groupChaptersForIndex(chapters, now);
-    expect(s.map((x) => (x.kind === 'day' ? `day ${x.day}` : x.kind === 'theme' ? `theme ${x.theme}` : x.kind))).toEqual(['waiting', 'open', 'day 2026-12-14', 'day 2026-12-08', 'theme Brand', 'theme Pricing', 'theme null']);
-    expect(s[1].chapters.map((c) => c.slug)).toEqual(['o2', 'o1']);
-    expect(s[2].chapters.map((c) => c.slug)).toEqual(['c-today2', 'c-today']);
-    const pricing = s[5];
-    expect(pricing.kind === 'theme' && pricing.chapters.map((c) => c.slug)).toEqual(['c-7days', 'c-old-p']);
-  });
-  it('uses the card closed date and leaves empty sections out', () => {
-    const c = ch('x', 'closed', at(9, 1), { card: card({ state: 'closed', closed: '2026-12-13' }) });
-    expect(groupChaptersForIndex([c], now)).toEqual([{ kind: 'day', day: '2026-12-13', chapters: [c] }]);
-    expect(groupChaptersForIndex([], now)).toEqual([]);
   });
 });
 

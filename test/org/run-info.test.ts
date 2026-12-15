@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toRulePath } from '../../src/main/claude/rules';
-import { APP_SESSION_PROMPT } from '../../src/main/config';
+import { APP_SESSION_PROMPT, APP_VERSION } from '../../src/main/config';
 import { OrgSession } from '../../src/main/org/org-session';
 import type { Settings } from '../../src/shared/types';
 
@@ -231,6 +231,7 @@ describe('app session signal', () => {
     for (const [id, agent] of [['cos', null], ['tab:x', 'max']] as const) {
       const sess = (org as any).makeSession(id, null, agent); // eslint-disable-line @typescript-eslint/no-explicit-any
       expect(sess.o.env.CEO_OF_AGENTS_APP).toBe('1');
+      expect(sess.o.env.CEO_OF_AGENTS_APP_VERSION).toBe(APP_VERSION);
       const a: string[] = sess.o.args;
       expect(a[a.indexOf('--append-system-prompt') + 1]).toBe(APP_SESSION_PROMPT);
     }

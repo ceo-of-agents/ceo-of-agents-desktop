@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
+import { requestTimelineToggle } from './timeline-shortcut';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
@@ -66,6 +67,8 @@ export function App() {
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
   const [chartOpen, setChartOpen] = useState<ChartOpen>({});
   const [focusNonce, setFocusNonce] = useState(0);
+  // The element at the left edge of the org body where the chief of staff chat draws its timeline.
+  const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
   // A clicked tip: the selection to apply in the chief of staff's box once it is shown (ThreadView focuses it and clears the request).
   const [insertRequest, setInsertRequest] = useState<{ nonce: number; selStart: number; selEnd: number } | null>(null);
   // The waiting item the user is replying to, per org: shown as a chip in the chief of staff composer.
@@ -285,11 +288,12 @@ export function App() {
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const showChart = !!orgId && isChartOpen(chartOpen, orgId);
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
-  // The chart's "Show skills" switch is remembered in the org's settings: read them when the chart opens.
+  // The chart's "Show skills" switch and the timeline panel's open state are remembered in the org's settings: read them as soon as the org is active,
+  // so the timeline can come back open at launch.
   const settingsLoaded = !!orgId && !!state.orgData[orgId]?.settings;
   useEffect(() => {
-    if (showChart && orgId && !settingsLoaded) loadSettings(orgId);
-  }, [showChart, orgId, settingsLoaded, loadSettings]);
+    if (orgId && !settingsLoaded) loadSettings(orgId);
+  }, [orgId, settingsLoaded, loadSettings]);
 
   // Load the thread of any visible tab we have not asked for yet.
   useEffect(() => {
@@ -516,6 +520,7 @@ export function App() {
         else if (e.command === 'settings') menuSettings.current();
         else if (e.command === 'new-session') menuNewSession.current();
         else if (e.command === 'focus-waiting') menuFocusWaiting.current();
+        else if (e.command === 'toggle-timeline') requestTimelineToggle('menu');
       }),
     [],
   );
@@ -668,6 +673,8 @@ export function App() {
           onToggleChart={() => setChartOpen((c) => toggleChart(c, orgId))}
         />
         <div className="org-body">
+          {/* Where the chief of staff chat puts its timeline column (a department chat puts nothing here). */}
+          <div className="timeline-slot" ref={setTimelineSlot} />
           <div className="center-col">
             <div className="tab-strip" role="tablist" ref={stripRef} onKeyDown={onTabKey}>
               <TabItem
@@ -762,6 +769,9 @@ export function App() {
               onSetSettings={(patch) => changeSettings(orgId, patch)}
               onOpenSettings={() => openSettings(orgId)}
               avatars={chatAvatars}
+              timelineSlot={timelineSlot}
+              rightPanelOpen={!panelHidden}
+              timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
             />
             </ItemCodeContext.Provider>
             )}

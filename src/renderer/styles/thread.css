@@ -75,12 +75,24 @@
 .reply-quote:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .reply-quote-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reply-quote-fold { border-left-color: var(--connector); }
-.row-wrap.flash .plate-user, .row-wrap.flash .plate-command { animation: coa-flash 1.8s var(--ease-draw) both; }
-@keyframes coa-flash { 0% { box-shadow: var(--glow-violet); background: var(--chip-violet); } 100% { box-shadow: 0 0 0 3px transparent; } }
+/* The message a jump led to: its whole row takes the tint and fades once (the text stays above 4.5:1 on the peak, see test/renderer/flash-contrast.test.ts). */
+.row-wrap.flash { border-radius: var(--r-m); animation: row-flash 1.8s var(--ease-draw) both; }
+@keyframes row-flash { 0% { background: var(--chip-violet); } 100% { background: transparent; } }
+/* A row takes focus after a jump so the keyboard continues from it; the focus is not drawn. */
+.row-wrap[tabindex]:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
-  /* No movement or fade: a steady outline for as long as the row is marked. */
-  .row-wrap.flash .plate-user, .row-wrap.flash .plate-command { animation: none; box-shadow: var(--glow-violet); background: var(--chip-violet); }
+  /* No fade: a steady tint for as long as the row is marked (the view removes the mark after the same time). */
+  .row-wrap.flash { animation: none; background: var(--chip-violet); }
 }
+
+/* The sticky topic line: a label over the top of the scroll area (not a control). It sits beside the scroll box, not inside it, so the rows and
+   the virtual list keep their own coordinates; its `right` is the scrollbar width, set by the view. Clicks and wheel turns pass through. */
+.thread-topic { position: absolute; top: 0; left: 0; right: 0; z-index: 3; box-sizing: border-box; height: var(--h-sticky-topic); display: flex; align-items: center; justify-content: center; gap: var(--sp-4); padding: 0 var(--sp-5); background: var(--bg); border-bottom: 1px solid var(--line); font-size: var(--fs-ui); line-height: var(--lh-ui); pointer-events: none; }
+.thread-topic-period { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.thread-topic-sep { flex: none; color: var(--connector); }
+.thread-topic-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 600; }
+/* Room for the line, so the first date divider is never under it. */
+.thread-content.has-topic { padding-top: var(--h-sticky-topic); }
 
 .line { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); overflow-wrap: anywhere; }
 .line.system { text-align: center; margin: 0; }

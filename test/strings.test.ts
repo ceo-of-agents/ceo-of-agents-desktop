@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import en from '../src/shared/strings/en.json';
 import { t } from '../src/shared/strings';
 
 describe('t', () => {
@@ -27,8 +29,25 @@ describe('chapters strings built from a code', () => {
     for (const r of ['timeout', 'commandFailed', 'notSignedIn', 'badOutput', 'unsafeFolder']) has(`chapters.backfill.err.${r}`);
     for (const r of ['updateOrg', 'unknownOrg', 'cantStart']) has(`chapters.backfill.refused.${r}`);
     for (const r of ['badSlug', 'empty', 'unknownOrg']) has(`chapters.resume.err.${r}`);
-    for (const r of ['unknownSchema', 'badState', 'tooManyWords', 'invalidFrontmatter', 'missingTitle', 'badTheme', 'badDate', 'badSource', 'tooLarge', 'unreadable']) has(`chapters.problem.${r}`);
-    for (const s of ['open', 'waiting', 'closed']) has(`chapters.state.${s}`);
+    for (const r of ['unknownSchema', 'badState', 'tooManyWords', 'invalidFrontmatter', 'missingTitle', 'badTheme', 'badDate', 'badLine', 'badResumedFrom', 'badSource', 'tooLarge', 'unreadable', 'badPeriodsFile', 'badPeriodSummary']) has(`chapters.problem.${r}`);
     expect(t('chapters.resumedFrom', { date: '14 Dec' })).toBe('Resumed from 14 Dec');
+  });
+});
+
+describe('timeline strings used in code', () => {
+  const files = ['src/shared/timeline.ts', 'src/shared/timeline-format.ts', 'src/shared/timeline-search.ts', 'src/renderer/Timeline.tsx', 'src/renderer/ThreadView.tsx', 'src/renderer/ChapterBackfill.tsx'];
+  const keys = new Set<string>();
+  for (const f of files) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/\b(tn?)\(\s*[^'`)]*?(['`])(timeline\.[A-Za-z.${}]+?)\2/g)) keys.add(m[1] === 'tn' ? `${m[3]}.many` : m[3]);
+  }
+  it('every literal timeline key has an English text', () => {
+    expect(keys.size).toBeGreaterThan(20);
+    for (const k of keys) {
+      if (k.includes('${')) continue;
+      expect((en as Record<string, string>)[k], k).toBeTruthy();
+    }
+  });
+  it('the backfill pass buttons exist', () => {
+    for (const p of ['redo', 'lines']) expect(t(`timeline.backfill.${p}`)).not.toBe(`timeline.backfill.${p}`);
   });
 });

@@ -4,6 +4,7 @@
 //
 // The log of the chief of staff (`cos.jsonl`) is never rewritten: a chapter points into it by entry id only.
 import { dict, own } from './own';
+import type { PeriodSummaries } from './periods';
 import type { ThreadEntry } from './types';
 
 export type ChapterState = 'open' | 'waiting' | 'closed';
@@ -53,6 +54,20 @@ export function chapterMarkerOf(text: unknown): ChapterMarker | null {
 // ---------- thread card (company/threads/<slug>.md) ----------
 
 export const THREAD_SCHEMA = 'thread/1';
+export const THREAD_SCHEMA_2 = 'thread/2';
+export const THREAD_SCHEMAS = [THREAD_SCHEMA, THREAD_SCHEMA_2] as const;
+export type ThreadSchema = (typeof THREAD_SCHEMAS)[number];
+/** What the backfill asks the model for: a line of at most this many characters (a card may hold up to `CHAPTER_LINE_MAX`). */
+export const BACKFILL_LINE_MAX = 160;
+/** A chapter's one-line status (`line` of a thread/2 card): 1 to 200 characters, a single line. */
+export const CHAPTER_LINE_MAX = 200;
+export const isChapterLine = (v: unknown): v is string => typeof v === 'string' && v.length >= 1 && v.length <= CHAPTER_LINE_MAX && !/[\r\n]/.test(v);
+/** A real calendar date written YYYY-MM-DD. */
+export function isRealDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 /** A card body holds at most this many words; more is noted as a problem, never cut. */
 export const THREAD_MAX_WORDS = 400;
 
@@ -64,6 +79,8 @@ export type ThreadCardProblem =
   | 'missingTitle'
   | 'badTheme'
   | 'badDate'
+  | 'badLine'
+  | 'badResumedFrom'
   | 'badSource'
   | 'tooLarge'
   | 'unreadable';
@@ -72,9 +89,18 @@ export type ThreadCardProblem =
 export interface ThreadCard {
   slug: string;
   title: string;
+  /** The card's schema. */
+  schema: ThreadSchema;
   /** 1 to 60 characters; empty when the card has none. */
   theme: string;
-  state: ChapterState;
+  /** Absent in a thread/2 card that does not write it. */
+  state?: ChapterState;
+  /** thread/2: the one-line status (1 to 200 characters), when valid. */
+  line?: string;
+  /** thread/2: YYYY-MM-DD of the line, when valid. */
+  lineAsOf?: string;
+  /** thread/2: the slug of the chapter this one resumes, when valid. */
+  resumedFrom?: string;
   /** YYYY-MM-DD, as written ('' when missing or invalid). */
   opened: string;
   updated: string;
@@ -93,21 +119,11 @@ export interface ThreadCard {
   problems: ThreadCardProblem[];
 }
 
-/**
- * The state a card shows now: `closed` stays closed; else `waiting` when any `pending` code is on the live pending list, or when the card says
- * `waiting` and has no `pending` key; else `open`.
- */
-export function liveState(card: Pick<ThreadCard, 'state' | 'pending'>, liveCodes: Iterable<string>): ChapterState {
-  if (card.state === 'closed') return 'closed';
-  const live = liveCodes instanceof Set ? (liveCodes as Set<string>) : new Set(liveCodes);
-  if (card.pending && card.pending.some((c) => live.has(c))) return 'waiting';
-  if (card.state === 'waiting' && card.pending === undefined) return 'waiting';
-  return 'open';
-}
-
 // ---------- backfill store ----------
 
 export type BackfillCap = '30d' | 'all';
+/** What a backfill run does: find chapters in the old chat, redo that with the current rules, or write the missing one-line statuses. */
+export type BackfillMode = 'find' | 'redo' | 'lines';
 export type BackfillRunStatus = 'none' | 'running' | 'paused' | 'done' | 'failed';
 
 /** A chapter found by the backfill in the old log (`chapters.json` in the app's data folder). It points at the log by entry id only. */
@@ -115,18 +131,19 @@ export interface BackfillChapter {
   slug: string;
   title: string;
   startEntryId: string;
-  theme: string;
-  state: ChapterState;
-  summary: string;
-  /** Kept for the card the backfill writes at the end; absent in older files. */
-  whereItStands?: string;
-  stillOpen?: string[];
+  /** The one-line status (1 to 200 characters), when known. */
+  line?: string;
+  /** YYYY-MM-DD of the line. */
+  lineAsOf?: string;
+  resumedFrom?: string;
   source: 'backfill';
 }
 
 /** The progress of the backfill of one org. `error` is a reason code (`chapters.backfill.err.<code>` in en.json), null while there is none. */
 export interface BackfillProgress {
   status: BackfillRunStatus;
+  /** What the run (or the last run) does (`find` for a store written before modes existed). */
+  mode: BackfillMode;
   cap: BackfillCap;
   fromEntryId: string | null;
   cursorEntryId: string | null;
@@ -137,7 +154,7 @@ export interface BackfillProgress {
   error: string | null;
 }
 
-export const EMPTY_BACKFILL: BackfillProgress = { status: 'none', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null };
+export const EMPTY_BACKFILL: BackfillProgress = { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null };
 
 // ---------- merged view ----------
 
@@ -146,9 +163,6 @@ export interface Chapter {
   slug: string;
   /** The card's title, else the first marker's, else the backfill's. */
   title: string;
-  theme?: string;
-  /** The live state (see `liveState`); a chapter with no card is `open`, or the backfill's state. */
-  state: ChapterState;
   /** The entry where the chapter first starts; null for a card whose chapter is not in this log (another computer, a cleared log). */
   startEntryId: string | null;
   /** The entry ids of each marker (each time the chapter starts or continues), in log order; a backfilled chapter's first segment is its start entry. */
@@ -192,10 +206,9 @@ export function firstLiveMarkerIndex(entries: readonly ThreadEntry[]): number {
 /**
  * The chapters of the chief of staff thread, in the order they start in the log. Live markers (assistant entries whose first paragraph is only a chapter link) and
  * backfill chapters (only those before the first live marker, and whose start entry is in `entries`) are merged by slug; a slug seen again is one more segment of the
- * same chapter. Cards add title, theme and the live state; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first).
+ * same chapter. Cards add the title; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first).
  */
-export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: readonly BackfillChapter[], cards: readonly ThreadCard[], liveCodes: Iterable<string>): Chapter[] {
-  const live = new Set(liveCodes);
+export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: readonly BackfillChapter[], cards: readonly ThreadCard[]): Chapter[] {
   const indexOf = dict<number>();
   entries.forEach((e, i) => {
     indexOf[e.id] = i;
@@ -230,17 +243,14 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     const lastEntry = entries[Math.max(b.index, end - 1)];
     let ch = own(bySlug, b.slug);
     if (!ch) {
-      const bf = own(backfillBySlug, b.slug);
       ch = {
         slug: b.slug,
         title: b.title,
-        state: bf?.state ?? 'open',
         startEntryId: startEntry.id,
         segments: [],
         firstTime: startEntry.time,
         lastTime: lastEntry.time,
         source: b.fromBackfill ? 'backfill' : 'chat',
-        ...(bf ? { theme: bf.theme, summary: bf.summary } : {}),
       };
       bySlug[b.slug] = ch;
       order.push(ch);
@@ -255,8 +265,6 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     if (!card) continue;
     ch.card = card;
     if (card.title) ch.title = card.title;
-    if (card.theme) ch.theme = card.theme;
-    ch.state = liveState(card, live);
   }
 
   const orphans: Chapter[] = [];
@@ -265,8 +273,6 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     orphans.push({
       slug: card.slug,
       title: card.title || card.slug,
-      ...(card.theme ? { theme: card.theme } : {}),
-      state: liveState(card, live),
       startEntryId: null,
       segments: [],
       firstTime: card.opened,
@@ -279,58 +285,11 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
   return [...orphans, ...order];
 }
 
-// ---------- grouping for the index ----------
-
-export type ChapterSection =
-  | { kind: 'waiting'; chapters: Chapter[] }
-  | { kind: 'open'; chapters: Chapter[] }
-  /** Closed in the last 7 local days, one section per local day (`day` is YYYY-MM-DD), newest day first. */
-  | { kind: 'day'; day: string; chapters: Chapter[] }
-  /** Older closed chapters, one section per theme (alphabetical); `theme` null is the "No theme" bucket, last. */
-  | { kind: 'theme'; theme: string | null; chapters: Chapter[] };
-
 /** YYYY-MM-DD in local time ('' for an invalid time). */
 export function localDayOf(time: string | Date): string {
   const d = typeof time === 'string' ? new Date(time) : time;
   if (Number.isNaN(d.getTime())) return '';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-const newest = (a: Chapter, b: Chapter): number => (a.lastTime < b.lastTime ? 1 : a.lastTime > b.lastTime ? -1 : a.slug < b.slug ? -1 : 1);
-
-/** The local day a closed chapter belongs to: the card's `closed` date when it has a valid one, else the day of its last activity. */
-function closedDay(c: Chapter): string {
-  const d = c.card?.closed;
-  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : localDayOf(c.lastTime);
-}
-
-/** The sections of the chapter index: waiting, open, then closed ones by local day for the last 7 days (today and the 6 before), then older closed ones by theme. Empty sections are left out. */
-export function groupChaptersForIndex(chapters: readonly Chapter[], now: Date): ChapterSection[] {
-  const out: ChapterSection[] = [];
-  const waiting = chapters.filter((c) => c.state === 'waiting').sort(newest);
-  const open = chapters.filter((c) => c.state === 'open').sort(newest);
-  if (waiting.length) out.push({ kind: 'waiting', chapters: waiting });
-  if (open.length) out.push({ kind: 'open', chapters: open });
-  const edge = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-  const firstDay = localDayOf(edge);
-  const days = dict<Chapter[]>();
-  const themes = dict<Chapter[]>();
-  const noTheme: Chapter[] = [];
-  for (const c of chapters) {
-    if (c.state !== 'closed') continue;
-    const day = closedDay(c);
-    if (day && day >= firstDay) {
-      (days[day] ??= []).push(c);
-    } else if (c.theme) {
-      (themes[c.theme] ??= []).push(c);
-    } else {
-      noTheme.push(c);
-    }
-  }
-  for (const day of Object.keys(days).sort().reverse()) out.push({ kind: 'day', day, chapters: days[day].sort(newest) });
-  for (const theme of Object.keys(themes).sort((a, b) => a.localeCompare(b))) out.push({ kind: 'theme', theme, chapters: themes[theme].sort(newest) });
-  if (noTheme.length) out.push({ kind: 'theme', theme: null, chapters: noTheme.sort(newest) });
-  return out;
 }
 
 // ---------- resume message ----------
@@ -362,13 +321,15 @@ export function resumeWireText(slug: string, text: string, quote?: ResumeQuote |
 
 // ---------- API shapes (main <-> renderer) ----------
 
-/** What `getChapters` returns; the renderer merges it with its own entries and the live pending list through `chaptersFromEntries`. */
+/** What `getChapters` returns; the renderer merges it with its own entries through `chaptersFromEntries`. */
 export interface ChaptersInfo {
   cards: ThreadCard[];
   backfillChapters: BackfillChapter[];
   backfill: BackfillProgress;
   /** The user dismissed the backfill offer for this org. */
   dismissed: boolean;
+  /** The read-only period summaries file (`periods/1`); empty when missing or unreadable. */
+  periods: PeriodSummaries;
   /** `updateOrg`: the hq has no `company/threads/` folder yet (the plugin's migration creates it): no cards, and the backfill is not offered. */
   notReady?: 'updateOrg';
 }

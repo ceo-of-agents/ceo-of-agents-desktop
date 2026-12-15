@@ -35,7 +35,7 @@ export function usePresence(present: boolean, exitMs: number): { mounted: boolea
   return { mounted: present || mounted, state: present ? 'open' : 'closed' };
 }
 
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+export const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /** Where Tab goes next inside a trap of `count` focusable elements: wraps at both ends. `current` is -1 when focus is outside the list. */
 export function trapIndex(count: number, current: number, shift: boolean): number {

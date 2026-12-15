@@ -1,9 +1,13 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
-import { t } from '../shared/strings';
+import { t, uiLocale } from '../shared/strings';
+import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
+import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared/timeline';
+import { topLevelByTopic } from '../shared/timeline-search';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { LookAvatar } from './LookAvatar';
 import { api } from './api';
@@ -19,17 +23,21 @@ import { CopyButton } from './CopyButton';
 import { AutoModeConfirm } from './AutoModeConfirm';
 import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
-import { chaptersFromEntries, chapterMarkerOf, type Chapter } from '../shared/chapters';
-import { backfillNotice, currentChapterSlug, entryOwners, foldRows, foldedSlugs, oldEntryIds, quoteLine, segmentStarts, withoutMarker, type ListRow } from './chapter-logic';
-import { ChapterFoldRow, ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
-import { ChapterIndex } from './ChapterIndex';
+import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
+import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
+import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
+import { Timeline } from './Timeline';
+import { jumpToRow } from './jump-scroll';
+import { READING_OFFSET, topicInView } from './timeline-logic';
+import { useTimelinePanel } from './useTimelinePanel';
+import { useTimelineShortcut } from './timeline-shortcut';
 import { stripMarkdown } from './markdown-safety';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
 } from './thread-logic';
 import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
@@ -426,30 +434,22 @@ const QUOTE_LISTED = 2;
 /** How long the message a quote led to stays highlighted. */
 const FLASH_MS = 1800;
 
-const rowKey = (r: ListRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.type === 'fold' ? `fold-${r.slug}-${r.n}` : r.entry.id);
-const estimateRow = (r: ListRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.type === 'fold' ? 44 : r.entry.kind === 'assistant' ? 220 : 72);
+const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
+const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
 
 /** What the rows need to know about chapters (the chief of staff chat only; a department chat has none). */
 export interface ChapterRowsInfo {
   /** The chapter that starts at an entry (a marker row shows above it). */
   starts: Map<string, Chapter>;
-  /** Every chapter by slug (for the fold lines). */
-  bySlug: Map<string, Chapter>;
   /** The chapter each entry belongs to, by entry id. */
   owners: Map<string, string>;
   /** The entries from before the current session: Copy and Reply show on them. */
   oldIds: Set<string>;
-  /** The chapters the reader unfolded (a closed, non-current one shows a fold button in its marker). */
-  expanded: ReadonlySet<string>;
-  current: string | null;
-  onOpen(slug: string): void;
-  onExpand(slug: string): void;
-  onFold(slug: string): void;
   onReply(entryId: string): void;
 }
 
 interface MessageListProps {
-  rows: ListRow[];
+  rows: GroupedRow[];
   chapters?: ChapterRowsInfo;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
@@ -458,6 +458,8 @@ interface MessageListProps {
   /** The entry shown highlighted (a quote led to it), and the last request to scroll to one (a new nonce each click). */
   flashId: string | null;
   reveal: { id: string; nonce: number } | null;
+  /** The sticky topic line shows above the list: a jump leaves room for it. */
+  stickyShown: boolean;
   orgId: string;
   speaker: string;
   /** The last entry of the thread: only it carries an error's action. */
@@ -479,16 +481,8 @@ interface MessageListProps {
   avatars?: ChatAvatars;
 }
 
-function MessageRow({ r, p }: { r: ListRow; p: MessageListProps }) {
+function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   const ch = p.chapters;
-  if (r.type === 'fold') {
-    const c = ch?.bySlug.get(r.slug);
-    return c && ch ? (
-      <div className="row-wrap new" data-kind="fold">
-        <ChapterFoldRow chapter={c} onExpand={ch.onExpand} />
-      </div>
-    ) : null;
-  }
   if (r.type === 'day') {
     return (
       <div className="day-sep">
@@ -507,9 +501,9 @@ function MessageRow({ r, p }: { r: ListRow; p: MessageListProps }) {
   const starts = ch?.starts.get(r.entry.id);
   const old = !!ch && ch.oldIds.has(r.entry.id) && (r.entry.kind === 'user' || r.entry.kind === 'assistant');
   return (
-    <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id}>
+    <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} tabIndex={-1}>
       {starts && ch && (
-        <ChapterMarkerRow chapter={starts} onOpen={ch.onOpen} onFold={starts.state === 'closed' && starts.slug !== ch.current && ch.expanded.has(starts.slug) ? ch.onFold : undefined} />
+        <ChapterMarkerRow chapter={starts} />
       )}
       {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
       <Entry
@@ -552,18 +546,30 @@ function VirtualRows(p: MessageListProps) {
     initialOffset: () => (p.scrollEl ? p.scrollEl.scrollTop : rows.reduce((n, r) => n + estimateRow(r), 0)),
     getItemKey: (i) => rowKey(rows[i]),
   });
-  // A quote was clicked: the row may not be in the DOM, so scroll by index through the virtualizer.
+  // A jump was asked: the row may not be in the DOM, so its place comes from the virtualizer's measurements until it is rendered.
+  const listRef = useRef<HTMLDivElement>(null);
   const revealNonce = p.reveal?.nonce;
   useEffect(() => {
     const id = p.reveal?.id;
-    if (!id) return;
+    if (!id || !p.scrollEl) return;
     const at = rows.findIndex((r) => r.type === 'entry' && r.entry.id === id);
-    if (at >= 0) virt.scrollToIndex(at, { align: 'center' });
+    if (at < 0) return;
+    const list = listRef.current;
+    return jumpToRow({
+      box: p.scrollEl,
+      id,
+      lineShown: p.stickyShown,
+      estimate: () => {
+        const m = virt.measurementsCache[at];
+        // The list sits in the scroll box's positioned frame, so its offsetTop is its place in the scroll content.
+        return m && list ? m.start + list.offsetTop : null;
+      },
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls, not a changed list
   }, [revealNonce]);
   const lastRow = rows[rows.length - 1];
   return (
-    <div className="vlist" style={{ height: virt.getTotalSize() }} data-last={lastRow?.type === 'entry' ? lastRow.entry.kind : undefined}>
+    <div className="vlist" ref={listRef} style={{ height: virt.getTotalSize() }} data-last={lastRow?.type === 'entry' ? lastRow.entry.kind : undefined}>
       {virt.getVirtualItems().map((v) => {
         const prev = rows[v.index - 1];
         return (
@@ -592,8 +598,7 @@ const MessageList = memo(function MessageList(p: MessageListProps) {
   useEffect(() => {
     const id = p.reveal?.id;
     if (virtual || !id || !p.scrollEl) return;
-    const el = Array.from(p.scrollEl.querySelectorAll<HTMLElement>('[data-entry-id]')).find((e) => e.dataset.entryId === id);
-    el?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+    return jumpToRow({ box: p.scrollEl, id, lineShown: p.stickyShown });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls
   }, [revealNonce]);
   if (virtual) return <VirtualRows {...p} />;
@@ -794,10 +799,13 @@ interface Props {
   onSetSettings(patch: SettingsPatch): void;
   /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
   avatars?: ChatAvatars;
+  /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
+  timelineSlot?: HTMLElement | null;
+  /** The right side panel is open (it takes room the docked timeline panel needs). */
+  rightPanelOpen?: boolean;
+  /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
+  timelineSaved?: boolean;
 }
-
-/** The chapters the reader unfolded, per org, for the rest of the app session (a folded chapter is the default for a closed one). */
-const expandedStore = new Map<string, Set<string>>();
 
 /** A chapter being continued from the composer: the next message goes through `resumeChapter`. `quote` is the old message it replies to. */
 interface ResumeDraft {
@@ -825,19 +833,32 @@ export function ThreadView(p: Props) {
 
   // ----- chapters (the chief of staff chat only) -----
   const itemCtx = useContext(ItemCodeContext);
-  const pendingCodes = itemCtx?.pending ?? null;
   const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
-  const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? [], pendingCodes ?? []) : []), [p.isCos, entries, chInfo, pendingCodes]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(expandedStore.get(p.orgId) ?? []));
-  useEffect(() => {
-    expandedStore.set(p.orgId, expanded);
-  }, [p.orgId, expanded]);
+  const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? []) : []), [p.isCos, entries, chInfo]);
   const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
-  const currentSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
-  const rows = useMemo(() => foldRows(baseRows, owners, foldedSlugs(chapters, currentSlug, expanded)), [baseRows, owners, chapters, currentSlug, expanded]);
+  const uiLoc = uiLocale();
+  const topics = useMemo(() => (p.isCos ? topicsFromChapters(chapters, entries, owners, chInfo?.backfillChapters ?? []) : []), [p.isCos, chapters, entries, owners, chInfo]);
+  // The tree of periods is built once: the timeline shows it and the sticky line names the period of the topic in view.
+  const periodSummaries = chInfo?.periods ?? EMPTY_PERIOD_SUMMARIES;
+  const today = localDayOf(new Date()) ?? '';
+  const nodes = useMemo(() => (p.isCos ? buildTimeline(topics, today, uiLoc, periodSummaries) : []), [p.isCos, topics, today, uiLoc, periodSummaries]);
+  const newestSlug = useMemo(() => currentChapterSlug(entries, owners), [entries, owners]);
+  // The topic the reader is looking at comes from the scroll position (measured below); the newest message's topic stands in until then.
+  const [measuredSlug, setMeasuredSlug] = useState<string | null>(null);
+  const topicsById = useMemo(() => new Map(topics.map((tp) => [tp.id, tp])), [topics]);
+  const inViewSlug = measuredSlug && topicsById.has(measuredSlug) ? measuredSlug : newestSlug;
+  const inViewTopic = inViewSlug ? topicsById.get(inViewSlug) : undefined;
+  const periodOfTopic = useMemo(() => topLevelByTopic(nodes), [nodes]);
+  const stickyShown = p.isCos && !!inViewTopic;
+  const onSetSettings = p.onSetSettings;
+  const timeline = useTimelinePanel({ saved: p.timelineSaved, rightPanelOpen: p.rightPanelOpen ?? false, persist: (open) => onSetSettings({ timelineOpen: open }) });
+  useTimelineShortcut(timeline.toggle, p.isCos);
+  const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
-  const cardOrigin = useRef<'index' | 'other'>('other');
   const [dialogOpen, setDialogOpen] = useState(false);
+  // The pass the dialog is on (redo the topics, write the missing lines), or null for the first-run offer.
+  const [dialogPass, setDialogPass] = useState<BackfillPass | null>(null);
+  const passes = useMemo(() => (p.isCos ? backfillPasses(chInfo) : []), [p.isCos, chInfo]);
   const [resume, setResume] = useState<ResumeDraft | null>(null);
   const notice = useMemo(() => (p.isCos ? backfillNotice(chInfo, entries, finishedNow) : null), [p.isCos, chInfo, entries, finishedNow]);
   const handingOver = p.tabStatus === 'handing-over';
@@ -851,6 +872,30 @@ export function ThreadView(p: Props) {
   }, []);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  // Which topic is under the reading line: measured from the rendered rows, at most once a frame, after a scroll, a resize or a change of content.
+  const ownersRef = useRef(owners);
+  ownersRef.current = owners;
+  const [scrollbarW, setScrollbarW] = useState(0);
+  const measureRef = useRef<() => void>(() => undefined);
+  measureRef.current = () => {
+    const body = bodyRef.current;
+    if (!body || !p.isCos) return;
+    const top = body.getBoundingClientRect().top;
+    const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-entry-id]')).map((el) => ({ id: el.dataset.entryId ?? '', bottom: el.getBoundingClientRect().bottom - top + body.scrollTop }));
+    setMeasuredSlug(topicInView(rows, body.scrollTop + READING_OFFSET, (id) => ownersRef.current.get(id)));
+    setScrollbarW(Math.max(0, body.offsetWidth - body.clientWidth));
+  };
+  const measureQueued = useRef(false);
+  const measureFrame = useRef(0);
+  const scheduleMeasure = useCallback(() => {
+    if (measureQueued.current) return;
+    measureQueued.current = true;
+    measureFrame.current = requestAnimationFrame(() => {
+      measureQueued.current = false;
+      measureRef.current();
+    });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(measureFrame.current), []);
   // Follows the end while the reader is at the bottom (see stick-to-bottom.ts); the state it exposes drives the Jump button.
   const [stick] = useState(createStickToBottom);
   const [view, setView] = useState<StickState>(() => stick.state());
@@ -918,11 +963,19 @@ export function ThreadView(p: Props) {
     const body = bodyRef.current;
     const content = contentRef.current;
     if (!body || !content || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(reflow);
+    const ro = new ResizeObserver(() => {
+      reflow();
+      scheduleMeasure();
+    });
     ro.observe(content);
     ro.observe(body);
     return () => ro.disconnect();
-  }, [reflow]);
+  }, [reflow, scheduleMeasure]);
+
+  // New messages, another chat, the line appearing: measure at once (before paint), so the line never shows a stale topic.
+  useLayoutEffect(() => {
+    measureRef.current();
+  }, [p.threadId, entries, owners, stickyShown]);
 
   // Another thread: start at its bottom.
   useLayoutEffect(() => {
@@ -950,7 +1003,10 @@ export function ThreadView(p: Props) {
     return () => cancelAnimationFrame(id);
   }, [insertNonce]);
 
-  const onScroll = () => act((m) => { stick.onUserScroll(m); return null; });
+  const onScroll = () => {
+    act((m) => { stick.onUserScroll(m); return null; });
+    scheduleMeasure();
+  };
   // The reader means to go up: unpin before the scroll event lands, so the next content change does not pull them back. If the thread has
   // not moved two frames later (a nested scroller took the wheel, a key went to something else), the intent is dropped. One check at a time.
   const settleFrames = useRef<number[]>([]);
@@ -981,9 +1037,6 @@ export function ThreadView(p: Props) {
   useEffect(() => () => clearTimeout(flashTimer.current), []);
   const goRef = useRef<(id: string) => void>(() => undefined);
   goRef.current = (id) => {
-    // A message inside a folded chapter: unfold it first (the same commit scrolls to it).
-    const owner = chLatest.current.owners.get(id);
-    if (owner) setExpanded((cur) => (cur.has(owner) ? cur : new Set(cur).add(owner)));
     intentUp();
     setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }));
     setFlashId(id);
@@ -1000,18 +1053,32 @@ export function ThreadView(p: Props) {
   };
   const chLatest = useRef({
     owners,
-    openCard: (_slug: string, _title: string, _origin: 'index' | 'other'): void => undefined,
+    openCard: (_slug: string, _title: string): void => undefined,
+    jump: (_topic: { id: string; title: string; startEntryId: string | null }): void => undefined,
+    openChapter: (_slug: string, _title: string): void => undefined,
     reply: (_id: string): void => undefined,
   });
   chLatest.current = {
     owners,
-    openCard: (slug, title, origin) => {
+    openCard: (slug, title) => {
       if (!bySlug.has(slug)) {
         setImgError(t('chapters.refMissing', { title: title || slug }));
         return;
       }
-      cardOrigin.current = origin;
       setCardSlug(slug);
+    },
+    // A topic with messages in this chat: scroll to its first message (a floating timeline closes). A topic with none: its card.
+    jump: (topic) => {
+      if (topic.startEntryId) {
+        onGo(topic.startEntryId);
+        timeline.afterJump();
+      } else chLatest.current.openCard(topic.id, topic.title);
+    },
+    // A `coa:chapter` link in a message: the topic's first message, or the card when it has none here (or is unknown: the card path reports it).
+    openChapter: (slug, title) => {
+      const c = bySlug.get(slug);
+      if (c) chLatest.current.jump({ id: c.slug, title: c.title, startEntryId: c.startEntryId });
+      else chLatest.current.openCard(slug, title);
     },
     reply: (id) => {
       const e = entries.find((x) => x.id === id);
@@ -1019,42 +1086,23 @@ export function ThreadView(p: Props) {
       if (e && c) startResume(c, { entryId: id, author: e.author || speaker, time: e.time, text: e.text });
     },
   };
-  const onOpenMarker = useCallback((slug: string) => chLatest.current.openCard(slug, '', 'other'), []);
-  const onExpand = useCallback((slug: string) => setExpanded((cur) => new Set(cur).add(slug)), []);
-  const onFold = useCallback(
-    (slug: string) =>
-      setExpanded((cur) => {
-        const next = new Set(cur);
-        next.delete(slug);
-        return next;
-      }),
-    [],
-  );
   const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
+  const onPass = useCallback((pass: BackfillPass) => {
+    setDialogPass(pass);
+    setDialogOpen(true);
+  }, []);
+  const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
-      p.isCos ? { starts: segmentStarts(chapters), bySlug, owners, oldIds: oldEntryIds(entries), expanded, current: currentSlug, onOpen: onOpenMarker, onExpand, onFold, onReply } : undefined,
-    [p.isCos, chapters, bySlug, owners, entries, expanded, currentSlug, onOpenMarker, onExpand, onFold, onReply],
+      p.isCos ? { starts: segmentStarts(chapters), owners, oldIds: oldEntryIds(entries), onReply } : undefined,
+    [p.isCos, chapters, owners, entries, onReply],
   );
   const chapterCtx = useMemo(
-    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openCard(slug, title, 'other') } : itemCtx),
+    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openChapter(slug, title) } : itemCtx),
     [p.isCos, itemCtx],
   );
   const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
-  const closeCard = () => {
-    const from = cardOrigin.current;
-    setCardSlug(null);
-    // The index closed when a row was chosen, so the strip takes focus back.
-    if (from === 'index') setTimeout(() => document.querySelector<HTMLElement>('.ch-strip')?.focus(), 30);
-  };
-  const pickChapter = (c: Chapter) => {
-    if (c.state !== 'closed' && c.startEntryId) {
-      onGo(c.startEntryId);
-      return;
-    }
-    cardOrigin.current = 'index';
-    setCardSlug(c.slug);
-  };
+  const closeCard = () => setCardSlug(null);
   // Resume from the card, or Reply on an old message: the composer takes focus.
   const resumeNonce = resume?.nonce;
   useEffect(() => {
@@ -1241,8 +1289,6 @@ export function ThreadView(p: Props) {
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
 
-  const chapterNoticeNode =
-    notice && chInfo ? <BackfillLine variant="panel" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} /> : null;
   return (
     <ItemCodeContext.Provider value={chapterCtx}>
     <section
@@ -1281,10 +1327,21 @@ export function ThreadView(p: Props) {
         </div>
       )}
 
-      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => setDialogOpen(true)} onHideDone={ackDone} />}
+      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />}
 
       <div className="thread-scroll">
-        {p.isCos && <ChapterIndex chapters={chapters} entries={entries} notice={chapterNoticeNode} onPick={pickChapter} />}
+        {stickyShown && inViewTopic && (
+          <div className="thread-topic" style={{ right: scrollbarW }}>
+            <span className="sr-only">{t('timeline.stickyPrefix')} </span>
+            {periodOfTopic.get(inViewTopic.id) && (
+              <>
+                <span className="thread-topic-period">{periodOfTopic.get(inViewTopic.id)!.name}</span>
+                <span className="thread-topic-sep" aria-hidden="true">/</span>
+              </>
+            )}
+            <span className="thread-topic-title">{inViewTopic.title}</span>
+          </div>
+        )}
         <div
           className="thread-body"
           ref={setBody}
@@ -1301,7 +1358,7 @@ export function ThreadView(p: Props) {
             if (!e.defaultPrevented) intent(scrollKeyIntent(e.key, e.shiftKey, keyTargetOf(e.target)));
           }}
         >
-          <div className="thread-content" ref={contentRef}>
+          <div className={stickyShown ? 'thread-content has-topic' : 'thread-content'} ref={contentRef}>
             {empty && (
               <div className="thread-empty">
                 <LogoMark size={40} />
@@ -1324,6 +1381,7 @@ export function ThreadView(p: Props) {
               onGo={onGo}
               flashId={flashId}
               reveal={reveal}
+              stickyShown={stickyShown}
               orgId={p.orgId}
               speaker={speaker}
               lastId={lastEntry?.id}
@@ -1574,6 +1632,11 @@ export function ThreadView(p: Props) {
           </span>
         </div>
       </div>
+      {p.isCos && p.timelineSlot &&
+        createPortal(
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
+          p.timelineSlot,
+        )}
       {p.isCos && (
         <>
           <ChapterCard
@@ -1588,7 +1651,7 @@ export function ThreadView(p: Props) {
               if (c.startEntryId) onGo(c.startEntryId);
             }}
           />
-          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} />
+          <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}
     </section>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Chat chapters in the thread: marker rows, references, folding, the index (hover, keyboard, Esc), the detail card, Resume and Reply on old messages,
+// Chat chapters in the thread: marker dividers, references, no index, states or folding, the detail card, Resume and Reply on old messages,
 // pending links that are done, the backfill notice and dialog, the session separator tooltip. jsdom has no layout: sizes are fixed like in reply-quotes.test.tsx.
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -18,7 +18,7 @@ const bot = (id: string, text: string, i: number): ThreadEntry => ({ id, kind: '
 const session = (id: string, i: number): ThreadEntry => ({ id, kind: 'session', author: '', text: '', time: at(i) });
 
 const card = (slug: string, state: ThreadCard['state'], extra: Partial<ThreadCard> = {}): ThreadCard => ({
-  slug, title: slug === 'alpha' ? 'Alpha topic' : 'Beta topic', theme: 'Launch', state, opened: '2026-01-02', updated: '2026-01-03', ...(state === 'closed' ? { closed: '2026-01-03' } : {}),
+  slug, title: slug === 'alpha' ? 'Alpha topic' : 'Beta topic', schema: 'thread/1', theme: 'Launch', state, opened: '2026-01-02', updated: '2026-01-03', ...(state === 'closed' ? { closed: '2026-01-03' } : {}),
   source: 'chat', summary: `Summary of ${slug}.`, whereItStands: 'Done and filed.', stillOpen: ['One loose end'], branches: '', links: [], words: 10, problems: [], ...extra,
 });
 
@@ -29,8 +29,10 @@ const divider = session('e4', 4);
 const nowUser = user('e5', 'Now the new work', 5);
 const betaMarker = bot('e6', '[Beta topic](coa:chapter/beta)\n\nWork on beta. See [Alpha topic](coa:chapter/alpha).', 6);
 const chat = [earlier, alphaMarker, alphaMore, divider, nowUser, betaMarker];
+// The same chat without the message that starts alpha: its card has no messages here, so a link to it opens the card (a topic with messages is jumped to instead).
+const orphanAlpha = chat.filter((e) => e !== alphaMarker);
 
-// The unfolded chapters are remembered per org for the app session, so each test gets its own org.
+// Each test gets its own org, so drafts never leak between tests.
 let ORG = 'o0';
 let orgSeq = 0;
 const noop = () => undefined;
@@ -40,7 +42,7 @@ const props = (entries: ThreadEntry[]) => ({
   onClearReply: noop, onRestoreReply: noop, pendingWork: false, onHandOver: noop, onOpenSettings: noop, onSetSettings: noop,
 });
 
-const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, ...over });
+const info = (over: Partial<ChaptersInfo> = {}): ChaptersInfo => ({ cards: [card('alpha', 'closed'), card('beta', 'open')], backfillChapters: [], backfill: { ...EMPTY_BACKFILL }, dismissed: false, periods: { summaries: {}, problems: [] }, ...over });
 
 let host: HTMLDivElement;
 let root: Root | null = null;
@@ -102,7 +104,6 @@ const all = <T extends HTMLElement>(sel: string) => Array.from(host.querySelecto
 const flush = () => act(async () => { await Promise.resolve(); });
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const key = (target: Element | Document, k: string) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
-const hover = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
 const type = (text: string) => act(async () => { draftText.set(`${ORG}|cos`, text); });
 const text = (el: Element | null) => el?.textContent ?? '';
 
@@ -112,7 +113,7 @@ describe('marker rows and references', () => {
     const marker = $('.ch-marker[data-slug="beta"]')!;
     expect(marker).not.toBeNull();
     expect(text(marker)).toContain('Beta topic');
-    expect(text(marker)).toContain('Open');
+    expect(text(marker)).not.toContain('Open');
     const row = $('.row-wrap[data-entry-id="e6"]')!;
     expect(row.contains(marker)).toBe(true);
     const body = row.querySelector('.text')!;
@@ -121,8 +122,8 @@ describe('marker rows and references', () => {
     expect(body.querySelector('a')).toBeNull();
   });
 
-  it('renders a reference as a button that opens the chapter card, and Esc or X closes it with focus back on the link', async () => {
-    await mount(chat);
+  it('renders a reference to a topic with no messages here as a button that opens its card, and Esc or X closes it with focus back on the link', async () => {
+    await mount(orphanAlpha);
     const ref = $<HTMLButtonElement>('button.chapter-ref')!;
     expect(ref.tagName).toBe('BUTTON');
     expect(ref.textContent).toBe('Alpha topic');
@@ -134,7 +135,8 @@ describe('marker rows and references', () => {
     expect(text(dialog)).toContain('Summary of alpha.');
     expect(text(dialog)).toContain('Done and filed.');
     expect(text(dialog)).toContain('One loose end');
-    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Show in chat', 'Resume']));
+    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Resume']));
+    expect(text(dialog)).not.toContain('Show in chat');
     await click(dialog.querySelector('button[aria-label="Close"]'));
     await act(async () => { await new Promise((r) => setTimeout(r, 160)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -154,31 +156,14 @@ describe('marker rows and references', () => {
 
   it('shows a card with problems quietly', async () => {
     coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'closed', { problems: ['badDate'] }), card('beta', 'open')] }));
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     expect(text(document.querySelector('.ch-card-problems'))).toContain('missing or invalid date');
   });
 });
 
-describe('folding', () => {
-  it('folds a closed chapter that is not the current one into one line with its summary, and a click unfolds it', async () => {
-    await mount(chat);
-    await flush();
-    const fold = $<HTMLButtonElement>('.ch-fold[data-slug="alpha"]')!;
-    expect(fold).not.toBeNull();
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
-    expect(text(fold)).toContain('Summary of alpha.');
-    expect($('.row-wrap[data-entry-id="e3"]')).toBeNull();
-    await click(fold);
-    expect($('.ch-fold')).toBeNull();
-    expect($('.row-wrap[data-entry-id="e3"]')).not.toBeNull();
-    expect($('.ch-marker[data-slug="alpha"]')).not.toBeNull();
-    expect($('.ch-marker-fold')).not.toBeNull();
-    await click($('.ch-marker-fold'));
-    expect($('.ch-fold[data-slug="alpha"]')).not.toBeNull();
-  });
-
+describe('session divider', () => {
   it('keeps the session divider and its tooltip, and shows a date label', async () => {
     await mount(chat);
     const label = $<HTMLElement>('.session-label')!;
@@ -191,63 +176,52 @@ describe('folding', () => {
   });
 });
 
-describe('index', () => {
-  it('opens on hover with the sections, and closes on leaving', async () => {
-    await mount(chat);
+describe('no index, states or folding', () => {
+  const states = ['Waiting on you', 'Open', 'Closed'];
+  const labels = (): string[] => all('*').filter((el) => el.children.length === 0).map((el) => text(el).trim());
+
+  it('shows no chip, tick, strip or fold row, and no state words in the chapter UI', async () => {
+    coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'closed', { pending: ['ACME-A1'] }), card('beta', 'waiting', { pending: ['ACME-A2'] })] }));
+    await mount(chat, new Set(['ACME-A2']));
     await flush();
-    expect($('.ch-panel')).toBeNull();
-    expect($('.ch-strip')!.getAttribute('aria-label')).toBe('Chapters');
-    expect(all('.ch-tick')).toHaveLength(2);
-    await hover($('.ch-index')!);
-    const heads = all('.ch-sec-head').map((h) => h.firstElementChild!.textContent);
-    expect(heads[0]).toBe('Open');
-    expect(heads.some((h) => h!.startsWith('Closed') || h!.startsWith('Earlier'))).toBe(true);
-    expect(all('.ch-sec')).toHaveLength(heads.length);
+    for (const sel of ['.ch-chip', '.ch-tick', '.ch-strip', '.ch-index', '.ch-panel', '.ch-fold', '.ch-dot', '.ch-marker-fold']) expect($(sel), sel).toBeNull();
+    const found = labels();
+    for (const w of states) expect(found, w).not.toContain(w);
+    expect(found.some((l) => l.startsWith('Earlier:'))).toBe(false);
   });
 
-  it('opens from the strip with the keyboard, moves with the arrows, and Esc closes it and gives focus back', async () => {
-    coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'open'), card('beta', 'open')] }));
+  it('renders every message of a closed topic', async () => {
+    coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'closed'), card('beta', 'open')] }));
     await mount(chat);
     await flush();
-    const strip = $<HTMLButtonElement>('.ch-strip')!;
-    strip.focus();
-    await click(strip);
-    expect($('.ch-panel')).not.toBeNull();
-    const rows = all<HTMLButtonElement>('[data-ch-row]');
-    expect(rows).toHaveLength(2);
-    expect(document.activeElement).toBe(rows[0]);
-    await key(rows[0], 'ArrowDown');
-    expect(document.activeElement).toBe(rows[1]);
-    await key(rows[1], 'ArrowUp');
-    expect(document.activeElement).toBe(rows[0]);
-    await key(document, 'Escape');
-    expect($('.ch-panel')).toBeNull();
-    expect(document.activeElement).toBe(strip);
+    for (const id of ['e1', 'e2', 'e3', 'e5', 'e6']) expect($(`.row-wrap[data-entry-id="${id}"]`), id).not.toBeNull();
+    expect($('.ch-fold')).toBeNull();
   });
 
-  it('a row of an open chapter scrolls to it and tints it; a closed one opens the card and X returns focus to the strip', async () => {
+  it('renders a marker as a divider with the title and the date only', async () => {
     await mount(chat);
     await flush();
-    await hover($('.ch-index')!);
-    const open = all<HTMLButtonElement>('[data-ch-row]').find((b) => b.dataset.slug === 'beta')!;
-    await click(open);
-    expect($('.row-wrap.flash[data-entry-id="e6"]')).not.toBeNull();
-    expect($('.ch-panel')).toBeNull();
+    const marker = $('.ch-marker[data-slug="alpha"]')!;
+    expect(marker.querySelector('button')).toBeNull();
+    expect(Array.from(marker.children).map((c) => c.className)).toEqual(['ch-marker-title', 'ch-date']);
+    expect(text(marker.querySelector('.ch-marker-title'))).toBe('Alpha topic');
+    expect(text(marker.querySelector('.ch-date'))).not.toBe('');
+  });
 
-    await hover($('.ch-index')!);
-    const closed = all<HTMLButtonElement>('[data-ch-row]').find((b) => b.dataset.slug === 'alpha')!;
-    await click(closed);
-    const dialog = document.querySelector('[role="dialog"]')!;
-    expect(text(dialog)).toContain('Alpha topic');
-    await click(dialog.querySelector('button[aria-label="Close"]'));
-    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
-    expect(document.activeElement).toBe($('.ch-strip'));
+  it('also shows a backfilled topic as a plain divider', async () => {
+    coa.getChapters.mockResolvedValue(info({ cards: [], backfillChapters: [{ slug: 'old-topic', title: 'Old topic', startEntryId: 'e1', source: 'backfill' }] }));
+    await mount(chat);
+    await flush();
+    const marker = $('.ch-marker[data-slug="old-topic"]')!;
+    expect(text(marker.querySelector('.ch-marker-title'))).toBe('Old topic');
+    expect(marker.querySelector('button')).toBeNull();
+    expect($('.ch-chip')).toBeNull();
   });
 });
 
 describe('resume', () => {
   it('Resume on the card focuses the composer with a removable chip; the send goes through resumeChapter, and nothing is sent while the box is empty', async () => {
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
@@ -262,7 +236,7 @@ describe('resume', () => {
   });
 
   it('a plain send still uses send, and the chip can be removed', async () => {
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
@@ -276,7 +250,7 @@ describe('resume', () => {
 
   it('gives the text and the chip back when the resume is refused', async () => {
     coa.resumeChapter.mockResolvedValue({ ok: false, reason: 'badSlug' });
-    await mount(chat);
+    await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
@@ -303,7 +277,6 @@ describe('old messages', () => {
   const expandAlpha = async () => {
     await mount(chat);
     await flush();
-    await click($('.ch-fold[data-slug="alpha"]'));
   };
 
   it('shows Copy and Reply on a message from an earlier session, and none on this session', async () => {
@@ -367,15 +340,13 @@ describe('pending links', () => {
 });
 
 describe('backfill', () => {
-  it('offers one quiet banner and the same line in the panel; nothing is estimated or started before a click', async () => {
+  it('offers one quiet banner; nothing is estimated or started before a click', async () => {
     await mount(chat);
     await flush();
     const banner = $('.ch-notice.banner')!;
     expect(text(banner)).toContain('Add chapters to your earlier chat');
     expect(coa.estimateChapterBackfill).not.toHaveBeenCalled();
     expect(coa.startChapterBackfill).not.toHaveBeenCalled();
-    await hover($('.ch-index')!);
-    expect(text($('.ch-panel .ch-notice.panel'))).toContain('Add chapters to your earlier chat');
   });
 
   it('opens a dialog with the estimate, re-estimates on "The whole chat", and Start calls the API with the chosen range', async () => {
@@ -458,11 +429,10 @@ describe('backfill', () => {
 });
 
 describe('department chats', () => {
-  it('asks for no chapters and shows no strip or marker', async () => {
+  it('asks for no chapters and shows no marker', async () => {
     root = createRoot(host);
     await act(async () => root!.render(createElement(ThreadView, { ...props(chat), isCos: false, threadId: 'tab:x' as const })));
     expect(coa.getChapters).not.toHaveBeenCalled();
-    expect($('.ch-index')).toBeNull();
     expect($('.ch-marker')).toBeNull();
     expect($('.old-actions')).toBeNull();
   });

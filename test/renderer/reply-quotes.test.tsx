@@ -98,12 +98,14 @@ describe('reply quotes', () => {
   });
 
   it('scrolls to the message in a short chat', async () => {
-    const scrolled: string[] = [];
-    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { scrolled.push(this.dataset.entryId ?? ''); };
     const root = await mount(chat);
+    const body = host.querySelector<HTMLElement>('.thread-body')!;
+    const rect = (top: number) => ({ top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    rowOf('u2')!.getBoundingClientRect = () => rect(300);
+    body.getBoundingClientRect = () => rect(0);
+    const to = vi.spyOn(body, 'scrollTo');
     await act(async () => quotes()[1].click());
-    expect(scrolled).toEqual(['u2']);
-    delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollIntoView;
+    expect(to.mock.calls[0][0]).toMatchObject({ top: 276 });
     act(() => root.unmount());
   });
 

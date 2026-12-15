@@ -138,12 +138,61 @@ describe('parseThreadCard', () => {
   });
 });
 
+describe('parseThreadCard schema thread/2', () => {
+  const V2 = (extra: string, schema = 'thread/2') => `---\nschema: ${schema}\ntitle: T\nopened: 2026-12-01\nupdated: 2026-12-02\n${extra}---\n\nBody.\n`;
+  it('still reads a thread/1 card as before', () => {
+    const c = parseThreadCard('beta-pricing', GOOD);
+    expect(c).toMatchObject({ schema: 'thread/1', state: 'waiting', theme: 'Pricing', problems: [] });
+    expect(c.line).toBeUndefined();
+  });
+  it('reads line, line_as_of and resumed_from with no state and no problems', () => {
+    const c = parseThreadCard('t', V2('line: You chose the flat price.\nline_as_of: 2026-12-02\nresumed_from: older-topic\n'));
+    expect(c).toMatchObject({ schema: 'thread/2', line: 'You chose the flat price.', lineAsOf: '2026-12-02', resumedFrom: 'older-topic', problems: [] });
+    expect(c.state).toBeUndefined();
+  });
+  it('reads a thread/2 card with none of the new fields', () => {
+    expect(parseThreadCard('t', V2(''))).toMatchObject({ schema: 'thread/2', problems: [] });
+  });
+  it('drops a bad line and notes badLine', () => {
+    for (const raw of ["line: ''\n", `line: ${'x'.repeat(201)}\n`, 'line: "a\\nb"\n', 'line: "a\\rb"\n', 'line: 5\n', 'line: [a]\n']) {
+      const c = parseThreadCard('t', V2(raw));
+      expect(c.problems, raw).toEqual(['badLine']);
+      expect(c.line).toBeUndefined();
+    }
+    expect(parseThreadCard('t', V2(`line: ${'x'.repeat(200)}\n`))).toMatchObject({ problems: [] });
+  });
+  it('drops a bad resumed_from and notes badResumedFrom', () => {
+    for (const raw of ['resumed_from: Bad Slug\n', 'resumed_from: 7\n', 'resumed_from: -x\n']) {
+      const c = parseThreadCard('t', V2(raw));
+      expect(c.problems, raw).toEqual(['badResumedFrom']);
+      expect(c.resumedFrom).toBeUndefined();
+    }
+  });
+  it('drops a bad line_as_of and reuses badDate', () => {
+    for (const raw of ['line_as_of: 2026-02-31\n', 'line_as_of: yesterday\n', 'line_as_of: 12\n']) {
+      const c = parseThreadCard('t', V2(raw));
+      expect(c.problems, raw).toEqual(['badDate']);
+      expect(c.lineAsOf).toBeUndefined();
+    }
+  });
+  it('still flags an unknown schema', () => {
+    expect(parseThreadCard('t', V2('', 'thread/3')).problems).toContain('unknownSchema');
+  });
+  it('accepts state, closed, pending, theme and a Still open section as inert fields', () => {
+    const c = parseThreadCard('t', V2('theme: X\nstate: closed\nclosed: 2026-12-02\npending:\n  - ACME-A1\n').replace('Body.', '## Still open\n\n- one\n'));
+    expect(c.problems).toEqual([]);
+    expect(c).toMatchObject({ theme: 'X', state: 'closed', closed: '2026-12-02', pending: ['ACME-A1'], stillOpen: ['one'] });
+  });
+});
+
 describe('writeBackfillCard', () => {
-  const input = { slug: 'old-topic', title: 'Old topic', theme: 'Work', state: 'closed' as const, summary: 'It was about something.', whereItStands: 'Finished.', stillOpen: ['Nothing'], date: '2026-11-02' };
+  const input = { slug: 'old-topic', title: 'Old topic', line: 'You settled the topic.', lineAsOf: '2026-11-02', resumedFrom: 'older-topic', summary: 'It was about something.', whereItStands: 'Finished.', date: '2026-11-02' };
   it('writes a card the reader accepts, with source backfill and the entry date', () => {
     expect(writeBackfillCard(hq, input)).toBe('written');
     const [c] = readThreadCards(hq);
-    expect(c).toMatchObject({ slug: 'old-topic', title: 'Old topic', theme: 'Work', state: 'closed', opened: '2026-11-02', updated: '2026-11-02', closed: '2026-11-02', source: 'backfill', summary: 'It was about something.', problems: [] });
+    expect(c).toMatchObject({ slug: 'old-topic', title: 'Old topic', schema: 'thread/2', line: 'You settled the topic.', lineAsOf: '2026-11-02', resumedFrom: 'older-topic', opened: '2026-11-02', updated: '2026-11-02', source: 'backfill', summary: 'It was about something.', problems: [] });
+    expect(c.state).toBeUndefined();
+    expect(c.closed).toBeUndefined();
     expect(c.pending).toBeUndefined();
     expect(fs.readdirSync(threads())).toEqual(['old-topic.md']); // no temporary file left
   });
@@ -169,13 +218,21 @@ describe('writeBackfillCard', () => {
     expect(writeBackfillCard(hq, input)).not.toBe('written');
     expect(fs.readFileSync(path.join(tmp, 'target.md'), 'utf8')).toBe('x');
   });
-  it('keeps the body under 400 words and an open state without a closed date', () => {
-    const text = backfillCardText({ ...input, state: 'open', summary: 'word '.repeat(900), whereItStands: 'w '.repeat(900), stillOpen: Array.from({ length: 20 }, () => 'item '.repeat(100)) });
+  it('keeps the body under 400 words and writes no state or closed date', () => {
+    const text = backfillCardText({ ...input, summary: 'word '.repeat(900), whereItStands: 'w '.repeat(900) });
     const c = parseThreadCard('old-topic', text);
     expect(c.words).toBeLessThanOrEqual(400);
     expect(c.problems).toEqual([]);
     expect(c.closed).toBeUndefined();
-    expect(c.stillOpen.length).toBeLessThanOrEqual(6);
+    expect(c.stillOpen).toEqual([]);
+  });
+  it('writes a minimal valid card from a bare input', () => {
+    const text = backfillCardText({ slug: 'bare', title: 'Bare', date: '2026-11-02' });
+    expect(text).toContain('schema: thread/2');
+    expect(text).not.toMatch(/state:|theme:|closed:|pending:|Still open/);
+    expect(parseThreadCard('bare', text)).toMatchObject({ schema: 'thread/2', problems: [] });
+    const withLine = parseThreadCard('bare', backfillCardText({ slug: 'bare', title: 'Bare', date: '2026-11-02', line: 'You parked it.', lineAsOf: '2026-11-02' }));
+    expect(withLine).toMatchObject({ line: 'You parked it.', lineAsOf: '2026-11-02', problems: [] });
   });
 });
 
