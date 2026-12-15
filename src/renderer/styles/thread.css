@@ -261,7 +261,7 @@
 .msg-image-btn { display: block; padding: 0; border: 0; background: transparent; border-radius: var(--r-m); cursor: zoom-in; }
 .msg-image-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 /* The lightbox: a fade only (the fade tokens shorten under reduced motion). */
-.lightbox { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); background: color-mix(in srgb, var(--bg) 94%, transparent); cursor: zoom-out; }
+.lightbox { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); background: var(--bg); cursor: zoom-out; }
 .lightbox[data-state='open'] { animation: coa-fade-in var(--fade) var(--ease-draw) both; }
 .lightbox[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; }
 .lightbox-box { display: flex; align-items: center; justify-content: center; max-width: 100%; max-height: 100%; }
