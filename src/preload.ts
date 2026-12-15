@@ -10,7 +10,7 @@ const methods = [
   'getHealth', 'sync', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'openExternal',
   'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'connectCatalog', 'addConnectorToClaudeAi', 'refreshConnectors', 'setClaudeAiConnectorOff', 'readDecision',
   'getChapters', 'estimateChapterBackfill', 'startChapterBackfill', 'pauseChapterBackfill', 'dismissChapterBackfill', 'resumeChapter',
-  'setupData', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
+  'setupData', 'installSetupPlugin', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
   'getUsage', 'refreshUsage', 'setWaitingFocusAvailable', 'setNeedsInputCount',
   'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'readSkillFileForEdit', 'saveSkillFile', 'writeNewSkill', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'revealSkill', 'getRequiredPlugins', 'setPluginEnabled', 'deletePendingSkill', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',

@@ -15,8 +15,13 @@ export type RequirementId = PrereqId | 'github';
 export interface PluginReady {
   ok: boolean;
   error: string | null;
-  code?: SetupDataErrorCode | 'check';
+  code?: PluginFailCode;
+  /** The app is installing the add-on by itself: a neutral "Getting the add-on ready…", no error, no retry. */
+  installing?: boolean;
 }
+
+/** Why the add-on row failed: a read cause, a failed check, or the result of the automatic install. */
+export type PluginFailCode = SetupDataErrorCode | 'check' | 'offline' | 'installFailed';
 
 export interface RequirementInput {
   prereq: PrereqStatus;
@@ -51,15 +56,20 @@ export interface Requirement {
   retry?: boolean;
   /** The raw technical reason of a failed add-on row, shown behind "Show details" and copied by "Copy details". */
   detail?: string | null;
+  /** The failed add-on row also offers "Download the app" (a copy of the app that cannot set the add-on up by itself). */
+  download?: boolean;
 }
 
 /** The text key of a failed add-on row by cause. Claude Code causes never reach it (the row waits for Claude Code first). */
 export function pluginFailedKey(code: PluginReady['code']): string {
-  return code === 'missing' ? 'req.plugin.missing' : code === 'check' ? 'req.plugin.check' : 'req.plugin.unreadable';
+  if (code === 'offline') return 'req.plugin.offline';
+  if (code === 'installFailed' || code === 'missing') return 'req.plugin.installFailed';
+  return code === 'check' ? 'req.plugin.check' : 'req.plugin.unreadable';
 }
 
 export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
 export const CLAUDE_UPDATE_URL = 'https://code.claude.com/docs/en/setup#update-claude-code';
+export const APP_DOWNLOAD_URL = 'https://ceo-of-agents.github.io';
 export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
 
 function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update'> {
@@ -86,7 +96,7 @@ function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' 
   return { textKey: 'req.git.missing', textVars: {}, link: null };
 }
 
-function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude' | 'retry' | 'detail'> {
+function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude' | 'retry' | 'detail' | 'download'> {
   const { prereq: p, pluginAction } = i;
   if (i.pluginReady !== undefined) {
     // Without a working Claude Code the add-on cannot be read, and whatever error that gives is not the add-on's.
@@ -94,7 +104,12 @@ function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars
     if (fit !== 'ok') return { textKey: fit === 'missing' ? 'prereq.plugin.waiting' : 'req.plugin.waitingUpdate', textVars: {}, mark: 'waiting', statusKey: 'req.plugin.waitsForClaude', waitsOnClaude: true };
     if (i.pluginReady === null) return { textKey: 'prereq.plugin.reading', textVars: {}, mark: 'checking' };
     if (i.pluginReady.ok) return { textKey: 'req.plugin.ready', textVars: {}, mark: 'done' };
-    return { textKey: pluginFailedKey(i.pluginReady.code), textVars: {}, mark: 'failed', retry: true, detail: i.pluginReady.error || null };
+    if (i.pluginReady.installing) return { textKey: 'req.plugin.installing', textVars: {}, mark: 'checking' };
+    const code = i.pluginReady.code;
+    const textKey = pluginFailedKey(code);
+    // No connection: nothing to copy and nothing to download, only Try again once it is back.
+    if (code === 'offline') return { textKey, textVars: {}, mark: 'failed', retry: true, detail: null };
+    return { textKey, textVars: {}, mark: 'failed', retry: true, detail: i.pluginReady.error || null, ...(code === 'installFailed' || code === 'missing' ? { download: true } : {}) };
   }
   const mark = prereqMark('plugin', p, i.signIn, pluginAction, i.rechecking);
   const plugin = p.plugin;

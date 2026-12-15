@@ -15,14 +15,15 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
-import { bundledPlugin, findPluginDirOrBundled } from '../system/bundled-plugin';
-import { readSetupData } from './plugin-data';
+import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
+import { installPlugin, invalidatePluginList } from '../system/plugin';
+import { findPluginDir, readSetupData } from './plugin-data';
 
 export interface SetupManagerDeps {
   /** The app's data folder: the thread log of a run lives in `<dataDir>/setup/` while it runs. */
@@ -131,31 +132,65 @@ export class SetupManager {
     sweepAnswersDirs(os.tmpdir(), Date.now());
   }
 
-  /**
-   * The plugin's catalog and gates, or an error with its cause. A copy that cannot be read does not hide a good bundled
-   * copy: the bundled one is tried before giving up.
-   */
-  async data(): Promise<SetupData | SetupDataError> {
+  /** Claude Code's path as `data()` resolves it, or the error to return. */
+  private resolveClaude(): { claude: string } | { error: string; code: 'claude' } {
     const status = this.d.claudeStatus?.() ?? null;
     if (status?.found && !status.supported) return { error: claudeUnsupportedText(status), code: 'claude' };
     const claude = this.d.claudePath() ?? (status?.found ? status.path : null);
-    if (!claude) return { error: t('claude.missing'), code: 'claude' };
+    return claude ? { claude } : { error: t('claude.missing'), code: 'claude' };
+  }
+
+  /**
+   * The plugin's catalog and gates, or an error with its cause. The newer of the installed and the bundled copy is read
+   * first (the installed one wins a tie, the development folder always comes first); a copy that cannot be read does not
+   * hide a good one: the next is tried before giving up, and the error is the first copy's.
+   */
+  async data(): Promise<SetupData | SetupDataError> {
+    const c = this.resolveClaude();
+    if (!('claude' in c)) return c;
     try {
-      const found = await findPluginDirOrBundled(claude, this.d.runner);
-      if (!found) return { error: t('setup.err.noPlugin'), code: 'missing' };
-      try {
-        return readSetupData(found.dir);
-      } catch (e) {
-        const bundled = bundledPlugin();
-        if (!bundled || bundled.dir === found.dir) throw e;
+      const candidates = pluginCandidates(await findPluginDir(c.claude, this.d.runner), bundledPlugin(), !!DEV.pluginDir);
+      if (candidates.length === 0) return { error: t('setup.err.noPlugin'), code: 'missing' };
+      let first: unknown = null;
+      for (const cand of candidates) {
         try {
-          return readSetupData(bundled.dir);
-        } catch {
-          throw e;
+          return readSetupData(cand.dir);
+        } catch (e) {
+          first ??= e;
         }
       }
+      throw first;
     } catch (e) {
       return { error: t('setup.err.dataRead', { reason: String((e as Error).message || e) }), code: 'unreadable' };
+    }
+  }
+
+  private installing: Promise<SetupPluginInstall> | null = null;
+
+  /**
+   * Installs the add-on when the wizard found none. No org folder exists yet, so it goes in for this user (the usual
+   * install), not into a project. Calls made together share one run. Never throws.
+   */
+  installPlugin(): Promise<SetupPluginInstall> {
+    this.installing ??= this.runInstall().finally(() => {
+      this.installing = null;
+    });
+    return this.installing;
+  }
+
+  private async runInstall(): Promise<SetupPluginInstall> {
+    try {
+      const c = this.resolveClaude();
+      if (!('claude' in c)) return { ok: false, offline: false, error: t('claude.missing'), detail: null };
+      const res = await installPlugin(c.claude, os.tmpdir(), this.d.runner, 'user');
+      if (res.ok) {
+        invalidatePluginList();
+        return { ok: true };
+      }
+      return { ok: false, offline: !!res.offline, error: res.error ?? '', detail: res.detail ?? res.error ?? null };
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e);
+      return { ok: false, offline: false, error: text, detail: text };
     }
   }
 

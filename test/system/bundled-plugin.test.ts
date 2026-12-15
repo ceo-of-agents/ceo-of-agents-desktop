@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BUNDLED_PLUGIN_ENV, bundledPlugin, findBundledPlugin, findPluginDirOrBundled, initBundledPlugin } from '../../src/main/system/bundled-plugin';
+import { BUNDLED_PLUGIN_ENV, bundledPlugin, findBundledPlugin, findPluginDirOrBundled, initBundledPlugin, pluginCandidates } from '../../src/main/system/bundled-plugin';
 import { mockRunner, ok } from './helpers';
 
 let root: string;
@@ -70,14 +70,40 @@ describe('bundledPlugin and findPluginDirOrBundled', () => {
     writePlugin(path.join(root, 'p'), '0.29.0');
     expect(bundledPlugin()?.version).toBe('0.28.0');
   });
-  it('falls back to the bundled copy only when no installed copy is found', async () => {
+  it('uses the bundled copy when none is installed or the installed one is older', async () => {
     writePlugin(path.join(root, 'bundled'), '0.28.0');
     process.env[BUNDLED_PLUGIN_ENV] = path.join(root, 'bundled');
     const none = mockRunner(() => ok('[]'));
     expect(await findPluginDirOrBundled('/c', none.runner)).toEqual({ dir: path.join(root, 'bundled'), version: '0.28.0' });
     const installed = path.join(root, 'installed');
     writePlugin(installed, '0.20.0');
-    const one = mockRunner(() => ok(JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.20.0', installPath: installed }])));
-    expect(await findPluginDirOrBundled('/c', one.runner)).toEqual({ dir: installed, version: '0.20.0' });
+    const old = mockRunner(() => ok(JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.20.0', installPath: installed }])));
+    expect(await findPluginDirOrBundled('/c', old.runner)).toEqual({ dir: path.join(root, 'bundled'), version: '0.28.0' });
+    writePlugin(installed, '0.28.0');
+    const equal = mockRunner(() => ok(JSON.stringify([{ id: 'ceo-of-agents@ceo-of-agents', version: '0.28.0', installPath: installed }])));
+    expect(await findPluginDirOrBundled('/c', equal.runner)).toEqual({ dir: installed, version: '0.28.0' });
+  });
+});
+
+describe('pluginCandidates', () => {
+  const at = (dir: string, version: string) => ({ dir, version });
+  it('an older installed copy loses to a newer bundled one, which comes first', () => {
+    expect(pluginCandidates(at('/i', '0.20.0'), at('/b', '0.28.0'))).toEqual([at('/b', '0.28.0'), at('/i', '0.20.0')]);
+    expect(pluginCandidates(at('/i', ''), at('/b', '0.1.0'))[0].dir).toBe('/b');
+  });
+  it('an equal or newer installed copy comes first', () => {
+    expect(pluginCandidates(at('/i', '0.28.0'), at('/b', '0.28.0')).map((c) => c.dir)).toEqual(['/i', '/b']);
+    expect(pluginCandidates(at('/i', '0.30.0'), at('/b', '0.28.0')).map((c) => c.dir)).toEqual(['/i', '/b']);
+  });
+  it('lists a folder once', () => {
+    expect(pluginCandidates(at('/x', '0.1.0'), at('/x', '0.2.0'))).toHaveLength(1);
+  });
+  it('the development folder stays first', () => {
+    expect(pluginCandidates(at('/dev', '0.1.0'), at('/b', '0.28.0'), true).map((c) => c.dir)).toEqual(['/dev', '/b']);
+  });
+  it('null cases', () => {
+    expect(pluginCandidates(null, null)).toEqual([]);
+    expect(pluginCandidates(at('/i', '1.0.0'), null)).toEqual([at('/i', '1.0.0')]);
+    expect(pluginCandidates(null, at('/b', '1.0.0'))).toEqual([at('/b', '1.0.0')]);
   });
 });

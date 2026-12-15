@@ -146,6 +146,9 @@ export interface SetupDataError {
   code: SetupDataErrorCode;
 }
 
+/** The result of installing the add-on from the wizard's Get ready screen. */
+export type SetupPluginInstall = { ok: true } | { ok: false; offline: boolean; error: string; detail: string | null };
+
 export interface SetupData {
   pluginVersion: string;
   catalog: CatalogEntry[];

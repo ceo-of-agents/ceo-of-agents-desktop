@@ -14,6 +14,8 @@ export interface PluginActionResult {
   error: string | null;
   /** The failed command's own output (short), for the expandable Details. */
   detail?: string | null;
+  /** The failure looks like a missing internet connection (see `isOfflineFailure`). */
+  offline?: boolean;
 }
 
 export interface PluginStatusOptions {
@@ -269,16 +271,26 @@ function lastLines(s: string, n = 4): string {
   return s.trim().split('\n').filter(Boolean).slice(-n).join('\n');
 }
 
-function failure(message: string, stderr: string, stdout = ''): PluginActionResult {
+// Narrow on purpose: only wording that means "no connection", so another failure is never called one.
+const OFFLINE_RE = /ENOTFOUND|EAI_AGAIN|getaddrinfo|Could not resolve host|Network is unreachable|ENETUNREACH|ECONNREFUSED|ETIMEDOUT|Connection timed out|Failed to connect to|fetch failed/i;
+
+/** True when a command's output says the computer has no connection (DNS, unreachable network, refused or timed-out connection). */
+export function isOfflineFailure(text: string): boolean {
+  return OFFLINE_RE.test(text);
+}
+
+function failure(message: string, stderr: string, stdout = '', error = ''): PluginActionResult {
   const tail = lastLines(stderr) || lastLines(stdout);
-  return { ok: false, error: tail ? `${message}\n${tail}` : message };
+  const res: PluginActionResult = { ok: false, error: tail ? `${message}\n${tail}` : message };
+  if (isOfflineFailure(`${stderr}\n${stdout}\n${error}`)) res.offline = true;
+  return res;
 }
 
 // Claude Code's own wording when it needs a yes the app cannot give (a non-interactive run). Narrow on purpose: bare words
 // such as "accept" or "-y" also appear in unrelated errors (SSH host key text, git usage).
 const CONFIRM_RE = /confirmation required|requires? confirmation|\bconfirm\b.*(?:\(y\/n\)|\[y\/n\])|pass -y|--yes\b|not a TTY|no TTY|marketplace-declared/i;
 
-export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run): Promise<PluginActionResult> {
+export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run, scope: 'project' | 'user' = 'project'): Promise<PluginActionResult> {
   const list = await runner(claudePath, ['plugin', 'marketplace', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
   let has = false;
   try {
@@ -289,14 +301,14 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   }
   if (!has) {
     const add = await runner(claudePath, ['plugin', 'marketplace', 'add', PLUGIN_MARKETPLACE_SOURCE], { cwd: hqPath, timeoutMs: LONG });
-    if (add.code !== 0 || add.error) return failure(t('plugin.err.addSource'), add.stderr, add.stdout);
+    if (add.code !== 0 || add.error) return failure(t('plugin.err.addSource'), add.stderr, add.stdout, add.error ?? '');
   }
-  const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', 'project'], { cwd: hqPath, timeoutMs: LONG });
+  const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', scope], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
     if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
-      return failure(t('plugin.err.installConfirm', { terminal: terminalName() }), inst.stderr, inst.stdout);
+      return failure(t('plugin.err.installConfirm', { terminal: terminalName() }), inst.stderr, inst.stdout, inst.error ?? '');
     }
-    return failure(t('plugin.err.install'), inst.stderr, inst.stdout);
+    return failure(t('plugin.err.install'), inst.stderr, inst.stdout, inst.error ?? '');
   }
   return { ok: true, error: null };
 }
