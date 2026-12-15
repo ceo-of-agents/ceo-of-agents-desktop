@@ -514,6 +514,9 @@ export class ClaudeSession extends EventEmitter {
           this.cancelQueuedOk = ev.capabilities.includes('interrupt_cancel_queued_v1');
           this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers);
           break;
+        case 'permission-mode':
+          this.emit('permission-mode', ev.mode, ev.offBy);
+          break;
         case 'text-delta':
           this.cancelEmptyHeld();
           // Between turns the text is kept too (not streamed): a turn Claude Code starts on its own ends as an aside.

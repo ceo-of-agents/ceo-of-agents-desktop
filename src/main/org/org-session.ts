@@ -1016,7 +1016,7 @@ export class OrgSession {
   }
 
   /** What the header shows: the values for the next turn, the chat's choice, what "org default" is, and whether a change is waiting. */
-  private runInfo(threadId: ThreadId, agent: string | null): Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels'> {
+  private runInfo(threadId: ThreadId, agent: string | null): Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels' | 'startedMode'> {
     const next = this.runFor(agent, threadId);
     return {
       model: next.model,
@@ -1027,6 +1027,7 @@ export class OrgSession {
       modelTiers: this.deps.settings().modelTiers,
       permissionMode: this.deps.settings().permissionMode,
       seenModels: this.deps.seenModels?.list() ?? [],
+      startedMode: this.runs.get(threadId)?.permissionMode ?? null,
     };
   }
 

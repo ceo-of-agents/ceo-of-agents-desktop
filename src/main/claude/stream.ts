@@ -30,6 +30,8 @@ export type ClaudeEvent =
    * `uuid`): `queued`, `started` (the turn that handles it began, or it was absorbed into the running turn), `completed`.
    */
   | { kind: 'command'; uuid: string; state: string }
+  /** The permission mode Claude Code reports (`init`, or a `system`/`status` message); `offBy`: why auto mode is off (`auto_mode_off_by` of init), null when not said. */
+  | { kind: 'permission-mode'; mode: string; offBy: string | null }
   /** Any other streaming event of the model (a message starts, thinking): the session is visibly working. */
   | { kind: 'activity' }
   /** A sub-agent message went by (never its content): the agent with this Agent call id is alive. `agentId`: its `agent_id` (a resumed agent's lines still carry the original Agent call id). */
@@ -153,7 +155,7 @@ export class StreamParser {
     }
     switch (msg.type) {
       case 'system':
-        return parseSystem(msg, this.topTasks);
+        return [...parseSystem(msg, this.topTasks), ...permissionModeEvents(msg)];
       case 'stream_event': {
         const ev = msg.event;
         if (!isObj(ev)) return [];
@@ -218,6 +220,17 @@ export class StreamParser {
         return [];
     }
   }
+}
+
+/** The permission-mode event of an `init` or `status` system message, if it carries one. Never throws. */
+function permissionModeEvents(msg: Json): ClaudeEvent[] {
+  const mode = typeof msg.permissionMode === 'string' ? msg.permissionMode.trim() : '';
+  if (msg.subtype === 'init') {
+    const off = typeof msg.auto_mode_off_by === 'string' ? msg.auto_mode_off_by.trim().slice(0, 100) : '';
+    return mode || off ? [{ kind: 'permission-mode', mode, offBy: off || null }] : [];
+  }
+  if (msg.subtype === 'status' && mode) return [{ kind: 'permission-mode', mode, offBy: null }];
+  return [];
 }
 
 function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {

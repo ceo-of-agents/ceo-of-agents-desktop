@@ -17,7 +17,7 @@ export const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const NEW_SESSION_AFTER_MINUTES = [15, 30, 60, 120, 240, 0];
 /** Context size (tokens) at which the CoS thread continues in a new session (0: never). */
 export const RENEW_SESSION_AT_TOKENS = [50000, 100000, 150000, 200000, 400000, 0];
-export const DEFAULTS = { permissionMode: 'default' as PermissionMode, effort: 'high' as EffortLevel, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000 };
+export const DEFAULTS = { permissionMode: 'auto' as PermissionMode, effort: 'high' as EffortLevel, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000 };
 
 const isMode = (v: unknown): v is PermissionMode => MODES.includes(v as PermissionMode);
 const isEffort = (v: unknown): v is EffortLevel => EFFORTS.includes(v as EffortLevel);

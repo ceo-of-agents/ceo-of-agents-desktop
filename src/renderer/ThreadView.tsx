@@ -22,7 +22,7 @@ import { dragHasFiles, draftImages, imageFilesFromPaste, ipcErrorText, readImage
 import { AlertCircle, ArrowDown, ArrowRightLeft, ArrowUp, Check, ChevronRight, Paperclip, X } from './icons';
 import { CopyButton } from './CopyButton';
 import { AutoModeConfirm } from './AutoModeConfirm';
-import { PERMISSION_MODES, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
+import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
 import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
@@ -1689,6 +1689,13 @@ export function ThreadView(p: Props) {
                   ))}
                 </QuietSelect>
                 {runPendingNote(thread) && <span className="muted small">{runPendingNote(thread)}</span>}
+                {!runPendingNote(thread) && autoModeFallback(thread) && (
+                  <Tooltip label={autoModeFallbackReason(thread)} placement="top">
+                    <span className="muted small" tabIndex={0} aria-label={`${t('thread.autoOff.note')}. ${autoModeFallbackReason(thread)}`}>
+                      {t('thread.autoOff.note')}
+                    </span>
+                  </Tooltip>
+                )}
               </>
             ) : (
               runLabel(thread?.model, thread?.effort) && <span className="muted small">{runLabel(thread?.model, thread?.effort)}</span>

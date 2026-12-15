@@ -8,8 +8,12 @@ import { toRulePath } from '../src/main/claude/rules';
 const input = (over: Partial<ResolveInput> = {}): ResolveInput => ({ hqLocal: {}, hq: {}, user: {}, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, orgYamlModel: null, modelTiers: [], ...over });
 
 describe('resolveSettings', () => {
+  it('an explicit default mode in the hq local settings still wins (the off switch for auto mode)', () => {
+    expect(resolveSettings(input({ hqLocal: { permissionMode: 'default' } }))).toMatchObject({ permissionMode: 'default', permissionModeSource: 'hq-local' });
+  });
+
   it('falls back to the app defaults', () => {
-    expect(resolveSettings(input())).toMatchObject({ permissionMode: 'default', permissionModeSource: 'default', effort: 'high', effortSource: 'default', model: null, cosModel: null, cosModelSource: 'default', autoPush: true });
+    expect(resolveSettings(input())).toMatchObject({ permissionMode: 'auto', permissionModeSource: 'default', effort: 'high', effortSource: 'default', model: null, cosModel: null, cosModelSource: 'default', autoPush: true });
   });
   it('prefers hq local, then hq, then the user settings', () => {
     const r = resolveSettings(input({ hqLocal: { permissionMode: 'plan' }, hq: { permissionMode: 'auto', effort: 'low' }, user: { permissionMode: 'acceptEdits', effort: 'max' } }));

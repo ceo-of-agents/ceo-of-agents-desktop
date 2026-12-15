@@ -386,6 +386,12 @@ export interface ThreadState {
   permissionMode?: PermissionMode;
   /** The resolved model id of the latest init message of this chat (null until one arrived). */
   resolvedModel?: string | null;
+  /** The permission mode Claude Code last reported for this chat's live process (null until one arrived). */
+  modeInEffect?: string | null;
+  /** Why Claude Code turned auto mode off for the live process (`auto_mode_off_by`; sticky), null when it did not. */
+  autoOffBy?: string | null;
+  /** The permission mode the live process was started with (null when none runs). */
+  startedMode?: PermissionMode | null;
   /** Model ids the app has seen in init messages (any chat, any org), newest first. */
   seenModels?: string[];
   /** Commands the user runs with "!" in this chat that have not ended yet. */
