@@ -1,21 +1,18 @@
 // Pure formatting for the chat timeline. No DOM. Dates are local calendar dates as 'YYYY-MM-DD' strings;
 // everything is computed from the parts of the string, never from the machine's time zone.
+import { monthName as monthIntl } from './format';
 import { t, tn, type TimelineLocale } from './strings';
 
-const INTL_TAG: Record<TimelineLocale, string> = { en: 'en-US' };
-const intlTag = (locale: TimelineLocale): string => INTL_TAG[locale];
-
-function monthIntl(m0: number, locale: TimelineLocale, style: 'short' | 'long'): string {
-  return new Intl.DateTimeFormat(intlTag(locale), { month: style, timeZone: 'UTC' }).format(new Date(Date.UTC(2001, m0, 1)));
-}
-
 export function monthShort(m0: number, locale: TimelineLocale): string {
-  return monthIntl(m0, locale, 'short');
+  return monthIntl(m0, 'short', locale);
 }
 
 export function monthLong(m0: number, locale: TimelineLocale): string {
-  return monthIntl(m0, locale, 'long');
+  return monthIntl(m0, 'long', locale);
 }
+
+/** "9 Dec" (word order from the `format.dayMonth` string). */
+const dayMonth = (d: number, m0: number, locale: TimelineLocale): string => t('format.dayMonth', { day: d, month: monthShort(m0, locale) });
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -34,15 +31,15 @@ function parseDay(day: string): Ymd {
 export function fmtRange(start: string, end: string, locale: TimelineLocale): string {
   const a = parseDay(start);
   const b = parseDay(end);
-  if (a.y === b.y && a.m0 === b.m0 && a.d === b.d) return `${a.d} ${monthShort(a.m0, locale)}`;
-  if (a.y === b.y && a.m0 === b.m0) return `${a.d}-${b.d} ${monthShort(b.m0, locale)}`;
-  const first = `${a.d} ${monthShort(a.m0, locale)}${a.y !== b.y ? ` ${a.y}` : ''}`;
-  return `${first}-${b.d} ${monthShort(b.m0, locale)}`;
+  if (a.y === b.y && a.m0 === b.m0 && a.d === b.d) return dayMonth(a.d, a.m0, locale);
+  if (a.y === b.y && a.m0 === b.m0) return t('format.dayRangeMonth', { from: a.d, to: b.d, month: monthShort(b.m0, locale) });
+  const first = a.y !== b.y ? t('format.dayMonthYear', { day: a.d, month: monthShort(a.m0, locale), year: a.y }) : dayMonth(a.d, a.m0, locale);
+  return t('format.range', { from: first, to: dayMonth(b.d, b.m0, locale) });
 }
 
 export function fmtShortDate(day: string, locale: TimelineLocale): string {
   const a = parseDay(day);
-  return `${a.d} ${monthShort(a.m0, locale)}`;
+  return dayMonth(a.d, a.m0, locale);
 }
 
 export function weekRangeName(from: string, to: string, locale: TimelineLocale): string {
@@ -51,12 +48,12 @@ export function weekRangeName(from: string, to: string, locale: TimelineLocale):
 
 export function monthName(year: number, m0: number, todayYear: number, locale: TimelineLocale): string {
   const name = cap(monthLong(m0, locale));
-  return year === todayYear ? name : `${name} ${year}`;
+  return year === todayYear ? name : t('format.monthYear', { month: name, year });
 }
 
 export function quarterName(year: number, firstM0: number, lastM0: number, locale: TimelineLocale): string {
-  if (firstM0 === lastM0) return `${cap(monthLong(firstM0, locale))} ${year}`;
-  return `${cap(monthShort(firstM0, locale))}-${monthShort(lastM0, locale)} ${year}`;
+  if (firstM0 === lastM0) return t('format.monthYear', { month: cap(monthLong(firstM0, locale)), year });
+  return t('format.monthYear', { month: t('format.range', { from: cap(monthShort(firstM0, locale)), to: monthShort(lastM0, locale) }), year });
 }
 
 export function yearName(year: number): string {
@@ -65,7 +62,7 @@ export function yearName(year: number): string {
 
 export function yearSpan(firstM0: number, lastM0: number, locale: TimelineLocale): string {
   if (firstM0 === lastM0) return monthShort(firstM0, locale);
-  return `${monthShort(firstM0, locale)}-${monthShort(lastM0, locale)}`;
+  return t('format.range', { from: monthShort(firstM0, locale), to: monthShort(lastM0, locale) });
 }
 
 export function upToName(year: number): string {

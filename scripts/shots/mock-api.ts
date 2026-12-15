@@ -93,6 +93,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     setThreadRun: (orgId, threadId) => Promise.resolve(s.threads[`${orgId}|${threadId}`] ?? null),
     getTips: () => Promise.resolve(s.tip ? [s.tip] : []),
     dismissTip: done,
+    getUiLanguage: () => Promise.resolve({ setting: 'system', resolved: 'en', system: 'en', intl: 'en', available: [{ code: 'en', name: 'English' }] }),
+    setUiLanguage: () => Promise.resolve(null),
     getSettings: (orgId) => Promise.resolve(s.settingsByOrg?.[orgId] ?? s.settings),
     setSettings: (orgId) => Promise.resolve(s.settingsByOrg?.[orgId] ?? s.settings),
     applySettings: done,

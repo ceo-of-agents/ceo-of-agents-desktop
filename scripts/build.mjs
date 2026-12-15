@@ -1,11 +1,12 @@
 // Bundles the main process, the preload script, the MCP permission server, the renderer and its lazy icon set with esbuild.
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { localesEsbuildPlugin } from './locales-plugin.mjs';
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist/renderer', { recursive: true });
 
-const common = { bundle: true, sourcemap: true, logLevel: 'warning' };
+const common = { bundle: true, sourcemap: true, logLevel: 'warning', plugins: [localesEsbuildPlugin()] };
 const browser = { platform: 'browser', format: 'iife', target: 'chrome140', jsx: 'automatic', loader: { '.json': 'json' } };
 await Promise.all([
   build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'dist/main.js', platform: 'node', format: 'cjs', target: 'node22', external: ['electron'] }),

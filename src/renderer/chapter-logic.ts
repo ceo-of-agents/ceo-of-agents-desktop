@@ -2,6 +2,7 @@
 // separator tooltip. The rules of what a chapter is live in `shared/chapters.ts`; this file only shapes them for the screen.
 import { firstLiveMarkerIndex, lastSessionDivider, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
 import type { ThreadEntry } from '../shared/types';
+import { formatDayMonth } from '../shared/format';
 
 // ---------- marker ----------
 
@@ -51,7 +52,7 @@ export function dayHeading(day: string, now: Date): { kind: 'today' | 'yesterday
 /** "14 Dec" in the user's locale; empty for an invalid date. */
 export function shortDate(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  return Number.isNaN(d.getTime()) ? '' : formatDayMonth(d, 'short', false);
 }
 
 // ---------- backfill notice ----------

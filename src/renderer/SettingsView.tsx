@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ComponentType, type KeyboardEvent } from 'react';
 import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
+import { api } from './api';
+import { applyUiLanguageInfo, useUiLanguageInfo } from './ui-language';
 import { ChevronRight } from './icons';
 import { OrgIconOrInitials } from './OrgIcon';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
@@ -144,6 +146,43 @@ function OrgSwitcher({ orgs, orgId, onChange }: { orgs: OrgSummary[]; orgId: Org
   );
 }
 
+/** The interface language (app-wide, not per org): "System default (<language>)" or one of the languages the app has, each by its own name. It changes only the app's interface. */
+function UiLanguageRow({ onError }: { onError(text: string): void }) {
+  const info = useUiLanguageInfo();
+  if (!info) return null;
+  const nameOf = (code: string) => info.available.find((l) => l.code === code)?.name ?? code;
+  const change = (setting: string) => {
+    api()
+      .setUiLanguage(setting)
+      .then((next) => {
+        if (next) applyUiLanguageInfo(next);
+        else onError(t('settings.language.error'));
+      })
+      .catch(() => onError(t('settings.language.error')));
+  };
+  return (
+    <div className="settings-group">
+      <div className="setting-row">
+        <label className="setting-label" htmlFor="setting-ui-language">
+          {t('settings.language')}
+        </label>
+        <span className="select-wrap setting-control">
+          <select id="setting-ui-language" className="input" value={info.setting} onChange={(e) => change(e.target.value)}>
+            <option value="system">{t('settings.language.system', { name: nameOf(info.system) })}</option>
+            {info.available.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+          <ChevronRight size={12} className="select-chev" />
+        </span>
+        <p className="setting-note muted">{t('settings.language.hint')}</p>
+      </div>
+    </div>
+  );
+}
+
 /** The org icon row: preview, "Choose image…" and "Remove", and one line about what happened. The file lives in the hq folder; nothing is committed here. */
 function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, 'orgId' | 'orgName' | 'iconStamp' | 'cosName'>) {
   const [busy, setBusy] = useState(false);
@@ -187,8 +226,13 @@ function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, '
   );
 }
 
-function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending, applying, onChange, onApply }: SectionProps) {
-  const icon = <OrgIconRow orgId={orgId} orgName={orgName} iconStamp={iconStamp} cosName={cosName} />;
+function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending, applying, onChange, onApply, onError }: SectionProps) {
+  const icon = (
+    <>
+      <OrgIconRow orgId={orgId} orgName={orgName} iconStamp={iconStamp} cosName={cosName} />
+      <UiLanguageRow onError={onError} />
+    </>
+  );
   if (!settings) return (
     <>
       {icon}

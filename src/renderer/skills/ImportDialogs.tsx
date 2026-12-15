@@ -40,6 +40,7 @@ export function LinkDialog({ onClose, onStaged }: { onClose(): void; onStaged(st
       >
         <label className="skills-field">
           <span>{t('skills.import.link.label')}</span>
+          {/* eslint-disable-next-line no-restricted-syntax -- an example address, not language text */}
           <input className="input" type="url" inputMode="url" autoFocus spellCheck={false} placeholder="https://github.com/acme/skills" value={url} onChange={(e) => setUrl(e.target.value)} />
         </label>
         <p className="muted">{t('skills.import.link.hint')}</p>

@@ -8,6 +8,7 @@ import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
 import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
+import { formatDate, formatDayMonthTime, formatTime } from '../shared/format';
 
 export const threadKey = (orgId: OrgId, threadId: ThreadId | string): string => `${orgId}|${threadId}`;
 
@@ -23,13 +24,13 @@ export function localDay(iso: string): string {
 export function shortDate(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? iso : formatDate(d);
 }
 
 export function shortDateTime(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? iso : formatDayMonthTime(d);
 }
 
 export type ThreadRow =
@@ -785,7 +786,7 @@ export function leftoverStartedLabel(startedAt: number, now: Date = new Date()):
   const d = new Date(startedAt);
   if (Number.isNaN(d.getTime())) return '';
   const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-  return sameDay ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return sameDay ? formatTime(d) : formatDayMonthTime(d);
 }
 
 /** The indicator is yellow only because of leftover processes: no Sync button and the "Needs attention" label, not "Needs sync". */

@@ -527,6 +527,7 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
             <>
               <label className="conn-field">
                 <span className="setting-note muted">{t('settings.connectors.edit.url')}</span>
+                {/* eslint-disable-next-line no-restricted-syntax -- a URL scheme as a hint, not language text */}
                 <input className="input mono-input" type="text" value={form.url} onChange={(e) => update({ url: e.target.value })} spellCheck={false} placeholder="https://" />
               </label>
               <label className="conn-field">
@@ -754,6 +755,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
         </label>
         <label className="conn-field">
           <span className="setting-note muted">{t('settings.connectors.claudeAiAdd.url')}</span>
+          {/* eslint-disable-next-line no-restricted-syntax -- a URL scheme as a hint, not language text */}
           <input className="input mono-input" type="text" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} spellCheck={false} placeholder="https://" />
         </label>
         {formError && (

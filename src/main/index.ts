@@ -19,7 +19,8 @@ import { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
 import { registerIpc } from './ipc';
-import { setAppMenu, setWaitingFocusAvailable } from './menu';
+import { rebuildMenu, setAppMenu, setWaitingFocusAvailable } from './menu';
+import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
 import { t } from '../shared/strings';
 import type { AppEvent, PermissionRequest } from '../shared/types';
@@ -62,6 +63,19 @@ async function main(): Promise<void> {
   const dataDir = app.getPath('userData');
   // The copy of the plugin bundled in the app (packaged builds), looked up from the app's own paths.
   initBundledPlugin({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
+  // The interface language is set before the menu, the dialogs and the window use any text.
+  const uiLanguage = new UiLanguageStore({
+    dataDir,
+    systemLanguages: () => {
+      const l = app.getPreferredSystemLanguages();
+      return l.length > 0 ? l : [app.getLocale()];
+    },
+    onChange: (info) => {
+      rebuildMenu();
+      emit({ type: 'ui-language', info });
+    },
+  });
+  uiLanguage.apply();
   const settings = new SettingsStore({ dataDir });
   // Remembers a user-scope add-on this app installed itself, so it can be removed once the org has its own copy.
   const userAddon = fileUserAddonRecord(dataDir);
@@ -165,7 +179,7 @@ async function main(): Promise<void> {
     else await show({ type: 'info', message: t('appUpdate.check.busy') });
   };
 
-  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, userDataDir: dataDir });
+  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,
