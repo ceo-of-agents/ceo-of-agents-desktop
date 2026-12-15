@@ -133,6 +133,16 @@ describe('requirement rows', () => {
     expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['claude']);
     expect(requirementsMet(rows)).toBe(false);
   });
+  it('sign-in row: unknown status names the missing step (install when missing, update when out of date)', () => {
+    const missing = byId(input({ claude: { found: false, path: null, version: null, supported: false, range: '>=2.1.326 <2.2.0' }, signedIn: null })).signin;
+    expect(table[missing.textKey]).toBe('Sign-in status is unknown until Claude Code is installed.');
+    const old = byId(input({ claude: { found: true, path: '/c', version: '2.1.300', supported: false, range: '>=2.1.326 <2.2.0' }, signedIn: null })).signin;
+    expect(table[old.textKey]).toBe('Sign-in status is unknown until Claude Code is updated.');
+    const unreadable = byId(input({ claude: { found: true, path: '/c', version: null, supported: false, range: '>=2.1.326 <2.2.0' }, signedIn: null })).signin;
+    expect(table[unreadable.textKey]).toBe('Sign-in status is unknown until Claude Code is updated.');
+    const tooNew = byId(input({ claude: { found: true, path: '/c', version: '2.2.5', supported: false, range: '>=2.1.326 <2.2.0' }, signedIn: null })).signin;
+    expect(table[tooNew.textKey]).toBe('Sign-in status is unknown until Claude Code is updated.');
+  });
   describe('the add-on cannot be read (Claude Code fine)', () => {
     const causes: Array<[string, 'missing' | 'unreadable' | 'check' | 'installFailed' | undefined, string]> = [
       ['missing', 'missing', 'req.plugin.installFailed'],

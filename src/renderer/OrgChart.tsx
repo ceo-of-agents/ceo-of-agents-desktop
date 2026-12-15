@@ -19,10 +19,10 @@ import { fitChips, fitRoleModel } from './org-chart-chips';
 import { LABEL_H, layoutChart, NODE_W, type Cell, type ChartLayout } from './org-chart-layout';
 import { chartSkills, hotSets, roleSummary, nodeDescription, type Hot } from './org-chart-skills-logic';
 import { cosBlockWidthFor, layoutSkills, type SkillPillInput } from './org-chart-skills-layout';
-import { SkillLabels, SkillsLayer, type SkillLabelSpec } from './OrgChartSkills';
+import { CosBadge, SkillLabels, SkillsLayer, type SkillLabelSpec } from './OrgChartSkills';
 import type { OrgSkills } from '../shared/skills-api';
 import type { SkillItem } from './skills/skills-logic';
-import { skillKeyOf } from './org-chart-skills-logic';
+import { cosBadgeText, skillKeyOf } from './org-chart-skills-logic';
 import { chartChangeMessage, modelName, nextChartNode, nodeAccessibleName, nodeStatus, statusWords, workerModels, type ChartNodeId, type NodeStatus } from './org-chart-logic';
 import { mergeLeaving, type LeavingRow } from './panel-logic';
 import { Button } from './ui/Button';
@@ -338,7 +338,7 @@ function NodeMenu(p: {
   );
 }
 
-function Legend({ cosName, noDepartments, readAt, path, left, chartWidth }: { cosName: string; noDepartments: boolean; readAt: string | null; path: string; left: number; chartWidth: number }) {
+function Legend({ cosName, noDepartments, readAt, path, left, chartWidth, badge }: { cosName: string; noDepartments: boolean; readAt: string | null; path: string; left: number; chartWidth: number; badge?: { look?: ResolvedLook | null } }) {
   // Same width and centring as the chart, so `left` (the chart's leftmost element) is measured from the same edge.
   return (
     <ul className="oc-legend" style={{ width: chartWidth - Math.max(0, left), marginLeft: `calc((100% - ${chartWidth}px) / 2 + ${left}px)`, marginRight: 'auto' }}>
@@ -356,6 +356,14 @@ function Legend({ cosName, noDepartments, readAt, path, left, chartWidth }: { co
         <span className="oc-sample pill" aria-hidden="true" />
         <span>{t('orgchart.legend.helpers')}</span>
       </li>
+      {badge && (
+        <li>
+          <span className="oc-sample" aria-hidden="true">
+            <CosBadge look={badge.look} name={cosName} />
+          </span>
+          <span>{cosBadgeText(cosName)}</span>
+        </li>
+      )}
       {readAt && (
         <li className="noicon">
           <Tooltip label={path} placement="top">
@@ -820,7 +828,8 @@ export function OrgChart(p: OrgChartProps) {
               names={roleNames}
               hot={hotNow}
               onHot={setHot}
-              cosFill={chart.looks?.cos.resolved?.fill}
+              cosLook={chart.looks?.cos.resolved}
+              cosName={cosName}
               onOpenSkill={(ref, opts) => {
                 const key = skillKeyOf(sk.orgId, ref, sk.items);
                 if (key) sk.onOpenSkill(key, opts);
@@ -843,7 +852,7 @@ export function OrgChart(p: OrgChartProps) {
         </div>
       )}
 
-      <Legend cosName={cosName} noDepartments={staying.length === 0} readAt={chart.readAt} path={`${p.orgPath}/org.yaml`} left={layout.legendX} chartWidth={layout.width} />
+      <Legend cosName={cosName} noDepartments={staying.length === 0} readAt={chart.readAt} path={`${p.orgPath}/org.yaml`} left={layout.legendX} chartWidth={layout.width} badge={skillsLayout?.pills.some((x) => x.badge) ? { look: chart.looks?.cos.resolved } : undefined} />
       <div className="sr-only" role="status" aria-live="polite">
         {message}
       </div>
