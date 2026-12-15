@@ -29,6 +29,7 @@ import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
+import { formatTime24 } from '../shared/format';
 
 /** "+ Add department" is designed (spec section 5) but not built: the layout already counts it as a cell when this is on. */
 export const ADD_DEPARTMENT_ENABLED = false;
@@ -88,7 +89,7 @@ export interface ChartSkillsProps {
 export function clockTime(iso: string | null): string {
   const d = iso ? new Date(iso) : null;
   if (!d || Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return formatTime24(d);
 }
 
 // ---------- pieces ----------

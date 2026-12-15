@@ -75,6 +75,9 @@ export function setAppMenu(emit: (e: AppEvent) => void, onCheckForUpdates: () =>
   rebuild();
 }
 
+/** Builds the menu again (the interface language changed: the labels are read from t() when it is built). */
+export const rebuildMenu = (): void => rebuild();
+
 /** Enables or disables View > Waiting on you: focus view (no org open, or nothing waiting). Rebuilds the menu only when the value changes. */
 export function setWaitingFocusAvailable(available: boolean): void {
   if (available === focusAvailable) return;

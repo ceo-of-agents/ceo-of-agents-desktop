@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ASK_USER_QUESTION } from '../../shared/questions';
+import { t } from '../../shared/strings';
 import { asObject, hqLocalSettingsFile, hqSettingsFile, readJsonObject, updateHqLocalSettings } from './local-settings';
 import { artifactAction, artifactRuleFor, SAFE_ARTIFACT_ACTIONS } from './artifact-actions';
 
@@ -822,7 +823,7 @@ export function broadAllowRulesBySource(hqPath: string): { local: string[]; proj
  * (0: the file is not rewritten).
  */
 export function removeDroppedLocalRules(hqPath: string): number {
-  if (!fs.existsSync(hqLocalSettingsFile(hqPath))) throw new Error('settings.local.json was not found.');
+  if (!fs.existsSync(hqLocalSettingsFile(hqPath))) throw new Error(t('settings.error.localMissing'));
   let removed = 0;
   updateHqLocalSettings(hqPath, (data) => {
     const perms = asObject(data.permissions);

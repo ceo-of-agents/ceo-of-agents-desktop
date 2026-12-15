@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { t, type TimelineLocale } from '../shared/strings';
+import { useUiLanguage } from './ui-language';
 import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic } from '../shared/timeline';
 import { fmtRange, fmtShortDate, shortcutText } from '../shared/timeline-format';
 import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
@@ -204,6 +205,7 @@ function PeriodRow({ node, depth, parent, ctx }: { node: TimelineNode; depth: nu
  * The search box sits between the header and the list; its results replace the tree.
  */
 export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, passes = [], onPass }: Props) {
+  useUiLanguage(); // memoized: re-render when the interface language changes
   const panelId = useId();
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
   const [, bump] = useReducer((n: number) => n + 1, 0);

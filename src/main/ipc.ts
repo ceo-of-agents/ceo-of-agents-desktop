@@ -20,6 +20,7 @@ import { SignInFlow } from './system/signin';
 import { updateClaude } from './system/claude-update';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage } from './send';
+import type { UiLanguageStore } from './ui-language';
 import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
@@ -43,6 +44,8 @@ export interface IpcDeps {
   setNeedsInputCount?: (count: number) => void;
   /** The app's own update. */
   appUpdate: AppUpdater;
+  /** The app-wide interface language. */
+  uiLanguage?: UiLanguageStore;
   /** The app's data folder (`<userData>`), for the Skills backend's own files. Without it (and without `skills`) the skills methods are not registered. */
   userDataDir?: string;
   /** The Skills backend; made from `userDataDir` when not given (tests inject one on temp folders). */
@@ -306,6 +309,11 @@ export function registerIpc(d: IpcDeps): void {
   h('stopLeftoverProcess', (orgId: OrgId, pid: number) => (typeof orgId === 'string' && Number.isInteger(pid) ? d.orgs.stopLeftoverProcess(orgId, pid) : false));
   h('newSession', (orgId: OrgId) => d.orgs.newSession(orgId));
   h('sync', (orgId: OrgId) => d.orgs.sync(orgId));
+  if (d.uiLanguage) {
+    const ui = d.uiLanguage;
+    h('getUiLanguage', () => ui.info());
+    h('setUiLanguage', (setting: string) => (typeof setting === 'string' ? ui.set(setting) : null));
+  }
   h('getSettings', (orgId: OrgId) => d.orgs.getSettings(orgId));
   h('setSettings', (orgId: OrgId, patch: SettingsPatch) => d.orgs.setSettings(orgId, patch && typeof patch === 'object' ? patch : {}));
   h('getTips', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getTips(orgId) : []));

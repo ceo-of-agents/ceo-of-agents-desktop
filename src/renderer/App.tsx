@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
+import { useUiLanguage } from './ui-language';
 import { requestTimelineToggle } from './timeline-shortcut';
 import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
@@ -64,6 +65,8 @@ const timeOf = (iso: string | undefined): number | null => {
 };
 
 export function App() {
+  // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
+  const uiLang = useUiLanguage();
   const [state, dispatch] = useReducer(reducer, initialState);
   // The last chat shown, per org (the tab strip holds chats only). The Org chart is a view over it: chartOpen, per org.
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
@@ -404,7 +407,8 @@ export function App() {
     const displayName =
       target.kind === 'ceo' ? chart.ceo.displayName || t('orgchart.ceo.name') : target.kind === 'cos' ? cosName : chart.departments.find((d) => d.id === target.id)?.displayName ?? target.id;
     return { ...lookTarget, displayName, slot };
-  }, [lookTarget, orgId, chart, cosName]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- uiLang: the CEO's fallback name is interface text
+  }, [lookTarget, orgId, chart, cosName, uiLang]);
   const looksCtx = useMemo(() => ({ orgId, openLook }), [orgId, openLook]);
   // The avatars beside the chat's messages: the CEO's (user messages) and the one of whoever answers here.
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
@@ -420,7 +424,8 @@ export function App() {
         ? { name: chatTab.persona, look: dept?.look, target: dept ? { kind: 'department', id: dept.id } : undefined }
         : { name: cosName, look: chart.looks?.cos.resolved, target: { kind: 'cos' } },
     };
-  }, [chart, chatTab, cosName]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- uiLang: the CEO's fallback name is interface text
+  }, [chart, chatTab, cosName, uiLang]);
 
   // Arrow keys, Home and End move between tabs (the selected tab is the one in the tab order).
   const onTabKey = (e: React.KeyboardEvent) => {

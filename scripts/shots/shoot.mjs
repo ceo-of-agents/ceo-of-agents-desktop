@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { localesEsbuildPlugin } from '../locales-plugin.mjs';
 
 const args = process.argv.slice(2);
 const noBuild = args.includes('--no-build');
@@ -21,7 +22,7 @@ if (!noBuild) {
 }
 
 // The preload (with the mock) and the scene data are bundled next to the app's own build. build.mjs wipes dist/ first.
-const common = { bundle: true, sourcemap: true, logLevel: 'warning', platform: 'node', format: 'cjs', target: 'node22', loader: { '.json': 'json' } };
+const common = { bundle: true, sourcemap: true, logLevel: 'warning', platform: 'node', format: 'cjs', target: 'node22', loader: { '.json': 'json' }, plugins: [localesEsbuildPlugin()] };
 await Promise.all([
   build({ ...common, entryPoints: ['scripts/shots/preload.ts'], outfile: 'dist/shots/preload.js', external: ['electron'] }),
   build({ ...common, entryPoints: ['scripts/shots/scenes.ts'], outfile: 'dist/shots/scenes.cjs' }),

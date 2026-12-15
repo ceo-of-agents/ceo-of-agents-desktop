@@ -1,0 +1,8 @@
+{
+  "language.name": "Português",
+  "format.dayMonth": "{day} de {month}",
+  "format.dayMonthYear": "{day} de {month} de {year}",
+  "timeline.count.one": "{count} tópico",
+  "timeline.count.many": "{count} tópicos",
+  "settings.language": "Idioma"
+}

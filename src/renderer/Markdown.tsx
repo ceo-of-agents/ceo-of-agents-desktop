@@ -7,6 +7,7 @@ import { codeBlockText } from './copy-logic';
 import { coaUrlTransform, ITEM_CODE_ELEMENT, parseCoaHref, remarkItemCodes } from './item-codes';
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
+import { useUiLanguage } from './ui-language';
 import { hastText, keepCellWhole } from './table-cells';
 import { Check } from './icons';
 
@@ -111,6 +112,7 @@ function DoneItem({ children }: { children: ReactNode }) {
 }
 
 export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
+  useUiLanguage(); // memoized: re-render when the interface language changes
   const ctx = useContext(ItemCodeContext);
   const codes = itemCodes ? ctx : null;
   const prefix = codes?.prefix ?? '';

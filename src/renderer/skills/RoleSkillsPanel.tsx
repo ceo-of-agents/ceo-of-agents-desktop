@@ -18,6 +18,7 @@ import { Chip } from './parts';
 import { candidatesFor, connectedMessage, disconnectedMessage, driftDetail, emptyText, isHeavy, modeControl, modeLabel, type Candidate } from './role-panel-logic';
 import { forkMarkers, originLabel, reasonText, reconnectSource, rolesOf, sizeText, type Notify, type RoleInfo } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
+import { formatNumber } from '../../shared/format';
 
 interface Props {
   orgId: string;
@@ -81,7 +82,7 @@ function AssignedRow({ a, busy, closed, onDisconnect }: { a: AssignedSkill; busy
           ))}
           {a.needsTools.length > 0 && <MarkerChip kind="needsTools" label={t('skills.tree.needsTools')} />}
         </div>
-        <span className="rp-tokens muted">{t('skills.panel.tokens', { count: a.tokenEstimate.toLocaleString('en-US') })}</span>
+        <span className="rp-tokens muted">{t('skills.panel.tokens', { count: formatNumber(a.tokenEstimate) })}</span>
       </div>
       <Tooltip label={t('skills.panel.disconnect', { skill: a.name })} placement="top">
         <button type="button" className="icon-btn" aria-label={t('skills.panel.disconnect', { skill: a.name })} disabled={busy || closed} onClick={onDisconnect}>
@@ -327,7 +328,7 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
                   ))}
                 </ul>
               )}
-              {count > 0 && <p className="muted rp-total">{t('skills.panel.total', { count: role.tokenEstimate.toLocaleString('en-US'), name })}</p>}
+              {count > 0 && <p className="muted rp-total">{t('skills.panel.total', { count: formatNumber(role.tokenEstimate), name })}</p>}
               {isHeavy(role) && <p className="rp-heavy">{t('skills.panel.heavy', { name })}</p>}
             </section>
 

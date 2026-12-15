@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CLAUDE_AI_NAME } from '../../shared/connector-spec';
+import { t } from '../../shared/strings';
 
 export type JsonObject = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ export function updateHqLocalSettings(hqPath: string, mutate: (data: JsonObject)
     try {
       parsed = JSON.parse(text);
     } catch {
-      throw new Error('settings.local.json is not valid JSON; the app did not change it.');
+      throw new Error(t('settings.error.localInvalid'));
     }
     data = asObject(parsed);
   }
@@ -83,7 +84,7 @@ export function readClaudeAiTurnedOff(hqPath: string): string[] {
  */
 export function mutateClaudeAiOff(data: JsonObject, name: string, off: boolean): boolean {
   const cur = data.deniedMcpServers;
-  if (cur !== undefined && !Array.isArray(cur)) throw new Error('deniedMcpServers in settings.local.json is not a list; the app did not change it.');
+  if (cur !== undefined && !Array.isArray(cur)) throw new Error(t('settings.error.deniedNotList'));
   const list: unknown[] = Array.isArray(cur) ? cur : [];
   const isOurs = (e: unknown): boolean => {
     const o = asObject(e);
