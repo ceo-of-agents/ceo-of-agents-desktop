@@ -19,6 +19,8 @@ import { buildOrgChartLive } from '../shared/org-chart-live';
 import { stripMarkdown } from './markdown-safety';
 import { isPanelShortcut, loadPanelHidden, savePanelHidden } from './panel-logic';
 import { Prereqs } from './Prereqs';
+import { PrereqBanner } from './PrereqBanner';
+import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } from './prereq-passed';
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
@@ -340,7 +342,36 @@ export function App() {
   useEffect(() => setDispatchView(null), [orgId]);
   const liveDispatch = dispatchView ? dispatches.find((x) => x.id === dispatchView.dispatch.id) : undefined;
   const shownDispatch = liveDispatch ?? dispatchView?.dispatch ?? null;
-  const mainShowsThread = !!data && !(data.prereq && isBlocking(data.prereq)) && (!!data.view || !!(orgId && viewFailed[orgId]));
+  const prereqBlocking = !!data?.prereq && isBlocking(data.prereq);
+  // The Get ready screen is only for an org whose checks never passed. An org that passed before (remembered in localStorage, or already used:
+  // its chief of staff chat has messages) keeps its normal view and shows a banner while a check fails.
+  const cosHistory = !!orgId && (state.threads[threadKey(orgId, 'cos')]?.entries?.length ?? 0) > 0;
+  const prereqPassed = !!orgId && (loadPrereqPassed(localStorage, orgId) || cosHistory);
+  const getReady = showGetReady(prereqBlocking, prereqPassed);
+  const prereqBanner = showPrereqBanner(prereqBlocking, prereqPassed);
+  useEffect(() => {
+    if (orgId && data?.prereq && !isBlocking(data.prereq)) savePrereqPassed(localStorage, orgId);
+  }, [orgId, data?.prereq]);
+  // Back to the window while a check fails: look again once (the person may have fixed it in Terminal). One check at a time.
+  const focusCheck = useRef(false);
+  useEffect(() => {
+    if (!orgId || !prereqBlocking) return;
+    const id = orgId;
+    const on = (): void => {
+      if (focusCheck.current) return;
+      focusCheck.current = true;
+      api()
+        .checkPrereqs(id, true)
+        .then((status) => dispatch({ type: 'prereq', orgId: id, status }))
+        .catch(() => undefined)
+        .finally(() => {
+          focusCheck.current = false;
+        });
+    };
+    window.addEventListener('focus', on);
+    return () => window.removeEventListener('focus', on);
+  }, [orgId, prereqBlocking]);
+  const mainShowsThread = !!data && !getReady && (!!data.view || !!(orgId && viewFailed[orgId]));
   // A finished dispatch waits for the report on it too (a turn Claude Code starts by itself, shown as an aside), at most
   // REPORT_WAIT_MS: a report that never comes does not block the ack. It counts as seen in the thread that made it, when that thread is shown (the org chart view shows none).
   const shownThread = orgId && !showChart && mainShowsThread ? state.threads[threadKey(orgId, current)] : undefined;
@@ -640,7 +671,7 @@ export function App() {
     main = <Welcome onOpen={() => void addOrg()} onCreate={() => setCreateOpen(true)} />;
   } else if (!orgId || !orgSummary) {
     main = <Loading />;
-  } else if (data?.prereq && isBlocking(data.prereq)) {
+  } else if (data?.prereq && getReady) {
     main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />;
   } else if (!data?.view && !viewFailed[orgId]) {
     main = <Loading name={orgSummary.name} />;
@@ -672,6 +703,9 @@ export function App() {
           chartOpen={showChart}
           onToggleChart={() => setChartOpen((c) => toggleChart(c, orgId))}
         />
+        {prereqBanner && data?.prereq && (
+          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />
+        )}
         <div className="org-body">
           {/* Where the chief of staff chat puts its timeline column (a department chat puts nothing here). */}
           <div className="timeline-slot" ref={setTimelineSlot} />
@@ -772,6 +806,7 @@ export function App() {
               timelineSlot={timelineSlot}
               rightPanelOpen={!panelHidden}
               timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
+              sendPaused={prereqBanner}
             />
             </ItemCodeContext.Provider>
             )}

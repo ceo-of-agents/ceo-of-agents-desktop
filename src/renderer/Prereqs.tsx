@@ -9,6 +9,8 @@ import { type PrereqMark } from './panel-logic';
 import { requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
 import { Button } from './ui/Button';
 import { Spinner } from './ui/Spinner';
+import { CommandFix } from './CommandFix';
+import { gitFixCommand } from './git-fix';
 
 interface Props {
   /** The open org, or null before one exists (the create wizard). */
@@ -255,9 +257,11 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
         </Row>
       );
     }
+    const gitCommand = r.id === 'git' ? gitFixCommand(prereq.git) : null;
     return (
       <Row key={r.id} mark={r.mark} words={r.optional ? t('prereq.status.optional') : words(r)} purpose={t(r.purposeKey)}>
         <div>{text(r)}</div>
+        {gitCommand && <CommandFix command={gitCommand} />}
         {linkOf(r)}
       </Row>
     );

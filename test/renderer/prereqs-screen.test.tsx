@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Prereqs } from '../../src/renderer/Prereqs';
+import { PrereqBanner } from '../../src/renderer/PrereqBanner';
 import { t, tn } from '../../src/shared/strings';
 import type { PrereqStatus } from '../../src/shared/types';
 
@@ -45,4 +46,22 @@ describe('failed add-on row in the wizard', () => {
       expect(out).not.toContain('error-text');
     });
   }
+});
+
+describe('git license problem', () => {
+  const license: PrereqStatus = { ...none, git: { found: false, version: null, devToolsMissing: false, cause: 'license', detail: 'You have not agreed' } };
+  it('the Get ready row shows the license text and the command', () => {
+    const out = renderToStaticMarkup(<Prereqs orgId={null} prereq={license} signIn={{ running: false, url: null, error: null }} pluginAction={null} pluginReady={null} onRecheck={noop} />);
+    expect(out).toContain('sudo xcodebuild -license accept');
+    expect(out).toContain(t('req.git.license').replace(/'/g, '&#x27;'));
+  });
+  it('the banner shows the same text and Check again', () => {
+    const good = { ...none, claude: { found: true, path: '/c', version: '2.1.330', supported: true, range: '' }, signedIn: true };
+    const out = renderToStaticMarkup(<PrereqBanner orgId="A" prereq={{ ...good, git: license.git }} signIn={{ running: false, url: null, error: null }} pluginAction={null} onRecheck={noop} />);
+    expect(out).toContain('role="alert"');
+    expect(out).toContain(t('prereq.banner.title'));
+    expect(out).toContain(t('req.git.license').replace(/'/g, '&#x27;'));
+    expect(out).toContain('sudo xcodebuild -license accept');
+    expect(out).toContain(t('prereq.checkAgain'));
+  });
 });

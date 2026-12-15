@@ -43,6 +43,27 @@ export async function checkSignedIn(claudePath: string, runner: Runner = run): P
   }
 }
 
+const DETAIL_MAX = 200;
+
+/** First non-empty line of what git said (stderr then stdout), trimmed and capped; null when it said nothing. */
+export function gitDetail(r: { stdout: string; stderr: string; error: string | null }): string | null {
+  const line = `${r.stderr}\n${r.stdout}\n${r.error ?? ''}`
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0);
+  if (!line) return null;
+  return line.length > DETAIL_MAX ? `${line.slice(0, DETAIL_MAX - 1)}…` : line;
+}
+
+/** Why `git --version` failed (macOS wording and spawn errors); the result never says "not installed" for a git that ran. */
+function gitFailure(r: { code: number | null; stdout: string; stderr: string; error: string | null }): GitStatus {
+  const text = `${r.stderr}\n${r.stdout}`;
+  if (/xcodebuild\s+-license|agreed to the Xcode (and Apple SDKs )?license/i.test(text)) return { found: false, version: null, devToolsMissing: false, cause: 'license', detail: gitDetail(r) };
+  if (/xcode-select|no developer tools were found|invalid active developer path/i.test(text)) return { found: false, version: null, devToolsMissing: true, cause: 'devTools', detail: gitDetail(r) };
+  if (r.error && /ENOENT|not found/i.test(r.error)) return { found: false, version: null, devToolsMissing: false, cause: 'missing', detail: null };
+  return { found: false, version: null, devToolsMissing: false, cause: 'failed', detail: gitDetail(r) };
+}
+
 export async function checkGit(runner: Runner = run, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): Promise<GitStatus> {
   if (platform === 'win32') {
     // Git for Windows may be installed but not on this app's PATH: try its usual folders too.
@@ -55,10 +76,10 @@ export async function checkGit(runner: Runner = run, platform: NodeJS.Platform =
   }
   if (platform === 'darwin') {
     const xc = await runner('xcode-select', ['-p'], { timeoutMs: 10000 });
-    if (xc.code !== 0 || xc.error) return { found: false, version: null, devToolsMissing: true };
+    if (xc.code !== 0 || xc.error) return { found: false, version: null, devToolsMissing: true, cause: 'devTools' };
   }
   const r = await runner('git', ['--version'], { timeoutMs: 10000 });
-  if (r.code !== 0 || r.error) return { found: false, version: null, devToolsMissing: false };
+  if (r.code !== 0 || r.error) return gitFailure(r);
   return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
 }
 

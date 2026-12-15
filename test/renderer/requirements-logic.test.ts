@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import type { PrereqStatus, SignInState } from '../../src/shared/types';
+import { gitFixCommand } from '../../src/renderer/git-fix';
 import { CLAUDE_INSTALL_URL, CLAUDE_UPDATE_URL, GIT_WINDOWS_URL, requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
 
 const table = en as Record<string, string>;
@@ -172,5 +173,28 @@ describe('requirement rows', () => {
   it('the generic "what to do" lines do not say Fix without a step', () => {
     for (const k of ['createOrg.prereqText', 'prereq.subtitle', 'req.plugin.missing', 'req.plugin.unreadable', 'req.plugin.check', 'req.plugin.purpose', 'req.plugin.ready']) expect(table[k], k).not.toMatch(/\bfix\b/i);
     expect(table['req.plugin.failed']).toBeUndefined();
+  });
+});
+
+describe('git causes', () => {
+  const git = (g: Partial<PrereqStatus['git']>): Partial<PrereqStatus> => ({ git: { found: false, version: null, devToolsMissing: false, ...g } });
+  it('license row and fix command', () => {
+    const g = git({ cause: 'license', detail: 'x' });
+    expect(byId(input(g)).git.textKey).toBe('req.git.license');
+    expect(gitFixCommand(g.git as PrereqStatus['git'])).toBe('sudo xcodebuild -license accept');
+  });
+  it('failed row carries the detail', () => {
+    const row = byId(input(git({ cause: 'failed', detail: 'fatal: boom' }))).git;
+    expect(row.textKey).toBe('req.git.failed');
+    expect(row.textVars).toEqual({ detail: 'fatal: boom' });
+    expect(table[row.textKey]).toContain('{detail}');
+    expect(byId(input(git({ cause: 'failed', detail: null }))).git.textKey).toBe('req.git.failed.noDetail');
+  });
+  it('gitFixCommand', () => {
+    expect(gitFixCommand({ found: false, version: null, devToolsMissing: true, cause: 'devTools' })).toBe('xcode-select --install');
+    expect(gitFixCommand({ found: false, version: null, devToolsMissing: true })).toBe('xcode-select --install');
+    expect(gitFixCommand({ found: false, version: null, devToolsMissing: false, cause: 'failed', detail: 'x' })).toBeNull();
+    expect(gitFixCommand({ found: false, version: null, devToolsMissing: false, cause: 'missing' })).toBeNull();
+    expect(gitFixCommand({ found: true, version: '2', devToolsMissing: false })).toBeNull();
   });
 });
