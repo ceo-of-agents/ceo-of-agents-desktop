@@ -139,7 +139,7 @@ export function requirementRows(i: RequirementInput): Requirement[] {
       optional: false,
       mark: mark('signin'),
       purposeKey: 'req.signin.purpose',
-      textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? 'req.signin.no' : 'prereq.signedIn.unknown',
+      textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? 'req.signin.no' : claudeFit(i.prereq.claude) === 'missing' ? 'prereq.signedIn.unknown' : 'req.signin.unknownUpdate',
       textVars: {},
       link: null,
       ...(mark('signin') === 'waiting' && claudeFit(i.prereq.claude) !== 'ok' ? { waitsOnClaude: true } : {}),
