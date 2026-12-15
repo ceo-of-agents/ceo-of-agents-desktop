@@ -32,6 +32,8 @@ export type ClaudeEvent =
   | { kind: 'command'; uuid: string; state: string }
   /** The permission mode Claude Code reports (`init`, or a `system`/`status` message); `offBy`: why auto mode is off (`auto_mode_off_by` of init), null when not said. */
   | { kind: 'permission-mode'; mode: string; offBy: string | null }
+  /** Claude Code compacted the context (`system` / `compact_boundary`): `trigger` is "manual" or "auto", `preTokens` the size before (null when not given). */
+  | { kind: 'compacted'; trigger: string; preTokens: number | null }
   /** Any other streaming event of the model (a message starts, thinking): the session is visibly working. */
   | { kind: 'activity' }
   /** A sub-agent message went by (never its content): the agent with this Agent call id is alive. `agentId`: its `agent_id` (a resumed agent's lines still carry the original Agent call id). */
@@ -238,6 +240,10 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
     case 'init':
       if (typeof msg.session_id !== 'string') return [];
       return [{ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : null, mcpFailed: failedServers(msg.mcp_servers), mcpServers: mcpServersOf(msg.mcp_servers), capabilities: Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [] }];
+    case 'compact_boundary': {
+      const m = isObj(msg.compact_metadata) ? msg.compact_metadata : {};
+      return [{ kind: 'compacted', trigger: typeof m.trigger === 'string' ? m.trigger : 'unknown', preTokens: typeof m.pre_tokens === 'number' && Number.isFinite(m.pre_tokens) ? m.pre_tokens : null }];
+    }
     case 'task_started':
       // Nested work (a sub-agent's shell command, a task owned by another) is not a dispatch.
       if ((msg.task_type !== undefined && msg.task_type !== 'local_agent') || msg.owned_by_subagent === true || msg.parent_task_id != null) return [];

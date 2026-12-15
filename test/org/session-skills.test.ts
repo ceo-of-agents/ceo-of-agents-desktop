@@ -35,6 +35,7 @@ let data: string;
 let org: OrgSession;
 let plugins: PluginInfo[] | null;
 let oldConfigDir: string | undefined;
+let renewAt = 100_000;
 
 const write = (file: string, text: string): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -64,6 +65,7 @@ beforeEach(() => {
   oldConfigDir = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = path.join(root, 'config');
   plugins = null;
+  renewAt = 100_000;
   org = new OrgSession('o1', hq, data, {
     claudePath: () => 'claude',
     settings: () => ({ permissionMode: 'default', effort: 'medium', cosModel: 'opus' }) as Settings,
@@ -73,6 +75,7 @@ beforeEach(() => {
     nodePath: process.execPath,
     canStart: () => null,
     emit: () => undefined,
+    renewSessionAtTokens: () => renewAt,
   });
 });
 afterEach(() => {
@@ -206,5 +209,46 @@ describe('connected skills in chat processes', () => {
     skill(path.join(hq, '.claude', 'skills'), 'alpha');
     roles('  engineering:\n    mode: only-assigned\n    skills: [org/alpha]\n');
     expect(argsOf('tab:1', 'max')).not.toContain('--agents');
+  });
+});
+
+describe('mid-turn compaction in chat processes', () => {
+  const envOf = (threadId: string, agent: string | null): NodeJS.ProcessEnv => (org as any).makeSession(threadId, null, agent).o.env; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const KEYS = ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'DISABLE_AUTO_COMPACT', 'DISABLE_COMPACT'];
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+    for (const k of KEYS) delete process.env[k];
+  });
+  afterEach(() => {
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it('the child env of the chief of staff and of a department chat carries the window: limit + 33000', () => {
+    expect(envOf('cos', null).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('133000');
+    expect(envOf('t1', 'max').CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('133000');
+    renewAt = 50_000;
+    expect(envOf('cos', null).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('100000');
+  });
+
+  it('a limit of 0 or the user own variable leaves it unset or as it is', () => {
+    renewAt = 0;
+    expect(envOf('cos', null).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    renewAt = 100_000;
+    process.env.DISABLE_AUTO_COMPACT = '1';
+    expect(envOf('cos', null).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    delete process.env.DISABLE_AUTO_COMPACT;
+    process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '250000';
+    expect(envOf('cos', null).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('250000');
+  });
+
+  it('a changed limit shows as a pending restart for a process already running', () => {
+    (org as any).makeSession('cos', null, null); // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(pending('cos', null)).toBe(false);
+    renewAt = 200_000;
+    expect(pending('cos', null)).toBe(true);
   });
 });
