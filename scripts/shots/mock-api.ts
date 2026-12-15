@@ -79,6 +79,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     signIn: done,
     cancelSignIn: done,
     installPlugin: done,
+    updateClaude: async () => ({ ok: true as const }),
     getAppUpdate: () => Promise.resolve({ state: 'idle', current: '0.0.0', latest: null, error: null }),
     updateApp: done,
     updateOrg: done,

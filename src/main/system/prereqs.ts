@@ -1,6 +1,7 @@
 import type { ClaudeStatus, GitStatus, PrereqStatus } from '../../shared/types';
 import { ALLOW_UNSUPPORTED_ENV, SUPPORTED_CLAUDE } from '../config';
 import { run, type Runner } from './exec';
+import fs from 'node:fs';
 import path from 'node:path';
 import { locateClaudeDetailed } from './locate';
 import { pluginStatus } from './plugin';
@@ -8,14 +9,26 @@ import { inRange, parseVersion, rangeLabel } from './version';
 
 const range = rangeLabel(SUPPORTED_CLAUDE.min, SUPPORTED_CLAUDE.maxExclusive);
 
+/** `claudePath` with links resolved, only when that differs (a Homebrew or native install is a link). */
+function resolvedPath(claudePath: string): string | undefined {
+  try {
+    const real = fs.realpathSync(claudePath);
+    return real !== claudePath ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function checkClaude(claudePath: string | null, runner: Runner = run, shimOnly = false): Promise<ClaudeStatus> {
   if (!claudePath) return { found: false, path: null, version: null, supported: false, range, ...(shimOnly ? { shimOnly } : {}) };
+  const realPath = resolvedPath(claudePath);
+  const where = { path: claudePath, ...(realPath ? { realPath } : {}) };
   const r = await runner(claudePath, ['--version'], { timeoutMs: 15000 });
   const version = r.code === 0 && !r.error ? parseVersion(r.stdout) : null;
-  if (!version) return { found: true, path: claudePath, version: null, supported: false, range };
+  if (!version) return { found: true, ...where, version: null, supported: false, range };
   const forced = process.env[ALLOW_UNSUPPORTED_ENV] === '1';
   const supported = forced || inRange(version, SUPPORTED_CLAUDE.min, SUPPORTED_CLAUDE.maxExclusive);
-  return { found: true, path: claudePath, version, supported, range };
+  return { found: true, ...where, version, supported, range };
 }
 
 /** Reads only the loggedIn boolean of `claude auth status --json`. Everything else is dropped. */

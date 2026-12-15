@@ -106,3 +106,23 @@ describe('checkClaude shim', () => {
     expect(await checkClaude(null, mockRunner(() => ok()).runner, true)).toMatchObject({ found: false, shimOnly: true });
   });
 });
+
+describe('checkClaude: where it is installed', () => {
+  it('gives the resolved path of a link, and none when the path is not a link', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-claude-')));
+    try {
+      const real = path.join(dir, 'real-claude');
+      const link = path.join(dir, 'claude');
+      fs.writeFileSync(real, '');
+      fs.symlinkSync(real, link);
+      const { runner } = mockRunner(() => ok('2.1.330 (Claude Code)'));
+      expect((await checkClaude(link, runner)).realPath).toBe(fs.realpathSync(real));
+      expect((await checkClaude(real, runner)).realPath).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

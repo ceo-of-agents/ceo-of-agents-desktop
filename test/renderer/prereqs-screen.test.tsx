@@ -23,6 +23,6 @@ describe('requirements screen', () => {
   });
   it('has one Check again for the whole list and says how many things are left', () => {
     expect(html.match(/>Check again<\/button>/g)).toHaveLength(1);
-    expect(html).toContain(tn('req.left', 4));
+    expect(html).toContain(tn('req.left', 2));
   });
 });

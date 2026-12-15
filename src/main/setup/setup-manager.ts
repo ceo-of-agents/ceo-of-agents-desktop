@@ -17,7 +17,8 @@ import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
 import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupFacts, type SetupFolderPick, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
-import type { AppEvent, OrgSummary, ThreadInfo } from '../../shared/types';
+import { claudeUnsupportedText } from '../../shared/claude-update';
+import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
 import { findPluginDirOrBundled } from '../system/bundled-plugin';
@@ -32,6 +33,8 @@ export interface SetupManagerDeps {
   emit: (e: AppEvent) => void;
   /** The claude binary, or null when it is missing. */
   claudePath: () => string | null;
+  /** The last Claude Code check: tells "not installed" from "installed, but not supported" (`claudePath` is null for both, and when not signed in). */
+  claudeStatus?: () => ClaudeStatus | null;
   /** A reason when sessions may not start (no Claude Code, unsupported version, not signed in), else null. */
   canStart: () => string | null;
   /** Registers the hq in or below the folder as an org. */
@@ -130,7 +133,9 @@ export class SetupManager {
 
   /** The plugin's catalog and gates, or an error text (the plugin is not installed, or its files cannot be read). */
   async data(): Promise<SetupData | { error: string }> {
-    const claude = this.d.claudePath();
+    const status = this.d.claudeStatus?.() ?? null;
+    if (status?.found && !status.supported) return { error: claudeUnsupportedText(status) };
+    const claude = this.d.claudePath() ?? (status?.found ? status.path : null);
     if (!claude) return { error: t('claude.missing') };
     try {
       const found = await findPluginDirOrBundled(claude, this.d.runner);

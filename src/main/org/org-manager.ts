@@ -31,6 +31,7 @@ import type { GuardScope, RunningItem } from './run-guard';
 import { runOrgUpdate } from './update-org';
 import type { TurnResult } from './thread';
 import { t, tn } from '../../shared/strings';
+import { claudeUnsupportedText } from '../../shared/claude-update';
 import { emptyChart } from '../hq/org-chart';
 import { looksContextOf } from '../hq/looks';
 import type { LooksContext } from '../../shared/looks';
@@ -434,7 +435,7 @@ export class OrgManager {
   canStart(): string | null {
     const c = this.prereq?.claude;
     if (!c || !c.found || !this.claudePath) return t('claude.missing');
-    if (!c.supported && process.env[ALLOW_UNSUPPORTED_ENV] !== '1') return t('claude.unsupported', { version: c.version ?? '?', range: c.range });
+    if (!c.supported && process.env[ALLOW_UNSUPPORTED_ENV] !== '1') return claudeUnsupportedText(c);
     if (this.prereq?.signedIn === false) return t('signin.required');
     return null;
   }
