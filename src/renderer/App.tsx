@@ -47,7 +47,7 @@ import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
 import type { SkillsTarget } from './skills/role-panel-logic';
 import type { Notify } from './skills/skills-logic';
 import { useSkillsData } from './skills/useSkillsData';
-import { TopBar } from './TopBar';
+import { TopBar, UsageSlot } from './TopBar';
 import { closeChart, currentChat, isChartOpen, openChart, tabOrder, toggleChart, type ChartOpen } from './view-logic';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
@@ -672,6 +672,7 @@ export function App() {
   };
 
   let main;
+  let topBarShown = false;
   if (state.loaded && state.orgs.length === 0) {
     main = <Welcome onOpen={() => void addOrg()} onCreate={() => setCreateOpen(true)} />;
   } else if (!orgId || !orgSummary) {
@@ -681,6 +682,7 @@ export function App() {
   } else if (!data?.view && !viewFailed[orgId]) {
     main = <Loading name={orgSummary.name} />;
   } else {
+    topBarShown = true;
     const view = data?.view ?? null;
     const threadId = current as ThreadId;
     const tab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
@@ -871,7 +873,11 @@ export function App() {
         onSetIcon={(id) => void iconAction(id, () => setOrgIcon(id))}
         onRemoveIcon={(id) => void iconAction(id, () => removeOrgIconNotice(id))}
       />
-      <main className="main">{main}</main>
+      <main className="main">
+        {/* Every screen without a top bar still shows the plan usage. */}
+        {!topBarShown && <UsageSlot usage={state.usage} />}
+        {main}
+      </main>
       {settingsFor && (
         <SettingsView
           open={settingsOpen}

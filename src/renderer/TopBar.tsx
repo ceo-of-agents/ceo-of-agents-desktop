@@ -94,7 +94,7 @@ function Health({ orgId, health, cosName, askFixPending, onAskFix }: { orgId: st
 
 /** Plan usage (5-hour window, weekly limits) as Claude Code last reported it; reset times and the age of the reading in
  * the tooltip. A click reads `/usage` now (a local Claude Code command: no model call). */
-function Usage({ usage }: { usage: PlanUsage | null }) {
+export function Usage({ usage }: { usage: PlanUsage | null }) {
   const [now, setNow] = useState(() => new Date());
   const [refreshing, setRefreshing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -124,7 +124,7 @@ function Usage({ usage }: { usage: PlanUsage | null }) {
   const rows = note ? [...v.rows, note] : v.rows;
   return (
     <Tooltip label={rows.join('\n')} content={<div className="usage-tip">{rows.map((r) => <div key={r}>{r}</div>)}</div>}>
-      <button type="button" className="usage no-drag" aria-label={v.aria} aria-busy={refreshing} onClick={refresh}>
+      <button type="button" className={`usage no-drag${v.stale ? ' usage-stale' : ''}`} aria-label={v.aria} aria-busy={refreshing} onClick={refresh}>
         {v.chips.length === 0 ? (
           <span className="muted small">{t('usage.unknown')}</span>
         ) : (
@@ -246,6 +246,15 @@ interface Props {
   /** The Org chart is shown in place of the thread. */
   chartOpen: boolean;
   onToggleChart(): void;
+}
+
+/** The usage indicator alone, at the top right, where a screen has no top bar (welcome, loading, requirements). */
+export function UsageSlot({ usage }: { usage: PlanUsage | null }) {
+  return (
+    <div className="topbar-solo">
+      <Usage usage={usage} />
+    </div>
+  );
 }
 
 export function TopBar({ orgId, name, health, plugin, appUpdate, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart }: Props) {

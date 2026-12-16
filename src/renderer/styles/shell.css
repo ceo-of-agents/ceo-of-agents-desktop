@@ -70,7 +70,7 @@
 /* top bar */
 .topbar { position: relative; display: flex; align-items: center; justify-content: space-between; height: var(--h-topbar); padding: 0 var(--sp-4) 0 var(--sp-6); background: var(--bg); border-bottom: 1px solid var(--line); flex: none; -webkit-app-region: drag; }
 .topbar h2 { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topbar-right { display: flex; align-items: center; gap: var(--sp-4); -webkit-app-region: no-drag; }
+.topbar-right { flex: none; display: flex; align-items: center; gap: var(--sp-4); -webkit-app-region: no-drag; }
 .chart-toggle[aria-pressed='true'] { background: var(--bg-selected); color: var(--text); }
 .plugin-badge { display: flex; align-items: center; gap: var(--sp-3); }
 .plugin-activity { display: inline-flex; align-items: center; gap: var(--sp-2); }
@@ -82,6 +82,9 @@
 .req-details pre { margin: var(--sp-2) 0 0; padding: var(--sp-3); max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--bg-raised); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font-size: var(--fs-ui); }
 .plugin-details pre { position: absolute; right: 0; top: 100%; z-index: 20; margin: var(--sp-2) 0 0; padding: var(--sp-3); max-width: 480px; max-height: 200px; overflow: auto; white-space: pre-wrap; user-select: text; background: var(--bg-raised); color: var(--text); border: 1px solid var(--border, var(--bg-press)); border-radius: 6px; }
 .usage { display: inline-flex; align-items: center; gap: var(--sp-2); border-radius: var(--r-pill); border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.topbar-solo { position: absolute; top: 0; right: var(--sp-4); z-index: 1; display: flex; align-items: center; height: var(--h-topbar); -webkit-app-region: no-drag; }
+.usage { flex: none; }
+.usage-stale { opacity: 0.6; }
 .usage[aria-busy='true'] { opacity: 0.6; cursor: progress; }
 .usage:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .usage-chip { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
