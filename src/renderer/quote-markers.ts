@@ -27,14 +27,19 @@ export interface PlacedQuotes {
   lead: string;
 }
 
-/** `[label](coa:quote/<n>)` at the start of a line (up to 3 spaces), then optional text. */
-const MARKER_RE = /^ {0,3}\[([^[\]\n]{1,160})\]\(coa:quote\/([1-9]\d?)\)(.*)$/;
+/**
+ * `[label](coa:quote/<n>)` at the start of a line (up to 3 spaces), then optional text. The model sometimes decorates the line, so these
+ * are accepted before the link: a list bullet (`- `, `* `, `+ `, `1. `, `1) `) or a heading prefix (`# ` to `###### `), and a bold or
+ * italic opener (`**`, `__`, `*`, `_`) whose matching closer right after the link is dropped.
+ */
+const MARKER_RE = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]|#{1,6})[ \t]+)?(\*\*|__|\*|_)?\[([^[\]\n]{1,160})\]\(coa:quote\/([1-9]\d?)\)(.*)$/;
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
 /**
- * Cuts a reply at its quote markers: a line that starts with `[a few words](coa:quote/<n>)`, n from 1 to 99, outside fenced code blocks.
- * Each marker starts a section; text after the marker on the same line is the section's first line. A link of that form anywhere else
- * (mid-line, in code) is not a marker. Text without markers gives no sections.
+ * Cuts a reply at its quote markers: a line that starts with `[a few words](coa:quote/<n>)`, n from 1 to 99, outside fenced code blocks
+ * (a bullet, heading prefix or bold/italic wrapper around the link is allowed, see `MARKER_RE`).
+ * Each marker starts a section; text after the marker (and its closing wrapper) on the same line is the section's first line. A link of
+ * that form anywhere else (mid-line, in code) is not a marker. Text without markers gives no sections.
  */
 export function splitQuoteMarkers(text: string): QuoteSplit {
   const lead: string[] = [];
@@ -49,7 +54,8 @@ export function splitQuoteMarkers(text: string): QuoteSplit {
     } else {
       const m = MARKER_RE.exec(line);
       if (m) {
-        sections.push({ n: Number(m[2]), label: m[1], lines: [m[3].trim()] });
+        const rest = m[1] && m[4].startsWith(m[1]) ? m[4].slice(m[1].length) : m[4];
+        sections.push({ n: Number(m[3]), label: m[2], lines: [rest.trim()] });
         continue;
       }
     }

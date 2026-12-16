@@ -87,3 +87,36 @@ describe('copyTextWithQuotes', () => {
     expect(copyTextWithQuotes('Intro\n[x](coa:quote/1) One.\n[ghost](coa:quote/7)\nTwo.', quotes)).toBe('Intro\n\n> Plan the launch\n\nOne.\n\n> ghost\n\nTwo.');
   });
 });
+
+describe('splitQuoteMarkers decorated markers', () => {
+  it.each([
+    ['bullet -', '- [a](coa:quote/1) A'],
+    ['bullet *', '* [a](coa:quote/1) A'],
+    ['bullet +', '+ [a](coa:quote/1) A'],
+    ['ordered 1.', '1. [a](coa:quote/1) A'],
+    ['ordered 1)', '2) [a](coa:quote/1) A'],
+    ['heading', '### [a](coa:quote/1) A'],
+    ['bold **', '**[a](coa:quote/1)** A'],
+    ['bold __', '__[a](coa:quote/1)__ A'],
+    ['italic *', '*[a](coa:quote/1)* A'],
+    ['italic _', '_[a](coa:quote/1)_ A'],
+    ['bullet and bold', '- **[a](coa:quote/1)** A'],
+  ])('accepts %s', (_name, line) => {
+    const r = splitQuoteMarkers(`intro\n${line}`);
+    expect(r.lead).toBe('intro');
+    expect(r.sections).toEqual([{ n: 1, label: 'a', text: 'A' }]);
+  });
+
+  it('leaves no closing wrapper in the section text', () => {
+    expect(splitQuoteMarkers('**[a](coa:quote/1)**\nBody').sections[0].text).toBe('Body');
+  });
+
+  it('keeps a mid-line link inside a list item as plain text', () => {
+    expect(splitQuoteMarkers('- see [x](coa:quote/1)').sections).toHaveLength(0);
+  });
+
+  it('still refuses a decorated marker in code or past 3 spaces of indent', () => {
+    expect(splitQuoteMarkers('```\n- [a](coa:quote/1)\n```').sections).toHaveLength(0);
+    expect(splitQuoteMarkers('    - [a](coa:quote/1)').sections).toHaveLength(0);
+  });
+});
