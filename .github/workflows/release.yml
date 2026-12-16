@@ -3,7 +3,10 @@
 # Each installer is attached twice: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe) and with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links.
 # A failed Windows build does not block the release: the .dmg is published alone and the run shows a warning.
 # A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
-# A manual run (workflow_dispatch) only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
+# A manual run (workflow_dispatch) without `tag` only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
+# A manual run with `tag` (an existing vX.Y.Z; start it from main, which carries these inputs) checks out that tag,
+# checks it equals package.json, builds both and publishes the Release like a tag push.
+# `macos_runner` picks the macOS arm64 image for the .dmg build (a fallback when macos-26 has no capacity).
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
 # (The Windows build has its own pull_request trigger in build-windows.yml.)
 name: Release
@@ -12,24 +15,58 @@ on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (vX.Y.Z). Leave empty to only build the selected branch (nothing is published).'
+        type: string
+        required: false
+        default: ''
+      macos_runner:
+        description: 'macOS arm64 runner image for the .dmg build'
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+          - macos-14
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
     name: Build the .dmg
-    runs-on: macos-26 # Apple Silicon (arm64)
+    # Apple Silicon (arm64). Tag pushes always use macos-26 (inputs are empty on push).
+    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
     timeout-minutes: 30
     outputs:
       version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
+      - name: Resolve the release tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            tag="$REF_NAME"
+          else
+            tag="$INPUT_TAG"
+          fi
+          if [ "$EVENT" != "push" ] && [ -n "$tag" ] && ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag input \"$tag\" is not of the form vX.Y.Z."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag }} # empty: the default ref
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -39,9 +76,9 @@ jobs:
         id: version
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Check that the tag matches package.json
-        if: github.event_name == 'push'
+        if: steps.tag.outputs.tag != ''
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           if [ "$TAG" != "v$VERSION" ]; then
@@ -70,13 +107,15 @@ jobs:
   build-windows:
     name: Build the Windows installer
     uses: ./.github/workflows/build-windows.yml
+    with:
+      ref: ${{ inputs.tag }}
     permissions:
       contents: read
 
   release:
     name: Publish the GitHub Release
     needs: [build, build-windows]
-    if: ${{ always() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ always() && needs.build.result == 'success' && needs.build.outputs.tag != '' }}
     runs-on: ubuntu-latest # only downloads the artifacts and calls gh: no macOS minutes
     timeout-minutes: 10
     permissions:
@@ -94,7 +133,7 @@ jobs:
       - name: Create the release with the .dmg and, if it built, the Setup.exe (versioned and fixed names)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
           WIN_RESULT: ${{ needs.build-windows.result }}
         run: |
