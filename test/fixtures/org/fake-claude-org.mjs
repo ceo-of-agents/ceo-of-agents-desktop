@@ -12,7 +12,7 @@
 // FAKE_BG_WRITE (JSON {path, content, delayMs}): a background agent is launched during the turn (task_started, is_backgrounded);
 // delayMs after the result it writes `content` to `path`, ends (task_notification) and Claude Code reports with a turn of its own.
 // FAKE_COMPACT=1 (a compact_boundary line, trigger auto, after the tools and before the text: Claude Code compacted mid-turn),
-// FAKE_MODEL (resolved model id in the init message), FAKE_LOG (file: append "ARGS <json>" at start and each stdin line).
+// FAKE_ERROR_ON (text: a message whose line holds it gets an error result), FAKE_MODEL (resolved model id in the init message), FAKE_LOG (file: append "ARGS <json>" at start and each stdin line).
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -36,6 +36,10 @@ rl.on('line', (line) => {
   chain = chain.then(async () => {
     out({ type: 'system', subtype: 'init', session_id: sid, ...(process.env.FAKE_MODEL ? { model: process.env.FAKE_MODEL } : {}), ...(process.env.FAKE_MCP_FAILED ? { mcp_servers: [{ name: 'coa', status: 'connected' }, ...process.env.FAKE_MCP_FAILED.split(',').map((name) => ({ name, status: 'failed' }))] } : {}) });
     if (delay) await sleep(delay);
+    if (process.env.FAKE_ERROR_ON && line.includes(process.env.FAKE_ERROR_ON)) {
+      out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'save failed', session_id: sid });
+      return;
+    }
     if (stale) {
       out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'No conversation found with session ID: x', session_id: sid });
       return;

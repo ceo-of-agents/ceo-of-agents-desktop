@@ -6,6 +6,7 @@ import { Thread, finishSteps, type ThreadOptions, type TurnResult } from '../../
 import { localDay } from '../../src/main/claude/session-store';
 import { CONTINUATION_MARKER } from '../../src/main/org/continuation';
 import { commandContext } from '../../src/main/system/user-command';
+import { t } from '../../src/shared/strings';
 import type { AppEvent } from '../../src/shared/types';
 import { fakeFactory, waitFor, type Factory } from './helpers';
 
@@ -20,7 +21,7 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessionId: string; day: string } | null; fresh?: { idleMs: () => number; sizeTokens?: () => number }; canStart?: () => string | null; now?: () => Date; cwd?: string; onModelSeen?: (m: string) => void; holdRestart?: (kind?: 'normal' | 'continued') => boolean; needsRestart?: () => boolean } = {}) {
+function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessionId: string; day: string } | null; fresh?: { idleMs: () => number; sizeTokens?: () => number }; canStart?: () => string | null; now?: () => Date; cwd?: string; onModelSeen?: (m: string) => void; holdRestart?: (kind?: 'normal' | 'continued') => boolean; needsRestart?: () => boolean; beforeRenew?: () => Promise<string | null> } = {}) {
   factory = fakeFactory(dir, opts.env ?? {});
   const events: AppEvent[] = [];
   const store = { stored: opts.stored ?? null, sets: [] as Array<[string, string]>, clears: 0 };
@@ -45,6 +46,7 @@ function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessi
     },
     fresh: opts.fresh && { sizeTokens: () => 0, ...opts.fresh },
     holdRestart: opts.holdRestart,
+    beforeRenew: opts.beforeRenew,
     needsRestart: opts.needsRestart,
     canStart: opts.canStart,
     emit: (e) => events.push(e),
@@ -727,6 +729,71 @@ describe('Thread fresh sessions (the chief of staff)', () => {
       const sent = wire();
       expect(sent.map((s) => (s.startsWith(MARK) ? 'CONT:' + s.split('--- New message ---\n')[1] : s))).toEqual(['START', 'a', 'b', 'START', 'CONT:c', 'd', 'e', 'f']);
       expect(o.th.info().entries.filter((e) => e.kind === 'user').map((e) => e.text)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    });
+
+    describe('save turn before the renewal', () => {
+      const SAVE = 'Before this chat is renewed: unsaved hq record changes exist (company/state.md). Record and commit them now, briefly.';
+      const due = async (o: ReturnType<typeof mkSize>) => {
+        await turn(o, 'a', 10);
+        await turn(o, 'b', 150_000);
+      };
+      const shape = (s: string) => (s.startsWith(MARK) ? 'CONT:' + s.split('--- New message ---\n')[1] : s);
+
+      it('a clean hq: no extra turn, the renewal goes as before', async () => {
+        const calls: number[] = [];
+        const o = mkSize({ beforeRenew: async () => (calls.push(1), null) });
+        await due(o);
+        o.th.enqueue('c', 'user', user('c'));
+        await idle(o.th);
+        expect(calls).toHaveLength(1);
+        expect(wire().map(shape)).toEqual(['START', 'a', 'b', 'START', 'CONT:c']);
+      });
+
+      it('unsaved records: one save turn in the old session, then the renewal; its text and the reply are not shown', async () => {
+        const o = mkSize({ beforeRenew: async () => SAVE, env: env({ FAKE_REPLY: 'reply' }) });
+        await due(o);
+        o.th.enqueue('c', 'user', user('c'));
+        await idle(o.th);
+        expect(wire().map(shape)).toEqual(['START', 'a', 'b', SAVE, 'START', 'CONT:c']);
+        expect(factory.sessions).toHaveLength(2);
+        const entries = o.th.info().entries;
+        expect(entries.some((e) => e.text === SAVE)).toBe(false);
+        expect(entries.filter((e) => e.kind === 'system').map((e) => e.text)).toEqual([t('thread.savingBeforeRenew')]);
+        // the save turn's reply is not an answer to anything: the one reply after "c" is the new session's
+        expect(entries.filter((e) => e.kind === 'assistant')).toHaveLength(3);
+        // no second renewal: the next message continues the new session
+        await turn(o, 'd', 10);
+        expect(factory.sessions).toHaveLength(2);
+      });
+
+      it('a failed save turn still renews, once', async () => {
+        let n = 0;
+        const o = mkSize({ beforeRenew: async () => (n++, SAVE), env: env({ FAKE_ERROR_ON: 'Before this chat is renewed' }) });
+        await due(o);
+        o.th.enqueue('c', 'user', user('c'));
+        await idle(o.th);
+        expect(n).toBe(1);
+        expect(factory.sessions).toHaveLength(2);
+        expect(wire().map(shape).filter((s) => s === 'CONT:c')).toHaveLength(1);
+      });
+
+      it('a check that throws counts as nothing to save', async () => {
+        const o = mkSize({ beforeRenew: () => Promise.reject(new Error('boom')) });
+        await due(o);
+        o.th.enqueue('c', 'user', user('c'));
+        await idle(o.th);
+        expect(wire().map(shape)).toEqual(['START', 'a', 'b', 'START', 'CONT:c']);
+      });
+
+      it('a normal renewal (new day, request) never asks', async () => {
+        let n = 0;
+        const o = mkSize({ beforeRenew: async () => (n++, SAVE) });
+        await turn(o, 'a', 10);
+        o.th.requestNewSession();
+        o.th.enqueue('b', 'user', user('b'));
+        await idle(o.th);
+        expect(n).toBe(0);
+      });
     });
 
     it('a "!" command output goes after "--- New message ---", before the message text', async () => {
