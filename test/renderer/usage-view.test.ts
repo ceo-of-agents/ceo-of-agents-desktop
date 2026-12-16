@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { reducer, initialState } from '../../src/renderer/logic';
-import { span, usageView } from '../../src/renderer/usage-view';
+import { USAGE_DIM_MS, span, usageView } from '../../src/renderer/usage-view';
 import { resetTime, type PlanUsage } from '../../src/shared/usage';
 
 const now = new Date(2026, 10, 18, 10, 0);
@@ -75,5 +76,37 @@ describe('usageView', () => {
   });
   it('the reducer keeps the last usage event', () => {
     expect(reducer(initialState, { type: 'usage', usage }).usage).toBe(usage);
+  });
+  it('keeps the last reading when other events arrive, a different org opens or the active org changes', () => {
+    const withUsage = reducer(initialState, { type: 'usage', usage });
+    expect(reducer(withUsage, { type: 'set-active', orgId: null }).usage).toBe(usage);
+    expect(reducer(withUsage, { type: 'set-active', orgId: 'other' }).usage).toBe(usage);
+  });
+  it('dims an old reading but keeps its chips and countdowns', () => {
+    const fresh = usageView(usage, now);
+    expect(fresh.stale).toBe(false);
+    const later = new Date(new Date(usage.at).getTime() + USAGE_DIM_MS);
+    const old = usageView(usage, later);
+    expect(old.stale).toBe(true);
+    expect(old.chips.length).toBe(3);
+    expect(old.rows.some((r) => r.startsWith('As of '))).toBe(true);
+  });
+  it('shows the placeholder, not nothing, when no reading exists or it has no window', () => {
+    for (const u of [null, { ...usage, windows: [] }]) {
+      const v = usageView(u, now);
+      expect(v.chips).toEqual([]);
+      expect(v.aria).toBe('Plan usage: Usage unknown');
+      expect(v.stale).toBe(false);
+    }
+  });
+  it('every screen shows the indicator: the top bar, or the slot where there is none', () => {
+    const app = readFileSync('src/renderer/App.tsx', 'utf8');
+    expect(app).toContain('{!topBarShown && <UsageSlot usage={state.usage} />}');
+    // The top bar itself always renders the indicator, without a condition.
+    const bar = readFileSync('src/renderer/TopBar.tsx', 'utf8');
+    expect(bar).toMatch(/^\s*<Usage usage=\{usage\} \/>$/m);
+    expect(bar).not.toMatch(/usage &&|usage \?|if \(!usage\) return null/);
+    // The top bar keeps its right side (the indicator) when the window is narrow.
+    expect(readFileSync('src/renderer/styles/shell.css', 'utf8')).toMatch(/\.topbar-right \{ flex: none;/);
   });
 });
