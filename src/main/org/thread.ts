@@ -26,6 +26,8 @@ interface QueueItem {
   wire?: string;
   /** First message of a continued new session: the last messages of the chat, put before it in `wire` (see `continuation.ts`). */
   recent?: RecentMessage[];
+  /** The save turn before the renewal was already asked for (it runs at most once per renewal). */
+  saveAsked?: boolean;
   /** The id of the thread entry shown for this message (absent when it shows nothing): a reply records it in `answers`. */
   entryId?: string;
 }
@@ -80,6 +82,9 @@ export function finishSteps(steps: TurnStep[], endMs: number, failed: boolean): 
   });
 }
 
+/** The longest the save turn before a renewal may take (ms); then the renewal goes on without it. */
+export const SAVE_TURN_TIMEOUT_MS = 180_000;
+
 export interface ThreadOptions {
   orgId: OrgId;
   threadId: ThreadId;
@@ -106,6 +111,11 @@ export interface ThreadOptions {
    * result (`sizeTokens()`, 0: never) reached the limit on the second result of a session or later.
    */
   fresh?: { idleMs: () => number; sizeTokens: () => number };
+  /**
+   * The chief of staff only: asked before a continued new session replaces a live one. Returns the text of one short turn to
+   * run first in the session that is about to end (to save unsaved work), or null for none. It must not throw; a rejection counts as null.
+   */
+  beforeRenew?: () => Promise<string | null>;
   /** Returns a reason when sessions may not start (for example an unsupported Claude Code). */
   canStart?: () => string | null;
   emit: (e: AppEvent) => void;
@@ -195,6 +205,8 @@ export class Thread {
   private sessionTurns = 0;
   /** A new session was held back for background work and the thread has said so (reset when it starts). */
   private newSessionHeldNoted = false;
+  /** The save turn before a renewal is running: its text, tools and steps are not shown and not counted for the message. */
+  private savingBeforeRenew = false;
   private readonly turnListeners: ((r: TurnResult) => void)[] = [];
   private readonly startListeners: (() => void)[] = [];
   private readonly toolListeners: (() => void)[] = [];
@@ -575,6 +587,13 @@ export class Thread {
     // Output of "!" commands that ended since the last message goes first, as Claude Code does for its own bash mode.
     const context = this.context.splice(0);
     if (context.length) next.wire = `${context.join('\n\n')}\n\n${next.wire ?? next.text}`;
+    // Before a continued session replaces the live one: one short turn in the old session to save unsaved work (once per renewal; the renewal goes on whatever its outcome).
+    if (next.recent && !next.saveAsked) {
+      next.saveAsked = true;
+      await this.saveBeforeRenew();
+      if (this.disposed) return false;
+      if (!this.unanswered.includes(entry)) return true;
+    }
     // The first message of a continued session: the marker and the last messages of the chat go before it (and before the "!" output).
     if (next.recent) next.wire = continuationText(next.recent, next.wire ?? next.text);
     if (!this.turn) {
@@ -638,6 +657,60 @@ export class Thread {
       } catch (e) {
         console.error('turn listener failed', e);
       }
+    }
+  }
+
+  /**
+   * Runs the save turn (`beforeRenew`) in the live session that the renewal is about to end, and waits for it to finish.
+   * Never throws and never blocks the renewal for long: an error, a failed or aborted turn, a process that exits or the timeout end the wait.
+   * Nothing of the turn is shown but one system line; it adds no entry of its own and is not a trigger for another renewal.
+   */
+  private async saveBeforeRenew(): Promise<void> {
+    const live = this.session;
+    if (!live || !this.o.beforeRenew) return;
+    let text: string | null = null;
+    try {
+      text = await this.o.beforeRenew();
+    } catch {
+      text = null;
+    }
+    // The session may have changed while the check ran.
+    if (!text || this.disposed || this.session !== live) return;
+    this.append('system', '', t('thread.savingBeforeRenew'));
+    const ends: TurnEnd[] = [];
+    let uuid: string | null = null;
+    let wake: () => void = () => undefined;
+    const onEnd = (r: TurnEnd) => {
+      ends.push(r);
+      wake();
+    };
+    live.on('turn-end', onEnd);
+    const onExit = () => wake();
+    live.on('exit', onExit);
+    this.savingBeforeRenew = true;
+    try {
+      uuid = live.send(text);
+      const deadline = Date.now() + SAVE_TURN_TIMEOUT_MS;
+      while (!this.disposed && this.session === live && !ends.some((r) => uuid !== null && r.uuids.includes(uuid))) {
+        const left = deadline - Date.now();
+        if (left <= 0) break;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, left);
+          wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      }
+    } catch (e) {
+      console.error('save turn before renewal failed', e);
+    } finally {
+      live.off('turn-end', onEnd);
+      live.off('exit', onExit);
+      this.savingBeforeRenew = false;
+      this.streaming = '';
+      this.tools = [];
+      this.subTools = [];
     }
   }
 
@@ -726,14 +799,14 @@ export class Thread {
       this.emitState();
     });
     s.on('delta', (text: string) => {
-      if (this.session !== s) return;
+      if (this.session !== s || this.savingBeforeRenew) return;
       this.lastActive = this.now();
       this.streaming += text;
       this.endLastStep();
       this.o.emit({ type: 'thread-delta', orgId: this.orgId, threadId: this.threadId, text });
     });
     s.on('tool', (name: string, input: unknown, id?: string) => {
-      if (this.session !== s) return;
+      if (this.session !== s || this.savingBeforeRenew) return;
       this.lastActive = this.now();
       this.tools.push({ id, name, input, ok: false });
       this.notifyToolUse();
@@ -746,7 +819,7 @@ export class Thread {
       }
     });
     s.on('sub-tool', (name: string, input: unknown) => {
-      if (this.session !== s) return;
+      if (this.session !== s || this.savingBeforeRenew) return;
       this.subTools.push({ name, input });
       this.notifyToolUse();
     });

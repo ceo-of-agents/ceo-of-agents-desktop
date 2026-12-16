@@ -29,6 +29,7 @@ import { compactWindowEnv } from '../claude/compact-window';
 import { childEnv, type Spawner } from '../system/exec';
 import { Thread, type TurnResult } from './thread';
 import { DispatchTracker } from './dispatches';
+import { saveTurnFor } from './unsaved-records';
 import type { RunningItem } from './run-guard';
 import { ThreadRunStore, resolveRun } from './thread-run';
 import { EFFORTS, isModel } from '../settings';
@@ -194,6 +195,7 @@ export class OrgSession {
       },
       // The thread stays one thread, the Claude Code session behind it is not resumed across runs.
       fresh: { idleMs: () => this.deps.newSessionAfterMs?.() ?? 30 * 60_000, sizeTokens: () => this.deps.renewSessionAtTokens?.() ?? 100_000 },
+      beforeRenew: () => saveTurnFor(this.hqPath),
       canStart: deps.canStart,
       runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxPending(), inboxHeld: this.inboxHeldCount() }),
       onModelSeen: (m) => this.deps.seenModels?.add(m),

@@ -246,6 +246,7 @@
   "thread.quote.many": "{count} messages",
   "thread.quote.manyOpen": "Show the {count} messages this reply answers",
   "thread.quote.manyClose": "Hide the {count} messages this reply answers",
+  "thread.savingBeforeRenew": "Saving unsaved record changes before the new session starts.",
   "thread.compacted": "Context compacted to keep the work going.",
   "thread.noReply": "The turn ended without a reply.",
   "activity.summary": "{count} steps · {time}",
