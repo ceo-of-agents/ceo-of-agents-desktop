@@ -286,7 +286,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     const hq = path.join(dir, 'hq');
     fs.mkdirSync(hq);
     // Run A starts a fake claude through the tracked spawner and "crashes": nothing stops the child.
-    const ledgerA = new ProcessLedger({ file, appPid: 111 });
+    const ledgerA = new ProcessLedger({ file, appPid: 111, appAlive: () => false }); // the fake app pids are never looked up on the host
     const spawner = trackedSpawner(ledgerA, (_cmd, args, opts) => spawn(process.execPath, [FAKE_ORG, ...args], opts), { orgId: 'o1', hqPath: hq });
     const child = spawner('claude', ['-p', '--permission-prompt-tool', 'mcp__coa__permission_prompt'], { cwd: hq, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     const pid = child.pid!;
@@ -295,7 +295,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     expect(alive(pid)).toBe(true);
 
     // Run B (another app pid, the real ps) finds it for org o1 only.
-    const ledgerB = new ProcessLedger({ file, appPid: 222, termGraceMs: 2000 });
+    const ledgerB = new ProcessLedger({ file, appPid: 222, termGraceMs: 2000, appAlive: () => false }); // run A is gone, whatever pid 111 is on this host
     const other = path.join(dir, 'other');
     const found = await ledgerB.findLeftovers([{ id: 'o1', path: hq }, { id: 'o2', path: other }]);
     expect(found.get('o1')?.map((l) => l.pid)).toEqual([pid]);
@@ -312,7 +312,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     // A process with the signature but no ledger line: nothing to find, nothing to stop.
     const stray = spawn(process.execPath, [FAKE_ORG, '-p', '--permission-prompt-tool', 'mcp__coa__permission_prompt'], { stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     spawned.push(stray.pid!);
-    const ledger = new ProcessLedger({ file, appPid: 222 });
+    const ledger = new ProcessLedger({ file, appPid: 222, appAlive: () => false });
     expect((await ledger.findLeftovers([{ id: 'o1', path: dir }])).size).toBe(0);
     expect(await ledger.stopLeftover('o1', stray.pid!, [{ id: 'o1', path: dir }])).toBe(false);
     expect(alive(stray.pid!)).toBe(true);
