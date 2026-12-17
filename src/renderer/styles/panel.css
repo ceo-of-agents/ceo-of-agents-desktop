@@ -93,8 +93,9 @@
 }
 .w-head { display: flex; align-items: center; gap: 6px; min-height: 18px; font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .w-head .w-owner { flex: none; }
-.w-head .code { font-size: var(--fs-meta); color: var(--text-2); }
+.w-head .code { font-size: var(--fs-meta); color: var(--text-2); white-space: nowrap; }
 .w-head .age { margin-left: auto; color: var(--text-2); white-space: nowrap; }
+.w-head .age.overdue { color: var(--status-attention); }
 .chip.kind { color: var(--violet); background: var(--wash-violet); border-color: transparent; }
 .chip.high { color: var(--status-degraded); background: var(--chip-degraded); border-color: transparent; }
 .w-title { margin: 6px 0 0; color: var(--text); font: 600 var(--fs-title) / var(--lh-title) var(--sans); overflow-wrap: anywhere; }

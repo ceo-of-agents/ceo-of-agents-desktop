@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KeyValueStorage } from '../../src/renderer/logic';
 import {
-  cutLabel, dayLabel, hasLongOption, isPanelShortcut, loadPanelHidden, mergeLeaving, panelHiddenKey, prereqMark, savePanelHidden, sinceLabel, sortWaiting,
+  cutLabel, dayLabel, dueDisplay, dueEnd, dueLabel, hasLongOption, isPanelShortcut, loadPanelHidden, mergeLeaving, overdueDays, panelHiddenKey, prereqMark, savePanelHidden, sinceLabel, sortWaiting,
   waitingActionSpecs, waitingKindKey, type LeavingRow,
 } from '../../src/renderer/panel-logic';
 import type { PluginActionState, PrereqStatus, SignInState, WaitingItem } from '../../src/shared/types';
@@ -243,5 +243,48 @@ describe('waitingKindKey', () => {
   });
   it('a todo item gets Done and Reply', () => {
     expect(waitingActionSpecs(base).visible.map((s) => s.id)).toEqual(['done', 'reply']);
+  });
+});
+
+describe('due labels', () => {
+  const now = new Date(2026, 5, 15, 10); // 15 June 2026
+  const L = 'en-GB';
+  it('labels the four forms', () => {
+    expect(dueLabel('2026-06-20', now, L)).toBe('Due 20 Jun');
+    expect(dueLabel('2026-02', now, L)).toBe('Due Feb 2026');
+    expect(dueLabel('2027-Q1', now, L)).toBe('Due Q1 2027');
+    expect(dueLabel('2027', now, L)).toBe('Due 2027');
+  });
+  it('adds the year to a day only when it is not the current one', () => {
+    expect(dueLabel('2027-01-20', now, L)).toBe('Due 20 Jan 2027');
+  });
+  it('gives null or empty for invalid input', () => {
+    for (const v of ['2026-Q5', '2026-13', '2026-02-30', 'soon', '', null, undefined]) {
+      expect(dueEnd(v)).toBeNull();
+      expect(dueLabel(v, now, L)).toBe('');
+      expect(overdueDays(v, now)).toBe(0);
+      expect(dueDisplay(v, now, L)).toBeNull();
+    }
+  });
+  it('ends a period on its last day, leap years included', () => {
+    expect(dueEnd('2024-02')?.getDate()).toBe(29);
+    expect(dueEnd('2026-02')?.getDate()).toBe(28);
+    expect(dueEnd('2026-Q2')).toEqual(new Date(2026, 5, 30));
+    expect(dueEnd('2026')).toEqual(new Date(2026, 11, 31));
+  });
+  it('is not overdue on the due day or the last day of the period', () => {
+    expect(overdueDays('2026-06-15', now)).toBe(0);
+    expect(overdueDays('2026-06', now)).toBe(0);
+    expect(overdueDays('2026-Q2', new Date(2026, 5, 30, 23))).toBe(0);
+    expect(overdueDays('2026', new Date(2026, 11, 31))).toBe(0);
+    expect(dueDisplay('2026-06-15', now, L)).toMatchObject({ text: 'Due 15 Jun', overdue: false });
+  });
+  it('is overdue from the next day, counted in whole days', () => {
+    expect(overdueDays('2026-06-14', now)).toBe(1);
+    expect(overdueDays('2026-Q1', now)).toBe(76);
+    expect(overdueDays('2026-Q2', new Date(2026, 6, 1))).toBe(1);
+    expect(overdueDays('2025', new Date(2026, 0, 1))).toBe(1);
+    expect(dueDisplay('2026-06-14', now, L)).toMatchObject({ text: '1 day overdue', label: 'Due 14 Jun', overdue: true });
+    expect(dueDisplay('2026-06-10', now, L)?.text).toBe('5 days overdue');
   });
 });

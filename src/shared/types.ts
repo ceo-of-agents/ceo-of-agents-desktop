@@ -83,6 +83,8 @@ export interface WaitingItem {
   since: string | null;
   /** A items: the raw owner marker of the line, `(since 2026-12-01; by engineering)` gives `engineering` (a department id or `cos`, not checked here). Absent without a marker. */
   owner?: string;
+  /** The raw due marker of the line, `(due 2026-Q1)` gives `2026-Q1` (a day, a month, a quarter or a year). Absent without a valid marker. */
+  due?: string;
   /** Text after " [escalate: holding]" and similar tags is kept in text; this flags the tag. */
   escalate: boolean;
   /** Kind tag after the urgency (plugin 0.14.0+): {ok} approval, {do} a task for the user, {decide} a decision, {wait} a group heading. Null on older lines. */

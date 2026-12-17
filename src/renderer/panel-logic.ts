@@ -1,7 +1,8 @@
 // Pure helpers of the side panel (restyle pass 3): whole-panel collapse, the keyboard shortcut, option labels,
 // the order of waiting items, the "Recent chats" list of a department. No React, no window: tested in test/renderer/panel-logic.test.ts.
 import type { OrgId, PluginActionState, PrereqStatus, SignInState, WaitingItem } from '../shared/types';
-import { formatDayMonth } from '../shared/format';
+import { formatDayMonth, monthName } from '../shared/format';
+import { t, tn } from '../shared/strings';
 import { stripMarkdown } from './markdown-safety';
 import { prereqChecks, waitingButtons, type KeyValueStorage, type PrereqId } from './logic';
 
@@ -111,6 +112,50 @@ export function dayLabel(day: string | null, now: Date = new Date(), locale?: st
   if (!m) return '';
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   return formatDayMonth(d, 'short', d.getFullYear() !== now.getFullYear(), locale);
+}
+
+const DUE_PARTS_RE = /^(\d{4})(?:-(?:(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?|Q([1-4])))?$/;
+
+/** The last day (local) of the period a due value names: a day, a month `YYYY-MM`, a quarter `YYYY-Qn` or a year `YYYY`. Null when it is not valid. */
+export function dueEnd(due: string | null | undefined): Date | null {
+  const m = due ? DUE_PARTS_RE.exec(due) : null;
+  if (!m) return null;
+  const y = Number(m[1]);
+  let end: Date;
+  if (m[3]) {
+    end = new Date(y, Number(m[2]) - 1, Number(m[3]));
+    if (end.getMonth() !== Number(m[2]) - 1) return null; // 30 February and the like
+  } else if (m[2]) end = new Date(y, Number(m[2]), 0);
+  else if (m[4]) end = new Date(y, Number(m[4]) * 3, 0);
+  else end = new Date(y, 11, 31);
+  return end;
+}
+
+/** Whole local days after the end of the due period; 0 when it is not overdue yet (or the value is invalid). */
+export function overdueDays(due: string | null | undefined, now: Date = new Date()): number {
+  const end = dueEnd(due);
+  if (!end) return 0;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.round((today.getTime() - end.getTime()) / 86400000));
+}
+
+/** "Due 20 Jan" (a day; the year when it is not the current one), "Due Jan 2027", "Due Q1 2027" or "Due 2027". Empty when the value is invalid. */
+export function dueLabel(due: string | null | undefined, now: Date = new Date(), locale?: string): string {
+  const m = due ? DUE_PARTS_RE.exec(due) : null;
+  const end = dueEnd(due);
+  if (!m || !end) return '';
+  if (m[3]) return t('waiting.due.label', { date: formatDayMonth(end, 'short', end.getFullYear() !== now.getFullYear(), locale) });
+  if (m[2]) return t('waiting.due.label', { date: t('format.monthYear', { month: monthName(end.getMonth(), 'short', locale), year: m[1] }) });
+  if (m[4]) return t('waiting.due.quarter', { quarter: m[4], year: m[1] });
+  return t('waiting.due.label', { date: m[1] });
+}
+
+/** What a card shows for a due item: the overdue label once the period has passed, else the due label; `overdue` tells which. Null without a valid due. */
+export function dueDisplay(due: string | null | undefined, now: Date = new Date(), locale?: string): { text: string; label: string; overdue: boolean } | null {
+  const label = dueLabel(due, now, locale);
+  if (!label) return null;
+  const n = overdueDays(due, now);
+  return { text: n > 0 ? tn('waiting.overdue', n) : label, label, overdue: n > 0 };
 }
 
 // ---------- waiting item actions (5.9) ----------

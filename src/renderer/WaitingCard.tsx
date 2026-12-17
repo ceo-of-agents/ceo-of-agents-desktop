@@ -8,7 +8,7 @@ import { ChevronRight } from './icons';
 import { ageText } from './logic';
 import { InlineMarkdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
-import { hasLongOption, pendingLabelKeyOf, sinceLabel, waitingActionSpecs, waitingKindKey, type ActionSpec } from './panel-logic';
+import { dueDisplay, hasLongOption, pendingLabelKeyOf, sinceLabel, waitingActionSpecs, waitingKindKey, type ActionSpec } from './panel-logic';
 import { pendingStore, type Pending } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
 import { Button } from './ui/Button';
@@ -70,6 +70,8 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
   const kindKey = waitingKindKey(item);
   const age = ageText(item.since);
   const since = sinceLabel(item.since);
+  const due = dueDisplay(item.due);
+  const tip = due?.overdue ? t('waiting.due.tooltip', { due: due.label, date: since }) : since ? t('waiting.since', { date: since }) : '';
 
   const act = (s: ActionSpec) => {
     if (s.id === 'answer') return onAnswer(item.code);
@@ -103,9 +105,9 @@ export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, 
         ) : (
           <code className="code">{item.code}</code>
         )}
-        {age && (
-          <Tooltip label={since ? t('waiting.since', { date: since }) : ''} placement="top">
-            <span className="age tnum">{age}</span>
+        {(due || age) && (
+          <Tooltip label={due?.overdue && !since ? due.label : tip} placement="top">
+            <span className={`age tnum${due?.overdue ? ' overdue' : ''}`}>{due ? due.text : age}</span>
           </Tooltip>
         )}
       </div>

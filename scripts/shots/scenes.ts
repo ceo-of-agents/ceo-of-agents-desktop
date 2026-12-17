@@ -219,8 +219,8 @@ const emptyView = (org: OrgSummary, patch: Partial<OrgView> = {}): OrgView => ({
 });
 
 const waitingFull: WaitingEntry[] = [
-  { code: 'ACME-A1', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(0), text: 'Merge pull request #12 (welcome screen) on acme/app.' },
-  { code: 'ACME-A2', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), text: 'Create the `acme/site` repository on GitHub and send us the link.' },
+  { code: 'ACME-A1', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(0), due: dayStr(-9), text: 'Merge pull request #12 (welcome screen) on acme/app.' },
+  { code: 'ACME-A2', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), due: dayStr(2), text: 'Create the `acme/site` repository on GitHub and send us the link.' },
   {
     code: 'ACME-D1', kind: 'D', urgency: 'normal', action: 'decide', escalate: false, since: dayStr(12),
     text: 'Which hosting plan for the docs site?',
