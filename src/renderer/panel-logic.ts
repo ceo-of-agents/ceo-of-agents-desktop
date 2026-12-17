@@ -57,10 +57,14 @@ export function hasLongOption(item: WaitingItem, max: number = OPTION_LABEL_MAX)
   return (item.options ?? []).some((o) => Array.from(stripMarkdown(o.label).replace(/\s+/g, ' ').trim()).length > max);
 }
 
-/** Urgent items first, then the oldest first; an item without a date goes after the dated ones. Stable, does not change the input. */
-export function sortWaiting(items: WaitingItem[]): WaitingItem[] {
+/**
+ * Overdue items first, the most overdue (the earliest end of the due period) at the top, above every other item whatever its urgency;
+ * then the rest: urgent items first, then the oldest first, an item without a date after the dated ones.
+ * An item without a usable due value is not overdue. Stable (ties keep the order of the second rule), does not change the input.
+ */
+export function sortWaiting(items: WaitingItem[], now: Date = new Date()): WaitingItem[] {
   const day = (w: WaitingItem) => (w.since && /^\d{4}-\d{2}-\d{2}/.test(w.since) ? w.since.slice(0, 10) : null);
-  return items
+  const ordered = items
     .map((w, i) => ({ w, i }))
     .sort((a, b) => {
       const ua = a.w.urgency === 'high' ? 0 : 1;
@@ -72,6 +76,9 @@ export function sortWaiting(items: WaitingItem[]): WaitingItem[] {
       return a.i - b.i;
     })
     .map((x) => x.w);
+  const endOf = (w: WaitingItem): number => dueEnd(w.due)?.getTime() ?? 0;
+  const late = ordered.filter((w) => overdueDays(w.due, now) > 0).sort((a, b) => endOf(a) - endOf(b));
+  return [...late, ...ordered.filter((w) => overdueDays(w.due, now) === 0)];
 }
 
 /** A top-level item with the items listed under it (plugin schemas state/1 and todo/1, "Parent and child items"); `children` is empty for a plain item. */
@@ -84,7 +91,7 @@ export interface WaitingGroup {
  * The panel's groups: the top-level items in `sortWaiting` order (so a group sits where its parent's urgency and date put it),
  * each with its children in the order of the hq file. An item whose `parent` is not in the list is shown as a top-level item.
  */
-export function groupWaiting(items: WaitingItem[]): WaitingGroup[] {
+export function groupWaiting(items: WaitingItem[], now: Date = new Date()): WaitingGroup[] {
   const codes = new Set(items.map((i) => i.code));
   const kids = new Map<string, WaitingItem[]>();
   const tops: WaitingItem[] = [];
@@ -92,7 +99,7 @@ export function groupWaiting(items: WaitingItem[]): WaitingGroup[] {
     if (i.parent && i.parent !== i.code && codes.has(i.parent)) kids.set(i.parent, [...(kids.get(i.parent) ?? []), i]);
     else tops.push(i);
   }
-  return sortWaiting(tops).map((item) => ({ item, children: kids.get(item.code) ?? [] }));
+  return sortWaiting(tops, now).map((item) => ({ item, children: kids.get(item.code) ?? [] }));
 }
 
 /** The groups one after the other: each parent, then its children. */

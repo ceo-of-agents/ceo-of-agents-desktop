@@ -72,6 +72,30 @@ describe('sortWaiting', () => {
     const list = [w('a', null, null), w('b', null, '2026-11-10'), w('c', null, null), w('d', null, '2026-11-10')];
     expect(sortWaiting(list).map((x) => x.code)).toEqual(['b', 'd', 'a', 'c']);
   });
+  describe('overdue first', () => {
+    const now = new Date(2026, 11, 17);
+    const wd = (code: string, urgency: WaitingItem['urgency'], due?: string, kind: WaitingItem['kind'] = 'A'): WaitingItem => ({ ...w(code, urgency, '2026-11-10'), kind, ...(due ? { due } : {}) });
+    it('puts an overdue item before a high-urgency one', () => {
+      const list = [wd('a', 'high'), wd('b', 'low', '2026-12-01')];
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'a']);
+    });
+    it('puts the most overdue first and keeps the order on ties', () => {
+      const list = [wd('a', null, '2026-12-10'), wd('b', null, '2026-11-30'), wd('c', null, '2026-12-10'), wd('d', null, '2026-12-16')];
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'a', 'c', 'd']);
+    });
+    it('does not change a list without overdue items', () => {
+      const list = [wd('a', 'normal'), wd('b', 'high', '2026-12-17'), wd('c', 'low', '2027-01-05'), wd('d', 'high', '2026-12-31')];
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'd', 'a', 'c']);
+    });
+    it('counts an unusable due date as not overdue', () => {
+      const list = [wd('a', 'normal', '2026-02-30'), wd('b', 'high', 'soon'), wd('c', 'low', '2026-12-01')];
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['c', 'b', 'a']);
+    });
+    it('applies the same rule to tasks', () => {
+      const list = [wd('a', 'high'), wd('t1', 'low', '2026-12-05', 'T'), wd('t2', 'low', '2026-12-01', 'T')];
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['t2', 't1', 'a']);
+    });
+  });
   it('does not change its input', () => {
     const list = [w('a', null, '2026-11-10'), w('b', 'high', null)];
     sortWaiting(list);
