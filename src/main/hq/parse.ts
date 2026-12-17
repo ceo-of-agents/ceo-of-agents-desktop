@@ -153,7 +153,16 @@ const ESCALATE_RE = /\s*\[escalate: holding\]/;
 /** The trailing `(since YYYY-MM-DD)`, with an optional owner marker as its last `;` part: `(since YYYY-MM-DD; by engineering)`. */
 const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})(?:\s*;\s*[Bb][Yy]\s+([^;()]*?))?\s*\)\s*$/;
 
-function finishText(raw: string): { text: string; escalate: boolean; since: string | null; owner: string | null } {
+/** The trailing `(due <due>)` marker before `(since …)`: a day `YYYY-MM-DD`, a month `YYYY-MM`, a quarter `YYYY-Qn` or a year `YYYY`. A malformed value does not match. */
+const DUE_RE = /\s*\(due (\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?|-Q[1-4])?)\)\s*$/;
+
+/** Cuts the due marker off the end of `text` (the since marker is already cut). */
+function cutDue(text: string): { text: string; due: string | null } {
+  const m = DUE_RE.exec(text);
+  return m ? { text: text.slice(0, m.index), due: m[1] } : { text, due: null };
+}
+
+function finishText(raw: string): { text: string; escalate: boolean; since: string | null; owner: string | null; due: string | null } {
   let text = raw.trim();
   const escalate = ESCALATE_RE.test(text);
   if (escalate) text = text.replace(ESCALATE_RE, '');
@@ -165,7 +174,9 @@ function finishText(raw: string): { text: string; escalate: boolean; since: stri
     owner = m[2]?.trim() || null;
     text = text.slice(0, m.index);
   }
-  return { text: text.trim().replace(/\s+/g, ' '), escalate, since, owner };
+  const d = cutDue(text);
+  text = d.text;
+  return { text: text.trim().replace(/\s+/g, ' '), escalate, since, owner, due: d.due };
 }
 
 const TITLE_RE = /^\*\*([^*:\n]{1,60})\*\*:(?:\s+|$)/;
@@ -247,7 +258,7 @@ export function parseWaiting(stateMd: string): WaitingEntry[] {
     if ('unparsed' in entry) return entry;
     const f = finishText(raw);
     const { title, text } = splitTitle(f.text);
-    return { ...entry, ...(title ? { title } : {}), ...(entry.kind === 'A' && f.owner ? { owner: f.owner } : {}), text, escalate: f.escalate, since: f.since };
+    return { ...entry, ...(title ? { title } : {}), ...(entry.kind === 'A' && f.owner ? { owner: f.owner } : {}), text, escalate: f.escalate, since: f.since, ...(f.due ? { due: f.due } : {}) };
   });
 }
 
@@ -276,6 +287,8 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
       since = sm[1];
       text = text.slice(0, sm.index);
     }
+    const dm = cutDue(text);
+    text = dm.text;
     let status: string | null = null;
     const st = STATUS_RE.exec(text);
     if (st) {
@@ -283,7 +296,7 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
       text = text.slice(0, st.index);
     }
     const split = splitTitle(text.trim().replace(/\s+/g, ' '));
-    return { ...entry, ...(split.title ? { title: split.title } : {}), text: split.text, status, since };
+    return { ...entry, ...(split.title ? { title: split.title } : {}), text: split.text, status, since, ...(dm.due ? { due: dm.due } : {}) };
   });
 }
 

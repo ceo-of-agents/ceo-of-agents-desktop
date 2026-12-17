@@ -12,7 +12,7 @@ import { Check, ChevronLeft, ChevronRight, CircleDot, ExternalLink, GitPullReque
 import { ageText } from './logic';
 import { InlineMarkdown, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
-import { dayLabel, pendingLabelKeyOf, waitingActionSpecs, waitingKindKey, type ActionSpec } from './panel-logic';
+import { dayLabel, dueDisplay, pendingLabelKeyOf, waitingActionSpecs, waitingKindKey, type ActionSpec } from './panel-logic';
 import { pendingStore, type Pending } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
 import { asksTheCeo } from '../shared/waiting';
@@ -276,6 +276,7 @@ export function SlideContent({ item, childCount, onOption, owner }: { item: Wait
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);
   const age = ageText(item.since);
+  const due = dueDisplay(item.due);
   const card = item.card;
   const options = item.options ?? [];
   const recommended = card ? recommendedKey(card.recommendation, card.options) : null;
@@ -287,7 +288,17 @@ export function SlideContent({ item, childCount, onOption, owner }: { item: Wait
         {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
         {item.urgency === 'low' && <span className="muted fv-low">{t('waiting.urgency.low')}</span>}
         <code className={`fv-code${item.title ? ' tag' : ''}`}>{item.code}</code>
-        {day && <span className="fv-since tnum">{t('waiting.focus.since', { date: day, age })}</span>}
+        {due ? (
+          <span className={`fv-since tnum${due.overdue ? ' overdue' : ''}`}>{due.overdue
+              ? day
+                ? t('waiting.focus.overdue', { due: due.label, overdue: due.text, date: day })
+                : t('waiting.focus.overdueOnly', { due: due.label, overdue: due.text })
+              : day
+                ? t('waiting.focus.due', { due: due.text, date: day })
+                : due.text}</span>
+        ) : (
+          day && <span className="fv-since tnum">{t('waiting.focus.since', { date: day, age })}</span>
+        )}
       </div>
       {item.title && <h2 className="fv-title">{item.title}</h2>}
       {item.parent && <p className="muted fv-meta-line">{t('waiting.focus.partOf', { code: item.parent })}</p>}
