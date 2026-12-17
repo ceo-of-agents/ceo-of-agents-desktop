@@ -125,7 +125,7 @@ describe('ClaudeSession and turns Claude Code starts on its own', () => {
   });
 
   it('the process exits while a result is held: the turn ends once, as an error, and no timer fires later', async () => {
-    const { s, ends, asides } = make('exit-while-held', 50);
+    const { s, ends, asides } = make('exit-while-held', 5000); // a hold far longer than the exit: a slow host must not let the hold end first
     s.send('question');
     await until(() => ends.length > 0);
     await until(() => !s.running);
