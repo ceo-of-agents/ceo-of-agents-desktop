@@ -8,8 +8,8 @@ describe('TipCard', () => {
   const tip = { id: 'resume', text: 'Back after a pause?', phrase: 'Resume' };
   const html = renderToStaticMarkup(<TipCard tip={tip} onUse={() => undefined} onDismiss={() => undefined} />);
   it('is a panel section with a static header, the tip text and a "Got it" button', () => {
-    expect(html).toContain('class="panel-section tip-box"');
-    expect(html).toContain(`<span class="section-name">${t('tips.title')}</span>`);
+    expect(html).toContain('<section');
+    expect(html).toContain(`${t('tips.title')}</h3>`);
     expect(html).toContain('Back after a pause?');
     expect(html).toContain(t('tips.dismiss'));
     expect(t('tips.dismiss')).toBe('Got it');

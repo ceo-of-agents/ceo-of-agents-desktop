@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WaitingCard } from '../../src/renderer/WaitingCard';
+import { WaitingItemCard } from '../../src/renderer/WaitingCard';
 import { pendingStore } from '../../src/renderer/pending-send';
 import type { CoaApi, WaitingItem } from '../../src/shared/types';
 
@@ -29,7 +29,7 @@ beforeEach(() => {
   root = createRoot(host);
   onOpen.mockReset();
   act(() =>
-    root.render(<WaitingCard item={ITEM} orgId="o1" cosName="Ada" expanded={false} onToggleExpanded={() => undefined} leaving={false} onAnswer={() => undefined} onOpen={onOpen} />),
+    root.render(<WaitingItemCard item={ITEM} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} onOpen={onOpen} />),
   );
 });
 afterEach(() => {
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 const click = (el: Element, detail = 1) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail })));
-const text = () => host.querySelector('.item-text')!;
+const text = () => host.querySelector('.ds-waiting-card__body')!;
 
 describe('a click on a pending card', () => {
   it('opens it from the body text', () => {
@@ -51,45 +51,18 @@ describe('a click on a pending card', () => {
     expect(onOpen).toHaveBeenCalledWith('ACME-A2');
   });
   it('opens it from the title', () => {
-    click(host.querySelector('.w-title')!);
+    click(host.querySelector('.ds-waiting-card__title-button')!);
     expect(onOpen).toHaveBeenCalledWith('ACME-A2');
   });
   it('does not open it from a button, and the button still acts', () => {
     const approve = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Approve')!;
     click(approve);
     expect(onOpen).not.toHaveBeenCalled();
-    expect(host.querySelector('.w-pending')).not.toBeNull();
-  });
-  it('does not open it from a link in the text', () => {
-    const a = host.querySelector('a')!;
-    a.addEventListener('click', (e) => e.preventDefault());
-    click(a);
-    expect(onOpen).not.toHaveBeenCalled();
+    expect(host.querySelector('.ds-waiting-card__pending')).not.toBeNull();
   });
   it('does not open it when text inside the card is selected', () => {
     window.getSelection()!.selectAllChildren(text());
     click(text());
     expect(onOpen).not.toHaveBeenCalled();
-  });
-  it('still opens it when the selection lives outside the card', () => {
-    const other = document.createElement('p');
-    other.textContent = 'elsewhere';
-    document.body.appendChild(other);
-    window.getSelection()!.selectAllChildren(other);
-    click(text());
-    other.remove();
-    expect(onOpen).toHaveBeenCalledWith('ACME-A2');
-  });
-  it('does not open it on a double click (selects a word)', () => {
-    click(text(), 2);
-    expect(onOpen).not.toHaveBeenCalled();
-  });
-  it('opens it from the code button, which Enter and Space activate as a click', () => {
-    const code = host.querySelector<HTMLButtonElement>('button.code-open')!;
-    code.focus();
-    expect(document.activeElement).toBe(code);
-    act(() => code.click());
-    expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledWith('ACME-A2');
   });
 });

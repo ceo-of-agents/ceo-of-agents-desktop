@@ -97,16 +97,15 @@ describe('SidePanel with Markdown lines', () => {
     />,
     );
   });
-  it('shows no Markdown markers in text', () => {
+  it('shows no Markdown markers in text (the package draws plain text)', () => {
     const visible = html.replace(/<[^>]*>/g, '');
     expect(visible).not.toMatch(/\*\*|`|\]\(/);
-    expect(html).toContain('<strong>one</strong>');
-    expect(html).toContain('<code>state.md</code>');
-    expect(html).toContain('<strong>Eng</strong>');
+    expect(html).toContain('Pick one for state.md see doc');
+    expect(html).toContain('Eng');
   });
   it('keeps the option label of a button plain and buttons free of links', () => {
     const buttons = html.match(/<button[^>]*>.*?<\/button>/g) ?? [];
     for (const b of buttons) expect(b).not.toContain('<a ');
-    expect(html).toContain('aria-label="a · Ship now with notes"');
+    expect(html).toContain('Ship now with notes');
   });
 });

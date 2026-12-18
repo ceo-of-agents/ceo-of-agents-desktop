@@ -118,13 +118,13 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `hover-waiting` | Real mouse move over a waiting card's Approve button |
 | `org-chart` | The live org chart (opened from the top bar's Network button, side panel open): this org's shape, You, Ada working with one handoff waiting (her node shows the handoff, the higher status), Max working, Lena with a handoff waiting for Ada, the `app-look.yaml` icons and colours, the legend. The live marks are computed by the renderer from the scene's tabs and threads |
 | `org-chart-0` | No departments: the dashed stem and the "No departments yet" placeholder, the shorter first legend line |
-| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open (k = 4: rows of 4 and 4, the chip rows stay in their 200 px column, also in the last column) and closed (k = 5: rows of 4 and 4), trunk and buses, the legend on the trunk |
-| `org-chart-5-panel` | 5 departments with the side panel open: k = 4, so rows of 3 and 2 |
+| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open and closed: the package chart wraps its rows by itself, with the legend below |
+| `org-chart-5-panel` | 5 departments with the side panel open |
 | `org-chart-sample` | A sample org shape with invented names, read with `readOrgChart` from `test/fixtures/org-chart/sample-org/` (Ada, Max and Nora are agent personas, not people), with its `app-look.yaml` |
 | `org-chart-look-broken` | The same fixture with an unparseable `app-look.yaml`, copied to a temp folder for the scene: initials on every tile and no error in the UI |
-| `org-chart-chips-fold` | Helpers that do not fit the node's column: the model text is dropped first, then the extra chips fold into a "+n" chip |
+| `org-chart-chips-fold` | Many helpers on one node: the package folds the chips that do not fit into a "+n" chip |
 | `org-chart-menu-top` | Max's node menu: its one item, "Open chat" |
-| `org-chart-5` | 5 departments, panel closed: still tree mode (k = 5) |
+| `org-chart-5` | 5 departments, panel closed |
 | `org-chart-error` | `org.yaml` unreadable at first load: the error plate with the parser detail and "Ask Ada to fix it"; the side panel has no departments and says "org.yaml could not be read." |
 | `org-chart-stale` | `org.yaml` unreadable after a good read: the plate pinned above the last good chart ("Showing the org as of hh:mm") |
 | `org-chart-live` | Every status: Max working, Lena handing over, Nora handoff waiting, Otto chat open, Pia agent file missing; Ada's node shows her waiting handoff |

@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { WaitingFocus } from '../../src/renderer/WaitingFocus';
-import { buildDeck, childCountOf, moveAnnouncement } from '../../src/renderer/focus-logic';
+import { buildDeck, childCountOf } from '../../src/renderer/focus-logic';
 import { flattenGroups, groupWaiting, waitingActionSpecs, waitingKindKey } from '../../src/renderer/panel-logic';
 import { waitingButtons } from '../../src/renderer/logic';
 import { pendingStore } from '../../src/renderer/pending-send';
@@ -88,9 +88,6 @@ describe('the focus deck', () => {
     expect(childCountOf(LIST, 'A-7')).toBe(2);
     expect(childCountOf(LIST, 'A-1')).toBe(0);
   });
-  it('announces a child with its own kind and code', () => {
-    expect(moveAnnouncement(1, 6, LIST[2])).toBe('2 of 6. APPROVE, A-8.');
-  });
 });
 
 let host: HTMLDivElement;
@@ -128,42 +125,35 @@ const panel = (waiting: WaitingEntry[]) =>
     ),
   );
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const toggles = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.w-group > button'));
-const fold = (code: string) => host.querySelector<HTMLElement>(`#wg-o1-${code}`)!;
+const toggles = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.ds-waiting-card__group-toggle'));
+const cards = () => Array.from(host.querySelectorAll<HTMLElement>('.ds-waiting-card'));
+const cardOf = (title: string) => cards().find((c) => c.querySelector('.ds-waiting-card__title')?.textContent === title)!;
+const approveOf = (card: Element) => card.querySelector<HTMLButtonElement>('[data-action="approve"]')!;
 
 describe('the Waiting panel with children', () => {
-  it('shows each parent collapsed with its number of children', () => {
+  it('shows a {wait} parent with its number of children, open', () => {
     panel(LIST);
-    expect(toggles().map((b) => b.textContent)).toEqual(['2 items below', '1 item below']);
-    expect(toggles().every((b) => b.getAttribute('aria-expanded') === 'false')).toBe(true);
-    expect(fold('A-7').dataset.open).toBe('false');
+    expect(toggles().map((b) => b.textContent)).toEqual(['1 item below']);
+    expect(toggles()[0].getAttribute('aria-expanded')).toBe('true');
   });
   it('counts the asks, children included and {wait} left out, in the header', () => {
     panel(LIST);
-    expect(host.querySelector('.section-head .count, .section-head .count-badge')?.textContent).toBe('6');
+    expect(host.querySelector('[aria-label="6 waiting on you"]')?.textContent).toBe('6');
   });
-  it('lists the groups by the parent urgency, then date', () => {
+  it('lists the groups by the parent urgency, then date; a parent that asks is followed by its items', () => {
     panel(LIST);
-    const order = Array.from(host.querySelectorAll('.w-head .code')).map((c) => c.textContent);
-    expect(order).toEqual(['A-7', 'A-8', 'D-5', 'A-1', 'D-3', 'A-9', 'A-20']);
+    const order = cards().map((c) => c.querySelector('.ds-waiting-card__title')?.textContent);
+    expect(order).toEqual(['Launch the beta once the items below are done', 'Approve the store copy', 'Decide the beta price', 'Plain, no children', 'Pricing model decided (decision 0012)', 'Update the price in the store console', 'Child whose parent is not in the list']);
   });
-  it('a {wait} parent has a group chip, no violet bar and no buttons of its own', () => {
+  it('a {wait} parent has the Group chip and no buttons of its own', () => {
     panel(LIST);
-    const card = Array.from(host.querySelectorAll('.item.waiting')).find((c) => c.querySelector('.w-head .code')?.textContent === 'D-3')!;
-    expect(card.classList.contains('neutral')).toBe(true);
-    expect(card.querySelector(':scope > .w-head .chip')?.textContent).toBe('GROUP');
-    expect(card.querySelector(':scope > .w-head .chip.kind')).toBeNull();
-    // only its own children carry buttons
-    expect(Array.from(card.querySelectorAll(':scope > .w-actions-wrap'))).toHaveLength(0);
+    const card = cardOf('Pricing model decided (decision 0012)');
+    expect(card.querySelector('.ds-chip')?.textContent).toBe('Group');
+    expect(card.querySelectorAll(':scope > .ds-waiting-card__inner > .ds-waiting-card__foot')).toHaveLength(0);
   });
-  it('expands on the toggle, and a child keeps its own actions under its own code', () => {
+  it('a child keeps its own actions', () => {
     panel(LIST);
-    click(toggles()[0]);
-    expect(toggles()[0].getAttribute('aria-expanded')).toBe('true');
-    expect(fold('A-7').dataset.open).toBe('true');
-    const child = Array.from(fold('A-7').querySelectorAll('.item.waiting')).find((c) => c.querySelector('.code')?.textContent === 'A-8')!;
-    const approve = Array.from(child.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Approve')!;
-    click(approve);
+    click(approveOf(cardOf('Approve the store copy')));
     act(() => void vi.advanceTimersByTime(4100));
     expect(send).toHaveBeenCalledTimes(1);
     expect(String(send.mock.calls[0][2])).toContain('A-8');
@@ -171,10 +161,7 @@ describe('the Waiting panel with children', () => {
   });
   it('an action on the parent does not touch its children', () => {
     panel(LIST);
-    const parent = host.querySelector('.item.waiting')!;
-    expect(parent.querySelector('.code')?.textContent).toBe('A-7');
-    const approve = Array.from(parent.querySelectorAll<HTMLButtonElement>(':scope > .w-actions-wrap button')).find((b) => b.textContent === 'Approve')!;
-    click(approve);
+    click(approveOf(cardOf('Launch the beta once the items below are done')));
     act(() => void vi.advanceTimersByTime(4100));
     expect(send).toHaveBeenCalledTimes(1);
     expect(String(send.mock.calls[0][2])).toContain('A-7');
@@ -188,25 +175,28 @@ describe('the Waiting panel with children', () => {
 
 describe('the focus view with children', () => {
   const focus = (items: WaitingItem[]) => act(() => root.render(<WaitingFocus open orgId="o9" items={items} onClose={noop} onReply={noop} />));
-  const press = (key: string) => act(() => host.querySelector('.fv-sheet')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
-  const label = () => host.querySelector('[aria-roledescription="slide"]')?.getAttribute('aria-label');
+  const press = (key: string) => act(() => document.querySelector('.ds-focus-view')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  const slide = () => document.querySelector('[aria-roledescription="slide"]');
+  const label = () => slide()?.getAttribute('aria-label');
 
   it('walks parent, then children, then the next group; the {wait} heading has no slide', () => {
     focus(LIST);
-    expect(label()).toBe('1 of 6: A-7');
-    expect(host.querySelector('.fv-slide')?.textContent).toContain('2 items under this one, next in this view');
+    expect(label()).toBe('1 of 6: Launch the beta once the items below are done');
+    expect(slide()?.textContent).toContain('2 items under this one, next in this view');
     press('ArrowRight');
-    expect(label()).toBe('2 of 6: A-8');
-    expect(host.querySelector('.fv-slide')?.textContent).toContain('Under A-7');
+    act(() => void vi.advanceTimersByTime(300));
+    expect(label()).toBe('2 of 6: Approve the store copy');
+    expect(slide()?.textContent).toContain('Part of Launch the beta once the items below are done');
     press('ArrowRight');
     press('ArrowRight');
     press('ArrowRight');
-    expect(label()).toBe('5 of 6: A-9');
-    expect(host.querySelector('.fv-slide')?.textContent).toContain('Under D-3');
+    act(() => void vi.advanceTimersByTime(300));
+    expect(label()).toBe('5 of 6: Update the price in the store console');
+    expect(slide()?.textContent).toContain('Part of Pricing model decided (decision 0012)');
   });
   it('a slide of an item without children says nothing about children', () => {
     focus([item('A-1')]);
-    expect(host.querySelector('.fv-slide')?.textContent).not.toContain('under this one');
-    expect(host.querySelector('.fv-slide')?.textContent).not.toContain('Under ');
+    expect(slide()?.textContent).not.toContain('under this one');
+    expect(slide()?.textContent).not.toContain('Part of');
   });
 });

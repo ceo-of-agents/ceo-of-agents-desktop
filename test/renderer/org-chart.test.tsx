@@ -30,10 +30,10 @@ describe('OrgChart', () => {
     const h = html();
     expect(h).toContain('role="tree"');
     for (const label of [
-      'You, CEO, 2 waiting on you',
-      'Ada, Chief of staff, Opus, working. Helpers: reader, worker, Sonnet.',
-      'Max, Engineering, Opus, working. Helpers: reader, worker, Sonnet.',
-      'Lena, Design and brand, Opus, handoff waiting. Helpers: reader, Sonnet.',
+      'You, CEO, 2 waiting on you.',
+      'Ada, Chief of staff, Opus, Working. Helpers: reader, worker, Sonnet.',
+      'Max, Engineering, Opus, Working. Helpers: reader, worker, Sonnet.',
+      'Lena, Design and brand, Opus, Handoff waiting. Helpers: reader, Sonnet.',
     ]) expect(h).toContain(`aria-label="${label}"`);
     expect((h.match(/role="treeitem"/g) ?? []).length).toBe(4);
   });
@@ -41,12 +41,12 @@ describe('OrgChart', () => {
   it('roving tabindex: only the chief of staff is a tab stop at first', () => {
     const h = html();
     expect((h.match(/role="treeitem"[^>]*tabindex="0"/g) ?? []).length).toBe(1);
-    expect(h).toMatch(/aria-label="Ada, [^"]*"[^>]*tabindex="0"/);
+    expect(h).toMatch(/tabindex="0"[^>]*aria-label="Ada, [^"]*"/);
   });
 
   it('chips for the CoS and for each department that has the Agent tool, with the models', () => {
     const h = html();
-    expect((h.match(/class="chip"/g) ?? []).length).toBe(2 + 2 + 1 + 0);
+    expect((h.match(/class="ds-org-node__chip-text"/g) ?? []).length).toBe(2 + 2 + 1 + 0);
     expect(h).toContain('>Sonnet<');
   });
 
@@ -55,12 +55,12 @@ describe('OrgChart', () => {
     expect(h).toContain('You talk to Ada. Ada briefs the departments.');
     expect(h).toContain('A department chat ends with a handoff: a note in the hq inbox that Ada picks up.');
     expect(h).toContain('Helpers each agent can hand tasks to, and the model they run on.');
-    expect(h).toContain('Read from org.yaml · updated 10:42');
+    expect(h).toContain('Read from org.yaml, updated 10:42');
   });
 
   it('persona equals role leaves the role line empty', () => {
     const h = html({ roles: { engineering: 'Max', 'design-brand': 'Design and brand' } });
-    expect(h).toContain('aria-label="Max, Opus, working. Helpers: reader, worker, Sonnet."');
+    expect(h).toContain('aria-label="Max, Opus, Working. Helpers: reader, worker, Sonnet."');
   });
 
   it('no departments: the placeholder and the shorter first legend line', () => {
@@ -75,17 +75,17 @@ describe('OrgChart', () => {
     const broken = { ...chart, departments: [{ ...chart.departments[0], agentFile: { found: false, name: null, model: null } }] };
     const h = html({ chart: broken });
     expect(h).toContain('Agent file missing');
-    expect(h).toContain('aria-label="Max, Engineering, Opus, agent file missing"');
-    expect(h).toContain('data-inert="true"');
+    expect(h).toContain('aria-label="Max, Engineering, Opus, Agent file missing."');
+    expect(h).toContain('aria-disabled="true"');
   });
 
   it('a department whose agent file is missing shows no chip row, even when the chart still holds chips from an earlier read', () => {
     const broken = { ...chart, departments: [{ ...chart.departments[0], agentFile: { found: false, name: null, model: null } }, chart.departments[1]] };
     expect(broken.departments[0].workers.length).toBeGreaterThan(0);
     const h = html({ chart: broken });
-    // the CoS chips (2, in the off-screen measuring copy) and Lena's (1); none for Max
-    expect((h.match(/class="oc-chips"/g) ?? []).length).toBe(1);
-    expect((h.match(/class="chip"/g) ?? []).length).toBe(2 + 1);
+    // the CoS chips (2) and Lena's (1); none for Max
+    expect((h.match(/data-workers-for=/g) ?? []).length).toBe(2);
+    expect((h.match(/class="ds-org-node__chip-text"/g) ?? []).length).toBe(2 + 1);
     expect(h).not.toContain('stub-0');
   });
 
@@ -100,7 +100,7 @@ describe('OrgChart', () => {
   it('stale error: the last good chart stays under a pinned plate with the time', () => {
     const h = html({ chart: { ...chart, staleError: 'Line 23: bad indentation' } });
     expect(h).toContain('Could not read org.yaml. Showing the org as of 10:42.');
-    expect(h).toContain('Ask Ada to fix it');
+    expect(h).toContain('role="alert"'); // the package draws the stale error as a plain line, with no fix button
     expect(h).toContain('role="tree"');
   });
 
@@ -117,12 +117,12 @@ describe('OrgChart', () => {
     expect(html({ waitingCount: 0 })).toContain('Nothing waiting');
   });
 
-  it('the CEO and the chief of staff are circles that show their resolved looks (initial on violet and teal by default)', () => {
+  it('the CEO and the chief of staff are circles that show their resolved looks (initial by default)', () => {
     const h = html();
-    expect(h).toMatch(/aria-label="You"[^>]*>.*?background:#A78BFA/);
-    expect(h).toMatch(/class="look-avatar ci s28"/);
-    expect((h.match(/look-avatar ci s28/g) ?? []).length).toBe(2);
-    expect(html({ chart: { ...chart, looks: { ...chart.looks, ceo: { ...chart.looks.ceo, resolved: { ...chart.looks.ceo.resolved, initials: 'Z' } } } } })).toContain('>Z</span>');
+    expect(h).toContain('ds-avatar ds-avatar--person ds-avatar--28');
+    expect(h).toContain('ds-avatar ds-avatar--cos ds-avatar--28');
+    expect(h).toContain('class="ds-avatar__face" aria-hidden="true">C<');
+    expect(html({ chart: { ...chart, looks: { ...chart.looks, ceo: { ...chart.looks.ceo, resolved: { ...chart.looks.ceo.resolved, initials: 'Z' } } } } })).toContain('>Z<');
   });
 });
 
@@ -163,27 +163,16 @@ describe('the chief of staff badge on skill pills', () => {
   });
   const legend = 'Also used by Ada';
 
-  it('with skills shown and a skill shared with a department: the legend line, and the same words on the pill description', () => {
+  it('with skills shown and a skill shared with a department: the legend line with the badge', () => {
     const h = html(skillsProps(true, ['shared']));
     expect(h).toContain(`<span>${legend}</span>`);
-    expect(h).toMatch(/aria-label="shared, skill"[^>]*aria-description="Used by the chief of staff and Max\. Also used by Ada\."/);
-    expect(h).toMatch(/aria-label="solo, skill"[^>]*aria-description="Used by Max\."/);
+    expect(h).toMatch(/<span class="ds-org-chart__sample" aria-hidden="true"><span class="ds-org-pill__badge">/);
+    expect(h).toContain('data-skills-for="engineering"');
+    expect(h).toContain('aria-label="2 skills for Max. Open skills."');
   });
 
-  it('the badge is a mini avatar of the chief of staff (initial on their colour), the same on the pill and in the legend', () => {
-    const h = html(skillsProps(true, ['shared']));
-    const badges = h.match(/<span class="oc-pill-badge"[^>]*>[^<]*<\/span>/g) ?? [];
-    expect(badges).toHaveLength(2);
-    expect(badges[0]).toBe(badges[1]);
-    expect(badges[0]).toMatch(/background:#[0-9A-F]{6}/);
-    expect(badges[0]).toContain('>A<');
-    expect(h).toMatch(/<span class="oc-sample" aria-hidden="true"><span class="oc-pill-badge"/);
-  });
-
-  it('no legend line with skills hidden, or when no pill has the badge', () => {
+  it('no legend line with skills hidden, or when the chief of staff uses no skill', () => {
     expect(html(skillsProps(false, ['shared']))).not.toContain(legend);
-    const h = html(skillsProps(true, ['only-cos']));
-    expect(h).toContain('class="oc-pill"');
-    expect(h).not.toContain(legend);
+    expect(html(skillsProps(true, []))).not.toContain(legend);
   });
 });

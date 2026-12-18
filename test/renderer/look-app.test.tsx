@@ -57,46 +57,47 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-const openFrom = async (sel: string) => {
-  const el = q(sel);
-  expect(el, sel).not.toBeNull();
-  await act(async () => el!.click());
-  await settle();
-};
 const dept = chart.departments[0];
-const target = `button[data-look-target="${dept.id}"]`;
 const chartOpen = () => act(async () => { q('[aria-label="Open org chart"]')!.click(); });
 const closeModal = () => act(async () => { q('.look-close')!.click(); });
+/** The avatars of the design system are not buttons: the look opens from the node menu of the org chart ("Change look"). */
+const openLook = async (nodeId: string) => {
+  const node = q(`main [role="treeitem"][data-node-id="${nodeId}"]`);
+  expect(node, nodeId).not.toBeNull();
+  await act(async () => node!.querySelector<HTMLElement>('.ds-org-node__menu button')!.click());
+  const item = Array.from(node!.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((i) => i.textContent === 'Change look');
+  await act(async () => item!.click());
+  await settle();
+};
+const openDeptLook = async () => {
+  await chartOpen();
+  await settle();
+  await openLook(dept.id);
+};
 
 describe('look modal in the app', () => {
-  it('a side panel avatar opens the modal titled with the name', async () => {
-    await openFrom(`.side-panel ${target}`);
-    expect(q('[role="dialog"] h2')?.textContent).toBe(`Change look: ${dept.displayName}`);
-  });
-  it('org chart avatars open it with the names of the department, the chief of staff and the CEO', async () => {
-    await chartOpen();
-    await settle();
-    await openFrom(`main ${target}`);
+  it('the node menu of the org chart opens the modal titled with the names of the department, the chief of staff and the CEO', async () => {
+    await openDeptLook();
     expect(q('[role="dialog"] h2')?.textContent).toBe(`Change look: ${dept.displayName}`);
     await closeModal();
-    await openFrom('main button[data-look-target="cos"]');
+    await openLook('cos');
     expect(q('[role="dialog"] h2')?.textContent).toBe('Change look: Ada');
     await closeModal();
-    await openFrom('main button[data-look-target="ceo"]');
+    await openLook('ceo');
     expect(q('[role="dialog"] h2')?.textContent).toBe(`Change look: ${chart.ceo.displayName || 'You'}`);
   });
   it('Cancel and Escape close it and write nothing', async () => {
-    await openFrom(`.side-panel ${target}`);
+    await openDeptLook();
     await act(async () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!.click());
     expect(q('.look-modal')).toBeNull();
-    await openFrom(`.side-panel ${target}`);
+    await openLook(dept.id);
     await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     await settle();
     expect(q('.look-modal')).toBeNull();
     expect(writes()).toBe(0);
   });
   it('Save writes through saveLook, closes and shows the toast', async () => {
-    await openFrom(`.side-panel ${target}`);
+    await openDeptLook();
     await act(async () => q('.look-modal [role="tab"]:nth-child(2)')!.click());
     await act(async () => q('.look-modal [role="tabpanel"] button')!.click());
     await act(async () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Save')!.click());

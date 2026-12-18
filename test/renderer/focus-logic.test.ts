@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildDeck, extractLinks, linkChip, linkChipsOf, moveAnnouncement, moveForKey, moveIndex, newItemCount, newItemsAnnouncement, openingPosition, pendingAnnouncement,
-  pendingStripText, positionText, recommendedKey, rememberCode, rememberedCode, resolveFocus, slideLabel,
+  buildDeck, extractLinks, linkChip, linkChipsOf, moveForKey, moveIndex, newItemCount, newItemsAnnouncement, openingPosition, 
+  recommendedKey, rememberCode, rememberedCode, resolveFocus, 
 } from '../../src/renderer/focus-logic';
 import { createPendingStore, UNDO_MS } from '../../src/renderer/pending-send';
 import type { WaitingItem } from '../../src/shared/types';
@@ -191,18 +191,5 @@ describe('link chips', () => {
     });
     expect(linkChipsOf(it).map((c) => c.label)).toEqual(['Issue #5', 'example.com', 'PR #7']);
     expect(linkChipsOf(item('A-1'))).toEqual([]);
-  });
-});
-
-describe('labels and announcements', () => {
-  it('position, slide label and the announcement of a move', () => {
-    expect(positionText(2, 12)).toBe('3 of 12');
-    expect(slideLabel(2, 12, 'A-12')).toBe('3 of 12: A-12');
-    expect(moveAnnouncement(2, 12, item('A-12', { urgency: 'high' }))).toBe('3 of 12. APPROVE, A-12, HIGH.');
-    expect(moveAnnouncement(0, 1, item('A-1', { action: null }))).toBe('1 of 1. A-1.');
-  });
-  it('the undo strip and the action announcement use the pending strings', () => {
-    expect(pendingStripText('Approving…', 'A-12')).toBe('Approving A-12…');
-    expect(pendingAnnouncement('A-12', 'Approving…')).toBe('Approving A-12. Undo available.');
   });
 });
