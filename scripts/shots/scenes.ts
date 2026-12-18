@@ -1504,12 +1504,13 @@ export function buildScenes(): Scene[] {
       ],
     };
     const shellDepartments: Department[] = [...departments, { id: 'operations', agent: 'ola', persona: 'Ola', role: 'Operations' }];
+    const kiteShell = orgSummary('kite', 'KITE', { lastOpened: ago(30 * DAY) });
     const shellTabs = [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand'), tab('t3', 'ola', 'Ola', 'Operations', { status: 'handing-over' })];
     const shellState = (patch: Partial<SceneState> = {}): SceneState => ({
       ...scenes.find((x) => x.name === 'rail')!.state,
-      orgs: [acmeRail, boltRail, kite, iris],
+      orgs: [acmeRail, boltRail, kiteShell, iris],
       activeOrgId: 'bolt',
-      views: { acme: emptyView(acmeRail), bolt: emptyView(boltRail, { departments: shellDepartments, waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kite), iris: emptyView(iris) },
+      views: { acme: emptyView(acmeRail), bolt: emptyView(boltRail, { departments: shellDepartments, waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kiteShell), iris: emptyView(iris) },
       threads: {
         'bolt|cos': cosThread({ orgId: 'bolt', entries: finishedTurn }),
         'bolt|tab:t1': tabThread('t1', 'Max', 'Engineering', { orgId: 'bolt', entries: finishedTurn, busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 } }),
@@ -1526,6 +1527,7 @@ export function buildScenes(): Scene[] {
     };
     for (const width of [1280, 960]) {
       scenes.push({ name: `shell-main-chat-${width}`, state: shellState(), steps: [{ wait: 500 }], width });
+      scenes.push({ name: `shell-unavailable-folder-${width}`, state: shellState({ orgs: [acmeRail, boltRail, kite, orgSummary('iris', 'IRIS')] }), steps: [{ wait: 500 }], width });
       scenes.push({ name: `shell-org-rail-${width}`, state: shellState(), steps: [{ hover: { selector: sel.orgIcon, text: 'KITE' } }, { wait: 500 }], width });
       scenes.push({ name: `shell-health-popover-${width}`, state: shellState({ health: shellHealth }), steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }, { wait: 500 }], width });
       scenes.push({ name: `shell-tabs-${width}`, state: shellState(), steps: [{ click: { selector: sel.tab, text: 'Lena', index: 0 } }, { wait: 500 }], width });
