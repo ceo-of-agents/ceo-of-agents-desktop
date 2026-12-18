@@ -31,19 +31,19 @@ const mount = async (text: string, onGo: (id: string) => void = () => undefined)
   await act(async () => root.render(createElement(Entry, { entry: entry(text), orgId: 'o1', speaker: 'Ada', first: true, fresh: false, action: null, quotes, onGo, onRetry: () => undefined, onStart: () => undefined, onAskNote: () => undefined })));
   return root;
 };
-const msg = () => host.querySelector<HTMLElement>('.msg')!;
+const msg = () => host.querySelector<HTMLElement>('.ds-chat-message__col')!;
 /** The reply's blocks in order: a quote becomes "Q:<text>", a text block "T:<text>". */
 const blocks = () =>
-  Array.from(msg().children)
-    .filter((c) => c.matches('.reply-quotes, .text'))
-    .flatMap((c) => (c.matches('.reply-quotes') ? Array.from(c.querySelectorAll('.reply-quote')).map((x) => `Q:${x.textContent}`) : [`T:${c.textContent}`]));
+  Array.from(msg().querySelectorAll('.ds-reply-quote, .ds-markdown')).map((c) => (c.matches('.ds-reply-quote') ? `Q:${c.textContent}` : `T:${c.textContent}`));
+const quoteButtons = () => Array.from(host.querySelectorAll<HTMLButtonElement>('button.ds-reply-quote'));
 
 describe('quote markers in a reply', () => {
   it('puts each quote above its part, empties the top stack and goes to the message on a click', async () => {
     const go = vi.fn();
     const root = await mount('[the plan](coa:quote/1) The plan is ready.\n\n[the budget](coa:quote/2) The budget is fine.', go);
     expect(blocks()).toEqual(['Q:Plan the launch', 'T:The plan is ready.', 'Q:Check the budget', 'T:The budget is fine.']);
-    const inline = host.querySelectorAll<HTMLButtonElement>('button.reply-quote');
+    expect(msg().querySelector(':scope > .ds-reply-quotes')).toBeNull();
+    const inline = quoteButtons();
     expect(inline).toHaveLength(2);
     act(() => inline[1].click());
     expect(go).toHaveBeenCalledWith('u2');
@@ -53,25 +53,26 @@ describe('quote markers in a reply', () => {
   it('without a marker lists both quotes at the top and the text as one block', async () => {
     const root = await mount('One answer.\n\nTwo parts.');
     expect(blocks()).toEqual(['Q:Plan the launch', 'Q:Check the budget', 'T:One answer.\nTwo parts.']);
-    expect(host.querySelectorAll('.reply-quotes-inline')).toHaveLength(0);
+    expect(msg().querySelectorAll('.ds-chat-message__body .ds-reply-quotes')).toHaveLength(0);
     act(() => root.unmount());
   });
 
-  it('shows an unknown number as a static label and keeps both quotes at the top', async () => {
-    const root = await mount('Lead.\n[something else](coa:quote/5) Extra.');
+  it('shows an unknown number as a label of its own and keeps both quotes at the top', async () => {
+    const go = vi.fn();
+    const root = await mount('Lead.\n[something else](coa:quote/5) Extra.', go);
     expect(blocks()).toEqual(['Q:Plan the launch', 'Q:Check the budget', 'T:Lead.', 'Q:something else', 'T:Extra.']);
-    const label = Array.from(host.querySelectorAll('.reply-quote')).find((x) => x.textContent === 'something else')!;
-    expect(label.tagName).toBe('DIV');
-    expect(label.classList.contains('reply-quote-static')).toBe(true);
-    expect(host.querySelectorAll('button.reply-quote')).toHaveLength(2);
+    expect(msg().querySelectorAll(':scope > .ds-reply-quotes .ds-reply-quote')).toHaveLength(2);
+    const label = quoteButtons().find((x) => x.textContent === 'something else')!;
+    act(() => label.click());
+    expect(go).not.toHaveBeenCalled();
     act(() => root.unmount());
   });
 
   it('keeps an unmarked quote at the top', async () => {
     const root = await mount('[the budget](coa:quote/2) Budget text.');
     expect(blocks()).toEqual(['Q:Plan the launch', 'Q:Check the budget', 'T:Budget text.']);
-    expect(host.querySelector('.reply-quotes-inline button')).not.toBeNull();
-    expect(host.querySelector('.reply-quotes:not(.reply-quotes-inline)')!.textContent).toBe('Plan the launch');
+    expect(msg().querySelector('.ds-chat-message__body .ds-reply-quotes')).not.toBeNull();
+    expect(msg().querySelector(':scope > .ds-reply-quotes')!.textContent).toBe('Plan the launch');
     act(() => root.unmount());
   });
 });

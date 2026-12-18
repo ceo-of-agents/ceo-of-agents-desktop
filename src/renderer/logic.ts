@@ -555,8 +555,11 @@ export function reducer(s: AppState, a: Action): AppState {
       return patchOrg(s, a.orgId, { settings: a.settings });
     case 'settings-pending':
       return patchOrg(s, a.orgId, { settingsPending: a.pending });
-    case 'notice':
-      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text }], nextNoticeId: s.nextNoticeId + 1 };
+    case 'notice': {
+      const cosName = a.orgId ? (s.orgData[a.orgId]?.view?.org.cosName ?? s.orgs.find((o) => o.id === a.orgId)?.cosName ?? t('cos.role')) : '';
+      const action: NoticeAction | undefined = a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : undefined;
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
+    }
     case 'notice-run':
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, action: { kind: 'run', label: a.label, run: a.run }, durationMs: a.durationMs }], nextNoticeId: s.nextNoticeId + 1 };
     case 'dispatches':

@@ -219,15 +219,16 @@ describe('the decision dialog', () => {
   it('shows the title, the Summary, the body as safe Markdown, and never the number', () => {
     render(<DecisionView record={record} open onClose={() => undefined} />);
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.getAttribute('aria-label')).toBe('Flat price for the beta');
+    const nameId = dialog.getAttribute('aria-labelledby');
+    expect(nameId && document.getElementById(nameId)?.textContent).toBe('Flat price for the beta');
     expect(dialog.querySelector('h2')?.textContent).toBe('Flat price for the beta');
-    expect(dialog.querySelector('.dv-summary')?.textContent).toBe('One flat price.');
-    expect(dialog.querySelector('h2.md, .iv-body h2')?.textContent).toBe('Context');
-    expect(dialog.querySelector('.iv-body b')).toBeNull();
+    expect(dialog.textContent).toContain('One flat price.');
+    expect(Array.from(dialog.querySelectorAll('h3, h2')).map((h) => h.textContent)).toContain('Context');
+    expect(dialog.querySelector('b')).toBeNull();
     expect(dialog.textContent).not.toContain('0002');
   });
   it('shows no Summary line for an old record without one', () => {
     render(<DecisionView record={{ ...record, summary: null }} open onClose={() => undefined} />);
-    expect(document.querySelector('.dv-summary')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('One flat price.');
   });
 });

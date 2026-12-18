@@ -46,6 +46,3 @@
 /* a disabled Connect with its reason: the wrapper takes the hover and the focus the disabled button cannot */
 .skills-blocked { display: inline-flex; border-radius: var(--radius-sm); }
 .skills-blocked:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-
-/* a toast's Undo is a text button, as tall as every control */
-.toast-undo { height: var(--h-control); flex: none; }

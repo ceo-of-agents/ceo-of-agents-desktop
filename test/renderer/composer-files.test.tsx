@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ComposerFiles, MessageFiles, hasVideo } from '../../src/renderer/ComposerFiles';
+import { ComposerFileItems, MessageFiles, hasVideo } from '../../src/renderer/ComposerFiles';
 import { draftBytes, draftFiles, splitFiles, type DraftFile } from '../../src/renderer/composer-files';
 import { t } from '../../src/shared/strings';
 
@@ -14,17 +14,16 @@ describe('splitFiles', () => {
   });
 });
 
-describe('ComposerFiles', () => {
-  it('shows one chip per file with its name, size and a remove button', () => {
-    const html = renderToStaticMarkup(<ComposerFiles files={[draft('f1', 'report.pdf', 'application/pdf'), draft('f2', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024)]} onRemove={() => undefined} />);
-    expect(html.match(/class="file-chip"/g)).toHaveLength(2);
+describe('ComposerFileItems', () => {
+  it('shows one chip per file with its name and a remove button', () => {
+    const html = renderToStaticMarkup(<ComposerFileItems files={[draft('f1', 'report.pdf', 'application/pdf'), draft('f2', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024)]} onRemove={() => undefined} />);
     expect(html).toContain('report.pdf');
-    expect(html).toContain('2 KB');
-    expect(html).toContain('3 MB');
+    expect(html).toContain('clip.mp4');
     expect(html).toContain(`aria-label="${t('composer.removeFile', { name: 'clip.mp4' })}"`);
+    expect(html.match(/<button/g)).toHaveLength(2);
   });
   it('nothing for no files', () => {
-    expect(renderToStaticMarkup(<ComposerFiles files={[]} onRemove={() => undefined} />)).toBe('');
+    expect(renderToStaticMarkup(<ComposerFileItems files={[]} onRemove={() => undefined} />)).toBe('');
   });
   it('hasVideo tells when the video hint is due', () => {
     expect(hasVideo([draft('a', 'a.pdf', 'application/pdf')])).toBe(false);
@@ -37,7 +36,7 @@ describe('MessageFiles', () => {
   it('shows the files of a sent message as chips that open, without a remove button', () => {
     const html = renderToStaticMarkup(<MessageFiles orgId="o1" files={[{ id: 'a'.repeat(64), name: 'notes.docx', size: 4096, kind: 'other' }]} />);
     expect(html).toContain('notes.docx');
-    expect(html).toContain('4 KB');
+    expect(html).toContain(`aria-label="${t('files.open', { name: 'notes.docx' })}"`);
     expect(html).not.toContain('composer.removeFile');
     expect(html.match(/<button/g)).toHaveLength(1);
   });

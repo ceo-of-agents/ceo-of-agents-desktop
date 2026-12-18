@@ -116,25 +116,3 @@ export function quoteLine(text: string, max = 140): string {
   const line = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? '';
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
 }
-
-// ---------- separator tooltip ----------
-
-export interface Box {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-/**
- * Where the one-line tooltip of a session separator goes: above the label when there is room inside `bounds` (the chat column), else below it, and
- * never outside the column sideways (`margin` from its edges).
- */
-export function placeTip(anchor: Box, bounds: Box, size: { width: number; height: number }, gap = 6, margin = 8): { left: number; top: number; below: boolean } {
-  const below = anchor.top - gap - size.height < bounds.top + margin;
-  const top = below ? anchor.bottom + gap : anchor.top - gap - size.height;
-  const centre = (anchor.left + anchor.right) / 2;
-  const max = bounds.right - margin - size.width;
-  const left = Math.max(bounds.left + margin, Math.min(centre - size.width / 2, max));
-  return { left: Math.round(left), top: Math.round(top), below };
-}
