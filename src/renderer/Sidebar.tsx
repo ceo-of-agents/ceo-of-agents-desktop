@@ -1,10 +1,8 @@
-import { OrgRail, type OrgRailCopy, type RailOrg } from '@ceo-of-agents/design-system';
+import { OrgRail, WelcomeScreen, type OrgRailCopy, type RailOrg } from '@ceo-of-agents/design-system';
 import type { OrgSummary } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { initials } from './logic';
 import { stripMarkdown } from './markdown-safety';
-import { Button } from './ui/Button';
-import { LogoMark } from './ui/LogoMark';
 import { useOrgIconUrls } from './org-icon-cache';
 import { needsInputLabel } from './attention';
 
@@ -98,17 +96,14 @@ export function Sidebar({ orgs, activeOrgId, running, needsInput, onSelect, onAd
 
 export function Welcome({ onOpen, onCreate }: { onOpen(): void; onCreate(): void }) {
   return (
-    <div className="welcome">
-      <LogoMark size={48} className="welcome-mark" />
-      <h1>{t('welcome.title')}</h1>
-      <p className="muted">{t('welcome.subtitle')}</p>
-      <div className="welcome-actions">
-        <Button variant="primary" onClick={onCreate}>
-          {t('welcome.create')}
-        </Button>
-        <Button onClick={onOpen}>{t('welcome.open')}</Button>
-      </div>
-      <p className="hint">{t('welcome.hint')}</p>
-    </div>
+    <WelcomeScreen
+      title={t('welcome.title')}
+      subtitle={t('welcome.subtitle')}
+      createLabel={t('welcome.create')}
+      openLabel={t('welcome.open')}
+      hint={t('welcome.hint')}
+      onCreate={onCreate}
+      onOpen={onOpen}
+    />
   );
 }

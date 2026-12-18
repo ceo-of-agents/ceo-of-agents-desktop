@@ -16,7 +16,3 @@ button, a, input, select, textarea, summary, [role='tab'] { -webkit-app-region: 
 .topbar-solo { position: fixed; top: 0; right: var(--sp-4); z-index: 1; display: flex; align-items: center; height: var(--size-topbar); }
 
 .org-icon-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--r-l) - 1px); }
-.req-details { margin-top: var(--sp-2); }
-.req-details summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-ui); text-decoration: underline; }
-.req-details summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.req-details pre { margin: var(--sp-2) 0 0; padding: var(--sp-3); max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--bg-raised); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font-size: var(--fs-ui); }

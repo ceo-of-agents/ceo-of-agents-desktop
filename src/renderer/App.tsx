@@ -671,7 +671,7 @@ export function App() {
   if (state.loaded && state.orgs.length === 0) {
     main = <Welcome onOpen={() => void addOrg()} onCreate={() => setCreateOpen(true)} />;
   } else if (!orgId || !orgSummary) {
-    main = <Loading />;
+    main = <Loading showMark />;
     topBar = <LoadingTopBar />;
     side = <LoadingSide />;
     sideOpen = true;

@@ -1,20 +1,16 @@
-// The controls of the "Create a new org" steps (spec sections 4 and 5): a field with its label, help and error line, radio cards,
-// checkbox cards, text inputs, "Answer later" and repeating entries. Nothing here preselects an answer.
+// The controls of the "Create a new org" steps (spec sections 4 and 5): a field with its label, help and error line, choice cards,
+// text inputs, "Answer later" and selects. All of them are the design system's own parts; this file only maps the wizard's
+// questions (strings, answers, errors) onto them. Nothing here preselects an answer.
 import type { ReactNode } from 'react';
+import { Banner, Checkbox, ChoiceCards, FormField, Select, TextInput, Textarea, type ChoiceOption, type FormFieldControlProps } from '@ceo-of-agents/design-system';
 import { LANGUAGES } from '../../shared/languages';
 import { t } from '../../shared/strings';
-import { AlertCircle, ChevronRight, Info } from '../icons';
-import { fieldId } from '../create-org-flow';
 import { helpKey, questionKey, type Deferrable } from '../create-org-logic';
-import { Button } from '../ui/Button';
 
 export type Errors = Record<string, string>;
 
-/** The ids a field's label, help and error line get; controls point at them with aria-labelledby and aria-describedby. */
-const ids = (k: string) => ({ label: `${fieldId(k)}-label`, help: `${fieldId(k)}-help`, error: `${fieldId(k)}-error`, control: fieldId(k) });
-
 interface FieldProps {
-  /** The error key and the DOM id base. */
+  /** The error key. */
   k: string;
   /** The schema key of the question; defaults to `k`. */
   q?: string;
@@ -27,68 +23,38 @@ interface FieldProps {
   label?: string;
   /** The label is for one input (a `label` element); else the label names the group of controls. */
   input?: boolean;
-  /** `radiogroup` for a single choice. */
-  group?: 'radiogroup' | 'group';
-  children: ReactNode;
+  children: ReactNode | ((control: FormFieldControlProps) => ReactNode);
 }
 
-export function Field({ k, q = k, errors, canWait, list, label: own, input, group, children }: FieldProps) {
-  const i = ids(k);
+/** The question's help line, with "One per line." for a list; empty when the strings have none. */
+function helpText(q: string, own: string | undefined, list: boolean | undefined): string {
+  if (own) return '';
+  return [t(helpKey(q)), list ? t('createOrg.onePerLine') : ''].filter((x) => x !== '' && x !== helpKey(q)).join(' ');
+}
+
+/** A question: its label, the help line under the control and the error line (the page marks the first invalid field with `data-invalid`). */
+export function Field({ k, q = k, errors, canWait, list, label: own, input, children }: FieldProps) {
   const error = errors[k];
-  const help = own ? '' : [t(helpKey(q)), list ? t('createOrg.onePerLine') : ''].filter((x) => x !== '' && x !== helpKey(q)).join(' ');
-  const label = (
-    <>
-      {own ?? t(questionKey(q))}
-      {canWait && <span className="co-wait"> {t('createOrg.canWait')}</span>}
-    </>
-  );
+  const help = helpText(q, own, list);
   return (
-    <div className="co-field" data-invalid={error ? 'true' : undefined}>
-      {input ? (
-        <label className="co-label" id={i.label} htmlFor={i.control}>
-          {label}
-        </label>
-      ) : (
-        <div className="co-label" id={i.label}>
-          {label}
-        </div>
-      )}
-      {help && (
-        <p className="co-help" id={i.help}>
-          {help}
-        </p>
-      )}
-      {input ? children : (
-        <div className="co-group" role={group ?? 'group'} aria-labelledby={i.label} aria-describedby={describedBy(k, !!help, !!error)} aria-invalid={error && group === 'radiogroup' ? true : undefined}>
-          {children}
-        </div>
-      )}
-      {error && <ErrorLine id={i.error} text={t(error)} />}
-    </div>
+    <FormField
+      group={!input}
+      data-invalid={error ? 'true' : undefined}
+      label={
+        <>
+          {own ?? t(questionKey(q))}
+          {canWait && <> {t('createOrg.canWait')}</>}
+        </>
+      }
+      hint={help || undefined}
+      error={error ? t(error) : undefined}
+    >
+      {children}
+    </FormField>
   );
 }
 
-function describedBy(k: string, help: boolean, error: boolean): string | undefined {
-  const i = ids(k);
-  return [help ? i.help : '', error ? i.error : ''].filter(Boolean).join(' ') || undefined;
-}
-
-export function ErrorLine({ id, text }: { id?: string; text: string }) {
-  return (
-    <p className="co-error" id={id}>
-      <AlertCircle size={12} />
-      <span>{text}</span>
-    </p>
-  );
-}
-
-/** What an input needs to be linked to its field: id, invalid mark and the help and error lines. */
-function inputProps(k: string, q: string, errors: Errors, own?: string) {
-  const help = !own && t(helpKey(q)) !== '' && t(helpKey(q)) !== helpKey(q);
-  return { id: ids(k).control, 'aria-invalid': errors[k] ? true : undefined, 'aria-describedby': describedBy(k, help, !!errors[k]) };
-}
-
-interface TextProps extends Omit<FieldProps, 'children' | 'input' | 'group'> {
+interface TextProps extends Omit<FieldProps, 'children' | 'input'> {
   value: string;
   onChange(v: string): void;
   mono?: boolean;
@@ -96,17 +62,33 @@ interface TextProps extends Omit<FieldProps, 'children' | 'input' | 'group'> {
   area?: boolean;
   disabled?: boolean;
   maxLength?: number;
-  /** Shown below the control (a suggestion button). */
-  below?: ReactNode;
+  /** A hint under the control in place of the question's help (an id suggestion with its button). */
+  hint?: ReactNode;
 }
 
-export function TextField({ k, q = k, errors, value, onChange, mono, area, list, disabled, maxLength, canWait, below, label }: TextProps) {
-  const common = { ...inputProps(k, q, errors, label), value, disabled, className: `${area ? 'co-area' : 'input'}${mono ? ' mono' : ''}`, spellCheck: false as const, autoComplete: 'off' };
+export function TextField({ k, q = k, errors, value, onChange, mono, area, list, disabled, maxLength, canWait, hint, label }: TextProps) {
+  const error = errors[k];
+  const help = hint ?? (helpText(q, label, list) || undefined);
   return (
-    <Field k={k} q={q} errors={errors} input list={list} canWait={canWait} label={label}>
-      {area ? <textarea {...common} rows={3} onChange={(e) => onChange(e.target.value)} /> : <input {...common} type="text" maxLength={maxLength} onChange={(e) => onChange(e.target.value)} />}
-      {below}
-    </Field>
+    <FormField
+      data-invalid={error ? 'true' : undefined}
+      label={
+        <>
+          {label ?? t(questionKey(q))}
+          {canWait && <> {t('createOrg.canWait')}</>}
+        </>
+      }
+      hint={help}
+      error={error ? t(error) : undefined}
+    >
+      {(c) =>
+        area ? (
+          <Textarea id={c.id} aria-describedby={c['aria-describedby']} invalid={c.invalid} rows={3} value={value} disabled={disabled} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <TextInput id={c.id} aria-describedby={c['aria-describedby']} invalid={c.invalid} variant={mono ? 'code' : 'text'} value={value} disabled={disabled} maxLength={maxLength} spellCheck={false} autoComplete="off" onChange={(e) => onChange(e.target.value)} />
+        )
+      }
+    </FormField>
   );
 }
 
@@ -119,66 +101,66 @@ export interface Option {
   disabled?: boolean;
 }
 
-/** The "Later" radio card of a deferrable choice (an explicit answer, never a default). */
+/** The "Later" choice card of a deferrable choice (an explicit answer, never a default). */
 export const laterOption = (): Option => ({ value: 'later', label: t('createOrg.later'), meaning: t('createOrg.laterMeaning') });
 
-function CardBody({ o }: { o: Option }) {
-  return (
-    <span className="co-card-text">
-      <span className="co-card-title">
-        {o.label}
-        {o.suggested && <span className="chip co-chip">{t('createOrg.suggested')}</span>}
-      </span>
-      {o.meaning && <span className="co-card-meaning">{o.meaning}</span>}
-    </span>
-  );
-}
+const cardOptions = (options: Option[]): ChoiceOption[] => options.map((o) => ({ id: o.value, title: o.label, meaning: o.meaning, suggested: o.suggested ? t('createOrg.suggested') : undefined, disabled: o.disabled }));
 
-interface ChoiceProps extends Omit<FieldProps, 'children' | 'input' | 'group' | 'list'> {
+interface CardsProps extends Omit<FieldProps, 'children' | 'input' | 'list' | 'label'> {
   options: Option[];
-  value: string | null;
-  onChange(v: string): void;
   /** Two cards side by side (yes or no). */
   columns?: 2;
 }
 
-export function ChoiceField({ k, q = k, errors, options, value, onChange, columns, canWait }: ChoiceProps) {
+/** Choice cards with the question as the legend and the error line under them. */
+function Cards({ k, q = k, errors, canWait, options, columns, multiple, value, onChange }: CardsProps & { multiple: boolean; value: string[]; onChange(v: string[]): void }) {
+  const error = errors[k];
   return (
-    <Field k={k} q={q} errors={errors} group="radiogroup" canWait={canWait}>
-      <div className={`co-cards${columns === 2 ? ' two' : ''}`}>
-        {options.map((o) => (
-          <label key={o.value} className={`co-card${value === o.value ? ' selected' : ''}${o.disabled ? ' disabled' : ''}`}>
-            <input type="radio" name={fieldId(k)} value={o.value} checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
-            <CardBody o={o} />
-          </label>
-        ))}
-      </div>
-    </Field>
+    <FormField variant="inline" label="" data-invalid={error ? 'true' : undefined} error={error ? t(error) : undefined}>
+      <ChoiceCards
+        legend={`${t(questionKey(q))}${canWait ? ` ${t('createOrg.canWait')}` : ''}`}
+        help={helpText(q, undefined, false) || undefined}
+        multiple={multiple}
+        columns={columns ?? 1}
+        options={cardOptions(options)}
+        value={value}
+        onChange={onChange}
+      />
+    </FormField>
   );
 }
 
-interface MultiProps extends Omit<FieldProps, 'children' | 'input' | 'group' | 'list'> {
-  options: Option[];
+interface ChoiceProps extends CardsProps {
+  value: string | null;
+  onChange(v: string): void;
+}
+
+export function ChoiceField({ value, onChange, ...p }: ChoiceProps) {
+  return <Cards {...p} multiple={false} value={value === null ? [] : [value]} onChange={(v) => v[0] !== undefined && onChange(v[0])} />;
+}
+
+interface MultiProps extends CardsProps {
   values: string[];
   onToggle(v: string, on: boolean): void;
 }
 
-export function MultiField({ k, q = k, errors, options, values, onToggle, canWait }: MultiProps) {
+export function MultiField({ values, onToggle, ...p }: MultiProps) {
   return (
-    <Field k={k} q={q} errors={errors} group="group" canWait={canWait}>
-      <div className="co-cards">
-        {options.map((o) => (
-          <label key={o.value} className={`co-card${values.includes(o.value) ? ' selected' : ''}${o.disabled ? ' disabled' : ''}`}>
-            <input type="checkbox" value={o.value} checked={values.includes(o.value)} disabled={o.disabled} onChange={(e) => onToggle(o.value, e.target.checked)} />
-            <CardBody o={o} />
-          </label>
-        ))}
-      </div>
-    </Field>
+    <Cards
+      {...p}
+      multiple
+      value={values}
+      onChange={(next) => {
+        const added = next.find((id) => !values.includes(id));
+        const removed = values.find((id) => !next.includes(id));
+        if (added !== undefined) onToggle(added, true);
+        else if (removed !== undefined) onToggle(removed, false);
+      }}
+    />
   );
 }
 
-interface DeferProps extends Omit<FieldProps, 'children' | 'input' | 'group' | 'list' | 'canWait'> {
+interface DeferProps extends Omit<FieldProps, 'children' | 'input' | 'list' | 'canWait'> {
   value: Deferrable;
   onChange(v: Deferrable): void;
   /** "None" is a valid answer too (a second checkbox). */
@@ -190,45 +172,63 @@ interface DeferProps extends Omit<FieldProps, 'children' | 'input' | 'group' | '
 export function DeferField({ k, q = k, errors, value, onChange, allowNone, mono }: DeferProps) {
   const off = value.mode === 'later' || value.mode === 'none';
   const toggle = (mode: 'later' | 'none', on: boolean) => onChange(on ? { ...value, mode } : { ...value, mode: value.value.trim() === '' ? null : 'value' });
+  const error = errors[k];
+  const help = helpText(q, undefined, false);
   return (
-    <Field k={k} q={q} errors={errors} input canWait>
-      <input {...inputProps(k, q, errors)} type="text" className={`input${mono ? ' mono' : ''}`} value={value.value} disabled={off} spellCheck={false} autoComplete="off" onChange={(e) => onChange({ mode: e.target.value.trim() === '' ? null : 'value', value: e.target.value })} />
-      <label className="co-check">
-        <input type="checkbox" checked={value.mode === 'later'} onChange={(e) => toggle('later', e.target.checked)} />
-        <span>{t('createOrg.answerLater')}</span>
-      </label>
-      {allowNone && (
-        <label className="co-check">
-          <input type="checkbox" checked={value.mode === 'none'} onChange={(e) => toggle('none', e.target.checked)} />
-          <span>{t('createOrg.o.none')}</span>
-        </label>
+    <FormField
+      data-invalid={error ? 'true' : undefined}
+      label={
+        <>
+          {t(questionKey(q))} {t('createOrg.canWait')}
+        </>
+      }
+      hint={help || undefined}
+      error={error ? t(error) : undefined}
+    >
+      {(c) => (
+        <>
+          <TextInput id={c.id} aria-describedby={c['aria-describedby']} invalid={c.invalid} variant={mono ? 'code' : 'text'} value={value.value} disabled={off} spellCheck={false} autoComplete="off" onChange={(e) => onChange({ mode: e.target.value.trim() === '' ? null : 'value', value: e.target.value })} />
+          <Checkbox label={t('createOrg.answerLater')} checked={value.mode === 'later'} onChange={(e) => toggle('later', e.target.checked)} />
+          {allowNone && <Checkbox label={t('createOrg.o.none')} checked={value.mode === 'none'} onChange={(e) => toggle('none', e.target.checked)} />}
+        </>
       )}
-    </Field>
+    </FormField>
   );
 }
 
-interface SelectProps extends Omit<FieldProps, 'children' | 'input' | 'group' | 'list'> {
+interface SelectProps extends Omit<FieldProps, 'children' | 'input' | 'list'> {
   value: string;
   onChange(v: string): void;
-  /** The first, empty option ("Choose…"): the field starts with nothing picked. */
+  /** The first, empty option is "Choose…": the field starts with nothing picked. */
   options: { value: string; label: string }[];
 }
 
 export function SelectField({ k, q = k, errors, value, onChange, options, canWait, label }: SelectProps) {
+  const error = errors[k];
+  const help = helpText(q, label, false);
   return (
-    <Field k={k} q={q} errors={errors} input canWait={canWait} label={label}>
-      <span className="select-wrap">
-        <select {...inputProps(k, q, errors, label)} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+    <FormField
+      data-invalid={error ? 'true' : undefined}
+      label={
+        <>
+          {label ?? t(questionKey(q))}
+          {canWait && <> {t('createOrg.canWait')}</>}
+        </>
+      }
+      hint={help || undefined}
+      error={error ? t(error) : undefined}
+    >
+      {(c) => (
+        <Select id={c.id} aria-describedby={c['aria-describedby']} invalid={c.invalid} value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">{t('createOrg.choose')}</option>
           {options.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </select>
-        <ChevronRight size={12} className="select-chev" />
-      </span>
-    </Field>
+        </Select>
+      )}
+    </FormField>
   );
 }
 
@@ -237,46 +237,17 @@ export function LanguageField({ k, q = k, errors, value, onChange }: { k: string
   return <SelectField k={k} q={q} errors={errors} value={value} onChange={onChange} options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))} />;
 }
 
-/** A notice from the wizard: surface block with an Info icon. */
+/** A notice from the wizard. */
 export function Notice({ children }: { children: ReactNode }) {
+  return <Banner tone="neutral">{children}</Banner>;
+}
+
+/** A group of questions without a label of its own (the wizard's questions under one heading), with its help line. */
+export function Subhead({ children, help, id }: { children: ReactNode; help?: string; id?: string }) {
   return (
-    <div className="co-notice" role="note">
-      <Info size={16} className="co-notice-icon" />
-      <p>{children}</p>
+    <div className="co-subhead">
+      <h3 id={id}>{children}</h3>
+      {help && <p>{help}</p>}
     </div>
   );
-}
-
-/** A warning: the orange "!" disc and the text (red is for errors only). */
-export function Warning({ children }: { children: ReactNode }) {
-  return (
-    <p className="co-warning">
-      <span className="co-bang" aria-hidden="true">
-        !
-      </span>
-      <span>{children}</span>
-    </p>
-  );
-}
-
-/** One card of a repeating entry: its fields and a quiet Remove. */
-export function EntryCard({ title, onRemove, children }: { title: string; onRemove?(): void; children: ReactNode }) {
-  return (
-    <section className="co-entry" aria-label={title}>
-      <div className="co-entry-head">
-        <h3>{title}</h3>
-        {onRemove && (
-          <Button variant="quiet" small onClick={onRemove}>
-            {t('createOrg.remove')}
-          </Button>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** A group of questions without a label of its own (the wizard's questions under one heading). */
-export function Subhead({ children }: { children: ReactNode }) {
-  return <h3 className="co-subhead">{children}</h3>;
 }

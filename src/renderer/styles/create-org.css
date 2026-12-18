@@ -1,13 +1,11 @@
-/* "Create a new org": the rail's "+" menu, the full-window wizard view (frame like Settings), its controls and the run screens.
-   Tokens only (tokens.css). Motion: spec section 11; reduced motion keeps opacity fades only (the tokens zero the travel). */
-
-.welcome-actions { display: flex; gap: var(--sp-3); }
+/* "Create a new org": the full-window view. The question steps are the design system's wizard; the screens it has no shell for yet
+   (Get ready, the run, the result) sit in the app's own strip, stage bar and step list below. Tokens only (tokens.css). */
 
 /* ---------- the frame ---------- */
 .co-view { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); --enter-scale: var(--scale-modal); }
-.co-view:focus { outline: none; }
 .co-view[data-state='open'] { animation: coa-enter var(--fade) var(--ease-appear) both; }
 .co-view[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; pointer-events: none; }
+.co-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .co-strip {
   flex: none; display: flex; align-items: center; height: var(--h-topbar); padding: 0 var(--sp-4) 0 88px; gap: var(--sp-4);
   border-bottom: 1px solid var(--line); -webkit-app-region: drag;
@@ -33,127 +31,26 @@
 .co-step-check { flex: none; color: var(--text-2); }
 .co-bang { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--status-degraded); color: var(--ink); font: 700 10px / 14px var(--sans); text-align: center; }
 
-/* the main column: max 560 px, 48 px from the list, 32 px from the top; it scrolls */
+/* the main column: it scrolls; the screens bring their own width and padding */
 .co-main { flex: 1; min-width: 0; overflow-y: auto; }
-.co-col { max-width: 560px; margin-left: var(--sp-9); padding: var(--sp-8) 0 var(--sp-9); }
-.co-col.alone { margin: 0 auto; padding-top: 14vh; }
-.co-col .prereqs { width: 100%; margin: 0; }
-.co-step { display: flex; flex-direction: column; gap: var(--sp-7); animation: co-rise var(--fade) var(--ease-appear) both; --co-rise: 8px; }
-.co-step.leaving { animation: none; opacity: 0; transition: opacity var(--fade-fast) var(--ease-exit); }
-@keyframes co-rise { from { opacity: 0; transform: translateY(var(--co-rise, 8px)); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .co-step { --co-rise: 0px; } }
-.co-stepcount { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); margin-bottom: calc(-1 * var(--sp-5)); }
-.co-title { font-size: var(--fs-display); line-height: var(--lh-display); font-weight: 600; color: var(--text); }
-.co-title:focus { outline: none; }
-.co-intro { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-2); margin-top: calc(-1 * var(--sp-5)); }
 
-/* the footer: 64 px, fixed; Back at the column's left edge, Next at its right edge */
-.co-foot { flex: none; height: 64px; border-top: 1px solid var(--line); display: flex; align-items: center; }
-.co-foot-inner { margin-left: calc(220px + var(--sp-9)); width: min(560px, calc(100% - 220px - var(--sp-9) - var(--sp-5))); display: flex; justify-content: space-between; align-items: center; }
+/* The window has no native title bar: the design system's strip leaves room for the window buttons and drags the window (the package has no inset yet). */
+.co-view .ds-wizard__strip { padding-left: calc(var(--space-72) + var(--space-16)); -webkit-app-region: drag; }
+[data-platform='win32'] .co-view .ds-wizard__strip { padding-left: var(--space-12); }
 
-/* ---------- questions ---------- */
-.co-field { display: flex; flex-direction: column; gap: var(--sp-2); }
-.co-field .input { width: 100%; }
-.co-label { font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; color: var(--text); }
-.co-wait { font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: 400; color: var(--text-2); }
-.co-help { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-.co-help.mono, .mono { font-family: var(--mono); }
-.co-group { display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-area {
-  width: 100%; min-height: 72px; padding: var(--sp-3); resize: vertical; background: var(--bg); color: var(--text);
-  border: 1px solid var(--connector); border-radius: var(--r-m); font-size: var(--fs-body); line-height: var(--lh-body);
-  transition: border-color var(--dur-fast) var(--ease-draw);
-}
-.co-area:focus { border-color: var(--muted); }
-.co-area:disabled { color: var(--text-disabled); border-color: var(--line); }
-.co-field [aria-invalid='true'] { border-color: var(--status-error); }
-.co-field [role='radiogroup'][aria-invalid='true'] { border: 0; }
-.co-error { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--status-error); }
-.co-error svg { flex: none; margin-top: 2px; }
-.co-check { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-ui); line-height: var(--lh-ui); cursor: pointer; }
-.co-check input { margin: 0; accent-color: var(--teal); }
-.co-advanced { display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; }
-.co-advanced > div { align-self: stretch; }
-
-/* radio and checkbox cards */
-.co-cards { display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-cards.two { display: grid; grid-template-columns: 1fr 1fr; }
-.co-card {
-  display: flex; align-items: flex-start; gap: var(--sp-4); padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-m); cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-draw), border-color var(--dur-fast) var(--ease-draw);
-}
-.co-card:hover:not(.disabled) { background: var(--bg-hover); }
-.co-card.selected { border-color: var(--teal); background: var(--wash-teal); }
-.co-card.disabled { cursor: default; color: var(--text-disabled); }
-.co-card input { flex: none; margin: 2px 0 0; accent-color: var(--teal); }
-.co-card:has(input:focus-visible) { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.co-card-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.co-card-title { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; color: var(--text); }
-.co-card.disabled .co-card-title { color: var(--text-disabled); }
-.co-card-meaning { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-
-/* notices and warnings */
-.co-notice { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-4); border-radius: var(--r-m); background: var(--bg-raised); }
-.co-notice p { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text); }
-.co-notice-icon { flex: none; margin-top: 1px; color: var(--text-2); }
-.co-warning { display: flex; gap: var(--sp-3); align-items: flex-start; font-size: var(--fs-ui); line-height: var(--lh-ui); }
-
-/* repeating entries */
-.co-entry { display: flex; flex-direction: column; gap: var(--sp-7); padding: var(--sp-5); background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); }
-.co-entry-head { display: flex; align-items: center; justify-content: space-between; }
-.co-entry-head h3, .co-subhead { font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text); }
-.co-owned { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--sp-3); align-items: start; margin-bottom: var(--sp-3); }
-.co-add-row { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
-
-/* approval gates */
-.co-gates { display: flex; flex-direction: column; gap: var(--sp-4); }
-.co-gates h4 { font-size: var(--fs-label); line-height: var(--lh-label); color: var(--text-2); margin-bottom: var(--sp-2); }
-.co-gates ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.co-gates li { font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.co-gates code { color: var(--text); }
-
-/* summary */
-.co-sum { display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-sum-head { display: flex; align-items: center; justify-content: space-between; }
-.co-sum h3 { font-size: var(--fs-label); line-height: var(--lh-label); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
-.co-sum dl { margin: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-sum-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: var(--sp-5); }
-.co-sum dt { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-2); }
-.co-sum dd { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
-.co-sum dd.mono { font-size: var(--fs-meta); line-height: var(--lh-meta); }
-.co-todos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-ui); line-height: var(--lh-ui); }
-
-/* folder */
-.co-folder { display: flex; align-items: center; gap: var(--sp-4); }
-.co-path { font-family: var(--mono); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text); overflow-wrap: anywhere; }
-.co-entries { list-style: none; margin: var(--sp-2) 0 0; padding: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-
-/* ---------- the run, done and error screens ---------- */
-.co-run { display: flex; flex-direction: column; gap: var(--sp-5); animation: co-rise var(--fade) var(--ease-appear) both; --co-rise: 8px; }
-.co-live { display: flex; align-items: center; gap: var(--sp-3); color: var(--text-2); font-size: var(--fs-ui); line-height: var(--lh-ui); }
-.co-live-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.co-elapsed { margin-left: auto; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.co-milestones, .co-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-.co-milestones li, .co-checks li { display: flex; align-items: flex-start; gap: var(--sp-4); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-2); }
-.co-milestones li.done { color: var(--text); }
-.co-item-body { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
-.co-code, .co-verbatim { margin: var(--sp-2) 0 0; padding: var(--sp-4); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-m); font-family: var(--mono); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
-.co-code { color: var(--text); }
-.co-verbatim { color: var(--status-error); }
-.co-fail-head { display: flex; align-items: center; gap: var(--sp-4); }
-.co-run-actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
-.co-skills { display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-skills-title { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text); }
-.co-skills-account { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
-.co-run-foot { display: flex; margin-top: var(--sp-8); }
-.co-ask { display: flex; flex-direction: column; gap: var(--sp-4); }
-.co-reply { display: flex; flex-direction: column; gap: var(--sp-3); }
-.co-reply-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
-.co-reply-hint { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-.co-message { font-size: var(--fs-body); line-height: var(--lh-body); }
-.co-details { display: flex; flex-direction: column; }
-.co-fold-body { display: flex; flex-direction: column; gap: var(--sp-5); padding-top: var(--sp-3); }
-.co-steps { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
+/* ---------- parts the design system has no component for ---------- */
+/* a group heading inside a step, with its help line */
+.co-subhead { display: flex; flex-direction: column; gap: var(--space-4); }
+.co-subhead h3 { margin: 0; font: var(--font-ui-strong); letter-spacing: var(--tracking-ui); }
+.co-subhead p, .co-help { margin: 0; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
+/* the existing-system step: plain text blocks */
+.co-lead { margin: 0; font: var(--font-body); letter-spacing: var(--tracking-body); }
+.co-text { display: flex; flex-direction: column; gap: var(--space-8); }
+.co-text ul { margin: 0; padding-left: var(--space-20); font: var(--font-ui); letter-spacing: var(--tracking-ui); }
+.co-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+/* the run: what follows the asking screen (permission cards, the steps), aligned with it */
+.co-run-extra { display: flex; flex-direction: column; gap: var(--space-16); box-sizing: border-box; max-width: var(--size-settings-content); padding: 0 var(--space-gutter) var(--space-24); }
+.co-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
 
 /* Windows has a native title bar: no room to leave for the macOS window buttons. */
 [data-platform='win32'] .co-strip { padding-left: var(--sp-6); }
@@ -166,6 +63,3 @@
 .co-stage.current .co-stage-n { border-color: var(--teal); color: var(--teal); }
 .co-stage.done .co-stage-n { border-color: var(--status-ok); background: var(--status-ok); color: var(--ink); }
 .co-stage-time { color: var(--text-2); font-weight: 400; }
-.co-unlock { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-2); margin-top: calc(-1 * var(--sp-5)); }
-.co-suggest { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-.co-note { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }

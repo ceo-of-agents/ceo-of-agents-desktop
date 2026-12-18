@@ -1,7 +1,8 @@
 // The first screens of the create flow: "Start fresh" or "I already have a system", and the intro with the notes folder picker.
 import { t } from '../../shared/strings';
-import { Button } from '../ui/Button';
-import { ChoiceField, ErrorLine, Field } from './fields';
+import { Button, WizardFolder } from '@ceo-of-agents/design-system';
+import { helpKey, questionKey } from '../create-org-logic';
+import { ChoiceField, Subhead } from './fields';
 import type { StepProps } from './types';
 
 /** First screen after the requirements: neither choice is preselected. */
@@ -38,11 +39,13 @@ interface ExistingProps {
 
 /** The intro (what is read, why, what is never read), the note before the macOS prompt, and the notes folder choice. */
 export function ExistingStep({ mode, path, problem, errors, onChoose, onNone }: ExistingProps) {
+  const picked = mode === 'picked' && path !== '' && !problem;
+  const none = mode === 'none' && !problem;
   return (
     <>
-      <p className="co-intro">{t('createOrg.existing.intro')}</p>
-      <section className="co-sum" aria-labelledby="co-existing-reads">
-        <h3 id="co-existing-reads">{t('createOrg.existing.reads.title')}</h3>
+      <p className="co-lead">{t('createOrg.existing.intro')}</p>
+      <section aria-labelledby="co-existing-reads" className="co-text">
+        <Subhead id="co-existing-reads">{t('createOrg.existing.reads.title')}</Subhead>
         <ul>
           {[1, 2, 3].map((n) => (
             <li key={n}>{t(`createOrg.existing.reads.${n}`)}</li>
@@ -53,52 +56,46 @@ export function ExistingStep({ mode, path, problem, errors, onChoose, onNone }: 
       <p className="co-help">{t('createOrg.existing.never')}</p>
       <p className="co-help">{t('createOrg.existing.chatAsks')}</p>
       <p className="co-help">{t('createOrg.existing.protect')}</p>
-      <section className="co-sum" aria-labelledby="co-existing-access">
-        <h3 id="co-existing-access">{t('createOrg.existing.access.title')}</h3>
+      <section aria-labelledby="co-existing-access" className="co-text">
+        <Subhead id="co-existing-access">{t('createOrg.existing.access.title')}</Subhead>
         <p className="co-help">{t('createOrg.existing.access')}</p>
         <p className="co-help">{t('createOrg.existing.local')}</p>
       </section>
-      <Field k="existing.notes" errors={errors} group="group">
-        {mode === 'picked' && path !== '' && !problem ? (
-          <div className="co-folder">
-            <code className="co-path" id="co-notes-path">
-              {path}
-            </code>
-            <Button id="co-notes-choose" small onClick={onChoose}>
-              {t('createOrg.existing.change')}
-            </Button>
-          </div>
-        ) : mode === 'none' && !problem ? (
-          <>
-            <p className="co-help" id="co-notes-none">
-              {t('createOrg.existing.noneChosen')}
-            </p>
-            <Button id="co-notes-choose" small onClick={onChoose}>
-              {t('createOrg.existing.useFolder')}
-            </Button>
-          </>
-        ) : (
-          <div className="row">
-            <Button id="co-notes-choose" onClick={onChoose}>
-              {t('createOrg.existing.choose')}
-            </Button>
-            {!problem && <Button onClick={onNone}>{t('createOrg.existing.none')}</Button>}
-          </div>
-        )}
-        {problem && (
-          <div id="co-notes-problem" role="alert">
-            <ErrorLine text={t(`createOrg.existing.${problem}`)} />
-            <div className="row">
-              <Button small onClick={onChoose}>
-                {t('createOrg.existing.tryAgain')}
-              </Button>
-              <Button small onClick={onNone}>
-                {t('createOrg.existing.skip')}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Field>
+      <div id="co-notes" data-invalid={errors['existing.notes'] ? 'true' : undefined} className="co-text">
+        <Subhead>{t(questionKey('existing.notes'))}</Subhead>
+        <WizardFolder
+          text={none ? t('createOrg.existing.noneChosen') : t(helpKey('existing.notes'))}
+          chooseLabel={t('createOrg.existing.choose')}
+          changeLabel={t('createOrg.existing.change')}
+          onChoose={onChoose}
+          path={picked ? path : undefined}
+          error={problem ? t(`createOrg.existing.${problem}`) : errors['existing.notes'] ? t(errors['existing.notes']) : undefined}
+        />
+      </div>
+      {none && (
+        <div>
+          <Button variant="quiet" onClick={onChoose}>
+            {t('createOrg.existing.useFolder')}
+          </Button>
+        </div>
+      )}
+      {!picked && !none && !problem && (
+        <div>
+          <Button variant="quiet" onClick={onNone}>
+            {t('createOrg.existing.none')}
+          </Button>
+        </div>
+      )}
+      {problem && (
+        <div className="co-row">
+          <Button size="sm" onClick={onChoose}>
+            {t('createOrg.existing.tryAgain')}
+          </Button>
+          <Button size="sm" onClick={onNone}>
+            {t('createOrg.existing.skip')}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
