@@ -1800,7 +1800,7 @@ export function buildScenes(): Scene[] {
     // The summary of the advanced path is long; one scene keeps it for the media set and the README.
     scenes.push({ name: 'create-summary', state: empty, steps: [...openCreate, ...toExpressSummary, { wait: 300 }], settleMs: 600 });
     // The same screens at the app's narrowest width.
-    for (const name of ['welcome', 'loading-app', 'prereqs-checking', 'prereqs-action', 'create-start', 'create-mode', 'create-express-purpose', 'create-advanced-name', 'create-gates', 'create-field-error', 'create-discard', 'create-running', 'create-asking', 'create-permission', 'create-done', 'create-failed']) {
+    for (const name of ['welcome', 'loading-app', 'prereqs-checking', 'prereqs-action', 'create-start', 'create-mode', 'create-express-purpose', 'create-advanced-name', 'create-gates', 'create-field-error', 'create-discard', 'create-running', 'create-asking', 'create-permission', 'create-done-complete', 'create-done', 'create-failed']) {
       const one = scenes.find((x) => x.name === name);
       if (one) scenes.push({ ...one, name: `${name}-960`, width: 960 });
     }

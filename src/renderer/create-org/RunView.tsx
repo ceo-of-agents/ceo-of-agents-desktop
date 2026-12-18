@@ -1,7 +1,7 @@
 // The running state (spec section 8): the real activity line, elapsed time, the milestones that appeared in the folder, the details fold,
 // permission cards of the run and, when the wizard waits for an answer, its message verbatim with a reply box.
 import { useEffect, useState } from 'react';
-import { CreateOrgAsking, CreateOrgRun, Disclosure, PermissionCard } from '@ceo-of-agents/design-system';
+import { Button, CreateOrgAsking, CreateOrgRun, Disclosure, PermissionCard } from '@ceo-of-agents/design-system';
 import type { SetupFacts } from '../../shared/setup';
 import { ASK_USER_QUESTION } from '../../shared/questions';
 import type { PermissionDecision, PermissionRequest, ThreadInfo } from '../../shared/types';
@@ -131,6 +131,13 @@ export function RunView({ name, phase, startedAt, facts, thread, message, permis
         onSend={() => reply.trim() !== '' && send(reply.trim())}
       />
       {cards.length > 0 && <div className="co-run-extra">{cards}</div>}
+      <div className="co-run-extra">
+        <div>
+          <Button variant="quiet" onClick={onStop}>
+            {t('createOrg.stop')}
+          </Button>
+        </div>
+      </div>
       {details && (
         <div className="co-run-extra">
           <Disclosure label={t('createOrg.details')}>{details}</Disclosure>
