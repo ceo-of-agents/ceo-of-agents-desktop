@@ -50,6 +50,8 @@ const cand = (id: string, patch: Partial<ImportCandidate> = {}): ImportCandidate
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Reduced motion: the design system's lists and dialogs then add and remove their rows and panes at once.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   Element.prototype.scrollIntoView = vi.fn();
   onOpen = vi.fn();
   beforeConnect = vi.fn(async () => true);
@@ -93,7 +95,7 @@ describe('Bring your skills on the done screen', () => {
     await flush();
     expect(coa.commitSkillImport).toHaveBeenCalledWith('s1', ['.']);
     expect(data.reloadSource).toHaveBeenCalledWith('personal-pending');
-    expect(document.querySelector('[role="dialog"][aria-label="Skills added"]')?.textContent).toContain('1 skill added. It is not connected yet.');
+    expect((Array.from(document.querySelectorAll('.ds-dialog')).find((d) => d.querySelector('.ds-dialog__title')?.textContent === 'Skills added') ?? null)?.textContent).toContain('1 skill added. It is not connected yet.');
     expect(beforeConnect).not.toHaveBeenCalled();
   });
 
@@ -102,9 +104,9 @@ describe('Bring your skills on the done screen', () => {
     await mount(makeData());
     click(buttonByText('Import from a link…'));
     await flush();
-    const dialog = document.querySelector('[role="dialog"][aria-label="Import from a link"]')!;
+    const dialog = (Array.from(document.querySelectorAll('.ds-dialog')).find((d) => d.querySelector('.ds-dialog__title')?.textContent === 'Import from a link') ?? null)!;
     expect(dialog).toBeTruthy();
-    expect(dialog.querySelector('h2')?.textContent).toBe('Import from a link');
+    expect(dialog.querySelector('.ds-dialog__title')?.textContent).toBe('Import from a link');
     const input = dialog.querySelector<HTMLInputElement>('input[type="url"]')!;
     expect(input).toBeTruthy();
     act(() => {

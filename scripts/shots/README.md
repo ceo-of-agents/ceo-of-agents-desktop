@@ -14,6 +14,7 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 ```
 SHOTS=/some/folder node scripts/shots/shoot.mjs [--no-build] [scene ...]     # or: SHOTS=... npm run shots -- [scene ...]
 REDUCED=1 SHOTS=/other/folder node scripts/shots/shoot.mjs                   # prefers-reduced-motion: reduce (files end in -reduced.png)
+SHOTS_WIDTH=960 SHOTS=/other/folder node scripts/shots/shoot.mjs               # window width in CSS px (default 1280); files end in -960.png
 ```
 
 - `SHOTS` (required): output folder.
@@ -137,6 +138,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `settings` | The Settings view (full window, replaces the chat area): the org switcher and the sections in the 220 px left column, General selected (default effort, default CoS model, auto push, the "applies from the next message" line) |
 | `settings-permissions` | Settings, Permissions: mode radios, "Allowed by this hq" (one rule marked "Ignored by the app: too broad"), "Saved with Always allow" with a Remove button on each, "Denied" from the hq and from the user, read-only |
 | `settings-permissions-lower` | The same section scrolled to the bottom: the "Denied" list, hq rules and the user's own (marked as such), no buttons |
+| `settings-general`, `settings-general-reduced-motion`, `skill-detail`, `skill-editor`, `skills-dialog-delete` | Screen-named copies of `settings`, `skills-detail` and `skills-edit`, and the delete-a-draft confirm on the Skills detail |
 | `settings-about` | Settings, About: app, Claude Code (and its supported range), plugin installed and latest (latest unknown), the org's framework version, the hq folder |
 | `settings-connectors` | Settings, Connectors: the three muted lines (requests go to the chief of staff, chats run without connectors, no user or account connectors listed), Max with two chips (one marked "not in agent file") and Lena (advisory, "Read-only tools only", none granted), "Forbidden for this org", "Available in this hq" |
 | `settings-connectors-request` | The same section with Max's "Request a connector" form open: a connector picked, a reason typed, "Send to Ada" enabled |

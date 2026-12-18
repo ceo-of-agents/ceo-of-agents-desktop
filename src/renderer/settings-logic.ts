@@ -1,17 +1,6 @@
-// Pure helpers of the Settings window: the section list's keyboard moves and the About rows.
+// Pure helpers of the Settings window: the About rows and the connector messages (the section list's keys belong to the design system's tabs).
 import type { AboutInfo, AvailableConnector, ConnectorDepartment, OrgIconResult, Settings, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
-
-/** Where focus (and the selection) goes on a key in the vertical section list: Up and Down wrap, Home and End jump. Null for any other key. */
-export function nextSection<T extends string>(ids: readonly T[], current: T, key: string): T | null {
-  const i = ids.indexOf(current);
-  if (i < 0 || ids.length === 0) return null;
-  if (key === 'ArrowDown') return ids[(i + 1) % ids.length];
-  if (key === 'ArrowUp') return ids[(i - 1 + ids.length) % ids.length];
-  if (key === 'Home') return ids[0];
-  if (key === 'End') return ids[ids.length - 1];
-  return null;
-}
 
 export interface AboutRow {
   key: string;
