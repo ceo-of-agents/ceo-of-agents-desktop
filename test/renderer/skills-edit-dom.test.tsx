@@ -189,7 +189,16 @@ describe('the editor', () => {
     coa.saveSkillFile.mockResolvedValueOnce({ ok: false, error: 'closedOrg' });
     click(buttonByText('Save'));
     await flush();
-    expect(notify).toHaveBeenCalledWith('This org is closed, so nothing can be changed.');
+    // told under the text, in the editor (not in a toast)
+    expect(host.querySelector('.ds-skill__fileview [role="alert"]')?.textContent).toBe('This org is closed, so nothing can be changed.');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('the editor marks when the checks and the account checks apply, so the page shows them only then', async () => {
+    await openEditor();
+    const editor = host.querySelector('.skills-editor')!;
+    expect(editor.getAttribute('data-checks')).toBe('on');
+    expect(editor.getAttribute('data-account')).toBe('off'); // an org skill has no account checks
   });
 
   it('SKILL.md has a live preview of the header checks; a name that no longer equals the folder is a problem and nothing is renamed', async () => {

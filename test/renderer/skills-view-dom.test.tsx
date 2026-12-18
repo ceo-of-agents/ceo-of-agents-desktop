@@ -133,13 +133,15 @@ describe('the list', () => {
     expect(personal.textContent).toContain('Personal area (your account)');
     expect(personal.textContent).toContain('Yours');
     // connected to Lena in ACME: avatar stack with the accessible text, no colour-only cue
-    expect(personal.querySelector('.ds-visually-hidden')?.textContent).toBe('Connected to Lena in ACME');
+    expect(personal.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Connected to Lena in ACME');
+    expect(personal.querySelector('.skills-stack-item')).toBeTruthy(); // the role avatars, not the org's tile
     expect(personal.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Connect…');
     const copy = rowOf('brand-review', 'Org: ACME');
     expect(copy.textContent).toContain('Adapted by this org');
     expect(copy.textContent).toContain('The original changed');
     const pdf = rowOf('pdf-tools');
     expect(pdf.textContent).toContain('Needs a check');
+    expect(pdf.textContent).toContain('Not connected');
     expect(pdf.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Check first');
     expect(rowOf('intake').textContent).toContain('Provider');
     expect(rowOf('onboarding-guide').textContent).toContain('Draft in ACME');
@@ -455,10 +457,41 @@ describe('the detail', () => {
     expect(coa.addDraftToOrg).toHaveBeenCalledWith('ACME', 'onboarding-guide');
     expect(host.querySelector('.ds-skills-area')).toBeTruthy();
   });
+  it('the actions of an org skill keep their order: Edit first, then Connect as the one filled button', async () => {
+    await mount();
+    await openDetail('brand-review', 'Org: ACME');
+    const labels = Array.from(host.querySelectorAll('.ds-skill__actions button')).map((b) => b.textContent);
+    expect(labels.slice(0, 2)).toEqual(['Edit', 'Connect…']);
+    expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect…');
+    expect(host.querySelectorAll('.ds-skill__actions .ds-button--primary')).toHaveLength(1);
+  });
+  it('each role of the "Connected in" filter has "Open <role>\'s skills", the way to its panel', async () => {
+    const onOpenRole = vi.fn();
+    act(() => root.render(<SkillsView open data={makeData()} onClose={close as never} onNotify={notify as never} onCreateOrg={createOrg as never} onOpenRole={onOpenRole} />));
+    await flush();
+    click(host.querySelector('button[aria-label="Open Lena\'s skills"]'));
+    expect(onOpenRole).toHaveBeenCalledWith('ACME', 'design-brand');
+    click(host.querySelector('button[aria-label="Open the chief of staff\'s skills"]'));
+    expect(onOpenRole).toHaveBeenLastCalledWith('ACME', 'cos');
+  });
+  it('the sort select is only on the list: Discover has no sort', async () => {
+    await mount();
+    expect(host.querySelector('.skills-view')?.getAttribute('data-tab')).toBe('list');
+    expect(host.querySelector('.ds-skills-area__toolbar select')).toBeTruthy();
+    coa.getDiscover = vi.fn(() => new Promise(() => undefined)); // the catalog never answers: only the tab is looked at
+    click(Array.from(host.querySelectorAll<HTMLElement>('[role="tab"]')).find((tab) => tab.textContent === 'Discover'));
+    await flush();
+    expect(host.querySelector('.skills-view')?.getAttribute('data-tab')).toBe('discover'); // the stylesheet hides the select for this tab
+  });
   it('problems show as a plate; an org skill can ask the chief of staff to fix it', async () => {
     await mount(makeData({ lists: [['org:ACME', [view('org:ACME', 'bad', { problems: ['missingDescription'], check: { ...noCheck, status: 'trusted' } })]]], sources: SOURCES.slice(4, 5), orgs: [acme()] }));
     expect(rowOf('bad').textContent).toContain('Has a problem');
-    expect(rowOf('bad').querySelector('.ds-skills-row__aside button')).toBeNull(); // a skill with a problem has no Connect
+    // a skill with a problem keeps its Connect, disabled, as before (it is not hidden)
+    const connect = rowOf('bad').querySelector<HTMLButtonElement>('.ds-skills-row__aside button');
+    expect(connect?.textContent).toBe('Connect…');
+    expect(connect?.disabled).toBe(true);
+    click(connect);
+    expect(document.querySelector('.ds-dialog')).toBeNull();
     await openDetail('bad');
     expect(host.querySelector('.ds-banner--warning')?.textContent).toContain('SKILL.md has no description.');
     click(buttonByText('Ask the chief of staff to fix'));
@@ -567,9 +600,11 @@ describe('the connect dialog', () => {
     expect(plan.map((p: { orgId: string }) => p.orgId)).toEqual(['ACME', 'BOLT']);
     expect(plan[0]).toEqual({ orgId: 'ACME', disconnect: [], connect: [{ roleId: 'engineering', sourceId: 'personal', name: 'brand-review' }] });
     expect(plan[1].connect).toEqual([{ roleId: 'cos', sourceId: 'personal', name: 'brand-review' }]);
-    // the dialog stays open on the org that failed, and a notice says why
+    // the dialog stays open on the org that failed, and a plate in the dialog says why, with Try again (no toast)
     expect(document.querySelector('.ds-dialog')).toBeTruthy();
-    expect(notify).toHaveBeenCalledWith('Could not save in BOLT: The change could not be saved in the org folder.');
+    expect(document.querySelector('.ds-connect [role="alert"]')?.textContent).toContain('Could not save in BOLT: The change could not be saved in the org folder.');
+    expect(buttonByText('Try again', document.querySelector('.ds-connect')!)).toBeTruthy();
+    expect(notify).not.toHaveBeenCalledWith('Could not save in BOLT: The change could not be saved in the org folder.');
     expect(notify).not.toHaveBeenCalledWith('Saved in the org folder. Your chief of staff sends it with your next changes.');
     expect(data.reloadOrg).toHaveBeenCalledWith('ACME');
     // ACME is now the baseline: the summary counts only BOLT
@@ -597,6 +632,41 @@ describe('the connect dialog', () => {
     click(buttonByText('Copy as brand-review-2', prompt));
     await flush();
     expect(coa.connectSkill).toHaveBeenCalledWith({ orgId: 'BOLT', roleId: 'cos', sourceId: 'personal', name: 'brand-review', targetName: 'brand-review-2' });
+  });
+  it('the name of a copy can be edited in the plate before it is sent; a bad name is refused under the field', async () => {
+    coa.applySkillConnections.mockResolvedValueOnce([{ orgId: 'BOLT', ok: false, disconnected: [], connected: [{ roleId: 'cos', sourceId: 'personal', name: 'brand-review', result: { ok: false, reason: 'clash', name: 'brand-review', suggestedName: 'brand-review-2' } }] }]);
+    await mount();
+    await openDialog();
+    click(itemOf('BOLT'));
+    click(buttonByText('Apply'));
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('.ds-connect input[aria-label="New name"]')!;
+    expect(input.value).toBe('brand-review-2');
+    typeInto(input, 'Not A Name');
+    click(buttonByText('Copy as Not A Name'));
+    await flush();
+    expect(document.querySelector('.ds-connect')?.textContent).toContain('This is not a valid skill name.');
+    expect(coa.connectSkill).not.toHaveBeenCalled();
+    typeInto(input, 'brand-review-mine');
+    click(buttonByText('Copy as brand-review-mine'));
+    await flush();
+    expect(coa.connectSkill).toHaveBeenCalledWith({ orgId: 'BOLT', roleId: 'cos', sourceId: 'personal', name: 'brand-review', targetName: 'brand-review-mine' });
+  });
+  it('a copy over 5 MB asks in the dialog and Continue sends it again with the confirmation', async () => {
+    coa.applySkillConnections
+      .mockResolvedValueOnce([{ orgId: 'BOLT', ok: false, disconnected: [], connected: [{ roleId: 'cos', sourceId: 'personal', name: 'brand-review', result: { ok: false, reason: 'large', bytes: 6 * 1024 * 1024 } }] }])
+      .mockResolvedValueOnce([{ orgId: 'BOLT', ok: true, disconnected: [], connected: [{ roleId: 'cos', sourceId: 'personal', name: 'brand-review', result: { ok: true, ref: 'org/brand-review', name: 'brand-review', createdCopy: true, reusedCopy: false, assignedPluginSkill: false, alreadyAssigned: false, needsPluginFiles: false, agentFile: 'none' } }] }]);
+    await mount();
+    await openDialog();
+    click(itemOf('BOLT'));
+    click(buttonByText('Apply'));
+    await flush();
+    const dialog = document.querySelector('.ds-connect')!;
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('The org folder keeps it twice');
+    expect(notify).not.toHaveBeenCalled();
+    click(buttonByText('Continue', dialog));
+    await flush();
+    expect(coa.applySkillConnections.mock.calls[1][0][0].connect[0].confirmLarge).toBe(true);
   });
   it('"Use the org\'s skill" connects the org\'s own skill of that name', async () => {
     coa.applySkillConnections.mockResolvedValueOnce([{ orgId: 'BOLT', ok: false, disconnected: [], connected: [{ roleId: 'cos', sourceId: 'personal', name: 'brand-review', result: { ok: false, reason: 'clash', name: 'brand-review', suggestedName: 'brand-review-2' } }] }]);
