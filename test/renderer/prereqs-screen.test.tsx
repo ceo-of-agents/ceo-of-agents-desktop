@@ -39,7 +39,7 @@ describe('failed add-on row in the wizard', () => {
       expect(out).toContain(t(key).replace(/'/g, '&#x27;'));
       expect(out).toContain('>Try again</button>');
       expect(out).toContain('>Copy details</button>');
-      expect(out).toContain('<summary>Show details</summary>');
+      expect(out).toContain('<span>Show details</span></summary>');
       const fold = out.match(/<details[^>]*>[\s\S]*?<\/details>/)?.[0] ?? '';
       expect(fold).toContain(raw);
       expect(out.replace(fold, '')).not.toContain(raw);

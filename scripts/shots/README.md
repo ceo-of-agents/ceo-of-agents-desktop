@@ -102,6 +102,21 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |
 | `add-menu` | The rail's "+" opened: the two-item menu ("Create a new org", "Open an existing org") |
+| `prereqs-checking` | Get ready while the checks run |
+| `prereqs-action` | Get ready with a row that needs action |
+| `create-start` | The wizard entry (Start step) |
+| `create-mode` | The express or advanced choice |
+| `create-express-purpose` | An express question step |
+| `create-express-summary` | The express summary |
+| `create-advanced-name` | An advanced step (name and id) |
+| `create-field-error` | A field error under a question |
+| `create-gates` | The approval gates step |
+| `create-discard` | The discard dialog (safe action is primary) |
+| `create-stop` | The stop confirmation during a run |
+| `create-permission` | A permission card during a run |
+| `create-asking-nonempty` | The asking view with a reply typed |
+| `create-done-complete` | The done view, setup complete |
+| `*-960` | Variants of the create scenes at 960 wide |
 | `create-prereqs` | "Create a new org" when the plugin data cannot be read (`setupData` returns an error): the prerequisites pattern, no steps |
 | `create-step` | Step 1 of the wizard (Language and profile): step list, "Step 1 of 13", fixed footer without Back |
 | `create-step-error` | Next pressed on step 1 with nothing answered: inline errors under both questions |

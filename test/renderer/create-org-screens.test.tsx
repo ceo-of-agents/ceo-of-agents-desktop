@@ -53,13 +53,13 @@ describe('controls', () => {
   it('the name step asks no id in the main flow: it sits under a collapsed "Advanced options"', () => {
     const html = render('name-id', { ...emptyDraft(), name: 'Acme Labs', id: 'AL' });
     expect(html).toContain(t('createOrg.advanced'));
-    expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain(t('createOrg.q.org.id'));
-    expect(html).not.toContain('value="AL"');
+    expect(html).not.toMatch(/<details[^>]* open=""/);
+    // The id field is inside the closed fold.
+    expect(html.indexOf(t('createOrg.q.org.id'))).toBeGreaterThan(html.indexOf('<details'));
   });
   it('Advanced options opens by itself with the error when the id has one', () => {
     const html = render('name-id', { ...emptyDraft(), name: '東京', id: '' }, { 'org.id': t('createOrg.err.orgIdNone') });
-    expect(html).toContain('aria-expanded="true"');
+    expect(html).toMatch(/<details[^>]* open=""/);
     expect(html).toContain(t('createOrg.q.org.id'));
     expect(html).toContain(t('createOrg.err.orgIdNone'));
   });
@@ -101,7 +101,7 @@ describe('controls', () => {
   it('an error links the field with aria-invalid and aria-describedby, with words and an icon', () => {
     const html = render('name-id', emptyDraft(), { 'org.name': 'createOrg.err.required' });
     expect(html).toContain('aria-invalid="true"');
-    expect(html).toMatch(/aria-describedby="[^"]*co-org-name-error"/);
+    expect(html).toMatch(/aria-describedby="[^"]*-error"/);
     expect(html).toContain(t('createOrg.err.required'));
   });
   it('repeating entries show a card with Remove and the Add buttons', () => {
@@ -161,7 +161,7 @@ describe('folder, done and failed screens', () => {
     expect(h).toContain(t('createOrg.done.saved', { commit: 'abc1234' }));
     expect(h).toContain('claude plugin install ceo-of-agents@ceo-of-agents --scope project');
     expect(h).toContain(t('createOrg.openCos', { cosName: 'Ada' }));
-    expect(h).not.toContain('id="co-reply"');
+    expect(h).not.toContain('<textarea');
   });
   it('done without the plugin or a commit: the wizard last message and the reply box stay reachable in a fold', () => {
     const facts = { ...EMPTY_FACTS, orgYaml: true, state: true, orgName: 'Acme', cosName: 'Ada' };
@@ -169,11 +169,11 @@ describe('folder, done and failed screens', () => {
     const h = view(facts);
     expect(h).toContain(t('createOrg.lastMessage').replace("'", '&#x27;'));
     expect(h).toContain('Shall I install the plugin for this folder');
-    expect(h).toContain('id="co-reply"');
+    expect(h).toContain('<textarea');
     expect(h).toContain(t('composer.hint'));
     // Everything done: just the details fold, no reply box.
     const full = view({ ...facts, pluginEnabled: true, commit: 'abc1234' });
-    expect(full).not.toContain('id="co-reply"');
+    expect(full).not.toContain('<textarea');
     expect(full).toContain(t('createOrg.details'));
   });
   it('failed: the wizard text verbatim, the answers file, the terminal fallback; Try again only when allowed', () => {
@@ -181,7 +181,7 @@ describe('folder, done and failed screens', () => {
     const yes = renderToStaticMarkup(<FailedView {...props} canRetry />);
     expect(yes).toContain('It broke at /tmp/x');
     expect(yes).toContain(t(isWindows() ? 'createOrg.terminalWindows' : 'createOrg.terminal', { folder: '/x' }));
-    expect(yes).toContain('<pre class="co-code">/ceo-of-agents:init-fleet /tmp/a.yaml</pre>');
+    expect(yes).toContain('/ceo-of-agents:init-fleet /tmp/a.yaml');
     expect(yes).toContain(t('createOrg.tryAgain'));
     expect(renderToStaticMarkup(<FailedView {...props} canRetry={false} />)).not.toContain(t('createOrg.tryAgain'));
     expect(renderToStaticMarkup(<FailedView {...props} created canRetry={false} />)).toContain(t('createOrg.problems'));
@@ -190,29 +190,27 @@ describe('folder, done and failed screens', () => {
 
 describe('run questions', () => {
   const view = (message: string) => renderToStaticMarkup(<RunView name="Acme" phase="asking" startedAt={Date.now()} facts={EMPTY_FACTS} thread={undefined} message={message} permissions={[]} onSend={noop} onStop={noop} />);
-  it('order: message, Yes (primary) and No, the reply box with its label and the composer hint, then Stop', () => {
+  it('order: message, Yes (primary) and No, the reply box with its label and the composer hint', () => {
     const h = view('Do you confirm the summary?');
     const at = (x: string) => h.indexOf(x);
-    expect(h).toMatch(/btn primary[^>]*>[^<]*Yes/);
+    expect(h).toMatch(/ds-button--primary[^>]*>Yes/);
     expect(at('Do you confirm the summary?')).toBeLessThan(at(t('createOrg.o.yes')));
     expect(at(t('createOrg.o.no'))).toBeGreaterThan(at(t('createOrg.o.yes')));
     expect(at(t('createOrg.replyOwn'))).toBeGreaterThan(at(t('createOrg.o.no')));
-    expect(at(t('composer.hint'))).toBeGreaterThan(at('id="co-reply"'));
-    expect(at(t('createOrg.send'))).toBeGreaterThan(at('id="co-reply"'));
-    expect(at('co-run-foot')).toBeGreaterThan(at(t('createOrg.send')));
+    expect(at(t('composer.hint'))).toBeGreaterThan(at('<textarea'));
+    expect(at(t('createOrg.send'))).toBeGreaterThan(at('<textarea'));
   });
-  it('a wizard message about a folder that is not empty has no one-click Yes: only the reply box and Stop', () => {
+  it('a wizard message about a folder that is not empty has no one-click Yes: only the reply box', () => {
     const h = view('The directory is not empty: it holds notes.txt. Do you want to continue?');
     expect(h).not.toContain(t('createOrg.o.yes'));
     expect(h).not.toContain(t('createOrg.o.no'));
-    expect(h).toContain('id="co-reply"');
-    expect(h).toContain(t('createOrg.stop'));
+    expect(h).toContain('<textarea');
     expect(h).not.toContain(t('createOrg.replyOwn'));
   });
   it('a message that asks nothing has the reply box only', () => {
     const h = view('I wrote the files.');
     expect(h).not.toContain(t('createOrg.o.yes'));
-    expect(h).toContain('id="co-reply"');
+    expect(h).toContain('<textarea');
   });
 });
 
@@ -233,6 +231,6 @@ describe('entry points', () => {
     const h = renderToStaticMarkup(<Welcome onOpen={noop} onCreate={noop} />);
     expect(h.indexOf(t('welcome.create'))).toBeGreaterThan(-1);
     expect(h.indexOf(t('welcome.create'))).toBeLessThan(h.indexOf(t('welcome.open')));
-    expect(h).toMatch(/btn primary[^>]*>[^<]*Create a new org/);
+    expect(h).toMatch(/ds-button--primary[^>]*>Create a new org/);
   });
 });

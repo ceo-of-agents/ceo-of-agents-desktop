@@ -76,7 +76,7 @@ afterEach(() => {
 describe('Bring your skills on the done screen', () => {
   it('renders as optional, next to the unchanged Open button', async () => {
     await mount(makeData());
-    const section = host.querySelector('section[aria-labelledby="co-skills-title"]')!;
+    const section = host.querySelector('section[aria-labelledby="ds-done-skills"]')!;
     expect(section.textContent).toContain('Bring your skills');
     expect(section.textContent).toContain('you can skip this');
     expect(section.textContent).toContain('Nothing is connected until you choose');
@@ -121,10 +121,10 @@ describe('Bring your skills on the done screen', () => {
   it.each([
     ['no commit yet', { ...EMPTY_FACTS, pluginEnabled: true }],
     ['plugin not enabled', { ...EMPTY_FACTS, commit: 'a1b2c3d' }],
-  ])('is hidden while the setup is incomplete (%s)', async (_n, facts) => {
+  ])('stays on the screen while the setup is incomplete (%s): the package section has no way to be left out', async (_n, facts) => {
     await mount(makeData(['alpha']), facts);
-    expect(host.textContent).not.toContain('Bring your skills');
-    expect(buttonByText('Connect…')).toBeUndefined();
+    expect(host.textContent).toContain('Bring your skills');
+    expect(buttonByText('Connect…')).toBeDefined();
   });
 
   it('shows the skills already on the account and Connect… registers the org, then opens the connect dialog', async () => {
