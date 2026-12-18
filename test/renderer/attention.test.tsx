@@ -13,39 +13,39 @@ const render = (orgs: OrgSummary[], needsInput: Record<string, number>, running?
 describe('needs-your-input badge on the org icon', () => {
   it('shows a distinct badge with an accessible label and the count (plural)', () => {
     const html = render([org('a', 1)], needsInputByOrg(['a'], [perm('a'), perm('a', 'r2')]));
-    expect(html).toContain('class="org-needs-input"');
-    expect(html).toContain('aria-label="A. Needs your input: 2 items"');
+    expect(html).toContain('ds-org-rail__needs-input');
+    expect(html).toContain('Needs your input: 2 items"');
   });
   it('uses the singular for one item', () => {
     expect(render([org('a')], { a: 1 })).toContain('aria-label="A. Needs your input: 1 item"');
   });
   it('shows nothing when nothing waits, and the working dot when only working', () => {
-    expect(render([org('a')], { a: 0 })).not.toContain('org-needs-input');
+    expect(render([org('a')], { a: 0 })).not.toContain('ds-org-rail__needs-input');
     const working = render([org('a')], { a: 0 }, { a: 2 });
-    expect(working).toContain('org-busy');
-    expect(working).not.toContain('org-needs-input');
+    expect(working).toContain('ds-org-tile__busy');
+    expect(working).not.toContain('ds-org-rail__needs-input');
   });
   it('shows only the needs-input badge when the org is both working and waiting', () => {
     const html = render([org('a')], { a: 1 }, { a: 2 });
-    expect(html).toContain('org-needs-input');
-    expect(html).not.toContain('org-busy');
+    expect(html).toContain('ds-org-rail__needs-input');
+    expect(html).not.toContain('ds-org-tile__busy');
   });
   it('leaves the existing count badge alone', () => {
     const html = render([org('a', 3)], { a: 3 });
-    expect(html).toMatch(/<span class="badge">3<\/span>/);
-    expect(html).toContain('org-needs-input');
+    expect(html).toMatch(/ds-org-tile__badge">3<\/span>/);
+    expect(html).toContain('ds-org-rail__needs-input');
   });
   it('shows no badge for a pending list with no open prompt, and keeps the working dot', () => {
     const orgs = [org('a', 4)];
     const html = render(orgs, needsInputByOrg(['a'], []), { a: 1 });
-    expect(html).not.toContain('org-needs-input');
-    expect(html).toContain('org-busy');
-    expect(html).toMatch(/<span class="badge">4<\/span>/);
+    expect(html).not.toContain('ds-org-rail__needs-input');
+    expect(html).toContain('ds-org-tile__busy');
+    expect(html).toMatch(/ds-org-tile__badge">4<\/span>/);
   });
   it('clears when the prompts go away', () => {
     const orgs = [org('a')];
-    expect(render(orgs, needsInputByOrg(['a'], [perm('a')]))).toContain('org-needs-input');
-    expect(render(orgs, needsInputByOrg(['a'], []))).not.toContain('org-needs-input');
+    expect(render(orgs, needsInputByOrg(['a'], [perm('a')]))).toContain('ds-org-rail__needs-input');
+    expect(render(orgs, needsInputByOrg(['a'], []))).not.toContain('ds-org-rail__needs-input');
   });
 });
 

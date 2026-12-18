@@ -37,8 +37,6 @@ interface Props {
   cosBusy: boolean;
   /** When the chief of staff's current turn started (ms), null when idle. */
   cosTurnStartedAt: number | null;
-  /** The whole panel is hidden (the top bar toggle): it stays mounted so it can animate. */
-  hidden: boolean;
   /** Reply or Answer on a waiting item; `code` is null for a line the app could not parse (the raw line is the target). */
   onAnswer(code: string | null, text?: string): void;
   /** Starts a chat with the department, or focuses its open one. */
@@ -352,26 +350,24 @@ export function SidePanel(p: Props) {
   };
   return (
     <PanelContext.Provider value={ctx}>
-      <div className="panel-shell" data-hidden={p.hidden} id="side-panel">
-        <aside className="side-panel" aria-label={t('panel.label')}>
-          <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
-          <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
-          <Departments
-            key={`d-${p.orgId}`}
-            departments={p.departments}
-            orgUnreadable={p.orgUnreadable}
-            tabs={p.tabs}
-            busyTabIds={p.busyTabIds}
-            looks={p.looks}
-            dispatches={p.dispatches}
-            cosName={p.cosName}
-            onChat={p.onChat}
-            onOpenSkills={p.onOpenSkills}
-            onOpenChart={p.onOpenChart}
-            onOpenDispatch={p.onOpenDispatch}
-          />
-          {p.tip && <TipCard key={`t-${p.orgId}`} tip={p.tip} onUse={(phrase) => p.onUseTip?.(phrase)} onDismiss={(id) => p.onDismissTip?.(id)} onNext={() => p.onNextTip?.()} many={(p.tipCount ?? 1) > 1} />}
-        </aside>
+      <div className="side-panel" role="region" aria-label={t('panel.label')}>
+        <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
+        <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
+        <Departments
+          key={`d-${p.orgId}`}
+          departments={p.departments}
+          orgUnreadable={p.orgUnreadable}
+          tabs={p.tabs}
+          busyTabIds={p.busyTabIds}
+          looks={p.looks}
+          dispatches={p.dispatches}
+          cosName={p.cosName}
+          onChat={p.onChat}
+          onOpenSkills={p.onOpenSkills}
+          onOpenChart={p.onOpenChart}
+          onOpenDispatch={p.onOpenDispatch}
+        />
+        {p.tip && <TipCard key={`t-${p.orgId}`} tip={p.tip} onUse={(phrase) => p.onUseTip?.(phrase)} onDismiss={(id) => p.onDismissTip?.(id)} onNext={() => p.onNextTip?.()} many={(p.tipCount ?? 1) > 1} />}
       </div>
     </PanelContext.Provider>
   );

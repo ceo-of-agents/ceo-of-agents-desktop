@@ -76,13 +76,13 @@ describe('look modal in the app', () => {
   it('org chart avatars open it with the names of the department, the chief of staff and the CEO', async () => {
     await chartOpen();
     await settle();
-    await openFrom(`.main ${target}`);
+    await openFrom(`main ${target}`);
     expect(q('[role="dialog"] h2')?.textContent).toBe(`Change look: ${dept.displayName}`);
     await closeModal();
-    await openFrom('.main button[data-look-target="cos"]');
+    await openFrom('main button[data-look-target="cos"]');
     expect(q('[role="dialog"] h2')?.textContent).toBe('Change look: Ada');
     await closeModal();
-    await openFrom('.main button[data-look-target="ceo"]');
+    await openFrom('main button[data-look-target="ceo"]');
     expect(q('[role="dialog"] h2')?.textContent).toBe(`Change look: ${chart.ceo.displayName || 'You'}`);
   });
   it('Cancel and Escape close it and write nothing', async () => {

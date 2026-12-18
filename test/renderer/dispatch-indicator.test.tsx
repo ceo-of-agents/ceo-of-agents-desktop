@@ -132,7 +132,7 @@ describe('the side panel row', () => {
     renderToStaticMarkup(
       <SidePanel
         orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'engineering', agent: 'max', persona: 'Max', role: 'Engineering' }, { id: 'design-brand', agent: 'lena', persona: 'Lena', role: 'Design and brand' }]}
-        tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false}
+        tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
         onAnswer={noop} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} dispatches={dispatches}
       />,
     );

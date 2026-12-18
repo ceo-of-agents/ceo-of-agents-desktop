@@ -55,3 +55,28 @@ export function useOrgIcon(orgId: string, iconStamp: string | null | undefined):
   }, [orgId, iconStamp, key]);
   return key && loaded.key === key ? loaded.url : null;
 }
+
+/** The icon URLs of several orgs at once (the rail draws every tile): org id to URL, for the orgs whose icon is loaded. */
+export function useOrgIconUrls(orgs: ReadonlyArray<{ id: string; iconStamp: string | null | undefined }>): Record<string, string> {
+  const wanted = orgs.map((o) => [o.id, orgIconKey(o.id, o.iconStamp)] as const);
+  const signature = wanted.map(([id, key]) => `${id}=${key ?? ''}`).join('\n');
+  const [loaded, setLoaded] = useState<Record<string, { key: string; url: string }>>({});
+  useEffect(() => {
+    let live = true;
+    for (const o of orgs) {
+      const key = orgIconKey(o.id, o.iconStamp);
+      if (!key) continue;
+      void loadOrgIcon(o.id, o.iconStamp).then((url) => {
+        if (live && url) setLoaded((cur) => (cur[o.id]?.key === key ? cur : { ...cur, [o.id]: { key, url } }));
+      });
+    }
+    return () => {
+      live = false;
+    };
+    // The signature stands for the ids and stamps; the array itself changes identity every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+  const out: Record<string, string> = {};
+  for (const [id, key] of wanted) if (key && loaded[id]?.key === key) out[id] = loaded[id].url;
+  return out;
+}

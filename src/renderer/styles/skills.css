@@ -1,11 +1,6 @@
 /* Skills area: the list (filters left, rows right), the detail, the connect dialog and the sidebar button. Tokens only; every chip,
    dot and marker carries text or a shape, never colour alone. */
 
-/* sidebar button: selected state and the attention dot */
-.skills-btn { position: relative; }
-.skills-btn.selected { background: var(--bg-selected); color: var(--text); }
-.skills-dot-attn { position: absolute; top: var(--sp-2); right: var(--sp-2); width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--status-attention); box-shadow: 0 0 0 2px var(--bg); }
-
 /* the view reuses the Settings frame; its strip also holds the account line, the search and "Add skill" */
 .skills-strip { gap: var(--sp-4); }
 .skills-strip-title { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }

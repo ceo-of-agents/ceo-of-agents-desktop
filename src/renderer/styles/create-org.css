@@ -1,19 +1,6 @@
 /* "Create a new org": the rail's "+" menu, the full-window wizard view (frame like Settings), its controls and the run screens.
    Tokens only (tokens.css). Motion: spec section 11; reduced motion keeps opacity fades only (the tokens zero the travel). */
 
-/* ---------- the "+" menu in the rail ---------- */
-.add-org { position: relative; display: inline-flex; }
-.popover.add-menu { position: fixed; right: auto; left: var(--add-x); top: var(--add-y); width: 300px; padding: var(--sp-2); gap: 0; --enter-y: 0px; }
-.add-menu-item {
-  display: flex; align-items: flex-start; gap: var(--sp-3); width: 100%; padding: var(--sp-3) var(--sp-4); border: 0; border-radius: var(--r-s); background: transparent; text-align: left; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-draw);
-}
-.add-menu-item:hover, .add-menu-item:focus-visible { background: var(--bg-hover); }
-.add-menu-item:focus-visible { outline-offset: -2px; }
-.add-menu-icon { flex: none; margin-top: 1px; color: var(--text-2); }
-.add-menu-text { display: flex; flex-direction: column; min-width: 0; }
-.add-menu-title { font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; color: var(--text); }
-.add-menu-hint { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
 .welcome-actions { display: flex; gap: var(--sp-3); }
 
 /* ---------- the frame ---------- */

@@ -5,8 +5,7 @@ import { FolderStep } from '../../src/renderer/create-org/FolderStep';
 import { DoneView, FailedView } from '../../src/renderer/create-org/ResultViews';
 import { RunView } from '../../src/renderer/create-org/RunView';
 import { StepList } from '../../src/renderer/create-org/StepList';
-import { AddOrgMenu } from '../../src/renderer/AddOrgMenu';
-import { Welcome } from '../../src/renderer/Sidebar';
+import { Sidebar, Welcome } from '../../src/renderer/Sidebar';
 import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, STEP_IDS, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
 import { EMPTY_FACTS, type SetupData } from '../../src/shared/setup';
 import { isWindows } from '../../src/renderer/platform';
@@ -230,7 +229,7 @@ describe('the folder picker messages', () => {
 
 describe('entry points', () => {
   it('the "+" menu is closed at first; Welcome has Create first (primary) then Open', () => {
-    expect(renderToStaticMarkup(<AddOrgMenu onCreate={noop} onOpen={noop} />)).not.toContain('menuitem');
+    expect(renderToStaticMarkup(<Sidebar orgs={[]} activeOrgId={null} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} />)).not.toContain('menuitem');
     const h = renderToStaticMarkup(<Welcome onOpen={noop} onCreate={noop} />);
     expect(h.indexOf(t('welcome.create'))).toBeGreaterThan(-1);
     expect(h.indexOf(t('welcome.create'))).toBeLessThan(h.indexOf(t('welcome.open')));

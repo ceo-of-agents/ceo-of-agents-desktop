@@ -31,24 +31,9 @@
 .ph-bar { display: block; height: 14px; background: var(--bg-raised); border-radius: var(--r-s); }
 .ph-card { display: block; flex: none; height: 64px; background: var(--bg-raised); border-radius: var(--r-l); }
 
-/* ---------- the panel shell: hides and shows with the top bar toggle (5.8) ---------- */
-/* Hide: the content fades out (120 ms), then the width goes to 0 (240 ms). Show: the width opens, then the content fades in. */
-.panel-shell {
-  flex: none; width: 300px; overflow: hidden;
-  transition: width var(--dur-panel) var(--ease-move), visibility 0s;
-}
-.panel-shell[data-hidden='true'] {
-  width: 0; visibility: hidden;
-  transition: width var(--dur-panel) var(--ease-move) var(--dur-fast), visibility 0s linear calc(var(--dur-panel) + var(--dur-fast));
-}
-.side-panel {
-  width: 300px; height: 100%; overflow-y: auto; padding: var(--sp-2) var(--sp-4) var(--sp-5); border-left: 1px solid var(--line);
-  display: flex; flex-direction: column; gap: var(--sp-3);
-  opacity: 1; transition: opacity var(--fade-fast) var(--ease-draw) var(--dur-panel);
-}
-.panel-shell[data-hidden='true'] .side-panel { opacity: 0; transition-delay: 0s; }
+/* ---------- the side panel's content: the frame (width, border, scroll, hide) is the design system's side slot ---------- */
+.side-panel { padding: var(--sp-2) var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
 .panel-section { flex: none; }
-.panel-toggle { position: relative; }
 
 /* section header (5.8) */
 .section-title { margin: 0; }
@@ -141,20 +126,6 @@
 .dept-skills + .dept-chat { margin-left: 0; }
 
 /* ---------- follow-ups: health popover, reply chip without a code, options as text, hints ---------- */
-.popover-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-.popover-rules { border-top: 1px solid var(--line); padding-top: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
-.popover-rules p { margin: 0; }
-.rules-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
-.rules-count { min-width: 0; }  /* the actions wrap under the text rather than squeeze it */
-.rules-actions { display: flex; gap: var(--sp-2); flex: none; margin-left: auto; }
-.popover-rules .auto-confirm { margin-top: 0; }
-.rules-groups { display: flex; flex-direction: column; gap: var(--sp-3); }
-.rules-group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-/* One line per rule, cut with an ellipsis; the full text is the tooltip (`title`). */
-.popover .rules-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.rules-list li { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rules-list code { white-space: nowrap; }
-.popover-sub { margin: 0; font: 600 var(--fs-meta) / var(--lh-meta) var(--sans); color: var(--text-2); }
 .reply-label { flex: none; color: var(--violet); font-weight: 600; }
 .panel-hint { margin: calc(var(--sp-2) * -1) var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .w-options { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--text); font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
