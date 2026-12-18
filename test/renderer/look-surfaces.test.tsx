@@ -180,7 +180,7 @@ describe('side panel', () => {
     const looks = { legal: resolveLook({ subject: 'department', name: 'Nora', entry: { icon: 'palette', colour: 'pink' }, roleDefault: CUSTOM_DEFAULT, picture: null }) };
     mount(
       <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
-        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} hidden={false} onAnswer={noop} onChat={noop} onOpenChart={noop} looks={looks} revealWaiting={0} />
+        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} looks={looks} revealWaiting={0} />
       </LooksContext.Provider>,
     );
     const avatars = host.querySelectorAll('.dept-row .look-avatar.sq.s24');

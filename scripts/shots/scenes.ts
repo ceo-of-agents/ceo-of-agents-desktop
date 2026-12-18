@@ -23,14 +23,14 @@ import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillE
 export const sel = {
   healthButton: 'button[aria-label^="hq health"]',
   settingsButton: 'button[aria-label="Settings"]',
-  appIdentity: '.app-identity',
+  appIdentity: '.ds-org-rail__identity',
   activitySummary: '.step-summary',
   replyButton: 'button',
   tab: '[role="tab"]',
-  tabClose: '.tab-close',
+  tabClose: '.ds-tab__close',
   alertDialog: '[role="alertdialog"]',
   showMore: '.show-more',
-  panelToggle: '.panel-toggle',
+  panelToggle: 'button[aria-controls="side-panel"]',
   waitingApprove: '.item.waiting .btn.you',
   groupToggle: '.w-group > .group-toggle',
   focusNext: 'button[aria-label="Next item"]',
@@ -50,9 +50,9 @@ export const sel = {
   skillsRow: '.skills-row',
   settingsTab: '.settings-tab',
   sidePanel: '.side-panel',
-  orgIcon: '.org-icon',
+  orgIcon: '.ds-org-tile',
   headButton: '.thread-head .btn',
-  chartToggle: '.topbar button[aria-label="Open org chart"]',
+  chartToggle: '.ds-topbar button[aria-label="Open org chart"]',
   orgChart: '.org-chart',
   chartNode: '.oc-node',
   threadBody: '.thread-body',
@@ -1493,6 +1493,44 @@ export function buildScenes(): Scene[] {
     steps: [],
   });
 
+  // The app shell on the design system's organisms (frame, org rail, top bar with usage and health, tab strip), at 1280 and at the 960 px minimum.
+  {
+    const iris = orgSummary('iris', 'IRIS');
+    const shellUsage: PlanUsage = {
+      status: 'allowed', limitType: 'five_hour', resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), at: new Date().toISOString(),
+      windows: [
+        { key: 'five_hour', utilization: 0.62, resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), status: 'allowed' },
+        { key: 'seven_day', utilization: 0.83, resetsAt: new Date(Date.now() + 76 * 3_600_000).toISOString(), status: 'allowed' },
+      ],
+    };
+    const shellTabs = [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand'), tab('t3', 'ola', 'Ola', 'Operations', { status: 'handing-over' })];
+    const shellState = (patch: Partial<SceneState> = {}): SceneState => ({
+      ...scenes.find((x) => x.name === 'rail')!.state,
+      orgs: [acmeRail, boltRail, kite, iris],
+      activeOrgId: 'bolt',
+      views: { acme: emptyView(acmeRail), bolt: emptyView(boltRail, { departments, waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kite), iris: emptyView(iris) },
+      threads: {
+        'bolt|cos': cosThread({ orgId: 'bolt', entries: finishedTurn }),
+        'bolt|tab:t1': tabThread('t1', 'Max', 'Engineering', { orgId: 'bolt', entries: finishedTurn, busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 } }),
+        'bolt|tab:t2': tabThread('t2', 'Lena', 'Design and brand', { orgId: 'bolt', entries: finishedTurn }),
+        'bolt|tab:t3': tabThread('t3', 'Ola', 'Operations', { orgId: 'bolt', entries: finishedTurn }),
+      },
+      tabs: { acme: [], bolt: shellTabs, kite: [], iris: [] },
+      usage: shellUsage,
+      ...patch,
+    });
+    const shellHealth: HealthStatus = {
+      ...healthGreen, color: 'yellow', sentence: tn('health.yellow.ahead', 2), ahead: 2, behind: 0,
+      droppedRules: { local: ['Bash(python *)', 'Bash(rm *)', 'WebFetch'], project: ['Bash(git push origin main)'] },
+    };
+    for (const width of [1280, 960]) {
+      scenes.push({ name: `shell-main-chat-${width}`, state: shellState(), steps: [{ wait: 500 }], width });
+      scenes.push({ name: `shell-org-rail-${width}`, state: shellState(), steps: [{ hover: { selector: sel.orgIcon, text: 'KITE' } }, { wait: 500 }], width });
+      scenes.push({ name: `shell-health-popover-${width}`, state: shellState({ health: shellHealth }), steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }, { wait: 500 }], width });
+      scenes.push({ name: `shell-tabs-${width}`, state: shellState(), steps: [{ click: { selector: sel.tab, text: 'Lena', index: 0 } }, { wait: 500 }], width });
+    }
+  }
+
   // Who is working and on what: two helpers of the chief of staff and one department running (ACME, shown), and another
   // org with work running (the rail icon of BOLT shows the busy mark). The narrow variant is the app's minimum width.
   const running = (id: string, agent: string, departmentId: string | null, name: string, description: string, latest: string, patch: Partial<Dispatch> = {}): Dispatch => ({
@@ -1518,7 +1556,7 @@ export function buildScenes(): Scene[] {
         tabs: { [ORG]: [], bolt: [], kite: [] },
       },
       events: [{ type: 'dispatches', orgId: 'bolt', dispatches: [running('b1', 'reader', null, 'reader', 'Read the roadmap notes', 'Reading roadmap.md')] }],
-      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.org-busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []),
+      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.ds-org-tile__busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []),
         ...(suffix === '-view' ? [{ click: { selector: '.dp-helpers .dp-line', index: 0 } } as Step, { waitFor: '.dpf-sheet' } as Step] : []), { wait: 400 }],
       ...(width ? { width } : {}),
     });
@@ -1568,7 +1606,7 @@ export function buildScenes(): Scene[] {
         tabs: Object.fromEntries(denseOrgs.map((o) => [o.id, []])),
       },
       events: [{ type: 'dispatches', orgId: 'd6', dispatches: [running('x1', 'reader', null, 'reader', 'Read the notes', 'Reading notes.md')] }],
-      steps: suffix ? [{ waitFor: '.org-busy' }, { scroll: { selector: '.sidebar-orgs', to: 'bottom' } }, { wait: 300 }] : [{ waitFor: '.org-busy' }, { wait: 300 }],
+      steps: suffix ? [{ waitFor: '.ds-org-tile__busy' }, { scroll: { selector: '.ds-org-rail__orgs', to: 'bottom' } }, { wait: 300 }] : [{ waitFor: '.ds-org-tile__busy' }, { wait: 300 }],
     });
   }
 
@@ -1618,7 +1656,7 @@ export function buildScenes(): Scene[] {
     scenes.push({
       name: 'add-menu',
       state: { ...base(cosThread()) },
-      steps: [{ waitFor: '.org-icon.add' }, { click: { selector: '.org-icon.add' } }, { waitFor: '.add-menu' }, { wait: 300 }],
+      steps: [{ waitFor: '.ds-org-rail__add-tile' }, { click: { selector: '.ds-org-rail__add-tile' } }, { waitFor: '[role="menu"]' }, { wait: 300 }],
     });
     scenes.push({
       name: 'create-prereqs',

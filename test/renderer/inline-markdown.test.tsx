@@ -89,7 +89,6 @@ describe('SidePanel with Markdown lines', () => {
       busyTabIds={[]}
       cosBusy={false}
       cosTurnStartedAt={null}
-      hidden={false}
       onAnswer={() => undefined}
       onChat={() => undefined}
       onOpenChart={() => undefined}
