@@ -74,6 +74,7 @@ beforeEach(() => {
   Object.defineProperty(proto, 'offsetHeight', { configurable: true, get: () => 90 });
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 600 });
   proto.scrollTo = function () {} as typeof proto.scrollTo;
+  proto.scrollIntoView = function () {} as typeof proto.scrollIntoView;
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -100,33 +101,34 @@ const remount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('.tl-expand')!;
-const panelEl = () => $('.tl-panel')!;
-const railEl = () => $('.tl-rail')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__expand')!;
+const panelEl = () => $('.ds-tl-panel');
+const railEl = () => $('.ds-tl-rail')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
-const periodBtn = (name: string) => all<HTMLButtonElement>('.tl-period').find((b) => b.textContent?.includes(name))!;
-const topicBtn = (slug: string) => $<HTMLButtonElement>(`[data-topic-id="${slug}"] > .tl-topic`)!;
+const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
+const button = (label: string) => $('button[aria-label="' + label + '"]');
+const topicBtn = (slug: string) => $<HTMLButtonElement>(`button[data-topic-id="${slug}"]`)!;
 
 describe('the column', () => {
   it('shows in the chief of staff chat with one button per period and full accessible names', async () => {
     await mount();
     const aside = slot.querySelector('aside')!;
     expect(aside.getAttribute('aria-label')).toBe('Chat timeline');
-    const btns = all<HTMLButtonElement>('.tl-rail-btn');
+    const btns = all<HTMLButtonElement>('.ds-tl-rail__period');
     expect(btns.length).toBeGreaterThan(0);
     expect(btns.length).toBeLessThanOrEqual(6);
     expect(btns.map((b) => b.getAttribute('aria-label'))).toEqual(['This week, 2 topics. Open the timeline on this period', 'December 2025, 1 topic. Open the timeline on this period']);
     expect(btns[0].textContent).toBe('5Jan');
-    expect(slot.querySelectorAll('.tl-rail-line')).toHaveLength(4);
+    expect(slot.querySelectorAll('.ds-tl-rail__line')).toHaveLength(4);
     const e = expand();
     expect(e.getAttribute('aria-label')).toMatch(/^Open the timeline \((⌘J|Ctrl\+J)\)$/);
-    expect(e.getAttribute('aria-controls')).toBe(panelEl().id);
+    expect(e.getAttribute('aria-controls')).toBeTruthy();
     expect(e.getAttribute('aria-keyshortcuts')).toMatch(/^(Meta|Control)\+J$/);
     expect(e.getAttribute('aria-expanded')).toBe('false');
   });
   it('marks the period holding the topic in view', async () => {
     await mount();
-    expect(all('.tl-rail-btn').map((b) => b.getAttribute('aria-current'))).toEqual(['true', null]);
+    expect(all('.ds-tl-rail__period').map((b) => b.getAttribute('aria-current'))).toEqual(['true', null]);
   });
   it('is not drawn in a department chat, and not without a slot', async () => {
     await mount({ isCos: false, threadId: 'dept', tabStatus: 'open' });
@@ -138,6 +140,7 @@ describe('the column', () => {
     coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', { line: 'Hai scelto il nome.', lineAsOf: '2026-01-05' }), card('beta', { line: 'Aspetti la risposta.', lineAsOf: '2026-01-05' })] }));
     await mount();
     expect(slot.querySelector('aside')!.getAttribute('aria-label')).toBe('Chat timeline');
+    await click(expand());
     expect(slot.textContent).toContain('Hai scelto il nome.');
     expect(slot.textContent).not.toMatch(/Percorso|argoment/);
   });
@@ -147,18 +150,18 @@ describe('the column', () => {
 describe('opening and closing', () => {
   it('opens on the expand button, makes the column inert, and saves the choice; the collapse button undoes it', async () => {
     await mount();
-    expect(panelEl().hasAttribute('inert')).toBe(true);
+    expect(panelEl()).toBeNull();
     expect(railEl().hasAttribute('inert')).toBe(false);
     await click(expand());
     expect(isOpen()).toBe(true);
-    expect(panelEl().hasAttribute('inert')).toBe(false);
+    expect(panelEl()).not.toBeNull();
     expect(railEl().hasAttribute('inert')).toBe(true);
     expect($('.tl-dock')!.getAttribute('data-open')).toBe('true');
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: true });
-    expect(panelEl().querySelector('h2')!.textContent).toBe('Timeline');
+    expect(panelEl()!.querySelector('h2')!.textContent).toBe('Timeline');
     await click($('button[aria-label="Close timeline"]'));
     expect(isOpen()).toBe(false);
-    expect(panelEl().hasAttribute('inert')).toBe(true);
+    expect(panelEl()).toBeNull();
     expect(railEl().hasAttribute('inert')).toBe(false);
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: false });
   });
@@ -169,8 +172,8 @@ describe('opening and closing', () => {
   });
   it('opens on a period button with that period open', async () => {
     await mount();
-    expect(periodBtn('December').getAttribute('aria-expanded')).toBe('false');
-    await click(all('.tl-rail-btn')[1]);
+    expect(panelEl()).toBeNull();
+    await click(all('.ds-tl-rail__period')[1]);
     expect(isOpen()).toBe(true);
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
   });
@@ -206,21 +209,21 @@ describe('opening and closing', () => {
     expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('true');
     await click(periodBtn('This week'));
     await remount();
+    await click(expand());
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
-    expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('false');
   });
-  it('opens the rows that hold the topic in view and tints it for a moment', async () => {
+  it('opens the rows that hold the topic in view and marks it', async () => {
     await mount();
-    await click(periodBtn('This week'));
-    expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('false');
     await click(expand());
     expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('true');
-    expect(periodBtn('This week').getAttribute('aria-current')).toBe('true');
-    expect($('[data-topic-id="beta"]')!.getAttribute('data-here')).toBe('true');
-    expect($('[data-topic-id="beta"]')!.getAttribute('data-found')).toBe('true');
-    expect($('[data-topic-id="alpha"]')!.getAttribute('data-found')).toBeNull();
-    await act(async () => { await new Promise((r) => setTimeout(r, 1450)); });
-    expect($('[data-topic-id="beta"]')!.getAttribute('data-found')).toBeNull();
+    await click(periodBtn('This week'));
+    expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('false');
+    await click(button('Close timeline'));
+    await click(expand());
+    expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('true');
+    expect(periodBtn('This week').closest('section')!.getAttribute('aria-current')).toBe('true');
+    expect($('[data-topic-id="beta"]')!.getAttribute('aria-current')).toBe('location');
+    expect($('[data-topic-id="alpha"]')!.getAttribute('aria-current')).toBeNull();
   });
 });
 
@@ -228,14 +231,14 @@ describe('closed folds', () => {
   it('build their rows when first opened and keep them after, so closing still animates', async () => {
     await mount();
     await click(expand());
-    const dec = () => periodBtn('December').closest('.tl-item')!;
-    expect(dec().querySelector('.tl-kids')).toBeNull();
+    const dec = () => periodBtn('December').closest('section')!;
+    expect(dec().querySelector('li')).toBeNull();
     await click(periodBtn('December'));
-    expect(dec().querySelector('.tl-kids')).not.toBeNull();
+    expect(dec().querySelector('li')).not.toBeNull();
     await click(periodBtn('December'));
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('false');
-    expect(dec().querySelector('.tl-kids')).not.toBeNull();
-    expect(dec().querySelector('.tl-fold')!.getAttribute('data-open')).toBe('false');
+    expect(dec().querySelector('li')).not.toBeNull();
+    expect(dec().querySelector('.ds-fold')!.classList.contains('is-open')).toBe(false);
   });
 });
 
@@ -259,15 +262,15 @@ describe('topics', () => {
   it('shows the "as of" marker on a stale line only', async () => {
     await mount();
     await click(expand());
-    expect(topicBtn('alpha').querySelector('.tl-stale')!.textContent).toBe('as of 4 Jan');
-    expect(topicBtn('alpha').querySelector('.tl-line')!.textContent).toBe('Alpha is done.');
-    expect(topicBtn('beta').querySelector('.tl-line')!.textContent).toBe('You are choosing the name.');
-    expect(topicBtn('beta').querySelector('.tl-stale')).toBeNull();
+    expect(topicBtn('alpha').querySelector('.ds-timeline-topic__asof')!.textContent).toBe('as of 4 Jan');
+    expect(topicBtn('alpha').querySelector('.ds-timeline-topic__summary')!.textContent).toBe('Alpha is done.');
+    expect(topicBtn('beta').querySelector('.ds-timeline-topic__summary')!.textContent).toBe('You are choosing the name.');
+    expect(topicBtn('beta').querySelector('.ds-timeline-topic__asof')).toBeNull();
   });
   it('shows the "picked up from" link when the earlier topic exists, and it jumps there', async () => {
     await mount();
     await click(expand());
-    const links = all<HTMLButtonElement>('.tl-resumed');
+    const links = all<HTMLButtonElement>('button[data-fk^="r:"]');
     expect(links).toHaveLength(1);
     expect(links[0].getAttribute('aria-label')).toBe('Picked up from “Alpha topic”: go to that topic');
     expect(links[0].textContent).toBe('Picked up from “Alpha topic”');
@@ -277,7 +280,7 @@ describe('topics', () => {
   it('shows no link when the earlier topic is gone', async () => {
     coa.getChapters.mockResolvedValue(info({ cards: [card('alpha'), card('beta', { resumedFrom: 'gone-topic' }), card('gamma', { opened: '2025-12-20', updated: '2025-12-22' })] }));
     await mount();
-    expect(all('.tl-resumed')).toHaveLength(0);
+    expect(all('button[data-fk^="r:"]')).toHaveLength(0);
   });
   it('follows a topic link in a message to its first message', async () => {
     const entries = [...chat, bot('e7', 'See [Alpha topic](coa:chapter/alpha).', 7)];
@@ -295,7 +298,7 @@ describe('floating panel', () => {
     expect($('.tl-dock')!.getAttribute('data-mode')).toBe('overlay');
     await click(expand());
     expect(isOpen()).toBe(true);
-    await act(async () => { panelEl().dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    await act(async () => { panelEl()!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
     expect(isOpen()).toBe(true);
     await click(topicBtn('alpha'));
     expect($('.row-wrap.flash')!.getAttribute('data-entry-id')).toBe('e2');
@@ -315,7 +318,7 @@ describe('floating panel', () => {
     expect(isOpen()).toBe(false);
     expect(onSet).not.toHaveBeenCalled();
     await click(expand());
-    await click($('.tl-head .icon-btn'));
+    await click($('button[aria-label="Close timeline"]'));
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: false });
   });
   it('keeps an open panel open when the mode switches with the window', async () => {
@@ -325,7 +328,6 @@ describe('floating panel', () => {
     setWidth(960);
     await act(async () => { window.dispatchEvent(new Event('resize')); });
     expect($('.tl-dock')!.getAttribute('data-mode')).toBe('overlay');
-    expect($('.tl-dock')!.getAttribute('data-instant')).toBe('true');
     expect(isOpen()).toBe(true);
   });
   it('goes by the side panel too: 1280 wide is docked with it closed and floats with it open', async () => {

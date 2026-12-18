@@ -40,7 +40,7 @@ describe('the jump tint on a message row', () => {
   it('starts from a token and fades to nothing', () => {
     expect(peakToken).toBeDefined();
     expect(thread).toMatch(/@keyframes row-flash\s*\{[^@]*100%\s*\{\s*background:\s*transparent/);
-    expect(thread).toMatch(/\.row-wrap\.flash\s*\{[^}]*animation:\s*row-flash 1\.8s/);
+    expect(thread).toMatch(/\.row-wrap\.flash\s*\{[^}]*animation:\s*row-flash var\(--motion-duration-loop\)/);
   });
   const peak = over(color(token(peakToken ?? '--chip-violet')), color(token('--bg')));
   it('keeps --text and --text-2 at 4.5:1 or more on the peak', () => {

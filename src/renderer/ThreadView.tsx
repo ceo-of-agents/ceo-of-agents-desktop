@@ -1,6 +1,33 @@
-import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ComponentProps, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  AttachmentList,
+  ChatMessage,
+  CommandMessage,
+  ComposerDropZone,
+  ComposerHandoffChip,
+  Composer,
+  ConfirmBar,
+  DayDivider,
+  Dot,
+  ErrorPlate,
+  HandoffCard,
+  Icon,
+  IconButton,
+  InboxBanner as InboxBannerView,
+  MarkdownBody,
+  PermissionCard as PermissionCardView,
+  ReplyQuotes,
+  Select,
+  SystemLine,
+  ThreadEmpty,
+  ThreadHead,
+  Tooltip,
+  TopicLine,
+  TurnActivity,
+  type ComposerChipData,
+} from '@ceo-of-agents/design-system';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { QuestionCard } from './QuestionCard';
@@ -10,23 +37,23 @@ import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
 import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared/timeline';
 import { topLevelByTopic } from '../shared/timeline-search';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
-import { LookAvatar } from './LookAvatar';
 import { api } from './api';
-import { ComposerFiles, MessageFiles, hasVideo } from './ComposerFiles';
-import { ComposerThumbs, MessageImages } from './ComposerImages';
+import { ComposerFileItems, MessageFiles, hasVideo } from './ComposerFiles';
+import { ComposerThumbItems, MessageImages } from './ComposerImages';
+import { ImageLightbox } from './ImageLightbox';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
 import { draftBytes, draftFiles, readAttachment, splitFiles, type DraftFile } from './composer-files';
 import { draftText, useDraftText } from './draft-text';
-import { dragHasFiles, draftImages, imageFilesFromPaste, ipcErrorText, readImageFile, restoreAfterRejectedSend, screenCandidates, type DraftImage } from './composer-images';
-import { AlertCircle, ArrowDown, ArrowRightLeft, ArrowUp, Check, ChevronRight, Paperclip, X } from './icons';
-import { CopyButton } from './CopyButton';
-import { AutoModeConfirm } from './AutoModeConfirm';
-import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, turnModelTip, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
-import { InlineMarkdown, ItemCodeContext, Markdown } from './Markdown';
+import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, screenCandidates, type DraftImage } from './composer-images';
+import { writeClipboard } from './copy-logic';
+import { useLooksContext } from './look-context';
+import { useLookPicture } from './look-picture-cache';
+import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
+import { ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
 import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
-import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine, SessionSeparator } from './ChapterRows';
+import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
@@ -39,18 +66,13 @@ import { stripMarkdown } from './markdown-safety';
 import { copyTextWithQuotes, placeQuotes, splitQuoteMarkers, type PlacedQuotes } from './quote-markers';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
-  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
+  replyMessage, answeredMessages, showHint, stepDuration, tickLabel, sessionDividerLabel, type AnsweredMessage, type GroupedRow, type Leaving, type ReplyTarget,
 } from './thread-logic';
-import { Button } from './ui/Button';
 import { Fold } from './ui/Fold';
-import { LogoMark } from './ui/LogoMark';
 import { useDelayed } from './ui/hooks';
-import { Presence } from './ui/Presence';
 import { keyTargetOf, nestedScrollerConsumes, scrollKeyIntent, wheelIntent, type Intent } from './scroll-intent';
 import { createStickToBottom, type ScrollMetrics, type StickState } from './stick-to-bottom';
-import { Spinner } from './ui/Spinner';
-import { Tooltip } from './ui/Tooltip';
-import { formatWeekdayDayMonth } from '../shared/format';
+import { formatDayMonth, formatWeekdayDayMonth } from '../shared/format';
 
 // ---------- small hooks ----------
 
@@ -64,23 +86,6 @@ function useNow(active: boolean): number {
     return () => clearInterval(id);
   }, [active]);
   return now;
-}
-
-/** `value`, but changing at most once every `ms` (for text a screen reader announces). */
-function useThrottled<T>(value: T, ms: number): T {
-  const [shown, setShown] = useState(value);
-  const last = useRef(Date.now());
-  useEffect(() => {
-    const id = setTimeout(
-      () => {
-        last.current = Date.now();
-        setShown(value);
-      },
-      Math.max(0, last.current + ms - Date.now()),
-    );
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return shown;
 }
 
 const LEAVE_MS = 220;
@@ -107,23 +112,11 @@ function useLeaving<T>(items: T[], keyOf: (item: T) => string): Leaving<T>[] {
   return [...rows, ...items.filter((i) => !known.has(keyOf(i))).map((item) => ({ item, leaving: false }))];
 }
 
-// ---------- messages ----------
-
-function NameLine({ name, time, you, model }: { name: string; time: string; you: boolean; model?: string }) {
-  const nameEl = <span className={`name ${you ? 'you' : 'sys'}`}>{name}</span>;
-  return (
-    <div className="name-line">
-      {model ? <Tooltip label={turnModelTip(model)} placement="top">{nameEl}</Tooltip> : nameEl}
-      {time && <time className="when">{time}</time>}
-    </div>
-  );
-}
-
-/** Who a chat avatar shows: the display name (accessible name), the resolved look and whose look it is (a click opens it). */
+/** Who a chat avatar shows: the display name (accessible name), the resolved look and whose look it is. */
 export interface ChatAvatar {
   name: string;
   look: ResolvedLook | null | undefined;
-  /** Whose look it is; a click on the avatar opens it. Absent: the avatar is not clickable. */
+  /** Whose look it is. Absent: the avatar is drawn for the speaker's role. */
   target?: LookTarget;
 }
 
@@ -131,29 +124,31 @@ export interface ChatAvatar {
 export interface ChatAvatars {
   you: ChatAvatar;
   self: ChatAvatar;
-  /** The org's departments (id, agent name, display name, look): a handoff card and a step that ran a department's agent show its avatar. Absent: none. */
+  /** The org's departments (id, agent name, display name, look): a handoff card shows its department's avatar. Absent: none. */
   departments?: Array<{ id: string; agent: string; name: string; look: ResolvedLook | null | undefined }>;
 }
 
-/** The 24 px avatar in the column left of a message (see `.msg-av` in thread.css); nothing without an avatar to show. */
-function MsgAvatar({ who, name }: { who: ChatAvatar | undefined; name: string }) {
-  if (!who) return null;
-  return <LookAvatar className="msg-av" look={who.look} name={name || who.name} target={who.target} size={24} />;
+type MessageAvatar = ComponentProps<typeof ChatMessage>['avatar'];
+
+/**
+ * What the package's message avatar takes from a look: the picture when the look has one, else its initials. (The package avatar draws no look
+ * colour or icon here yet.) `fallback` is the avatar kind when there is no target.
+ */
+function useChatAvatar(who: ChatAvatar | undefined, fallback: 'person' | 'cos' | 'department'): MessageAvatar {
+  const { orgId } = useLooksContext();
+  const look = who?.look;
+  const picture = useLookPicture(orgId, look?.kind === 'picture' ? who?.target : undefined, look?.pictureStamp);
+  if (!who) return undefined;
+  const kind = who.target ? (who.target.kind === 'ceo' ? 'person' : who.target.kind) : fallback;
+  return { kind, initials: look?.initials || undefined, src: typeof picture === 'string' ? picture : undefined };
 }
 
-/** The Hand over button: disabled, with a tooltip that says why, until the department has done some work. */
-export function HandOverButton({ pendingWork, cosName, persona, onClick }: { pendingWork: boolean; cosName: string; persona: string; onClick(): void }) {
-  const btn = (
-    <Button variant="primary" disabled={!pendingWork} onClick={onClick}>
-      {t('thread.handOver', { cosName })}
-    </Button>
-  );
-  if (pendingWork) return btn;
-  return (
-    <Tooltip label={t('dept.handOverNoWork', { persona })} placement="bottom">
-      <span>{btn}</span>
-    </Tooltip>
-  );
+/** The avatar's press action: opens the sender's look (the same modal the old avatar button opened). None without a target or an app around it. */
+function useAvatarAction(who: ChatAvatar | undefined): { onAvatarClick?: () => void; avatarLabel?: string } {
+  const { openLook } = useLooksContext();
+  const target = who?.target;
+  if (!who || !target || !openLook) return {};
+  return { onAvatarClick: () => openLook(target), avatarLabel: t('thread.avatar.openLook', { name: who.name }) };
 }
 
 /**
@@ -173,12 +168,7 @@ export function InboxBanner({ orgId, notes, held = 0, cosName, disabled, busy, o
       setAsked(false);
     }
   }, [busy]);
-  const heldLabel =
-    held > 0 ? (
-      <div className="inbox-banner inbox-banner-held" role="status">
-        <span className="inbox-banner-text">{t(held === 1 ? 'cos.inbox.held.one' : 'cos.inbox.held.many', { count: held })}</span>
-      </div>
-    ) : null;
+  const heldLabel = held > 0 ? <InboxBannerView held text={t(held === 1 ? 'cos.inbox.held.one' : 'cos.inbox.held.many', { count: held })} /> : null;
   const fingerprint = inboxFingerprint(notes);
   if (notes.length === 0 || loadInboxAsked(store, orgId) === fingerprint) return heldLabel;
   const click = () => {
@@ -194,64 +184,42 @@ export function InboxBanner({ orgId, notes, held = 0, cosName, disabled, busy, o
     });
   };
   return (
-    <div className="inbox-banner" role="status">
-      <span className="inbox-banner-text">
-        {t(notes.length === 1 ? 'cos.inbox.waiting.one' : 'cos.inbox.waiting.many', {
-          count: notes.length,
-          names: [...new Set(notes.map((n) => n.name ?? t('cos.inbox.unknown')))].join(', '),
-        })}
-      </span>
-      <Button variant="quiet" small disabled={disabled || busy || asked} onClick={click}>
-        {t('cos.inbox.ask', { cosName })}
-      </Button>
-    </div>
+    <InboxBannerView
+      text={t(notes.length === 1 ? 'cos.inbox.waiting.one' : 'cos.inbox.waiting.many', {
+        count: notes.length,
+        names: [...new Set(notes.map((n) => n.name ?? t('cos.inbox.unknown')))].join(', '),
+      })}
+      actionLabel={t('cos.inbox.ask', { cosName })}
+      actionDisabled={disabled || busy || asked}
+      onAction={click}
+    />
   );
 }
 
-function ErrorPlate({ text, action, persona, onRetry, onStart, onAskNote }: { text: string; action: 'retry' | 'start' | 'askNote' | null; persona: string; onRetry(): void; onStart(): void; onAskNote(): void }) {
+function ErrorLine({ text, action, persona, onRetry, onStart, onAskNote }: { text: string; action: 'retry' | 'start' | 'askNote' | null; persona: string; onRetry(): void; onStart(): void; onAskNote(): void }) {
   return (
-    <div className="plate error" role="group" aria-label={t('thread.errorLabel')}>
-      <span className="err-mark" aria-hidden="true">
-        !
-      </span>
-      <span className="plate-text">{errorReason(text)}</span>
-      {action && (
-        <Button variant="quiet" small onClick={action === 'retry' ? onRetry : action === 'askNote' ? onAskNote : onStart}>
-          {action === 'retry' ? t('activity.retry') : action === 'askNote' ? t('dept.askNote', { persona }) : t('error.startAgain')}
-        </Button>
-      )}
-    </div>
+    <ErrorPlate
+      groupLabel={t('thread.errorLabel')}
+      actionLabel={action === 'retry' ? t('activity.retry') : action === 'askNote' ? t('dept.askNote', { persona }) : action ? t('error.startAgain') : undefined}
+      onAction={action === 'retry' ? onRetry : action === 'askNote' ? onAskNote : action ? onStart : undefined}
+    >
+      {errorReason(text)}
+    </ErrorPlate>
   );
 }
 
-/** A finished turn: "6 steps · 0:42", unfolding into the list of steps. */
-function TurnSummary({ entry, fresh, departments }: { entry: ThreadEntry; fresh: boolean; departments?: ChatAvatars['departments'] }) {
-  const [open, setOpen] = useState(false);
-  const listId = useId();
+/** A finished turn: "6 steps, 0:42", unfolding into the list of steps. */
+function TurnSummary({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) {
   const steps = normalizeSteps(entry.steps);
   return (
-    <div className={`turn-activity done${fresh ? ' fresh' : ''}`}>
-      <button type="button" className="step-summary" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>
-        <ChevronRight size={10} className="chev" />
-        <span className="tabular">{activitySummary(entry)}</span>
-      </button>
-      <Fold open={open} id={listId}>
-        <ul className="step-list">
-          {steps.map((step, i) => {
-            const dep = step.agent ? departments?.find((d) => d.agent === step.agent) : undefined;
-            return (
-              <li key={i} className={`step${step.failed ? ' failed' : ''}`}>
-                {step.failed ? <AlertCircle size={12} className="step-icon" /> : <Check size={12} className="step-icon" />}
-                {dep && <LookAvatar plain className="step-av" look={dep.look} name={dep.name} size={20} />}
-                <span className="step-text">{step.text}</span>
-                {step.detail && <code className="step-detail">{step.detail}</code>}
-                <span className="step-ms tabular">{stepDuration(step.durationMs)}</span>
-              </li>
-            );
-          })}
-        </ul>
-      </Fold>
-    </div>
+    <TurnActivity
+      state="done"
+      justDone={fresh}
+      summary={activitySummary(entry)}
+      stepsLabel={t('thread.stepsLabel')}
+      failedLabel={t('thread.stepFailed')}
+      steps={steps.map((step) => ({ text: step.text, detail: step.detail, duration: stepDuration(step.durationMs) || undefined, failed: step.failed }))}
+    />
   );
 }
 
@@ -261,7 +229,7 @@ interface EntryProps {
   speaker: string;
   first: boolean;
   fresh: boolean;
-  /** The summary of the turn that wrote this message: shown between the name line and the text. */
+  /** The summary of the turn that wrote this message: shown above the text. */
   activity?: ThreadEntry;
   /** The action of an error line, when it has one. */
   action: 'retry' | 'start' | 'askNote' | null;
@@ -279,199 +247,172 @@ interface EntryProps {
   avatars?: ChatAvatars;
   /** The first paragraph of this message is a chapter marker: it shows as a row above the message, not as text. */
   marked?: boolean;
-  /** The message is from an earlier session: Copy and Reply show on hover and keyboard focus (Reply only when the message belongs to a chapter). */
-  old?: boolean;
-  canReply?: boolean;
-  onReply?(entryId: string): void;
 }
 
 const noGo = (): void => undefined;
 
-/** One answered message as a quote button: the first line, the whole text as tooltip; a click goes to the message. */
-function QuoteButton({ quote, onGo }: { quote: AnsweredMessage; onGo(id: string): void }) {
+/** The user messages a reply answers, as quote buttons at the top of the reply (up to two listed; more fold into "N messages"). */
+function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: string): void }) {
+  const count = quotes.length;
   return (
-    <button type="button" className="reply-quote" title={quote.full} aria-label={t('thread.quote.open', { text: quote.line })} onClick={() => onGo(quote.id)}>
-      <span className="reply-quote-text">{quote.line}</span>
-    </button>
+    <ReplyQuotes
+      quotes={quotes.map((q) => ({ id: q.id, text: q.line, label: t('thread.quote.open', { text: q.line }), onJump: () => onGo(q.id) }))}
+      foldLabel={t('thread.quote.many', { count })}
+      showLabel={t('thread.quote.manyOpen', { count })}
+      hideLabel={t('thread.quote.manyClose', { count })}
+    />
+  );
+}
+
+/** The message text as the package's Markdown look, with the chat's safe rendering inside. */
+function Body({ text }: { text: string }) {
+  return (
+    <MarkdownBody>
+      <Markdown text={text} itemCodes />
+    </MarkdownBody>
   );
 }
 
 /**
  * A reply whose text has quote markers (`quote-markers.ts`): the quotes no marker claimed at the top, then the lead and each section with
- * its quote right above it (clickable when the marker names an answered message, else the model's label as a plain line). `summary` sits
- * between the top quotes and the text, as in a reply without markers.
+ * its quote right above it (clickable when the marker names an answered message, else the model's label as a plain line).
  */
-function QuotedSections({ placed, onGo, summary }: { placed: PlacedQuotes; onGo(id: string): void; summary?: ReactNode }) {
+function QuotedSections({ placed, onGo }: { placed: PlacedQuotes; onGo(id: string): void }) {
   return (
     <>
-      {placed.top.length > 0 && <ReplyQuote quotes={placed.top} onGo={onGo} />}
-      {summary}
-      {placed.lead !== '' && (
-        <div className="text md">
-          <Markdown text={placed.lead} itemCodes />
-        </div>
-      )}
+      {placed.lead !== '' && <Body text={placed.lead} />}
       {placed.sections.map((s, i) => (
         <Fragment key={i}>
-          <div className="reply-quotes reply-quotes-inline">
-            {s.quote ? <QuoteButton quote={s.quote} onGo={onGo} /> : <div className="reply-quote reply-quote-static"><span className="reply-quote-text">{s.label}</span></div>}
-          </div>
-          {s.text !== '' && (
-            <div className="text md">
-              <Markdown text={s.text} itemCodes />
-            </div>
-          )}
+          <ReplyQuotes
+            quotes={[s.quote ? { id: s.quote.id, text: s.quote.line, label: t('thread.quote.open', { text: s.quote.line }), onJump: () => onGo(s.quote!.id) } : { id: `label-${i}`, text: s.label, label: s.label }]}
+            foldLabel=""
+            showLabel=""
+            hideLabel=""
+          />
+          {s.text !== '' && <Body text={s.text} />}
         </Fragment>
       ))}
     </>
   );
 }
 
-/**
- * The user messages a reply answers, as quotes at the top of the reply: the first line of each, cut by CSS, the whole text in the
- * tooltip; a click goes to that message. Up to two are listed; more fold into "N messages" that opens the list.
- */
-function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: string): void }) {
-  const [open, setOpen] = useState(false);
-  const fold = quotes.length > QUOTE_LISTED;
-  const item = (q: AnsweredMessage) => <QuoteButton key={q.id} quote={q} onGo={onGo} />;
-  if (!fold) return <div className="reply-quotes">{quotes.map(item)}</div>;
-  const count = quotes.length;
-  return (
-    <div className="reply-quotes">
-      <button type="button" className="reply-quote reply-quote-fold" aria-expanded={open} aria-label={t(open ? 'thread.quote.manyClose' : 'thread.quote.manyOpen', { count })} onClick={() => setOpen((o) => !o)}>
-        <span className="reply-quote-text">{t('thread.quote.many', { count })}</span>
-      </button>
-      {open && quotes.map(item)}
-    </div>
-  );
+/** What a message's delivery reads as: one tick queued, two taken in, or the withdrawn note. */
+const deliveryOf = (state: MessageState): { state: MessageState; label: string } => ({ state, label: tickLabel(state) });
+
+function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatAvatars['departments']>[number] | undefined }) {
+  const avatar = useChatAvatar(dep ? { name: dep.name, look: dep.look, target: { kind: 'department', id: dep.id } } : undefined, 'department');
+  const avatarAction = useAvatarAction(dep ? { name: dep.name, look: dep.look, target: { kind: 'department', id: dep.id } } : undefined);
+  return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-/** One tick: waiting in Claude Code's queue. Two: taken in. The tooltip says it in words. */
-export function Ticks({ state }: { state: MessageState }) {
-  const label = tickLabel(state);
-  if (state === 'withdrawn') return <span className="ticks withdrawn" data-state={state}>{t('thread.withdrawnMark')}</span>;
-  return (
-    <Tooltip label={label} placement="top">
-      <span className={`ticks ${state}`} role="img" aria-label={label} data-state={state}>
-        <svg width="16" height="10" viewBox="0 0 16 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M1.5 5.5 4.5 8.5 10 1.5" />
-          {state === 'taken' && <path d="M6.5 7.5 7.5 8.5 13 1.5" />}
-        </svg>
-      </span>
-    </Tooltip>
-  );
-}
-
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars, marked, old, canReply, onReply }: EntryProps) {
-  const enter = fresh ? ' enter' : '';
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars, marked }: EntryProps) {
+  const youAvatar = useChatAvatar(avatars?.you, 'person');
+  const selfAvatar = useChatAvatar(avatars?.self, 'cos');
+  const youAction = useAvatarAction(avatars?.you);
+  const selfAction = useAvatarAction(avatars?.self);
   switch (entry.kind) {
-    case 'user':
+    case 'user': {
+      const resumeQuote = entry.resumeOf?.quoteText ? <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} /> : null;
+      const hasAbove = !!resumeQuote || (entry.images?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0;
       return (
-        <div className={`msg user${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${enter}`}>
-          <MsgAvatar who={avatars?.you} name={entry.author} />
-          {old && <OldActions entry={entry} canReply={!!canReply} onReply={onReply ?? (() => undefined)} />}
-          {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you /> : <time className="when hover">{clockTime(entry.time)}</time>}
-          {entry.resumeOf && <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} />}
-          {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
-          {entry.files && entry.files.length > 0 && <MessageFiles orgId={orgId} files={entry.files} />}
-          {entry.text && <div className="plate-user">{entry.text}</div>}
-          {tick && (
-            <div className="ticks-line">
-              {tick === 'queued' && canWithdraw && onWithdraw && <Button variant="quiet" small onClick={onWithdraw}>{t('thread.withdraw.button')}</Button>}
-              <Ticks state={tick} />
-            </div>
-          )}
-        </div>
+        <ChatMessage
+          author="you"
+          name={entry.author || speaker}
+          time={clockTime(entry.time)}
+          avatar={youAvatar}
+          {...youAction}
+          continuation={!first}
+          delivery={tick ? deliveryOf(tick) : undefined}
+          onStopAndReplace={tick === 'queued' && canWithdraw ? onWithdraw : undefined}
+          stopAndReplaceLabel={t('thread.withdraw.button')}
+          above={
+            hasAbove ? (
+              <>
+                {resumeQuote}
+                {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
+                {entry.files && entry.files.length > 0 && <MessageFiles orgId={orgId} files={entry.files} />}
+              </>
+            ) : undefined
+          }
+        >
+          {entry.text}
+        </ChatMessage>
       );
+    }
     case 'assistant': {
       // Quote markers in the text (after the chapter marker is cut): each quote goes above the part that answers it.
-      const split = splitQuoteMarkers(marked ? withoutMarker(entry.text) : entry.text);
+      const text = marked ? withoutMarker(entry.text) : entry.text;
+      const split = splitQuoteMarkers(text);
       const placed = split.sections.length > 0 ? placeQuotes(split, quotes) : null;
+      const topQuotes = placed ? placed.top : quotes;
       return (
-        // With a summary the swap from the live line is the summary's own 180 ms fade; the text was already on screen.
-        <div className={`msg assistant${first ? '' : ' cont'}${avatars ? ' has-av' : ''}${activity ? '' : enter}`}>
-          <MsgAvatar who={avatars?.self} name={entry.author || speaker} />
-          {old && <OldActions entry={entry} canReply={!!canReply} onReply={onReply ?? (() => undefined)} />}
-          {first ? <NameLine name={entry.author || speaker} time={clockTime(entry.time)} you={false} model={entry.model} /> : <time className="when hover">{clockTime(entry.time)}</time>}
-          {placed ? (
-            <QuotedSections placed={placed} onGo={onGo} summary={activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />} />
-          ) : (
+        <ChatMessage
+          author="assistant"
+          name={entry.author || speaker}
+          time={clockTime(entry.time)}
+          avatar={selfAvatar}
+          {...selfAction}
+          continuation={!first}
+          onCopy={entry.text ? () => void writeClipboard(copyTextWithQuotes(entry.text, quotes)) : undefined}
+          copyLabel={t('copy.message')}
+          above={
             <>
-              {quotes && quotes.length > 0 && <ReplyQuote quotes={quotes} onGo={onGo} />}
-              {activity && <TurnSummary entry={activity} fresh={fresh} departments={avatars?.departments} />}
-              {(!marked || withoutMarker(entry.text) !== '') && (
-                <div className="text md">
-                  <Markdown text={marked ? withoutMarker(entry.text) : entry.text} itemCodes />
-                </div>
-              )}
+              {topQuotes && topQuotes.length > 0 && <ReplyQuote quotes={topQuotes} onGo={onGo} />}
+              {activity && <TurnSummary entry={activity} fresh={fresh} />}
             </>
-          )}
-          {entry.text && !old && (
-            <div className="msg-actions">
-              <CopyButton text={copyTextWithQuotes(entry.text, quotes)} label={t('copy.message')} />
-            </div>
-          )}
-        </div>
+          }
+        >
+          {placed ? <QuotedSections placed={placed} onGo={onGo} /> : text !== '' ? <Body text={text} /> : null}
+        </ChatMessage>
       );
     }
     case 'activity':
       // A turn that wrote no message (it failed or said nothing): the summary still sits under the name line.
       return (
-        <div className={`msg assistant${avatars ? ' has-av' : ''}${enter}`}>
-          <MsgAvatar who={avatars?.self} name={speaker} />
-          <NameLine name={speaker} time={clockTime(entry.time)} you={false} model={entry.model} />
-          <TurnSummary entry={entry} fresh={fresh} departments={avatars?.departments} />
-        </div>
+        <ChatMessage author="assistant" name={speaker} time={clockTime(entry.time)} avatar={selfAvatar} {...selfAction}>
+          <TurnSummary entry={entry} fresh={fresh} />
+        </ChatMessage>
       );
     case 'system':
-      if (isProcessExited(entry)) return <ErrorPlate text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
-      return <div className="line system">{entry.text}</div>;
+      if (isProcessExited(entry)) return <ErrorLine text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
+      return <SystemLine>{entry.text}</SystemLine>;
     case 'session':
-      return <SessionSeparator entry={entry} />;
+      return <DayDivider label={t('chapters.session.label', { date: sessionDate(entry) })} tabStop tooltip={sessionDividerLabel(entry)} />;
     case 'error':
-      return <ErrorPlate text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
-    case 'handoff': {
-      const dep = entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined;
-      return (
-        <div className={`card handoff${enter}`}>
-          {dep && <LookAvatar className="handoff-av" look={dep.look} name={dep.name} target={{ kind: 'department', id: dep.id }} size={24} />}
-          <ArrowRightLeft className="handoff-icon" />
-          <span className="handoff-title">
-            <InlineMarkdown text={entry.text} />
-            {entry.earlierNote && <span className="handoff-earlier">{t('cos.handoff.earlierNote')}</span>}
-          </span>
-        </div>
-      );
-    }
+      return <ErrorLine text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
+    case 'handoff':
+      return <HandoffRow entry={entry} dep={entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined} />;
     case 'permission':
-      return <div className="line system">{t('thread.permissionResolved', { text: entry.text })}</div>;
+      return <SystemLine>{t('thread.permissionResolved', { text: entry.text })}</SystemLine>;
     case 'command':
-      return <CommandEntry entry={entry} fresh={fresh} />;
+      return <CommandEntry entry={entry} />;
     default:
       return null;
   }
 }
 
-/** A command the user ran with "!": marked as the user's, with its output and how it ended. */
-function CommandEntry({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) {
+/** The date a session divider shows: the day and month of its entry (empty when the time is unreadable). */
+function sessionDate(entry: ThreadEntry): string {
+  const date = new Date(entry.time);
+  return Number.isNaN(date.getTime()) ? '' : formatDayMonth(date, 'short', false);
+}
+
+/** A command the user ran with "!": the line, the command, its output and how it ended. */
+function CommandEntry({ entry }: { entry: ThreadEntry }) {
   const run = entry.command;
   const output = run ? [run.stdout.replace(/\n$/, ''), run.stderr.replace(/\n$/, '')].filter(Boolean).join('\n') : '';
   return (
-    <div className={`msg user command${fresh ? ' enter' : ''}`}>
-      <NameLine name={entry.author} time={clockTime(entry.time)} you />
-      <div className="plate-command">
-        <div className="command-by">{t('command.ranBy')}</div>
-        <pre className="command-line">! {entry.text}</pre>
-        <pre className="command-output">{output || t('command.noOutput')}</pre>
-        {run && (
-          <div className={`command-status ${run.outcome}`}>
-            {commandStatus(run)}
-            {run.truncated ? ` · ${t('command.truncated')}` : ''}
-          </div>
-        )}
-      </div>
-    </div>
+    <CommandMessage
+      name={entry.author}
+      time={clockTime(entry.time)}
+      intro={t('command.ranBy')}
+      command={entry.text}
+      output={output}
+      outputLabel={t('command.outputLabel')}
+      noOutputLabel={t('command.noOutput')}
+      status={run ? `${commandStatus(run)}${run.truncated ? `, ${t('command.truncated')}` : ''}` : undefined}
+      failed={!!run && run.outcome !== 'done' && run.outcome !== 'cancelled'}
+    />
   );
 }
 
@@ -480,10 +421,8 @@ function CommandEntry({ entry, fresh }: { entry: ThreadEntry; fresh: boolean }) 
 /** Above this many rows the list renders only the rows near the viewport; a shorter chat renders them all. */
 export const VIRTUAL_MIN_ROWS = 80;
 const VIRTUAL_OVERSCAN = 8;
-/** A reply that answers more messages than this shows "N messages" that opens the list. */
-const QUOTE_LISTED = 2;
 /** How long the message a quote led to stays highlighted. */
-const FLASH_MS = 1800;
+const FLASH_MS = 1600; // the row-flash animation length (--motion-duration-loop)
 
 const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
 const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
@@ -534,35 +473,35 @@ interface MessageListProps {
 
 function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   const ch = p.chapters;
-  if (r.type === 'day') {
+  if (r.type === 'day')
     return (
-      <div className="day-sep">
-        <span>{formatWeekdayDayMonth(new Date(r.time))}</span>
+      <div className="row-wrap new" data-kind="day">
+        <DayDivider label={formatWeekdayDayMonth(new Date(r.time))} />
       </div>
     );
-  }
-  if (r.type === 'tools') {
+  if (r.type === 'tools')
     return (
-      <div className="turn-activity done">
-        <span className="step-summary static tabular">{stepsLabel(r.count)}</span>
+      <div className="row-wrap same" data-kind="tools">
+        <SystemLine>{stepsLabel(r.count)}</SystemLine>
       </div>
     );
-  }
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered) : null;
   const starts = ch?.starts.get(r.entry.id);
   const old = !!ch && ch.oldIds.has(r.entry.id) && (r.entry.kind === 'user' || r.entry.kind === 'assistant');
+  const fresh = p.isFresh(r.entry.id);
   return (
-    <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} tabIndex={-1}>
+    <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} data-fresh={fresh} tabIndex={-1}>
       {starts && ch && (
         <ChapterMarkerRow chapter={starts} />
       )}
       {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
+      {old && <OldActions entry={r.entry} canReply={!!ch?.owners.has(r.entry.id)} onReply={ch?.onReply ?? noGo} />}
       <Entry
         entry={r.entry}
         orgId={p.orgId}
         speaker={p.speaker}
         first={r.first}
-        fresh={p.isFresh(r.entry.id)}
+        fresh={fresh}
         activity={r.activity}
         quotes={p.quotes.get(r.entry.id)}
         onGo={p.onGo}
@@ -576,9 +515,6 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onAskNote={p.onAskNote}
         avatars={p.avatars}
         marked={!!starts && r.entry.kind === 'assistant' && chapterMarkerOf(r.entry.text) !== null}
-        old={old}
-        canReply={old && !!ch?.owners.has(r.entry.id)}
-        onReply={ch?.onReply}
       />
     </div>
   );
@@ -618,11 +554,9 @@ function VirtualRows(p: MessageListProps) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls, not a changed list
   }, [revealNonce]);
-  const lastRow = rows[rows.length - 1];
   return (
-    <div className="vlist" ref={listRef} style={{ height: virt.getTotalSize() }} data-last={lastRow?.type === 'entry' ? lastRow.entry.kind : undefined}>
+    <div className="vlist" ref={listRef} style={{ height: virt.getTotalSize() }}>
       {virt.getVirtualItems().map((v) => {
-        const prev = rows[v.index - 1];
         return (
           <div
             key={v.key}
@@ -630,7 +564,6 @@ function VirtualRows(p: MessageListProps) {
             data-index={v.index}
             className="vrow"
             data-first={v.index === 0 ? '' : undefined}
-            data-after={prev?.type === 'entry' ? prev.entry.kind : undefined}
             style={{ transform: `translateY(${v.start}px)` }}
           >
             <MessageRow r={rows[v.index]} p={p} />
@@ -668,157 +601,72 @@ function LiveLine({ thread, permissionPending, questionPending }: { thread: Thre
   const now = useNow(true);
   const delayed = useDelayed(true, 300);
   const { phase, text } = livePhase({ permissionPending, questionPending, streaming: thread.streaming, current: thread.activity?.current });
-  const announced = useThrottled(text, 2000);
   // "Thinking" only shows after 300 ms, so a quick reply never flashes it.
   if (phase === 'thinking' && !delayed) return null;
-  const elapsed = elapsedLabel(thread.activity?.startedAt, now);
-  return (
-    <div className="turn-slot">
-    <div className="turn-activity live" data-phase={phase}>
-      {phase === 'permission' || phase === 'question' ? <span className="ring" aria-hidden="true" /> : <Spinner delay={0} />}
-      <span className="live-text" key={text} aria-hidden="true">
-        {text}
-      </span>
-      <span className="sr-only" aria-live="polite">
-        {announced}
-      </span>
-      {elapsed && <span className="live-time tabular">{elapsed}</span>}
-    </div>
-    </div>
-  );
+  return <TurnActivity state="live" phase={text} timer={elapsedLabel(thread.activity?.startedAt, now) || undefined} />;
 }
 
 // ---------- permission card ----------
 
 /** `onOpenSettings` is left out where there is no org yet (the Create a new org run): the Settings link is not shown. */
 export function PermissionCard({ request, onOpenSettings }: { request: PermissionRequest; onOpenSettings?(): void }) {
-  const [rule, setRule] = useState(request.rule);
-  const respond = (d: PermissionDecision) => void api().respondPermission(request.requestId, d, d === 'always' ? rule : undefined);
+  const respond = (d: PermissionDecision, rule?: string) => void api().respondPermission(request.requestId, d, rule);
   // An AskUserQuestion call that did not parse lands here: Allow would answer nothing, so the one way out is to have Claude ask in the chat.
-  if (request.toolName === ASK_USER_QUESTION) {
-    return (
-      <div className="card permission">
-        <div className="card-title">{t('permission.title')}</div>
-        <div className="card-summary">{t('permission.question.unreadableNote')}</div>
-        <div className="row">
-          <Button variant="you" small onClick={() => respond('deny')}>
-            {t('permission.question.askInChat')}
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const unreadable = request.toolName === ASK_USER_QUESTION;
   return (
-    <div className="card permission">
-      <div className="card-title">{t('permission.title')}</div>
-      <div className="card-summary">{request.summary}</div>
-      {request.rule && (
-        <div className="rule">
-          <label className="muted small" htmlFor={`rule-${request.requestId}`}>
-            {t('permission.ruleLabel')}
-          </label>
-          <input id={`rule-${request.requestId}`} className="rule-input" type="text" value={rule} spellCheck={false} onChange={(e) => setRule(e.target.value)} />
-        </div>
-      )}
-      <div className="row">
-        <Button variant="you" small onClick={() => respond('allow')}>
-          {t('permission.allow')}
-        </Button>
-        {request.rule && (
-          <Button variant="you-outline" small onClick={() => respond('always')}>
-            {t('permission.always')}
-          </Button>
-        )}
-        <Button small onClick={() => respond('deny')}>
-          {t('permission.deny')}
-        </Button>
-      </div>
-      {onOpenSettings && (
-        <button className="link-btn small" onClick={onOpenSettings}>
-          {t('permission.settingsLink')}
-        </button>
-      )}
-    </div>
+    <PermissionCardView
+      title={t('permission.title')}
+      summary={unreadable ? t('permission.question.unreadableNote') : request.summary}
+      rule={!unreadable && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
+      allowLabel={t('permission.allow')}
+      alwaysAllowLabel={t('permission.always')}
+      denyLabel={t('permission.deny')}
+      changeLabel={!unreadable && onOpenSettings ? t('permission.settingsLink') : undefined}
+      onAllow={() => respond('allow')}
+      onAlwaysAllow={(rule) => respond('always', rule)}
+      onDeny={() => respond('deny')}
+      onChange={onOpenSettings}
+      unreadable={unreadable ? { message: t('permission.question.unreadableNote'), askLabel: t('permission.question.askInChat'), onAsk: () => respond('deny') } : undefined}
+    />
   );
 }
 
 // ---------- composer ----------
 
-const MAX_COMPOSER_PX = 8 * 22 + 6; // eight lines of 22 px plus the textarea's own padding
-
-/** The composer's text box. It reads and writes the chat's draft in `draftText`, so a keystroke renders this and its two neighbours below, not the thread. */
-function DraftBox({ draftKey, inputRef, reply, disabled, placeholder, onTyped, onSubmit, onEscape }: {
+/** The composer wired to the chat's draft: it reads and writes `draftText`, so a keystroke renders this and nothing above it (not the thread). */
+function DraftComposer({ draftKey, inputRef, onTyped, commandHintName, ...rest }: Omit<ComponentProps<typeof Composer>, 'value' | 'onChange' | 'commandHint'> & {
   draftKey: string;
   inputRef: React.RefObject<HTMLTextAreaElement>;
-  reply: ReplyTarget | null;
-  disabled: boolean;
-  placeholder: string;
   onTyped(): void;
-  onSubmit(): void;
-  onEscape(): void;
+  commandHintName: string;
 }) {
   const text = useDraftText(draftKey);
-  // The box grows with the text, one to eight lines.
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, MAX_COMPOSER_PX)}px`;
-  }, [inputRef, text, reply]);
   return (
-    <textarea
+    <Composer
+      {...rest}
       ref={inputRef}
-      rows={1}
       value={text}
-      disabled={disabled}
-      placeholder={placeholder}
-      onChange={(e) => {
-        draftText.set(draftKey, e.target.value);
+      commandHint={t('composer.commandHint', { name: commandHintName })}
+      onChange={(v) => {
+        draftText.set(draftKey, v);
         onTyped();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          onSubmit();
-        } else if (e.key === 'Escape' && reply) {
-          e.preventDefault();
-          onEscape();
-        }
       }}
     />
   );
 }
 
-/** The send button: ready when the text or an attachment is there. */
-function SendButton({ draftKey, hasAttachments, canWrite, onClick }: { draftKey: string; hasAttachments: boolean; canWrite: boolean; onClick(): void }) {
-  const hasContent = useDraftText(draftKey).trim() !== '' || hasAttachments;
-  return (
-    <button type="button" className={`send${hasContent ? ' ready' : ''}`} aria-label={t('thread.send')} disabled={!canWrite || !hasContent} onClick={onClick}>
-      <ArrowUp />
-    </button>
-  );
-}
-
-/** The line at the left of the composer foot: the command hint while the text starts with "!", else the usual hint (`otherHint`). */
-function ComposerHint({ draftKey, canWrite, name, otherHint }: { draftKey: string; canWrite: boolean; name: string; otherHint: string }) {
-  const text = useDraftText(draftKey);
-  return <span className="hint">{canWrite && commandOf(text) !== null ? t('composer.commandHint', { name }) : otherHint}</span>;
-}
-
-/** A picker in the footer: the face reads "Model: Opus"; the native menu behind it lists the options (the current one has the check). */
-function QuietSelect({ label, shown, tip, value, disabled, onChange, children }: { label: string; shown: string; tip?: string; value: string; disabled: boolean; onChange(value: string): void; children: React.ReactNode }) {
+/** A picker in the footer: the package's quiet select. The chosen option reads "Model: Opus"; the menu lists the options. */
+function QuietSelect({ label, shown, tip, value, disabled, onChange, options }: { label: string; shown: string; tip?: string; value: string; disabled: boolean; onChange(value: string): void; options: Array<{ value: string; label: string; title?: string }> }) {
   const el = (
-    <span className={`quiet-select${disabled ? ' disabled' : ''}`}>
-      <span className="quiet-face" aria-hidden="true">
-        {shown}
-        <ChevronRight size={12} className="quiet-chev" />
-      </span>
-      <select aria-label={label} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
-        {children}
-      </select>
-    </span>
+    <Select variant="quiet" size="sm" aria-label={label} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
+      {options.map((o) => (
+        <option key={o.value} value={o.value} title={o.title}>
+          {o.value === value ? shown : o.label}
+        </option>
+      ))}
+    </Select>
   );
-  return tip ? <Tooltip label={tip} placement="top">{el}</Tooltip> : el;
+  return tip ? <Tooltip content={tip}>{el}</Tooltip> : el;
 }
 
 interface Props {
@@ -879,6 +727,8 @@ function storage(): Storage | null {
 
 export function ThreadView(p: Props) {
   const { thread } = p;
+  const liveAvatar = useChatAvatar(p.avatars?.self, 'cos');
+  const liveAction = useAvatarAction(p.avatars?.self);
   // Switching the org to Auto mode waits for this inline confirm.
   const [confirmAuto, setConfirmAuto] = useState(false);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
@@ -964,6 +814,7 @@ export function ThreadView(p: Props) {
   // Images waiting in the composer: kept per chat while another tab is shown (the view is remounted per chat), like the text draft.
   const draftKey = `${p.orgId}|${p.threadId}`;
   const [imgs, setImgs] = useState<DraftImage[]>(() => draftImages.get(draftKey));
+  const [viewImg, setViewImg] = useState<number | null>(null);
   const imgsRef = useRef(imgs);
   imgsRef.current = imgs;
   // The other files waiting in the composer, kept the same way.
@@ -978,7 +829,6 @@ export function ThreadView(p: Props) {
   nowInsert.current = p.insertRequest ? { selStart: p.insertRequest.selStart, selEnd: p.insertRequest.selEnd, done: p.onInsertDone } : null;
   const imgSeq = useRef(0);
   const [imgError, setImgError] = useState('');
-  const [dragOver, setDragOver] = useState(false);
   useEffect(() => draftImages.set(draftKey, imgs), [draftKey, imgs]);
   useEffect(() => draftFiles.set(draftKey, fls), [draftKey, fls]);
 
@@ -1351,57 +1201,75 @@ export function ThreadView(p: Props) {
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
 
+  const resumeChips: ComposerChipData[] = [];
+  if (resume) {
+    resumeChips.push({ id: 'resume', kind: 'resume', label: t('chapters.resumingLabel'), text: resume.title, removeLabel: t('chapters.resume.remove'), onRemove: () => { setResume(null); inputRef.current?.focus(); } });
+    if (resume.quote) {
+      const quote = resume.quote;
+      resumeChips.push({
+        id: 'quote',
+        kind: 'quote',
+        text: quoteLine(quote.text),
+        openLabel: t('chapters.quote.jump', { text: quoteLine(quote.text) }),
+        onOpen: () => onGo(quote.entryId),
+        removeLabel: t('chapters.quote.remove'),
+        onRemove: () => { setResume((r) => (r ? { ...r, quote: undefined } : r)); inputRef.current?.focus(); },
+      });
+    }
+  }
+  if (p.reply) {
+    resumeChips.push({
+      id: 'reply',
+      kind: 'reply',
+      label: t('composer.replyingTo'),
+      text: [p.reply.code, p.reply.text].filter(Boolean).join(' '),
+      removeLabel: t('composer.removeReply'),
+      onRemove: () => { p.onClearReply(); inputRef.current?.focus(); },
+    });
+  }
+  const pendingNote = runPendingNote(thread);
+  const footNote = pendingNote ? (
+    pendingNote
+  ) : autoModeFallback(thread) ? (
+    <Tooltip content={autoModeFallbackReason(thread)} placement="top">
+      <span tabIndex={0} aria-label={`${t('thread.autoOff.note')}. ${autoModeFallbackReason(thread)}`}>
+        {t('thread.autoOff.note')}
+      </span>
+    </Tooltip>
+  ) : !(showFootRun && thread?.runDefaults) ? (
+    runLabel(thread?.model, thread?.effort) || undefined
+  ) : undefined;
+
   return (
     <ItemCodeContext.Provider value={chapterCtx}>
-    <section
-      className="thread"
-      onDragEnter={(e) => {
-        if (!dragHasFiles(e.dataTransfer.types)) return;
-        e.preventDefault();
-        setDragOver(canWrite);
-      }}
-      onDragOver={(e) => {
-        if (!dragHasFiles(e.dataTransfer.types)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = canWrite ? 'copy' : 'none';
-        if (canWrite && !dragOver) setDragOver(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
-      }}
-      onDrop={(e) => {
-        if (!dragHasFiles(e.dataTransfer.types)) return;
-        e.preventDefault();
-        setDragOver(false);
-        addFiles(Array.from(e.dataTransfer.files));
-      }}
-    >
+    <section className="thread">
+    <ComposerDropZone canWrite={canWrite} onDropFiles={addFiles}>
       {showHead && (
-        <div className="thread-head">
-          {handingOver ? (
-            <span className="head-handing">
-              <Spinner />
-              {t('tab.handingOver', { cosName: p.cosName })}
-            </span>
-          ) : (
-            <HandOverButton pendingWork={p.pendingWork} cosName={p.cosName} persona={p.persona} onClick={p.onHandOver} />
-          )}
-        </div>
+        <ThreadHead
+          handOverLabel={t('thread.handOver', { cosName: p.cosName })}
+          onHandOver={p.onHandOver}
+          disabled={!p.pendingWork}
+          disabledReason={t('dept.handOverNoWork', { persona: p.persona })}
+          handingOverLabel={handingOver ? t('tab.handingOver', { cosName: p.cosName }) : undefined}
+        />
       )}
 
-      {notice && chInfo && <BackfillLine variant="banner" orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />}
+      {notice && chInfo && (
+        <div className="thread-notice">
+          <BackfillLine orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />
+        </div>
+      )}
 
       <div className="thread-scroll">
         {stickyShown && inViewTopic && (
           <div className="thread-topic" style={{ right: scrollbarW }}>
-            <span className="sr-only">{t('timeline.stickyPrefix')} </span>
-            {periodOfTopic.get(inViewTopic.id) && (
-              <>
-                <span className="thread-topic-period">{periodOfTopic.get(inViewTopic.id)!.name}</span>
-                <span className="thread-topic-sep" aria-hidden="true">/</span>
-              </>
-            )}
-            <span className="thread-topic-title">{inViewTopic.title}</span>
+            <TopicLine
+              prefix={`${t('timeline.stickyPrefix')} `}
+              period={periodOfTopic.get(inViewTopic.id)?.name ?? ''}
+              title={inViewTopic.title}
+              jumpLabel={t('timeline.jumpTopic', { title: inViewTopic.title })}
+              onJumpToTopicStart={() => onJumpTopic(inViewTopic)}
+            />
           </div>
         )}
         <div
@@ -1422,19 +1290,12 @@ export function ThreadView(p: Props) {
         >
           <div className={stickyShown ? 'thread-content has-topic' : 'thread-content'} ref={contentRef}>
             {empty && (
-              <div className="thread-empty">
-                <LogoMark size={40} />
-                <h3>{t('thread.empty', { name: speaker })}</h3>
-                {p.isCos && canWrite && (
-                  <div className="suggestions">
-                    {[1, 2, 3].map((n) => (
-                      <Button key={n} variant="quiet" onClick={() => fillDraft(t(`thread.suggest.${n}`))}>
-                        {t(`thread.suggest.${n}`)}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <ThreadEmpty
+                title={t('thread.empty', { name: speaker })}
+                suggestionsLabel={t('thread.suggestionsLabel')}
+                suggestions={p.isCos && canWrite ? [1, 2, 3].map((n) => t(`thread.suggest.${n}`)) : undefined}
+                onSuggest={fillDraft}
+              />
             )}
             <MessageList
               rows={rows}
@@ -1460,189 +1321,140 @@ export function ThreadView(p: Props) {
               avatars={p.avatars}
             />
             {thread?.commands?.map((c) => (
-              <div key={c.id} className="row-wrap new">
-                <div className="msg user command">
-                  <div className="plate-command">
-                    <div className="command-by">{t('command.ranBy')}</div>
-                    <pre className="command-line">! {c.command}</pre>
-                    <div className="command-status running">
-                      <Spinner delay={0} />
-                      {t('command.running')}
-                      <Button variant="quiet" onClick={() => void api().cancelCommand(p.orgId, p.threadId, c.id)}>
-                        {t('command.stop')}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+              <div key={c.id} className="row-wrap new" data-fresh="true">
+                <CommandMessage
+                  name={speaker}
+                  intro={t('command.ranBy')}
+                  command={c.command}
+                  outputLabel={t('command.outputLabel')}
+                  noOutputLabel={t('command.noOutput')}
+                  running
+                  runningLabel={t('command.running')}
+                  stopLabel={t('command.stop')}
+                  onStop={() => void api().cancelCommand(p.orgId, p.threadId, c.id)}
+                />
               </div>
             ))}
             {(thread?.busy || thread?.streaming) && (
-              <div className="row-wrap new live-row">
-                <div className={`msg assistant${thread.streaming ? ' streaming' : ''}${p.avatars ? ' has-av' : ''}`}>
-                  <MsgAvatar who={p.avatars?.self} name={speaker} />
-                  <NameLine name={speaker} time="" you={false} />
-                  {thread.busy && <LiveLine
-                      thread={thread}
-                      permissionPending={permissions.some((x) => !x.leaving && !isQuestionRequest(x.item))}
-                      questionPending={permissions.some((x) => !x.leaving && isQuestionRequest(x.item))}
-                    />}
-                  {thread.streaming && (streamPlaced ? (
-                    <QuotedSections placed={streamPlaced} onGo={noGo} />
-                  ) : (
-                    <div className="text md">
-                      <Markdown text={thread.streaming} itemCodes />
-                    </div>
-                  ))}
-                </div>
+              <div className="row-wrap new live-row" data-fresh="true">
+                <ChatMessage
+                  author="assistant"
+                  name={speaker}
+                  avatar={liveAvatar}
+                  {...liveAction}
+                  above={
+                    thread.busy ? (
+                      <LiveLine
+                        thread={thread}
+                        permissionPending={permissions.some((x) => !x.leaving && !isQuestionRequest(x.item))}
+                        questionPending={permissions.some((x) => !x.leaving && isQuestionRequest(x.item))}
+                      />
+                    ) : undefined
+                  }
+                >
+                  {thread.streaming ? streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} /> : <Body text={thread.streaming} /> : null}
+                </ChatMessage>
               </div>
             )}
             {permissions.map(({ item, leaving }) => (
-              <div key={item.requestId} className="row-wrap new">
+              <div key={item.requestId} className="row-wrap new" data-fresh="true">
                 <Fold open={!leaving} className="perm-fold">
                   {isQuestionRequest(item) ? <QuestionCard request={item} /> : <PermissionCard request={item} onOpenSettings={p.onOpenSettings} />}
                 </Fold>
               </div>
             ))}
-            {handingOver && <div className="line system">{t('thread.handingOver', { persona: stripMarkdown(p.persona) })}</div>}
+            {handingOver && (
+              <div className="row-wrap new" data-kind="system">
+                <SystemLine>{t('thread.handingOver', { persona: stripMarkdown(p.persona) })}</SystemLine>
+              </div>
+            )}
           </div>
         </div>
-        <Presence present={!view.pinned} exitMs={120}>
-          {(state) => {
-            const label = view.hasNew ? t('thread.jumpLatestNew') : t('thread.jumpLatest');
-            return (
-              <Tooltip label={label} placement="top">
-                <button type="button" className="jump" data-state={state} aria-label={label} onClick={() => act((m) => stick.jump(m), true)}>
-                  <ArrowDown />
-                  {view.hasNew && <span className="jump-dot" aria-hidden="true" />}
-                </button>
-              </Tooltip>
-            );
-          }}
-        </Presence>
+        {!view.pinned && (
+          <div className="thread-jump">
+            <Tooltip content={view.hasNew ? t('thread.jumpLatestNew') : t('thread.jumpLatest')}>
+              <IconButton variant="overlay" size="md" label={view.hasNew ? t('thread.jumpLatestNew') : t('thread.jumpLatest')} onClick={() => act((m) => stick.jump(m), true)}>
+                <Icon name="chevron-down" size={20} />
+              </IconButton>
+            </Tooltip>
+            {view.hasNew && <Dot ring size="sm" className="thread-jump-dot" />}
+          </div>
+        )}
       </div>
 
       <InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />
 
-      <div className="composer-wrap">
-        {confirmWithdraw && withdrawOffered && (
-          <div className="withdraw-confirm" role="alertdialog" aria-label={t('thread.withdraw.confirm')}>
-            <span>{t('thread.withdraw.confirm')}</span>
-            <Button onClick={withdraw}>{t('thread.withdraw.yes')}</Button>
-            <Button variant="quiet" onClick={() => setConfirmWithdraw(false)}>{t('thread.withdraw.no')}</Button>
-          </div>
-        )}
-        <div
-          className={`composer${canWrite ? '' : ' disabled'}${dragOver ? ' dragover' : ''}`}
-          onPaste={(e) => {
-            if (!canWrite) return;
-            const files = imageFilesFromPaste(e.clipboardData.items);
-            if (files.length === 0) return; // plain text (or nothing we take): the textarea pastes as usual
-            e.preventDefault();
-            addFiles(files);
-          }}
-        >
-          {resume && (
-            <div className="reply-chip resume-chip" role="group" aria-label={t('chapters.resuming', { title: resume.title })}>
-              <span className="reply-label">{t('chapters.resuming', { title: resume.title })}</span>
-              <button type="button" className="reply-close" aria-label={t('chapters.resume.remove')} onClick={() => { setResume(null); inputRef.current?.focus(); }}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-          {resume?.quote && (
-            <div className="reply-chip quote-chip">
-              <button type="button" className="quote-jump" aria-label={t('chapters.quote.jump', { text: quoteLine(resume.quote.text) })} onClick={() => onGo(resume.quote!.entryId)}>
-                <span className="reply-text">{quoteLine(resume.quote.text)}</span>
-              </button>
-              <button type="button" className="reply-close" aria-label={t('chapters.quote.remove')} onClick={() => { setResume((r) => (r ? { ...r, quote: undefined } : r)); inputRef.current?.focus(); }}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-          {p.reply && (
-            <div className="reply-chip">
-              {p.reply.code && <span className="sr-only">{t('composer.replyingTo')}</span>}
-              {p.reply.code ? <code className="reply-code">{p.reply.code}</code> : <span className="reply-label">{t('composer.replyingTo')}</span>}
-              {p.reply.text && <span className="reply-text">{p.reply.text}</span>}
-              <button type="button" className="reply-close" aria-label={t('composer.removeReply')} onClick={() => { p.onClearReply(); inputRef.current?.focus(); }}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-          <ComposerThumbs
-            images={imgs}
-            onRemove={(key) => {
-              setImgs((cur) => cur.filter((i) => i.key !== key));
-              setImgError('');
-              inputRef.current?.focus();
-            }}
-          />
-          <ComposerFiles
-            files={fls}
-            onRemove={(key) => {
-              setFls((cur) => cur.filter((f) => f.key !== key));
-              setImgError('');
-              inputRef.current?.focus();
-            }}
-          />
-          <div className="composer-row">
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              tabIndex={-1}
-              aria-label={t('composer.attachInput')}
-              onChange={(e) => {
-                addFiles(Array.from(e.target.files ?? []));
-                e.target.value = '';
-                inputRef.current?.focus();
-              }}
-            />
-            <Tooltip label={t('composer.attach')} placement="top">
-              <button type="button" className="attach" aria-label={t('composer.attach')} disabled={!canWrite} onClick={() => fileInput.current?.click()}>
-                <Paperclip />
-              </button>
-            </Tooltip>
-            <DraftBox
-              draftKey={draftKey}
-              inputRef={inputRef}
-              reply={p.reply}
-              disabled={!canWrite}
-              placeholder={placeholder}
-              onTyped={() => setImgError('')}
-              onSubmit={submit}
-              onEscape={p.onClearReply}
-            />
-            <SendButton draftKey={draftKey} hasAttachments={hasAttachments} canWrite={canWrite && !sendPaused} onClick={submit} />
-          </div>
-        </div>
-        {hasVideo(fls) && <p className="composer-note">{t('composer.videoHint')}</p>}
-        {imgError && (
-          <p className="composer-error" role="alert">
-            {imgError}
-          </p>
-        )}
-        {confirmAuto && (
-          <AutoModeConfirm
-            onConfirm={() => {
-              setConfirmAuto(false);
-              p.onSetSettings({ permissionMode: 'auto' });
-            }}
-            onCancel={() => setConfirmAuto(false)}
-          />
-        )}
-        <div className="composer-foot">
-          {/* The hint gives way first: it hides while a change waits for the next message, and shrinks before the pickers. */}
-          <ComposerHint
-            draftKey={draftKey}
-            canWrite={canWrite}
-            name={speaker || stripMarkdown(p.title)}
-            otherHint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : ''}
-          />
-          <span className="foot-right">
-            {handoffs > 0 && <span className="chip teal">{handoffs === 1 ? t('thread.handoffWaiting') : t('thread.handoffsWaiting', { count: handoffs })}</span>}
-            {showFootRun && thread?.runDefaults ? (
+      <DraftComposer
+          draftKey={draftKey}
+          inputRef={inputRef}
+          onTyped={() => setImgError('')}
+          commandHintName={speaker || stripMarkdown(p.title)}
+          textareaLabel={placeholder}
+          placeholder={placeholder}
+          onSend={submit}
+          disabled={!canWrite}
+          sendBlocked={sendPaused}
+          chips={resumeChips}
+          hasAttachments={hasAttachments}
+          attachments={
+            hasAttachments ? (
+              <AttachmentList label={t('composer.attachedFiles')} fallbackFocus={() => inputRef.current}>
+                <ComposerThumbItems
+                  images={imgs}
+                  onOpen={setViewImg}
+                  onRemove={(key) => {
+                    setImgs((cur) => cur.filter((i) => i.key !== key));
+                    setImgError('');
+                  }}
+                />
+                <ComposerFileItems
+                  files={fls}
+                  onRemove={(key) => {
+                    setFls((cur) => cur.filter((f) => f.key !== key));
+                    setImgError('');
+                  }}
+                />
+              </AttachmentList>
+            ) : undefined
+          }
+          attachLabel={t('composer.attachInput')}
+          attachTooltip={t('composer.attach')}
+          onAttach={() => fileInput.current?.click()}
+          onPasteFiles={addFiles}
+          sendLabel={t('thread.send')}
+          // The hint gives way first: it hides while a change waits for the next message.
+          hint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : undefined}
+          videoNote={hasVideo(fls) ? t('composer.videoHint') : undefined}
+          error={imgError || undefined}
+          confirm={
+            <>
+              {confirmWithdraw && withdrawOffered && (
+                <ConfirmBar
+                  role="alertdialog"
+                  question={t('thread.withdraw.confirm')}
+                  confirmLabel={t('thread.withdraw.yes')}
+                  cancelLabel={t('thread.withdraw.no')}
+                  onConfirm={withdraw}
+                  onCancel={() => setConfirmWithdraw(false)}
+                />
+              )}
+              {confirmAuto && (
+                <ConfirmBar
+                  question={t('settings.mode.auto.confirm')}
+                  confirmLabel={t('settings.mode.auto.confirmYes')}
+                  cancelLabel={t('settings.mode.auto.confirmNo')}
+                  onConfirm={() => {
+                    setConfirmAuto(false);
+                    p.onSetSettings({ permissionMode: 'auto' });
+                  }}
+                  onCancel={() => setConfirmAuto(false)}
+                />
+              )}
+            </>
+          }
+          handoffChip={handoffs > 0 ? <ComposerHandoffChip>{handoffs === 1 ? t('thread.handoffWaiting') : t('thread.handoffsWaiting', { count: handoffs })}</ComposerHandoffChip> : undefined}
+          selects={
+            showFootRun && thread?.runDefaults ? (
               <>
                 <QuietSelect
                   label={t('thread.model.label')}
@@ -1651,26 +1463,16 @@ export function ThreadView(p: Props) {
                   disabled={handingOver}
                   value={thread.runChoice?.model ?? ''}
                   onChange={(v) => void api().setThreadRun(p.orgId, p.threadId, { model: v || null })}
-                >
-                  {chatModelOptions({ defaultModel: thread.runDefaults.model, defaultPinned: thread.runDefaults.pinned, tiers: thread.modelTiers, current: thread.runChoice?.model, seen: thread.seenModels, resolved: thread.resolvedModel }).map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </QuietSelect>
+                  options={chatModelOptions({ defaultModel: thread.runDefaults.model, defaultPinned: thread.runDefaults.pinned, tiers: thread.modelTiers, current: thread.runChoice?.model, seen: thread.seenModels, resolved: thread.resolvedModel })}
+                />
                 <QuietSelect
                   label={t('thread.effort.label')}
                   shown={chatEffortShown(thread.runChoice?.effort, thread.runDefaults.effort)}
                   disabled={handingOver}
                   value={thread.runChoice?.effort ?? ''}
                   onChange={(v) => void api().setThreadRun(p.orgId, p.threadId, { effort: (v || null) as EffortLevel | null })}
-                >
-                  {chatEffortOptions(thread.runDefaults.effort, thread.runDefaults.effortFromAgent).map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </QuietSelect>
+                  options={chatEffortOptions(thread.runDefaults.effort, thread.runDefaults.effortFromAgent)}
+                />
                 <QuietSelect
                   label={t('thread.mode.label')}
                   shown={chatModeShown(thread.permissionMode)}
@@ -1681,28 +1483,26 @@ export function ThreadView(p: Props) {
                     if (needsAutoConfirm(thread.permissionMode, next)) setConfirmAuto(true);
                     else p.onSetSettings({ permissionMode: next });
                   }}
-                >
-                  {PERMISSION_MODES.map((m) => (
-                    <option key={m} value={m} title={t(`settings.mode.${m}.hint`)}>
-                      {t(`settings.mode.${m}`)}
-                    </option>
-                  ))}
-                </QuietSelect>
-                {runPendingNote(thread) && <span className="muted small">{runPendingNote(thread)}</span>}
-                {!runPendingNote(thread) && autoModeFallback(thread) && (
-                  <Tooltip label={autoModeFallbackReason(thread)} placement="top">
-                    <span className="muted small" tabIndex={0} aria-label={`${t('thread.autoOff.note')}. ${autoModeFallbackReason(thread)}`}>
-                      {t('thread.autoOff.note')}
-                    </span>
-                  </Tooltip>
-                )}
+                  options={PERMISSION_MODES.map((m) => ({ value: m, label: t(`settings.mode.${m}`), title: t(`settings.mode.${m}.hint`) }))}
+                />
               </>
-            ) : (
-              runLabel(thread?.model, thread?.effort) && <span className="muted small">{runLabel(thread?.model, thread?.effort)}</span>
-            )}
-          </span>
-        </div>
-      </div>
+            ) : undefined
+          }
+          note={footNote}
+        />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        aria-label={t('composer.attachInput')}
+        onChange={(e) => {
+          addFiles(Array.from(e.target.files ?? []));
+          e.target.value = '';
+          inputRef.current?.focus();
+        }}
+      />
       {p.isCos && p.timelineSlot &&
         createPortal(
           <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
@@ -1722,9 +1522,11 @@ export function ThreadView(p: Props) {
               if (c.startEntryId) onGo(c.startEntryId);
             }}
           />
+          <ImageLightbox items={imgs.map((img, i) => ({ src: `data:${img.attachment.mediaType};base64,${img.attachment.data}`, label: t('images.attached', { n: i + 1 }) }))} index={viewImg ?? 0} open={viewImg !== null && viewImg < imgs.length} onIndex={setViewImg} onClose={() => setViewImg(null)} />
           <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}
+    </ComposerDropZone>
     </section>
     </ItemCodeContext.Provider>
   );

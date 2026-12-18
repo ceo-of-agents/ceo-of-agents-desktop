@@ -145,7 +145,7 @@ describe('a long chat', () => {
     const root = createRoot(host);
     act(() => root.render(createElement(ThreadView, { ...view.props, thread: short })));
     expect(host.querySelector('.vlist')).toBeNull();
-    expect(host.querySelectorAll('.row-wrap')).toHaveLength(VIRTUAL_MIN_ROWS - 5);
+    expect(host.querySelectorAll('.row-wrap[data-entry-id]')).toHaveLength(VIRTUAL_MIN_ROWS - 5);
     act(() => root.unmount());
   });
 
@@ -167,7 +167,7 @@ describe('a long chat', () => {
     if (process.env.COA_PERF) console.warn(`PERF rowsInDom=${host.querySelectorAll('.row-wrap').length} markdownRendersPerKeystroke=${counts.markdown / KEYS} commits=${durations.length} actualDurationTotal=${total.toFixed(1)}ms mean=${(total / KEYS).toFixed(2)}ms`);
     expect(box.value).toBe(text);
     expect(counts.markdown).toBe(0);
-    expect(host.querySelector('.send.ready')).not.toBeNull();
+    expect(host.querySelector<HTMLButtonElement>('.ds-composer button.ds-icon-button--primary')?.disabled).toBe(false);
     act(() => root.unmount());
   });
 });

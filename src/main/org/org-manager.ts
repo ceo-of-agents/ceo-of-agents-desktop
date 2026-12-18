@@ -345,7 +345,7 @@ export class OrgManager {
       onHandoff: (id, persona) => {
         const name = this.summaries().find((s) => s.id === id)?.name ?? '';
         const text = t('notice.handedOver', { org: name, persona });
-        this.d.emit({ type: 'notice', orgId: id, text });
+        this.d.emit({ type: 'notice', orgId: id, text, openChat: true });
         this.d.notify?.(name, text);
       },
       onRunningChange: () => this.d.onRunningChange?.(),
