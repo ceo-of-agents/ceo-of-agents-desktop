@@ -190,6 +190,27 @@ describe('the pills', () => {
     click(pillNamed('intake'));
     expect(onOpenSkill).toHaveBeenCalledWith('plugin:tools|intake');
   });
+
+  const openPillMenu = (name: string) => act(() => void pillNamed(name).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+  const choose = (label: RegExp) => click(qa('[role="menuitem"]').find((i) => label.test(i.textContent ?? ''))!);
+
+  it('the pill menu (onSkillMenu): "Open" opens the skill, "Open the role skills" opens its role, "Check first" opens the Check section', () => {
+    mount({ show: true });
+    openPillMenu('brand-review');
+    choose(/^Open$/);
+    expect(onOpenSkill).toHaveBeenLastCalledWith('org:ACME|brand-review');
+    openPillMenu('brand-review');
+    choose(/skills$/);
+    expect(onOpenRole).toHaveBeenCalledTimes(1);
+    openPillMenu('brand-review');
+    choose(/Check first/);
+    expect(onOpenSkill).toHaveBeenLastCalledWith('org:ACME|brand-review', { check: true });
+  });
+
+  it('without the org skills read, no node shows skills', () => {
+    mount({ org: null });
+    expect(qa('[data-skills-for]')).toHaveLength(0);
+  });
 });
 
 describe('the node menu', () => {

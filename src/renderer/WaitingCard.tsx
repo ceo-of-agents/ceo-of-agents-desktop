@@ -6,6 +6,7 @@ import { avatarKindOf, dsAvatarOf, useLookPictures } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { useLooksContext } from './look-context';
 import { ageText } from './logic';
+import { InlineBody } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import { dueDisplay, hasLongOption, sinceLabel, waitingKindKey } from './panel-logic';
 import { pendingStore, UNDO_MS } from './pending-send';
@@ -61,7 +62,7 @@ interface Props {
   owner?: ItemOwnerView | null;
   /** The first card with an affirmative action carries the one primary button. */
   primary?: boolean;
-  /** The items under a `{wait}` heading (as cards). */
+  /** The items under this one (as cards), nested in the card. */
   group?: { count: number; children: ReactNode };
 }
 
@@ -107,7 +108,9 @@ export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswe
       compact
       primary={primary}
       title={title}
+      titleContent={<InlineBody text={item.title ?? item.text} />}
       body={body}
+      bodyContent={item.title && item.text ? <InlineBody text={item.text} /> : undefined}
       status={item.status ? t('waiting.status', { status: item.status }) : undefined}
       avatar={avatar}
       kindLabel={kindKey ? t(kindKey) : undefined}

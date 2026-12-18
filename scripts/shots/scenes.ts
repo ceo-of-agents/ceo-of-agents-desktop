@@ -250,6 +250,23 @@ const waitingGroups: WaitingEntry[] = [
   { code: 'ACME-A8', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), text: 'Create the `acme/site` repository on GitHub and send us the link.' },
 ];
 
+/** Markdown in titles and bodies (bold, inline code, a link, an item and a decision reference) on a parent that asks, with nested children. */
+const waitingMarkdown: WaitingEntry[] = [
+  {
+    code: 'ACME-A4', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(5),
+    title: 'Launch the **beta** from `main`',
+    text: 'Once [the store copy](coa:item/ACME-A5) and [the beta price](coa:decision/12) are settled, follow [the launch notes](https://example.com/launch).',
+  },
+  { code: 'ACME-A5', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5), parent: 'ACME-A4', title: 'Approve the **store copy**', text: 'The text is in `docs/beta-copy.md`.' },
+  {
+    code: 'ACME-D4', kind: 'D', urgency: 'normal', action: 'decide', escalate: false, since: dayStr(4), parent: 'ACME-A4',
+    title: 'Decide the beta price', text: 'See [the pricing notes](https://example.com/pricing).',
+    options: [{ key: 'a', label: 'Free during the beta' }, { key: 'b', label: '5 euro a month' }],
+  },
+  { code: 'ACME-A6', kind: 'A', urgency: 'low', action: 'do', escalate: false, since: dayStr(2), parent: 'ACME-A4', text: 'Send the invite list to the first ten testers.' },
+  { code: 'ACME-A8', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), title: 'Create the `acme/site` repository', text: 'Send us the **link** when it exists.' },
+];
+
 const tab = (tabId: string, agent: string, persona: string, role: string, patch: Partial<TabInfo> = {}): TabInfo => ({
   tabId, orgId: ORG, agent, persona, role, status: 'open', openedAt: ago(2 * DAY), closedAt: null, notePath: null, pendingWork: false, ...patch,
 });
@@ -955,6 +972,18 @@ export function buildScenes(): Scene[] {
     state: groupsState,
     steps: [{ click: { selector: sel.groupToggle } }, { wait: 400 }],
   });
+  // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).
+  const markdownState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingMarkdown });
+  scenes.push({
+    name: 'panel-waiting-nested-markdown',
+    state: markdownState,
+    steps: [{ click: { selector: sel.groupToggle } }, { wait: 500 }],
+  });
+  scenes.push({
+    name: 'waiting-focus-markdown-title',
+    state: markdownState,
+    steps: openFocus,
+  });
   scenes.push({
     name: 'waiting-focus-child',
     state: groupsState,
@@ -1285,6 +1314,13 @@ export function buildScenes(): Scene[] {
       dispatch('d1', 'max', 'engineering', 'Max', 'Fix the failing CI check'),
       dispatch('d2', 'max', 'engineering', 'Max', 'Update the dependency report', { startedAt: ago(40_000), background: false }),
       dispatch('d3', 'lena', 'design-brand', 'Lena', 'Draft the empty states', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
+    ]),
+  );
+  // A dispatch whose time is unknown: the row reads "Unknown: <task>" with no time (and no trailing comma), in the department list and as a helper.
+  scenes.push(
+    dispatchScene('dispatch-row-no-time', [
+      dispatch('d3', 'lena', 'design-brand', 'Lena', 'Draft the empty states', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
+      dispatch('d4', 'reader', null, 'reader', 'Read the CI logs', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
     ]),
   );
   // A department finished: the toast (with its button) and the done row, until the user has seen the report.

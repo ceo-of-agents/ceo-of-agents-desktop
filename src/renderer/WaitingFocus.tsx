@@ -8,7 +8,7 @@ import type { ItemOwnerView } from './item-owner';
 import { buildDeck, childCountOf, linkChipsOf, newItemCount, newItemsAnnouncement, openingPosition, recommendedKey, rememberCode, rememberedCode, resolveFocus, type FocusPosition } from './focus-logic';
 import { useLooksContext } from './look-context';
 import { ageText } from './logic';
-import { Markdown } from './Markdown';
+import { InlineBody, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import { dayLabel, dueDisplay, waitingKindKey } from './panel-logic';
 import { cardKindOf } from './WaitingCard';
@@ -95,13 +95,14 @@ function slideOf(item: WaitingItem, all: WaitingItem[], owner: ItemOwnerView | n
     id: item.code,
     kind: cardKindOf(item, false),
     title: titleOf(item),
+    titleContent: <InlineBody text={item.title ?? item.text} />,
     kindLabel: kindKey ? t(kindKey) : undefined,
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
     avatar: { name: owner?.name ?? cosName, kind: avatarKindOf(target), ...dsAvatarOf(owner?.look, target, picture, owner?.name ?? cosName) },
     slotLabel,
     parentLabel: parent ? t('waiting.focus.partOf', { title: titleOf(parent) }) : undefined,
-    text: item.title && item.text ? stripMarkdown(item.text) : undefined,
+    text: item.title && item.text ? <InlineBody text={item.text} /> : undefined,
     childrenNote: children > 0 ? tn('waiting.focus.children', children) : undefined,
     status: item.status ? t('waiting.status', { status: item.status }) : undefined,
     oldFormatHint: item.action === null ? t('waiting.untaggedHint') : noCard ? t('waiting.focus.noCard', { title: titleOf(item) }) : undefined,

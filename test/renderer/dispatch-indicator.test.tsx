@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import path from 'node:path';
-import { DepartmentDispatches, HelpersBlock } from '../../src/renderer/DispatchIndicator';
+import { DepartmentDispatches, HelpersBlock, dispatchItemOf } from '../../src/renderer/DispatchIndicator';
 import { OrgChart, type OrgChartProps } from '../../src/renderer/OrgChart';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { Toasts } from '../../src/renderer/Toasts';
@@ -48,9 +48,12 @@ describe('DepartmentDispatches (side panel lines)', () => {
   });
   it('unknown: "Unknown" and no time', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'unknown' })]} name="Max" cosName="Ada" />);
-    // The package row always writes ", {time}" (time is required), so an empty time leaves a trailing comma.
-    expect(text(h).replace(/^\?/, '')).toBe('Unknown: Fix the CI, ');
+    // No time: the row leaves the time out (the item's `time` is undefined).
+    expect(text(h).replace(/^\?/, '')).toBe('Unknown: Fix the CI');
     expect(h).toContain('ds-dispatch-row--unknown');
+  });
+  it('an unknown time is undefined, not an empty string', () => {
+    expect(dispatchItemOf(d('a', { state: 'unknown' }), Date.now(), 'Ada').time).toBeUndefined();
   });
   it('nothing for no dispatches', () => {
     expect(renderToStaticMarkup(<DepartmentDispatches dispatches={[]} name="Max" cosName="Ada" />)).toBe('');

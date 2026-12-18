@@ -1,7 +1,7 @@
 // The live org chart: the design system's `OrgChart` fed with the org. This file maps the app's state (the chart read from
 // org.yaml, the live status of each chat, the dispatches, the looks, the skills) to the package's nodes, pills, legend and banners.
 // The layout, the edges, the node menu, the keyboard and the skills layer's highlight are the package's own.
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Icon, OrgChart as DsOrgChart, OrgCosBadge, OrgDashedPillSample, OrgLineSample, Tooltip,
   type MenuEntry, type OrgLegendItem, type OrgNodeData, type OrgNodeStatus, type OrgSkillMarkerKind, type OrgSkillPill,
@@ -160,8 +160,6 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   const roleIds = useMemo(() => ['cos', ...departments.map((d) => d.id)], [departments]);
   const chartSk = useMemo(() => chartSkills(skOrg, roleIds), [skOrg, roleIds]);
   const plan = useMemo(() => planPills(chartSk, roleIds), [chartSk, roleIds]);
-  // The package names a pill `<role id>-<skill reference>`: the reference behind each one, for the click.
-  const pillRefs = useMemo(() => new Map([...plan.held].flatMap(([roleId, list]) => list.map((s): [string, string] => [`${roleId}-${s.ref}`, s.ref]))), [plan]);
 
   if (!chart || chart.error) {
     const detail = chart?.error ?? '';
@@ -309,26 +307,17 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   const soft = fileProblems.length > 0 && fileProblems.every((x) => x.severity === 'note');
   const sentences = fileProblems.map(lookFileProblemText);
 
-  // The package draws the skill pills as plain buttons; opening a skill is the app's: a click (or Enter) on a pill, "+N" or "+N more skills".
-  const onChartClick = (e: MouseEvent<HTMLDivElement>) => {
-    if (!sk || !skOrg) return;
-    const target = e.target as HTMLElement;
-    const pill = target.closest<HTMLElement>('[data-skill-id]');
-    if (pill) {
-      const ref = pillRefs.get(pill.dataset.skillId ?? '');
-      const key = ref ? skillKeyOf(sk.orgId, ref, sk.items) : null;
-      if (key) sk.onOpenSkill(key);
-      else sk.onOpenOrg();
-      return;
-    }
-    const more = target.closest<HTMLElement>('[data-more-key]')?.dataset.moreKey;
-    if (!more) return;
-    if (more === 'more-skills') sk.onOpenOrg();
-    else sk.onOpenRole(more.replace(/-more$/, ''));
+  // A pill is a skill of the org: its key in the Skills view (none: the Skills view of the org).
+  const openSkill = (pill: OrgSkillPill, check?: boolean) => {
+    if (!sk) return;
+    const key = skillKeyOf(sk.orgId, pill.id, sk.items);
+    if (key && check) sk.onOpenSkill(key, { check: true });
+    else if (key) sk.onOpenSkill(key);
+    else sk.onOpenOrg();
   };
 
   return (
-    <div onClick={onChartClick} className="oc-view ds-fade-in">
+    <div className="oc-view ds-fade-in">
       <DsOrgChart
         {...chartText(p, cosName)}
         state="ready"
@@ -341,6 +330,9 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
         onShowSkillsChange={sk ? (on) => sk.onShow(on) : undefined}
         skillsStatus={p.skillsStatus}
         moreSkillsLabel={showSkills && plan.folded > 0 ? t('skills.chart.more', { count: plan.folded }) : undefined}
+        onSkillOpen={sk && skOrg ? (pill) => openSkill(pill) : undefined}
+        onSkillMenu={sk && skOrg ? (pill, owner, action) => (action === 'open-role-skills' ? sk.onOpenRole(owner.id) : openSkill(pill, action === 'check-first')) : undefined}
+        onMoreSkillsOpen={sk && skOrg ? (owner) => (owner ? sk.onOpenRole(owner.id) : sk.onOpenOrg()) : undefined}
         legend={legend}
         liveMessage={message}
         looksNote={fileProblems.length > 0 ? { tone: soft ? 'neutral' : 'warning', text: sentences.join(' '), actionLabel: soft ? undefined : t('looks.file.askFix'), onAction: soft ? undefined : () => p.onAskFix(fixLooksFileMessage(sentences)) } : undefined}

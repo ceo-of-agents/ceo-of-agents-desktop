@@ -20,7 +20,7 @@ export function dispatchItemOf(d: Dispatch, now: number, cosName: string): Dispa
     state: STATE[d.state],
     stateLabel: t(`dispatch.state.${d.state}`),
     description: dispatchSummary(d),
-    time: elapsed === null ? '' : formatDuration(elapsed),
+    time: elapsed === null ? undefined : formatDuration(elapsed),
     tooltip: tip || undefined,
   };
 }

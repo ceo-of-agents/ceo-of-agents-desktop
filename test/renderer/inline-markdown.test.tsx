@@ -97,10 +97,13 @@ describe('SidePanel with Markdown lines', () => {
     />,
     );
   });
-  it('shows no Markdown markers in text (the package draws plain text)', () => {
+  it('shows no Markdown markers in text and draws the title as inline Markdown (strong, code, link)', () => {
     const visible = html.replace(/<[^>]*>/g, '');
     expect(visible).not.toMatch(/\*\*|`|\]\(/);
-    expect(html).toContain('Pick one for state.md see doc');
+    expect(visible).toContain('Pick one for state.md see doc');
+    expect(html).toContain('ds-markdown--inline');
+    expect(html).toMatch(/<strong>one<\/strong>/);
+    expect(html).toMatch(/<code>state\.md<\/code>/);
     expect(html).toContain('Eng');
   });
   it('keeps the option label of a button plain and buttons free of links', () => {

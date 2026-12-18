@@ -17,6 +17,7 @@ import {
 import { groupWaiting, mergeLeaving, waitingActionSpecs, type LeavingRow, type WaitingGroup } from './panel-logic';
 import { asksTheCeo } from '../shared/waiting';
 import { pendingStore } from './pending-send';
+import { InlineBody } from './Markdown';
 import { cardKindOf, waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
 
@@ -126,6 +127,7 @@ function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: stri
       kind="neutral"
       compact
       title={stripMarkdown(text)}
+      titleContent={<InlineBody text={text} />}
       avatar={{ name: cosName, kind: 'cos' }}
       labels={waitingLabels(cosName)}
       onReply={() => onAnswer(null, text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''))}
@@ -165,9 +167,9 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
       onOpenChange={() => toggle('waiting')}
     >
       {[
-        ...merged.flatMap((r) => {
+        ...merged.map((r) => {
           const { item, children: kids } = r.item;
-          const card = (
+          return (
             <WaitingItemCard
               key={r.key}
               item={item}
@@ -179,11 +181,9 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
               onOpen={onOpenItem}
               owner={ownerOf?.(item)}
               primary={r.key === firstPrimary}
-              group={kids.length > 0 && cardKindOf(item, true) === 'group' ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
+              group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
             />
           );
-          // A parent that asks something itself keeps its own buttons; its items follow it as cards of their own.
-          return kids.length > 0 && cardKindOf(item, true) !== 'group' ? [card, <div className="waiting-kids" key={`${r.key}-kids`}><WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /></div>] : [card];
         }),
         ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
       ]}
@@ -193,7 +193,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
 
 function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   const { open, toggle } = useContext(PanelContext);
-  const { orgId: looksOrg } = useLooksContext();
+  const { orgId: looksOrg, openLook } = useLooksContext();
   const pictures = useLookPictures(looksOrg, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id) })));
   return (
     <DepartmentsSection
@@ -219,6 +219,8 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
                 working={tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId))}
                 workingLabel={t('departments.running')}
                 skillsLabel={onOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
+                onLookClick={openLook ? () => openLook({ kind: 'department', id: d.id }) : undefined}
+                lookLabel={t('thread.avatar.openLook', { name: persona })}
                 onSkills={onOpenSkills ? () => onOpenSkills(d.id) : undefined}
                 chatLabel={t('departments.chat')}
                 onChat={() => onChat(d.agent)}

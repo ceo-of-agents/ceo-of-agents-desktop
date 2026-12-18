@@ -131,10 +131,17 @@ const cardOf = (title: string) => cards().find((c) => c.querySelector('.ds-waiti
 const approveOf = (card: Element) => card.querySelector<HTMLButtonElement>('[data-action="approve"]')!;
 
 describe('the Waiting panel with children', () => {
-  it('shows a {wait} parent with its number of children, open', () => {
+  it('shows every parent with its number of children: a parent that asks starts closed, a {wait} one open', () => {
     panel(LIST);
-    expect(toggles().map((b) => b.textContent)).toEqual(['1 item below']);
-    expect(toggles()[0].getAttribute('aria-expanded')).toBe('true');
+    expect(toggles().map((b) => b.textContent)).toEqual(['2 items below', '1 item below']);
+    expect(toggles().map((b) => b.getAttribute('aria-expanded'))).toEqual(['false', 'true']);
+  });
+  it('the children of a parent that asks are nested in its card (group items), not sibling cards', () => {
+    panel(LIST);
+    const parent = cardOf('Launch the beta once the items below are done');
+    expect(parent.querySelector('.ds-waiting-card')).not.toBeNull();
+    expect(parent.contains(cardOf('Approve the store copy'))).toBe(true);
+    expect(parent.contains(cardOf('Decide the beta price'))).toBe(true);
   });
   it('counts the asks, children included and {wait} left out, in the header', () => {
     panel(LIST);
@@ -198,5 +205,26 @@ describe('the focus view with children', () => {
     focus([item('A-1')]);
     expect(slide()?.textContent).not.toContain('under this one');
     expect(slide()?.textContent).not.toContain('Part of');
+  });
+});
+
+describe('the department rows', () => {
+  it('the look button of a row opens the look of that department (onLookClick)', async () => {
+    const { LooksContext } = await import('../../src/renderer/look-context');
+    const openLook = vi.fn();
+    act(() =>
+      root.render(
+        <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
+          <SidePanel
+            orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'eng', agent: 'max', persona: 'Max', role: 'Engineering' } as never]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
+            onAnswer={onAnswer} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={noop}
+          />
+        </LooksContext.Provider>,
+      ),
+    );
+    const btn = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) => /look/i.test(b.getAttribute('aria-label') ?? ''));
+    expect(btn).toBeTruthy();
+    click(btn!);
+    expect(openLook).toHaveBeenCalledWith({ kind: 'department', id: 'eng' });
   });
 });
