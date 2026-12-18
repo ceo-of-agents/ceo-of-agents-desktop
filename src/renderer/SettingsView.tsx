@@ -4,7 +4,7 @@ import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/ty
 import { t } from '../shared/strings';
 import { api } from './api';
 import { applyUiLanguageInfo, useUiLanguageInfo } from './ui-language';
-import { useOrgIcon } from './org-icon-cache';
+import { useOrgIcon, useOrgIconUrls } from './org-icon-cache';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
 import { modelOptions, modelSourceNote, settingSourceLabel } from './logic';
@@ -71,6 +71,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
   useEffect(() => {
     if (open) ref.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
   }, [open]);
+  const icons = useOrgIconUrls(orgs);
   const org = orgs.find((o) => o.id === orgId);
   const orgName = stripMarkdown(org?.name ?? '');
   const cosName = stripMarkdown(org?.cosName ?? '') || t('cos.role');
@@ -84,7 +85,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         backLabel={t('view.back')}
         onBack={onClose}
         orgLabel={t('settings.orgSwitcher')}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available }))}
+        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id] }))}
         orgId={orgId}
         onOrgChange={onOrg}
         tabsLabel={t('settings.sections')}

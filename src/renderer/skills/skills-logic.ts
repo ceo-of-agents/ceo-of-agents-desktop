@@ -9,7 +9,7 @@ import type { ResolvedLook } from '../../shared/looks';
 import { own } from '../../shared/own';
 import type { OrgChart } from '../../shared/types';
 import { t, tn } from '../../shared/strings';
-import { formatNumber } from '../../shared/format';
+import { formatDateLong, formatDateLongTime, formatNumber } from '../../shared/format';
 
 // ---- Orgs and roles -----------------------------------------------------------------------------------------------
 
@@ -342,6 +342,23 @@ export function originLabel(ref: string): string {
 export function accountLine(a: { ok: boolean; email?: string; orgName?: string } | null): string | null {
   if (!a || !a.ok || !a.email) return null;
   return a.orgName ? t('skills.account.lineOrg', { email: a.email, orgName: a.orgName }) : t('skills.account.line', { email: a.email });
+}
+
+const STAMP = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})\S*)?$/;
+
+/**
+ * A stamp of a skill (a copy date, an account `updatedAt`) as a date in the app language ("1 December 2026"); with `withTime` and a time in the
+ * stamp, "30 November 2026, 10:12". A stamp with a zone is shown in the machine's zone; a bare date stays the day it names. Anything that is not
+ * a date (a plugin version, a commit) stays as it is.
+ */
+export function stampText(raw: string, withTime = false): string {
+  const m = STAMP.exec(raw.trim());
+  if (!m) return raw;
+  const [, y, mo, d, hh] = m;
+  if (hh === undefined || !withTime) return formatDateLong(new Date(Number(y), Number(mo) - 1, Number(d)));
+  const zoned = /(Z|[+-]\d{2}:?\d{2})$/.test(raw.trim());
+  const at = zoned ? new Date(raw.trim()) : new Date(Number(y), Number(mo) - 1, Number(d), Number(hh), Number(m[5]));
+  return Number.isNaN(at.getTime()) ? raw : formatDateLongTime(at);
 }
 
 export function tokensText(n: number): string {

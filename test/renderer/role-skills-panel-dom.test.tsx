@@ -109,8 +109,8 @@ describe('the header and the footer', () => {
   it('a dialog titled "Skills: <name>" with the role avatar, the footer note, a Close button and no Save button', async () => {
     await mount(data(standard()));
     expect(q('.ds-dialog__title').textContent).toContain('Skills: Lena');
-    expect(q('.ds-dialog__title .skills-role-avatar')).toBeTruthy(); // the avatar of the role stays in the header, hidden from the accessible name
-    expect(q('.ds-dialog__title .skills-role-avatar').getAttribute('aria-hidden')).toBe('true');
+    expect(q('.ds-dialog__title .ds-role-skills__title-avatar')).toBeTruthy(); // the avatar of the role stays in the header, hidden from the accessible name
+    expect(q('.ds-dialog__title .ds-role-skills__title-avatar').getAttribute('aria-hidden')).toBe('true');
     expect(q('.ds-role-skills').textContent).toContain('Saved in the org folder; your chief of staff sends it with your next changes. Applies to new chats.');
     expect(button('Save')).toBeUndefined();
     expect(button('Close')).toBeTruthy();
@@ -360,8 +360,12 @@ describe('Add skill', () => {
     expect(coa.connectSkill).not.toHaveBeenCalled();
   });
 
+  const nameInput = (): HTMLInputElement => {
+    const label = qa('label').find((l) => l.textContent?.trim() === 'New name') as HTMLLabelElement;
+    return document.getElementById(label.htmlFor) as HTMLInputElement;
+  };
   const typeName = async (value: string) => {
-    const input = q<HTMLInputElement>('input[aria-label="New name"]');
+    const input = nameInput();
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -374,7 +378,7 @@ describe('Add skill', () => {
     await click(connectOf('release-notes'));
     expect(text()).toContain('This org already has a skill called release-notes. Use the org\'s skill, or copy this one as release-notes-2?');
     expect(notify).not.toHaveBeenCalled(); // no "use the Connect dialog" notice any more
-    expect(q<HTMLInputElement>('input[aria-label="New name"]').value).toBe('release-notes-2');
+    expect(nameInput().value).toBe('release-notes-2');
     await typeName('release-notes-mine');
     await click(button('Copy as release-notes-mine'));
     expect(coa.connectSkill).toHaveBeenLastCalledWith({ orgId: 'ACME', roleId: 'design-brand', sourceId: 'personal', name: 'release-notes', targetName: 'release-notes-mine', confirmLarge: undefined });

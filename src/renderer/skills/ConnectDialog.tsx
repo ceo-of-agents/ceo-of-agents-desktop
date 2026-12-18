@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Banner, ConnectSkillDialog, type TriStateNote, type TriStateOrg } from '@ceo-of-agents/design-system';
-import { ClashPlate } from './parts';
-import { PackageSlot } from './slot';
+import { ConnectSkillDialog, type SkillConnectFailure, type SkillNameClash, type TriStateNote, type TriStateOrg } from '@ceo-of-agents/design-system';
 import { isSkillName } from '../../shared/skills';
 import type { ConnectResult, ConnectionPlan, DisconnectResult, OrgApplyResult } from '../../shared/skills-api';
 import { t } from '../../shared/strings';
@@ -184,38 +182,33 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
     };
   });
 
-  // The plates stay in the dialog as before the port: the package's clash line has no editable name and no failure plate yet
-  // (design-system issue 26). They sit under the summary line of the open dialog.
-  const plates = data.orgs.length === 0 ? null : (
-    <PackageSlot root=".ds-connect" anchor=".ds-connect__summary" place="after">
-      {clashes.map((c) => (
-        <ClashPlate
-          key={`${c.orgId}|${c.roleId}`}
-          text={t('skills.clash.text', { name: c.name, suggested: c.suggested })}
-          where={t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) })}
-          value={c.value}
-          error={c.error}
-          inputLabel={t('skills.clash.name')}
-          useLabel={t('skills.clash.use')}
-          copyLabel={t('skills.clash.copy', { name: c.value.trim() || c.suggested })}
-          onChange={(value) => setClashes((l) => l.map((x) => (x === c ? { ...x, value, error: undefined } : x)))}
-          onUse={() => void resolveClash(c, true)}
-          onCopy={() => void resolveClash(c, false)}
-        />
-      ))}
-      {failures.map((f, i) => (
-        <Banner
-          key={`${f.orgId}|${i}`}
-          tone="warning"
-          role="alert"
-          actionLabel={f.large ? t('skills.apply.continue') : t('skills.tryAgain')}
-          onAction={() => !applying && void apply(f.orgId, f.large)}
-        >
-          {t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text })}
-        </Banner>
-      ))}
-    </PackageSlot>
-  );
+  const clashPlates: SkillNameClash[] =
+    data.orgs.length === 0
+      ? []
+      : clashes.map((c) => ({
+          id: `${c.orgId}|${c.roleId}`,
+          text: t('skills.clash.text', { name: c.name, suggested: c.suggested }),
+          where: t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) }),
+          name: {
+            label: t('skills.clash.name'),
+            value: c.value,
+            error: c.error,
+            onChange: (value: string) => setClashes((l) => l.map((x) => (x === c ? { ...x, value, error: undefined } : x))),
+          },
+          useLabel: t('skills.clash.use'),
+          copyLabel: t('skills.clash.copy', { name: c.value.trim() || c.suggested }),
+          onUse: () => void resolveClash(c, true),
+          onCopy: () => void resolveClash(c, false),
+        }));
+  const failurePlates: SkillConnectFailure[] =
+    data.orgs.length === 0
+      ? []
+      : failures.map((f, i) => ({
+          id: `${f.orgId}|${i}`,
+          text: t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text }),
+          actionLabel: f.large ? t('skills.apply.continue') : t('skills.tryAgain'),
+          onAction: () => !applying && void apply(f.orgId, f.large),
+        }));
 
   const toggleById = (id: string, orgId?: string) => {
     if (orgId) {
@@ -228,13 +221,12 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   };
 
   return (
-    <>
     <ConnectSkillDialog
       open
       onClose={onClose}
       title={t('skills.connect.title', { name: item.skill.name })}
       closeLabel={t('skills.cancel')}
-      intro={`${t('skills.connect.intro')} ${t('skills.connect.note')}`}
+      intro={t('skills.connect.intro')}
       searchLabel={tree.length > ASK_MORE_THAN ? t('skills.connect.find') : undefined}
       search={query}
       onSearchChange={setQuery}
@@ -246,6 +238,9 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
         onOpenChange: (orgId, open) => setExpanded((e) => ({ ...e, [orgId]: open })),
       }}
       summary={changeSummary(changes)}
+      clashes={clashPlates}
+      failures={failurePlates}
+      note={t('skills.connect.note')}
       empty={data.orgs.length === 0 ? { text: t('skills.connect.noOrg'), actionLabel: t('skills.connect.createOrg'), onAction: () => { onClose(); onCreateOrg(); } } : undefined}
       cancelLabel={t('skills.cancel')}
       applyLabel={t('skills.apply')}
@@ -253,7 +248,5 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
       applying={applying}
       onApply={() => void apply()}
     />
-    {plates}
-    </>
   );
 }

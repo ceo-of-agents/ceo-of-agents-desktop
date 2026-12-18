@@ -194,11 +194,13 @@ describe('the editor', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it('the editor marks when the checks and the account checks apply, so the page shows them only then', async () => {
+  it('the checks show for SKILL.md and the account checks only for a skill waiting to be added', async () => {
     await openEditor();
-    const editor = host.querySelector('.skills-editor')!;
-    expect(editor.getAttribute('data-checks')).toBe('on');
-    expect(editor.getAttribute('data-account')).toBe('off'); // an org skill has no account checks
+    expect(text()).toContain('No problems found in the header.');
+    expect(text()).not.toContain('For your account'); // an org skill has no account checks
+    click(buttonByText('ref/rules.md', host));
+    await flush();
+    expect(text()).not.toContain('No problems found in the header.'); // another file has no header checks
   });
 
   it('SKILL.md has a live preview of the header checks; a name that no longer equals the folder is a problem and nothing is renamed', async () => {
@@ -230,6 +232,9 @@ describe('the editor', () => {
 
   it('leaving with changes that are not saved asks first; without changes it just leaves', async () => {
     await openEditor();
+    // the top strip holds the one way back while editing; it reads "Back to the skill" instead of "All skills"
+    expect(buttonByText('Back to the skill', host.querySelector('.skills-frame-strip')!)).toBeTruthy();
+    expect(buttonByText('All skills')).toBeUndefined();
     typeInto(box(), 'changed');
     click(buttonByText('Back to the skill'));
     expect(text()).toContain('You have changes that are not saved.');

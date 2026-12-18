@@ -10,7 +10,7 @@ import { useDiscover } from './DiscoverTab';
 import { SkillImportDialogs, pendingKey, useSkillImport } from './useSkillImport';
 import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
-import { RoleOpeners, SkillRows, applyFilterChange, filterGroups } from './SkillsList';
+import { SkillRows, applyFilterChange, filterGroups } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
 import { NO_FILTERS, accountLine, addedLine, countLine, matchesFilters, sortItems, sourceErrorText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
@@ -54,6 +54,9 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const [filters, setFilters] = useState<SkillFilters>(NO_FILTERS);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
+  /** The editor of the open skill is showing: the detail's top strip then says "Back to the skill" and asks before dropping unsaved edits. */
+  const [editing, setEditing] = useState(false);
+  const leaveEditorRef = useRef<(() => void) | null>(null);
   const [askOpen, setAskOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('list');
   const [newOpen, setNewOpen] = useState(false);
@@ -184,14 +187,14 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
       {inDetail && detailItem && route.kind === 'detail' ? (
         <div className="skills-frame" role="dialog" aria-modal="true" aria-label={t('skills.heading')}>
           <header className="skills-frame-strip">
-            <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={backToList}>
-              {t('skills.back.all')}
+            <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={editing ? () => leaveEditorRef.current?.() : backToList}>
+              {editing ? t('skills.edit.back') : t('skills.back.all')}
             </Button>
             <h2>{t('skills.heading')}</h2>
           </header>
           <div className="skills-frame-scroll" ref={scrollRef}>
             <div className="skills-column">
-              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} />
+              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} editing={editing} onEditingChange={setEditing} leaveEditorRef={leaveEditorRef} />
             </div>
           </div>
         </div>
@@ -210,7 +213,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           addMenuLabel={t('skills.add')}
           addItems={addItems}
           filtersLabel={t('skills.filters')}
-          filters={onDiscover ? [] : filterGroups(items, orgs, filters)}
+          filters={onDiscover ? [] : filterGroups(items, orgs, filters, onOpenRole)}
           onFilterChange={(group, option, checked) => setFilters((f) => applyFilterChange(f, group, option, checked))}
           clearFiltersLabel={t('skills.filter.clear')}
           onClearFilters={clearAll}
@@ -229,6 +232,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
             { value: 'connected', label: t('skills.sort.connected') },
           ]}
           sort={sort}
+          sortHidden={onDiscover}
           onSortChange={(value) => setSort(value as SortKey)}
           notices={onDiscover ? discover.notices : notices}
           loading={onDiscover ? discover.loading : listLoading && visible.length === 0}
@@ -241,10 +245,9 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                 : undefined
           }
         >
-          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} pending={listLoading} />}
+          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} pending={listLoading} />}
         </SkillsArea>
       )}
-      {!inDetail && !onDiscover && <RoleOpeners orgs={orgs} show={orgs.length > 0 && filters.connected !== 'none'} onOpenRole={onOpenRole} />}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />
       {newOpen && (
         <NewSkillDialog

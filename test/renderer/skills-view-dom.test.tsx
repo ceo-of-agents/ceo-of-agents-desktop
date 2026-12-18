@@ -142,7 +142,11 @@ describe('the list', () => {
     const pdf = rowOf('pdf-tools');
     expect(pdf.textContent).toContain('Needs a check');
     expect(pdf.textContent).toContain('Not connected');
-    expect(pdf.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Check first');
+    // a skill that needs a check keeps its Connect button, disabled, and says why
+    const blockedConnect = pdf.querySelector<HTMLButtonElement>('.ds-skills-row__aside button');
+    expect(blockedConnect?.textContent).toBe('Connect…');
+    expect(blockedConnect?.disabled).toBe(true);
+    expect(blockedConnect?.getAttribute('aria-label')).toBe('Connect pdf-tools. Run the check first');
     expect(rowOf('intake').textContent).toContain('Provider');
     expect(rowOf('onboarding-guide').textContent).toContain('Draft in ACME');
     expect(rowOf('onboarding-guide').querySelector('.ds-skills-row__aside button')).toBeNull(); // a draft is added to its org first
@@ -150,7 +154,7 @@ describe('the list', () => {
   });
   it('the account line names the account and says the personal area follows it; it is hidden for other sign-ins, with the plain reason', async () => {
     await mount();
-    expect(host.querySelector('.ds-skills-area__account')?.textContent).toBe('Personal area: your Claude account me@example.com · ACME');
+    expect(host.querySelector('.ds-skills-area__account')?.textContent).toBe('Personal area: your Claude account me@example.com, ACME');
     expect(text()).toContain('Your personal skills follow this account.');
     act(() => root.unmount());
     root = createRoot(host);
@@ -308,7 +312,7 @@ describe('the detail', () => {
   it('an org copy shows its origin and fork state', async () => {
     await mount();
     await openDetail('brand-review', 'Org: ACME');
-    expect(text()).toContain('Copied from Personal area on 2026-12-01');
+    expect(text()).toContain('Copied from Personal area on 1 December 2026');
     expect(text()).toContain('The original changed');
     expect(text()).toContain('Adapted by this org');
     expect(buttonByText('Compare with the original')).toBeUndefined(); // the difference view comes in a later change
@@ -347,8 +351,10 @@ describe('the detail', () => {
     expect(section.textContent).toContain('The check reads the skill with your account. It does not run it.');
     expect(buttonByText('Run check', section)).toBeTruthy();
     expect(buttonByText('Allow anyway', section)).toBeUndefined();
-    expect(buttonByText('Check first')?.classList.contains('ds-button--primary')).toBe(false); // a blocked skill steps Connect down
-    expect(Array.from(host.querySelectorAll('.ds-skill .ds-button--primary')).map((b) => b.textContent)).toEqual(['Run check']); // one filled button
+    const connect = host.querySelector<HTMLButtonElement>('.ds-skill__actions button[aria-label="Connect pdf-tools. Run the check first"]');
+    expect(connect?.textContent).toBe('Connect…'); // a blocked skill keeps Connect, disabled and not filled
+    expect(connect?.disabled).toBe(true);
+    expect(connect?.classList.contains('ds-button--primary')).toBe(false);    expect(Array.from(host.querySelectorAll('.ds-skill .ds-button--primary')).map((b) => b.textContent)).toEqual(['Run check']); // one filled button
   });
   it('check: a stored record shows the status, date, who checked, the summary and the findings', async () => {
     const checked = view('computer', 'pdf-tools', {
@@ -362,13 +368,15 @@ describe('the detail', () => {
     expect(section.textContent).toContain('It converts files with a script.');
     expect(section.textContent).toContain('The script writes outside its folder.');
   });
-  it('"Check first" in the list opens the detail at its Check section', async () => {
+  it('the disabled Connect of a skill that needs a check opens nothing; the row still opens the detail', async () => {
     await mount();
     click(rowOf('pdf-tools').querySelector('.ds-skills-row__aside button'));
     await flush();
+    expect(document.querySelector('.ds-connect')).toBeNull(); // no dialog for a skill that is blocked
+    expect(host.querySelector('.ds-skill')).toBeNull();
+    click(rowOf('pdf-tools').querySelector('.ds-skills-row__main'));
+    await flush();
     expect(host.querySelector('.ds-skill')).toBeTruthy();
-    expect(document.querySelector('.skills-tree')).toBeNull(); // no dialog for a skill that is blocked
-    expect(document.activeElement?.id).toBe('skill-check');
   });
   it('needs tools is a warning with a request to the chief of staff, never a block', async () => {
     const org = acme({ roles: [roleSkills('cos', 'Chief of staff'), roleSkills('design-brand', 'Lena', [assigned('brand-review', 'personal/brand-review', { needsTools: ['Bash'] })])] });
@@ -520,7 +528,7 @@ describe('the connect dialog', () => {
     expect(itemOf('ACME').textContent).toContain('Has an adapted copy');
     expect(itemOf('BOLT').getAttribute('aria-checked')).toBe('false');
     expect(document.querySelector('.ds-connect__intro')?.textContent).toContain('Choose who gets this skill. Each org gets its own copy, which it can adapt.');
-    expect(document.querySelector('.ds-connect__intro')?.textContent).toContain("Saved in each org's folder. Each chief of staff sends it with the next changes. Applies to new chats.");
+    expect(document.querySelector('.ds-connect__note')?.textContent).toContain("Saved in each org's folder. Each chief of staff sends it with the next changes. Applies to new chats.");
     expect(buttonByText('Apply')!.disabled).toBe(true); // nothing changed
     expect(document.querySelector('.ds-connect__summary')?.textContent).toBe('No changes yet');
   });
@@ -640,7 +648,8 @@ describe('the connect dialog', () => {
     click(itemOf('BOLT'));
     click(buttonByText('Apply'));
     await flush();
-    const input = document.querySelector<HTMLInputElement>('.ds-connect input[aria-label="New name"]')!;
+    const nameLabel = Array.from(document.querySelectorAll<HTMLLabelElement>('.ds-connect label')).find((l) => l.textContent?.trim() === 'New name')!;
+    const input = document.getElementById(nameLabel.htmlFor) as HTMLInputElement;
     expect(input.value).toBe('brand-review-2');
     typeInto(input, 'Not A Name');
     click(buttonByText('Copy as Not A Name'));

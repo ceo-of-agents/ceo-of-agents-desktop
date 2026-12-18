@@ -1,6 +1,6 @@
 /* Skills area: the list, the filters, the rows, the detail sections, the editor and every dialog are the design system's. What stays here is
    what the package does not cover: the frame of the detail view (it has no strip of its own), the sections of the detail that have no
-   package part yet (connected to, suggested for, file text) and a few muted lines. Tokens only. */
+   package part yet (connected to, file text) and a few muted lines. Tokens only. */
 
 /* the detail view: a strip with "All skills" and the page under it; the strip drags the window like Settings' */
 .skills-frame { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: var(--color-bg-page); color: var(--color-text-primary); }
@@ -27,42 +27,25 @@
 .skills-conn-role { display: flex; align-items: center; gap: var(--space-8); min-height: var(--size-control-md); }
 .skills-conn-name { flex: 1 1 auto; min-width: 0; }
 
-/* suggested for: a role, why, and a quiet Connect */
-.skills-suggest { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-8); }
-.skills-suggest-row { display: flex; align-items: center; gap: var(--space-8); }
-.skills-suggest-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-
 /* content and files */
 .skills-md { overflow-wrap: anywhere; user-select: text; }
 .skills-link-url { margin: 0; overflow-wrap: anywhere; font: var(--font-code); letter-spacing: var(--tracking-code); }
 .skills-file-name { margin: 0 0 var(--space-4); font: var(--font-code); letter-spacing: var(--tracking-code); }
 .skills-text { margin: 0; padding: var(--space-12); max-block-size: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: var(--border-width-hairline) solid var(--color-border-edge); border-radius: var(--radius-sm); background: var(--color-bg-page); color: var(--color-text-primary); font: var(--font-code); letter-spacing: var(--tracking-code); user-select: text; }
 
-/* Pieces the package has no slot for yet (design-system issues 24 to 28), kept as before the port and put next to the package's own parts
-   (see skills/slot.tsx). The host of a slot takes no box of its own. */
-.skills-slot { display: contents; }
-.skills-plate-text { display: block; }
-.skills-plate-muted { color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
-.skills-plate-input { display: block; width: 100%; margin-block-start: var(--space-8); }
-.skills-plate-error { display: block; margin: 0; color: var(--color-status-danger-fg); font: var(--font-small); letter-spacing: var(--tracking-small); }
-.skills-role-avatar { display: inline-flex; flex: none; }
-.ds-dialog__title:has(> .skills-slot) { display: flex; align-items: center; gap: var(--space-8); }
-
-/* the side of a list row: the roles the skill is connected to as avatars, or "Not connected" */
-.skills-notconn { color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); white-space: nowrap; }
+/* the side of a list row: the roles the skill is connected to as avatars */
 .skills-stack { display: inline-flex; align-items: center; min-height: var(--size-control-md); border-radius: var(--radius-sm); }
 .skills-stack:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .skills-stack-item { display: inline-flex; border-radius: var(--radius-sm); box-shadow: 0 0 0 var(--border-width-ring) var(--color-bg-page); }
 .skills-stack-item + .skills-stack-item { margin-inline-start: calc(var(--space-4) * -1); }
 .skills-more { margin-inline-start: var(--space-8); color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); font-variant-numeric: tabular-nums; }
 
-/* the editor shows the checks only for SKILL.md and the account checks only for a skill waiting to be added; the package's editor draws both always */
-.skills-editor[data-checks='off'] .ds-skill__section { display: none; }
-.skills-editor[data-account='off'] .ds-skill__h3,
-.skills-editor[data-account='off'] .ds-skill__h3 ~ * { display: none; }
+/* the editor's one "Back to the skill" is the detail's top strip; the package's own button in the body is not drawn */
+.skills-editor .ds-skill--editor > .ds-skill__row:first-child { display: none; }
 
-/* Discover has no sort */
-.skills-view[data-tab='discover'] .ds-skills-area__toolbar .ds-select { display: none; }
+/* a disabled Connect with its reason: the wrapper takes the hover and the focus the disabled button cannot */
+.skills-blocked { display: inline-flex; border-radius: var(--radius-sm); }
+.skills-blocked:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
 /* a toast's Undo is a text button, as tall as every control */
 .toast-undo { height: var(--h-control); flex: none; }

@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import { SkillEditor as DsSkillEditor } from '@ceo-of-agents/design-system';
 import type { EditError } from '../../shared/skills-api';
 import { previewSkillMd, type SkillCheckProblem } from '../../shared/skills-edit';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { PackageSlot } from './slot';
 import type { Notify, SkillItem } from './skills-logic';
 
 interface Buf {
@@ -26,6 +25,8 @@ export interface EditorProps {
   onSaved(): void;
   onClose(): void;
   onNotify: Notify;
+  /** Where the view's top strip finds "leave": it asks first when there are unsaved edits. */
+  leaveRef: MutableRefObject<(() => void) | null>;
 }
 
 /**
@@ -33,7 +34,7 @@ export interface EditorProps {
  * header checks (for a skill waiting to be added also the account checks). Existing files only; nothing is renamed, created or run.
  * The look is the design system's `SkillEditor`; this holds the files, the saves and the leave question.
  */
-export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
+export function SkillEditor({ item, onSaved, onClose, onNotify, leaveRef }: EditorProps) {
   const pending = item.source.kind === 'personal-pending';
   const files = item.skill.files.filter((f) => !f.binary);
   const first = files.find((f) => f.path === 'SKILL.md') ?? files[0];
@@ -104,6 +105,13 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
     }
   };
   const close = () => (dirty ? setLeaving(true) : onClose());
+  // The top strip of the view holds the one "Back to the skill"; it comes here and gets the same question as Escape.
+  useEffect(() => {
+    leaveRef.current = close;
+    return () => {
+      leaveRef.current = null;
+    };
+  });
   // Escape never throws edits away: it asks first when there are any, and the Skills view does not also go back.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
@@ -115,17 +123,9 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
   const checkText = (p: SkillCheckProblem) => t(p.key, p.values);
   const chooseText = !selected ? t('skills.edit.pick') : slot === 'loading' ? t('loading') : slot && 'error' in slot ? t(`skills.edit.err.${slot.error}`) : t('skills.edit.pick');
 
-  // The package's editor always draws its two check lists and has no error line (design-system issue 28). As before the port, the checks
-  // show only for SKILL.md, the account checks only for a skill waiting to be added, and a failed save is told here, under the text.
+  // The checks show only for SKILL.md, the account checks only for a skill waiting to be added, and a failed save is told under the text.
   return (
-    <div className="skills-editor" data-checks={preview ? 'on' : 'off'} data-account={pending ? 'on' : 'off'} onKeyDown={onKeyDown}>
-      {isBuf(slot) && selected && message && (
-        <PackageSlot root=".skills-editor .ds-skill__fileview" anchor=".ds-skill__editor" place="after">
-          <p className="skills-plate-error" role="alert">
-            {message}
-          </p>
-        </PackageSlot>
-      )}
+    <div className="skills-editor" onKeyDown={onKeyDown}>
       <DsSkillEditor
         title={t('skills.edit.title', { skill: item.skill.name })}
         backLabel={t('skills.edit.back')}
@@ -149,6 +149,9 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
         accountHeading={t('skills.edit.account')}
         accountChecks={preview && pending ? (preview.account.length === 0 ? [t('skills.edit.account.ok')] : preview.account.map(checkText)) : []}
         accountNote={pending ? t('skills.edit.account.note') : undefined}
+        error={isBuf(slot) && selected && message ? message : undefined}
+        checksHidden={!preview}
+        accountChecksHidden={!pending}
       />
     </div>
   );

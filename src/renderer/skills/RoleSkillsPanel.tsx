@@ -2,12 +2,10 @@
 // skills with a one-click Disconnect (8 s Undo, announced), a token estimate, and "Add skill" with one-click Connect. Each click writes
 // at once; there is no Save. The look is the design system's `RoleSkillsPanel`; this holds the reads and the writes.
 import { useLayoutEffect, useMemo, useState } from 'react';
-import { Banner, RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
+import { RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
 import { MAX_SKILLS_PER_ROLE, isSkillName, parseRef } from '../../shared/skills';
 import { LooksContext } from '../look-context';
 import { LookAvatar } from '../LookAvatar';
-import { ClashPlate } from './parts';
-import { PackageSlot } from './slot';
 import type { AssignedSkill, ConnectResult, DisconnectResult, RoleSkills } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
 import { t } from '../../shared/strings';
@@ -276,61 +274,52 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
           onAction: () => (c.blocked ? onOpenSkill(c.item.key, { check: true }) : c.problem ? onOpenSkill(c.item.key) : void connect(c)),
         }))}
         addEmptyText={query.trim() ? t('skills.empty.noMatch') : t('skills.panel.add.none')}
-      />
-      {/* The pieces below stay as before the port: the package's panel has no slot for them yet (design-system issue 27). */}
-      {ready && (
-        <PackageSlot root=".ds-dialog__title" place="start">
-          <span aria-hidden="true" className="skills-role-avatar">
+        titleAvatar={
+          ready ? (
             <LooksContext.Provider value={{ orgId, openLook: null }}>
               <LookAvatar look={info?.look ?? null} name={name} size={28} plain target={info?.isCos ? { kind: 'cos' } : { kind: 'department', id: roleId }} />
             </LooksContext.Provider>
-          </span>
-        </PackageSlot>
-      )}
-      {ready && drift.length > 0 && (
-        <PackageSlot key={closed || fileProblem ? 'noted' : 'plain'} root=".ds-role-skills" anchor={closed || fileProblem ? '.ds-banner' : undefined} place={closed || fileProblem ? 'after' : 'start'}>
-          <Banner
-            tone="warning"
-            role="status"
-            heading={t('skills.panel.drift')}
-            actionLabel={t('skills.panel.drift.fix')}
-            onAction={() => !readOnly && void fixDrift()}
-            actionBusy={busy === 'drift'}
-            secondaryLabel={t('skills.panel.drift.ask')}
-            onSecondary={() => void sendToCos(t('cos.msg.skillDrift', { department: codeSpan(name), agent: codeSpan(agent), detail: codeSpan(driftDetail(drift)) }), false)}
-          >
-            {driftDetail(drift)}
-          </Banner>
-        </PackageSlot>
-      )}
-      {ready && (clash || large) && (
-        <PackageSlot root=".ds-role-skills" anchor=".ds-role-skills__section:last-of-type > h3 + *" place="after">
-          {clash && (
-            <ClashPlate
-              text={t('skills.clash.text', { name: clash.name, suggested: clash.suggested })}
-              value={clash.value}
-              error={clash.error}
-              inputLabel={t('skills.clash.name')}
-              useLabel={t('skills.clash.use')}
-              copyLabel={t('skills.clash.copy', { name: clash.value.trim() || clash.suggested })}
-              onChange={(value) => setClash({ ...clash, value, error: undefined })}
-              onUse={() => void resolveClash(true)}
-              onCopy={() => void resolveClash(false)}
-            />
-          )}
-          {large && (
-            <Banner tone="warning" role="alert" actionLabel={t('skills.apply.continue')} onAction={() => !busy && void connect(large, { confirmLarge: true })} secondaryLabel={t('skills.cancel')} onSecondary={() => setLarge(null)}>
-              {t('skills.large.ask', { size: sizeText(large.item.skill.sizeBytes) })}
-            </Banner>
-          )}
-        </PackageSlot>
-      )}
-      {ready && (
-        <PackageSlot root=".ds-role-skills" place="end">
-          {error && <p className="skills-plate-error" role="alert">{error}</p>}
-          <p className="skills-note-line">{t('skills.panel.note')}</p>
-        </PackageSlot>
-      )}
+          ) : undefined
+        }
+        drift={
+          ready && drift.length > 0
+            ? {
+                text: driftDetail(drift),
+                heading: t('skills.panel.drift'),
+                actionLabel: t('skills.panel.drift.fix'),
+                onAction: () => !readOnly && void fixDrift(),
+                busy: busy === 'drift',
+                secondaryLabel: t('skills.panel.drift.ask'),
+                onSecondary: () => void sendToCos(t('cos.msg.skillDrift', { department: codeSpan(name), agent: codeSpan(agent), detail: codeSpan(driftDetail(drift)) }), false),
+              }
+            : undefined
+        }
+        clash={
+          ready && clash
+            ? {
+                text: t('skills.clash.text', { name: clash.name, suggested: clash.suggested }),
+                name: { label: t('skills.clash.name'), value: clash.value, error: clash.error, onChange: (value: string) => setClash({ ...clash, value, error: undefined }) },
+                useLabel: t('skills.clash.use'),
+                copyLabel: t('skills.clash.copy', { name: clash.value.trim() || clash.suggested }),
+                onUse: () => void resolveClash(true),
+                onCopy: () => void resolveClash(false),
+              }
+            : undefined
+        }
+        large={
+          ready && large
+            ? {
+                text: t('skills.large.ask', { size: sizeText(large.item.skill.sizeBytes) }),
+                actionLabel: t('skills.apply.continue'),
+                onAction: () => !busy && void connect(large, { confirmLarge: true }),
+                cancelLabel: t('skills.cancel'),
+                onCancel: () => setLarge(null),
+              }
+            : undefined
+        }
+        error={ready && error ? error : undefined}
+        footerNote={ready ? t('skills.panel.note') : undefined}
+      />
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>

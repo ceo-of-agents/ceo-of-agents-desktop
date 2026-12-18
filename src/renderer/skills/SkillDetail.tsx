@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import {
   Banner,
   Button,
@@ -13,6 +13,7 @@ import {
   SkillFacts,
   SkillFiles,
   SkillSection,
+  SkillSuggestions,
   type FileTreeNode,
 } from '@ceo-of-agents/design-system';
 import type { SkillDetail as SkillDetailData, SkillFileRead } from '../../shared/skills-api';
@@ -23,6 +24,7 @@ import { ipcReason } from '../logic';
 import { isWindows } from '../platform';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../markdown-safety';
+import { Tooltip } from '../ui/Tooltip';
 import { SkillEditor } from './SkillEditor';
 import { CopyIntoOrgDialog } from './CopyIntoOrgDialog';
 import { OrgTile, RoleAvatar, skillChips } from './parts';
@@ -42,6 +44,7 @@ import {
   rolesOf,
   shortFingerprint,
   sizeText,
+  stampText,
   suggestionsFor,
   toolNeeds,
   tokensText,
@@ -64,11 +67,16 @@ export interface DetailProps {
   onBack(): void;
   onConnect(item: SkillItem): void;
   onNotify: Notify;
+  /** The editor is open (the view's top strip then reads "Back to the skill"). */
+  editing: boolean;
+  onEditingChange(editing: boolean): void;
+  /** The editor puts its "leave" here: the top strip calls it, and it asks first when there are unsaved edits. */
+  leaveEditorRef: MutableRefObject<(() => void) | null>;
 }
 
 const cosNameOf = (org: OrgData | undefined): string => org?.chart?.cos.displayName || t('cos.role');
 
-export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotify }: DetailProps) {
+export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotify, editing, onEditingChange, leaveEditorRef }: DetailProps) {
   const { orgs } = data;
   const [detail, setDetail] = useState<SkillDetailData | null | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
@@ -77,10 +85,12 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [allowOpen, setAllowOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [confirmPending, setConfirmPending] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [required, setRequired] = useState<string[] | null>(null);
+
+  // Leaving the detail (back to the list, or the skill is gone) ends the edit state of the view's strip.
+  useEffect(() => () => onEditingChange(false), [onEditingChange]);
 
   useEffect(() => {
     let live = true;
@@ -121,7 +131,6 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const isDraft = item.source.kind === 'org-draft';
   const problems = skill.problems;
   const openAccount = () => void api().openExternal(CLAUDE_AI_SKILLS_URL);
-  const scrollToCheck = () => checkRef.current?.scrollIntoView?.({ block: 'start' });
 
   const sendToCos = (orgId: string, text: string) =>
     api()
@@ -313,7 +322,8 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
       <SkillEditor
         item={item}
         onNotify={onNotify}
-        onClose={() => setEditing(false)}
+        leaveRef={leaveEditorRef}
+        onClose={() => onEditingChange(false)}
         onSaved={() => {
           data.reloadSource(item.source.id);
           if (item.source.orgId) data.reloadOrg(item.source.orgId);
@@ -337,14 +347,23 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
         actions={
           <>
             {editable && (
-              <Button disabled={org?.skills?.closed === true} onClick={() => setEditing(true)}>
+              <Button disabled={org?.skills?.closed === true} onClick={() => onEditingChange(true)}>
                 {t('skills.edit')}
               </Button>
             )}
-            {connectable && (
-              <Button variant={connectPrimary ? 'primary' : 'quiet'} onClick={() => (blocked ? scrollToCheck() : onConnect(item))} disabled={problems.length > 0}>
-                {blocked ? t('skills.checkFirst') : t('skills.connect')}
+            {connectable && !blocked && (
+              <Button variant={connectPrimary ? 'primary' : 'quiet'} onClick={() => onConnect(item)} disabled={problems.length > 0}>
+                {t('skills.connect')}
               </Button>
+            )}
+            {connectable && blocked && (
+              <Tooltip label={t('skills.connect.blocked')} placement="top">
+                <span className="skills-blocked" tabIndex={0}>
+                  <Button variant="quiet" disabled aria-label={t('skills.connect.blockedLabel', { name: skill.name })}>
+                    {t('skills.connect')}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
             {isDraft && (
               <>
@@ -459,8 +478,12 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
 
         {item.copy && (
           <SkillSection title={t('skills.section.origin')}>
-            <p>{t('skills.origin.copied', { origin: originLabel(item.copy.origin.ref), date: item.copy.copied })}</p>
-            {item.copy.origin.version && <p className="skills-note-line">{t('skills.origin.version', { version: item.copy.origin.version })}</p>}
+            <p title={item.copy.copied}>{t('skills.origin.copied', { origin: originLabel(item.copy.origin.ref), date: stampText(item.copy.copied) })}</p>
+            {item.copy.origin.version && (
+              <p className="skills-note-line" title={item.copy.origin.version}>
+                {t('skills.origin.version', { version: stampText(item.copy.origin.version, true) })}
+              </p>
+            )}
             {markers.length === 0 && item.copy.fork?.originalAvailable !== false && <p>{t('skills.fork.same')}</p>}
             {item.copy.fork?.originalAvailable === false && <p className="skills-note-line">{t('skills.fork.unavailable')}</p>}
             {markers.length > 0 && (
@@ -475,31 +498,25 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
 
         {suggestions.length > 0 && (
           <SkillSection title={t('skills.section.suggested')}>
-            <ul className="skills-suggest">
-              {suggestions.map((s) => {
+            <SkillSuggestions
+              label={t('skills.section.suggested')}
+              suggestions={suggestions.map((s) => {
                 const names = roleName(orgs, s.orgId, s.roleId);
                 const o = orgs.find((x) => x.id === s.orgId);
                 const role = o ? rolesOf(o).find((r) => r.roleId === s.roleId) : undefined;
-                return (
-                  <li key={`${s.orgId}|${s.roleId}`} className="skills-suggest-row">
-                    {role && <RoleAvatar role={role} />}
-                    <span className="skills-suggest-text">
-                      <span>{t('skills.roleIn', { role: names.role, org: names.org })}</span>
-                      <span className="skills-note-line">{s.reason}</span>
-                    </span>
-                    {blocked ? (
-                      <Button size="sm" onClick={scrollToCheck}>
-                        {t('skills.checkFirst')}
-                      </Button>
-                    ) : (
-                      <Button size="sm" aria-label={t('skills.suggest.connectLabel', { role: names.role, org: names.org })} loading={busy === `sug|${s.orgId}|${s.roleId}`} disabled={busy !== null} onClick={() => void connectSuggestion(s.orgId, s.roleId)}>
-                        {t('skills.suggest.connect')}
-                      </Button>
-                    )}
-                  </li>
-                );
+                return {
+                  id: `${s.orgId}|${s.roleId}`,
+                  avatar: role ? <RoleAvatar role={role} /> : undefined,
+                  title: t('skills.roleIn', { role: names.role, org: names.org }),
+                  reason: s.reason,
+                  actionLabel: t('skills.suggest.connect'),
+                  actionAriaLabel: blocked ? t('skills.connect.blockedLabel', { name: skill.name }) : t('skills.suggest.connectLabel', { role: names.role, org: names.org }),
+                  onAction: () => void connectSuggestion(s.orgId, s.roleId),
+                  busy: busy === `sug|${s.orgId}|${s.roleId}`,
+                  disabled: blocked || busy !== null,
+                };
               })}
-            </ul>
+            />
           </SkillSection>
         )}
 
@@ -586,7 +603,7 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
             label={t('skills.section.about')}
             facts={[
               { id: 'location', label: t('skills.about.location'), value: item.source.kind === 'personal' ? t('skills.about.account') : item.source.root ? `${item.source.root}/${item.folder}` : t('skills.about.account'), code: item.source.kind !== 'personal' && !!item.source.root },
-              ...(skill.updatedAt ? [{ id: 'updated', label: t('skills.about.updated'), value: skill.updatedAt.slice(0, 10) }] : []),
+              ...(skill.updatedAt ? [{ id: 'updated', label: t('skills.about.updated'), value: stampText(skill.updatedAt) }] : []),
               { id: 'size', label: t('skills.about.size'), value: sizeText(skill.sizeBytes) },
               { id: 'tokens', label: t('skills.about.tokensLabel'), value: tokensText(skill.tokenEstimate) },
               ...(skill.hash ? [{ id: 'fingerprint', label: t('skills.about.fingerprint'), value: shortFingerprint(skill.hash), code: true }] : []),
@@ -662,7 +679,7 @@ function Content({ detail }: { detail: SkillDetailData | null | undefined }) {
   return (
     <SkillSection title={t('skills.section.content')}>
       {detail === undefined && <LoadingView layout="rows" label={t('loading')} count={2} />}
-      {detail === null && <p className="skills-note-line">{t('skills.content.unavailable')}</p>}
+      {detail === null && <p className="skills-note-line">{t('skills.content.unavailable', { action: t(isWindows() ? 'skills.reveal.win' : 'skills.reveal.mac') })}</p>}
       {detail && (
         <SkillContent
           toggleLabel={t('skills.content.asText')}
