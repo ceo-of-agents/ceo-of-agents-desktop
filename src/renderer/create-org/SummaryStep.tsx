@@ -3,7 +3,7 @@ import { WizardSummary, type SummaryItem, type SummarySection, type SummaryTodos
 import { t } from '../../shared/strings';
 import { questionKey, summaryRows, todos, type StepId, type SummaryRow, type Todo } from '../create-org-logic';
 import { stepLabelKey } from '../create-org-flow';
-import { ChoiceField } from './fields';
+import { singleChoiceProps } from './fields';
 import type { StepProps } from './types';
 
 /** One question and its answer (a deferred answer shows the "Later" chip). */
@@ -29,21 +29,19 @@ export const summaryTodos = (list: Todo[]): SummaryTodos => ({
 export function SummaryStep({ draft, data, errors, update, onEdit }: StepProps & { onEdit(step: StepId): void }) {
   const blocks = summaryRows(draft, data).filter((b) => b.step !== 'summary');
   return (
-    <>
-      <WizardSummary
-        laterLabel={t('createOrg.later')}
-        laterNote={t('createOrg.deferred')}
-        sections={blocks.map((b) => summarySection(b.step, t(stepLabelKey(b.step)), b.rows, () => onEdit(b.step)))}
-        todos={summaryTodos(todos(draft))}
-      />
-      <ChoiceField
-        k="enable_plugin"
-        errors={errors}
-        columns={2}
-        value={draft.enablePlugin === null ? null : draft.enablePlugin ? 'yes' : 'no'}
-        options={[{ value: 'yes', label: t('createOrg.o.yes') }, { value: 'no', label: t('createOrg.o.no') }]}
-        onChange={(v) => update((d) => void (d.enablePlugin = v === 'yes'))}
-      />
-    </>
+    <WizardSummary
+      laterLabel={t('createOrg.later')}
+      laterNote={t('createOrg.deferred')}
+      sections={blocks.map((b) => summarySection(b.step, t(stepLabelKey(b.step)), b.rows, () => onEdit(b.step)))}
+      todos={summaryTodos(todos(draft))}
+      addon={singleChoiceProps({
+        k: 'enable_plugin',
+        errors,
+        columns: 2,
+        value: draft.enablePlugin === null ? null : draft.enablePlugin ? 'yes' : 'no',
+        options: [{ value: 'yes', label: t('createOrg.o.yes') }, { value: 'no', label: t('createOrg.o.no') }],
+        onChange: (v) => update((d) => void (d.enablePlugin = v === 'yes')),
+      })}
+    />
   );
 }

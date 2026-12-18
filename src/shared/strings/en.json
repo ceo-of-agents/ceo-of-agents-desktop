@@ -1123,6 +1123,7 @@
   "createOrg.folderNeeded": "Choose a folder first.",
   "createOrg.gates.action": "Action",
   "createOrg.gates.meaning": "What it means",
+  "createOrg.gates.keep": "Keep as is",
   "createOrg.checklist": "What was set up",
   "createOrg.folderLabel": "Folder",
   "createOrg.failedBanner": "The setup stopped before it finished.",

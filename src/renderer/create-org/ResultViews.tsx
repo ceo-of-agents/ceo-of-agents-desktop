@@ -1,6 +1,6 @@
 // The done state (spec section 9) and the error state (section 10) of "Create a new org": the design system's screens, fed with what the setup reported.
 import { useState } from 'react';
-import { CreateOrgAsking, CreateOrgDone, CreateOrgFailed, Disclosure, type DoneItem } from '@ceo-of-agents/design-system';
+import { CreateOrgAsking, CreateOrgDone, CreateOrgFailed, type DoneItem } from '@ceo-of-agents/design-system';
 import type { SetupFacts } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { INSTALL_COMMAND, initFleetCommand } from '../create-org-run';
@@ -27,13 +27,6 @@ interface DoneProps {
   skills: BringSkillsProps;
 }
 
-/**
- * The package's done view always draws "Bring your skills" (its `skills` prop cannot be left out) and shows its details as plain code.
- * While the setup is incomplete, or with no skills data, the section is hidden (`co-done-plain`) and the placeholder below is never seen;
- * the details are drawn here as Markdown. Both go away when the package makes the section optional and the details rich (design-system issue 37).
- */
-const HIDDEN_SKILLS: BringSkills['skills'] = { title: t('createOrg.done.skills.heading'), hint: t('createOrg.done.skills.hint'), importFolderLabel: t('createOrg.done.skills.folder'), importLinkLabel: t('createOrg.done.skills.link') };
-
 export function DoneView({ skills, ...p }: Omit<DoneProps, 'skills'> & { skills?: BringSkillsProps }) {
   return skills ? <DoneWithSkills {...p} skills={skills} /> : <DoneBody {...p} bring={null} />;
 }
@@ -44,40 +37,36 @@ function DoneWithSkills({ skills, ...p }: DoneProps) {
 
 function DoneBody({ name, cosName, folder, facts, todoCount, message, error, opening, onOpen, onSend, bring }: Omit<DoneProps, 'skills'> & { bring: BringSkills | null }) {
   // The plugin is not enabled or nothing was committed: the wizard may still be waiting for an answer (the app cannot read its
-  // questions), so its last message stays visible with the reply box.
+  // questions), so its last message stays visible with the reply box, and "Bring your skills" is left out.
   const incomplete = !facts.pluginEnabled || !facts.commit;
   const [reply, setReply] = useState('');
   const showSkills = bring !== null && !incomplete;
   return (
     <>
-      <div className={showSkills ? undefined : 'co-done-plain'}>
-        <CreateOrgDone
-          title={t('createOrg.ready', { name })}
-          checklistLabel={t('createOrg.checklist')}
-          items={[
-            item('hq', 'done', t('createOrg.done.hq', { folder })),
-            facts.pluginEnabled ? item('plugin', 'done', t('createOrg.done.plugin')) : item('plugin', 'action', t('createOrg.done.pluginNo'), INSTALL_COMMAND),
-            facts.commit ? item('saved', 'done', t('createOrg.done.saved', { commit: facts.commit })) : item('saved', 'action', t('createOrg.done.savedNo')),
-            item('todos', 'done', t('createOrg.done.todos', { count: todoCount })),
-          ]}
-          skills={showSkills ? bring.skills : HIDDEN_SKILLS}
-          openLabel={t('createOrg.openCos', { cosName })}
-          openLoadingLabel={t('createOrg.opening')}
-          opening={opening}
-          onOpen={onOpen}
-          openError={error ?? undefined}
-          detailsLabel={t('createOrg.details')}
-        />
-      </div>
-      {!incomplete && message && (
-        <div className="co-run-extra">
-          <Disclosure label={t('createOrg.details')}>
+      <CreateOrgDone
+        title={t('createOrg.ready', { name })}
+        checklistLabel={t('createOrg.checklist')}
+        items={[
+          item('hq', 'done', t('createOrg.done.hq', { folder })),
+          facts.pluginEnabled ? item('plugin', 'done', t('createOrg.done.plugin')) : item('plugin', 'action', t('createOrg.done.pluginNo'), INSTALL_COMMAND),
+          facts.commit ? item('saved', 'done', t('createOrg.done.saved', { commit: facts.commit })) : item('saved', 'action', t('createOrg.done.savedNo')),
+          item('todos', 'done', t('createOrg.done.todos', { count: todoCount })),
+        ]}
+        skills={showSkills ? bring.skills : undefined}
+        openLabel={t('createOrg.openCos', { cosName })}
+        openLoadingLabel={t('createOrg.opening')}
+        opening={opening}
+        onOpen={onOpen}
+        openError={error ?? undefined}
+        detailsLabel={t('createOrg.details')}
+        details={
+          !incomplete && message ? (
             <div className="text md">
               <Markdown text={message} />
             </div>
-          </Disclosure>
-        </div>
-      )}
+          ) : undefined
+        }
+      />
       {incomplete && message && (
         <CreateOrgAsking
           title={t('createOrg.lastMessage')}

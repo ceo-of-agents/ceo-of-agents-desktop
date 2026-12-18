@@ -4,9 +4,8 @@ import { CreateOrgStep } from '../../src/renderer/create-org/CreateOrgStep';
 import { FolderStep } from '../../src/renderer/create-org/FolderStep';
 import { DoneView, FailedView } from '../../src/renderer/create-org/ResultViews';
 import { RunView } from '../../src/renderer/create-org/RunView';
-import { StepList } from '../../src/renderer/create-org/StepList';
 import { Sidebar, Welcome } from '../../src/renderer/Sidebar';
-import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, STEP_IDS, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
+import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
 import { EMPTY_FACTS, type SetupData } from '../../src/shared/setup';
 import { isWindows } from '../../src/renderer/platform';
 import { t } from '../../src/shared/strings';
@@ -129,20 +128,6 @@ describe('summary', () => {
     expect(html).toContain(t('createOrg.todos', { count: 1 }));
     expect(html).toContain(t('createOrg.deferred'));
     expect(html).not.toMatch(/checked=""/);
-  });
-});
-
-describe('step list', () => {
-  const html = (frozen: boolean) => renderToStaticMarkup(<StepList steps={stepsFor(emptyDraft())} current="about" done={['name-id']} attention={['purpose-level']} visited={['language-profile', 'purpose-level', 'name-id', 'about']} frozen={frozen} onGo={noop} />);
-  it('marks the current step, done with a check and attention with a bang', () => {
-    const h = html(false);
-    expect(h.match(/aria-current="step"/g)).toHaveLength(1);
-    expect(h).toContain(t('createOrg.needsAttention'));
-    expect(h).toContain(t('prereq.status.done'));
-    for (const s of STEP_IDS) expect(h).toContain(t(`createOrg.step.${s}`));
-  });
-  it('steps not visited yet are aria-disabled', () => {
-    expect(html(false).match(/aria-disabled="true"/g)?.length).toBeGreaterThan(5);
   });
 });
 

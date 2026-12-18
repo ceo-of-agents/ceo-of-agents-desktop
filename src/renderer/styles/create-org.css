@@ -1,67 +1,15 @@
-/* "Create a new org": the full-window view. The question steps are the design system's wizard; the screens it has no shell for yet
-   (Get ready, the run, the result) sit in the app's own strip, stage bar and step list below. Tokens only (tokens.css). */
+/* "Create a new org": the full-window view. Every screen (the questions, Get ready, the run, the result) is the design system's wizard;
+   what stays here is the frame that opens and closes it and the window-button inset of its strip. Tokens only (tokens.css). */
 
 /* ---------- the frame ---------- */
 .co-view { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--bg); --enter-scale: var(--scale-modal); }
 .co-view[data-state='open'] { animation: coa-enter var(--fade) var(--ease-appear) both; }
 .co-view[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; pointer-events: none; }
-.co-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.co-strip {
-  flex: none; display: flex; align-items: center; height: var(--h-topbar); padding: 0 var(--sp-4) 0 88px; gap: var(--sp-4);
-  border-bottom: 1px solid var(--line); -webkit-app-region: drag;
-}
-.co-strip h2 { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; }
-.co-body { flex: 1; min-height: 0; display: flex; }
-
-/* the step list: 220 px */
-.co-side { width: 220px; flex: none; padding: var(--sp-5) var(--sp-3) 0; border-right: 1px solid var(--line); overflow-y: auto; }
-.co-steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.co-steps-list li { position: relative; }
-.co-step-row {
-  position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; min-height: 32px; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-s); background: transparent;
-  color: var(--text-2); font: 400 var(--fs-ui) / var(--lh-ui) var(--sans); text-align: left; cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-draw), color var(--dur-fast) var(--ease-draw);
-}
-.co-step-row:hover:not([aria-disabled='true']) { background: var(--bg-hover); color: var(--text); }
-.co-step-row[aria-disabled='true'] { cursor: default; }
-.co-step-row:focus-visible { outline-offset: -2px; }
-.co-step-row.current, .co-step-row.attention { color: var(--text); }
-.co-step-row.current { font-weight: 500; }
-.co-step-row.current::before { content: ''; position: absolute; left: calc(-1 * var(--sp-3)); top: 50%; margin-top: -10px; width: 3px; height: 20px; border-radius: 0 2px 2px 0; background: var(--paper); }
-.co-step-check { flex: none; color: var(--text-2); }
-.co-bang { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--status-degraded); color: var(--ink); font: 700 10px / 14px var(--sans); text-align: center; }
-
-/* the main column: it scrolls; the screens bring their own width and padding */
-.co-main { flex: 1; min-width: 0; overflow-y: auto; }
 
 /* The window has no native title bar: the design system's strip leaves room for the window buttons and drags the window (the package has no inset yet). */
 .co-view .ds-wizard__strip { padding-left: calc(var(--space-72) + var(--space-16)); -webkit-app-region: drag; }
 [data-platform='win32'] .co-view .ds-wizard__strip { padding-left: var(--space-12); }
 
 /* ---------- parts the design system has no component for ---------- */
-/* a group heading inside a step, with its help line */
-.co-subhead { display: flex; flex-direction: column; gap: var(--space-4); }
-.co-subhead h3 { margin: 0; font: var(--font-ui-strong); letter-spacing: var(--tracking-ui); }
-.co-subhead p, .co-help { margin: 0; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
-/* the existing-system step: plain text blocks */
-.co-lead { margin: 0; font: var(--font-body); letter-spacing: var(--tracking-body); }
-.co-text { display: flex; flex-direction: column; gap: var(--space-8); }
-.co-text ul { margin: 0; padding-left: var(--space-20); font: var(--font-ui); letter-spacing: var(--tracking-ui); }
 .co-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
-/* the done view without "Bring your skills" (setup incomplete, or no skills data): the package cannot leave the section out */
-.co-done-plain .ds-wizard-done__skills { display: none; }
-/* the run: what follows the asking screen (permission cards, the steps), aligned with it */
-.co-run-extra { display: flex; flex-direction: column; gap: var(--space-16); box-sizing: border-box; max-width: var(--size-settings-content); padding: 0 var(--space-gutter) var(--space-24); }
 .co-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
-
-/* Windows has a native title bar: no room to leave for the macOS window buttons. */
-[data-platform='win32'] .co-strip { padding-left: var(--sp-6); }
-
-/* ---------- the stage bar: Get ready, Describe your company, Build, Meet your chief of staff ---------- */
-.co-stages { flex: none; list-style: none; margin: 0; padding: var(--sp-3) var(--sp-5); display: flex; gap: var(--sp-6); border-bottom: 1px solid var(--line); overflow-x: auto; }
-.co-stage { display: flex; align-items: baseline; gap: var(--sp-2); white-space: nowrap; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-2); }
-.co-stage-n { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--connector); font: 600 11px / 1 var(--sans); }
-.co-stage.current { color: var(--text); font-weight: 600; }
-.co-stage.current .co-stage-n { border-color: var(--teal); color: var(--teal); }
-.co-stage.done .co-stage-n { border-color: var(--status-ok); background: var(--status-ok); color: var(--ink); }
-.co-stage-time { color: var(--text-2); font-weight: 400; }

@@ -123,8 +123,7 @@ describe('Bring your skills on the done screen', () => {
     ['plugin not enabled', { ...EMPTY_FACTS, commit: 'a1b2c3d' }],
   ])('is hidden while the setup is incomplete (%s)', async (_n, facts) => {
     await mount(makeData(['alpha']), facts);
-    expect(host.querySelector('.co-done-plain')).not.toBeNull();
-    expect(host.querySelector('.ds-wizard-done__skills')?.closest('.co-done-plain')).not.toBeNull();
+    expect(host.querySelector('.ds-wizard-done__skills')).toBeNull();
   });
 
   it('shows the skills already on the account and Connect… registers the org, then opens the connect dialog', async () => {

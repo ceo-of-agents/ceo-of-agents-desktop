@@ -44,7 +44,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const hiddenSkills = () => host.querySelector('.co-done-plain') !== null;
+const hiddenSkills = () => host.querySelector('.ds-wizard-done__skills') === null;
 
 describe('create-org done and asking behaviour', () => {
   it('Bring your skills is hidden while the setup is incomplete and when no skills are given, shown otherwise', () => {

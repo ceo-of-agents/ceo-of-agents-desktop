@@ -2,7 +2,7 @@
 // text inputs, "Answer later" and selects. All of them are the design system's own parts; this file only maps the wizard's
 // questions (strings, answers, errors) onto them. Nothing here preselects an answer.
 import type { ReactNode } from 'react';
-import { Banner, Checkbox, ChoiceCards, FormField, Select, TextInput, Textarea, type ChoiceOption, type FormFieldControlProps } from '@ceo-of-agents/design-system';
+import { Banner, Checkbox, ChoiceCards, FormField, Select, TextInput, Textarea, type ChoiceCardsProps, type ChoiceOption, type FormFieldControlProps } from '@ceo-of-agents/design-system';
 import { LANGUAGES } from '../../shared/languages';
 import { t } from '../../shared/strings';
 import { helpKey, questionKey, type Deferrable } from '../create-org-logic';
@@ -112,28 +112,33 @@ interface CardsProps extends Omit<FieldProps, 'children' | 'input' | 'list' | 'l
   columns?: 2;
 }
 
-/** Choice cards with the question as the legend and the error line under them. */
-function Cards({ k, q = k, errors, canWait, options, columns, multiple, value, onChange }: CardsProps & { multiple: boolean; value: string[]; onChange(v: string[]): void }) {
+/** The props of choice cards: the question as the legend, its help and the error line under them. */
+export function choiceCardsProps({ k, q = k, errors, canWait, options, columns, multiple, value, onChange }: CardsProps & { multiple: boolean; value: string[]; onChange(v: string[]): void }): ChoiceCardsProps {
   const error = errors[k];
-  return (
-    <FormField variant="inline" label="" data-invalid={error ? 'true' : undefined} error={error ? t(error) : undefined}>
-      <ChoiceCards
-        legend={`${t(questionKey(q))}${canWait ? ` ${t('createOrg.canWait')}` : ''}`}
-        help={helpText(q, undefined, false) || undefined}
-        multiple={multiple}
-        columns={columns ?? 1}
-        options={cardOptions(options)}
-        value={value}
-        onChange={onChange}
-      />
-    </FormField>
-  );
+  return {
+    legend: `${t(questionKey(q))}${canWait ? ` ${t('createOrg.canWait')}` : ''}`,
+    help: helpText(q, undefined, false) || undefined,
+    error: error ? t(error) : undefined,
+    multiple,
+    columns: columns ?? 1,
+    options: cardOptions(options),
+    value,
+    onChange,
+  };
+}
+
+/** Choice cards. */
+function Cards(p: CardsProps & { multiple: boolean; value: string[]; onChange(v: string[]): void }) {
+  return <ChoiceCards {...choiceCardsProps(p)} />;
 }
 
 interface ChoiceProps extends CardsProps {
   value: string | null;
   onChange(v: string): void;
 }
+
+/** The props of single-choice cards (for a part that draws them itself). */
+export const singleChoiceProps = ({ value, onChange, ...p }: ChoiceProps): ChoiceCardsProps => choiceCardsProps({ ...p, multiple: false, value: value === null ? [] : [value], onChange: (v) => v[0] !== undefined && onChange(v[0]) });
 
 export function ChoiceField({ value, onChange, ...p }: ChoiceProps) {
   return <Cards {...p} multiple={false} value={value === null ? [] : [value]} onChange={(v) => v[0] !== undefined && onChange(v[0])} />;
@@ -240,14 +245,4 @@ export function LanguageField({ k, q = k, errors, value, onChange }: { k: string
 /** A notice from the wizard. */
 export function Notice({ children }: { children: ReactNode }) {
   return <Banner tone="neutral">{children}</Banner>;
-}
-
-/** A group of questions without a label of its own (the wizard's questions under one heading), with its help line. */
-export function Subhead({ children, help, id }: { children: ReactNode; help?: string; id?: string }) {
-  return (
-    <div className="co-subhead">
-      <h3 id={id}>{children}</h3>
-      {help && <p>{help}</p>}
-    </div>
-  );
 }

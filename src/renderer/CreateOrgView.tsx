@@ -11,8 +11,6 @@ import { ExistingStep, type NotesProblem } from './create-org/steps-existing';
 import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
-import { StageBar } from './create-org/StageBar';
-import { StepList } from './create-org/StepList';
 import { GetReadyFailure, GetReadyLoading, Prereqs } from './Prereqs';
 import { pluginFailedKey, type PluginFailCode } from './requirements-logic';
 import { readSetupDataWithInstall } from './setup-plugin-check';
@@ -23,7 +21,6 @@ import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } f
 import type { Notify } from './skills/skills-logic';
 import type { SkillsData } from './skills/useSkillsData';
 import { initialState, isBlocking, reducer, threadKey } from './logic';
-import { BackButton } from './ui/BackButton';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
 
@@ -215,8 +212,9 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   // ---- moving between steps
   const focusFirstInvalid = () =>
     requestAnimationFrame(() => {
-      const field = ref.current?.querySelector<HTMLElement>('[data-invalid="true"]');
-      field?.querySelector<HTMLElement>('input, textarea, select, button')?.focus();
+      const field = ref.current?.querySelector<HTMLElement>('[data-invalid="true"], [aria-invalid="true"]');
+      const control = 'input, textarea, select, button';
+      (field?.matches(control) ? field : field?.querySelector<HTMLElement>(control))?.focus();
     });
 
   const go = (step: StepId) => {
@@ -417,7 +415,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   const showList = ready && draft.mode !== null;
   const stage = currentStage({ ready, running: run !== null, phase: phase ?? null });
 
-  /** The screens that are not a question step (Get ready, the run, the result): the design system has no wizard shell for them yet, so the strip, stage bar and step list stay the app's. */
+  /** The screens that are not a question step (Get ready, the run, the result): they sit in the wizard shell's stage variant. */
   let main;
   if (!ready) {
     const readyTitle = { title: t('createOrg.prereqTitle'), subtitle: t('createOrg.prereqText') };
@@ -466,31 +464,37 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   const atStart = current === steps[0];
   const stepTitle = current === 'summary' || current === 'x-summary' ? t('createOrg.summaryTitle') : current === 'folder' ? t('createOrg.folderTitle') : t(stepLabelKey(current));
   const announcement = announce.text + (announce.n % 2 === 1 ? '\u200b' : '');
+  const asQuestion = ready && !run && data !== null;
+  // The shell is the same for every screen: the question steps are its steps, the others (Get ready, the run, the result) its stage variant.
+  const shell = {
+    title: t('createOrg.title'),
+    backLabel: t('view.back'),
+    onBack: requestClose,
+    stagesLabel: t('createOrg.stages'),
+    stages: stageList,
+    stepsLabel: showList ? t('createOrg.stepsLabel') : undefined,
+    steps: showList ? stepList : undefined,
+    onStepSelect: (s: string) => {
+      setFromSummary(false);
+      go(s as StepId);
+    },
+    announce: announcement,
+    nextLabel: t(nextLabelKey(current, fromSummary)),
+  };
   return (
     <>
       <div ref={ref} className="co-view" data-state={state}>
-        {ready && !run && data ? (
+        {asQuestion ? (
           <CreateOrgWizard
-            title={t('createOrg.title')}
-            backLabel={t('view.back')}
-            onBack={requestClose}
-            stagesLabel={t('createOrg.stages')}
-            stages={stageList}
-            stepsLabel={showList ? t('createOrg.stepsLabel') : undefined}
-            steps={showList ? stepList : undefined}
-            onStepSelect={(s) => {
-              setFromSummary(false);
-              go(s as StepId);
-            }}
+            {...shell}
             counter={listed.includes(current) ? t('createOrg.step', { n: stepNumber(listed, current), total }) : undefined}
             stepTitle={stepTitle}
             stepKey={current}
+            animateStep
             unlock={t(stepUnlockKey(current))}
             notice={notes[current] ? <Notice>{notes[current]}</Notice> : undefined}
-            announce={announcement}
             footerBackLabel={!atStart || fromSummary ? t('createOrg.back') : undefined}
             onFooterBack={back}
-            nextLabel={t(nextLabelKey(current, fromSummary))}
             nextLoadingLabel={t('createOrg.starting')}
             nextLoading={starting}
             onNext={next}
@@ -504,20 +508,9 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
             )}
           </CreateOrgWizard>
         ) : (
-          <div className="co-shell" role="dialog" aria-modal="true" aria-label={t('createOrg.title')}>
-            <header className="co-strip">
-              <BackButton onClick={requestClose} />
-              <h2>{t('createOrg.title')}</h2>
-            </header>
-            <StageBar current={stage} />
-            <div className="co-body">
-              {showList && <StepList steps={listed} current={current} done={done} attention={attentionSteps} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}
-              <div className="co-main">{main}</div>
-            </div>
-            <span className="sr-only" aria-live="polite" key={announce.n}>
-              {announce.text}
-            </span>
-          </div>
+          <CreateOrgWizard {...shell} variant="stage" stepsFrozen={run !== null} stepTitle={t('createOrg.title')} stepKey={run ? (phase ?? 'run') : 'ready'}>
+            {main}
+          </CreateOrgWizard>
         )}
       </div>
       <WizardConfirmDialog

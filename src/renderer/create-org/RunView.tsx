@@ -1,7 +1,7 @@
 // The running state (spec section 8): the real activity line, elapsed time, the milestones that appeared in the folder, the details fold,
 // permission cards of the run and, when the wizard waits for an answer, its message verbatim with a reply box.
 import { useEffect, useState } from 'react';
-import { Button, CreateOrgAsking, CreateOrgRun, Disclosure, PermissionCard } from '@ceo-of-agents/design-system';
+import { CreateOrgAsking, CreateOrgRun, PermissionCard } from '@ceo-of-agents/design-system';
 import type { SetupFacts } from '../../shared/setup';
 import { ASK_USER_QUESTION } from '../../shared/questions';
 import type { PermissionDecision, PermissionRequest, ThreadInfo } from '../../shared/types';
@@ -111,38 +111,29 @@ export function RunView({ name, phase, startedAt, facts, thread, message, permis
     onSend(text);
   };
   return (
-    <>
-      <CreateOrgAsking
-        title={t('createOrg.asking')}
-        message={
-          <div className="text md">
-            <Markdown text={message ?? ''} />
-          </div>
-        }
-        yesLabel={oneClick ? t('createOrg.o.yes') : undefined}
-        noLabel={oneClick ? t('createOrg.o.no') : undefined}
-        onYes={() => send(t('createOrg.o.yes'))}
-        onNo={() => send(t('createOrg.o.no'))}
-        replyLabel={t(oneClick ? 'createOrg.replyOwn' : 'createOrg.reply')}
-        replyHint={t('composer.hint')}
-        sendLabel={t('createOrg.send')}
-        value={reply}
-        onChange={setReply}
-        onSend={() => reply.trim() !== '' && send(reply.trim())}
-      />
-      {cards.length > 0 && <div className="co-run-extra">{cards}</div>}
-      <div className="co-run-extra">
-        <div>
-          <Button variant="quiet" onClick={onStop}>
-            {t('createOrg.stop')}
-          </Button>
+    <CreateOrgAsking
+      title={t('createOrg.asking')}
+      message={
+        <div className="text md">
+          <Markdown text={message ?? ''} />
         </div>
-      </div>
-      {details && (
-        <div className="co-run-extra">
-          <Disclosure label={t('createOrg.details')}>{details}</Disclosure>
-        </div>
-      )}
-    </>
+      }
+      yesLabel={oneClick ? t('createOrg.o.yes') : undefined}
+      noLabel={oneClick ? t('createOrg.o.no') : undefined}
+      onYes={() => send(t('createOrg.o.yes'))}
+      onNo={() => send(t('createOrg.o.no'))}
+      replyLabel={t(oneClick ? 'createOrg.replyOwn' : 'createOrg.reply')}
+      replyHint={t('composer.hint')}
+      sendLabel={t('createOrg.send')}
+      value={reply}
+      onChange={setReply}
+      onSend={() => reply.trim() !== '' && send(reply.trim())}
+      stopLabel={t('createOrg.stop')}
+      onStop={onStop}
+      detailsLabel={t('createOrg.details')}
+      details={details}
+    >
+      {cards}
+    </CreateOrgAsking>
   );
 }

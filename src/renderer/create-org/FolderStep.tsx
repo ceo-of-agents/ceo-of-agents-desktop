@@ -1,5 +1,5 @@
 // Step 13 (spec section 7): where the hq lives. The folder must be empty (only .git or .claude/settings.json inside); the app never overwrites.
-import { FormField, WizardFolder } from '@ceo-of-agents/design-system';
+import { WizardFolder } from '@ceo-of-agents/design-system';
 import type { SetupFolderPick } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { shortList } from '../create-org-flow';
@@ -19,16 +19,10 @@ export function FolderStep({ pick, error, reposGiven, onChoose }: { pick: SetupF
           onChoose={onChoose}
           path={pick?.path}
           pathLabel={t('createOrg.folderLabel')}
-          error={pick ? undefined : (problem ?? undefined)}
+          error={problem ?? undefined}
           entries={pick && !pick.ok ? shown : undefined}
           moreLabel={more > 0 ? t('createOrg.moreEntries', { n: more }) : undefined}
         />
-        {/* The package draws a folder problem only while no path is shown, so one under a chosen path is drawn here. */}
-        {pick && problem && (
-          <FormField variant="inline" label="" error={problem}>
-            {null}
-          </FormField>
-        )}
       </div>
       {reposGiven && <Notice>{t('createOrg.n.reposFolder')}</Notice>}
     </>

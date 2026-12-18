@@ -1,8 +1,8 @@
 // Steps 6 and 7: departments (catalog picks, custom departments, your own agents or skills) and names.
 import { t } from '../../shared/strings';
 import { agentNames, blankCustom, blankOwn, departmentEntries, type DraftOwned } from '../create-org-logic';
-import { Button, WizardEntryCards } from '@ceo-of-agents/design-system';
-import { ChoiceField, DeferField, Field, MultiField, Notice, SelectField, Subhead, TextField, type Errors } from './fields';
+import { Button, WizardEntryCards, WizardHelp, WizardSubhead } from '@ceo-of-agents/design-system';
+import { ChoiceField, DeferField, Field, MultiField, Notice, SelectField, TextField, type Errors } from './fields';
 import type { StepProps } from './types';
 
 const blankOwned = (): DraftOwned => ({ item: '', owner: '' });
@@ -130,7 +130,10 @@ export function NamesStep({ draft, data, errors, update }: StepProps) {
       <TextField k="names.cos" errors={errors} value={draft.names.cos} onChange={(v) => update((d) => void (d.names.cos = v))} />
       {entries.length > 0 && (
         <>
-          <Subhead help={t('createOrg.h.names.departments')}>{t('createOrg.q.names.departments')}</Subhead>
+          <>
+            <WizardSubhead>{t('createOrg.q.names.departments')}</WizardSubhead>
+            <WizardHelp>{t('createOrg.h.names.departments')}</WizardHelp>
+          </>
         </>
       )}
       {entries.map((e) => (
