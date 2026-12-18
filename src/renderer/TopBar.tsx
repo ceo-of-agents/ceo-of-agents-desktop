@@ -1,96 +1,160 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  Icon,
+  HealthPopover,
+  TopBar as ShellTopBar,
+  UsageChip,
+  type AppUpdate,
+  type HealthPopoverProps,
+  type HealthState,
+  type PluginStatus as ShellPluginStatus,
+  type UsageTone,
+} from '@ceo-of-agents/design-system';
 import type { AppUpdateStatus, HealthStatus, PlanUsage, PluginActionState, PluginStatus } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
-import { IgnoredRules } from './IgnoredRules';
-import { LeftoverProcesses } from './LeftoverProcesses';
-import { InlineMarkdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
-import { AlertCircle, Check, Network, PanelRight } from './icons';
-import { Button } from './ui/Button';
-import { Popover } from './ui/Popover';
-import { StatusMark, type StatusState } from './ui/StatusMark';
-import { Tooltip } from './ui/Tooltip';
-import { appUpdateView, healthLabel, leftoverOnly, pluginActions, pluginBadgeView, pluginInstallRetry, shortDateTime } from './logic';
+import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { usageView } from './usage-view';
 
-const MARKS: Record<HealthStatus['color'], StatusState> = { green: 'ok', yellow: 'attention', orange: 'neutral', red: 'error' };
+const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
-function Health({ orgId, health, cosName, askFixPending, onAskFix }: { orgId: string; health: HealthStatus | null; cosName: string; askFixPending: boolean; onAskFix(): void }) {
-  const [open, setOpen] = useState(false);
+/** What the health popover shows, from the hq's health: the lead sentence, sync lines, actions, ignored rules and leftover processes. Null until the health is known. */
+function useHealthProps(
+  orgId: string,
+  health: HealthStatus | null,
+  cosName: string,
+  askFixPending: boolean,
+  onAskFix: () => void,
+  open: boolean,
+  setOpen: (open: boolean) => void,
+): HealthPopoverProps | null {
   const [retrying, setRetrying] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanFailed, setCleanFailed] = useState(false);
+  const [stopping, setStopping] = useState<number | null>(null);
+  const [stopFailed, setStopFailed] = useState<number | null>(null);
   if (!health) return null;
+
   const syncing = health.syncing;
   const label = syncing ? t('health.label.syncing') : leftoverOnly(health) ? t('health.label.leftover') : healthLabel(health.color);
   const needsSync = health.color === 'yellow' && !leftoverOnly(health);
-  return (
-    <div className="health no-drag" ref={wrap}>
-      <button className="health-btn" aria-label={t('health.aria', { label })} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
-        <StatusMark state={syncing ? 'syncing' : MARKS[health.color]} label={label} />
-      </button>
-      <Popover open={open} onClose={() => setOpen(false)} container={wrap} label={t('health.aria', { label })}>
-        <p>{health.sentence}</p>
-        <ul className="muted small">
-          {health.hasRemote && <li>{tn('health.ahead', health.ahead)}</li>}
-          {health.hasRemote && <li>{tn('health.behind', health.behind)}</li>}
-          <li>{health.lastSyncAt ? t('health.lastSync', { time: shortDateTime(health.lastSyncAt) }) : t('health.neverSynced')}</li>
-        </ul>
-        <IgnoredRules orgId={orgId} health={health} cosName={cosName} />
-        <LeftoverProcesses orgId={orgId} health={health} />
-        {(needsSync || health.conflict || health.autoPushFailing || health.color === 'orange') && (
-          <div className="popover-actions">
-            {needsSync && (
-              // One primary per group: with a failing push, "Try again" is the primary and Sync is secondary.
-              <Button variant={health.autoPushFailing ? 'secondary' : 'primary'} loading={health.syncing} loadingLabel={t('health.syncing')} onClick={() => void api().sync(orgId)}>
-                {t('health.sync')}
-              </Button>
-            )}
-            {health.conflict ? (
-              // A conflict needs hands: a retry cannot fix it, so the action asks the chief of staff.
-              // Disabled while the request is queued or its turn runs, so a second click cannot send it twice.
-              <Button
-                variant="primary"
-                loading={askFixPending}
-                loadingLabel={t('waiting.sent', { cosName })}
-                onClick={() => {
-                  setOpen(false);
-                  onAskFix();
-                }}
-              >
-                {t('health.askCos', { cosName })}
-              </Button>
-            ) : (
-              health.autoPushFailing && (
-                <Button
-                  variant="primary"
-                  loading={retrying}
-                  loadingLabel={t('health.tryingAgain')}
-                  onClick={() => {
-                    setRetrying(true);
-                    void api()
-                      .retryPush(orgId)
-                      .catch(() => undefined)
-                      .finally(() => setRetrying(false));
-                  }}
-                >
-                  {t('health.tryAgain')}
-                </Button>
-              )
-            )}
-            {health.color === 'orange' && (
-              <Tooltip label={t('health.connect.tooltip')} placement="top">
-                <span className="tt-wrap">
-                  <Button disabled>{t('health.connect')}</Button>
-                </span>
-              </Tooltip>
-            )}
-          </div>
-        )}
-      </Popover>
-    </div>
-  );
+  const name = t('health.aria', { label });
+  const state: HealthState = syncing ? 'syncing' : needsSync ? 'sync' : HEALTH_STATES[health.color];
+
+  const syncLines = [
+    ...(health.hasRemote ? [tn('health.ahead', health.ahead), tn('health.behind', health.behind)] : []),
+    health.lastSyncAt ? t('health.lastSync', { time: shortDateTime(health.lastSyncAt) }) : t('health.neverSynced'),
+  ];
+
+  const actions: NonNullable<HealthPopoverProps['actions']> = [];
+  if (needsSync) {
+    // One primary per group: with a failing push or a conflict, the other button is the primary and Sync is quiet.
+    actions.push({
+      id: 'sync',
+      label: t('health.sync'),
+      loadingLabel: t('health.syncing'),
+      loading: health.syncing,
+      variant: health.autoPushFailing || health.conflict ? 'quiet' : 'primary',
+      onClick: () => void api().sync(orgId),
+    });
+  }
+  if (health.conflict) {
+    // A conflict needs hands: a retry cannot fix it, so the action asks the chief of staff.
+    // Disabled while the request is queued or its turn runs, so a second click cannot send it twice.
+    actions.push({
+      id: 'ask',
+      label: t('health.askCos', { cosName }),
+      loadingLabel: t('waiting.sent', { cosName }),
+      loading: askFixPending,
+      variant: 'primary',
+      onClick: () => {
+        setOpen(false);
+        onAskFix();
+      },
+    });
+  } else if (health.autoPushFailing) {
+    actions.push({
+      id: 'retry',
+      label: t('health.tryAgain'),
+      loadingLabel: t('health.tryingAgain'),
+      loading: retrying,
+      variant: 'primary',
+      onClick: () => {
+        setRetrying(true);
+        void api()
+          .retryPush(orgId)
+          .catch(() => undefined)
+          .finally(() => setRetrying(false));
+      },
+    });
+  }
+  if (health.color === 'orange') {
+    actions.push({ id: 'connect', label: t('health.connect'), disabled: true, tooltip: t('health.connect.tooltip'), variant: 'quiet' });
+  }
+
+  // Saved permission rules the app ignores (too broad): informational, it never changes the indicator.
+  const ignored = ignoredRulesCounts(health);
+  const broad = broadRulesCounts(health);
+  const local = ignored.local + broad.local; // what Clean up removes
+  const dropped = health.droppedRules ?? { local: [], project: [] };
+  const broadRules = health.broadRules ?? { local: [], project: [] };
+  const groups: NonNullable<HealthPopoverProps['rules']>['groups'] = [];
+  if (broad.local > 0) groups.push({ heading: t('health.rules.broad.local'), note: t('health.rules.broad.localNote'), rules: broadRules.local });
+  if (broad.project > 0) groups.push({ heading: t('health.rules.broad.project'), note: t('health.rules.broad.projectNote', { cosName }), rules: broadRules.project });
+  if (ignored.local > 0) groups.push({ heading: t('health.rules.local'), rules: dropped.local });
+  if (ignored.project > 0) groups.push({ heading: t('health.rules.project'), note: t('health.rules.projectNote', { cosName }), rules: dropped.project });
+  const rules: HealthPopoverProps['rules'] =
+    ignored.total + broad.total === 0
+      ? undefined
+      : {
+          summary: ignored.total > 0 ? tn('health.rules.line', ignored.total) : tn('health.rules.broad.line', broad.total),
+          warning: broad.total > 0 && ignored.total > 0 ? tn('health.rules.broad.line', broad.total) : undefined,
+          showLabel: t('health.rules.show'),
+          hideLabel: t('health.rules.hide'),
+          groups,
+          cleanUpLabel: local > 0 ? t('health.rules.cleanUp') : undefined,
+          confirmQuestion: tn('health.rules.confirm', local),
+          confirmLabel: t('health.rules.confirmYes'),
+          confirmingLabel: t('health.rules.removing'),
+          cancelLabel: t('health.rules.confirmNo'),
+          cleaning,
+          error: cleanFailed ? t('health.rules.error') : undefined,
+          onCleanUp: () => {
+            setCleaning(true);
+            setCleanFailed(false);
+            api()
+              .cleanUpIgnoredRules(orgId)
+              .catch(() => setCleanFailed(true))
+              .finally(() => setCleaning(false));
+          },
+        };
+
+  // `claude -p` processes an earlier run of the app left running: one line each with a Stop button (the main process checks the pid again).
+  const processes: HealthPopoverProps['processes'] = (health.leftoverProcesses ?? []).map((p) => ({
+    id: String(p.pid),
+    text: t('health.leftover.line', { pid: String(p.pid), time: leftoverStartedLabel(p.startedAt) }),
+    stopLabel: t('health.leftover.stop'),
+    stoppingLabel: t('health.leftover.stopping'),
+    stopping: stopping === p.pid,
+    error: stopFailed === p.pid ? t('health.leftover.error', { pid: String(p.pid) }) : undefined,
+    onStop: () => {
+      setStopping(p.pid);
+      setStopFailed(null);
+      api()
+        .stopLeftoverProcess(orgId, p.pid)
+        .then((ok) => {
+          if (!ok) setStopFailed(p.pid);
+        })
+        .catch(() => setStopFailed(p.pid))
+        .finally(() => setStopping(null));
+    },
+  }));
+
+  return { state, label, name, lead: health.sentence, syncLines, actions, rules, processes, open, onOpenChange: setOpen };
 }
+
+const TONES: Record<'ok' | 'warn' | 'full', UsageTone> = { ok: 'normal', warn: 'warning', full: 'full' };
 
 /** Plan usage (5-hour window, weekly limits) as Claude Code last reported it; reset times and the age of the reading in
  * the tooltip. A click reads `/usage` now (a local Claude Code command: no model call). */
@@ -123,25 +187,28 @@ export function Usage({ usage }: { usage: PlanUsage | null }) {
   const v = usageView(usage, now, refreshing);
   const rows = note ? [...v.rows, note] : v.rows;
   return (
-    <Tooltip label={rows.join('\n')} content={<div className="usage-tip">{rows.map((r) => <div key={r}>{r}</div>)}</div>}>
-      <button type="button" className={`usage no-drag${v.stale ? ' usage-stale' : ''}`} aria-label={v.aria} aria-busy={refreshing} onClick={refresh}>
-        {v.chips.length === 0 ? (
-          <span className="muted small">{t('usage.unknown')}</span>
-        ) : (
-          v.chips.map((c) => (
-            <span key={c.key} className={`usage-chip small usage-${c.level}`}>
-              {c.text}
-            </span>
-          ))
-        )}
-      </button>
-    </Tooltip>
+    <UsageChip
+      className={v.stale ? 'usage-stale' : undefined}
+      windows={v.chips.map((c) => ({ id: c.key, text: c.text, tone: TONES[c.level] }))}
+      unknownText={t('usage.unknown')}
+      label={v.aria}
+      tooltip={
+        <>
+          {rows.map((r) => (
+            <div key={r}>{r}</div>
+          ))}
+        </>
+      }
+      busy={refreshing}
+      onClick={refresh}
+    />
   );
 }
 
 const DONE_MS = 1200;
 
-function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: string; plugin: PluginStatus | null; action: PluginActionState | null; cosName: string; onRetry(): void }) {
+/** The add-on label, its running step or failure, and the one button that applies (Update, Retry the install, Retry the check). Undefined when there is nothing to show. */
+function usePluginProps(orgId: string, plugin: PluginStatus | null, action: PluginActionState | null, cosName: string, onRetry: () => void): ShellPluginStatus | undefined {
   // "Updated" shows for a moment after a run ends well; an action that was already finished when this mounted does not flash.
   const [showDone, setShowDone] = useState(false);
   const seen = useRef(action);
@@ -156,70 +223,39 @@ function PluginBadge({ orgId, plugin, action, cosName, onRetry }: { orgId: strin
     const id = setTimeout(() => setShowDone(false), DONE_MS);
     return () => clearTimeout(id);
   }, [action]);
-  if (!plugin && !(action?.recheck && action.error)) return null;
+  if (!plugin && !(action?.recheck && action.error)) return undefined;
   const show = pluginActions(plugin);
-  const installing = action?.running && action.action === 'install';
-  const updating = action?.running && action.action === 'update';
+  const installing = !!action?.running && action.action === 'install';
+  const updating = !!action?.running && action.action === 'update';
   const view = pluginBadgeView(plugin, action, cosName, showDone);
-  return (
-    <div className="plugin-badge">
-      {view.kind === 'error' ? (
-        <span className="error-text small plugin-activity" role="alert">
-          <AlertCircle size={12} /> {view.text}
-          {view.detail && (
-            <details className="plugin-details">
-              <summary>{t('plugin.details')}</summary>
-              <pre>{view.detail}</pre>
-            </details>
-          )}
-        </span>
-      ) : view.kind === 'done' ? (
-        <span className="muted small plugin-activity" role="status">
-          <Check size={12} /> {view.text}
-        </span>
-      ) : (
-        <span className="muted small plugin-activity" role={view.kind === 'step' ? 'status' : undefined}>
-          {view.text}
-        </span>
-      )}
-      {(show.update || updating) && (
-        <Button small loading={updating} loadingLabel={t('plugin.updating')} onClick={() => void api().updateOrg(orgId)}>
-          {action?.error ? t('plugin.retry') : t('plugin.update')}
-        </Button>
-      )}
-      {pluginInstallRetry(plugin, action) && (
-        <Button small loading={installing} loadingLabel={t('prereq.plugin.installing')} onClick={() => void api().installPlugin(orgId)}>
-          {t('plugin.retry')}
-        </Button>
-      )}
-      {(show.retry || (!!action?.recheck && !!action.error)) && !updating && (
-        <Button small onClick={onRetry}>
-          {t('plugin.retry')}
-        </Button>
-      )}
-    </div>
-  );
+
+  let button: ShellPluginStatus['action'];
+  if (show.update || updating) {
+    button = { label: action?.error ? t('plugin.retry') : t('plugin.update'), loadingLabel: t('plugin.updating'), onClick: () => void api().updateOrg(orgId) };
+  } else if (pluginInstallRetry(plugin, action)) {
+    button = { label: t('plugin.retry'), loadingLabel: t('prereq.plugin.installing'), onClick: () => void api().installPlugin(orgId) };
+  } else if (show.retry || (!!action?.recheck && !!action.error)) {
+    button = { label: t('plugin.retry'), onClick: onRetry };
+  }
+  const busy = updating || installing;
+
+  if (view.kind === 'error') {
+    return { text: view.text, state: 'error', details: view.detail ? { label: t('plugin.details'), text: view.detail } : undefined, action: button };
+  }
+  if (view.kind === 'done') return { text: view.text, state: 'updated', action: button };
+  if (view.kind === 'step') {
+    const label = plugin ? pluginLabel(plugin) : '';
+    return label ? { text: label, step: view.text, state: 'updating', action: button } : { text: view.text, state: 'updating', action: button };
+  }
+  return { text: view.text, state: busy ? 'updating' : 'idle', action: button };
 }
 
-function AppUpdateBadge({ status }: { status: AppUpdateStatus | null }) {
+/** The app's own update: the button, the download text and a failure. Undefined while there is nothing to offer. */
+function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
   const view = appUpdateView(status);
-  if (!view) return null;
-  return (
-    <div className="plugin-badge">
-      {view.error ? (
-        <span className="error-text small plugin-activity" role="alert">
-          <AlertCircle size={12} /> {view.error}
-        </span>
-      ) : view.label ? (
-        <span className="muted small plugin-activity" role="status">
-          {view.label}
-        </span>
-      ) : null}
-      <Button small title={view.title} disabled={view.disabled} loading={view.busy} loadingLabel={view.button} onClick={() => void api().updateApp()}>
-        {view.button}
-      </Button>
-    </div>
-  );
+  if (!view || !status) return undefined;
+  const state: AppUpdate['state'] = view.error !== null ? 'error' : view.busy ? 'downloading' : status.state === 'ready' ? 'ready' : 'available';
+  return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick: () => void api().updateApp() };
 }
 
 interface Props {
@@ -257,33 +293,33 @@ export function UsageSlot({ usage }: { usage: PlanUsage | null }) {
   );
 }
 
+/** The top bar while an org loads: the name (when known) and nothing else. */
+export function LoadingTopBar({ name }: { name?: string }) {
+  return <ShellTopBar orgName={name ? stripMarkdown(name) : ''} />;
+}
+
+/** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
 export function TopBar({ orgId, name, health, plugin, appUpdate, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart }: Props) {
+  const [healthOpen, setHealthOpen] = useState(false);
+  const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen);
+  const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
   return (
-    <header className="topbar">
-      <h2 title={stripMarkdown(name)}>
-        <InlineMarkdown text={name} noLinks />
-      </h2>
-      <div className="topbar-right">
-        <PluginBadge orgId={orgId} plugin={plugin} action={pluginAction} cosName={cosName} onRetry={onRetryPlugin} />
-        <AppUpdateBadge status={appUpdate} />
-        <Usage usage={usage} />
-        <Health orgId={orgId} health={health} cosName={cosName} askFixPending={askFixPending} onAskFix={onAskFix} />
-        <Tooltip label={t('orgchart.open')}>
-          <button className="icon-btn chart-toggle" aria-label={t('orgchart.open')} aria-pressed={chartOpen} onClick={onToggleChart}>
-            <Network />
-          </button>
-        </Tooltip>
-        <Tooltip label={t(panelHidden ? 'panel.show' : 'panel.hide')}>
-          <button className="icon-btn panel-toggle" aria-label={t(panelHidden ? 'panel.show' : 'panel.hide')} aria-expanded={!panelHidden} aria-controls="side-panel" onClick={onTogglePanel}>
-            <PanelRight />
-            {panelHidden && waitingCount > 0 && (
-              <span className="badge" key={waitingCount} aria-label={t('sidebar.waiting', { count: waitingCount })}>
-                {waitingCount}
-              </span>
-            )}
-          </button>
-        </Tooltip>
-      </div>
-    </header>
+    <ShellTopBar
+      orgName={stripMarkdown(name)}
+      plugin={pluginProps}
+      appUpdate={appUpdateProps(appUpdate)}
+      usage={<Usage usage={usage} />}
+      health={healthProps ? <HealthPopover {...healthProps} /> : undefined}
+      orgChart={{ label: t('orgchart.open'), icon: <Icon name="org-chart" size={16} />, pressed: chartOpen, onClick: onToggleChart }}
+      sidePanel={{
+        label: t(panelHidden ? 'panel.show' : 'panel.hide'),
+        icon: <Icon name="side-panel" size={16} />,
+        expanded: !panelHidden,
+        controls: 'side-panel',
+        waiting: waitingCount,
+        waitingLabel: t('sidebar.waiting', { count: waitingCount }),
+        onClick: onTogglePanel,
+      }}
+    />
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
@@ -7,13 +7,14 @@ import { byId } from '../shared/own';
 import { countAsks } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
-import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, nextTabId, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
+import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
 import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
 import { CreateOrgView } from './CreateOrgView';
-import { Loading } from './Loading';
+import { AppShell, ConfirmBar, TabStrip, type TabStripItem } from '@ceo-of-agents/design-system';
+import { Loading, LoadingSide } from './Loading';
 import { OrgChartView } from './OrgChartView';
 import { cosClick, departmentClick, type ChartAction } from './org-chart-logic';
 import { buildOrgChartLive } from '../shared/org-chart-live';
@@ -25,7 +26,6 @@ import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } fr
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
-import { TabItem } from './TabItem';
 import { useTip } from './TipCard';
 import { phraseInsertion } from './tip-logic';
 import { Sidebar, Welcome } from './Sidebar';
@@ -47,11 +47,10 @@ import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
 import type { SkillsTarget } from './skills/role-panel-logic';
 import type { Notify } from './skills/skills-logic';
 import { useSkillsData } from './skills/useSkillsData';
-import { TopBar, UsageSlot } from './TopBar';
-import { closeChart, currentChat, isChartOpen, openChart, tabOrder, toggleChart, type ChartOpen } from './view-logic';
+import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
+import { closeChart, currentChat, isChartOpen, openChart, toggleChart, type ChartOpen } from './view-logic';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
-import { Button } from './ui/Button';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
 
@@ -427,16 +426,7 @@ export function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- uiLang: the CEO's fallback name is interface text
   }, [chart, chatTab, cosName, uiLang]);
 
-  // Arrow keys, Home and End move between tabs (the selected tab is the one in the tab order).
-  const onTabKey = (e: React.KeyboardEvent) => {
-    if (!orgId) return;
-    const next = nextTabId(tabOrder(visibleTabs), current, e.key);
-    if (!next || next === current) return;
-    e.preventDefault();
-    select(orgId, next);
-    requestAnimationFrame(() => stripRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
-  };
-
+  // Arrow keys, Home and End move between tabs: the strip does it and reports the new tab through `onValueChange`.
   const focusStrip = () => requestAnimationFrame(() => stripRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
 
   // Closing asks first when the chat has not handed over (closeDecision). `force` is the user's choice in a dialog: close now.
@@ -671,23 +661,34 @@ export function App() {
     if (n.orgId !== orgId) void loadOrg(n.orgId);
   };
 
+  // The frame's slots: the top bar (with the banner under it), the centre column, the timeline slot and the side panel.
   let main;
+  let topBar: ReactNode;
+  let timeline: ReactNode;
+  let side: ReactNode;
+  let sideOpen = false;
   let topBarShown = false;
   if (state.loaded && state.orgs.length === 0) {
     main = <Welcome onOpen={() => void addOrg()} onCreate={() => setCreateOpen(true)} />;
   } else if (!orgId || !orgSummary) {
     main = <Loading />;
+    topBar = <LoadingTopBar />;
+    side = <LoadingSide />;
+    sideOpen = true;
   } else if (data?.prereq && getReady) {
     main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />;
   } else if (!data?.view && !viewFailed[orgId]) {
-    main = <Loading name={orgSummary.name} />;
+    main = <Loading />;
+    topBar = <LoadingTopBar name={orgSummary.name} />;
+    side = <LoadingSide />;
+    sideOpen = true;
   } else {
     topBarShown = true;
     const view = data?.view ?? null;
     const threadId = current as ThreadId;
     const tab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
     const key = threadKey(orgId, threadId);
-    main = (
+    topBar = (
       <>
         <TopBar
           orgId={orgId}
@@ -713,140 +714,145 @@ export function App() {
         {prereqBanner && data?.prereq && (
           <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />
         )}
-        <div className="org-body">
-          {/* Where the chief of staff chat puts its timeline column (a department chat puts nothing here). */}
-          <div className="timeline-slot" ref={setTimelineSlot} />
-          <div className="center-col">
-            <div className="tab-strip" role="tablist" ref={stripRef} onKeyDown={onTabKey}>
-              <TabItem
-                id="cos"
-                active={current === 'cos'}
-                busy={!!state.threads[threadKey(orgId, 'cos')]?.busy}
-                tip={tabActivity(state.threads[threadKey(orgId, 'cos')])}
-                title={t('tab.title', { name: cosName, role: t('cos.role') })}
-                onSelect={() => select(orgId, 'cos')}
-              />
-              {visibleTabs.map((x) => {
-                const id = tabThread(x.tabId);
-                const th = state.threads[threadKey(orgId, id)];
-                return (
-                  <TabItem
-                    key={x.tabId}
-                    id={id}
-                    active={current === id}
-                    busy={!!th?.busy}
-                    tip={x.status === 'handing-over' ? t('tab.handingOver', { cosName }) : tabActivity(th)}
-                    title={t('tab.title', { name: x.persona, role: x.role })}
-                    handingOver={x.status === 'handing-over'}
-                    closeLabel={x.status === 'handing-over' ? undefined : t('tab.close', { persona: stripMarkdown(x.persona) })}
-                    onSelect={() => select(orgId, id)}
-                    onClose={() => closeTab(x.tabId)}
-                  />
-                );
-              })}
-            </div>
-            {tab && confirmClose === tab.tabId && (
-              <div className="confirm-bar" role="alertdialog" aria-label={t('tab.confirmBusy', { persona: stripMarkdown(tab.persona) })}>
-                <span>{t('tab.confirmBusy', { persona: stripMarkdown(tab.persona) })}</span>
-                <Button onClick={() => closeTab(tab.tabId, true)}>{t('tab.confirmStop')}</Button>
-                <Button onClick={() => setConfirmClose(null)}>{t('tab.confirmCancel')}</Button>
-              </div>
-            )}
-            {showChart ? (
-              <OrgChartView
-                onBack={() => {
-                  setChartOpen((c) => closeChart(c, orgId));
-                  focusStrip();
-                }}
-                chart={chart}
-                live={chartLive}
-                cosName={cosName}
-                orgPath={orgSummary.path}
-                waitingCount={askCount}
-                roles={byId((view?.departments ?? []).map((d) => [d.id, d.role]))}
-                tabs={tabs}
-                askFixPending={!!askFix[orgId]}
-                onAskFix={sendAskFix}
-                dispatches={dispatches}
-                onCos={() => runChartAction(cosClick(), cosName)}
-                onCeo={showWaiting}
-                onDepartment={(d) => runChartAction(departmentClick(d, chartLive, tabs), chart?.departments.find((x) => x.id === d.id)?.displayName ?? d.agent)}
-                onChat={(agent) => runChartAction({ kind: 'start', agent }, chart?.departments.find((x) => x.agent === agent)?.displayName ?? agent)}
-                skills={{
-                  orgId,
-                  orgName: orgSummary.name,
-                  org: skillsData.orgs.find((o) => o.id === orgId)?.skills ?? null,
-                  items: skillsData.items,
-                  show: state.orgData[orgId]?.settings?.chartShowSkills === true,
-                  onShow: (show) => changeSettings(orgId, { chartShowSkills: show }),
-                  reload: () => skillsData.reloadOrg(orgId),
-                  onOpenRole: (roleId) => setRolePanel({ orgId, roleId }),
-                  onOpenSkill: (key, opts) => openSkillsAt({ key, check: opts?.check }),
-                  onOpenOrg: () => openSkillsAt({ orgId }),
-                }}
-              />
-            ) : (
-            <ItemCodeContext.Provider value={itemCodes}>
-            <ThreadView
-              key={key}
-              orgId={orgId}
-              threadId={threadId}
-              title={tab ? t('tab.title', { name: tab.persona, role: tab.role }) : t('tab.title', { name: cosName, role: t('cos.role') })}
-              thread={state.threads[key]}
-              speakerFallback={tab ? tab.persona : cosName}
-              isCos={!tab}
-              cosName={cosName}
-              tabStatus={tab?.status ?? null}
-              persona={tab?.persona ?? ''}
-              permissions={permissionsFor(state, orgId, threadId)}
-              reply={tab ? null : replyTargets[orgId] ?? null}
-              onClearReply={() => setReplyTargets((r) => ({ ...r, [orgId]: null }))}
-              onRestoreReply={(target) => setReplyTargets((r) => ({ ...r, [orgId]: target }))}
-              focusNonce={focusNonce}
-              insertRequest={tab ? null : insertRequest}
-              onInsertDone={() => setInsertRequest(null)}
-              pendingWork={!!tab?.pendingWork}
-              onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
-              onSetSettings={(patch) => changeSettings(orgId, patch)}
-              onOpenSettings={() => openSettings(orgId)}
-              avatars={chatAvatars}
-              timelineSlot={timelineSlot}
-              rightPanelOpen={!panelHidden}
-              timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
-              sendPaused={prereqBanner}
-            />
-            </ItemCodeContext.Provider>
-            )}
-          </div>
-          <SidePanel
-            orgId={orgId}
-            cosName={cosName}
-            waiting={view?.waiting ?? []}
-            departments={view?.departments ?? []}
-            orgUnreadable={view?.orgUnreadable}
-            tabs={tabs}
-            busyTabIds={visibleTabs.filter((x) => state.threads[threadKey(orgId, tabThread(x.tabId))]?.busy).map((x) => x.tabId)}
-            cosBusy={!!state.threads[threadKey(orgId, 'cos')]?.busy}
-            cosTurnStartedAt={timeOf(state.threads[threadKey(orgId, 'cos')]?.activity?.startedAt)}
-            hidden={panelHidden}
-            onAnswer={answer}
-            onChat={(agent) => void chat(agent)}
-            onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
-            onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
-            looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
-            dispatches={dispatches}
-            revealWaiting={revealWaiting}
-            onOpenFocus={() => openFocus()}
-            onOpenDispatch={(d) => orgId && setDispatchView({ orgId, dispatch: d })}
-            onOpenItem={openItem}
-            ownerOf={ownerOf}
-            tip={tip}
-            onUseTip={insertTipPhrase}
-            onDismissTip={dismissTip}
-            onNextTip={nextTip}
-            tipCount={tipCount}
-          />
+      </>
+    );
+    // Where the chief of staff chat puts its timeline column (a department chat puts nothing here).
+    timeline = <div className="timeline-slot" ref={setTimelineSlot} />;
+    const chatTabs: TabStripItem[] = [
+      {
+        value: 'cos',
+        label: stripMarkdown(t('tab.title', { name: cosName, role: t('cos.role') })),
+        busy: !!state.threads[threadKey(orgId, 'cos')]?.busy,
+        busyLabel: t('tab.working'),
+        tooltip: tabActivity(state.threads[threadKey(orgId, 'cos')]),
+      },
+      ...visibleTabs.map((x): TabStripItem => {
+        const id = tabThread(x.tabId);
+        const th = state.threads[threadKey(orgId, id)];
+        const handingOver = x.status === 'handing-over';
+        return {
+          value: id,
+          label: stripMarkdown(t('tab.title', { name: x.persona, role: x.role })),
+          busy: !!th?.busy,
+          busyLabel: t('tab.working'),
+          handingOver,
+          handingOverLabel: t('tab.handingOver', { cosName }),
+          tooltip: handingOver ? t('tab.handingOver', { cosName }) : tabActivity(th),
+          onClose: () => closeTab(x.tabId),
+          closeLabel: t('tab.close', { persona: stripMarkdown(x.persona) }),
+        };
+      }),
+    ];
+    side = (
+      <SidePanel
+        orgId={orgId}
+        cosName={cosName}
+        waiting={view?.waiting ?? []}
+        departments={view?.departments ?? []}
+        orgUnreadable={view?.orgUnreadable}
+        tabs={tabs}
+        busyTabIds={visibleTabs.filter((x) => state.threads[threadKey(orgId, tabThread(x.tabId))]?.busy).map((x) => x.tabId)}
+        cosBusy={!!state.threads[threadKey(orgId, 'cos')]?.busy}
+        cosTurnStartedAt={timeOf(state.threads[threadKey(orgId, 'cos')]?.activity?.startedAt)}
+        onAnswer={answer}
+        onChat={(agent) => void chat(agent)}
+        onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
+        onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
+        looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
+        dispatches={dispatches}
+        revealWaiting={revealWaiting}
+        onOpenFocus={() => openFocus()}
+        onOpenDispatch={(d) => orgId && setDispatchView({ orgId, dispatch: d })}
+        onOpenItem={openItem}
+        ownerOf={ownerOf}
+        tip={tip}
+        onUseTip={insertTipPhrase}
+        onDismissTip={dismissTip}
+        onNextTip={nextTip}
+        tipCount={tipCount}
+      />
+    );
+    sideOpen = !panelHidden;
+    main = (
+      <>
+        <div ref={stripRef}>
+          <TabStrip label={t('tab.listLabel')} tabs={chatTabs} value={current} onValueChange={(id) => select(orgId, id as ThreadId)} />
         </div>
+        {tab && confirmClose === tab.tabId && (
+          <ConfirmBar
+            role="alertdialog"
+            question={t('tab.confirmBusy', { persona: stripMarkdown(tab.persona) })}
+            confirmLabel={t('tab.confirmStop')}
+            cancelLabel={t('tab.confirmCancel')}
+            onConfirm={() => closeTab(tab.tabId, true)}
+            onCancel={() => setConfirmClose(null)}
+          />
+        )}
+        {showChart ? (
+          <OrgChartView
+            onBack={() => {
+              setChartOpen((c) => closeChart(c, orgId));
+              focusStrip();
+            }}
+            chart={chart}
+            live={chartLive}
+            cosName={cosName}
+            orgPath={orgSummary.path}
+            waitingCount={askCount}
+            roles={byId((view?.departments ?? []).map((d) => [d.id, d.role]))}
+            tabs={tabs}
+            askFixPending={!!askFix[orgId]}
+            onAskFix={sendAskFix}
+            dispatches={dispatches}
+            onCos={() => runChartAction(cosClick(), cosName)}
+            onCeo={showWaiting}
+            onDepartment={(d) => runChartAction(departmentClick(d, chartLive, tabs), chart?.departments.find((x) => x.id === d.id)?.displayName ?? d.agent)}
+            onChat={(agent) => runChartAction({ kind: 'start', agent }, chart?.departments.find((x) => x.agent === agent)?.displayName ?? agent)}
+            skills={{
+              orgId,
+              orgName: orgSummary.name,
+              org: skillsData.orgs.find((o) => o.id === orgId)?.skills ?? null,
+              items: skillsData.items,
+              show: state.orgData[orgId]?.settings?.chartShowSkills === true,
+              onShow: (show) => changeSettings(orgId, { chartShowSkills: show }),
+              reload: () => skillsData.reloadOrg(orgId),
+              onOpenRole: (roleId) => setRolePanel({ orgId, roleId }),
+              onOpenSkill: (key, opts) => openSkillsAt({ key, check: opts?.check }),
+              onOpenOrg: () => openSkillsAt({ orgId }),
+            }}
+          />
+        ) : (
+        <ItemCodeContext.Provider value={itemCodes}>
+        <ThreadView
+          key={key}
+          orgId={orgId}
+          threadId={threadId}
+          title={tab ? t('tab.title', { name: tab.persona, role: tab.role }) : t('tab.title', { name: cosName, role: t('cos.role') })}
+          thread={state.threads[key]}
+          speakerFallback={tab ? tab.persona : cosName}
+          isCos={!tab}
+          cosName={cosName}
+          tabStatus={tab?.status ?? null}
+          persona={tab?.persona ?? ''}
+          permissions={permissionsFor(state, orgId, threadId)}
+          reply={tab ? null : replyTargets[orgId] ?? null}
+          onClearReply={() => setReplyTargets((r) => ({ ...r, [orgId]: null }))}
+          onRestoreReply={(target) => setReplyTargets((r) => ({ ...r, [orgId]: target }))}
+          focusNonce={focusNonce}
+          insertRequest={tab ? null : insertRequest}
+          onInsertDone={() => setInsertRequest(null)}
+          pendingWork={!!tab?.pendingWork}
+          onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
+          onSetSettings={(patch) => changeSettings(orgId, patch)}
+          onOpenSettings={() => openSettings(orgId)}
+          avatars={chatAvatars}
+          timelineSlot={timelineSlot}
+          rightPanelOpen={!panelHidden}
+          timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
+          sendPaused={prereqBanner}
+        />
+        </ItemCodeContext.Provider>
+        )}
       </>
     );
   }
@@ -854,30 +860,40 @@ export function App() {
   return (
     <LooksContext.Provider value={looksCtx}>
     <div className="app">
-      <Sidebar
-        orgs={state.orgs}
-        activeOrgId={orgId}
-        needsInput={needsInput}
-        running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
-        onSelect={(id) => void loadOrg(id)}
-        onAdd={() => void addOrg()}
-        onCreate={() => setCreateOpen(true)}
-        onSettings={() => orgId && openSettings(orgId)}
-        onAbout={() => orgId && openSettings(orgId, ABOUT_SECTION)}
-        onSkills={() => {
-          setSkillsTarget(null);
-          setSkillsOpen(true);
-        }}
-        skillsOpen={skillsOpen}
-        skillsAttention={skillsData.attention}
-        onSetIcon={(id) => void iconAction(id, () => setOrgIcon(id))}
-        onRemoveIcon={(id) => void iconAction(id, () => removeOrgIconNotice(id))}
-      />
-      <main className="main">
+      <div className="window-drag" aria-hidden="true" />
+      <AppShell
+        rail={
+          <Sidebar
+            orgs={state.orgs}
+            activeOrgId={orgId}
+            needsInput={needsInput}
+            running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
+            onSelect={(id) => void loadOrg(id)}
+            onAdd={() => void addOrg()}
+            onCreate={() => setCreateOpen(true)}
+            onSettings={() => orgId && openSettings(orgId)}
+            onAbout={() => orgId && openSettings(orgId, ABOUT_SECTION)}
+            onSkills={() => {
+              setSkillsTarget(null);
+              setSkillsOpen(true);
+            }}
+            skillsOpen={skillsOpen}
+            skillsAttention={skillsData.attention}
+            onSetIcon={(id) => void iconAction(id, () => setOrgIcon(id))}
+            onRemoveIcon={(id) => void iconAction(id, () => removeOrgIconNotice(id))}
+          />
+        }
+        topBar={topBar}
+        timeline={timeline}
+        // The timeline decides for itself between its docked and floating look: the frame only holds its place.
+        timelineMode="docked"
+        side={side}
+        sideOpen={sideOpen}
+      >
         {/* Every screen without a top bar still shows the plan usage. */}
         {!topBarShown && <UsageSlot usage={state.usage} />}
         {main}
-      </main>
+      </AppShell>
       {settingsFor && (
         <SettingsView
           open={settingsOpen}
