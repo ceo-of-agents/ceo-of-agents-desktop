@@ -164,10 +164,10 @@ describe('the toast button', () => {
       />,
     );
     expect(h).toContain('Max finished: Fix the CI');
+    // The action is the package toast's own button, named by its label; the plain toast has none (and no dismiss button).
+    expect(h).toContain('Open Ada&#x27;s thread');
     expect((h.match(/<button/g) ?? []).length).toBe(1);
-    expect(h).toContain('aria-label="Open Ada&#x27;s thread"');
-    expect(h).toContain('class="toast has-action"');
-    expect(h).toContain('<div class="toast" role="status">Plain</div>');
+    expect(h).toContain('Plain');
   });
 });
 

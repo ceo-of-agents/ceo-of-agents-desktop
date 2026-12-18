@@ -81,11 +81,6 @@
   --w-rail: var(--size-rail);
   --h-tabstrip: var(--size-tabstrip);
   --w-column: var(--size-chat-max);
-  /* The chat timeline: the slim column, the open panel, the narrowest chat the panel may dock beside, the sticky topic line. */
-  --w-timeline-rail: var(--size-timeline-rail);
-  --w-timeline-panel: var(--size-timeline-panel);
-  --w-chat-min: var(--size-chat-min);
-  --h-sticky-topic: var(--size-topicline);
 
   /* 3.6 motion: the six house curves */
   --ease-appear: var(--motion-easing-appear);
@@ -111,9 +106,7 @@
 
   /* Travel distances of enters; all zero under reduced motion (no transforms). */
   --shift-popover: -4px;
-  --shift-toast: 8px;
   --shift-tip: 2px;
-  --shift-msg: 6px;
   --shift-slide: 16px;
   --scale-modal: 0.98;
   --scale-pop-from: 0.6;
@@ -134,9 +127,7 @@
     --fade-fast: 80ms;
     --fade: 80ms;
     --shift-popover: 0px;
-    --shift-toast: 0px;
     --shift-tip: 0px;
-    --shift-msg: 0px;
     --shift-slide: 0px;
     --scale-modal: 1;
     --scale-pop-from: 1;

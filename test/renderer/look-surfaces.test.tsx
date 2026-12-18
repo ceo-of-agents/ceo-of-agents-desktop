@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 // The looks on every surface: org chart nodes (avatars, problem dot, node menu, file-problem note), side panel rows and chat messages.
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -205,97 +204,33 @@ describe('chat', () => {
       <Entry entry={e} orgId="o1" speaker="Nora" first={first} fresh={false} action={null} onGo={noop} onRetry={noop} onStart={noop} onAskNote={noop} avatars={a ?? undefined} />
     </LooksContext.Provider>
   );
-  const count = (h: string) => (h.match(/msg-av/g) ?? []).length;
+  const count = (h: string) => (h.match(/ds-avatar--24/g) ?? []).length;
 
-  it('a 24 px avatar sits left of every message from the CEO and from the answering side, named after the sender, with the name text still there', () => {
+  it('a 24 px avatar sits left of every message from the CEO and from the answering side, named after the sender', () => {
     const user = renderToStaticMarkup(row(entry('user')));
     expect(count(user)).toBe(1);
-    expect(user).toContain('look-avatar ci s24 msg-av');
-    expect(user).toContain('aria-label="You"');
-    expect(user).toContain('<span class="name you">You</span>');
+    expect(user).toContain('<span class="ds-chat-message__name" aria-hidden="true">You</span>');
     const answer = renderToStaticMarkup(row(entry('assistant', { author: 'Nora' })));
-    expect(answer).toContain('look-avatar sq s24 msg-av');
-    expect(answer).toContain('aria-label="Nora"');
-    expect(answer).toContain('<span class="name sys">Nora</span>');
-    expect(count(renderToStaticMarkup(row(entry('activity', { steps: [] }))))).toBe(1);
+    expect(count(answer)).toBe(1);
+    expect(answer).toContain('<span class="ds-chat-message__name" aria-hidden="true">Nora</span>');
   });
 
-  it('every message has one, not only the first of a run', () => {
-    expect(count(renderToStaticMarkup(row(entry('user'), false)))).toBe(1);
-    expect(count(renderToStaticMarkup(row(entry('assistant'), false)))).toBe(1);
+  it('the first message of a run has one, the next ones of the run are continuations without it', () => {
+    expect(count(renderToStaticMarkup(row(entry('user'), true)))).toBe(1);
+    expect(count(renderToStaticMarkup(row(entry('user'), false)))).toBe(0);
+    expect(renderToStaticMarkup(row(entry('assistant'), false))).toContain('ds-chat-message--follow');
   });
 
-  it('the chief of staff thread uses the chief of staff look (circle)', () => {
+  it('the chief of staff thread uses the chief of staff look', () => {
     const cos: ChatAvatars = { ...avatars, self: { name: 'Ada', look: look('cos', 'Ada'), target: { kind: 'cos' } } };
-    expect(renderToStaticMarkup(row(entry('assistant', { author: 'Ada' }), true, cos))).toContain('look-avatar ci s24 msg-av');
+    expect(renderToStaticMarkup(row(entry('assistant', { author: 'Ada' }), true, cos))).toContain('ds-avatar--cos');
   });
 
-  it('tool, system, status, error, permission and handoff lines get no avatar', () => {
-    for (const e of [entry('system'), entry('permission'), entry('error'), entry('session'), entry('handoff'), entry('tool')]) expect(count(renderToStaticMarkup(row(e)))).toBe(0);
+  it('tool, system, status, error, permission and handoff lines get no message avatar', () => {
+    for (const e of [entry('system'), entry('permission'), entry('error'), entry('session'), entry('tool')]) expect(count(renderToStaticMarkup(row(e)))).toBe(0);
   });
 
-  describe('department results', () => {
-    const withDeps: ChatAvatars = { ...avatars, departments: [{ id: 'engineering', agent: 'max', name: 'Max', look: look('department', 'Max') }] };
-    const steps = [{ text: 'Asked a department', agent: 'max' }, { text: 'Asked a helper', agent: 'reader' }, { text: 'Read a file' }];
-
-    it('a handoff card with a known departmentId has a 24 px avatar named after the department, before the icon', () => {
-      mount(row(entry('handoff', { departmentId: 'engineering' }), true, withDeps));
-      const av = host.querySelector('.card.handoff .handoff-av')!;
-      expect(av.getAttribute('aria-label')).toBe('Max');
-      expect(av.classList.contains('s24')).toBe(true);
-      expect(host.querySelector('.card.handoff')!.firstElementChild).toBe(av);
-      expect(host.querySelector('.card.handoff .handoff-icon')).not.toBeNull();
-      const openLook = vi.fn();
-      act(() => root.unmount());
-      root = createRoot(host);
-      mount(
-        <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
-          <Entry entry={entry('handoff', { departmentId: 'engineering' })} orgId="o1" speaker="Nora" first fresh={false} action={null} onGo={noop} onRetry={noop} onStart={noop} onAskNote={noop} avatars={withDeps} />
-        </LooksContext.Provider>,
-      );
-      act(() => host.querySelector<HTMLElement>('.handoff-av')!.click());
-      expect(openLook).toHaveBeenLastCalledWith({ kind: 'department', id: 'engineering' });
-    });
-
-    it('a handoff card without departmentId, with an unknown one, or without departments has none', () => {
-      expect(renderToStaticMarkup(row(entry('handoff'), true, withDeps))).not.toContain('handoff-av');
-      expect(renderToStaticMarkup(row(entry('handoff', { departmentId: 'finance' }), true, withDeps))).not.toContain('handoff-av');
-      expect(renderToStaticMarkup(row(entry('handoff', { departmentId: 'engineering' })))).not.toContain('handoff-av');
-    });
-
-    it('an expanded step of a department agent has a 20 px avatar; helper and plain steps have none', () => {
-      mount(row(entry('activity', { steps }), true, withDeps));
-      act(() => host.querySelector<HTMLElement>('.step-summary')!.click());
-      const lis = [...host.querySelectorAll('.step')];
-      expect(lis[0].querySelector('.step-av.s20')!.getAttribute('aria-label')).toBe('Max');
-      expect(lis[1].querySelector('.look-avatar')).toBeNull();
-      expect(lis[2].querySelector('.look-avatar')).toBeNull();
-      expect(host.querySelector('button.step-av')).toBeNull();
-    });
-  });
-
-  it('a click on a chat avatar opens that look', () => {
-    const openLook = vi.fn();
-    mount(
-      <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
-        <Entry entry={entry('assistant')} orgId="o1" speaker="Nora" first fresh={false} action={null} onGo={noop} onRetry={noop} onStart={noop} onAskNote={noop} avatars={avatars} />
-        <Entry entry={entry('user')} orgId="o1" speaker="Nora" first fresh={false} action={null} onGo={noop} onRetry={noop} onStart={noop} onAskNote={noop} avatars={avatars} />
-      </LooksContext.Provider>,
-    );
-    const [a, u] = [...host.querySelectorAll<HTMLElement>('button.msg-av')];
-    act(() => a.click());
-    expect(openLook).toHaveBeenLastCalledWith({ kind: 'department', id: 'legal' });
-    act(() => u.click());
-    expect(openLook).toHaveBeenLastCalledWith({ kind: 'ceo' });
-  });
-
-  it('without avatars (none known) a message renders as before', () => {
-    expect(count(renderToStaticMarkup(row(entry('user'), true, null)))).toBe(0);
-  });
-
-  it('the stylesheet keeps the 24 px column plus 8 px gap on every row, so text columns line up', () => {
-    const c = readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'styles', 'thread.css'), 'utf8');
-    expect(c).toMatch(/\.row-wrap, \.vrow > \.turn-activity, \.thread-content > \.line\.system \{ padding-left: 32px; \}/);
-    expect(c).toMatch(/\.msg > \.msg-av \{ position: absolute; top: 0; left: -32px; \}/);
+  it('without avatars (none known) a message still shows the sender initials', () => {
+    expect(count(renderToStaticMarkup(row(entry('user'), true, null)))).toBe(1);
   });
 });

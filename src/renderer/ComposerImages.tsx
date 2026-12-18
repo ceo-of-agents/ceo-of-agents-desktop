@@ -1,53 +1,30 @@
-// Images around the composer: the thumbnails waiting in the box, and the ones shown with a user message in the thread.
+// Images around the composer: the thumbnails waiting in the box, and the ones shown with a user message in the thread. The package's image attachments.
 import { useEffect, useState } from 'react';
+import { AttachmentList, FileAttachment, ImageAttachment } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
 import type { ThreadImageRef } from '../shared/types';
 import type { DraftImage } from './composer-images';
-import { X } from './icons';
 import { loadImage } from './image-cache';
-import { Tooltip } from './ui/Tooltip';
 import { ImageLightbox } from './ImageLightbox';
 
-/** The row of thumbnails inside the composer box: the picture opens the lightbox, the remove button (a sibling, not nested) only removes it. */
-export function ComposerThumbs({ images, onRemove }: { images: DraftImage[]; onRemove(key: string): void }) {
-  const [viewing, setViewing] = useState<number | null>(null);
-  if (images.length === 0) return null;
-  const items = images.map((img, i) => ({ src: `data:${img.attachment.mediaType};base64,${img.attachment.data}`, label: t('images.attached', { n: i + 1 }) }));
+/** The thumbnails inside the composer box, each with a remove button. They go inside an `AttachmentList`. */
+export function ComposerThumbItems({ images, onRemove }: { images: DraftImage[]; onRemove(key: string): void }) {
   return (
     <>
-      <ul className="thumbs">
-        {images.map((img, i) => (
-          <li key={img.key} className="thumb">
-            <button type="button" className="thumb-open" aria-label={t('images.open', { name: items[i].label })} onClick={() => setViewing(i)}>
-              <img src={items[i].src} alt="" draggable={false} />
-            </button>
-            <Tooltip label={t('composer.removeImage')} placement="top">
-              <button type="button" className="thumb-x" aria-label={t('composer.removeImage')} onClick={() => onRemove(img.key)}>
-                <X size={12} />
-              </button>
-            </Tooltip>
-          </li>
-        ))}
-      </ul>
-      <ImageLightbox items={items} index={viewing ?? 0} open={viewing !== null} onIndex={setViewing} onClose={() => setViewing(null)} />
+      {images.map((img, i) => (
+        <ImageAttachment
+          key={img.key}
+          name={t('images.attached', { n: i + 1 })}
+          src={`data:${img.attachment.mediaType};base64,${img.attachment.data}`}
+          removeLabel={t('composer.removeImage')}
+          onRemove={() => onRemove(img.key)}
+        />
+      ))}
     </>
   );
 }
 
-/** One image of a message: `src` undefined while it loads, null when it is gone. With `onOpen`, a loaded image is a button that opens the lightbox. */
-export function MessageImage({ src, n, onOpen }: { src: string | null | undefined; n: number; onOpen?: () => void }) {
-  if (src === null) return <span className="msg-image missing">{t('images.notAvailable')}</span>;
-  if (src === undefined) return <span className="msg-image loading" aria-hidden="true" />;
-  const img = <img className="msg-image" src={src} alt={onOpen ? '' : t('images.attached', { n })} draggable={false} />;
-  if (!onOpen) return img;
-  return (
-    <button type="button" className="msg-image-btn" aria-label={t('images.open', { name: t('images.attached', { n }) })} onClick={onOpen}>
-      {img}
-    </button>
-  );
-}
-
-/** The images of a user message, above its text. */
+/** The images of a user message, above its text: a grid of tiles that open the lightbox. `src` undefined while an image loads, null when it is gone. */
 export function MessageImages({ orgId, images }: { orgId: string; images: ThreadImageRef[] }) {
   const [urls, setUrls] = useState<Record<string, string | null>>({});
   const ids = images.map((i) => i.id).join(',');
@@ -67,11 +44,17 @@ export function MessageImages({ orgId, images }: { orgId: string; images: Thread
   const loaded = images.flatMap((img, i) => (typeof urls[img.id] === 'string' ? [{ i, src: urls[img.id] as string, label: t('images.attached', { n: i + 1 }) }] : []));
   const pos = Math.max(0, loaded.findIndex((l) => l.i === viewing));
   return (
-    <div className={`msg-images ${images.length === 1 ? 'single' : 'grid'}`} data-cols={images.length === 2 || images.length === 4 ? 2 : 3}>
-      {images.map((img, i) => (
-        <MessageImage key={`${img.id}-${i}`} src={urls[img.id]} n={i + 1} onOpen={() => setViewing(i)} />
-      ))}
+    <>
+      <AttachmentList label={t('composer.attachedFiles')} layout="grid">
+        {images.map((img, i) => {
+          const name = t('images.attached', { n: i + 1 });
+          const src = urls[img.id];
+          if (src === null) return <FileAttachment key={`${img.id}-${i}`} name={name} status="error" errorLabel={t('images.notAvailable')} />;
+          if (src === undefined) return <FileAttachment key={`${img.id}-${i}`} name={name} status="uploading" uploadingLabel={t('images.loading', { name })} />;
+          return <ImageAttachment key={`${img.id}-${i}`} placement="message" name={name} src={src} openLabel={t('images.open', { name })} onOpen={() => setViewing(i)} />;
+        })}
+      </AttachmentList>
       <ImageLightbox items={loaded} index={pos} open={viewing !== null} onIndex={(p) => setViewing(loaded[p]?.i ?? null)} onClose={() => setViewing(null)} />
-    </div>
+    </>
   );
 }
