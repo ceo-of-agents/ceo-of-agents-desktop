@@ -16,8 +16,8 @@ describe('app-drawn scrollbars', () => {
     expect(base).toMatch(/::-webkit-scrollbar-thumb:hover\s*\{[^}]*var\(--scrollbar-thumb-hover\)/);
   });
   it('tokens.css defines both thumb tokens', () => {
-    expect(tokens).toMatch(/--scrollbar-thumb:\s*rgba\(/);
-    expect(tokens).toMatch(/--scrollbar-thumb-hover:\s*rgba\(/);
+    expect(tokens).toMatch(/--scrollbar-thumb:\s*var\(--color-scrollbar-thumb\)/);
+    expect(tokens).toMatch(/--scrollbar-thumb-hover:\s*var\(--color-scrollbar-thumb-hover\)/);
   });
   it('no stylesheet sets scrollbar-width or scrollbar-color (they turn the custom scrollbars off)', () => {
     for (const f of readdirSync(stylesDir).filter((n) => n.endsWith('.css'))) {

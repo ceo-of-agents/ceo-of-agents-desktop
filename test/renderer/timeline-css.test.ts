@@ -40,10 +40,10 @@ describe('timeline.css', () => {
 
 describe('tokens.css', () => {
   it('defines the timeline tokens', () => {
-    expect(tokens).toMatch(/--w-timeline-rail:\s*56px;/);
-    expect(tokens).toMatch(/--w-timeline-panel:\s*360px;/);
-    expect(tokens).toMatch(/--w-chat-min:\s*560px;/);
-    expect(tokens).toMatch(/--h-sticky-topic:\s*36px;/);
+    expect(tokens).toMatch(/--w-timeline-rail:\s*var\(--size-timeline-rail\);/);
+    expect(tokens).toMatch(/--w-timeline-panel:\s*var\(--size-timeline-panel\);/);
+    expect(tokens).toMatch(/--w-chat-min:\s*var\(--size-chat-min\);/);
+    expect(tokens).toMatch(/--h-sticky-topic:\s*var\(--size-topicline\);/);
   });
 });
 
