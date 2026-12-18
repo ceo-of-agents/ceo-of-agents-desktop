@@ -332,7 +332,7 @@ const replyMd = [
   '',
   '- Max opens the pull request for the welcome screen',
   '- Lena checks the copy against the voice rules in `company/voice.md`',
-  '- You decide the hosting plan (see ACME-D1)',
+  '- You decide [which hosting plan the docs site gets](coa:item/ACME-D1)',
   '',
   'The check Max runs before every PR looks like this:',
   '',
@@ -598,7 +598,7 @@ export function buildScenes(): Scene[] {
       { waitFor: sel.threadRow },
       { scroll: { selector: sel.threadBody, to: 'top' } },
       { wait: 300 },
-      { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('e-new', 'assistant', 'Nothing blocks Lena this week. She is waiting for your answer on **ACME-D1** before she starts the docs site.', 0) } },
+      { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('e-new', 'assistant', 'Nothing blocks Lena this week. She is waiting for your answer on [the hosting plan](coa:item/ACME-D1) before she starts the docs site.', 0) } },
       { waitFor: sel.jumpDot },
     ],
   });
@@ -1466,7 +1466,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'toast',
     state: thread(cosThread({ entries: finishedTurn })),
-    events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }) }],
+    events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }],
     steps: [{ waitFor: sel.toast }],
   });
 
@@ -2243,7 +2243,7 @@ export function buildScenes(): Scene[] {
     chat('composer-one-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Please check the login typo as well.' } }, { wait: 200 }]);
     chat('composer-multi-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Two things for today:\n1. Check the login typo.\n2. Tell me when the welcome screen is ready.\n3. Add the hosting plan to my list.' } }, { wait: 200 }]);
     chat('dialog', closeState(false), [{ click: { selector: sel.tab, text: 'Max' } }, { click: { selector: sel.tabClose, index: 0 } }, { waitFor: sel.alertDialog }, { wait: 300 }]);
-    chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }) }] });
+    chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }] });
   }
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));

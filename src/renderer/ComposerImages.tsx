@@ -8,7 +8,7 @@ import { loadImage } from './image-cache';
 import { ImageLightbox } from './ImageLightbox';
 
 /** The thumbnails inside the composer box, each with a remove button. They go inside an `AttachmentList`. */
-export function ComposerThumbItems({ images, onRemove }: { images: DraftImage[]; onRemove(key: string): void }) {
+export function ComposerThumbItems({ images, onRemove, onOpen }: { images: DraftImage[]; onRemove(key: string): void; /** Opens the thumbnail in the lightbox (its index in `images`). */ onOpen?(index: number): void }) {
   return (
     <>
       {images.map((img, i) => (
@@ -18,6 +18,8 @@ export function ComposerThumbItems({ images, onRemove }: { images: DraftImage[];
           src={`data:${img.attachment.mediaType};base64,${img.attachment.data}`}
           removeLabel={t('composer.removeImage')}
           onRemove={() => onRemove(img.key)}
+          onOpen={onOpen ? () => onOpen(i) : undefined}
+          openLabel={onOpen ? t('images.open', { name: t('images.attached', { n: i + 1 }) }) : undefined}
         />
       ))}
     </>

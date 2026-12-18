@@ -30,6 +30,7 @@
   "thread.tick.withdrawn": "Withdrawn. Claude Code had not taken this message in, so it was cancelled.",
   "thread.withdrawnMark": "Withdrawn",
   "thread.withdraw.button": "Stop and replace",
+  "thread.avatar.openLook": "Open the look of {name}",
   "thread.withdraw.confirm": "This stops what Claude Code is doing now and withdraws every message it has not taken in yet, not only this one. Their text comes back into the box.",
   "thread.withdraw.yes": "Stop and withdraw",
   "thread.withdraw.no": "Keep waiting",

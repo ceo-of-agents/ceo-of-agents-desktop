@@ -40,6 +40,7 @@ import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { api } from './api';
 import { ComposerFileItems, MessageFiles, hasVideo } from './ComposerFiles';
 import { ComposerThumbItems, MessageImages } from './ComposerImages';
+import { ImageLightbox } from './ImageLightbox';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
 import { draftBytes, draftFiles, readAttachment, splitFiles, type DraftFile } from './composer-files';
@@ -140,6 +141,14 @@ function useChatAvatar(who: ChatAvatar | undefined, fallback: 'person' | 'cos' |
   if (!who) return undefined;
   const kind = who.target ? (who.target.kind === 'ceo' ? 'person' : who.target.kind) : fallback;
   return { kind, initials: look?.initials || undefined, src: typeof picture === 'string' ? picture : undefined };
+}
+
+/** The avatar's press action: opens the sender's look (the same modal the old avatar button opened). None without a target or an app around it. */
+function useAvatarAction(who: ChatAvatar | undefined): { onAvatarClick?: () => void; avatarLabel?: string } {
+  const { openLook } = useLooksContext();
+  const target = who?.target;
+  if (!who || !target || !openLook) return {};
+  return { onAvatarClick: () => openLook(target), avatarLabel: t('thread.avatar.openLook', { name: who.name }) };
 }
 
 /**
@@ -292,12 +301,15 @@ const deliveryOf = (state: MessageState): { state: MessageState; label: string }
 
 function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatAvatars['departments']>[number] | undefined }) {
   const avatar = useChatAvatar(dep ? { name: dep.name, look: dep.look, target: { kind: 'department', id: dep.id } } : undefined, 'department');
-  return <HandoffCard department={dep?.name ?? ''} avatar={avatar} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
+  const avatarAction = useAvatarAction(dep ? { name: dep.name, look: dep.look, target: { kind: 'department', id: dep.id } } : undefined);
+  return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
 export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars, marked }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
+  const youAction = useAvatarAction(avatars?.you);
+  const selfAction = useAvatarAction(avatars?.self);
   switch (entry.kind) {
     case 'user': {
       const resumeQuote = entry.resumeOf?.quoteText ? <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} /> : null;
@@ -308,6 +320,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           name={entry.author || speaker}
           time={clockTime(entry.time)}
           avatar={youAvatar}
+          {...youAction}
           continuation={!first}
           delivery={tick ? deliveryOf(tick) : undefined}
           onStopAndReplace={tick === 'queued' && canWithdraw ? onWithdraw : undefined}
@@ -338,6 +351,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           name={entry.author || speaker}
           time={clockTime(entry.time)}
           avatar={selfAvatar}
+          {...selfAction}
           continuation={!first}
           onCopy={entry.text ? () => void writeClipboard(copyTextWithQuotes(entry.text, quotes)) : undefined}
           copyLabel={t('copy.message')}
@@ -355,7 +369,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
     case 'activity':
       // A turn that wrote no message (it failed or said nothing): the summary still sits under the name line.
       return (
-        <ChatMessage author="assistant" name={speaker} time={clockTime(entry.time)} avatar={selfAvatar}>
+        <ChatMessage author="assistant" name={speaker} time={clockTime(entry.time)} avatar={selfAvatar} {...selfAction}>
           <TurnSummary entry={entry} fresh={fresh} />
         </ChatMessage>
       );
@@ -408,7 +422,7 @@ function CommandEntry({ entry }: { entry: ThreadEntry }) {
 export const VIRTUAL_MIN_ROWS = 80;
 const VIRTUAL_OVERSCAN = 8;
 /** How long the message a quote led to stays highlighted. */
-const FLASH_MS = 1800;
+const FLASH_MS = 1600; // the row-flash animation length (--motion-duration-loop)
 
 const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
 const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
@@ -714,6 +728,7 @@ function storage(): Storage | null {
 export function ThreadView(p: Props) {
   const { thread } = p;
   const liveAvatar = useChatAvatar(p.avatars?.self, 'cos');
+  const liveAction = useAvatarAction(p.avatars?.self);
   // Switching the org to Auto mode waits for this inline confirm.
   const [confirmAuto, setConfirmAuto] = useState(false);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
@@ -799,6 +814,7 @@ export function ThreadView(p: Props) {
   // Images waiting in the composer: kept per chat while another tab is shown (the view is remounted per chat), like the text draft.
   const draftKey = `${p.orgId}|${p.threadId}`;
   const [imgs, setImgs] = useState<DraftImage[]>(() => draftImages.get(draftKey));
+  const [viewImg, setViewImg] = useState<number | null>(null);
   const imgsRef = useRef(imgs);
   imgsRef.current = imgs;
   // The other files waiting in the composer, kept the same way.
@@ -1238,7 +1254,11 @@ export function ThreadView(p: Props) {
         />
       )}
 
-      {notice && chInfo && <BackfillLine orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />}
+      {notice && chInfo && (
+        <div className="thread-notice">
+          <BackfillLine orgId={p.orgId} notice={notice} info={chInfo} onReview={() => { setDialogPass(null); setDialogOpen(true); }} onHideDone={ackDone} />
+        </div>
+      )}
 
       <div className="thread-scroll">
         {stickyShown && inViewTopic && (
@@ -1321,6 +1341,7 @@ export function ThreadView(p: Props) {
                   author="assistant"
                   name={speaker}
                   avatar={liveAvatar}
+                  {...liveAction}
                   above={
                     thread.busy ? (
                       <LiveLine
@@ -1380,6 +1401,7 @@ export function ThreadView(p: Props) {
               <AttachmentList label={t('composer.attachedFiles')} fallbackFocus={() => inputRef.current}>
                 <ComposerThumbItems
                   images={imgs}
+                  onOpen={setViewImg}
                   onRemove={(key) => {
                     setImgs((cur) => cur.filter((i) => i.key !== key));
                     setImgError('');
@@ -1500,6 +1522,7 @@ export function ThreadView(p: Props) {
               if (c.startEntryId) onGo(c.startEntryId);
             }}
           />
+          <ImageLightbox items={imgs.map((img, i) => ({ src: `data:${img.attachment.mediaType};base64,${img.attachment.data}`, label: t('images.attached', { n: i + 1 }) }))} index={viewImg ?? 0} open={viewImg !== null && viewImg < imgs.length} onIndex={setViewImg} onClose={() => setViewImg(null)} />
           <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}

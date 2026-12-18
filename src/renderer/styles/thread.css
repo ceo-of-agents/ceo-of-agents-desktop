@@ -4,6 +4,9 @@
 .thread { flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
 .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* The backfill banner sits in the flow above the scroll box, on the message column, with space.12 below it. */
+.thread-notice { flex: none; padding: 0 var(--col-pad) var(--space-12); }
+
 /* Body */
 .thread-scroll { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* position: relative makes the scroll box the containing block of absolute children, so they are clipped and scrolled with it instead of stretching the window. */
@@ -22,7 +25,7 @@
 .vrow[data-first] > .row-wrap { margin-top: 0; }
 
 /* The message a jump led to: its whole row takes the tint and fades once (the text stays above 4.5:1 on the peak, see test/renderer/flash-contrast.test.ts). */
-.row-wrap.flash { border-radius: var(--radius-sm); animation: row-flash 1.8s var(--motion-easing-move) both; }
+.row-wrap.flash { border-radius: var(--radius-sm); animation: row-flash var(--motion-duration-loop) var(--motion-easing-move) both; }
 @keyframes row-flash { 0% { background: var(--chip-violet); } 100% { background: transparent; } }
 /* A row takes focus after a jump so the keyboard continues from it; the focus is not drawn. */
 .row-wrap[tabindex]:focus { outline: none; }

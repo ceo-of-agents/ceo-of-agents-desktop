@@ -16,6 +16,8 @@ export function Toasts({ notices, onDone, onAction }: { notices: Notice[]; onDon
         text: n.text,
         duration: n.durationMs ?? TOAST_MS,
         ...(n.action && onAction ? { actionLabel: n.action.label, onAction: () => onAction(n) } : {}),
+        // A toast that goes to a chat is also pressable as a whole; its open button is named like the action.
+        ...(n.action?.kind === 'focus-cos' && onAction ? { onOpen: () => onAction(n), openLabel: n.action.label } : {}),
       })),
     [notices, onAction],
   );
