@@ -865,7 +865,7 @@ describe('Thread activity', () => {
     expect(steps.map((x) => x.text)).toEqual(['Reading state.md', 'Getting updates from GitHub']);
     expect(steps.map((x) => x.detail)).toEqual(['Read · state.md', 'Bash · git pull']);
     expect(steps.every((x) => typeof x.durationMs === 'number' && !x.failed)).toBe(true);
-    expect(entries[1].text).toMatch(/^2 steps · \d+ s$/);
+    expect(entries[1].text).toMatch(/^2 steps, \d+ s$/);
     expect(typeof entries[1].durationMs).toBe('number');
     expect(th.info().activity).toBeNull();
   });
@@ -920,7 +920,7 @@ describe('Thread activity', () => {
     const { th } = setup({ env: { FAKE_TOOLS: JSON.stringify([tools[1]]) } });
     th.enqueue('go', 'user', user('go'));
     await idle(th);
-    expect(th.info().entries.find((e) => e.kind === 'activity')?.text).toMatch(/^1 step · /);
+    expect(th.info().entries.find((e) => e.kind === 'activity')?.text).toMatch(/^1 step, /);
   });
 
   it('an empty turn adds a plain system line', async () => {

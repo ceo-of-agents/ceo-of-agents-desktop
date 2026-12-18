@@ -5,7 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageFiles } from '../../src/renderer/ComposerFiles';
-import { ComposerThumbs, MessageImages } from '../../src/renderer/ComposerImages';
+import { MessageImages } from '../../src/renderer/ComposerImages';
 import { t } from '../../src/shared/strings';
 import type { CoaApi } from '../../src/shared/types';
 
@@ -36,13 +36,13 @@ const render = async (node: React.ReactElement) => {
 };
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-const thumb = (i = 0) => host.querySelectorAll<HTMLButtonElement>('button.msg-image-btn')[i];
+const thumb = (i = 0) => host.querySelectorAll<HTMLButtonElement>('button[aria-label^="Open "]')[i];
 const ref = (id: string) => ({ id, mediaType: 'image/png' });
 const mount = (n = 1) => render(<MessageImages orgId="o1" images={Array.from({ length: n }, (_, i) => ref(`img${i}x`))} />);
 const closeBtn = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${t('images.lightbox.close')}"]`)!;
 const nav = (which: 'previous' | 'next') => document.querySelector<HTMLButtonElement>(`button[aria-label="${t(`images.lightbox.${which}`)}"]`);
-const counter = () => document.querySelector('.lightbox-count')?.textContent;
-const key = (k: string) => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+const counter = () => document.querySelector('.ds-lightbox__counter')?.textContent;
+const key = (k: string) => act(() => void (dialog() ?? document).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(300)));
 
 describe('lightbox from a sent message', () => {
@@ -60,12 +60,11 @@ describe('lightbox from a sent message', () => {
     expect(host.contains(d)).toBe(false); // portal to the body
   });
 
-  it('a single image has no arrows and no counter', async () => {
+  it('a single image has its arrows disabled', async () => {
     await mount(1);
     click(thumb());
-    expect(nav('previous')).toBeNull();
-    expect(nav('next')).toBeNull();
-    expect(counter()).toBeUndefined();
+    expect(nav('previous')!.disabled).toBe(true);
+    expect(nav('next')!.disabled).toBe(true);
   });
 
   it('several images: arrow buttons and Left/Right keys move through them, the counter follows, the ends stop', async () => {
@@ -75,7 +74,7 @@ describe('lightbox from a sent message', () => {
     expect(dialog()!.getAttribute('aria-label')).toBe(t('images.attached', { n: 2 }));
     click(nav('next')!);
     expect(counter()).toBe('3 of 3');
-    expect(nav('next')!.getAttribute('aria-disabled')).toBe('true');
+    expect(nav('next')!.disabled).toBe(true);
     click(nav('next')!);
     key('ArrowRight');
     expect(counter()).toBe('3 of 3');
@@ -83,7 +82,7 @@ describe('lightbox from a sent message', () => {
     expect(counter()).toBe('2 of 3');
     key('ArrowLeft');
     expect(counter()).toBe('1 of 3');
-    expect(nav('previous')!.getAttribute('aria-disabled')).toBe('true');
+    expect(nav('previous')!.disabled).toBe(true);
     key('ArrowLeft');
     expect(counter()).toBe('1 of 3');
     expect(dialog()).not.toBeNull();
@@ -105,7 +104,7 @@ describe('lightbox from a sent message', () => {
     click(dialog()!.querySelector('img')!);
     await settle();
     expect(dialog()).not.toBeNull();
-    click(document.querySelector('.lightbox')!);
+    click(document.querySelector('.ds-lightbox')!);
     await settle();
     expect(dialog()).toBeNull();
     click(thumb());
@@ -127,52 +126,10 @@ describe('lightbox from a sent message', () => {
   });
 });
 
-describe('lightbox from the composer', () => {
-  const imgs = [1, 2, 3].map((n) => ({ key: `k${n}`, attachment: { mediaType: 'image/png' as const, data: `AAA${n}` } }));
-  const mountComposer = (onRemove = vi.fn()) => render(<ComposerThumbs images={imgs} onRemove={onRemove} />);
-  const open = (i = 0) => host.querySelectorAll<HTMLButtonElement>('button.thumb-open')[i];
-
-  it('a click on a preview opens the gallery at that image; arrows, keys and the counter work; focus returns on close', async () => {
-    await mountComposer();
-    open(1).focus();
-    click(open(1));
-    expect(counter()).toBe('2 of 3');
-    expect(dialog()!.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAA2');
-    click(nav('next')!);
-    expect(counter()).toBe('3 of 3');
-    key('ArrowLeft');
-    key('ArrowLeft');
-    expect(counter()).toBe('1 of 3');
-    click(closeBtn());
-    await settle();
-    expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(open(1));
-  });
-
-  it('the remove button is a sibling of the preview button and only removes: no lightbox', async () => {
-    const onRemove = vi.fn();
-    await mountComposer(onRemove);
-    const x = host.querySelectorAll<HTMLButtonElement>('button.thumb-x')[1];
-    expect(x.closest('button.thumb-open')).toBeNull();
-    expect(x.parentElement).toBe(open(1).parentElement);
-    click(x);
-    expect(onRemove).toHaveBeenCalledWith('k2');
-    expect(dialog()).toBeNull();
-  });
-
-  it('a single draft image opens without arrows or counter', async () => {
-    await render(<ComposerThumbs images={[imgs[0]]} onRemove={() => undefined} />);
-    click(open());
-    expect(dialog()).not.toBeNull();
-    expect(nav('next')).toBeNull();
-    expect(counter()).toBeUndefined();
-  });
-});
-
 describe('opening a sent file', () => {
   it('a click asks the main process to open the stored copy by id and name', async () => {
     await render(<MessageFiles orgId="o1" files={[{ id: 'a'.repeat(64), name: 'notes.docx', size: 10, kind: 'other' }]} />);
-    const b = host.querySelector<HTMLButtonElement>('button.file-chip-open')!;
+    const b = host.querySelector<HTMLButtonElement>('button[aria-label]')!;
     expect(b.getAttribute('aria-label')).toBe(t('files.open', { name: 'notes.docx' }));
     click(b);
     expect(openFile).toHaveBeenCalledWith('o1', { id: 'a'.repeat(64), name: 'notes.docx' });

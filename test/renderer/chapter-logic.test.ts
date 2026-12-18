@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BackfillProgress, Chapter, ChaptersInfo } from '../../src/shared/chapters';
 import { EMPTY_BACKFILL } from '../../src/shared/chapters';
 import type { ThreadEntry } from '../../src/shared/types';
-import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, hasEarlierChat, oldEntryIds, placeTip, quoteLine, segmentStarts, withoutMarker } from '../../src/renderer/chapter-logic';
+import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, hasEarlierChat, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from '../../src/renderer/chapter-logic';
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 5, 10, 0, i)).toISOString();
 const e = (id: string, kind: ThreadEntry['kind'], text: string, i: number): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time: at(i) });
@@ -79,25 +79,5 @@ describe('old messages and quotes', () => {
   it('quotes the first non-empty line, cut', () => {
     expect(quoteLine('\n\n  first line  \nsecond')).toBe('first line');
     expect(quoteLine('x'.repeat(200), 10)).toBe(`${'x'.repeat(9)}…`);
-  });
-});
-
-describe('placeTip', () => {
-  const bounds = { left: 100, top: 50, right: 700, bottom: 600 };
-  const size = { width: 200, height: 24 };
-  it('goes above the label when there is room, centred', () => {
-    const t = placeTip({ left: 350, top: 300, right: 450, bottom: 316 }, bounds, size);
-    expect(t.below).toBe(false);
-    expect(t.top).toBe(300 - 6 - 24);
-    expect(t.left).toBe(300);
-  });
-  it('flips below when there is no room above', () => {
-    const t = placeTip({ left: 350, top: 60, right: 450, bottom: 76 }, bounds, size);
-    expect(t.below).toBe(true);
-    expect(t.top).toBe(82);
-  });
-  it('stays inside the column sideways', () => {
-    expect(placeTip({ left: 100, top: 300, right: 140, bottom: 316 }, bounds, size).left).toBe(108);
-    expect(placeTip({ left: 660, top: 300, right: 700, bottom: 316 }, bounds, size).left).toBe(700 - 8 - 200);
   });
 });

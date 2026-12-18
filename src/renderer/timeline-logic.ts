@@ -87,7 +87,7 @@ export function resetOpenStates(): void {
 
 // ---------- the topic in view, and where a jump lands ----------
 
-/** The height of the sticky topic line (the `--h-sticky-topic` token), and the space left between it and a message a jump brought in. */
+/** The height of the sticky topic line (the `--size-topicline` token), and the space left between it and a message a jump brought in. */
 export const STICKY_TOPIC_H = 36;
 export const JUMP_GAP = 24;
 /** The reading line sits this far under the top of the scroll box: the line, the gap and one pixel. */

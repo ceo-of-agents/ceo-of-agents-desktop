@@ -904,7 +904,8 @@ export type AppEvent =
   | { type: 'settings'; orgId: OrgId; settings: Settings }
   /** The interface language changed (app-wide). */
   | { type: 'ui-language'; info: UiLanguageInfo }
-  | { type: 'notice'; orgId: OrgId | null; text: string }
+  /** `openChat`: the toast also offers to go to the org's chief of staff thread (a handoff arrived). */
+  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean }
   /** The org's dispatches changed (the whole list: running ones and ended ones not yet seen). */
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
   /** The connectors a chat of the org has loaded changed (a new init): the Settings view asks again with `getConnectors`. */
