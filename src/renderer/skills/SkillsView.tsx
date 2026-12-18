@@ -10,7 +10,7 @@ import { useDiscover } from './DiscoverTab';
 import { SkillImportDialogs, pendingKey, useSkillImport } from './useSkillImport';
 import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
-import { SkillRows, applyFilterChange, filterGroups } from './SkillsList';
+import { RoleOpeners, SkillRows, applyFilterChange, filterGroups } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
 import { NO_FILTERS, accountLine, addedLine, countLine, matchesFilters, sortItems, sourceErrorText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
@@ -45,7 +45,7 @@ type Tab = 'list' | 'discover';
 
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpenRole }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
@@ -180,7 +180,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target }: Omi
   const onDiscover = tab === 'discover';
 
   return (
-    <div ref={ref} className="settings-view skills-view" data-state={state}>
+    <div ref={ref} className="settings-view skills-view" data-state={state} data-tab={tab}>
       {inDetail && detailItem && route.kind === 'detail' ? (
         <div className="skills-frame" role="dialog" aria-modal="true" aria-label={t('skills.heading')}>
           <header className="skills-frame-strip">
@@ -244,6 +244,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target }: Omi
           {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} pending={listLoading} />}
         </SkillsArea>
       )}
+      {!inDetail && !onDiscover && <RoleOpeners orgs={orgs} show={orgs.length > 0 && filters.connected !== 'none'} onOpenRole={onOpenRole} />}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />
       {newOpen && (
         <NewSkillDialog

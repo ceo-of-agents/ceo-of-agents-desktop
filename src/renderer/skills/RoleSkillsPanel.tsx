@@ -1,9 +1,13 @@
 // The role Skills panel (spec 6.3): what one department or the chief of staff uses. How it uses skills (the mode), the assigned
 // skills with a one-click Disconnect (8 s Undo, announced), a token estimate, and "Add skill" with one-click Connect. Each click writes
 // at once; there is no Save. The look is the design system's `RoleSkillsPanel`; this holds the reads and the writes.
-import { useMemo, useState } from 'react';
-import { RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
-import { MAX_SKILLS_PER_ROLE, parseRef } from '../../shared/skills';
+import { useLayoutEffect, useMemo, useState } from 'react';
+import { Banner, RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
+import { MAX_SKILLS_PER_ROLE, isSkillName, parseRef } from '../../shared/skills';
+import { LooksContext } from '../look-context';
+import { LookAvatar } from '../LookAvatar';
+import { ClashPlate } from './parts';
+import { PackageSlot } from './slot';
 import type { AssignedSkill, ConnectResult, DisconnectResult, RoleSkills } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
 import { t } from '../../shared/strings';
@@ -24,6 +28,14 @@ interface Props {
   onOpenSkill(key: string, opts?: { check?: boolean }): void;
 }
 
+interface Clash {
+  candidate: Candidate;
+  name: string;
+  suggested: string;
+  value: string;
+  error?: string;
+}
+
 const cosNameOf = (chart: { cos: { displayName: string } } | null | undefined): string => chart?.cos.displayName || t('cos.role');
 
 const failText = (r: ConnectResult | DisconnectResult): string => {
@@ -42,6 +54,9 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
+  const [clash, setClash] = useState<Clash | null>(null);
+  const [large, setLarge] = useState<Candidate | null>(null);
+  const [error, setError] = useState('');
 
   const name = info?.name ?? roleId;
   const title = t('skills.panel.title', { name });
@@ -62,7 +77,7 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   const agent = info?.agent ?? roleId;
 
   const fail = (reason: string) => {
-    onNotify(t('skills.panel.live.failed', { name, reason }));
+    setError(reason);
     setAnnounce(t('skills.panel.live.failed', { name, reason }));
   };
 
@@ -70,6 +85,7 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   const setMode = async (mode: RoleMode) => {
     if (!role || readOnly) return;
     setBusy('mode');
+    setError('');
     try {
       const r = await api().setRoleSkillMode(orgId, roleId, mode);
       if (r.ok) {
@@ -89,6 +105,7 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   const disconnect = async (a: AssignedSkill) => {
     if (readOnly || busy) return;
     setBusy(`d|${a.ref}`);
+    setError('');
     try {
       const r = await api().disconnectSkill({ orgId, roleId, ref: a.ref });
       if (!r.ok) {
@@ -117,12 +134,15 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   };
 
   // ---- connect ----
-  const connect = async (c: Candidate) => {
+  const connect = async (c: Candidate, opts: { targetName?: string; sourceId?: string; name?: string; confirmLarge?: boolean } = {}) => {
     if (readOnly || busy) return;
     setBusy(`c|${c.item.key}`);
+    setError('');
     try {
-      const r = await api().connectSkill({ orgId, roleId, sourceId: c.item.source.id, name: c.item.folder });
+      const r = await api().connectSkill({ orgId, roleId, sourceId: opts.sourceId ?? c.item.source.id, name: opts.name ?? c.item.folder, targetName: opts.targetName, confirmLarge: opts.confirmLarge });
       if (r.ok) {
+        setClash(null);
+        setLarge(null);
         setAnnounce(connectedMessage(c.item.skill.name, name));
         data.reloadOrg(orgId);
         onNotify(t('skills.connected.toast', { skill: c.item.skill.name, role: name, org: org?.name ?? '' }), {
@@ -136,9 +156,10 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
             })().catch(() => undefined);
           },
         });
-      } else if (r.reason === 'clash' || r.reason === 'large') {
-        // A name clash or a copy over 5 MB is settled in the Connect dialog of the Skills view, which asks what to do.
-        onNotify(t('skills.suggest.useDialog'));
+      } else if (r.reason === 'clash') {
+        setClash({ candidate: c, name: r.name, suggested: r.suggestedName, value: r.suggestedName });
+      } else if (r.reason === 'large') {
+        setLarge(c);
       } else fail(failText(r));
     } catch (e) {
       fail(ipcReason(e));
@@ -146,11 +167,21 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
       setBusy(null);
     }
   };
+  const resolveClash = async (useOrgs: boolean) => {
+    if (!clash || busy) return;
+    const value = clash.value.trim();
+    if (!useOrgs && !isSkillName(value)) {
+      setClash({ ...clash, error: t('skills.err.badName') });
+      return;
+    }
+    await connect(clash.candidate, useOrgs ? { sourceId: `org:${orgId}`, name: clash.name } : { targetName: value });
+  };
 
   // ---- drift ----
   const fixDrift = async () => {
     if (busy) return;
     setBusy('drift');
+    setError('');
     try {
       const r = await api().fixSkillDrift(orgId, roleId);
       if (r.ok) {
@@ -170,6 +201,17 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
   const count = role?.skills.length ?? 0;
   const drift = role?.drift ?? [];
   const ready = !!org?.skills && !!role && !!info;
+
+  // The package's rows give every Connect the same name. As before the port, each says which skill it connects to whom ("Connect x to Lena").
+  useLayoutEffect(() => {
+    const panels = document.querySelectorAll('.ds-role-skills');
+    const list = panels[panels.length - 1]?.querySelector(`ul[aria-label="${t('skills.panel.add').replace(/["\\]/g, '\\$&')}"]`);
+    for (const row of Array.from(list?.querySelectorAll('li') ?? [])) {
+      const skill = row.querySelector('.ds-role-skills__name')?.textContent ?? '';
+      const button = Array.from(row.querySelectorAll('button')).find((b) => b.textContent === t('skills.suggest.connect'));
+      if (button && skill) button.setAttribute('aria-label', t('skills.panel.connect', { skill, name }));
+    }
+  });
 
   const modes =
     control.kind === 'cos'
@@ -193,7 +235,6 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
         onModeChange={(value) => control.kind === 'choice' && void setMode(value as RoleMode)}
         askLabel={control.kind === 'ask' ? t('skills.panel.mode.ask') : undefined}
         onAsk={() => void askForTool()}
-        drift={drift.length > 0 ? { text: `${t('skills.panel.drift')}. ${driftDetail(drift)}`, actionLabel: t('skills.panel.drift.fix'), onAction: () => !readOnly && void fixDrift() } : undefined}
         closedNote={closed ? t('skills.panel.closed') : fileProblem ? t('skills.panel.problems', { text: t(`skills.fileProblem.${fileProblem}`) }) : undefined}
         listLabel={t('skills.panel.list')}
         countText={t('skills.panel.countOf', { count, max: MAX_SKILLS_PER_ROLE })}
@@ -236,6 +277,60 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
         }))}
         addEmptyText={query.trim() ? t('skills.empty.noMatch') : t('skills.panel.add.none')}
       />
+      {/* The pieces below stay as before the port: the package's panel has no slot for them yet (design-system issue 27). */}
+      {ready && (
+        <PackageSlot root=".ds-dialog__title" place="start">
+          <span aria-hidden="true" className="skills-role-avatar">
+            <LooksContext.Provider value={{ orgId, openLook: null }}>
+              <LookAvatar look={info?.look ?? null} name={name} size={28} plain target={info?.isCos ? { kind: 'cos' } : { kind: 'department', id: roleId }} />
+            </LooksContext.Provider>
+          </span>
+        </PackageSlot>
+      )}
+      {ready && drift.length > 0 && (
+        <PackageSlot key={closed || fileProblem ? 'noted' : 'plain'} root=".ds-role-skills" anchor={closed || fileProblem ? '.ds-banner' : undefined} place={closed || fileProblem ? 'after' : 'start'}>
+          <Banner
+            tone="warning"
+            role="status"
+            heading={t('skills.panel.drift')}
+            actionLabel={t('skills.panel.drift.fix')}
+            onAction={() => !readOnly && void fixDrift()}
+            actionBusy={busy === 'drift'}
+            secondaryLabel={t('skills.panel.drift.ask')}
+            onSecondary={() => void sendToCos(t('cos.msg.skillDrift', { department: codeSpan(name), agent: codeSpan(agent), detail: codeSpan(driftDetail(drift)) }), false)}
+          >
+            {driftDetail(drift)}
+          </Banner>
+        </PackageSlot>
+      )}
+      {ready && (clash || large) && (
+        <PackageSlot root=".ds-role-skills" anchor=".ds-role-skills__section:last-of-type > h3 + *" place="after">
+          {clash && (
+            <ClashPlate
+              text={t('skills.clash.text', { name: clash.name, suggested: clash.suggested })}
+              value={clash.value}
+              error={clash.error}
+              inputLabel={t('skills.clash.name')}
+              useLabel={t('skills.clash.use')}
+              copyLabel={t('skills.clash.copy', { name: clash.value.trim() || clash.suggested })}
+              onChange={(value) => setClash({ ...clash, value, error: undefined })}
+              onUse={() => void resolveClash(true)}
+              onCopy={() => void resolveClash(false)}
+            />
+          )}
+          {large && (
+            <Banner tone="warning" role="alert" actionLabel={t('skills.apply.continue')} onAction={() => !busy && void connect(large, { confirmLarge: true })} secondaryLabel={t('skills.cancel')} onSecondary={() => setLarge(null)}>
+              {t('skills.large.ask', { size: sizeText(large.item.skill.sizeBytes) })}
+            </Banner>
+          )}
+        </PackageSlot>
+      )}
+      {ready && (
+        <PackageSlot root=".ds-role-skills" place="end">
+          {error && <p className="skills-plate-error" role="alert">{error}</p>}
+          <p className="skills-note-line">{t('skills.panel.note')}</p>
+        </PackageSlot>
+      )}
       <div className="sr-only" role="status" aria-live="polite">
         {announce}
       </div>

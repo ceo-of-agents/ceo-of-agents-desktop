@@ -5,6 +5,7 @@ import { previewSkillMd, type SkillCheckProblem } from '../../shared/skills-edit
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
+import { PackageSlot } from './slot';
 import type { Notify, SkillItem } from './skills-logic';
 
 interface Buf {
@@ -39,6 +40,7 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
   const [selected, setSelected] = useState<string | null>(first?.path ?? null);
   const [slots, setSlots] = useState<Record<string, Slot>>({});
   const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const alive = useRef(true);
@@ -66,6 +68,7 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
   const dirty = dirtyPaths.length > 0;
   const choose = (path: string) => {
     setSelected(path);
+    setMessage(null);
     setConflict(false);
   };
   const edit = (text: string) => {
@@ -80,6 +83,7 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
     const path = selected;
     const { text, version } = slot;
     setSaving(true);
+    setMessage(null);
     setConflict(false);
     try {
       const r = await api().saveSkillFile(item.source.id, item.folder, path, text, version);
@@ -92,9 +96,9 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
         onNotify(t(pending ? 'skills.edit.saved.pending' : 'skills.edit.saved.org'));
         onSaved();
       } else if (r.error === 'changed') setConflict(true);
-      else onNotify(t(`skills.edit.err.${r.error}`));
+      else setMessage(t(`skills.edit.err.${r.error}`));
     } catch (e) {
-      if (alive.current) onNotify(ipcReason(e));
+      if (alive.current) setMessage(ipcReason(e));
     } finally {
       if (alive.current) setSaving(false);
     }
@@ -111,8 +115,17 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
   const checkText = (p: SkillCheckProblem) => t(p.key, p.values);
   const chooseText = !selected ? t('skills.edit.pick') : slot === 'loading' ? t('loading') : slot && 'error' in slot ? t(`skills.edit.err.${slot.error}`) : t('skills.edit.pick');
 
+  // The package's editor always draws its two check lists and has no error line (design-system issue 28). As before the port, the checks
+  // show only for SKILL.md, the account checks only for a skill waiting to be added, and a failed save is told here, under the text.
   return (
-    <div onKeyDown={onKeyDown}>
+    <div className="skills-editor" data-checks={preview ? 'on' : 'off'} data-account={pending ? 'on' : 'off'} onKeyDown={onKeyDown}>
+      {isBuf(slot) && selected && message && (
+        <PackageSlot root=".skills-editor .ds-skill__fileview" anchor=".ds-skill__editor" place="after">
+          <p className="skills-plate-error" role="alert">
+            {message}
+          </p>
+        </PackageSlot>
+      )}
       <DsSkillEditor
         title={t('skills.edit.title', { skill: item.skill.name })}
         backLabel={t('skills.edit.back')}
@@ -135,7 +148,7 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
         checks={preview ? (preview.problems.length === 0 ? [t('skills.edit.checks.ok')] : preview.problems.map((p) => t(`skills.problem.${p}`))) : []}
         accountHeading={t('skills.edit.account')}
         accountChecks={preview && pending ? (preview.account.length === 0 ? [t('skills.edit.account.ok')] : preview.account.map(checkText)) : []}
-        accountNote={t('skills.edit.account.note')}
+        accountNote={pending ? t('skills.edit.account.note') : undefined}
       />
     </div>
   );

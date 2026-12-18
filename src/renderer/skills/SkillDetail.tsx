@@ -336,25 +336,25 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
         description={skill.description}
         actions={
           <>
+            {editable && (
+              <Button disabled={org?.skills?.closed === true} onClick={() => setEditing(true)}>
+                {t('skills.edit')}
+              </Button>
+            )}
             {connectable && (
               <Button variant={connectPrimary ? 'primary' : 'quiet'} onClick={() => (blocked ? scrollToCheck() : onConnect(item))} disabled={problems.length > 0}>
                 {blocked ? t('skills.checkFirst') : t('skills.connect')}
               </Button>
             )}
             {isDraft && (
-              <Button variant="primary" loading={busy === 'add'} disabled={busy !== null} onClick={() => void addToOrg()}>
-                {t('skills.draft.add')}
-              </Button>
-            )}
-            {editable && (
-              <Button disabled={org?.skills?.closed === true} onClick={() => setEditing(true)}>
-                {t('skills.edit')}
-              </Button>
-            )}
-            {isDraft && (
-              <Button disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
-                {t('skills.draft.delete')}
-              </Button>
+              <>
+                <Button variant="primary" loading={busy === 'add'} disabled={busy !== null} onClick={() => void addToOrg()}>
+                  {t('skills.draft.add')}
+                </Button>
+                <Button disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
+                  {t('skills.draft.delete')}
+                </Button>
+              </>
             )}
             {item.source.kind === 'personal-pending' && (
               <Button disabled={busy !== null} onClick={() => setConfirmPending(true)}>

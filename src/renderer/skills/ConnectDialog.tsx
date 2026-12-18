@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ConnectSkillDialog, type SkillNameClash, type TriStateNote, type TriStateOrg } from '@ceo-of-agents/design-system';
+import { Banner, ConnectSkillDialog, type TriStateNote, type TriStateOrg } from '@ceo-of-agents/design-system';
+import { ClashPlate } from './parts';
+import { PackageSlot } from './slot';
 import { isSkillName } from '../../shared/skills';
 import type { ConnectResult, ConnectionPlan, DisconnectResult, OrgApplyResult } from '../../shared/skills-api';
 import { t } from '../../shared/strings';
@@ -111,9 +113,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
       const allClashes = [...(only ? clashes.filter((c) => c.orgId !== only) : []), ...newClashes];
       const allFails = [...(only ? failures.filter((x) => x.orgId !== only) : []), ...fails];
       setBaseline(base);
-      // A failure that is not about size is told in a notice; applying again tries what is still unsaved.
-      for (const f of fails.filter((x) => !x.large)) onNotify(t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text }));
-      setFailures(allFails.filter((x) => x.large));
+      setFailures(allFails);
       setClashes(allClashes);
       for (const r of results) data.reloadOrg(r.orgId);
       if (allFails.length === 0 && allClashes.length === 0 && buildPlan(item, tree, checked, base).length === 0) {
@@ -121,16 +121,17 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
         onClose();
       }
     } catch (e) {
-      onNotify(t('skills.apply.failed', { org: only ? orgName(only) : '', reason: ipcReason(e) }));
+      setFailures([{ orgId: only ?? '', text: ipcReason(e), large: false }]);
     } finally {
       setApplying(false);
     }
   };
 
   const resolveClash = async (c: Clash, useOrgs: boolean) => {
+    if (applying) return;
     const name = c.value.trim();
     if (!useOrgs && !isSkillName(name)) {
-      onNotify(t('skills.err.badName'));
+      setClashes((l) => l.map((x) => (x === c ? { ...x, error: t('skills.err.badName') } : x)));
       return;
     }
     setApplying(true);
@@ -142,9 +143,9 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
         setBaseline((b) => new Set(b).add(`${c.orgId}|${c.roleId}`));
         setClashes((l) => l.filter((x) => x !== c));
         data.reloadOrg(c.orgId);
-      } else onNotify(failureText(r).text);
+      } else setClashes((l) => l.map((x) => (x === c ? { ...x, error: failureText(r).text } : x)));
     } catch (e) {
-      onNotify(ipcReason(e));
+      setClashes((l) => l.map((x) => (x === c ? { ...x, error: ipcReason(e) } : x)));
     } finally {
       setApplying(false);
     }
@@ -183,25 +184,38 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
     };
   });
 
-  const plates: SkillNameClash[] = [
-    ...clashes.map((c) => ({
-      id: `${c.orgId}|${c.roleId}`,
-      text: `${t('skills.clash.text', { name: c.name, suggested: c.suggested })} ${t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) })}`,
-      useLabel: t('skills.clash.use'),
-      copyLabel: t('skills.clash.copy', { name: c.value.trim() || c.suggested }),
-      onUse: () => void resolveClash(c, true),
-      onCopy: () => void resolveClash(c, false),
-    })),
-    // A copy over 5 MB asks first: "Continue" sends it again with the confirmation, "Cancel" leaves it unsaved.
-    ...failures.map((f, i) => ({
-      id: `large|${f.orgId}|${i}`,
-      text: t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text }),
-      useLabel: t('skills.apply.continue'),
-      copyLabel: t('skills.cancel'),
-      onUse: () => void apply(f.orgId, true),
-      onCopy: () => setFailures((l) => l.filter((x) => x !== f)),
-    })),
-  ];
+  // The plates stay in the dialog as before the port: the package's clash line has no editable name and no failure plate yet
+  // (design-system issue 26). They sit under the summary line of the open dialog.
+  const plates = data.orgs.length === 0 ? null : (
+    <PackageSlot root=".ds-connect" anchor=".ds-connect__summary" place="after">
+      {clashes.map((c) => (
+        <ClashPlate
+          key={`${c.orgId}|${c.roleId}`}
+          text={t('skills.clash.text', { name: c.name, suggested: c.suggested })}
+          where={t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) })}
+          value={c.value}
+          error={c.error}
+          inputLabel={t('skills.clash.name')}
+          useLabel={t('skills.clash.use')}
+          copyLabel={t('skills.clash.copy', { name: c.value.trim() || c.suggested })}
+          onChange={(value) => setClashes((l) => l.map((x) => (x === c ? { ...x, value, error: undefined } : x)))}
+          onUse={() => void resolveClash(c, true)}
+          onCopy={() => void resolveClash(c, false)}
+        />
+      ))}
+      {failures.map((f, i) => (
+        <Banner
+          key={`${f.orgId}|${i}`}
+          tone="warning"
+          role="alert"
+          actionLabel={f.large ? t('skills.apply.continue') : t('skills.tryAgain')}
+          onAction={() => !applying && void apply(f.orgId, f.large)}
+        >
+          {t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text })}
+        </Banner>
+      ))}
+    </PackageSlot>
+  );
 
   const toggleById = (id: string, orgId?: string) => {
     if (orgId) {
@@ -214,6 +228,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   };
 
   return (
+    <>
     <ConnectSkillDialog
       open
       onClose={onClose}
@@ -231,7 +246,6 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
         onOpenChange: (orgId, open) => setExpanded((e) => ({ ...e, [orgId]: open })),
       }}
       summary={changeSummary(changes)}
-      clashes={plates}
       empty={data.orgs.length === 0 ? { text: t('skills.connect.noOrg'), actionLabel: t('skills.connect.createOrg'), onAction: () => { onClose(); onCreateOrg(); } } : undefined}
       cancelLabel={t('skills.cancel')}
       applyLabel={t('skills.apply')}
@@ -239,5 +253,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
       applying={applying}
       onApply={() => void apply()}
     />
+    {plates}
+    </>
   );
 }
