@@ -36,11 +36,11 @@ export const sel = {
   focusNext: 'button[aria-label="Next item"]',
   unparsedReply: '.item.unparsed .btn',
   popover: '[role="dialog"]',
-  toast: '.toast',
+  toast: '.ds-toast',
   permissionCard: '.card.permission',
   questionCard: '.card.question',
-  live: '.turn-activity.live',
-  composer: '.composer textarea',
+  live: '.ds-turn-activity--live',
+  composer: '.ds-composer__input',
   replyChip: '.reply-chip',
   prereqs: '.mark20',
   welcome: '.welcome',
@@ -691,8 +691,8 @@ export function buildScenes(): Scene[] {
         { name: 'first.png', type: 'image/png', data: pngBase64(96, 64, [56, 189, 248]) },
         { name: 'second.png', type: 'image/png', data: pngBase64(64, 96, [167, 139, 250]) },
       ] } },
-      { files: { event: 'drop', selector: '.composer', items: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('not an image').toString('base64') }] } },
-      { waitFor: '.composer-error' },
+      { files: { event: 'drop', selector: '.ds-composer', items: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('not an image').toString('base64') }] } },
+      { waitFor: '.ds-composer__error' },
       { wait: 200 },
     ],
   });
@@ -1091,7 +1091,7 @@ export function buildScenes(): Scene[] {
   // Max is idle with a short exchange; the busy variant adds the line about the reply being stopped.
   const closeState = (busy: boolean) =>
     base(cosThread({ entries: finishedTurn }), {
-      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand', { notePath: 'inbox/2026-11-10-lena-palette.md' })] },
+      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering', { pendingWork: true }), tab('t2', 'lena', 'Lena', 'Design and brand', { notePath: 'inbox/2026-11-10-lena-palette.md' })] },
       threads: {
         [`${ORG}|cos`]: cosThread({ entries: finishedTurn }),
         [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', {
@@ -2226,6 +2226,22 @@ export function buildScenes(): Scene[] {
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.oc-pill' }, { wait: 500 }],
     });
+  }
+
+  // The chat window at the two supported widths (area A of the design-system port): `chat-<what>-<width>`.
+  for (const w of [1280, 960]) {
+    const size = { width: w, height: w === 1280 ? 820 : 760 };
+    const chat = (what: string, state: SceneState, steps: Step[], extra: Partial<Scene> = {}) => scenes.push({ name: `chat-${what}-${w}`, state, steps, ...size, ...extra });
+    chat('cos', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.composer }, { wait: 300 }]);
+    chat('streaming', thread(cosThread({
+      entries: runningEntries, busy: true,
+      activity: { startedAt: ago(20_000), current: null, steps: 2 },
+      streaming: 'Lena has one open question on the **palette**: the dark variant of the accent colour fails the contrast check, so she proposes two options and',
+    })), [{ waitFor: sel.live }]);
+    chat('composer-one-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Please check the login typo as well.' } }, { wait: 200 }]);
+    chat('composer-multi-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Two things for today:\n1. Check the login typo.\n2. Tell me when the welcome screen is ready.\n3. Add the hosting plan to my list.' } }, { wait: 200 }]);
+    chat('dialog', closeState(false), [{ click: { selector: sel.tab, text: 'Max' } }, { click: { selector: sel.tabClose, index: 0 } }, { waitFor: sel.alertDialog }, { wait: 300 }]);
+    chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }) }] });
   }
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
