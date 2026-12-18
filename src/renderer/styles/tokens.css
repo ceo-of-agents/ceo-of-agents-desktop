@@ -1,29 +1,31 @@
-/* Design tokens (restyle spec 3.1 to 3.6). Dark only. Components use the semantic tokens, never raw hex. */
+/* App tokens (restyle spec 3.1 to 3.6). Dark only. Components use the semantic tokens, never raw hex.
+   Where a variable has a direct equivalent it aliases a design-system semantic token (loaded before this file, see styles.css);
+   the rest stays local until its screens move over. */
 :root {
   /* 3.1 base palette */
-  --ink: #0F172A;
-  --surface: #1E293B;
-  --line: #334155;
+  --ink: var(--color-bg-page);
+  --surface: var(--color-bg-raised);
+  --line: var(--color-border-edge);
   --connector: #64748B;
-  --paper: #F8FAFC;
-  --muted: #94A3B8;
+  --paper: var(--color-text-primary);
+  --muted: var(--color-text-muted);
   --teal: #2DD4BF;
   --violet: #A78BFA;
 
   /* 3.1 status */
-  --status-ok: #4ADE80;
-  --status-attention: #FACC15;
+  --status-ok: var(--color-status-success-fg);
+  --status-attention: var(--color-status-warning-fg);
   --status-degraded: #FB923C;
-  --status-error: #F87171;
+  --status-error: var(--color-status-danger-fg);
 
   /* 3.2 semantic */
-  --bg: var(--ink);
-  --bg-raised: var(--surface);
-  --bg-hover: rgba(248, 250, 252, 0.06);
-  --bg-press: rgba(248, 250, 252, 0.10);
-  --bg-selected: var(--surface);
-  --scrollbar-thumb: rgba(248, 250, 252, 0.16);
-  --scrollbar-thumb-hover: rgba(248, 250, 252, 0.28);
+  --bg: var(--color-bg-page);
+  --bg-raised: var(--color-bg-raised);
+  --bg-hover: var(--color-bg-soft-hover);
+  --bg-press: var(--color-bg-soft-pressed);
+  --bg-selected: var(--color-bg-selected);
+  --scrollbar-thumb: var(--color-scrollbar-thumb);
+  --scrollbar-thumb-hover: var(--color-scrollbar-thumb-hover);
   --wash-teal: rgba(45, 212, 191, 0.08);
   --wash-violet: rgba(167, 139, 250, 0.08);
   --chip-teal: rgba(45, 212, 191, 0.14);
@@ -34,17 +36,16 @@
   --violet-press: #907ADB;
   --glow-teal: 0 0 0 3px rgba(45, 212, 191, 0.24);
   --glow-violet: 0 0 0 3px rgba(167, 139, 250, 0.24);
-  --focus-ring: 2px solid var(--muted);
-  --focus-offset: 2px;
-  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.6);
-  --backdrop: rgba(15, 23, 42, 0.72);
-  --text: var(--paper);
-  --text-2: var(--muted);
-  --text-disabled: var(--connector);
+  --focus-ring: var(--focus-width) solid var(--color-focus-ring);
+  --shadow-pop: var(--shadow-lg);
+  --backdrop: var(--color-bg-scrim);
+  --text: var(--color-text-primary);
+  --text-2: var(--color-text-secondary);
+  --text-disabled: var(--color-text-disabled);
 
   /* 3.4 type */
-  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --sans: var(--font-family-sans);
+  --mono: var(--font-family-mono);
   --fs-label: 11px;
   --lh-label: 14px;
   --fs-meta: 12px;
@@ -59,49 +60,49 @@
   --lh-display: 28px;
 
   /* 3.5 spacing, size, radius */
-  --sp-1: 2px;
-  --sp-2: 4px;
-  --sp-3: 8px;
-  --sp-4: 12px;
-  --sp-5: 16px;
-  --sp-6: 20px;
-  --sp-7: 24px;
-  --sp-8: 32px;
-  --sp-9: 48px;
-  --h-control: 28px;
-  --h-control-s: 24px;
+  --sp-1: var(--space-2);
+  --sp-2: var(--space-4);
+  --sp-3: var(--space-8);
+  --sp-4: var(--space-12);
+  --sp-5: var(--space-16);
+  --sp-6: var(--space-20);
+  --sp-7: var(--space-24);
+  --sp-8: var(--space-32);
+  --sp-9: var(--space-48);
+  --h-control: var(--size-control-md);
+  --h-control-s: var(--size-control-sm);
   --h-row-s: 22px;
-  --r-xs: 4px;
+  --r-xs: var(--radius-xs);
   --r-s: 6px;
-  --r-m: 8px;
-  --r-l: 12px;
-  --r-pill: 999px;
-  --h-topbar: 52px;
-  --w-rail: 72px;
-  --h-tabstrip: 40px;
-  --w-column: 760px;
+  --r-m: var(--radius-sm);
+  --r-l: var(--radius-md);
+  --r-pill: var(--radius-capsule);
+  --h-topbar: var(--size-topbar);
+  --w-rail: var(--size-rail);
+  --h-tabstrip: var(--size-tabstrip);
+  --w-column: var(--size-chat-max);
   /* The chat timeline: the slim column, the open panel, the narrowest chat the panel may dock beside, the sticky topic line. */
-  --w-timeline-rail: 56px;
-  --w-timeline-panel: 360px;
-  --w-chat-min: 560px;
-  --h-sticky-topic: 36px;
+  --w-timeline-rail: var(--size-timeline-rail);
+  --w-timeline-panel: var(--size-timeline-panel);
+  --w-chat-min: var(--size-chat-min);
+  --h-sticky-topic: var(--size-topicline);
 
   /* 3.6 motion: the six house curves */
-  --ease-appear: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-pop: cubic-bezier(0.34, 1.4, 0.64, 1);
-  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
-  --ease-whip: cubic-bezier(0.83, 0, 0.17, 1);
-  --ease-draw: cubic-bezier(0.4, 0, 0.2, 1);
-  --ease-exit: cubic-bezier(0.64, 0, 0.78, 0);
+  --ease-appear: var(--motion-easing-appear);
+  --ease-pop: var(--motion-easing-pop);
+  --ease-move: var(--motion-easing-move);
+  --ease-whip: var(--motion-easing-whip);
+  --ease-draw: var(--motion-easing-draw);
+  --ease-exit: var(--motion-easing-exit);
 
-  --dur-press: 80ms;
+  --dur-press: var(--motion-duration-press);
   --dur-fast: 120ms;
   --dur: 180ms;
   --dur-fold: 220ms;
   --dur-panel: 240ms;
   /* The rail marker's jump between org tiles (spec 5.3). */
   --dur-marker: 200ms;
-  --dur-spin: 900ms;
+  --dur-spin: var(--motion-duration-spin);
 
   /* Opacity fades keep a duration under reduced motion (see the media block). */
   --fade-press: var(--dur-press);

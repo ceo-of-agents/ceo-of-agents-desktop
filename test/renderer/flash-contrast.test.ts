@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
-const tokens = strip(readFileSync(join(__dirname, '../../src/renderer/styles/tokens.css'), 'utf8'));
+// The app tokens alias the design-system tokens, so both files are searched.
+const tokens = strip(readFileSync(join(__dirname, '../../src/renderer/styles/tokens.css'), 'utf8')) + strip(readFileSync(join(__dirname, '../../node_modules/@ceo-of-agents/design-system/dist/tokens.css'), 'utf8'));
 const thread = strip(readFileSync(join(__dirname, '../../src/renderer/styles/thread.css'), 'utf8'));
 
 type Rgba = [number, number, number, number];
