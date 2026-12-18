@@ -2119,6 +2119,11 @@ export function buildScenes(): Scene[] {
         frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandPersonal.description }],
         body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n\n```sh\nnpm run check\n```\n',
       },
+      [`org:${ORG}|brand-review`]: {
+        skill: brandCopy, bodyTruncated: false,
+        frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandCopy.description }],
+        body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n',
+      },
     },
     ...patch,
   });
