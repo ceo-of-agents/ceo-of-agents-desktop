@@ -188,7 +188,6 @@ export function Usage({ usage }: { usage: PlanUsage | null }) {
   const rows = note ? [...v.rows, note] : v.rows;
   return (
     <UsageChip
-      className={v.stale ? 'usage-stale' : undefined}
       windows={v.chips.map((c) => ({ id: c.key, text: c.text, tone: TONES[c.level] }))}
       unknownText={t('usage.unknown')}
       label={v.aria}

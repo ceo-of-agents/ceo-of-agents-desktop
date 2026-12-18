@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { reducer, initialState } from '../../src/renderer/logic';
-import { USAGE_DIM_MS, span, usageView } from '../../src/renderer/usage-view';
+import { span, usageView } from '../../src/renderer/usage-view';
 import { resetTime, type PlanUsage } from '../../src/shared/usage';
 
 const now = new Date(2026, 10, 18, 10, 0);
@@ -24,8 +24,8 @@ describe('usageView', () => {
   it('one chip per window with its level, reset times in the rows', () => {
     const v = usageView(usage, now);
     expect(v.chips).toEqual([
-      { key: 'five_hour', text: 'Session 13% · 5 h', level: 'ok' },
-      { key: 'seven_day', text: 'Week 89% · 47 h', level: 'warn' },
+      { key: 'five_hour', text: 'Session 13%, 5 h', level: 'ok' },
+      { key: 'seven_day', text: 'Week 89%, 47 h', level: 'warn' },
       // unknown reset time: no countdown
       { key: 'seven_day_opus', text: 'Opus 100%', level: 'full' },
     ]);
@@ -41,7 +41,7 @@ describe('usageView', () => {
     const later = new Date(2026, 10, 18, 15, 30);
     const v = usageView(usage, later);
     expect(v.chips[0]).toEqual({ key: 'five_hour', text: 'Session ?%', level: 'ok' });
-    expect(v.chips[1].text).toBe('Week 89% · 41 h 30 min');
+    expect(v.chips[1].text).toBe('Week 89%, 41 h 30 min');
     expect(v.rows[0]).toBe(`5-hour window: reset at ${resetTime(usage.windows[0].resetsAt, later)}, waiting for a new reading`);
     expect(v.rows[3]).toMatch(/^As of 5 h 32 min ago\./);
   });
@@ -55,9 +55,9 @@ describe('usageView', () => {
         { key: 'seven_day_sonnet', utilization: 0.2, resetsAt: 'not a date', status: 'allowed' },
       ],
     };
-    expect(usageView(u, now).chips.map((c) => c.text)).toEqual(['Session 13% · 2 h 5 min', 'Week 41% · 3 d 4 h', 'Sonnet 20%']);
-    expect(usageView(u, new Date(2026, 10, 18, 10, 1)).chips[0].text).toBe('Session 13% · 2 h 4 min');
-    expect(usageView(u, new Date(2026, 10, 18, 12, 4, 30)).chips[0].text).toBe('Session 13% · less than a minute');
+    expect(usageView(u, now).chips.map((c) => c.text)).toEqual(['Session 13%, 2 h 5 min', 'Week 41%, 3 d 4 h', 'Sonnet 20%']);
+    expect(usageView(u, new Date(2026, 10, 18, 10, 1)).chips[0].text).toBe('Session 13%, 2 h 4 min');
+    expect(usageView(u, new Date(2026, 10, 18, 12, 4, 30)).chips[0].text).toBe('Session 13%, less than a minute');
     // the tooltip and the accessible name keep every window with its reset time
     const v = usageView(u, now);
     expect(v.rows[0]).toBe(`5-hour window: 13% used, resets at ${resetTime(u.windows[0].resetsAt, now)} (in 2 h 5 min)`);
@@ -82,21 +82,17 @@ describe('usageView', () => {
     expect(reducer(withUsage, { type: 'set-active', orgId: null }).usage).toBe(usage);
     expect(reducer(withUsage, { type: 'set-active', orgId: 'other' }).usage).toBe(usage);
   });
-  it('dims an old reading but keeps its chips and countdowns', () => {
-    const fresh = usageView(usage, now);
-    expect(fresh.stale).toBe(false);
-    const later = new Date(new Date(usage.at).getTime() + USAGE_DIM_MS);
+  it('keeps an old reading as it is, with its age in the tooltip row', () => {
+    const later = new Date(new Date(usage.at).getTime() + 15 * 60 * 1000);
     const old = usageView(usage, later);
-    expect(old.stale).toBe(true);
     expect(old.chips.length).toBe(3);
-    expect(old.rows.some((r) => r.startsWith('As of '))).toBe(true);
+    expect(old.rows.some((r) => r.startsWith('As of 15 min ago. Updated after each reply'))).toBe(true);
   });
   it('shows the placeholder, not nothing, when no reading exists or it has no window', () => {
     for (const u of [null, { ...usage, windows: [] }]) {
       const v = usageView(u, now);
       expect(v.chips).toEqual([]);
       expect(v.aria).toBe('Plan usage: Usage unknown');
-      expect(v.stale).toBe(false);
     }
   });
   it('every screen shows the indicator: the top bar, or the slot where there is none', () => {

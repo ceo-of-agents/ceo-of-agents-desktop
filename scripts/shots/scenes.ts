@@ -1,5 +1,5 @@
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
-// departments Max and Lena). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
+// departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type {
   AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
@@ -1503,12 +1503,13 @@ export function buildScenes(): Scene[] {
         { key: 'seven_day', utilization: 0.83, resetsAt: new Date(Date.now() + 76 * 3_600_000).toISOString(), status: 'allowed' },
       ],
     };
+    const shellDepartments: Department[] = [...departments, { id: 'operations', agent: 'ola', persona: 'Ola', role: 'Operations' }];
     const shellTabs = [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand'), tab('t3', 'ola', 'Ola', 'Operations', { status: 'handing-over' })];
     const shellState = (patch: Partial<SceneState> = {}): SceneState => ({
       ...scenes.find((x) => x.name === 'rail')!.state,
       orgs: [acmeRail, boltRail, kite, iris],
       activeOrgId: 'bolt',
-      views: { acme: emptyView(acmeRail), bolt: emptyView(boltRail, { departments, waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kite), iris: emptyView(iris) },
+      views: { acme: emptyView(acmeRail), bolt: emptyView(boltRail, { departments: shellDepartments, waiting: waitingFull.slice(0, 3).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kite), iris: emptyView(iris) },
       threads: {
         'bolt|cos': cosThread({ orgId: 'bolt', entries: finishedTurn }),
         'bolt|tab:t1': tabThread('t1', 'Max', 'Engineering', { orgId: 'bolt', entries: finishedTurn, busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 } }),

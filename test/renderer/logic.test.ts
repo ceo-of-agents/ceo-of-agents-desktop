@@ -53,27 +53,27 @@ describe('isBlocking', () => {
 
 describe('pluginLabel and pluginActions', () => {
   it('up to date: one label, no button', () => {
-    expect(pluginLabel(plugin())).toBe('ceo-of-agents · v1.2.0 · up to date');
+    expect(pluginLabel(plugin())).toBe('ceo-of-agents v1.2.0, up to date');
     expect(pluginActions(plugin())).toEqual({ update: false, retry: false });
   });
   it('plugin behind: Update', () => {
     const s = plugin({ updateAvailable: true, latest: '1.3.0' });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v1.2.0 → v1.3.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents, update available (add-on v1.2.0 → v1.3.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('managed install behind latest: says it is managed, no Update', () => {
     const s = plugin({ managed: true, updateAvailable: false, latest: '1.3.0' });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · v1.2.0 · managed by your administrator');
+    expect(pluginLabel(s)).toBe('ceo-of-agents v1.2.0, managed by your administrator');
     expect(pluginActions(s)).toEqual({ update: false, retry: false });
   });
   it('hq behind: Update', () => {
     const s = plugin({ hqFrameworkVersion: '1.1.0', orgUpdateAvailable: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (hq v1.1.0 → v1.2.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents, update available (hq v1.1.0 → v1.2.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('both behind: one label (the plugin) and one Update', () => {
     const s = plugin({ updateAvailable: true, latest: '1.3.0', hqFrameworkVersion: '1.1.0', orgUpdateAvailable: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v1.2.0 → v1.3.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents, update available (add-on v1.2.0 → v1.3.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('dev folder: no plugin update, the hq can still be updated', () => {
@@ -81,17 +81,17 @@ describe('pluginLabel and pluginActions', () => {
     expect(pluginLabel(s)).toBe('add-on v1.2.0 (dev folder)');
     expect(pluginActions(s)).toEqual({ update: false, retry: false });
     const hq = plugin({ dev: true, hqFrameworkVersion: '1.0.0', orgUpdateAvailable: true });
-    expect(pluginLabel(hq)).toBe('ceo-of-agents · update available (hq v1.0.0 → v1.2.0)');
+    expect(pluginLabel(hq)).toBe('ceo-of-agents, update available (hq v1.0.0 → v1.2.0)');
     expect(pluginActions(hq)).toEqual({ update: true, retry: false });
   });
   it('latest unknown: says so, with a Retry', () => {
     const s = plugin({ latest: null, latestCheckFailed: true });
-    expect(pluginLabel(s)).toBe('add-on v1.2.0 · latest version unknown');
+    expect(pluginLabel(s)).toBe('add-on v1.2.0, latest version unknown');
     expect(pluginActions(s)).toEqual({ update: false, retry: true });
   });
   it('latest unknown and hq behind: Update, no separate Retry', () => {
     const s = plugin({ latest: null, latestCheckFailed: true, hqFrameworkVersion: '1.1.0', orgUpdateAvailable: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (hq v1.1.0 → v1.2.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents, update available (hq v1.1.0 → v1.2.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('not installed, no version, no status', () => {
@@ -111,7 +111,7 @@ describe('bundled plugin in the top bar', () => {
   });
   it('an installed copy behind the bundled one reads as an update to the bundled version, even without a latest', () => {
     const s = plugin({ installed: '0.20.0', latest: null, updateTarget: '0.28.0', updateAvailable: true, latestCheckFailed: true });
-    expect(pluginLabel(s)).toBe('ceo-of-agents · update available (add-on v0.20.0 → v0.28.0)');
+    expect(pluginLabel(s)).toBe('ceo-of-agents, update available (add-on v0.20.0 → v0.28.0)');
     expect(pluginActions(s)).toEqual({ update: true, retry: false });
   });
   it('a failed first plugin check shows its notice, with or without a status', () => {
@@ -346,7 +346,7 @@ describe('pluginStepLabel and pluginBadgeView', () => {
   it('done: "Updated" only while showDone, then the normal label', () => {
     const done = { running: false, action: 'update' as const, error: null, step: null, done: true };
     expect(pluginBadgeView(plugin(), done, 'Ada', true)).toEqual({ kind: 'done', text: 'Updated' });
-    expect(pluginBadgeView(plugin(), done, 'Ada', false)).toEqual({ kind: 'label', text: 'ceo-of-agents · v1.2.0 · up to date' });
+    expect(pluginBadgeView(plugin(), done, 'Ada', false)).toEqual({ kind: 'label', text: 'ceo-of-agents v1.2.0, up to date' });
   });
   it('no action, or an install action: the normal label', () => {
     expect(pluginBadgeView(behind, null, 'Ada', false).kind).toBe('label');
