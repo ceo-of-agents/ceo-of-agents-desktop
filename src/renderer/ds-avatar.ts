@@ -1,7 +1,7 @@
 // Maps the app's resolved looks to the design system's avatar props (look name or custom colour, icon, picture, initials).
 import { useEffect, useState } from 'react';
 import { iconNames, lookNames, type AvatarKind, type AvatarProps, type IconName, type LookName } from '@ceo-of-agents/design-system';
-import { hexToColourName, initialsOf, lookKey, type LookTarget, type ResolvedLook } from '../shared/looks';
+import { firstLetter, hexToColourName, initialsOf, lookKey, type LookTarget, type ResolvedLook } from '../shared/looks';
 import { loadLookPicture } from './look-picture-cache';
 
 /** What the package's rows, cards and nodes take for an avatar. */
@@ -15,7 +15,7 @@ export const avatarKindOf = (target: LookTarget | undefined): AvatarKind => (tar
 
 /** The avatar props of a look (`name` gives the app's two-letter initials when there is no look yet). A department draws a named look or a custom colour, an icon the package has, else initials; the CEO and the chief of staff keep the package's own colours. */
 export function dsAvatarOf(look: ResolvedLook | null | undefined, target: LookTarget | undefined, picture?: string | null, name?: string): DsAvatar {
-  if (!look) return name ? { initials: initialsOf(name) } : {};
+  if (!look) return name ? { initials: target && target.kind !== 'department' ? firstLetter(name) : initialsOf(name) } : {};
   const base: DsAvatar = { initials: look.initials, src: picture ?? undefined };
   if (target && target.kind !== 'department') return base;
   const named = hexToColourName(look.fill);
