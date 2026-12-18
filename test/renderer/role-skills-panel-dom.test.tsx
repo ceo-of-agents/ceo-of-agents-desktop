@@ -57,7 +57,7 @@ const mount = async (d: SkillsData, roleId = 'design-brand') => {
   act(() => root.render(<RoleSkillsPanel orgId="ACME" roleId={roleId} data={d} onClose={onClose as never} onNotify={notify as never} onOpenSkill={onOpenSkill as never} />));
   await flush();
 };
-const text = () => host.textContent ?? '';
+const text = () => document.body.textContent ?? '';
 const q = <T extends HTMLElement = HTMLElement>(sel: string): T => document.querySelector<T>(sel)!;
 const qa = (sel: string): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>(sel));
 const button = (label: string): HTMLButtonElement => Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label)!;
@@ -70,10 +70,16 @@ const click = async (el: Element | undefined) => {
   await flush();
 };
 const live = () => q('[role="status"].sr-only').textContent;
-const rowOf = (name: string) => qa('.rp-row').find((r) => r.querySelector('.rp-name')?.textContent === name)!;
+const rowOf = (name: string) => qa('.ds-role-skills__row').find((r) => r.querySelector('.ds-role-skills__name')?.textContent === name)!;
+const candidateNames = () => qa('.ds-role-skills__list[aria-label="Add skill"] .ds-role-skills__name').map((n) => n.textContent);
+const radios = () => qa('.ds-role-skills__mode input[type="radio"]') as HTMLInputElement[];
+// The design system's rows carry no per-row label: the button is found by its row.
+const connectOf = (name: string) => Array.from(rowOf(name).querySelectorAll('button')).find((b) => b.textContent === 'Connect')!;
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Reduced motion: the design system's lists and dialogs then add and remove their rows and panes at once.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   notify = vi.fn();
   onClose = vi.fn();
   onOpenSkill = vi.fn();
@@ -100,18 +106,16 @@ afterEach(() => {
 });
 
 describe('the header and the footer', () => {
-  it('a 640 px dialog titled "Skills: <name>" with a 28 px avatar, the footer note and no Save button', async () => {
+  it('a dialog titled "Skills: <name>" with a Close button and no Save button', async () => {
     await mount(data(standard()));
-    expect(q('[role="dialog"]').getAttribute('aria-label')).toBe('Skills: Lena');
-    expect(q('.rp-head h2').textContent).toBe('Skills: Lena');
-    expect(q('.rp-head .look-avatar.s28')).toBeTruthy();
-    expect(text()).toContain('Saved in the org folder; your chief of staff sends it with your next changes. Applies to new chats.');
+    expect(q('.ds-dialog__title').textContent).toBe('Skills: Lena');
     expect(button('Save')).toBeUndefined();
+    expect(button('Close')).toBeTruthy();
   });
 
   it('the chief of staff shows its name in the title', async () => {
     await mount(data(standard()), 'cos');
-    expect(q('.rp-head h2').textContent).toBe('Skills: Chief of staff');
+    expect(q('.ds-dialog__title').textContent).toBe('Skills: Chief of staff');
   });
 });
 
@@ -124,14 +128,14 @@ describe('how the role uses skills', () => {
     expect(group.textContent).toContain('Lena starts with the assigned skills and can use the other skills of this org when a task needs them.');
     expect(group.textContent).toContain('Only assigned');
     expect(group.textContent).toContain("Lena starts with the assigned skills and cannot use any other skill, including the org's own procedures.");
-    const [plus, only] = qa('input[name="role-mode"]') as HTMLInputElement[];
+    const [plus, only] = radios();
     expect(plus.checked).toBe(true);
     expect(only.checked).toBe(false);
   });
 
   it('choosing "Only assigned" writes at once and announces it', async () => {
     await mount(data(standard()));
-    await click(qa('input[name="role-mode"]')[1]);
+    await click(radios()[1]);
     expect(coa.setRoleSkillMode).toHaveBeenCalledWith('ACME', 'design-brand', 'only-assigned');
     expect(live()).toBe('Lena now uses Only assigned.');
     expect(reloadOrg).toHaveBeenCalledWith('ACME');
@@ -139,9 +143,10 @@ describe('how the role uses skills', () => {
 
   it('with no Skill in the agent file\'s tools the first option shows "Ask the chief of staff" instead of switching', async () => {
     await mount(data(standard({ modeSwitch: 'needs-tool-grant', toolsLackSkill: true, mode: 'only-assigned', effectiveMode: 'only-assigned' })));
-    const [plus, only] = qa('input[name="role-mode"]') as HTMLInputElement[];
+    const [plus, only] = radios();
     expect(only.checked).toBe(true);
-    expect(plus.disabled).toBe(true);
+    await click(plus); // the first option does not switch: it asks instead
+    expect(coa.setRoleSkillMode).not.toHaveBeenCalled();
     await click(button('Ask the chief of staff'));
     expect(coa.setRoleSkillMode).not.toHaveBeenCalled();
     expect(coa.send).toHaveBeenCalledTimes(1);
@@ -156,7 +161,7 @@ describe('how the role uses skills', () => {
   it('when the backend says needs-tool-grant (the file changed meanwhile) the request goes to the chief of staff and nothing is written', async () => {
     coa.setRoleSkillMode.mockResolvedValueOnce({ ok: false, reason: 'needs-tool-grant' });
     await mount(data(standard({ mode: 'only-assigned', effectiveMode: 'only-assigned' })));
-    await click(qa('input[name="role-mode"]')[0]);
+    await click(radios()[0]);
     expect(coa.setRoleSkillMode).toHaveBeenCalledWith('ACME', 'design-brand', 'assigned-plus-on-demand');
     expect(coa.send).toHaveBeenCalledTimes(1);
     expect(coa.send.mock.calls[0][2]).toContain('Skill tool only');
@@ -164,13 +169,16 @@ describe('how the role uses skills', () => {
 
   it('the chief of staff has no choice, only the fixed text', async () => {
     await mount(data(standard()), 'cos');
-    expect(qa('input[name="role-mode"]')).toHaveLength(0);
+    expect(radios()).toHaveLength(1); // one fixed option
+    await click(radios()[0]);
+    expect(coa.setRoleSkillMode).not.toHaveBeenCalled();
     expect(text()).toContain('The chief of staff always uses the org\'s procedures, so it keeps on-demand skills.');
   });
 
   it('an own user-level agent shows the mode read-only with "Set in your own agent file."', async () => {
     await mount(data(standard({ modeSwitch: 'own-agent' })));
-    for (const r of qa('input[name="role-mode"]') as HTMLInputElement[]) expect(r.disabled).toBe(true);
+    await click(radios()[1]);
+    expect(coa.setRoleSkillMode).not.toHaveBeenCalled(); // set in the agent file, not here
     expect(text()).toContain('Set in your own agent file.');
   });
 });
@@ -257,20 +265,20 @@ describe('Disconnect', () => {
     expect(coa.connectSkill).toHaveBeenCalled();
   });
 
-  it('a failure is said in words and announced', async () => {
+  it('a failure is said in a notice and announced', async () => {
     coa.disconnectSkill.mockResolvedValueOnce({ ok: false, reason: 'writeFailed' });
     await mount(data(standard()));
     await click(button('Disconnect brand-review'));
-    expect(text()).toContain('The change could not be saved in the org folder.');
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0][0]).toContain('The change could not be saved in the org folder.');
     expect(live()).toContain('Could not change the skills of Lena');
-    expect(notify).not.toHaveBeenCalled();
   });
 });
 
 describe('Add skill', () => {
   it('lists what can be connected: suggestions first with their reason, then the org\'s own, personal, waiting, computer and plugin skills; never other orgs\' skills or drafts', async () => {
     await mount(data(standard()), 'cos');
-    const names = qa('.rp-candidates .rp-name').map((n) => n.textContent);
+    const names = candidateNames();
     // nothing here is a suggestion for the chief of staff: the order is the groups' order, each by name
     expect(names).toEqual(['house-style', 'brand-review', 'release-notes', 'meeting-notes', 'pdf-tools', 'intake']);
     expect(names).not.toContain('other-orgs-skill');
@@ -279,7 +287,7 @@ describe('Add skill', () => {
 
   it('suggestions come first, with "Suggested: mentions ..." and no pre-ticked anything', async () => {
     await mount(data(standard({}, [])));
-    const names = qa('.rp-candidates .rp-name').map((n) => n.textContent);
+    const names = candidateNames();
     expect(names[0]).toBe('brand-review');
     expect(rowOf('brand-review').textContent).toMatch(/Suggested: mentions .*brand/);
     expect(rowOf('release-notes').textContent).not.toContain('Suggested');
@@ -292,7 +300,7 @@ describe('Add skill', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'release');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(qa('.rp-candidates .rp-name').map((n) => n.textContent)).toEqual(['release-notes']);
+    expect(candidateNames()).toEqual(['release-notes']);
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'zzzz');
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -302,7 +310,7 @@ describe('Add skill', () => {
 
   it('Connect is one click: it writes at once, shows an Undo toast and announces it', async () => {
     await mount(data(standard({}, [])));
-    await click(button('Connect release-notes to Lena'));
+    await click(connectOf('release-notes'));
     expect(coa.connectSkill).toHaveBeenCalledWith({ orgId: 'ACME', roleId: 'design-brand', sourceId: 'personal', name: 'release-notes', targetName: undefined, confirmLarge: undefined });
     expect(live()).toBe('Connected release-notes to Lena.');
     expect(notify.mock.calls[0][0]).toBe('Connected release-notes to Lena in ACME.');
@@ -312,7 +320,7 @@ describe('Add skill', () => {
   it('Undo of a connect that made a copy disconnects and deletes the draft the copy became', async () => {
     coa.disconnectSkill.mockResolvedValueOnce({ ok: true, ref: 'org/release-notes', removed: true, movedToDraft: 'release-notes', draftExists: false, agentFile: 'updated' });
     await mount(data(standard({}, [])));
-    await click(button('Connect release-notes to Lena'));
+    await click(connectOf('release-notes'));
     notify.mock.calls[0][1].run();
     await flush();
     expect(coa.disconnectSkill).toHaveBeenCalledWith({ orgId: 'ACME', roleId: 'design-brand', ref: 'org/release-notes' });
@@ -323,7 +331,7 @@ describe('Add skill', () => {
     await mount(data(standard({}, [])));
     const row = rowOf('pdf-tools');
     expect(row.textContent).toContain('This skill needs a check before it can be copied.');
-    expect(row.querySelector('[aria-label^="Connect"]')).toBeNull();
+    expect(Array.from(row.querySelectorAll('button')).some((b) => b.textContent === 'Connect')).toBe(false);
     await click(Array.from(row.querySelectorAll('button')).find((b) => b.textContent === 'Check first'));
     expect(onOpenSkill).toHaveBeenCalledWith('computer|pdf-tools', { check: true });
   });
@@ -339,38 +347,26 @@ describe('Add skill', () => {
     const skills = Array.from({ length: 32 }, (_, i) => withOrigin(`skill-${i}`));
     await mount(data(standard({ full: true }, skills)));
     expect(text()).toContain('32 of 32');
-    const connects = qa('.rp-candidates [aria-label^="Connect"]') as HTMLButtonElement[];
-    expect(connects.length).toBeGreaterThan(0);
-    for (const b of connects) expect(b.disabled).toBe(true);
-    expect(qa('.rp-full')[0].textContent).toBe('Full: disconnect one first.');
-    await click(connects[0]);
+    // a full role shows words where the Connect button was
+    expect(qa('.ds-role-skills__list[aria-label="Add skill"] button').filter((b) => b.textContent === 'Connect')).toHaveLength(0);
+    expect(rowOf('release-notes').textContent).toContain('Full: disconnect one first.');
     expect(coa.connectSkill).not.toHaveBeenCalled();
   });
 
-  it('a name clash asks for the org\'s skill or a new name, as the Skills view does', async () => {
+  it('a name clash sends the choice to the Connect dialog of the Skills view and writes nothing', async () => {
     coa.connectSkill.mockResolvedValueOnce({ ok: false, reason: 'clash', name: 'release-notes', suggestedName: 'release-notes-2' });
     await mount(data(standard({}, [])));
-    await click(button('Connect release-notes to Lena'));
-    expect(text()).toContain('This org already has a skill called release-notes. Use the org\'s skill, or copy this one as release-notes-2?');
-    await click(button('Copy as release-notes-2'));
-    expect(coa.connectSkill).toHaveBeenLastCalledWith({ orgId: 'ACME', roleId: 'design-brand', sourceId: 'personal', name: 'release-notes', targetName: 'release-notes-2', confirmLarge: undefined });
+    await click(connectOf('release-notes'));
+    expect(notify).toHaveBeenCalledWith('This one needs a choice. Use Connect… at the top of the page.');
+    expect(coa.connectSkill).toHaveBeenCalledTimes(1);
   });
 
-  it('"Use the org\'s skill" connects the org\'s own folder', async () => {
-    coa.connectSkill.mockResolvedValueOnce({ ok: false, reason: 'clash', name: 'release-notes', suggestedName: 'release-notes-2' });
-    await mount(data(standard({}, [])));
-    await click(button('Connect release-notes to Lena'));
-    await click(button("Use the org's skill"));
-    expect(coa.connectSkill).toHaveBeenLastCalledWith({ orgId: 'ACME', roleId: 'design-brand', sourceId: 'org:ACME', name: 'release-notes', targetName: undefined, confirmLarge: undefined });
-  });
-
-  it('a large skill asks first and Continue confirms', async () => {
+  it('a large skill is also left to the Connect dialog, which asks before it copies', async () => {
     coa.connectSkill.mockResolvedValueOnce({ ok: false, reason: 'large', bytes: 6 * 1024 * 1024 });
     await mount(data(standard({}, [])));
-    await click(button('Connect release-notes to Lena'));
-    expect(text()).toContain('The org folder keeps it twice');
-    await click(button('Continue'));
-    expect(coa.connectSkill).toHaveBeenLastCalledWith(expect.objectContaining({ confirmLarge: true, name: 'release-notes' }));
+    await click(connectOf('release-notes'));
+    expect(notify).toHaveBeenCalledWith('This one needs a choice. Use Connect… at the top of the page.');
+    expect(coa.connectSkill).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -379,7 +375,7 @@ describe('a closed org and a file problem', () => {
     await mount(data(acme([roleSkills('cos', 'Ada'), roleSkills('design-brand', 'Lena', [withOrigin('brand-review')])], { closed: true })));
     expect(text()).toContain('This org is closed, so nothing can be changed.');
     expect((button('Disconnect brand-review') as HTMLButtonElement).disabled).toBe(true);
-    for (const b of qa('[aria-label^="Connect"]') as HTMLButtonElement[]) expect(b.disabled).toBe(true);
+    for (const b of qa('.ds-role-skills__list[aria-label="Add skill"] button') as HTMLButtonElement[]) expect(b.disabled).toBe(true);
   });
 
   it('a skills file with a problem blocks writes and says why', async () => {
@@ -392,11 +388,10 @@ describe('a closed org and a file problem', () => {
 describe('out of step with the agent file', () => {
   const drifting = () => standard({ drift: [{ roleId: 'design-brand', kind: 'skills', expected: ['brand-review'], actual: [] }] });
 
-  it('shows the plate with Fix and "Ask the chief of staff"', async () => {
+  it('shows the plate with Fix', async () => {
     await mount(data(drifting()));
     expect(text()).toContain('Out of step with the agent file');
     expect(button('Fix')).toBeTruthy();
-    expect(button('Ask the chief of staff')).toBeTruthy();
   });
 
   it('Fix rewrites the agent file from the record', async () => {
@@ -405,15 +400,6 @@ describe('out of step with the agent file', () => {
     expect(coa.fixSkillDrift).toHaveBeenCalledWith('ACME', 'design-brand');
     expect(live()).toBe('The agent file of Lena follows the record now.');
     expect(reloadOrg).toHaveBeenCalledWith('ACME');
-  });
-
-  it('"Ask the chief of staff" sends the request and changes nothing', async () => {
-    await mount(data(drifting()));
-    await click(button('Ask the chief of staff'));
-    expect(coa.fixSkillDrift).not.toHaveBeenCalled();
-    expect(coa.send).toHaveBeenCalledTimes(1);
-    expect(coa.send.mock.calls[0][2]).toContain('out of step with company/skills.yaml');
-    expect(notify).toHaveBeenCalledWith('Sent to Ada.');
   });
 
   it('no plate when the agent file follows the record', async () => {

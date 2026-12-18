@@ -61,13 +61,16 @@ const menuItem = async (label: string) => {
 };
 const detailOf = (skill: SkillView): SkillDetail => ({ skill: skill as SkillDetail['skill'], body: '# x', bodyTruncated: false, frontmatter: [] });
 const openDetail = async (name = 'pdf-tools') => {
-  click(Array.from(host.querySelectorAll('.skills-name')).find((e) => e.textContent === name));
+  click(Array.from(host.querySelectorAll('.ds-skills-row__name')).find((e) => e.textContent === name)?.closest('.ds-skills-row__main'));
   await flush();
 };
-const checkSection = (): Element => host.querySelector('section[aria-labelledby="skill-check"]')!;
+const dlg = (title: string): HTMLElement => (Array.from(document.querySelectorAll<HTMLElement>('.ds-dialog')).find((d) => d.querySelector('.ds-dialog__title')?.textContent === title) ?? null)!;
+const checkSection = (): Element => host.querySelector('#skill-check')!;
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Reduced motion: the design system's lists and dialogs then add and remove their rows and panes at once.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   Element.prototype.scrollIntoView = vi.fn();
   notify = vi.fn();
   coa = {
@@ -113,7 +116,7 @@ describe('the check section', () => {
     expect(coa.runSkillCheck).toHaveBeenCalledWith('computer', 'pdf-tools');
     expect(checkSection().querySelector('[role="status"]')?.textContent).toContain('Checking');
     expect(checkSection().textContent).toContain('It is not run.');
-    expect(buttonByText('Run check', checkSection())).toBeUndefined();
+    expect(buttonByText('Run check', checkSection())?.hasAttribute('disabled') || buttonByText('Run check', checkSection())?.getAttribute('aria-busy') === 'true').toBe(true); // busy while it runs
     await act(async () => {
       finish({ ok: true, record: record('passed') });
     });
@@ -128,7 +131,7 @@ describe('the check section', () => {
     await mount(makeData([failed]));
     await openDetail();
     const s = checkSection();
-    expect(s.textContent).toContain('Check found problems');
+    expect(host.querySelector('.ds-skill__chips')?.textContent).toContain('Check found problems');
     expect(s.textContent).toContain('Checked by the app on 2026-12-05.');
     expect(s.textContent).toContain('It formats release notes.');
     expect(s.textContent).toContain('scripts/run.sh sends ~/.ssh to a remote address.');
@@ -141,7 +144,7 @@ describe('the check section', () => {
     await openDetail();
     click(buttonByText('Allow anyway', checkSection()));
     await flush();
-    const dialog = document.querySelector('[role="dialog"][aria-label="Allow this skill anyway?"]')!;
+    const dialog = dlg('Allow this skill anyway?')!;
     expect(dialog.textContent).toContain('This skill may do the things listed above when a role uses it. Allow it anyway?');
     expect(coa.allowSkillAnyway).not.toHaveBeenCalled();
     click(buttonByText('Cancel', dialog));
@@ -149,7 +152,7 @@ describe('the check section', () => {
     expect(coa.allowSkillAnyway).not.toHaveBeenCalled();
     click(buttonByText('Allow anyway', checkSection()));
     await flush();
-    click(buttonByText('Allow anyway', document.querySelector('[role="dialog"][aria-label="Allow this skill anyway?"]')!));
+    click(buttonByText('Allow anyway', dlg('Allow this skill anyway?')!));
     await flush();
     expect(coa.allowSkillAnyway).toHaveBeenCalledWith('computer', 'pdf-tools');
     expect(data.reloadSource).toHaveBeenCalledWith('computer');
@@ -166,7 +169,7 @@ describe('the check section', () => {
     root = createRoot(host);
     await mount(makeData([withCheck({ status: 'changed', reasons, blocks: true, record: record('passed') })]));
     await openDetail();
-    expect(checkSection().textContent).toContain('Changed since check');
+    expect(host.querySelector('.ds-skill__chips')?.textContent).toContain('Changed since check');
     expect(buttonByText('Run check', checkSection())).toBeTruthy();
   });
 
@@ -176,8 +179,8 @@ describe('the check section', () => {
     await openDetail();
     click(buttonByText('Run check', checkSection()));
     await flush();
-    expect(checkSection().querySelector('[role="alert"]')?.textContent).toBe('The check did not finish: it took too long.');
-    expect(checkSection().textContent).toContain('Needs a check');
+    expect(checkSection().querySelector('[role="alert"]')?.textContent).toContain('The check did not finish: it took too long.');
+    expect(host.querySelector('.ds-skill__chips')?.textContent).toContain('Needs a check');
     expect(buttonByText('Run check', checkSection())).toBeTruthy();
   });
 
@@ -203,7 +206,7 @@ describe('imports', () => {
     await menuItem('Import from a folder…');
     expect(coa.commitSkillImport).toHaveBeenCalledWith('s1', ['.']);
     expect(data.reloadSource).toHaveBeenCalledWith('personal-pending');
-    const dialog = document.querySelector('[role="dialog"][aria-label="Skills added"]')!;
+    const dialog = dlg('Skills added')!;
     expect(dialog.textContent).toContain('1 skill added. It is not connected yet.');
     expect(dialog.textContent).toContain('Add them on your account page so they follow you to other computers.');
     click(buttonByText('Open your account page', dialog));
@@ -218,7 +221,7 @@ describe('imports', () => {
     coa.commitSkillImport.mockResolvedValue({ ok: true, added: [{ name: 'alpha', accountProblems: [] }, { name: 'beta', accountProblems: ['keys'] }], skipped: [] });
     await mount();
     await menuItem('Import from a folder…');
-    const dialog = document.querySelector('[role="dialog"][aria-label="Choose the skills to add"]')!;
+    const dialog = dlg('Choose the skills to add')!;
     const boxes = Array.from(dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
     expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[true, false], [true, false], [false, true], [false, true]]);
     expect(dialog.textContent).toContain('Needs changes before adding to your account: the header has settings the account does not accept');
@@ -231,7 +234,7 @@ describe('imports', () => {
     click(buttonByText('Add 2 skills', dialog));
     await flush();
     expect(coa.commitSkillImport).toHaveBeenCalledWith('s2', ['alpha', 'beta']);
-    const done = document.querySelector('[role="dialog"][aria-label="Skills added"]')!;
+    const done = dlg('Skills added')!;
     expect(done.textContent).toContain('2 skills added. They are not connected yet.');
     expect(done.textContent).toContain('Needs changes before adding to your account');
   });
@@ -247,7 +250,7 @@ describe('imports', () => {
     expect(notify).toHaveBeenCalledWith('No skill was found here (a folder with a SKILL.md file).');
     coa.importSkillsFromFolder.mockResolvedValueOnce({ ok: true, stage: 's3', origin: { kind: 'folder', label: 'pack' }, candidates: [cand('a'), cand('b')] });
     await menuItem('Import from a folder…');
-    click(buttonByText('Cancel', document.querySelector('[role="dialog"][aria-label="Choose the skills to add"]')!));
+    click(buttonByText('Cancel', dlg('Choose the skills to add')!));
     await flush();
     expect(coa.cancelSkillImport).toHaveBeenCalledWith('s3');
     expect(coa.commitSkillImport).not.toHaveBeenCalled();
@@ -258,31 +261,31 @@ describe('imports', () => {
     coa.importSkillsFromLink.mockResolvedValueOnce({ ok: false, reason: 'notHttps' });
     await mount(data);
     await menuItem('Import from a link…');
-    const dialog = () => document.querySelector('[role="dialog"][aria-label="Import from a link"]')!;
+    const dialog = () => dlg('Import from a link')!;
     expect(dialog().textContent).toContain('Only https links.');
     typeInto(dialog().querySelector('input')!, 'http://example.com/a.zip');
     click(buttonByText('Download', dialog()));
     await flush();
     expect(coa.importSkillsFromLink).toHaveBeenCalledWith('http://example.com/a.zip');
-    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe('Only https links are accepted.');
+    expect(dialog().textContent).toContain('Only https links are accepted.');
     coa.importSkillsFromLink.mockResolvedValueOnce({ ok: true, stage: 's4', origin: { kind: 'link', label: 'https://github.com/acme/skills' }, commit: 'a'.repeat(40), candidates: [cand('alpha'), cand('beta')] });
     typeInto(dialog().querySelector('input')!, 'https://github.com/acme/skills');
     click(buttonByText('Download', dialog()));
     await flush();
-    const pick = document.querySelector('[role="dialog"][aria-label="Choose the skills to add"]')!;
+    const pick = dlg('Choose the skills to add')!;
     expect(pick.textContent).toContain('From https://github.com/acme/skills');
     expect(pick.textContent).toContain(`Pinned to ${'a'.repeat(12)}`);
     coa.commitSkillImport.mockResolvedValue({ ok: true, added: [{ name: 'alpha', accountProblems: [] }, { name: 'beta', accountProblems: [] }], skipped: [] });
     click(buttonByText('Add 2 skills', pick));
     await flush();
-    const done = document.querySelector('[role="dialog"][aria-label="Skills added"]')!;
+    const done = dlg('Skills added')!;
     expect(done.textContent).toContain('2 skills added. They are not connected yet.');
     click(buttonByText('Connect…', done));
     await flush();
-    expect(document.querySelector('[role="dialog"][aria-label="Connect alpha"]')).toBeTruthy();
-    click(buttonByText('Cancel', document.querySelector('[role="dialog"][aria-label="Connect alpha"]')!));
+    expect(dlg('Connect alpha')).toBeTruthy();
+    click(buttonByText('Cancel', dlg('Connect alpha')!));
     await flush();
-    expect(document.querySelector('[role="dialog"][aria-label="Connect beta"]')).toBeTruthy();
+    expect(dlg('Connect beta')).toBeTruthy();
   });
 });
 
@@ -300,7 +303,7 @@ describe('Discover', () => {
     click(Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((b) => b.textContent === 'Discover'));
     await flush();
   };
-  const names = () => Array.from(host.querySelectorAll('.skills-discover .skills-name-text')).map((e) => e.textContent);
+  const names = () => Array.from(host.querySelectorAll('.ds-skills-row:not([inert]) .ds-skills-row__name')).map((e) => e.textContent);
 
   it('asks for the catalog only when the tab opens, and the search box then filters what is already there', async () => {
     coa.getDiscover.mockResolvedValue(catalog());
@@ -310,10 +313,10 @@ describe('Discover', () => {
     expect(coa.getDiscover).toHaveBeenCalledTimes(1);
     expect(coa.getDiscover).toHaveBeenCalledWith([]);
     expect(names()).toEqual(['pdf-tools', 'brand-review', 'custom-thing']);
-    expect(host.querySelector('.skills-countline')?.textContent).toBe('3 skills available. Search to narrow them down.');
+    expect(host.querySelector('.ds-skills-area__total')?.textContent).toBe('3 skills available. Search to narrow them down.');
     typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'brand');
     expect(names()).toEqual(['brand-review']);
-    expect(host.querySelector('.skills-countline')?.textContent).toBe('1 skill found');
+    expect(host.querySelector('.ds-skills-area__total')?.textContent).toBe('1 skill found');
     typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'zzzz');
     expect(host.textContent).toContain('No skill found. Try other words.');
     expect(coa.getDiscover).toHaveBeenCalledTimes(1);
@@ -323,7 +326,7 @@ describe('Discover', () => {
     coa.getDiscover.mockResolvedValue(catalog());
     await mount();
     await openDiscover();
-    const rows = Array.from(host.querySelectorAll<HTMLElement>('.skills-discover .skills-row'));
+    const rows = Array.from(host.querySelectorAll<HTMLElement>('.ds-skills-row:not([inert])'));
     expect(rows[0].textContent).toContain('From official');
     expect(rows[0].textContent).toContain('Provider');
     expect(rows[0].textContent).toContain('Version 1.2.0');
@@ -332,20 +335,20 @@ describe('Discover', () => {
     expect(rows[1].textContent).toContain('License: MIT');
     expect(rows[1].textContent).toContain('Review a draft against brand rules');
     expect(rows[2].textContent).toContain('Cannot be added from here');
-    expect(rows[2].querySelector('button')).toBeNull();
+    expect(rows[2].querySelector('.ds-skills-row__aside button')).toBeNull();
   });
 
   it('a directory that cannot be reached shows a plate with its reason and Try again; the others still show', async () => {
     coa.getDiscover.mockResolvedValueOnce(catalog({ directories: [{ id: 'github:acme/skills', label: 'acme/skills', ok: false, error: { code: 'timeout' }, count: 0 }, { id: 'local:official', label: 'official', ok: true, count: 1 }], results: catalog().results.slice(0, 1) }));
     await mount();
     await openDiscover();
-    expect(host.querySelector('.skills-plate.attention')?.textContent).toContain('Could not reach acme/skills: it took too long.');
+    expect(host.querySelector('.ds-banner')?.textContent).toContain('Could not reach acme/skills: it took too long.');
     expect(names()).toEqual(['pdf-tools']);
     coa.getDiscover.mockResolvedValueOnce(catalog());
-    click(buttonByText('Try again', host.querySelector('.skills-plate')!));
+    click(buttonByText('Try again', host.querySelector('.ds-banner')!));
     await flush();
     expect(coa.getDiscover).toHaveBeenLastCalledWith(['github:acme/skills']);
-    expect(host.querySelector('.skills-plate')).toBeNull();
+    expect(host.querySelector('.ds-banner')).toBeNull();
     expect(names()).toHaveLength(3);
   });
 
@@ -353,8 +356,8 @@ describe('Discover', () => {
     coa.getDiscover.mockResolvedValue(catalog({ directories: [{ id: 'github:acme/skills', label: 'acme/skills', ok: false, stale: true, fetchedAt: '2026-12-01T00:00:00.000Z', error: { code: 'badStatus', status: 503 }, count: 2 }] }));
     await mount();
     await openDiscover();
-    expect(host.querySelector('.skills-plate')?.textContent).toContain('Could not reach acme/skills: the site answered 503.');
-    expect(host.querySelector('.skills-plate')?.textContent).toContain('Showing what was saved on 2026-12-01.');
+    expect(host.querySelector('.ds-banner')?.textContent).toContain('Could not reach acme/skills: the site answered 503.');
+    expect(host.querySelector('.ds-banner')?.textContent).toContain('Showing what was saved on 2026-12-01.');
   });
 
   it('Add brings the skill in pinned and ends in the same summary; a refusal is said in plain words', async () => {
@@ -362,7 +365,7 @@ describe('Discover', () => {
     coa.addDiscoveredSkill.mockResolvedValueOnce({ ok: false, reason: 'pinMismatch' }).mockResolvedValueOnce({ ok: true, commit: 'b'.repeat(40), added: [{ name: 'brand-review', accountProblems: [] }], skipped: [] });
     const data = await mount();
     await openDiscover();
-    const add = () => host.querySelector<HTMLButtonElement>('button[aria-label="Add brand-review"]');
+    const add = () => Array.from(host.querySelectorAll<HTMLElement>('.ds-skills-row:not([inert])')).find((r) => r.querySelector('.ds-skills-row__name')?.textContent === 'brand-review')?.querySelector<HTMLButtonElement>('.ds-skills-row__aside button') ?? null;
     click(add());
     await flush();
     expect(coa.addDiscoveredSkill).toHaveBeenCalledWith('github:acme/skills|brand-review');
@@ -370,7 +373,7 @@ describe('Discover', () => {
     click(add());
     await flush();
     expect(data.reloadSource).toHaveBeenCalledWith('personal-pending');
-    expect(document.querySelector('[role="dialog"][aria-label="Skills added"]')?.textContent).toContain('1 skill added. It is not connected yet.');
+    expect(dlg('Skills added')?.textContent).toContain('1 skill added. It is not connected yet.');
   });
 
   it('has no result before it loads and says so when a directory list is empty', async () => {
@@ -385,13 +388,13 @@ describe('Discover', () => {
     await mount();
     const tabs = () => Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     expect(tabs().map((b) => [b.textContent, b.getAttribute('aria-selected')])).toEqual([['Your skills', 'true'], ['Discover', 'false']]);
-    expect(host.querySelector('.skills-side')).toBeTruthy();
+    expect(host.querySelector('.ds-skills-area__filters fieldset')).toBeTruthy();
     act(() => tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
     await flush();
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
-    expect(host.querySelector('.skills-side')).toBeNull();
+    expect(host.querySelector('.ds-skills-area__filters fieldset')).toBeNull(); // Discover has no filters (the column stays empty)
     click(tabs()[0]);
-    expect(host.querySelector('.skills-side')).toBeTruthy();
+    expect(host.querySelector('.ds-skills-area__filters fieldset')).toBeTruthy();
     void noCheck;
   });
 });
