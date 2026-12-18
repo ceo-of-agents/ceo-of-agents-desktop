@@ -1,32 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { aboutRows, cleanReason, codeSpan, connectorChips, grantMessage, nextSection, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, SPAN_MAX, statusLabel } from '../../src/renderer/settings-logic';
+import { aboutRows, cleanReason, codeSpan, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, SPAN_MAX, statusLabel } from '../../src/renderer/settings-logic';
 import { t } from '../../src/shared/strings';
 import type { AboutInfo } from '../../src/shared/types';
 
-const ids = ['general', 'permissions', 'about'] as const;
-
-describe('nextSection', () => {
-  it('ArrowDown and ArrowUp move and wrap', () => {
-    expect(nextSection(ids, 'general', 'ArrowDown')).toBe('permissions');
-    expect(nextSection(ids, 'about', 'ArrowDown')).toBe('general');
-    expect(nextSection(ids, 'permissions', 'ArrowUp')).toBe('general');
-    expect(nextSection(ids, 'general', 'ArrowUp')).toBe('about');
-  });
-  it('Home and End jump to the ends', () => {
-    expect(nextSection(ids, 'permissions', 'Home')).toBe('general');
-    expect(nextSection(ids, 'permissions', 'End')).toBe('about');
-  });
-  it('is null for another key, an unknown current id or an empty list', () => {
-    expect(nextSection(ids, 'general', 'Enter')).toBeNull();
-    expect(nextSection(ids, 'general', 'ArrowRight')).toBeNull();
-    expect(nextSection(ids, 'gone' as 'general', 'ArrowDown')).toBeNull();
-    expect(nextSection([], '' as never, 'ArrowDown')).toBeNull();
-  });
-  it('a single section stays put', () => {
-    expect(nextSection(['a'], 'a', 'ArrowDown')).toBe('a');
-    expect(nextSection(['a'], 'a', 'ArrowUp')).toBe('a');
-  });
-});
 
 describe('aboutRows', () => {
   const full: AboutInfo = {

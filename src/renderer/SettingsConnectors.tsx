@@ -1,17 +1,36 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  AddConnectorForm,
+  Banner,
+  Button,
+  CatalogRow,
+  ChatConnectorRow,
+  ConnectorConfirmDialog,
+  ConnectorsGroup,
+  ConnectorsList,
+  ConnectorsNote,
+  DepartmentConnectors,
+  FormField,
+  LoadingView,
+  LocalConnectorRow,
+  PatternList,
+  RequestConnectorForm,
+  SettingsNote,
+  TextInput,
+  TurnedOffRow,
+  type AddConnectorFormProps,
+  type ChatConnectorAction,
+} from '@ceo-of-agents/design-system';
 import type { ConnectorDepartment, ConnectorsInfo, LoadedConnector } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
 import { ipcReason } from './logic';
 import { cleanReason, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, statusLabel, type SectionProps } from './settings-logic';
 import { stripMarkdown } from './markdown-safety';
-import { ChevronRight } from './icons';
 import { CLAUDE_AI_CONNECTORS_URL, looksLikeSecret, redactUrl, validateWebSpec } from '../shared/connector-spec';
 import { CONNECTOR_CATALOG, isCatalogConnected } from '../shared/connector-catalog';
 import type { ClaudeAiAddResult, ConnectorEditResult, ConnectorSpec, LocalConnector } from '../shared/types';
 import { emptyConnectorForm, formToSpec, type ConnectorForm } from './connector-form';
-import { Modal } from './ui/Modal';
-import { Button } from './ui/Button';
 
 /**
  * Connectors of one org: what each department is granted (org.yaml), the forbidden ones and what this hq offers, read only.
@@ -23,6 +42,7 @@ import { Button } from './ui/Button';
 export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: SectionProps) {
   const [info, setInfo] = useState<ConnectorsInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -49,112 +69,89 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
       live = false;
       off();
     };
-  }, [orgId]);
+  }, [orgId, attempt]);
 
   return (
     <>
-      <div className="settings-notes">
-        <p className="setting-note muted">{t('settings.connectors.note.cards', { cosName })}</p>
-        <p className="setting-note muted">{t('settings.connectors.note.scope')}</p>
-      </div>
+      <SettingsNote>{t('settings.connectors.note.cards', { cosName })}</SettingsNote>
+      <SettingsNote>{t('settings.connectors.note.scope')}</SettingsNote>
       {failed ? (
-        <div className="settings-group">
-          <p className="error-text">{t('settings.connectors.failed', { reason: failed })}</p>
-        </div>
+        <Banner tone="danger" role="alert" actionLabel={t('settings.tryAgain')} onAction={() => setAttempt((n) => n + 1)}>
+          {t('settings.connectors.failed', { reason: failed })}
+        </Banner>
       ) : !info ? (
-        <div className="settings-group">
-          <p className="muted">{t('settings.connectors.loading')}</p>
-        </div>
+        <LoadingView layout="rows" label={t('settings.connectors.loading')} />
       ) : (
         <>
           {info.error && (
-            <div className="settings-group">
-              <p className="error-text">{t('settings.connectors.readError', { reason: info.error })}</p>
-            </div>
+            <Banner tone="danger" role="alert">
+              {t('settings.connectors.readError', { reason: info.error })}
+            </Banner>
           )}
           {info.session.mcpLocked && (
-            <div className="settings-group">
-              <p className="error-text" role="status">
-                {t('settings.connectors.locked')}
-              </p>
-            </div>
+            <Banner tone="warning" role="status">
+              {t('settings.connectors.locked')}
+            </Banner>
           )}
           <CatalogSection orgId={orgId} local={info.local} loaded={info.session.loaded} />
           <LocalConnectors orgId={orgId} cosName={cosName} local={info.local} />
-          <section className="settings-group" aria-labelledby="conn-session">
-            <h4 className="setting-label" id="conn-session">
-              {t('settings.connectors.session')}
-            </h4>
-            <p className="setting-note muted">{t('settings.connectors.note.chats')}</p>
+          <ConnectorsGroup title={t('settings.connectors.session')} note={t('settings.connectors.note.chats')}>
             {!info.session.started ? (
-              <p className="rule-empty muted">{t('settings.connectors.session.notStarted')}</p>
+              <ConnectorsNote>{t('settings.connectors.session.notStarted')}</ConnectorsNote>
             ) : info.session.loaded.length === 0 ? (
-              <p className="rule-empty muted">{t('settings.connectors.session.none')}</p>
+              <ConnectorsNote>{t('settings.connectors.session.none')}</ConnectorsNote>
             ) : (
-              <ul className="rule-list">
+              <ConnectorsList label={t('settings.connectors.session')}>
                 {info.session.loaded
                   .filter((c) => c.source !== 'claudeai')
                   .map((c) => (
                     <LoadedRow key={c.name} c={c} orgId={orgId} local={info.local} />
                   ))}
-              </ul>
+              </ConnectorsList>
             )}
             <ClaudeAiBlock orgId={orgId} loaded={info.session.loaded.filter((c) => c.source === 'claudeai')} turnedOff={info.session.claudeAiTurnedOff} />
-            <h5 className="setting-sublabel">{t('settings.connectors.keptOut')}</h5>
-            <p className="setting-note muted">{t('settings.connectors.keptOut.note')}</p>
-            {info.session.keptOut.length === 0 && !info.session.claudeAiOff && <p className="rule-empty muted">{t('settings.connectors.keptOut.none')}</p>}
-            {info.session.keptOut.length > 0 && <PatternList items={info.session.keptOut} empty="" />}
-            {info.session.claudeAiOff && <p className="setting-note">{t('settings.connectors.claudeAiOff')}</p>}
-          </section>
-          <section className="settings-group" aria-labelledby="conn-departments">
-            <h4 className="setting-label" id="conn-departments">
-              {t('settings.connectors.departments')}
-            </h4>
+            <ConnectorsGroup level={5} title={t('settings.connectors.keptOut')} note={t('settings.connectors.keptOut.note')}>
+              {info.session.keptOut.length === 0 && !info.session.claudeAiOff && <ConnectorsNote>{t('settings.connectors.keptOut.none')}</ConnectorsNote>}
+              {info.session.keptOut.length > 0 && <PatternList label={t('settings.connectors.keptOut')} patterns={info.session.keptOut} emptyText="" />}
+              {info.session.claudeAiOff && <ConnectorsNote>{t('settings.connectors.claudeAiOff')}</ConnectorsNote>}
+            </ConnectorsGroup>
+          </ConnectorsGroup>
+          <ConnectorsGroup title={t('settings.connectors.departments')}>
             {info.departments.length === 0 ? (
-              <p className="rule-empty muted">{t('settings.connectors.noDepartments')}</p>
+              <ConnectorsNote>{t('settings.connectors.noDepartments')}</ConnectorsNote>
             ) : (
-              <div className="conn-depts">
-                {info.departments.map((d, i) => (
-                  <DepartmentBlock key={`${i}|${d.id}`} orgId={orgId} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} dept={d} info={info} />
-                ))}
-              </div>
+              info.departments.map((d, i) => <DepartmentBlock key={`${i}|${d.id}`} orgId={orgId} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} dept={d} info={info} />)
             )}
-          </section>
-          <section className="settings-group" aria-labelledby="conn-forbidden">
-            <h4 className="setting-label" id="conn-forbidden">
-              {t('settings.connectors.forbidden')}
-            </h4>
-            <p className="setting-note muted">{t('settings.connectors.forbidden.note')}</p>
-            <PatternList items={info.forbidden} empty={t('settings.connectors.forbidden.none')} />
-            <h5 className="setting-sublabel">{t('settings.connectors.forbidden.local')}</h5>
-            <PatternList items={info.forbiddenLocal} empty={t('settings.connectors.forbidden.none')} />
+          </ConnectorsGroup>
+          <ConnectorsGroup title={t('settings.connectors.forbidden')} note={t('settings.connectors.forbidden.note')}>
+            <PatternList label={t('settings.connectors.forbidden')} patterns={info.forbidden} emptyText={t('settings.connectors.forbidden.none')} />
+            <ConnectorsGroup level={5} title={t('settings.connectors.forbidden.local')}>
+              <PatternList label={t('settings.connectors.forbidden.local')} patterns={info.forbiddenLocal} emptyText={t('settings.connectors.forbidden.none')} />
+            </ConnectorsGroup>
             {info.forbiddenProblems.map((p, i) => (
-              <p key={`${i}|${p}`} className="error-text">
+              <ConnectorsNote key={`${i}|${p}`} role="alert">
                 {t('settings.connectors.forbidden.problem', { reason: p })}
-              </p>
+              </ConnectorsNote>
             ))}
-            {info.forbiddenWarnings.length > 0 && <h5 className="setting-sublabel">{t('settings.connectors.forbidden.warnings')}</h5>}
-            {info.forbiddenWarnings.map((w, i) => (
-              <p key={`${i}|${w}`} className="setting-note">
-                {w}
-              </p>
-            ))}
-          </section>
-          <section className="settings-group" aria-labelledby="conn-available">
-            <h4 className="setting-label" id="conn-available">
-              {t('settings.connectors.available')}
-            </h4>
-            <p className="setting-note muted">{t('settings.connectors.available.note')}</p>
-            <PatternList items={info.available.map((a) => a.pattern)} empty={t('settings.connectors.available.none')} />
-            {info.notGrantable.length > 0 && <p className="setting-note muted">{t('settings.connectors.notGrantable', { names: info.notGrantable.join(', ') })}</p>}
-          </section>
+            {info.forbiddenWarnings.length > 0 && (
+              <ConnectorsGroup level={5} title={t('settings.connectors.forbidden.warnings')}>
+                {info.forbiddenWarnings.map((w, i) => (
+                  <ConnectorsNote key={`${i}|${w}`}>{w}</ConnectorsNote>
+                ))}
+              </ConnectorsGroup>
+            )}
+          </ConnectorsGroup>
+          <ConnectorsGroup title={t('settings.connectors.available')} note={t('settings.connectors.available.note')}>
+            <PatternList label={t('settings.connectors.available')} patterns={info.available.map((a) => a.pattern)} emptyText={t('settings.connectors.available.none')} />
+            {info.notGrantable.length > 0 && <ConnectorsNote>{t('settings.connectors.notGrantable', { names: info.notGrantable.join(', ') })}</ConnectorsNote>}
+          </ConnectorsGroup>
         </>
       )}
     </>
   );
 }
 
-/** One loaded connector: name, source, status, the chats that loaded it and how the deny rules cut it. */
+/** One loaded connector: name, status, the chats that loaded it, how the deny rules cut it, and its quiet actions. */
 function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; local: LocalConnector[] }) {
   const source = sourceLabel(c.source);
   const [busy, setBusy] = useState(false);
@@ -178,54 +175,29 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
       .catch((e: unknown) => setError(ipcReason(e)))
       .finally(() => setBusy(false));
   };
+  const actions: ChatConnectorAction[] = [];
+  if (c.status === 'needs-auth' && !isCommand && !hosted) {
+    actions.push({ id: 'sign-in', label: busy ? t('settings.connectors.signIn.working') : t('settings.connectors.signIn'), loading: busy, onAction: signIn });
+  }
+  if (claudeAi && hosted) {
+    actions.push({ id: 'connect', label: t('settings.connectors.claudeAi.connect'), onAction: () => void api().openExternal(CLAUDE_AI_CONNECTORS_URL) });
+  }
+  if (claudeAi) {
+    actions.push({ id: 'off', label: t('settings.connectors.claudeAi.off'), loading: offBusy, onAction: () => !busy && setOff(orgId, c.name, true, setOffBusy, setError) });
+    actions.push({ id: 'remove', label: t('settings.connectors.claudeAiLink'), onAction: () => void api().openExternal(CLAUDE_AI_CONNECTORS_URL) });
+  }
+  const meta = [source ? t('settings.connectors.session.source', { source }) : '', t('settings.connectors.session.chats', { chats: c.chats.join(', ') })].filter(Boolean).join(', ');
   return (
-    <li className="rule-row conn-loaded">
-      <div className="conn-loaded-main">
-        <span className="conn-loaded-name">
-          <code className="rule-text">{c.name}</code>
-          <span className={`rule-chip${c.status === 'failed' || c.status === 'needs-auth' ? ' conn-bad' : ''}`}>{statusLabel(c.status)}</span>
-          {c.block && (
-            <span className="rule-chip conn-blocked">
-              {t(c.block.kind === 'all' ? 'settings.connectors.block.all' : 'settings.connectors.block.some')}
-            </span>
-          )}
-        </span>
-        <span className="setting-note muted">
-          {source ? `${t('settings.connectors.session.source', { source })} · ` : ''}
-          {t('settings.connectors.session.chats', { chats: c.chats.join(', ') })}
-        </span>
-        {c.block && <span className="setting-note muted">{t('settings.connectors.block.rule', { rule: c.block.rule })}</span>}
-        {busy && <span className="setting-note muted">{t('settings.connectors.signIn.note')}</span>}
-        {hosted && <span className="setting-note muted">{t('settings.connectors.claudeAi.connect.note')}</span>}
-        {error && (
-          <span className="error-text" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-      <div className="conn-row-actions">
-        {c.status === 'needs-auth' && !isCommand && !hosted && (
-          <Button small variant="primary" loading={busy} loadingLabel={t('settings.connectors.signIn.working')} aria-label={t('settings.connectors.signIn.label', { name: c.name })} onClick={signIn}>
-            {t('settings.connectors.signIn')}
-          </Button>
-        )}
-        {claudeAi && hosted && (
-          <Button small variant="primary" aria-label={t('settings.connectors.claudeAi.connect.label', { name: c.name })} onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>
-            {t('settings.connectors.claudeAi.connect')}
-          </Button>
-        )}
-        {claudeAi && (
-          <>
-            <Button small variant="quiet" loading={offBusy} disabled={busy} aria-label={t('settings.connectors.claudeAi.off.label', { name: c.name })} onClick={() => setOff(orgId, c.name, true, setOffBusy, setError)}>
-              {t('settings.connectors.claudeAi.off')}
-            </Button>
-            <Button small variant="quiet" aria-label={t('settings.connectors.claudeAiLink.label', { name: c.name })} onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>
-              {t('settings.connectors.claudeAiLink')}
-            </Button>
-          </>
-        )}
-      </div>
-    </li>
+    <ChatConnectorRow
+      name={c.name}
+      status={{ label: statusLabel(c.status), tone: c.status === 'failed' ? 'danger' : c.status === 'needs-auth' ? 'warning' : c.status === 'connected' ? 'success' : undefined }}
+      blocks={c.block ? [t(c.block.kind === 'all' ? 'settings.connectors.block.all' : 'settings.connectors.block.some')] : undefined}
+      meta={meta}
+      rule={c.block ? t('settings.connectors.block.rule', { rule: c.block.rule }) : undefined}
+      actions={actions}
+      waitingNote={busy ? t('settings.connectors.signIn.note') : hosted ? t('settings.connectors.claudeAi.connect.note') : undefined}
+      error={error ?? undefined}
+    />
   );
 }
 
@@ -240,22 +212,9 @@ function setOff(orgId: string, name: string, off: boolean, busy: (b: boolean) =>
     .finally(() => busy(false));
 }
 
-function PatternList({ items, empty }: { items: string[]; empty: string }) {
-  if (items.length === 0) return <p className="rule-empty muted">{empty}</p>;
-  return (
-    <ul className="rule-list">
-      {items.map((p) => (
-        <li key={p} className="rule-row">
-          <code className="rule-text">{p}</code>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 type Outcome = { kind: 'sent' } | { kind: 'error'; text: string } | null;
 
-/** One department: its connectors as chips (each with "Request removal"), the advisory note and the request form. */
+/** One department: its connectors (each with "Request removal"), the advisory note and the request form. */
 function DepartmentBlock({ orgId, orgName, activeOrgId, cosName, dept, info }: { orgId: string; orgName: string; activeOrgId: string | null; cosName: string; dept: ConnectorDepartment; info: ConnectorsInfo }) {
   const chips = connectorChips(dept);
   const options = offerable(info.available, dept);
@@ -265,6 +224,7 @@ function DepartmentBlock({ orgId, orgName, activeOrgId, cosName, dept, info }: {
   const name = stripMarkdown(dept.displayName);
 
   const send = (text: string, key: string, done?: () => void) => {
+    if (busy !== null) return;
     setBusy(key);
     setOutcome(null);
     api()
@@ -285,109 +245,57 @@ function DepartmentBlock({ orgId, orgName, activeOrgId, cosName, dept, info }: {
   // The offered list can change under an open form (a refetch): never send a pattern that is no longer offered.
   const pattern = form && options.some((o) => o.pattern === form.pattern) ? form.pattern : (options[0]?.pattern ?? '');
 
-  return (
-    <div className="conn-dept" role="group" aria-label={name}>
-      <div className="conn-head">
-        <span className="conn-name">{name}</span>
-        <span className="muted conn-agent">{t('settings.connectors.agentLine', { agent: dept.agent })}</span>
-        {dept.mcpLock !== null && <span className="conn-lock">{t('settings.connectors.deptLocked')}</span>}
-      </div>
-      {dept.advisory && <p className="setting-note muted">{t('settings.connectors.advisory')}</p>}
-      {dept.mcpLock !== null && <p className="setting-note">{t(dept.mcpLock === 'all-tools' ? 'settings.connectors.lockedAllTools' : 'settings.connectors.lockedNoToolsLine')}</p>}
-      {chips.length === 0 ? (
-        <p className="rule-empty muted">{t('settings.connectors.none')}</p>
-      ) : (
-        <ul className="rule-list">
-          {chips.map((c) => (
-            <li key={c.pattern} className="rule-row">
-              <code className="rule-text">{c.pattern}</code>
-              {c.notInAgentFile && <span className="rule-source muted">{t('settings.connectors.notInAgentFile')}</span>}
-              {c.notInOrgYaml && <span className="rule-source muted">{t('settings.connectors.notInOrgYaml')}</span>}
-              <Button
-                small
-                variant="quiet"
-                loading={busy === `remove|${c.pattern}`}
-                disabled={busy !== null}
-                aria-label={t('settings.connectors.removeRequestLabel', { pattern: c.pattern, department: name })}
-                onClick={() => send(removeMessage(dept, c.pattern), `remove|${c.pattern}`)}
-              >
-                {t('settings.connectors.removeRequest')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {form ? (
-        options.length === 0 ? (
-          <div className="conn-form">
-            <p className="setting-note muted">{t('settings.connectors.form.none')}</p>
-            <div className="conn-actions">
-              <Button small variant="quiet" onClick={() => setForm(null)}>
-                {t('settings.connectors.form.cancel')}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form
-            className="conn-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (reason && busy === null) send(grantMessage(dept, pattern, reason), 'grant', () => setForm(null));
-            }}
-          >
-            <label className="conn-field">
-              <span className="setting-note muted">{t('settings.connectors.form.pattern')}</span>
-              <span className="select-wrap">
-                <select className="input mono-input" value={pattern} onChange={(e) => setForm({ ...form, pattern: e.target.value })}>
-                  {options.map((o) => (
-                    <option key={o.pattern} value={o.pattern}>
-                      {o.pattern}
-                    </option>
-                  ))}
-                </select>
-                <ChevronRight size={12} className="select-chev" />
-              </span>
-            </label>
-            <label className="conn-field">
-              <span className="setting-note muted">{t('settings.connectors.form.reason')}</span>
-              <input
-                className="input"
-                type="text"
-                maxLength={REASON_MAX}
-                value={form.reason}
-                placeholder={t('settings.connectors.form.reasonPlaceholder', { department: name })}
-                onChange={(e) => setForm({ ...form, reason: e.target.value })}
-                autoFocus
-              />
-            </label>
-            <div className="conn-actions">
-              <Button small variant="primary" type="submit" disabled={!reason} loading={busy === 'grant'} loadingLabel={t('settings.connectors.form.sending')}>
-                {t('settings.connectors.form.send', { cosName })}
-              </Button>
-              <Button small variant="quiet" type="button" disabled={busy === 'grant'} onClick={() => setForm(null)}>
-                {t('settings.connectors.form.cancel')}
-              </Button>
-            </div>
-          </form>
-        )
-      ) : (
-        <div className="conn-actions">
-          <Button small variant="quiet" disabled={busy !== null} onClick={open}>
-            {t('settings.connectors.request')}
+  const formNode = form ? (
+    options.length === 0 ? (
+      <>
+        <ConnectorsNote>{t('settings.connectors.form.none')}</ConnectorsNote>
+        <div>
+          <Button size="sm" variant="ghost" onClick={() => setForm(null)}>
+            {t('settings.connectors.form.cancel')}
           </Button>
         </div>
-      )}
-      {outcome?.kind === 'sent' && (
-        <p className="setting-note muted" role="status">
-          {sentNote({ cosName, orgName, orgId, activeOrgId })}
-        </p>
-      )}
-      {outcome?.kind === 'error' && (
-        <p className="error-text" role="alert">
-          {outcome.text}
-        </p>
-      )}
-    </div>
+      </>
+    ) : (
+      <RequestConnectorForm
+        connectorLabel={t('settings.connectors.form.pattern')}
+        connectors={options.map((o) => o.pattern)}
+        connector={pattern}
+        reasonLabel={t('settings.connectors.form.reason')}
+        reasonPlaceholder={t('settings.connectors.form.reasonPlaceholder', { department: name })}
+        reason={form.reason.slice(0, REASON_MAX)}
+        sendLabel={t('settings.connectors.form.send', { cosName })}
+        sendingLabel={t('settings.connectors.form.sending')}
+        sending={busy === 'grant'}
+        cancelLabel={t('settings.connectors.form.cancel')}
+        onChange={(field, value) => setForm({ ...form, [field === 'connector' ? 'pattern' : 'reason']: value })}
+        onSend={() => {
+          if (reason && busy === null) send(grantMessage(dept, pattern, reason), 'grant', () => setForm(null));
+        }}
+        onCancel={() => busy !== 'grant' && setForm(null)}
+      />
+    )
+  ) : undefined;
+
+  return (
+    <DepartmentConnectors
+      name={name}
+      agentText={t('settings.connectors.agentLine', { agent: dept.agent })}
+      locked={dept.mcpLock !== null ? { chip: t('settings.connectors.deptLocked'), text: t(dept.mcpLock === 'all-tools' ? 'settings.connectors.lockedAllTools' : 'settings.connectors.lockedNoToolsLine') } : undefined}
+      advisoryNote={dept.advisory ? t('settings.connectors.advisory') : undefined}
+      granted={chips.map((c) => ({
+        pattern: c.pattern,
+        mismatch: [c.notInAgentFile ? t('settings.connectors.notInAgentFile') : '', c.notInOrgYaml ? t('settings.connectors.notInOrgYaml') : ''].filter(Boolean).join(', ') || undefined,
+        removeLabel: t('settings.connectors.removeRequest'),
+        removeAriaLabel: t('settings.connectors.removeRequestLabel', { pattern: c.pattern, department: name }),
+        onRemove: () => send(removeMessage(dept, c.pattern), `remove|${c.pattern}`),
+      }))}
+      emptyText={t('settings.connectors.none')}
+      requestLabel={t('settings.connectors.request')}
+      onRequest={open}
+      form={formNode}
+      sent={outcome?.kind === 'sent' ? sentNote({ cosName, orgName, orgId, activeOrgId }) : undefined}
+      failed={outcome?.kind === 'error' ? outcome.text : undefined}
+    />
   );
 }
 
@@ -419,7 +327,6 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
   const [shown, setShown] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<ConnectorEditResult | null>(null);
-  const update = (patch: Partial<ConnectorForm>) => form && setForm({ ...form, ...patch });
 
   const review = () => {
     if (!form) return;
@@ -455,114 +362,65 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
   };
   const body = shown;
 
+  const formValues: AddConnectorFormProps['values'] | null = form && { name: form.name, type: form.transport, command: form.command, args: form.args, env: form.env, address: form.url, headers: form.headers };
+  const changeField: NonNullable<AddConnectorFormProps['onChange']> = (field, value) => {
+    if (!form) return;
+    if (field === 'type') setForm({ ...form, transport: value as ConnectorForm['transport'] });
+    else if (field === 'address') setForm({ ...form, url: value });
+    else setForm({ ...form, [field]: value });
+  };
+
   return (
-    <section className="settings-group" aria-labelledby="conn-local">
-      <h4 className="setting-label" id="conn-local">
-        {t('settings.connectors.edit')}
-      </h4>
-      <p className="setting-note muted">{t('settings.connectors.edit.note')}</p>
-      <p className="setting-note muted">{t('settings.connectors.edit.decision', { cosName })}</p>
+    <ConnectorsGroup title={t('settings.connectors.edit')}>
+      <ConnectorsNote>{t('settings.connectors.edit.note')}</ConnectorsNote>
+      <ConnectorsNote>{t('settings.connectors.edit.decision', { cosName })}</ConnectorsNote>
       {local.length === 0 ? (
-        <p className="rule-empty muted">{t('settings.connectors.edit.none')}</p>
+        <ConnectorsNote>{t('settings.connectors.edit.none')}</ConnectorsNote>
       ) : (
-        <ul className="rule-list">
+        <ConnectorsList label={t('settings.connectors.edit')}>
           {local.map((c) => (
-            <li key={c.name} className="rule-row">
-              <code className="rule-text">{c.name}</code>
-              <span className="rule-chip">{typeLabel(c.transport)}</span>
-              {c.target && <span className="rule-source muted">{c.target}</span>}
-              <Button small variant="quiet" disabled={busy} aria-label={t('settings.connectors.edit.removeLabel', { name: c.name })} onClick={() => askRemove(c)}>
-                {t('settings.connectors.edit.remove')}
-              </Button>
-            </li>
+            <LocalConnectorRow
+              key={c.name}
+              name={c.name}
+              typeLabel={typeLabel(c.transport)}
+              target={c.target ?? ''}
+              removeLabel={t('settings.connectors.edit.remove')}
+              removeAriaLabel={t('settings.connectors.edit.removeLabel', { name: c.name })}
+              onRemove={() => !busy && askRemove(c)}
+            />
           ))}
-        </ul>
+        </ConnectorsList>
       )}
-      {form ? (
-        <form
-          className="conn-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            review();
+      {form && formValues ? (
+        <AddConnectorForm
+          kind={form.transport === 'stdio' ? 'command' : 'remote'}
+          labels={{
+            name: t('settings.connectors.edit.name'),
+            type: t('settings.connectors.edit.type'),
+            typeOptions: (['stdio', 'http', 'sse'] as const).map((k) => ({ value: k, label: typeLabel(k) })),
+            command: t('settings.connectors.edit.command'),
+            args: t('settings.connectors.edit.args'),
+            env: t('settings.connectors.edit.env'),
+            address: t('settings.connectors.edit.url'),
+            headers: t('settings.connectors.edit.headers'),
+            review: t('settings.connectors.edit.review'),
+            cancel: t('settings.connectors.edit.cancel'),
           }}
-        >
-          <label className="conn-field">
-            <span className="setting-note muted">{t('settings.connectors.edit.name')}</span>
-            <input className="input mono-input" type="text" maxLength={64} value={form.name} onChange={(e) => update({ name: e.target.value })} autoFocus />
-          </label>
-          <label className="conn-field">
-            <span className="setting-note muted">{t('settings.connectors.edit.type')}</span>
-            <span className="select-wrap">
-              <select className="input" value={form.transport} onChange={(e) => update({ transport: e.target.value as ConnectorForm['transport'] })}>
-                {(['stdio', 'http', 'sse'] as const).map((k) => (
-                  <option key={k} value={k}>
-                    {typeLabel(k)}
-                  </option>
-                ))}
-              </select>
-              <ChevronRight size={12} className="select-chev" />
-            </span>
-          </label>
-          {form.transport === 'stdio' ? (
-            <>
-              <label className="conn-field">
-                <span className="setting-note muted">{t('settings.connectors.edit.command')}</span>
-                <input className="input mono-input" type="text" value={form.command} onChange={(e) => update({ command: e.target.value })} spellCheck={false} />
-              </label>
-              <label className="conn-field">
-                <span className="setting-note muted">{t('settings.connectors.edit.args')}</span>
-                <textarea className="input mono-input" rows={3} value={form.args} onChange={(e) => update({ args: e.target.value })} spellCheck={false} />
-              </label>
-              {looksLikeSecret(form.command, form.args.split(/\r?\n/)) && (
-                <p className="setting-note conn-secret-warning" role="alert">
-                  {t('settings.connectors.edit.secretWarning')}
-                </p>
-              )}
-              <label className="conn-field">
-                <span className="setting-note muted">{t('settings.connectors.edit.env')}</span>
-                <textarea className="input mono-input" rows={2} value={form.env} onChange={(e) => update({ env: e.target.value })} spellCheck={false} autoComplete="off" />
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="conn-field">
-                <span className="setting-note muted">{t('settings.connectors.edit.url')}</span>
-                {/* eslint-disable-next-line no-restricted-syntax -- a URL scheme as a hint, not language text */}
-                <input className="input mono-input" type="text" value={form.url} onChange={(e) => update({ url: e.target.value })} spellCheck={false} placeholder="https://" />
-              </label>
-              <label className="conn-field">
-                <span className="setting-note muted">{t('settings.connectors.edit.headers')}</span>
-                <textarea className="input mono-input" rows={2} value={form.headers} onChange={(e) => update({ headers: e.target.value })} spellCheck={false} autoComplete="off" />
-              </label>
-            </>
-          )}
-          {formError && (
-            <p className="error-text" role="alert">
-              {formError}
-            </p>
-          )}
-          <div className="conn-actions">
-            <Button small variant="primary" type="submit" disabled={busy}>
-              {t('settings.connectors.edit.review')}
-            </Button>
-            <Button
-              small
-              variant="quiet"
-              type="button"
-              onClick={() => {
-                setForm(null);
-                setFormError(null);
-              }}
-            >
-              {t('settings.connectors.edit.cancel')}
-            </Button>
-          </div>
-        </form>
+          values={formValues}
+          onChange={changeField}
+          secretWarning={form.transport === 'stdio' && looksLikeSecret(form.command, form.args.split(/\r?\n/)) ? t('settings.connectors.edit.secretWarning') : undefined}
+          error={formError ?? undefined}
+          onReview={() => !busy && review()}
+          onCancel={() => {
+            setForm(null);
+            setFormError(null);
+          }}
+        />
       ) : (
-        <div className="conn-actions">
+        <div>
           <Button
-            small
-            variant="quiet"
+            size="sm"
+            variant="ghost"
             disabled={busy}
             onClick={() => {
               setOutcome(null);
@@ -573,46 +431,31 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
           </Button>
         </div>
       )}
-      {outcome?.ok && (
-        <p className="setting-note muted" role="status">
-          {t(`settings.connectors.edit.done.${outcome.restart}`)}
-        </p>
-      )}
-      {outcome && !outcome.ok && !confirm && !formError && (
-        <p className="error-text" role="alert">
-          {outcome.error}
-        </p>
-      )}
-      <Modal open={confirm !== null} onClose={() => !busy && setConfirm(null)} label={body?.kind === 'remove' ? t('settings.connectors.confirm.removeTitle', { name: body.connector.name }) : t('settings.connectors.confirm.addTitle')} role="alertdialog" describedBy="conn-confirm-body">
-        {body && (
-          <div id="conn-confirm-body" className="conn-confirm">
-            <h2>{body.kind === 'remove' ? t('settings.connectors.confirm.removeTitle', { name: body.connector.name }) : t('settings.connectors.confirm.addTitle')}</h2>
-            <ul className="conn-confirm-list">
-              {(body.kind === 'remove'
-                ? [t('settings.connectors.confirm.name', { name: body.connector.name }), t('settings.connectors.confirm.type', { type: typeLabel(body.connector.transport) }), body.connector.target]
+      {outcome?.ok && <ConnectorsNote role="status">{t(`settings.connectors.edit.done.${outcome.restart}`)}</ConnectorsNote>}
+      {outcome && !outcome.ok && !confirm && !formError && <ConnectorsNote role="alert">{outcome.error}</ConnectorsNote>}
+      <ConnectorConfirmDialog
+        open={confirm !== null}
+        kind={body?.kind ?? 'add'}
+        title={body?.kind === 'remove' ? t('settings.connectors.confirm.removeTitle', { name: body.connector.name }) : t('settings.connectors.confirm.addTitle')}
+        facts={
+          body
+            ? (body.kind === 'remove'
+                ? [t('settings.connectors.confirm.name', { name: body.connector.name }), t('settings.connectors.confirm.type', { type: typeLabel(body.connector.transport) }), body.connector.target ?? '']
                 : addSummary(body.spec)
-              )
-                .filter((x) => x)
-                .map((line, i) => (
-                  <li key={i}>{line}</li>
-                ))}
-            </ul>
-            <p className="setting-note muted">{body.kind === 'remove' ? t('settings.connectors.confirm.removeBody') : t('settings.connectors.confirm.addBody')}</p>
-            <div className="row end">
-              <Button variant="quiet" disabled={busy} onClick={() => setConfirm(null)}>
-                {t('settings.connectors.edit.cancel')}
-              </Button>
-              <Button variant="primary" loading={busy} loadingLabel={t('settings.connectors.confirm.working')} onClick={go}>
-                {body.kind === 'remove' ? t('settings.connectors.confirm.remove') : t('settings.connectors.confirm.add')}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
-    </section>
+              ).filter((x) => x)
+            : []
+        }
+        note={body?.kind === 'remove' ? t('settings.connectors.confirm.removeBody') : t('settings.connectors.confirm.addBody')}
+        cancelLabel={t('settings.connectors.edit.cancel')}
+        confirmLabel={body?.kind === 'remove' ? t('settings.connectors.confirm.remove') : t('settings.connectors.confirm.add')}
+        busy={busy}
+        busyLabel={t('settings.connectors.confirm.working')}
+        onConfirm={go}
+        onCancel={() => !busy && setConfirm(null)}
+      />
+    </ConnectorsGroup>
   );
 }
-
 
 /** "Connect a service": well-known services in one step (added at local scope in main, then the sign-in page opens). One at a time. */
 function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalConnector[]; loaded: LoadedConnector[] }) {
@@ -629,43 +472,30 @@ function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalC
       .finally(() => setBusyId(null));
   };
   return (
-    <section className="settings-group" aria-labelledby="conn-catalog">
-      <h4 className="setting-label" id="conn-catalog">
-        {t('settings.connectors.catalog')}
-      </h4>
-      <p className="setting-note muted">{t('settings.connectors.catalog.note')}</p>
-      <ul className="conn-catalog">
+    <ConnectorsGroup title={t('settings.connectors.catalog')} note={t('settings.connectors.catalog.note')}>
+      <ConnectorsList label={t('settings.connectors.catalog')}>
         {CONNECTOR_CATALOG.map((e) => {
-          const connected = isCatalogConnected(e, local, loaded);
           const mine = outcome?.id === e.id ? outcome.result : null;
           return (
-            <li key={e.id} className="conn-catalog-item">
-              <div className="conn-catalog-text">
-                <span className="conn-name">{e.name}</span>
-                <span className="setting-note muted">{t(e.blurbKey)}</span>
-                {mine && !mine.ok && (
-                  <span className="error-text" role="alert">
-                    {mine.error}
-                  </span>
-                )}
-              </div>
-              {connected ? (
-                <span className="rule-chip">{t('settings.connectors.catalog.connected')}</span>
-              ) : (
-                <Button small variant="primary" loading={busyId === e.id} loadingLabel={t('settings.connectors.catalog.working')} disabled={busyId !== null} aria-label={t('settings.connectors.catalog.connect.label', { name: e.name })} onClick={() => connect(e.id)}>
-                  {t('settings.connectors.catalog.connect')}
-                </Button>
-              )}
-            </li>
+            <CatalogRow
+              key={e.id}
+              name={e.name}
+              blurb={t(e.blurbKey)}
+              connected={isCatalogConnected(e, local, loaded)}
+              connectedLabel={t('settings.connectors.catalog.connected')}
+              connectLabel={t('settings.connectors.catalog.connect')}
+              connectAriaLabel={t('settings.connectors.catalog.connect.label', { name: e.name })}
+              waiting={busyId === e.id}
+              waitingLabel={t('settings.connectors.catalog.working')}
+              disabled={busyId !== null}
+              error={mine && !mine.ok ? mine.error : undefined}
+              progress={mine?.ok ? t(`settings.connectors.edit.done.${mine.restart}`) : undefined}
+              onConnect={() => connect(e.id)}
+            />
           );
         })}
-      </ul>
-      {outcome?.result.ok && (
-        <p className="setting-note muted" role="status">
-          {t(`settings.connectors.edit.done.${outcome.result.restart}`)}
-        </p>
-      )}
-    </section>
+      </ConnectorsList>
+    </ConnectorsGroup>
   );
 }
 
@@ -718,120 +548,93 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
   };
 
   return (
-    <div className="conn-claudeai">
-      <h5 className="setting-sublabel">{t('settings.connectors.claudeAiBlock')}</h5>
-      <p className="setting-note muted">{t('settings.connectors.claudeAiBlock.note')}</p>
+    <ConnectorsGroup level={5} title={t('settings.connectors.claudeAiBlock')} note={t('settings.connectors.claudeAiBlock.note')}>
       {loaded.length === 0 ? (
-        <p className="rule-empty muted">{t('settings.connectors.claudeAiBlock.none')}</p>
+        <ConnectorsNote>{t('settings.connectors.claudeAiBlock.none')}</ConnectorsNote>
       ) : (
-        <ul className="rule-list">
+        <ConnectorsList label={t('settings.connectors.claudeAiBlock')}>
           {loaded.map((c) => (
             <LoadedRow key={c.name} c={c} orgId={orgId} local={[]} />
           ))}
-        </ul>
+        </ConnectorsList>
       )}
-      <h5 className="setting-sublabel">{t('settings.connectors.claudeAi.turnedOff')}</h5>
-      {turnedOff.length === 0 ? (
-        <p className="rule-empty muted">{t('settings.connectors.claudeAi.turnedOff.none')}</p>
-      ) : (
-        <ul className="rule-list">
-          {turnedOff.map((n) => (
-            <TurnedOffRow key={n} orgId={orgId} name={n} />
-          ))}
-        </ul>
-      )}
-      <h5 className="setting-sublabel">{t('settings.connectors.claudeAiAdd')}</h5>
-      <p className="setting-note muted">{t('settings.connectors.claudeAiAdd.note')}</p>
-      <form
-        className="conn-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          review();
-        }}
-      >
-        <label className="conn-field">
-          <span className="setting-note muted">{t('settings.connectors.claudeAiAdd.name')}</span>
-          <input className="input" type="text" maxLength={64} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-        </label>
-        <label className="conn-field">
-          <span className="setting-note muted">{t('settings.connectors.claudeAiAdd.url')}</span>
-          {/* eslint-disable-next-line no-restricted-syntax -- a URL scheme as a hint, not language text */}
-          <input className="input mono-input" type="text" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} spellCheck={false} placeholder="https://" />
-        </label>
-        {formError && (
-          <p className="error-text" role="alert">
-            {formError}
-          </p>
+      <ConnectorsGroup level={5} title={t('settings.connectors.claudeAi.turnedOff')}>
+        {turnedOff.length === 0 ? (
+          <ConnectorsNote>{t('settings.connectors.claudeAi.turnedOff.none')}</ConnectorsNote>
+        ) : (
+          <ConnectorsList label={t('settings.connectors.claudeAi.turnedOff')}>
+            {turnedOff.map((n) => (
+              <TurnedOff key={n} orgId={orgId} name={n} />
+            ))}
+          </ConnectorsList>
         )}
-        <div className="conn-actions">
-          <Button small variant="primary" type="submit" disabled={busy || !form.name.trim() || !form.url.trim()}>
-            {t('settings.connectors.claudeAiAdd')}
-          </Button>
-        </div>
-      </form>
-      {pending && (
-        <div className="conn-pending" role="status">
-          <p className="setting-note">{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink')}</p>
-          <div className="conn-actions">
-            <Button small variant="primary" loading={checking} loadingLabel={t('settings.connectors.claudeAiAdd.checking')} onClick={check}>
-              {t('settings.connectors.claudeAiAdd.again')}
+      </ConnectorsGroup>
+      <ConnectorsGroup level={5} title={t('settings.connectors.claudeAiAdd')} note={t('settings.connectors.claudeAiAdd.note')}>
+        <form
+          className="conn-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            review();
+          }}
+        >
+          <FormField label={t('settings.connectors.claudeAiAdd.name')}>
+            {(control) => <TextInput {...control} maxLength={64} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+          </FormField>
+          <FormField label={t('settings.connectors.claudeAiAdd.url')} error={formError ?? undefined}>
+            {(control) => <TextInput {...control} variant="code" spellCheck={false} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />}
+          </FormField>
+          <div>
+            <Button type="submit" variant="primary" disabled={busy || !form.name.trim() || !form.url.trim()}>
+              {t('settings.connectors.claudeAiAdd')}
             </Button>
-            {pending.confirmUrl && (
-              <Button small variant="quiet" onClick={() => void api().openExternal(pending.confirmUrl as string)}>
-                {t('settings.connectors.claudeAiAdd.reopen')}
-              </Button>
-            )}
           </div>
-          {checkError && (
-            <p className="error-text" role="alert">
-              {checkError}
-            </p>
-          )}
-        </div>
-      )}
-      <Modal open={confirm !== null} onClose={() => !busy && setConfirm(null)} label={t('settings.connectors.claudeAiAdd.confirmTitle', { name: confirm?.name ?? '' })} role="alertdialog" describedBy="conn-claudeai-confirm-body">
-        {confirm && (
-          <div id="conn-claudeai-confirm-body" className="conn-confirm">
-            <h2>{t('settings.connectors.claudeAiAdd.confirmTitle', { name: confirm.name })}</h2>
-            <ul className="conn-confirm-list">
-              <li>{t('settings.connectors.confirm.name', { name: confirm.name })}</li>
-              <li>{t('settings.connectors.confirm.url', { url: redactUrl(confirm.url) })}</li>
-            </ul>
-            <p className="setting-note muted">{t('settings.connectors.claudeAiAdd.confirmBody')}</p>
-            <div className="row end">
-              <Button variant="quiet" disabled={busy} onClick={() => setConfirm(null)}>
-                {t('settings.connectors.edit.cancel')}
+        </form>
+        {pending && (
+          <div role="status" className="conn-form">
+            <ConnectorsNote>{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink')}</ConnectorsNote>
+            <div className="conn-actions">
+              <Button size="sm" loading={checking} onClick={check}>
+                {checking ? t('settings.connectors.claudeAiAdd.checking') : t('settings.connectors.claudeAiAdd.again')}
               </Button>
-              <Button variant="primary" loading={busy} loadingLabel={t('settings.connectors.claudeAiAdd.working')} onClick={go}>
-                {t('settings.connectors.claudeAiAdd.confirm')}
-              </Button>
+              {pending.confirmUrl && (
+                <Button size="sm" variant="ghost" onClick={() => void api().openExternal(pending.confirmUrl as string)}>
+                  {t('settings.connectors.claudeAiAdd.reopen')}
+                </Button>
+              )}
             </div>
+            {checkError && <ConnectorsNote role="alert">{checkError}</ConnectorsNote>}
           </div>
         )}
-      </Modal>
-    </div>
+      </ConnectorsGroup>
+      <ConnectorConfirmDialog
+        open={confirm !== null}
+        kind="add"
+        title={t('settings.connectors.claudeAiAdd.confirmTitle', { name: confirm?.name ?? '' })}
+        facts={confirm ? [t('settings.connectors.confirm.name', { name: confirm.name }), t('settings.connectors.confirm.url', { url: redactUrl(confirm.url) })] : []}
+        note={t('settings.connectors.claudeAiAdd.confirmBody')}
+        cancelLabel={t('settings.connectors.edit.cancel')}
+        confirmLabel={t('settings.connectors.claudeAiAdd.confirm')}
+        busy={busy}
+        busyLabel={t('settings.connectors.claudeAiAdd.working')}
+        onConfirm={go}
+        onCancel={() => !busy && setConfirm(null)}
+      />
+    </ConnectorsGroup>
   );
 }
 
 /** A claude.ai connector turned off for this org, with "Turn on". */
-function TurnedOffRow({ orgId, name }: { orgId: string; name: string }) {
+function TurnedOff({ orgId, name }: { orgId: string; name: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return (
-    <li className="rule-row conn-loaded">
-      <div className="conn-loaded-main">
-        <code className="rule-text">{name}</code>
-        {error && (
-          <span className="error-text" role="alert">
-            {error}
-          </span>
-        )}
-      </div>
-      <div className="conn-row-actions">
-        <Button small variant="quiet" loading={busy} aria-label={t('settings.connectors.claudeAi.on.label', { name })} onClick={() => setOff(orgId, name, false, setBusy, setError)}>
-          {t('settings.connectors.claudeAi.on')}
-        </Button>
-      </div>
-    </li>
+    <>
+      <TurnedOffRow name={name} turnOnLabel={t('settings.connectors.claudeAi.on')} turnOnAriaLabel={t('settings.connectors.claudeAi.on.label', { name })} onTurnOn={() => !busy && setOff(orgId, name, false, setBusy, setError)} />
+      {error && (
+        <li>
+          <ConnectorsNote role="alert">{error}</ConnectorsNote>
+        </li>
+      )}
+    </>
   );
 }
