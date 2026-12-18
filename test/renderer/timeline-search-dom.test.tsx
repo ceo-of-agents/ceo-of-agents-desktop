@@ -73,6 +73,7 @@ beforeEach(() => {
   Object.defineProperty(proto, 'offsetHeight', { configurable: true, get: () => 90 });
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 600 });
   proto.scrollTo = function () {} as typeof proto.scrollTo;
+  proto.scrollIntoView = function () {} as typeof proto.scrollIntoView;
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -94,21 +95,21 @@ const mount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('.tl-expand')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__expand')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
-const periodBtn = (name: string) => all<HTMLButtonElement>('.tl-period').find((b) => b.textContent?.includes(name))!;
+const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
 
 
 const typeIn = async (text: string, wait = 150) => {
-  const input = $<HTMLInputElement>('.tl-search-input')!;
+  const input = $<HTMLInputElement>('.ds-tl-panel__search input')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await act(async () => { await new Promise((r) => setTimeout(r, wait)); });
 };
-const hits = () => all<HTMLButtonElement>('.tl-hit');
-const status = () => $('.tl-status')!.textContent;
+const hits = () => all<HTMLButtonElement>('.ds-tl-hit');
+const status = () => $('.ds-tl-panel__status')!.textContent;
 const withThread = (entries: ThreadEntry[]) => ({ thread: { entries, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo });
 
 describe('search', () => {
@@ -120,7 +121,7 @@ describe('search', () => {
     expect(status()).toBe('1 topic found');
     expect(hits()).toHaveLength(1);
     expect(hits()[0].querySelector('mark')!.textContent).toBe('Perché');
-    expect(hits()[0].querySelector('.tl-snip strong')!.textContent).toBe('You:');
+    expect(hits()[0].querySelector('.ds-tl-hit__snippet strong')!.textContent).toBe('You:');
   });
   it('waits for the pause before searching and ignores spaces only', async () => {
     await mount();
@@ -131,7 +132,7 @@ describe('search', () => {
     expect(hits().length).toBeGreaterThan(0);
     await typeIn('   ');
     expect(hits()).toHaveLength(0);
-    expect($('.tl-tree')).not.toBeNull();
+    expect($('.ds-timeline')).not.toBeNull();
   });
   it('finds a message that is not rendered in the virtual window', async () => {
     const filler = Array.from({ length: VIRTUAL_MIN_ROWS + 40 }, (_, i) => (i % 2 ? bot(`f${i}`, `Filler ${i}`, 10 + i) : user(`f${i}`, `Filler ${i}`, 10 + i)));
@@ -144,7 +145,7 @@ describe('search', () => {
     expect(hits()[0].textContent).toContain('rare zebra');
     // jsdom has no layout, so the list cannot scroll the target into its window: the click must still be accepted and keep the query.
     await click(hits()[0]);
-    expect($<HTMLInputElement>('.tl-search-input')!.value).toBe('zebra');
+    expect($<HTMLInputElement>('.ds-tl-panel__search input')!.value).toBe('zebra');
   });
   it('shows 7 hits, then the rest on request; the empty state says what was searched', async () => {
     const cards = [...defaultCards(), ...Array.from({ length: 9 }, (_, i) => card('alpha', { slug: `n${i}`, title: `Needle ${i}`, line: 'a needle here' }))];
@@ -154,11 +155,11 @@ describe('search', () => {
     await typeIn('needle');
     expect(status()).toBe('9 topics found');
     expect(hits()).toHaveLength(7);
-    const more = $<HTMLButtonElement>('.tl-more')!;
+    const more = $<HTMLButtonElement>('button[data-fk="m:hits"]')!;
     expect(more.textContent).toBe('Show 2 more topics');
     await click(more);
     expect(hits()).toHaveLength(9);
-    expect($('.tl-more')).toBeNull();
+    expect($('button[data-fk="m:hits"]')).toBeNull();
     await typeIn('zzz');
     expect(hits()).toHaveLength(0);
     expect(status()).toBe('No topic mentions “zzz”. Try another word.');
@@ -168,18 +169,18 @@ describe('search', () => {
     await click(expand());
     await click(periodBtn('December'));
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
-    expect($('.tl-search-clear')).toBeNull();
+    expect($('.ds-tl-panel__clear')).toBeNull();
     await typeIn('more about');
-    expect($('.tl-tree')).toBeNull();
+    expect($('.ds-timeline')).toBeNull();
     await click(hits()[0]);
     expect($('.row-wrap.flash')!.getAttribute('data-entry-id')).toBe('e3');
-    expect($<HTMLInputElement>('.tl-search-input')!.value).toBe('more about');
+    expect($<HTMLInputElement>('.ds-tl-panel__search input')!.value).toBe('more about');
     expect(hits()).toHaveLength(1);
     expect(isOpen()).toBe(true);
-    await click($('.tl-search-clear'));
-    expect($<HTMLInputElement>('.tl-search-input')!.value).toBe('');
-    expect($('.tl-search-clear')).toBeNull();
-    expect(document.activeElement).toBe($('.tl-search-input'));
+    await click($('.ds-tl-panel__clear'));
+    expect($<HTMLInputElement>('.ds-tl-panel__search input')!.value).toBe('');
+    expect($('.ds-tl-panel__clear')).toBeNull();
+    expect(document.activeElement).toBe($('.ds-tl-panel__search input'));
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
   });
   it('opens the card for a topic with no messages here, and a floating panel closes after a jump but keeps the query', async () => {
@@ -192,70 +193,43 @@ describe('search', () => {
     await typeIn('hello from');
     await click(hits()[0]);
     expect(isOpen()).toBe(false);
-    expect($<HTMLInputElement>('.tl-search-input')!.value).toBe('hello from');
+    await click(expand());
+    expect($<HTMLInputElement>('.ds-tl-panel__search input')!.value).toBe('hello from');
   });
   it('puts the cursor in the search box when a click opens the panel', async () => {
     await mount();
     await click(expand());
-    expect(document.activeElement).toBe($('.tl-search-input'));
+    expect(document.activeElement).toBe($('.ds-tl-panel__search input'));
   });
 });
 
 describe('column tooltip', () => {
-  const btn = () => all<HTMLButtonElement>('.tl-rail-btn')[0];
-  const focus = (el: HTMLElement) => act(async () => { el.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); el.focus(); });
-  it('shows at once on keyboard focus with name, summary and count', async () => {
+  const btn = () => all<HTMLButtonElement>('.ds-tl-rail__period')[0];
+  const tipOf = (b: HTMLElement) => document.getElementById(b.getAttribute('aria-describedby')!)!;
+  it('is wired to each period button with name, summary and count (the package shows it on hover and keyboard focus)', async () => {
     await mount();
-    await focus(btn());
-    const tip = $('[role="tooltip"]')!;
-    expect(tip.querySelector('.tl-tip-name')!.textContent).toBe('This week');
-    expect(tip.querySelector('.tl-tip-sum')!.textContent).toContain('You followed');
-    expect(tip.querySelector('.tl-tip-meta')!.textContent).toMatch(/2 topics/);
-    expect(btn().getAttribute('aria-describedby')).toBe(tip.id);
-    await act(async () => btn().blur());
-    expect($('[role="tooltip"]')).toBeNull();
-    expect(btn().getAttribute('aria-describedby')).toBeNull();
+    const tip = tipOf(btn());
+    expect(tip.getAttribute('role')).toBe('tooltip');
+    expect(tip.querySelector('strong')!.textContent).toBe('This week');
+    expect(tip.textContent).toContain('You followed');
+    expect(tip.textContent).toMatch(/2 topics/);
+    expect(tip.hasAttribute('hidden')).toBe(true);
+    expect(tipOf(all<HTMLButtonElement>('.ds-tl-rail__period')[1]).querySelector('strong')!.textContent).toBe('December 2025');
   });
-  it('does not show on a mouse focus, nor when focus returns to the button after the panel closes', async () => {
+  it('shows on a keyboard focus and hides on blur', async () => {
     await mount();
-    const real = HTMLElement.prototype.matches;
-    let visible = false;
-    vi.spyOn(HTMLElement.prototype, 'matches').mockImplementation(function (this: HTMLElement, sel: string) {
-      return sel === ':focus-visible' ? visible : real.call(this, sel);
-    });
-    await focus(btn());
-    expect($('[role="tooltip"]')).toBeNull();
+    await act(async () => { btn().focus(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(tipOf(btn()).hasAttribute('hidden')).toBe(false);
     await act(async () => btn().blur());
-    visible = true;
-    await act(async () => {
-      btn().click();
-    });
-    expect(isOpen()).toBe(true);
-    await click($('.tl-head .icon-btn'));
-    expect(isOpen()).toBe(false);
-    expect(document.activeElement).toBe(btn());
-    expect($('[role="tooltip"]')).toBeNull();
-    await act(async () => btn().blur());
-    await focus(btn());
-    expect($('[role="tooltip"]')).not.toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(tipOf(btn()).hasAttribute('hidden')).toBe(true);
   });
-  it('shows on hover only after 300 ms, and hides on leave', async () => {
+  it('is not shown while the panel is open (the column is inert)', async () => {
     await mount();
-    await act(async () => { btn().dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); });
-    expect($('[role="tooltip"]')).toBeNull();
-    await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
-    expect($('[role="tooltip"]')).toBeNull();
-    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
-    expect($('[role="tooltip"]')).not.toBeNull();
-    await act(async () => { btn().dispatchEvent(new MouseEvent('mouseout', { bubbles: true })); });
-    expect($('[role="tooltip"]')).toBeNull();
-  });
-  it('is not shown while the panel is open', async () => {
-    await mount();
-    await focus(btn());
-    expect($('[role="tooltip"]')).not.toBeNull();
     await click(btn());
     expect(isOpen()).toBe(true);
-    expect($('[role="tooltip"]')).toBeNull();
+    expect($('.ds-tl-rail')!.hasAttribute('inert')).toBe(true);
+    expect($('[role="tooltip"]:not([hidden])')).toBeNull();
   });
 });

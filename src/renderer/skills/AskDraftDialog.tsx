@@ -1,9 +1,8 @@
 import { useState } from 'react';
+import { Button, Dialog, FormField, Select, Textarea } from '@ceo-of-agents/design-system';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
 import { codeSpan } from '../settings-logic';
 import type { Notify, OrgData } from './skills-logic';
 
@@ -16,7 +15,7 @@ export function AskDraftDialog({ orgs, onClose, onNotify, onCreateOrg }: { orgs:
   const org = orgs.find((o) => o.id === orgId);
   const cosName = org?.chart?.cos.displayName || t('cos.role');
   const send = async () => {
-    if (!org || !text.trim()) return;
+    if (!org || !text.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -29,14 +28,17 @@ export function AskDraftDialog({ orgs, onClose, onNotify, onCreateOrg }: { orgs:
       setBusy(false);
     }
   };
-  return (
-    <Modal open onClose={onClose} label={t('skills.ask.title')}>
-      <h2>{t('skills.ask.title')}</h2>
-      {orgs.length === 0 ? (
-        <>
-          <p>{t('skills.connect.noOrg')}</p>
-          <div className="row end">
-            <Button onClick={onClose}>{t('skills.cancel')}</Button>
+  if (orgs.length === 0) {
+    return (
+      <Dialog
+        open
+        onClose={onClose}
+        title={t('skills.ask.title')}
+        actions={
+          <>
+            <Button variant="quiet" onClick={onClose}>
+              {t('skills.cancel')}
+            </Button>
             <Button
               variant="primary"
               onClick={() => {
@@ -46,42 +48,52 @@ export function AskDraftDialog({ orgs, onClose, onNotify, onCreateOrg }: { orgs:
             >
               {t('skills.connect.createOrg')}
             </Button>
-          </div>
+          </>
+        }
+      >
+        <p>{t('skills.connect.noOrg')}</p>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('skills.ask.title')}
+      error={error ?? undefined}
+      actions={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            {t('skills.cancel')}
+          </Button>
+          <Button type="submit" form="skill-ask-form" variant="primary" loading={busy} disabled={!text.trim()}>
+            {t('skills.ask.send')}
+          </Button>
         </>
-      ) : (
-        <form
-          className="skills-ask"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <label className="skills-field">
-            <span>{t('skills.ask.org')}</span>
-            <select className="input" value={orgId} onChange={(e) => setOrgId(e.target.value)}>
+      }
+    >
+      <form
+        id="skill-ask-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <FormField label={t('skills.ask.org')}>
+          {(control) => (
+            <Select {...control} value={orgId} onChange={(e) => setOrgId(e.target.value)}>
               {orgs.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.name}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="skills-field">
-            <span>{t('skills.ask.what')}</span>
-            <textarea className="input skills-textarea" rows={4} value={text} onChange={(e) => setText(e.target.value)} />
-          </label>
-          <p className="muted">{t('skills.ask.note', { cosName })}</p>
-          {error && <p className="error-text">{error}</p>}
-          <div className="row end">
-            <Button type="button" onClick={onClose}>
-              {t('skills.cancel')}
-            </Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={!text.trim()}>
-              {t('skills.ask.send')}
-            </Button>
-          </div>
-        </form>
-      )}
-    </Modal>
+            </Select>
+          )}
+        </FormField>
+        <FormField label={t('skills.ask.what')} hint={t('skills.ask.note', { cosName })}>
+          {(control) => <Textarea {...control} rows={4} value={text} onChange={(e) => setText(e.target.value)} />}
+        </FormField>
+      </form>
+    </Dialog>
   );
 }

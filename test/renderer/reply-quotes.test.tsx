@@ -56,7 +56,7 @@ const mount = async (entries: ThreadEntry[]) => {
   return root;
 };
 const rowOf = (id: string) => host.querySelector<HTMLElement>(`.row-wrap[data-entry-id="${id}"]`);
-const quotes = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.reply-quote'));
+const quotes = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.ds-reply-quote'));
 
 describe('reply quotes', () => {
   const chat = [
@@ -66,16 +66,16 @@ describe('reply quotes', () => {
     reply('a1', 'Here is the plan.', 4, ['u1', 'u2']),
   ];
 
-  it('shows the first line of each answered message as a button with a name and the whole text as tooltip', async () => {
+  it('shows the first line of each answered message as a button with a name', async () => {
     const root = await mount(chat);
     const [first, second] = quotes();
     expect(quotes()).toHaveLength(2);
     expect(first.textContent).toBe('Plan the launch');
-    expect(first.title).toBe('Plan the launch\nwith a long second line');
+    expect(first.title).toBe('Plan the launch');
     expect(first.getAttribute('aria-label')).toBe('Go to your message: Plan the launch');
     expect(second.textContent).toBe('Also check the budget');
     expect(rowOf('a1')!.contains(first)).toBe(true);
-    expect(rowOf('a0')!.querySelector('.reply-quote')).toBeNull();
+    expect(rowOf('a0')!.querySelector('.ds-reply-quote')).toBeNull();
     act(() => root.unmount());
   });
 

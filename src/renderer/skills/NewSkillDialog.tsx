@@ -1,13 +1,11 @@
 import { useState, type MouseEvent } from 'react';
+import { Banner, Button, Dialog, FormField, Tab, TabList, TabPanel, Tabs, TextInput, Textarea } from '@ceo-of-agents/design-system';
 import { SKILL_NAME_MAX } from '../../shared/skills';
 import { composeDescription, newSkillChecks } from '../../shared/skills-edit';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
 import { Markdown } from '../Markdown';
-import { TriangleAlert } from '../icons';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
 
 /**
  * "Write a new skill": name, what it does, when to use it and the instructions in a plain Markdown box with a preview. The checks run
@@ -18,7 +16,7 @@ export function NewSkillDialog({ onClose, onCreated }: { onClose(): void; onCrea
   const [what, setWhat] = useState('');
   const [when, setWhen] = useState('');
   const [body, setBody] = useState('');
-  const [previewing, setPreviewing] = useState(false);
+  const [view, setView] = useState('write');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,81 +55,68 @@ export function NewSkillDialog({ onClose, onCreated }: { onClose(): void; onCrea
   };
 
   return (
-    <Modal open onClose={onClose} label={t('skills.new.title')}>
-      <h2>{t('skills.new.title')}</h2>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('skills.new.title')}
+      size="lg"
+      error={error ?? undefined}
+      actions={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            {t('skills.cancel')}
+          </Button>
+          <Button type="submit" form="skill-new-form" variant="primary" loading={busy} disabled={problems.length > 0}>
+            {busy ? t('skills.new.creating') : t('skills.new.create')}
+          </Button>
+        </>
+      }
+    >
       <form
-        className="skills-ask"
+        id="skill-new-form"
         onSubmit={(e) => {
           e.preventDefault();
           void create();
         }}
       >
-        <label className="skills-field">
-          <span>{t('skills.new.name')}</span>
-          <input className="input mono" autoFocus spellCheck={false} autoCapitalize="off" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
-          <span className="muted">{t('skills.new.name.hint', { max: SKILL_NAME_MAX })}</span>
-        </label>
-        <label className="skills-field">
-          <span>{t('skills.new.what')}</span>
-          <input className="input" value={what} onChange={(e) => setWhat(e.target.value)} />
-        </label>
-        <label className="skills-field">
-          <span>{t('skills.new.when')}</span>
-          <input className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
-        </label>
-        {description && (
-          <p className="muted skills-new-desc">
-            {t('skills.new.description')}: {description}
-          </p>
-        )}
-        <div className="skills-field">
-          <div className="skills-section-head">
-            <span id="skills-new-body-label">{t('skills.new.body')}</span>
-            <div className="row">
-              <Button type="button" variant="quiet" aria-pressed={!previewing} onClick={() => setPreviewing(false)}>
-                {t('skills.new.write')}
-              </Button>
-              <Button type="button" variant="quiet" aria-pressed={previewing} onClick={() => setPreviewing(true)}>
-                {t('skills.new.preview')}
-              </Button>
-            </div>
-          </div>
-          {previewing ? (
-            <div className="skills-md skills-new-preview" aria-label={t('skills.new.preview')} onClickCapture={noLinks}>
-              {body.trim() ? <Markdown text={body} /> : <p className="muted">{t('skills.new.preview.empty')}</p>}
-            </div>
-          ) : (
-            <textarea className="input skills-textarea skills-edit-text mono" aria-labelledby="skills-new-body-label" spellCheck={false} rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
+        <FormField label={t('skills.new.name')} hint={t('skills.new.name.hint', { max: SKILL_NAME_MAX })}>
+          {(control) => <TextInput {...control} variant="code" spellCheck={false} autoCapitalize="off" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />}
+        </FormField>
+        <FormField label={t('skills.new.what')}>{(control) => <TextInput {...control} value={what} onChange={(e) => setWhat(e.target.value)} />}</FormField>
+        <FormField label={t('skills.new.when')} hint={description ? `${t('skills.new.description')}: ${description}` : undefined}>
+          {(control) => <TextInput {...control} value={when} onChange={(e) => setWhen(e.target.value)} />}
+        </FormField>
+        <FormField label={t('skills.new.body')} group>
+          {(control) => (
+            <Tabs variant="underline" value={view} onValueChange={setView}>
+              <TabList aria-labelledby={control['aria-labelledby']}>
+                <Tab value="write">{t('skills.new.write')}</Tab>
+                <Tab value="preview">{t('skills.new.preview')}</Tab>
+              </TabList>
+              <TabPanel value="write">
+                <Textarea aria-label={t('skills.new.body')} spellCheck={false} rows={10} value={body} onChange={(e) => setBody(e.target.value)} />
+              </TabPanel>
+              <TabPanel value="preview">
+                <div aria-label={t('skills.new.preview')} onClickCapture={noLinks}>
+                  {body.trim() ? <Markdown text={body} /> : <p>{t('skills.new.preview.empty')}</p>}
+                </div>
+              </TabPanel>
+            </Tabs>
           )}
-        </div>
+        </FormField>
         {shown.length > 0 && (
-          <ul className="skills-plain-list" aria-label={t('skills.edit.checks')}>
+          <ul aria-label={t('skills.edit.checks')}>
             {shown.map((p) => (
-              <li key={p.key} className="skills-attention-text">
-                <TriangleAlert size={12} /> {t(p.key, p.values)}
-              </li>
+              <li key={p.key}>{t(p.key, p.values)}</li>
             ))}
           </ul>
         )}
         {notice && (
-          <p className="skills-attention-text" role="status">
+          <Banner role="status" tone="warning">
             {notice}
-          </p>
+          </Banner>
         )}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="row end">
-          <Button type="button" onClick={onClose}>
-            {t('skills.cancel')}
-          </Button>
-          <Button type="submit" variant="primary" loading={busy} loadingLabel={t('skills.new.creating')} disabled={problems.length > 0}>
-            {t('skills.new.create')}
-          </Button>
-        </div>
       </form>
-    </Modal>
+    </Dialog>
   );
 }

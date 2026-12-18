@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
+import { SkillEditor as DsSkillEditor } from '@ceo-of-agents/design-system';
 import type { EditError } from '../../shared/skills-api';
 import { previewSkillMd, type SkillCheckProblem } from '../../shared/skills-edit';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { File as FileIcon, TriangleAlert } from '../icons';
-import { Button } from '../ui/Button';
 import type { Notify, SkillItem } from './skills-logic';
 
 interface Buf {
@@ -26,13 +25,16 @@ export interface EditorProps {
   onSaved(): void;
   onClose(): void;
   onNotify: Notify;
+  /** Where the view's top strip finds "leave": it asks first when there are unsaved edits. */
+  leaveRef: MutableRefObject<(() => void) | null>;
 }
 
 /**
  * The editor of one skill: its text files on the left, a plain text box for the chosen one, Save, and for SKILL.md a live preview of the
  * header checks (for a skill waiting to be added also the account checks). Existing files only; nothing is renamed, created or run.
+ * The look is the design system's `SkillEditor`; this holds the files, the saves and the leave question.
  */
-export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
+export function SkillEditor({ item, onSaved, onClose, onNotify, leaveRef }: EditorProps) {
   const pending = item.source.kind === 'personal-pending';
   const files = item.skill.files.filter((f) => !f.binary);
   const first = files.find((f) => f.path === 'SKILL.md') ?? files[0];
@@ -103,6 +105,13 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
     }
   };
   const close = () => (dirty ? setLeaving(true) : onClose());
+  // The top strip of the view holds the one "Back to the skill"; it comes here and gets the same question as Escape.
+  useEffect(() => {
+    leaveRef.current = close;
+    return () => {
+      leaveRef.current = null;
+    };
+  });
   // Escape never throws edits away: it asks first when there are any, and the Skills view does not also go back.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
@@ -112,113 +121,38 @@ export function SkillEditor({ item, onSaved, onClose, onNotify }: EditorProps) {
 
   const preview = selected === 'SKILL.md' && isBuf(slot) ? previewSkillMd(slot.text, item.folder, pending) : null;
   const checkText = (p: SkillCheckProblem) => t(p.key, p.values);
+  const chooseText = !selected ? t('skills.edit.pick') : slot === 'loading' ? t('loading') : slot && 'error' in slot ? t(`skills.edit.err.${slot.error}`) : t('skills.edit.pick');
 
+  // The checks show only for SKILL.md, the account checks only for a skill waiting to be added, and a failed save is told under the text.
   return (
-    <article className="skills-detail skills-editor" aria-labelledby="skill-edit-title" onKeyDown={onKeyDown}>
-      <header className="skills-detail-head">
-        <h1 id="skill-edit-title">{t('skills.edit.title', { skill: item.skill.name })}</h1>
-        <div className="skills-actions">
-          <Button onClick={close}>{t('skills.edit.back')}</Button>
-        </div>
-      </header>
-      {leaving && (
-        <div className="skills-plate attention" role="alert">
-          <span>{t('skills.edit.leave')}</span>
-          <div className="row">
-            <Button onClick={() => setLeaving(false)}>{t('skills.edit.leave.no')}</Button>
-            <Button variant="primary" onClick={onClose}>
-              {t('skills.edit.leave.yes')}
-            </Button>
-          </div>
-        </div>
-      )}
-      <div className="skills-files skills-edit-body">
-        <ul className="skills-files-list" aria-label={t('skills.edit.files')}>
-          {files.map((f) => (
-            <li key={f.path}>
-              <button type="button" className={`skills-file${selected === f.path ? ' selected' : ''}`} aria-current={selected === f.path ? 'true' : undefined} onClick={() => choose(f.path)}>
-                <FileIcon size={14} />
-                <span className="skills-ellipsis">{f.path}</span>
-                {dirtyPaths.includes(f.path) && <span className="muted skills-edit-dot">{t('skills.edit.dirty')}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="skills-file-view" aria-live="polite">
-          {!selected && <p className="muted">{t('skills.edit.pick')}</p>}
-          {slot === 'loading' && <p className="muted">{t('loading')}</p>}
-          {slot && slot !== 'loading' && 'error' in slot && <p className="error-text">{t(`skills.edit.err.${slot.error}`)}</p>}
-          {isBuf(slot) && selected && (
-            <>
-              <textarea
-                className="input skills-textarea skills-edit-text mono"
-                aria-label={t('skills.edit.label', { path: selected })}
-                spellCheck={false}
-                value={slot.text}
-                onChange={(e) => edit(e.target.value)}
-              />
-              {conflict && (
-                <div className="skills-plate attention" role="alert">
-                  <span>{t('skills.edit.changed')}</span>
-                  <Button
-                    onClick={() => {
-                      setConflict(false);
-                      load(selected);
-                    }}
-                  >
-                    {t('skills.edit.reload')}
-                  </Button>
-                </div>
-              )}
-              {message && (
-                <p className="error-text" role="alert">
-                  {message}
-                </p>
-              )}
-              <div className="row end">
-                <Button variant="primary" loading={saving} loadingLabel={t('skills.edit.saving')} disabled={slot.text === slot.saved} onClick={() => void save()}>
-                  {t('skills.edit.save')}
-                </Button>
-              </div>
-            </>
-          )}
-          {preview && (
-            <section className="skills-edit-checks" aria-labelledby="skill-edit-checks">
-              <h2 id="skill-edit-checks" className="skills-h2">
-                {t('skills.edit.checks')}
-              </h2>
-              {preview.problems.length === 0 ? (
-                <p className="muted">{t('skills.edit.checks.ok')}</p>
-              ) : (
-                <ul className="skills-plain-list" aria-label={t('skills.edit.checks')}>
-                  {preview.problems.map((p) => (
-                    <li key={p} className="skills-attention-text">
-                      <TriangleAlert size={12} /> {t(`skills.problem.${p}`)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {pending && (
-                <>
-                  <h3 className="skills-h3">{t('skills.edit.account')}</h3>
-                  {preview.account.length === 0 ? (
-                    <p className="muted">{t('skills.edit.account.ok')}</p>
-                  ) : (
-                    <ul className="skills-plain-list" aria-label={t('skills.edit.account')}>
-                      {preview.account.map((p) => (
-                        <li key={p.key} className="skills-attention-text">
-                          <TriangleAlert size={12} /> {checkText(p)}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="muted">{t('skills.edit.account.note')}</p>
-                </>
-              )}
-            </section>
-          )}
-        </div>
-      </div>
-    </article>
+    <div className="skills-editor" onKeyDown={onKeyDown}>
+      <DsSkillEditor
+        title={t('skills.edit.title', { skill: item.skill.name })}
+        backLabel={t('skills.edit.back')}
+        onBack={close}
+        leave={leaving ? { text: t('skills.edit.leave'), keepLabel: t('skills.edit.leave.no'), leaveLabel: t('skills.edit.leave.yes'), onKeep: () => setLeaving(false), onLeave: onClose } : undefined}
+        filesLabel={t('skills.edit.files')}
+        files={files.map((f) => ({ path: f.path, selected: f.path === selected && isBuf(slot), changed: dirtyPaths.includes(f.path) }))}
+        onSelectFile={choose}
+        notSavedLabel={t('skills.edit.dirty')}
+        chooseText={chooseText}
+        textLabel={selected ? t('skills.edit.label', { path: selected }) : undefined}
+        value={isBuf(slot) ? slot.text : ''}
+        onChange={edit}
+        disk={conflict && selected ? { text: t('skills.edit.changed'), reloadLabel: t('skills.edit.reload'), onReload: () => { setConflict(false); load(selected); } } : undefined}
+        saveLabel={saving ? t('skills.edit.saving') : t('skills.edit.save')}
+        saving={saving}
+        saveDisabled={!isBuf(slot) || slot.text === slot.saved}
+        onSave={() => void save()}
+        checksHeading={t('skills.edit.checks')}
+        checks={preview ? (preview.problems.length === 0 ? [t('skills.edit.checks.ok')] : preview.problems.map((p) => t(`skills.problem.${p}`))) : []}
+        accountHeading={t('skills.edit.account')}
+        accountChecks={preview && pending ? (preview.account.length === 0 ? [t('skills.edit.account.ok')] : preview.account.map(checkText)) : []}
+        accountNote={pending ? t('skills.edit.account.note') : undefined}
+        error={isBuf(slot) && selected && message ? message : undefined}
+        checksHidden={!preview}
+        accountChecksHidden={!pending}
+      />
+    </div>
   );
 }

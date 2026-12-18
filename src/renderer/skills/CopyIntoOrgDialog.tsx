@@ -1,12 +1,10 @@
 import { useState } from 'react';
+import { Banner, Button, Dialog, FormField, Radio, RadioGroup, TextInput } from '@ceo-of-agents/design-system';
 import { isSkillName } from '../../shared/skills';
 import type { ConnectRequest, ConnectResult } from '../../shared/skills-api';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
-import { OrgTile } from './parts';
 import { reasonText, sizeText, type Notify, type SkillItem } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
@@ -28,7 +26,7 @@ export function CopyIntoOrgDialog({ item, data, onClose, onNotify }: { item: Ski
   // Over the hard cap: nothing can be copied, so say why and offer no Copy.
   const tooLarge = item.skill.problems.includes('tooLarge');
   const send = async (extra: Partial<ConnectRequest> = {}) => {
-    if (!org) return;
+    if (!org || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -52,77 +50,78 @@ export function CopyIntoOrgDialog({ item, data, onClose, onNotify }: { item: Ski
     else void send({ targetName: name });
   };
 
+  const confirm =
+    step.kind === 'clash' ? (
+      <Button variant="primary" loading={busy} onClick={() => copyAs(step)}>
+        {t('skills.clash.copy', { name: step.value.trim() || step.name })}
+      </Button>
+    ) : step.kind === 'large' ? (
+      <Button variant="primary" loading={busy} onClick={() => void send({ confirmLarge: true })}>
+        {t('skills.apply.continue')}
+      </Button>
+    ) : (
+      <Button variant="primary" disabled={!org || tooLarge} loading={busy} onClick={() => void send()}>
+        {t('skills.copyInto.yes')}
+      </Button>
+    );
+
   return (
-    <Modal open onClose={onClose} label={t('skills.copyInto.title', { name: item.skill.name })}>
-      <div className="skills-connect">
-        <h2>{t('skills.copyInto.title', { name: item.skill.name })}</h2>
-        {orgs.length === 0 ? (
-          <>
-            <p>{t('skills.connect.noOrg')}</p>
-            <div className="row end">
-              <Button onClick={onClose}>{t('skills.cancel')}</Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="muted">{t('skills.copyInto.intro')}</p>
-            <div role="radiogroup" aria-label={t('skills.copyInto.org')} className="skills-tree">
-              {orgs.map((o) => {
-                const closed = o.skills?.closed === true;
-                return (
-                  <label key={o.id} className="skills-tree-row org">
-                    <input type="radio" name="copy-into-org" checked={orgId === o.id} disabled={closed || busy} onChange={() => { setOrgId(o.id); setStep({ kind: 'pick' }); setError(null); }} />
-                    <OrgTile org={o} />
-                    <span className="skills-tree-name">{o.name}</span>
-                    {closed && <span className="skills-note">{t('skills.tree.closed')}</span>}
-                  </label>
-                );
-              })}
-            </div>
-            {step.kind === 'clash' && (
-              <div className="skills-plate attention" role="alert">
-                <p>{t('skills.copyInto.clash', { name: step.name })}</p>
-                <input className="input" aria-label={t('skills.clash.name')} value={step.value} onChange={(e) => setStep({ ...step, value: e.target.value, error: undefined })} />
-                {step.error && <p className="error-text">{step.error}</p>}
-                <div className="row end">
-                  <Button variant="primary" disabled={busy} loading={busy} onClick={() => copyAs(step)}>
-                    {t('skills.clash.copy', { name: step.value.trim() || step.name })}
-                  </Button>
-                </div>
-              </div>
-            )}
-            {step.kind === 'large' && (
-              <div className="skills-plate attention" role="alert">
-                <span>{t('skills.large.ask', { size: sizeText(step.bytes) })}</span>
-                <Button disabled={busy} loading={busy} onClick={() => void send({ confirmLarge: true })}>
-                  {t('skills.apply.continue')}
-                </Button>
-              </div>
-            )}
-            {tooLarge && (
-              <div className="skills-plate attention" role="alert">
-                {t('skills.copyInto.tooLarge')}
-              </div>
-            )}
-            {error && (
-              <div className="skills-plate attention" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="skills-connect-foot">
-              <span />
-              <div className="row end">
-                <Button onClick={onClose}>{t('skills.cancel')}</Button>
-                {step.kind === 'pick' && (
-                  <Button variant="primary" disabled={!org || busy || tooLarge} loading={busy} onClick={() => void send()}>
-                    {t('skills.copyInto.yes')}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('skills.copyInto.title', { name: item.skill.name })}
+      error={error ?? undefined}
+      actions={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            {t('skills.cancel')}
+          </Button>
+          {orgs.length > 0 && confirm}
+        </>
+      }
+    >
+      {orgs.length === 0 ? (
+        <p>{t('skills.connect.noOrg')}</p>
+      ) : (
+        <>
+          <p>{t('skills.copyInto.intro')}</p>
+          <RadioGroup
+            name="copy-into-org"
+            aria-label={t('skills.copyInto.org')}
+            value={orgId}
+            onValueChange={(id) => {
+              setOrgId(id);
+              setStep({ kind: 'pick' });
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            {orgs.map((o) => (
+              <Radio key={o.id} value={o.id} label={o.name} hint={o.skills?.closed === true ? t('skills.tree.closed') : undefined} disabled={o.skills?.closed === true || busy} />
+            ))}
+          </RadioGroup>
+          {step.kind === 'clash' && (
+            <>
+              <Banner tone="warning" role="alert">
+                {t('skills.copyInto.clash', { name: step.name })}
+              </Banner>
+              <FormField label={t('skills.clash.name')} error={step.error}>
+                {(control) => <TextInput {...control} value={step.value} onChange={(e) => setStep({ ...step, value: e.target.value, error: undefined })} />}
+              </FormField>
+            </>
+          )}
+          {step.kind === 'large' && (
+            <Banner tone="warning" role="alert">
+              {t('skills.large.ask', { size: sizeText(step.bytes) })}
+            </Banner>
+          )}
+          {tooLarge && (
+            <Banner tone="warning" role="alert">
+              {t('skills.copyInto.tooLarge')}
+            </Banner>
+          )}
+        </>
+      )}
+    </Dialog>
   );
 }

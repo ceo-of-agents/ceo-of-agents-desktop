@@ -36,19 +36,19 @@ export const sel = {
   focusNext: 'button[aria-label="Next item"]',
   unparsedReply: '.item.unparsed .btn',
   popover: '[role="dialog"]',
-  toast: '.toast',
+  toast: '.ds-toast',
   permissionCard: '.card.permission',
   questionCard: '.card.question',
-  live: '.turn-activity.live',
-  composer: '.composer textarea',
+  live: '.ds-turn-activity--live',
+  composer: '.ds-composer__input',
   replyChip: '.reply-chip',
   prereqs: '.ds-ready__mark',
   welcome: '.ds-welcome',
   settingsView: '.settings-view',
   skillsButton: 'button[aria-label^="Skills"]',
   skillsView: '.skills-view',
-  skillsRow: '.skills-row',
-  settingsTab: '.settings-tab',
+  skillsRow: '.ds-skills-row',
+  settingsTab: '.settings-view [role="tab"]',
   sidePanel: '.side-panel',
   orgIcon: '.ds-org-tile',
   headButton: '.thread-head .btn',
@@ -332,7 +332,7 @@ const replyMd = [
   '',
   '- Max opens the pull request for the welcome screen',
   '- Lena checks the copy against the voice rules in `company/voice.md`',
-  '- You decide the hosting plan (see ACME-D1)',
+  '- You decide [which hosting plan the docs site gets](coa:item/ACME-D1)',
   '',
   'The check Max runs before every PR looks like this:',
   '',
@@ -598,7 +598,7 @@ export function buildScenes(): Scene[] {
       { waitFor: sel.threadRow },
       { scroll: { selector: sel.threadBody, to: 'top' } },
       { wait: 300 },
-      { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('e-new', 'assistant', 'Nothing blocks Lena this week. She is waiting for your answer on **ACME-D1** before she starts the docs site.', 0) } },
+      { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('e-new', 'assistant', 'Nothing blocks Lena this week. She is waiting for your answer on [the hosting plan](coa:item/ACME-D1) before she starts the docs site.', 0) } },
       { waitFor: sel.jumpDot },
     ],
   });
@@ -691,8 +691,8 @@ export function buildScenes(): Scene[] {
         { name: 'first.png', type: 'image/png', data: pngBase64(96, 64, [56, 189, 248]) },
         { name: 'second.png', type: 'image/png', data: pngBase64(64, 96, [167, 139, 250]) },
       ] } },
-      { files: { event: 'drop', selector: '.composer', items: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('not an image').toString('base64') }] } },
-      { waitFor: '.composer-error' },
+      { files: { event: 'drop', selector: '.ds-composer', items: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('not an image').toString('base64') }] } },
+      { waitFor: '.ds-composer__error' },
       { wait: 200 },
     ],
   });
@@ -1091,7 +1091,7 @@ export function buildScenes(): Scene[] {
   // Max is idle with a short exchange; the busy variant adds the line about the reply being stopped.
   const closeState = (busy: boolean) =>
     base(cosThread({ entries: finishedTurn }), {
-      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand', { notePath: 'inbox/2026-11-10-lena-palette.md' })] },
+      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering', { pendingWork: true }), tab('t2', 'lena', 'Lena', 'Design and brand', { notePath: 'inbox/2026-11-10-lena-palette.md' })] },
       threads: {
         [`${ORG}|cos`]: cosThread({ entries: finishedTurn }),
         [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', {
@@ -1344,8 +1344,8 @@ export function buildScenes(): Scene[] {
     state: thread(cosThread({ entries: finishedTurn })),
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: 'label.radio' },
-      { click: { selector: '.settings-view label.radio', text: 'Auto mode' } }, { waitFor: '.auto-confirm' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.settings-view .ds-radio' },
+      { click: { selector: '.settings-view .ds-radio', text: 'Auto mode' } }, { waitFor: '.ds-confirm-bar' }, { wait: 300 },
     ],
   });
 
@@ -1358,7 +1358,7 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.rule-list' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.ds-conn-row__code' }, { wait: 300 },
     ],
   });
 
@@ -1371,8 +1371,8 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.rule-list' },
-      { scroll: { selector: '.settings-scroll', to: 'bottom' } }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.ds-conn-row__code' },
+      { scroll: { selector: '.ds-settings__main', to: 'bottom' } }, { wait: 300 },
     ],
   });
 
@@ -1410,7 +1410,7 @@ export function buildScenes(): Scene[] {
     state: { ...thread(cosThread({ entries: finishedTurn })), connectors: { [ORG]: connectors } },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.conn-dept' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.ds-conn__dept' }, { wait: 300 },
     ],
   });
 
@@ -1420,10 +1420,10 @@ export function buildScenes(): Scene[] {
     state: { ...thread(cosThread({ entries: finishedTurn })), connectors: { [ORG]: connectors } },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.conn-dept' },
-      { click: { selector: '.conn-dept .btn', text: 'Request a connector', index: 0 } }, { waitFor: '.conn-form select' },
-      { select: { selector: '.conn-form select', value: 'mcp__calendar__*' } },
-      { type: { selector: '.conn-form input[type="text"]', value: 'Needs to read the release calendar to plan the next release.' } }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.ds-conn__dept' },
+      { click: { selector: '.ds-conn__dept button', text: 'Request a connector', index: 0 } }, { waitFor: '.ds-conn__form select' },
+      { select: { selector: '.ds-conn__form select', value: 'mcp__calendar__*' } },
+      { type: { selector: '.ds-conn__form input[type="text"]', value: 'Needs to read the release calendar to plan the next release.' } }, { wait: 300 },
     ],
   });
 
@@ -1436,7 +1436,7 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.about-list' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, { wait: 300 },
     ],
   });
 
@@ -1466,7 +1466,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'toast',
     state: thread(cosThread({ entries: finishedTurn })),
-    events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }) }],
+    events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }],
     steps: [{ waitFor: sel.toast }],
   });
 
@@ -2189,6 +2189,11 @@ export function buildScenes(): Scene[] {
         frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandPersonal.description }],
         body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n\n```sh\nnpm run check\n```\n',
       },
+      [`org:${ORG}|brand-review`]: {
+        skill: brandCopy, bodyTruncated: false,
+        frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandCopy.description }],
+        body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n',
+      },
     },
     ...patch,
   });
@@ -2201,9 +2206,9 @@ export function buildScenes(): Scene[] {
   // The list: the account line, filters, rows with their chips and connections.
   scenes.push(skillsOrg('skills-list', skillsSteps));
   // The detail of a skill: connected roles, suggestions, content and files.
-  scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.skills-name', text: 'brand-review', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'brand-review', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 300 }]));
   // The connect dialog: one tree for every org.
-  scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.skills-row-btn', text: 'Connect', index: 0 } }, { waitFor: '.skills-tree' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.ds-skills-row__aside button', text: 'Connect', index: 0 } }, { waitFor: '.ds-tree' }, { wait: 300 }]));
 
   // Discover: the directories' skills, one directory unreachable.
   const discoverCatalog: DiscoverCatalog = {
@@ -2213,10 +2218,10 @@ export function buildScenes(): Scene[] {
       { key: 'local:official|release-notes@official', name: 'release-notes', description: 'Turn merged changes into plain release notes.', directory: 'official', directoryId: 'local:official', check: 'needed', addable: true, license: 'MIT' },
     ],
   };
-  scenes.push({ ...skillsOrg('skills-discover', [...skillsSteps, { click: { selector: '[role="tab"]', text: 'Discover', index: 0 } }, { waitFor: '.skills-discover' }, { wait: 300 }]), });
+  scenes.push({ ...skillsOrg('skills-discover', [...skillsSteps, { click: { selector: '[role="tab"]', text: 'Discover', index: 0 } }, { waitFor: '.ds-skills-row__aside' }, { wait: 300 }]), });
   scenes[scenes.length - 1].state.skills = skillsState({ discover: discoverCatalog });
   // The check section of a skill with scripts, before the first run.
-  scenes.push(skillsOrg('skills-check', [...skillsSteps, { click: { selector: '.skills-name', text: 'pdf-tools', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-check', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'pdf-tools', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 300 }]));
   // The checklist after choosing a folder with several skills.
   const importStage: ImportStageResult = {
     ok: true, stage: 'shot', origin: { kind: 'folder', label: 'team-skills' },
@@ -2226,15 +2231,25 @@ export function buildScenes(): Scene[] {
       { id: 'draft', name: 'draft', description: '', problems: ['missingDescription'], accountProblems: [], hasScripts: false, hasAllowedTools: false, sizeBytes: 300, files: 1, exists: false },
     ],
   };
-  scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.skills-pick' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.ds-dialog' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({ importStage });
   // The editor of a skill waiting to be added: its text, and the live checks for the account.
-  scenes.push(skillsOrg('skills-edit', [...skillsSteps, { click: { selector: '.skills-name', text: 'meeting-notes', index: 0 } }, { waitFor: '.skills-detail' }, { click: { selector: 'button', text: 'Edit', index: 0 } }, { waitFor: '.skills-edit-text' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-edit', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'meeting-notes', index: 0 } }, { waitFor: '.ds-skill' }, { click: { selector: 'button', text: 'Edit', index: 0 } }, { waitFor: 'textarea.ds-skill__editor' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({
     editFiles: { 'personal-pending|meeting-notes|SKILL.md': { ok: true, path: 'SKILL.md', version: 'sha256:shot', text: '---\nname: meeting-notes\ndescription: Write short minutes with decisions and owners.\nargument-hint: topic\n---\n\n# Meeting notes\n\n1. List the decisions.\n2. Name an owner for each action.\n' } },
   });
   // The form for a new skill.
-  scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.skills-ask' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.ds-dialog' }, { wait: 300 }]));
+  // Names used by the settings and skills area review: the same scenes under the screen names, and one confirm dialog (delete a draft).
+  const aliasScene = (from: string, name: string): void => {
+    const found = scenes.find((s) => s.name === from);
+    if (found) scenes.push({ ...found, name });
+  };
+  aliasScene('settings', 'settings-general');
+  aliasScene('settings', 'settings-general-reduced-motion');
+  aliasScene('skills-detail', 'skill-detail');
+  aliasScene('skills-edit', 'skill-editor');
+  scenes.push(skillsOrg('skills-dialog-delete', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'onboarding-guide', index: 0 } }, { waitFor: '.ds-skill' }, { click: { selector: 'button', text: 'Delete from this org', index: 0 } }, { waitFor: '[role="alertdialog"]' }, { wait: 300 }]));
   // Recorded clip for a social post: add a skill of your own and connect it to the chief of staff. The Skills view, the "Write a new skill" form and the
   // connect dialog are the real UI; only the data is mocked (`skills.live`: the mock keeps what the view writes and reads it back). 960 x 960, no toasts.
   {
@@ -2258,17 +2273,17 @@ export function buildScenes(): Scene[] {
       for (let i = 1; i <= n; i++) at.push({ at: from + Math.round((i * (to - from)) / n), step: { type: { selector, index, value: value.slice(0, i * chunk) } } });
     };
     go(500, sel.skillsButton);
-    go(1600, '.skills-add button');
+    go(1600, 'button', 'Add skill');
     go(2300, '[role="menuitem"]', 'Write a new skill');
-    typeOut(2950, 3650, '.skills-ask input', 0, skillName, 2);
-    typeOut(3750, 4750, '.skills-ask input', 1, skillWhat, 3);
-    go(4900, '.skills-ask button[type="submit"]');
+    typeOut(2950, 3650, '.ds-dialog input[type="text"]', 0, skillName, 2);
+    typeOut(3750, 4750, '.ds-dialog input[type="text"]', 1, skillWhat, 3);
+    go(4900, '.ds-dialog button[type="submit"]');
     go(5800, 'button', 'Connect…');
-    go(6600, '.skills-tree-row', 'Chief of staff');
-    go(7300, '.skills-connect-foot button', 'Apply');
-    go(8400, '.back-btn', 'All skills');
+    go(6600, '.ds-tree__row', 'Chief of staff');
+    go(7300, '.ds-dialog__actions button', 'Apply');
+    go(8400, 'button', 'All skills');
     // The tooltip of the new row's avatar stack (who has the skill); the mouse is moved again so the hover is picked up while frames are captured.
-    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.skills-stack', text: 'Chief of staff' } } });
+    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.ds-skills-row__orgs', text: 'ACME' } } });
     scenes.push({
       name: 'media-skills-add',
       width: 960,
@@ -2298,6 +2313,22 @@ export function buildScenes(): Scene[] {
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.oc-pill' }, { wait: 500 }],
     });
+  }
+
+  // The chat window at the two supported widths (area A of the design-system port): `chat-<what>-<width>`.
+  for (const w of [1280, 960]) {
+    const size = { width: w, height: w === 1280 ? 820 : 760 };
+    const chat = (what: string, state: SceneState, steps: Step[], extra: Partial<Scene> = {}) => scenes.push({ name: `chat-${what}-${w}`, state, steps, ...size, ...extra });
+    chat('cos', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.composer }, { wait: 300 }]);
+    chat('streaming', thread(cosThread({
+      entries: runningEntries, busy: true,
+      activity: { startedAt: ago(20_000), current: null, steps: 2 },
+      streaming: 'Lena has one open question on the **palette**: the dark variant of the accent colour fails the contrast check, so she proposes two options and',
+    })), [{ waitFor: sel.live }]);
+    chat('composer-one-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Please check the login typo as well.' } }, { wait: 200 }]);
+    chat('composer-multi-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Two things for today:\n1. Check the login typo.\n2. Tell me when the welcome screen is ready.\n3. Add the hosting plan to my list.' } }, { wait: 200 }]);
+    chat('dialog', closeState(false), [{ click: { selector: sel.tab, text: 'Max' } }, { click: { selector: sel.tabClose, index: 0 } }, { waitFor: sel.alertDialog }, { wait: 300 }]);
+    chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }] });
   }
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));

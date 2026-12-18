@@ -8,6 +8,7 @@
 //   SHOTS_SCALE   device scale factor (default 1; the shared media screenshots use 2). An offscreen window ignores the
 //                 Chromium scale switch, so a scale above 1 is set with the DevTools device metrics override and the
 //                 frames are taken with Page.captureScreenshot (see grab).
+//   SHOTS_WIDTH   window width in CSS px (default 1280); when set, the files get a "-<width>" suffix (name-960.png)
 //   SHOTS_FRAMES=1  scenes with a `record` setting write raw frames (15 fps) instead of one PNG; see recordScene
 //   (the encoder that turns them into GIF and MP4 is encode.mjs)
 const { app, BrowserWindow, nativeImage } = require('electron');
@@ -20,7 +21,8 @@ const SCALE = Number(process.env.SHOTS_SCALE || '1');
 if (!(SCALE >= 1 && SCALE <= 3)) throw new Error('SHOTS_SCALE must be a number from 1 to 3');
 if (process.env.SHOTS_DISABLE_GPU !== '0') app.commandLine.appendSwitch('disable-gpu');
 
-const WIDTH = 1280;
+const WIDTH = Number(process.env.SHOTS_WIDTH || '1280');
+const WIDTH_SUFFIX = process.env.SHOTS_WIDTH ? `-${WIDTH}` : '';
 const HEIGHT = 820;
 const BOOT_MS = 1500; // the app boots and the scene's events (500 ms after subscribing) have landed
 const SETTLE_MS = 900; // after the last step: transitions are 240 ms
@@ -339,7 +341,7 @@ async function shoot(scene) {
     // The shell never scrolls: the document must be exactly the window's height in every scene.
     const doc = await wc.executeJavaScript('({ scroll: document.scrollingElement.scrollHeight, inner: innerHeight })');
     if (doc.scroll > doc.inner) throw new Error(`the window scrolls: document ${doc.scroll} px in a ${doc.inner} px window`);
-    const file = path.join(out, `${scene.name}${reduced ? '-reduced' : ''}.png`);
+    const file = path.join(out, `${scene.name}${reduced ? '-reduced' : ''}${WIDTH_SUFFIX}.png`);
     fs.writeFileSync(file, image.toPNG());
     if (errors.length) console.warn(`  renderer errors in ${scene.name}: ${errors.join(' | ')}`);
     return file;
