@@ -1,21 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Banner, Button, Icon, SkillsArea, type MenuEntry } from '@ceo-of-agents/design-system';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
-import { ChevronDown, ExternalLink, FileText, FolderOpen, Link, MessageSquare, Plus, Search } from '../icons';
-import { BackButton } from '../ui/BackButton';
-import { Button } from '../ui/Button';
-import { Popover } from '../ui/Popover';
 import { Presence } from '../ui/Presence';
 import { useFocusTrap } from '../ui/hooks';
 import { AskDraftDialog } from './AskDraftDialog';
-import { DiscoverTab } from './DiscoverTab';
+import { useDiscover } from './DiscoverTab';
 import { SkillImportDialogs, pendingKey, useSkillImport } from './useSkillImport';
 import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
-import { SkillsFilters, SkillsList } from './SkillsList';
+import { SkillRows, applyFilterChange, filterGroups } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
-import { NO_FILTERS, accountLine, addedLine, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import { NO_FILTERS, accountLine, addedLine, countLine, matchesFilters, sortItems, sourceErrorText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 interface Props {
@@ -32,8 +29,8 @@ interface Props {
 }
 
 /**
- * The Skills area: a full-window view like Settings. The list (filters on the left, rows on the right) and, in its place, the detail of
- * one skill; "All skills" returns to the list with its filters, search and scroll kept. Escape or Back leaves.
+ * The Skills area: a full-window view like Settings. The list (the design system's `SkillsArea`: filters on the left, rows on the right) and, in its
+ * place, the detail of one skill; "All skills" returns to the list with its filters, search and scroll kept. Escape or Back leaves.
  */
 export function SkillsView({ open, ...rest }: Props) {
   return (
@@ -46,33 +43,11 @@ export function SkillsView({ open, ...rest }: Props) {
 type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean };
 type Tab = 'list' | 'discover';
 
-/** The two views next to each other: your skills, and Discover. Arrow keys move between them. */
-function SkillsTabs({ tab, onTab }: { tab: Tab; onTab(t: Tab): void }) {
-  const tabs: Tab[] = ['list', 'discover'];
-  const key = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    e.preventDefault();
-    const next = tabs[(tabs.indexOf(tab) + 1) % tabs.length];
-    onTab(next);
-    requestAnimationFrame(() => document.getElementById(`skills-tab-${next}`)?.focus());
-  };
-  return (
-    <div className="skills-tabs" role="tablist" aria-label={t('skills.tabs')} onKeyDown={key}>
-      {tabs.map((id) => (
-        <button key={id} id={`skills-tab-${id}`} type="button" role="tab" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} className="skills-tab" onClick={() => onTab(id)}>
-          {t(`skills.tab.${id}`)}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpenRole }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
   const savedScroll = useRef(0);
   const open = state === 'open';
   const [route, setRoute] = useState<Route>({ kind: 'list' });
@@ -80,14 +55,12 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
   const [askOpen, setAskOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('list');
   const [newOpen, setNewOpen] = useState(false);
   /** A skill just written: opened as soon as the waiting list has been read again. */
   const [openNew, setOpenNew] = useState<string | null>(null);
   const imp = useSkillImport(data, onNotify);
   const { setConnectKey, importFolder, finishImport } = imp;
-  const menuBox = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, open);
 
   // Opening the view asks again: the originals are compared now.
@@ -127,102 +100,150 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
     if (route.kind === 'detail' && loaded && !detailItem) setRoute({ kind: 'list' });
   }, [route, loaded, detailItem]);
 
+  const scroller = () => ref.current?.querySelector<HTMLElement>('.ds-skills-area__main') ?? scrollRef.current;
   const openItem = (item: SkillItem, focusCheck = false) => {
-    savedScroll.current = scrollRef.current?.scrollTop ?? 0;
+    savedScroll.current = scroller()?.scrollTop ?? 0;
     setRoute({ kind: 'detail', key: item.key, focusCheck });
   };
   useLayoutEffect(() => {
-    if (!scrollRef.current) return;
-    scrollRef.current.scrollTop = route.kind === 'list' ? savedScroll.current : 0;
+    const el = route.kind === 'list' ? scroller() : scrollRef.current;
+    if (el) el.scrollTop = route.kind === 'list' ? savedScroll.current : 0;
   }, [route.kind]);
 
   // Escape goes back one step (detail to list, list to the app); a dialog or menu handles its own Escape first. `/` jumps to the search field.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      const layered = !!document.querySelector('.modal-backdrop[data-state="open"], .popover[data-state="open"]');
+      const layered = !!document.querySelector('.ds-scrim:not(.is-leaving), .ds-menu');
       if (e.key === 'Escape' && !e.defaultPrevented && !layered) {
         e.stopPropagation();
         if (route.kind === 'detail') backToList();
         else onClose();
       } else if (e.key === '/' && route.kind === 'list' && !layered && !isTyping(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
-        searchRef.current?.focus();
+        ref.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, route.kind, onClose]);
 
+  const discover = useDiscover({
+    enabled: tab === 'discover',
+    query,
+    onAdded: (r) => finishImport({ added: r.added, skipped: r.skipped }),
+    onNotify,
+  });
+
   const line = accountLine(data.account);
   const inDetail = route.kind === 'detail' && !!detailItem;
-  const pick = (go: () => void) => () => {
-    setMenuOpen(false);
-    go();
-  };
   const clearAll = () => {
     setFilters(NO_FILTERS);
     setQuery('');
   };
 
+  // ---- the list: what the area's slots hold ----
+  const { sources, bySource, items, orgs, account } = data;
+  const visible = sortItems(items.filter((i) => matchesFilters(i, filters, query)), sort);
+  const listLoading = sources === null || sources.some((s) => bySource[s.id] === undefined);
+  const failed = (sources ?? []).flatMap((s) => {
+    const code = bySource[s.id]?.error ?? s.error;
+    return code ? [{ source: s, code }] : [];
+  });
+  const personalReady = ['personal', 'personal-pending'].every((id) => !sources?.some((s) => s.id === id) || bySource[id] !== undefined);
+  const personalEmpty = !!sources && personalReady && !items.some((i) => i.source.kind === 'personal' || i.source.kind === 'personal-pending') && !failed.some((f) => f.source.kind === 'personal');
+  const showPersonalEmpty = personalEmpty && account?.ok === true;
+  const nothingFilter = filters.connected === 'none' && !query.trim() && filters.groups.length === 0 && !filters.needsYou;
+  const notices = (
+    <>
+      {account && !account.ok && <Banner role="status">{t(`skills.account.${account.reason}`)}</Banner>}
+      {failed.map((f) => (
+        <Banner key={f.source.id} role="status" actionLabel={t('skills.tryAgain')} onAction={() => data.reloadSource(f.source.id)}>
+          {t('skills.sourceError', { source: f.source.label, reason: sourceErrorText(f.code) })}
+        </Banner>
+      ))}
+      {showPersonalEmpty && (
+        <Banner tone="neutral" role="status" actionLabel={t('skills.empty.personal.folder')} onAction={() => void importFolder()} secondaryLabel={t('skills.empty.personal.link')} onSecondary={imp.openLink}>
+          {`${t('skills.empty.personal')} ${t('skills.empty.personal.sync')}`}
+        </Banner>
+      )}
+    </>
+  );
+  const addItems: MenuEntry[] = [
+    { id: 'folder', label: t('skills.add.folder'), onSelect: () => void importFolder() },
+    { id: 'link', label: t('skills.add.link'), onSelect: imp.openLink },
+    { id: 'new', label: t('skills.add.new'), onSelect: () => setNewOpen(true) },
+    { id: 'ask', label: t('skills.add.ask'), onSelect: () => setAskOpen(true) },
+    { separator: true },
+    { id: 'account', label: t('skills.account.open'), onSelect: () => void api().openExternal(CLAUDE_AI_SKILLS_URL) },
+  ];
+  const onDiscover = tab === 'discover';
+
   return (
-    <div ref={ref} className="settings-view skills-view" data-state={state} role="dialog" aria-modal="true" aria-label={t('skills.heading')} tabIndex={-1}>
-      <header className="settings-strip skills-strip">
-        {inDetail ? <BackButton label={t('skills.back.all')} onClick={backToList} /> : <BackButton onClick={onClose} />}
-        <div className="skills-strip-title">
-          <h2>{t('skills.heading')}</h2>
-          {line && !inDetail && <span className="skills-account muted">{line}</span>}
-        </div>
-        {!inDetail && (
-          <>
-            <label className="skills-search">
-              <Search size={14} aria-hidden="true" />
-              <input ref={searchRef} className="input" type="search" aria-label={t('skills.search')} placeholder={tab === 'discover' ? t('skills.discover.placeholder') : t('skills.search')} value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <div className="skills-add" ref={menuBox}>
-              <Button variant="primary" icon={<Plus size={14} />} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-                {t('skills.add')}
-                <ChevronDown size={14} />
-              </Button>
-              <Popover open={menuOpen} onClose={() => setMenuOpen(false)} container={menuBox} className="skills-add-menu" label={t('skills.add')}>
-                <div role="menu" aria-label={t('skills.add')}>
-                  <button role="menuitem" className="add-menu-item" onClick={pick(() => void importFolder())}>
-                    <FolderOpen className="add-menu-icon" />
-                    <span className="add-menu-text">
-                      <span className="add-menu-title">{t('skills.add.folder')}</span>
-                    </span>
-                  </button>
-                  <button role="menuitem" className="add-menu-item" onClick={pick(imp.openLink)}>
-                    <Link className="add-menu-icon" />
-                    <span className="add-menu-text">
-                      <span className="add-menu-title">{t('skills.add.link')}</span>
-                    </span>
-                  </button>
-                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setNewOpen(true))}>
-                    <FileText className="add-menu-icon" />
-                    <span className="add-menu-text">
-                      <span className="add-menu-title">{t('skills.add.new')}</span>
-                    </span>
-                  </button>
-                  <button role="menuitem" className="add-menu-item" onClick={pick(() => setAskOpen(true))}>
-                    <MessageSquare className="add-menu-icon" />
-                    <span className="add-menu-text">
-                      <span className="add-menu-title">{t('skills.add.ask')}</span>
-                    </span>
-                  </button>
-                  <hr className="skills-menu-sep" />
-                  <button role="menuitem" className="add-menu-item" onClick={pick(() => void api().openExternal(CLAUDE_AI_SKILLS_URL))}>
-                    <ExternalLink className="add-menu-icon" />
-                    <span className="add-menu-text">
-                      <span className="add-menu-title">{t('skills.account.open')}</span>
-                    </span>
-                  </button>
-                </div>
-              </Popover>
+    <div ref={ref} className="settings-view skills-view" data-state={state}>
+      {inDetail && detailItem && route.kind === 'detail' ? (
+        <div className="skills-frame" role="dialog" aria-modal="true" aria-label={t('skills.heading')}>
+          <header className="skills-frame-strip">
+            <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={backToList}>
+              {t('skills.back.all')}
+            </Button>
+            <h2>{t('skills.heading')}</h2>
+          </header>
+          <div className="skills-frame-scroll" ref={scrollRef}>
+            <div className="skills-column">
+              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} />
             </div>
-          </>
-        )}
-      </header>
+          </div>
+        </div>
+      ) : (
+        <SkillsArea
+          label={t('skills.heading')}
+          title={t('skills.heading')}
+          backLabel={t('view.back')}
+          onBack={onClose}
+          accountLine={line ?? undefined}
+          followNote={line && !onDiscover ? t('skills.account.follow') : undefined}
+          searchLabel={onDiscover ? t('skills.discover.placeholder') : t('skills.search')}
+          search={query}
+          onSearchChange={setQuery}
+          addLabel={t('skills.add')}
+          addMenuLabel={t('skills.add')}
+          addItems={addItems}
+          filtersLabel={t('skills.filters')}
+          filters={onDiscover ? [] : filterGroups(items, orgs, filters)}
+          onFilterChange={(group, option, checked) => setFilters((f) => applyFilterChange(f, group, option, checked))}
+          clearFiltersLabel={t('skills.filter.clear')}
+          onClearFilters={clearAll}
+          tabsLabel={t('skills.tabs')}
+          tabs={[
+            { id: 'list', label: t('skills.tab.list') },
+            { id: 'discover', label: t('skills.tab.discover') },
+          ]}
+          tab={tab}
+          onTabChange={(id) => setTab(id as Tab)}
+          countText={onDiscover ? discover.countText : countLine(visible.length)}
+          sortLabel={t('skills.sort')}
+          sortOptions={[
+            { value: 'name', label: t('skills.sort.name') },
+            { value: 'recent', label: t('skills.sort.recent') },
+            { value: 'connected', label: t('skills.sort.connected') },
+          ]}
+          sort={sort}
+          onSortChange={(value) => setSort(value as SortKey)}
+          notices={onDiscover ? discover.notices : notices}
+          loading={onDiscover ? discover.loading : listLoading && visible.length === 0}
+          loadingLabel={onDiscover ? discover.loadingLabel : t('skills.loading')}
+          empty={
+            onDiscover
+              ? discover.empty
+              : !listLoading && visible.length === 0 && items.length > 0
+                ? { text: nothingFilter ? t('skills.empty.allConnected') : t('skills.empty.noMatch'), actionLabel: t('skills.filter.clear'), onAction: clearAll }
+                : undefined
+          }
+        >
+          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} pending={listLoading} />}
+        </SkillsArea>
+      )}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />
       {newOpen && (
         <NewSkillDialog
@@ -236,40 +257,6 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
         />
       )}
       {askOpen && <AskDraftDialog orgs={data.orgs} onClose={() => setAskOpen(false)} onNotify={onNotify} onCreateOrg={onCreateOrg} />}
-      <div className="settings-body">
-        {!inDetail && tab === 'list' && <SkillsFilters items={data.items} orgs={data.orgs} filters={filters} onFilters={setFilters} onOpenRole={onOpenRole} />}
-        <div className="settings-scroll skills-scroll" ref={scrollRef}>
-          <div className="skills-column">
-            {inDetail && detailItem && route.kind === 'detail' ? (
-              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} />
-            ) : (
-              <>
-                <SkillsTabs tab={tab} onTab={setTab} />
-                {tab === 'discover' ? (
-                  <DiscoverTab query={query} onAdded={(r) => finishImport({ added: r.added, skipped: r.skipped })} onNotify={onNotify} />
-                ) : (
-                  <>
-                    {line && <p className="skills-follow muted">{t('skills.account.follow')}</p>}
-                    <SkillsList
-                      data={data}
-                      filters={filters}
-                      query={query}
-                      sort={sort}
-                      onSort={setSort}
-                      onClearAll={clearAll}
-                      onOpen={(i) => openItem(i)}
-                      onConnect={(i) => setConnectKey(i.key)}
-                      onCheckFirst={(i) => openItem(i, true)}
-                      onImportFolder={() => void importFolder()}
-                      onImportLink={imp.openLink}
-                    />
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
