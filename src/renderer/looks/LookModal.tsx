@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ChangeLookModal, lookNames, type ChangeLookLabels, type CropValue, type LookName, type LookTabId, type LookValue } from '@ceo-of-agents/design-system';
-import { ALLOWED_ICON_NAMES, canonicalIconName, searchIcons, suggestedIcons } from '../../shared/look-icons';
+import { PICKER_ICON_NAMES, canonicalIconName, isFormattingIcon, searchIcons, suggestedIcons } from '../../shared/look-icons';
 import { colourToStore, glyphOn, hueHint, normaliseHex, parseColour, SWATCHES, sameEntry, type LookEntry, type LookSlot, type LookTarget } from '../../shared/looks';
 import { contrastText, hueHintText } from '../../shared/look-texts';
 import { t } from '../../shared/strings';
@@ -142,12 +142,12 @@ export function LookModal({ orgId, target, displayName, slot, onClose, onSaved, 
   const glyph = glyphOn(fill);
   const hint = hueHint(fill);
 
-  const iconLists = useMemo(() => ({ suggested: suggestedIcons(def.icon), all: [...ALLOWED_ICON_NAMES] }), [def.icon]);
+  const iconLists = useMemo(() => ({ suggested: suggestedIcons(def.icon), all: [...PICKER_ICON_NAMES] }), [def.icon]);
   // The app's own search (synonyms, no star or sparkle icons); the "Suggested" row hides while a search is typed.
   const iconSearch = (query: string, names: readonly string[]): readonly string[] => {
     if (!query) return names;
     if (names === iconLists.suggested) return [];
-    return searchIcons(query);
+    return searchIcons(query).filter((n) => !isFormattingIcon(n));
   };
 
   const labels: ChangeLookLabels = {
