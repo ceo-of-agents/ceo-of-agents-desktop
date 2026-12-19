@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tokens } from '@ceo-of-agents/design-system/tokens';
 import { DEV } from './config';
+import { armShowFallback, settleStartup } from './startup';
 import { PermissionBroker, defaultSocketPath } from './claude/permissions';
 import { runSmokeIfRequested } from './system/smoke';
 import { questionNotice } from './claude/question-notice';
@@ -219,8 +220,22 @@ async function main(): Promise<void> {
   setAppMenu(emit, () => void checkForUpdatesDialog());
   // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.
   win.once('ready-to-show', () => win?.show());
+  // ...and also when the first frame never comes (a page that fails to load).
+  const stopFallback = armShowFallback(win);
   const loaded = win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  await Promise.all([orgsReady, loaded]);
+  try {
+    await settleStartup(win, orgsReady, loaded, (reason) => {
+      const text = reason instanceof Error ? reason.message : String(reason);
+      try {
+        fs.appendFileSync(path.join(dataDir, 'app.log'), `${new Date().toISOString()} start failed: ${text}\n`);
+      } catch {
+        // logging is best effort
+      }
+      dialog.showErrorBox('CEO of Agents', text);
+    });
+  } finally {
+    stopFallback();
+  }
 
   // Department chats that have not handed over: hand over or close quietly (true: go on, false: the user cancelled).
   const handoverCheck = async (): Promise<boolean> =>

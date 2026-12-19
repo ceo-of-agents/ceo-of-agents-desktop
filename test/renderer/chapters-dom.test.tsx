@@ -286,7 +286,7 @@ describe('old messages', () => {
     const old = $('.row-wrap[data-entry-id="e3"]')!;
     const actions = old.querySelector('.old-actions')!;
     expect(actions.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
-    expect(actions.querySelector('button[aria-label^="Reply to this message"]')).not.toBeNull();
+    expect(actions.querySelector('button[aria-label="Reply"]')).not.toBeNull();
     expect($('.row-wrap[data-entry-id="e5"] .old-actions')).toBeNull();
     expect($('.row-wrap[data-entry-id="e6"] .old-actions')).toBeNull();
     expect($('.row-wrap[data-entry-id="e6"] .ds-chat-message__tools')).not.toBeNull();
@@ -296,12 +296,12 @@ describe('old messages', () => {
     await expandAlpha();
     const none = $('.row-wrap[data-entry-id="e1"]')!;
     expect(none.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
-    expect(none.querySelector('button[aria-label^="Reply to this message"]')).toBeNull();
+    expect(none.querySelector('button[aria-label="Reply"]')).toBeNull();
   });
 
   it('Reply resumes the chapter and attaches the message as a one-line quote that can jump or be removed', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] button[aria-label^="Reply to this message"]'));
+    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
     expect(text($('.ds-composer__chip--resume'))).toContain('Resuming: Alpha topic');
     const quote = $<HTMLButtonElement>('.ds-composer__chip--quote .ds-composer__chip-button')!;
     expect(quote.textContent).toBe('More about alpha');
@@ -314,7 +314,7 @@ describe('old messages', () => {
 
   it('removing the quote keeps the chapter chip', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] button[aria-label^="Reply to this message"]'));
+    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
     await click($('.ds-composer__chip--quote .ds-icon-button'));
     expect($('.ds-composer__chip--quote')).toBeNull();
     expect($('.ds-composer__chip--resume')).not.toBeNull();

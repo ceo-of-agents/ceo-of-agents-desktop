@@ -10,10 +10,12 @@ import { SidePanel } from '../../src/renderer/SidePanel';
 import { Entry, type ChatAvatars } from '../../src/renderer/ThreadView';
 import { LooksContext } from '../../src/renderer/look-context';
 import { preloadIcons } from '../../src/renderer/look-icon';
+import { clearLookPictures, primeLookPicture } from '../../src/renderer/look-picture-cache';
 import { fixLookMessage, fixLooksFileMessage } from '../../src/renderer/logic';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { CUSTOM_DEFAULT, resolveLook, type LooksFileProblem } from '../../src/shared/looks';
 import type { OrgChart as Chart, OrgChartLive, ThreadEntry } from '../../src/shared/types';
+import { heldOf } from './held';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -159,7 +161,7 @@ describe('side panel', () => {
     const looks = { legal: resolveLook({ subject: 'department', name: 'Nora', entry: { icon: 'palette', colour: 'pink' }, roleDefault: CUSTOM_DEFAULT, picture: null }) };
     mount(
       <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
-        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} looks={looks} revealWaiting={0} />
+        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} held={heldOf('o1', [{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }], looks)} revealWaiting={0} />
       </LooksContext.Provider>,
     );
     const avatars = host.querySelectorAll('.ds-dept-row .ds-avatar--department');
@@ -202,6 +204,27 @@ describe('chat', () => {
   it('the chief of staff thread uses the chief of staff look', () => {
     const cos: ChatAvatars = { ...avatars, self: { name: 'Ada', look: look('cos', 'Ada'), target: { kind: 'cos' } } };
     expect(renderToStaticMarkup(row(entry('assistant', { author: 'Ada' }), true, cos))).toContain('ds-avatar--cos');
+  });
+
+  const picLook = (subject: 'ceo' | 'cos', name: string) =>
+    resolveLook({ subject, name, entry: { picture: true }, roleDefault: CUSTOM_DEFAULT, picture: { exists: true, valid: true, stamp: '1-2' } });
+
+  it('a chief of staff with a custom picture shows it next to its messages (cached picture on the first render)', () => {
+    clearLookPictures();
+    primeLookPicture('o1', { kind: 'cos' }, '1-2', 'data:image/png;base64,COS');
+    const cos: ChatAvatars = { ...avatars, self: { name: 'Ada', look: picLook('cos', 'Ada'), target: { kind: 'cos' } } };
+    const html = renderToStaticMarkup(row(entry('assistant', { author: 'Ada' }), true, cos));
+    expect(html).toContain('ds-avatar--cos');
+    expect(html).toContain('src="data:image/png;base64,COS"');
+  });
+
+  it("the user's own picture shows next to their messages", () => {
+    clearLookPictures();
+    primeLookPicture('o1', { kind: 'ceo' }, '1-2', 'data:image/png;base64,ME');
+    const you: ChatAvatars = { ...avatars, you: { name: 'You', look: picLook('ceo', 'Sam'), target: { kind: 'ceo' } } };
+    const html = renderToStaticMarkup(row(entry('user'), true, you));
+    expect(html).toContain('ds-avatar--person');
+    expect(html).toContain('src="data:image/png;base64,ME"');
   });
 
   it('tool, system, status, error, permission and handoff lines get no message avatar', () => {

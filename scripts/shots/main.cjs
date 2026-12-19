@@ -219,8 +219,41 @@ function isBlank(image) {
   return true;
 }
 
+let currentScene = null;
+const fileSuffix = () => `${reduced ? '-reduced' : ''}${WIDTH_SUFFIX}`;
+/** Per-frame sampler (requestAnimationFrame): `script` is an expression evaluated every frame; results go to window.__samples[as]. */
+const samplerScript = (as, script, maxMs) => `(() => {
+  window.__samples = window.__samples || {};
+  const rec = window.__samples[${JSON.stringify(as)}] = { stop: false, rows: [] };
+  const t0 = performance.now();
+  const f = () => (${script});
+  const tick = () => {
+    if (rec.stop || performance.now() - t0 > ${maxMs}) return;
+    try { rec.rows.push([Math.round(performance.now() - t0), f()]); } catch (e) { rec.rows.push([Math.round(performance.now() - t0), String(e)]); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return true;
+})()`;
+
 /** Runs one scene step in the page (see the Step type in scenes.ts). */
 async function runStep(wc, step) {
+  if (step.snap) {
+    const image = await grab(wc);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.snap}${fileSuffix()}.png`), image.toPNG());
+    return;
+  }
+  if (step.measure) {
+    const value = await wc.executeJavaScript(step.measure.script);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.measure.as}${fileSuffix()}.json`), JSON.stringify(value, null, 1));
+    return;
+  }
+  if (step.sampleStart) { await wc.executeJavaScript(samplerScript(step.sampleStart.as, step.sampleStart.script, step.sampleStart.maxMs ?? 5000)); return; }
+  if (step.sampleStop) {
+    const rows = await wc.executeJavaScript(`(() => { const r = window.__samples[${JSON.stringify(step.sampleStop)}]; r.stop = true; return r.rows; })()`);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.sampleStop}${fileSuffix()}.json`), JSON.stringify(rows));
+    return;
+  }
   if (step.click) {
     wc.executeJavaScript(cursorPressScript).catch(() => undefined);
     await wc.executeJavaScript(clickScript(step.click));
@@ -285,6 +318,7 @@ async function recordScene(wc, scene, width, height) {
 }
 
 async function shoot(scene) {
+  currentScene = scene.name;
   const win = new BrowserWindow({
     width: scene.width ?? WIDTH, height: scene.height ?? HEIGHT, show: false, backgroundColor: '#0F172A',
     webPreferences: {
@@ -320,6 +354,10 @@ async function shoot(scene) {
     const width = scene.width ?? WIDTH;
     const height = scene.height ?? HEIGHT;
     for (const step of scene.steps) await runStep(wc, step);
+    if (scene.bootSample) {
+      const rows = await wc.executeJavaScript(`window.__samples[${JSON.stringify(scene.bootSample.as)}].rows`);
+      fs.writeFileSync(path.join(out, `${scene.name}-${scene.bootSample.as}${fileSuffix()}.json`), JSON.stringify(rows));
+    }
     // A scene with a `record` setting: the first state is what the sequence starts from, the timeline plays in real time.
     if (scene.record && framesMode) {
       const dir = await recordScene(wc, scene, Math.round(width * SCALE), Math.round(height * SCALE));
@@ -336,6 +374,8 @@ async function shoot(scene) {
     } else {
       await sleep(scene.settleMs ?? SETTLE_MS);
     }
+    // The last-state PNG of a recorded scene (the still) shows no mouse pointer.
+    if (scene.record) await wc.executeJavaScript(`(() => { const e = document.getElementById('shots-cursor'); if (e) e.style.display = 'none'; return true; })()`);
     const image = await grab(wc);
     const size = image.getSize();
     if (size.width !== Math.round(width * SCALE) || size.height !== Math.round(height * SCALE)) throw new Error(`unexpected size ${size.width}x${size.height}`);

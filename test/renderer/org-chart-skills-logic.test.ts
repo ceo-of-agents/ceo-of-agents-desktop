@@ -117,10 +117,11 @@ describe('the switch announcement', () => {
 
 describe('planPills', () => {
   const sk = (name: string, roles: string[]) => ({ id: name, ref: `org/${name}`, name, roles, markers: [], text: name, markerCount: 0 }) as unknown as Parameters<typeof planPills>[0][number];
-  it('puts each skill under the first role that uses it (roles come in chart order)', () => {
-    const p = planPills([sk('a', ['cos', 'd1']), sk('b', ['d1'])], ['cos', 'd1']);
-    expect(p.held.get('cos')?.map((s) => s.name)).toEqual(['a']);
-    expect(p.held.get('d1')?.map((s) => s.name)).toEqual(['b']);
+  it('draws each skill once, under the first department that uses it; a skill only the chief of staff uses stays with it', () => {
+    const p = planPills([sk('a', ['cos', 'd1', 'd2']), sk('b', ['d1']), sk('c', ['cos'])], ['cos', 'd1', 'd2']);
+    expect(p.held.get('cos')?.map((s) => s.name)).toEqual(['c']);
+    expect(p.held.get('d1')?.map((s) => s.name)).toEqual(['a', 'b']);
+    expect(p.held.has('d2')).toBe(false);
     expect(p.folded).toBe(0);
     expect(p.plus.size).toBe(0);
   });

@@ -1,22 +1,28 @@
 /* The thread's frame: the scroll box, the rows, the sticky topic line and the jump button. Messages, cards, the composer, banners and dialogs are the
    design system's own components (their look comes from the package); what stays here is layout the package does not cover yet, and Markdown rules shared with other screens. */
 
-.thread { flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
+.thread { --edge: var(--space-gutter); flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
 
-/* The tab chips start where the message column starts (the same width and gutter as `.thread`'s `--col-pad`). */
-.chat-tabs .ds-tabstrip { padding-inline: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
-/* Tabs give way to each other down to the package's minimum width, so a narrow window shortens their labels (with an ellipsis) instead of cutting the last tab. */
-.chat-tabs .ds-tabstrip__list > .ds-tab-wrap { flex: 0 1 auto; min-width: calc(var(--size-tab-min) * 3 / 4); }
-.chat-tabs .ds-tabstrip__list .ds-tab-wrap > .ds-tooltip-anchor { flex: 1 1 auto; min-width: 0; }
+/* The tab row spans the whole centre area: the shell's centre column pads its content by the gutter (40, 24 compact), which would add to the strip's own
+   inset, so the row takes that padding back. The chips then sit on the strip's space.20 edge, measured from the timeline's edge line. The Hand over
+   button of a department chat is drawn at the row's end (ThreadView portals into .chat-tabs__end); the end keeps the strip's hairline and fill. */
+.chat-tabs { display: flex; margin-inline: calc(var(--space-gutter) * -1); }
+.ds-app-shell__centre[data-compact] .chat-tabs { margin-inline: calc(var(--space-gutter-compact) * -1); }
+.chat-tabs .ds-tabstrip { flex: 1; min-width: 0; padding-inline: var(--space-20); }
+.chat-tabs__end { flex: none; display: flex; align-items: center; box-sizing: border-box; height: var(--size-tabstrip); }
+.chat-tabs__end:not(:empty) { padding-inline: 0 var(--space-20); border-bottom: var(--border-width-hairline) solid var(--color-border-separator); background: var(--color-bg-page); }
 .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* The backfill banner sits in the flow above the scroll box, on the message column, with space.12 below it. */
 .thread-notice { flex: none; padding: 0 var(--col-pad) var(--space-12); }
 
 /* Body */
-.thread-scroll { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.thread-scroll { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; margin-inline: calc(var(--edge) * -1); }
+/* The shell's centre column pads its content by the gutter (`--edge`); the scroll box takes that padding back so its scrollbar sits on the edge of the chat
+   area (the side panel's line), and the message column keeps its place through the same amount of padding inside the box (its percentage is the box's own width). */
+.ds-app-shell__centre[data-compact] .thread { --edge: var(--space-gutter-compact); }
 /* position: relative makes the scroll box the containing block of absolute children, so they are clipped and scrolled with it instead of stretching the window. */
-.thread-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--space-24) var(--col-pad); display: flex; flex-direction: column; }
+.thread-body { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: var(--space-24) max(calc(var(--edge) * 2), calc((100% - var(--size-chat-max)) / 2)); display: flex; flex-direction: column; }
 /* A line scrolled out under the top edge fades out instead of ending in a hard cut right below the banner or the head. */
 .thread-body { mask-image: linear-gradient(to bottom, transparent, canvastext var(--space-24)); }
 /* With the backfill banner above, the scroll box starts below it (space.12 apart): lines end at that clean edge and never fade under the banner. */
@@ -46,7 +52,7 @@
 
 /* The sticky topic line (the package's TopicLine) over the top of the scroll area. It sits beside the scroll box, not inside it, so the rows and
    the virtual list keep their own coordinates; its `right` is the scrollbar width, set by the view. */
-.thread-topic { position: absolute; top: 0; left: 0; z-index: var(--z-sticky); }
+.thread-topic { position: absolute; top: 0; left: var(--edge); margin-inline-end: var(--edge); z-index: var(--z-sticky); }
 /* Room for the line, so the first date divider is never under it. */
 .thread-content.has-topic { padding-top: var(--size-topicline); }
 

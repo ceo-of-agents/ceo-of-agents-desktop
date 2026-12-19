@@ -80,7 +80,7 @@ export function useDiscover({ enabled, query, onAdded, onNotify }: { enabled: bo
     loadingLabel: t('skills.discover.loading'),
     empty: catalog && view.total === 0 ? { text: catalog.results.length === 0 ? t('skills.discover.nothing') : t('skills.discover.none') } : undefined,
     children: (
-      <DsSkillsList label={t('skills.discover.list')} mode="open">
+      <DsSkillsList label={t('skills.discover.list')} mode="open" filtered={!!query.trim()}>
         {view.shown.map((r) => (
           <SkillsRow
             key={r.key}

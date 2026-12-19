@@ -3,7 +3,7 @@
 // The layout, the edges, the node menu, the keyboard and the skills layer's highlight are the package's own.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Icon, OrgChart as DsOrgChart, OrgCosBadge, OrgDashedPillSample, OrgLineSample, Tooltip,
+  Icon, OrgChart as DsOrgChart, OrgDashedPillSample, OrgLineSample, Tooltip,
   type MenuEntry, type OrgLegendItem, type OrgNodeData, type OrgNodeStatus, type OrgSkillMarkerKind, type OrgSkillPill,
 } from '@ceo-of-agents/design-system';
 import type { Dispatch, OrgChart as Chart, OrgChartDepartment, OrgChartLive, OrgChartWorker, TabInfo } from '../shared/types';
@@ -12,7 +12,7 @@ import { lookFileProblemText, lookProblemText } from '../shared/look-texts';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { formatTime24 } from '../shared/format';
 import { t } from '../shared/strings';
-import { dsAvatarOf, useLookPictures, type DsAvatar } from './ds-avatar';
+import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { useLooksContext } from './look-context';
 import { departmentNodeDispatch, dispatchesOfDepartment, dispatchTipLines, helpersNodeDispatch, isRunning, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
 import { fixAgentFileMessage, fixLookMessage, fixLooksFileMessage, fixOrgYamlMessage } from './logic';
@@ -79,17 +79,6 @@ export function clockTime(iso: string | null): string {
   return formatTime24(d);
 }
 
-/** "just now", "2 min ago", "3 h ago": how long ago the org was read (older than a day: the time of day). */
-export function readAgo(iso: string | null, nowMs: number): string {
-  const at = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(at)) return '';
-  const minutes = Math.max(0, Math.floor((nowMs - at) / 60_000));
-  if (minutes < 1) return t('orgchart.ago.now');
-  if (minutes < 60) return t('orgchart.ago.minutes', { count: minutes });
-  if (minutes < 24 * 60) return t('orgchart.ago.hours', { count: Math.floor(minutes / 60) });
-  return clockTime(iso);
-}
-
 /** The words and callbacks every state of the chart shares. */
 function chartText(p: OrgChartProps & { onBack?(): void }, cosName: string) {
   return {
@@ -147,10 +136,10 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     if (msg) setMessage(msg);
   }, [chart]);
 
-  const pictures = useLookPictures(looksOrg, [
-    { id: 'ceo', target: { kind: 'ceo' }, look: chart?.looks?.ceo.resolved },
-    { id: 'cos', target: { kind: 'cos' }, look: chart?.looks?.cos.resolved },
-    ...departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: d.look })),
+  const avatars = useDsAvatars(looksOrg, [
+    { id: 'ceo', target: { kind: 'ceo' }, look: chart?.looks?.ceo.resolved, name: chart?.ceo.displayName || t('orgchart.ceo.name') },
+    { id: 'cos', target: { kind: 'cos' }, look: chart?.looks?.cos.resolved, name: cosName },
+    ...departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: d.look, name: d.displayName })),
   ]);
 
   // Skills: the counts are there once the org's skills are read; the pills only with "Show skills" on.
@@ -178,7 +167,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
 
   const ceoName = chart.ceo.displayName || t('orgchart.ceo.name');
   const waitingText = p.waitingCount > 0 ? t('orgchart.waiting', { count: p.waitingCount }) : t('orgchart.waiting.none');
-  const avatarOf = (id: string, look: ResolvedLook | null | undefined, target: LookTarget, name: string): DsAvatar => dsAvatarOf(look, target, pictures[id], name);
+  const avatarOf = (id: string): PersonAvatar => avatars[id];
 
   // What a node says about its skills: the count under it, and with "Show skills" its pills.
   const skillsOf = (roleId: string, name: string): OrgNodeData['skills'] => {
@@ -236,7 +225,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     kind: 'ceo',
     name: ceoName,
     role: t('orgchart.ceo.role'),
-    avatar: avatarOf('ceo', chart.looks?.ceo.resolved, { kind: 'ceo' }, ceoName),
+    avatar: avatarOf('ceo'),
     status: { kind: p.waitingCount > 0 ? 'waiting' : 'idle', text: waitingText },
     tooltip: tooltipOf([ceoName, t('orgchart.ceo.role')]),
     menu: menuOf({ kind: 'ceo' }, ceoName, chart.looks?.ceo.resolved, []),
@@ -247,7 +236,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     name: cosName,
     role: t('orgchart.cos.role'),
     model: cosModel || undefined,
-    avatar: avatarOf('cos', chart.looks?.cos.resolved, { kind: 'cos' }, cosName),
+    avatar: avatarOf('cos'),
     status: cosNodeStatus,
     workers: workersOf(cosWorkers),
     skills: skillsOf('cos', cosName),
@@ -275,7 +264,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       name,
       role,
       model: model || undefined,
-      avatar: avatarOf(d.id, d.look, { kind: 'department', id: d.id }, d.displayName),
+      avatar: avatarOf(d.id),
       status: dispatchLine ? { kind: 'dispatch', text: partsText(dispatchLine.parts) } : status ? { kind: STATUS_KIND[status], text: statusWords(status) } : undefined,
       inert: broken,
       workers: workersOf(helpers),
@@ -293,14 +282,12 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     };
   });
 
-  const showsBadge = showSkills && chartSk.some((s) => s.roles.includes('cos'));
   const legend: OrgLegendItem[] = [
     { id: 'talk', sample: <OrgLineSample />, text: t(departments.length === 0 ? 'orgchart.legend.talkOnly' : 'orgchart.legend.talk', { cosName }) },
     { id: 'handoff', sample: <Icon name="transfer" size={12} />, text: t('orgchart.legend.handoff', { cosName }) },
     { id: 'helpers', sample: <OrgDashedPillSample />, text: t('orgchart.legend.helpers') },
-    ...(showsBadge ? [{ id: 'badge', sample: <OrgCosBadge avatar={avatarOf('cos', chart.looks?.cos.resolved, { kind: 'cos' }, cosName)} name={cosName} />, text: cosBadgeText(cosName) }] : []),
     ...(chart.readAt
-      ? [{ id: 'read', text: <Tooltip content={`${p.orgPath}/org.yaml`}><span>{t('orgchart.updated', { time: readAgo(chart.readAt, Date.now()) })}</span></Tooltip> }]
+      ? [{ id: 'read', text: <Tooltip content={`${p.orgPath}/org.yaml`}><span>{t('orgchart.updated', { time: clockTime(chart.readAt) })}</span></Tooltip> }]
       : []),
   ];
   const fileProblems = chart.looks?.fileProblems ?? [];

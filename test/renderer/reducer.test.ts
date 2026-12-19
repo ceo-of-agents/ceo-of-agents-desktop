@@ -148,3 +148,23 @@ describe('org chart event', () => {
     expect(initialState.orgData.o).toBeUndefined();
   });
 });
+
+describe('usage windows', () => {
+  const w = (key: string, utilization: number) => ({ key, utilization, resetsAt: '2030-01-01T00:00:00.000Z', status: 'allowed' });
+  const usage = (windows: ReturnType<typeof w>[]) => ({ status: 'allowed', limitType: null, resetsAt: null, windows, at: '2026-12-19T10:00:00.000Z' });
+  it('a reading with one window keeps the others and updates that one', () => {
+    const s = run([
+      { type: 'usage', usage: usage([w('five_hour', 0.1), w('seven_day', 0.2), w('seven_day_opus', 0)]) },
+      { type: 'usage', usage: usage([w('seven_day_opus', 0.05)]) },
+    ]);
+    expect(s.usage?.windows.map((x) => [x.key, x.utilization])).toEqual([['five_hour', 0.1], ['seven_day', 0.2], ['seven_day_opus', 0.05]]);
+  });
+  it('a reading with no windows keeps all of them', () => {
+    const s = run([{ type: 'usage', usage: usage([w('five_hour', 0.1), w('seven_day', 0.2)]) }, { type: 'usage', usage: usage([]) }]);
+    expect(s.usage?.windows).toHaveLength(2);
+  });
+  it('a screen change (org switch) keeps the usage', () => {
+    const s = run([{ type: 'usage', usage: usage([w('five_hour', 0.1)]) }, { type: 'orgs', orgs: [], activeOrgId: null }]);
+    expect(s.usage?.windows).toHaveLength(1);
+  });
+});

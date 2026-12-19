@@ -71,23 +71,38 @@ export function useSkillsData(summaries: readonly OrgSummary[], enabled: boolean
   const orgIds = summaries.filter((o) => o.available).map((o) => o.id);
   const orgKey = orgIds.join('\n');
 
+  // Everything the list shows (sources, their skills, the account line, each org's skills file and chart) is fetched together and
+  // committed in ONE state update, so the list is first drawn in its final order and with its final notices: rows never move as sources finish.
   const reload = useCallback(() => {
     const gen = ++generation.current;
     const live = () => alive.current && gen === generation.current;
-    api()
+    const orgList = orgKey ? orgKey.split('\n') : [];
+    const sourcesP = api()
       .listSkillSources()
-      .then((list) => {
-        if (!live()) return;
-        setSources(list);
-        for (const s of list) loadSource(s.id);
-      })
-      .catch(() => live() && setSources([]));
-    api()
+      .then(async (list) => ({ list, skills: await Promise.all(list.map((s) => api().listSkills(s.id).catch(() => failedSource(s.id)))) }))
+      .catch(() => null);
+    const accountP = api()
       .getSkillsAccount()
-      .then((a) => live() && setAccount(a))
-      .catch(() => live() && setAccount({ ok: false, reason: 'command-failed' }));
-    for (const id of orgKey ? orgKey.split('\n') : []) loadOrg(id, true);
-  }, [loadSource, loadOrg, orgKey]);
+      .catch((): SkillsAccount => ({ ok: false, reason: 'command-failed' }));
+    const orgsP = Promise.all(
+      orgList.map(async (id) => ({
+        id,
+        skills: await api().getOrgSkills(id).catch(() => undefined),
+        chart: await api()
+          .getOrgChart(id)
+          .then((r) => r.chart)
+          .catch(() => undefined),
+      })),
+    );
+    void Promise.all([sourcesP, accountP, orgsP]).then(([src, acct, orgData]) => {
+      if (!live()) return;
+      setSources(src ? src.list : []);
+      if (src) setBySource(Object.fromEntries(src.list.map((s, i) => [s.id, src.skills[i]])));
+      setAccount(acct);
+      setSkillsByOrg((m) => ({ ...m, ...Object.fromEntries(orgData.flatMap((o) => (o.skills ? [[o.id, o.skills]] : []))) }));
+      setChartByOrg((m) => ({ ...m, ...Object.fromEntries(orgData.flatMap((o) => (o.chart ? [[o.id, o.chart]] : []))) }));
+    });
+  }, [orgKey]);
 
   // First load, and again when the set of orgs changes.
   useEffect(() => {

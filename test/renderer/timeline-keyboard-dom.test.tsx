@@ -97,7 +97,7 @@ const mount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__expand')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
 const railEl = () => $('.ds-tl-rail')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
 const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
@@ -224,7 +224,7 @@ describe('focus', () => {
     await mount();
     await open();
     expect(active()).toBe(search());
-    await click($('button[aria-label="Close timeline"]'));
+    await click(expand());
     await open(all<HTMLButtonElement>('.ds-tl-rail__period')[1]);
     expect(active()).toBe(search());
   });
@@ -235,7 +235,7 @@ describe('focus', () => {
     expect(isOpen()).toBe(false);
     expect(active()).toBe(expand());
     await open();
-    await click($('button[aria-label="Close timeline"]'));
+    await click(expand());
     expect(active()).toBe(expand());
   });
   it('returns to the column button that opened the panel', async () => {
@@ -283,18 +283,22 @@ describe('focus', () => {
 });
 
 describe('arrow keys', () => {
-  it('move between the column buttons and the expand button', async () => {
+  it('move between the expand button and the column buttons', async () => {
     await mount();
     const btns = all<HTMLButtonElement>('.ds-tl-rail__period');
     btns[0].focus();
     expect(key(btns[0], 'ArrowDown').defaultPrevented).toBe(true);
     expect(active()).toBe(btns[1]);
     key(btns[1], 'ArrowDown');
-    expect(active()).toBe(expand());
-    key(expand(), 'ArrowDown');
+    expect(active()).toBe(btns[1]);
+    key(btns[1], 'ArrowUp');
+    expect(active()).toBe(btns[0]);
+    key(btns[0], 'ArrowUp');
     expect(active()).toBe(expand());
     key(expand(), 'ArrowUp');
-    expect(active()).toBe(btns[1]);
+    expect(active()).toBe(expand());
+    key(expand(), 'ArrowDown');
+    expect(active()).toBe(btns[0]);
   });
   it('open the panel on a column button with Enter or Space (the native click) and put the cursor in the search box', async () => {
     await mount();
@@ -415,7 +419,7 @@ describe('names for assistive tech', () => {
     expect(all('.ds-timeline-period .ds-section-head__toggle').every((b) => b.getAttribute('aria-controls') && document.getElementById(b.getAttribute('aria-controls')!))).toBe(true);
     expect(all('.ds-timeline-period .ds-section-head__toggle').every((b) => b.hasAttribute('aria-expanded'))).toBe(true);
     expect(all('.tl-dock svg').every((s) => s.getAttribute('aria-hidden') === 'true')).toBe(true);
-    expect(railEl().hasAttribute('inert')).toBe(true);
+    expect(railEl().hasAttribute('inert')).toBe(false);
   });
   it('shows Ctrl+J elsewhere', async () => {
     setPlatform('Linux x86_64');

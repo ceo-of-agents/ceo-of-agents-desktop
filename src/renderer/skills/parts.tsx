@@ -1,24 +1,19 @@
 // Small pieces the Skills view shares: the chips of a skill (always words, with an icon where the status needs one), the org tile, the role avatar.
-import { Avatar, type IconName, type SkillsRowChip } from '@ceo-of-agents/design-system';
-import { LooksContext } from '../look-context';
-import { LookAvatar } from '../LookAvatar';
-import { useOrgIcon } from '../org-icon-cache';
+import { Avatar, type AvatarProps, type IconName, type SkillsRowChip } from '@ceo-of-agents/design-system';
+import { useDsAvatars } from '../ds-avatar';
+import { OrgAvatar } from '../OrgIcon';
 import { t } from '../../shared/strings';
 import { checkChip, forkMarkers, type ChipIcon, type ChipTone, type ForkMarker, type OrgData, type RoleInfo, type SkillItem } from './skills-logic';
 
 /** The org's icon (or its initials) as a 20 px tile. */
 export function OrgTile({ org }: { org: Pick<OrgData, 'id' | 'name' | 'iconStamp'> }) {
-  const src = useOrgIcon(org.id, org.iconStamp);
-  return <Avatar kind="org" size={20} name={org.name} src={src ?? undefined} initials={Array.from(org.name.trim())[0]} decorative />;
+  return <OrgAvatar orgId={org.id} iconStamp={org.iconStamp} name={org.name} size={20} />;
 }
 
-/** A role's look as a plain 20 px avatar (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
-export function RoleAvatar({ role }: { role: RoleInfo }) {
-  return (
-    <LooksContext.Provider value={{ orgId: role.orgId, openLook: null }}>
-      <LookAvatar look={role.look} name={role.name} size={20} target={role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }} plain />
-    </LooksContext.Provider>
-  );
+/** A role's look as an avatar, 20 px by default (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
+export function RoleAvatar({ role, size = 20 }: { role: RoleInfo; size?: AvatarProps['size'] }) {
+  const avatar = useDsAvatars(null, [{ id: 'role', orgId: role.orgId, target: role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }, look: role.look, name: role.name }]).role;
+  return <Avatar {...avatar} size={size} decorative />;
 }
 
 // The design system draws neutral chips with an icon where the app used a tinted one: only "needs a check" and "problem" keep a tone.

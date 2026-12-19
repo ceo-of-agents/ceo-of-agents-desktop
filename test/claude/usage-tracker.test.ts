@@ -23,6 +23,13 @@ function make() {
 }
 
 describe('UsageTracker', () => {
+  it('a full reading, then a model-only reading: the daily and weekly windows stay', () => {
+    const { tr } = make();
+    tr.update(info(0.3));
+    tr.update({ status: 'allowed', limitType: 'seven_day_sonnet', resetsAt: R5, windows: [{ key: 'seven_day_sonnet', utilization: 0.05, resetsAt: R5, status: 'allowed' }] });
+    expect(tr.get()?.windows.map((w) => w.key)).toEqual(['five_hour', 'seven_day', 'seven_day_sonnet']);
+  });
+
   it('keeps and emits the last usage with the time it arrived', () => {
     const { tr, events } = make();
     expect(tr.get()).toBeNull();
@@ -56,6 +63,24 @@ describe('UsageTracker', () => {
     const { tr } = make();
     tr.update(info(0.2));
     tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [] });
+    expect(tr.get()?.windows).toHaveLength(2);
+  });
+});
+
+describe('UsageTracker partial readings', () => {
+  it('a reading with one window keeps the other windows; a no-window reading keeps all', () => {
+    const { tr } = make();
+    tr.update(info(0.13));
+    tr.update({ status: 'allowed', limitType: 'seven_day_opus', resetsAt: R5, windows: [{ key: 'seven_day_opus', utilization: 0, resetsAt: R5, status: 'allowed' }] });
+    expect(tr.get()?.windows.map((w) => w.key)).toEqual(['five_hour', 'seven_day', 'seven_day_opus']);
+    tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [] });
+    expect(tr.get()?.windows).toHaveLength(3);
+  });
+  it('a window past its reset stays until new data; an unparseable reading changes nothing', () => {
+    const { tr } = make();
+    tr.update(info(0.3, 'allowed', '2026-11-18T08:00:00.000Z'));
+    tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [{ key: 'five_hour', utilization: null, resetsAt: null, status: 'allowed' }] });
+    expect(tr.get()?.windows.find((w) => w.key === 'five_hour')).toMatchObject({ utilization: 0.3, resetsAt: '2026-11-18T08:00:00.000Z' });
     expect(tr.get()?.windows).toHaveLength(2);
   });
 });

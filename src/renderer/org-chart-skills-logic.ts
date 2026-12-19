@@ -147,7 +147,7 @@ export const OWN_SHOWN = 4;
 export const MAX_PILLS = 24;
 
 export interface PillPlan {
-  /** The skills each role holds as pills (a skill is held by the first role that uses it, the chief of staff first), by role id. */
+  /** The skills each role holds as pills, by role id: one pill per skill, held by the first department that uses it (the chief of staff only when no department does). */
   held: Map<string, ChartSkill[]>;
   /** The "+N" pill of a role: how many of its own skills are not shown. */
   plus: Map<string, number>;
@@ -160,7 +160,7 @@ export function planPills(skills: readonly ChartSkill[], roleIds: readonly strin
   const known = new Set(roleIds);
   const own = new Map<string, ChartSkill[]>();
   for (const s of skills) {
-    const owner = s.roles.find((r) => known.has(r));
+    const owner = s.roles.find((r) => r !== COS_ROLE && known.has(r)) ?? s.roles.find((r) => known.has(r));
     if (owner) own.set(owner, [...(own.get(owner) ?? []), s]);
   }
   const held = new Map<string, ChartSkill[]>();

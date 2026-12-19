@@ -3,7 +3,7 @@
 // level and reset time).
 import type { AppEvent } from '../../shared/types';
 import { t } from '../../shared/strings';
-import { percent, resetTime, usageLevel, windowLabel, type PlanUsage, type RateLimitInfo } from '../../shared/usage';
+import { mergeUsageWindows, percent, resetTime, usageLevel, windowLabel, type PlanUsage, type RateLimitInfo } from '../../shared/usage';
 
 export interface UsageTrackerDeps {
   emit: (e: AppEvent) => void;
@@ -25,8 +25,8 @@ export class UsageTracker {
 
   update(info: RateLimitInfo): void {
     const now = this.d.now?.() ?? new Date();
-    // An event with no window keeps the windows already known; its status still counts.
-    const windows = info.windows.length > 0 ? info.windows : (this.last?.windows ?? []);
+    // A window keeps its last value until a newer one for the same window arrives; its status still counts.
+    const windows = mergeUsageWindows(this.last?.windows ?? [], info.windows);
     this.last = { ...info, windows, at: now.toISOString() };
     this.d.emit({ type: 'usage', usage: this.last });
     for (const w of info.windows) {

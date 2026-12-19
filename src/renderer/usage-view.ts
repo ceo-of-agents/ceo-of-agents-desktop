@@ -16,7 +16,12 @@ export interface UsageView {
   rows: string[];
   /** The accessible name of the whole indicator. */
   aria: string;
+  /** The last reading is old (a refresh did not succeed): the indicator keeps it, dimmed. */
+  stale: boolean;
 }
+
+/** A reading older than this is shown dimmed: the idle timer refreshes every few minutes, so it missed at least two. */
+export const USAGE_DIM_MS = 15 * 60 * 1000;
 
 /** "less than a minute", "12 min", "2 h 5 min", "3 d 4 h". */
 export function span(ms: number): string {
@@ -37,7 +42,7 @@ const timeOf = (iso: string | null): number | null => {
 /** `refreshing`: a refresh the user asked for is running. */
 export function usageView(usage: PlanUsage | null, now: Date = new Date(), refreshing = false): UsageView {
   const tail = refreshing ? t('usage.refreshing') : t('usage.refreshHint');
-  if (!usage || usage.windows.length === 0) return { chips: [], rows: [t('usage.unknown.tooltip'), tail], aria: t('usage.aria', { summary: t('usage.unknown') }) };
+  if (!usage || usage.windows.length === 0) return { chips: [], rows: [t('usage.unknown.tooltip'), tail], aria: t('usage.aria', { summary: t('usage.unknown') }), stale: false };
   const nowMs = now.getTime();
   // A window whose reset time has passed no longer has a known value: it waits for the next reading.
   const passed = (iso: string | null) => {
@@ -58,6 +63,8 @@ export function usageView(usage: PlanUsage | null, now: Date = new Date(), refre
     const ms = timeOf(w.resetsAt);
     return ms === null ? t('usage.row', vars) : t('usage.row.in', { ...vars, in: span(ms - nowMs) });
   });
+  const at = timeOf(usage.at);
+  if (at !== null) rows.push(nowMs - at < 60000 ? t('usage.asOf.now') : t('usage.asOf', { ago: span(nowMs - at) }));
   rows.push(tail);
-  return { chips, rows, aria: t('usage.aria', { summary: rows.slice(0, usage.windows.length).join('; ') }) };
+  return { chips, rows, aria: t('usage.aria', { summary: rows.slice(0, usage.windows.length).join('; ') }), stale: at !== null && nowMs - at >= USAGE_DIM_MS };
 }

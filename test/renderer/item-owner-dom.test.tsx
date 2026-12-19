@@ -71,4 +71,13 @@ describe('WaitingFocus owner avatar', () => {
     act(() => root.render(<WaitingFocus open orgId="owner-2" items={[decision('finance')]} onClose={() => undefined} onReply={() => undefined} ownerOf={ownerOf} />));
     expect(avatarOf(document, '.ds-focus-view__meta')?.className).toContain('cos');
   });
+  it('renders no primary button for any action (Approve, Done, Answer)', () => {
+    const approve: WaitingItem = { ...decision('engineering'), code: 'ACME-A1', kind: 'A', action: 'ok' };
+    const task: WaitingItem = { ...decision('engineering'), code: 'ACME-A2', kind: 'A', action: 'do' };
+    for (const [i, item] of [approve, task, decision('engineering')].entries()) {
+      act(() => root.render(<WaitingFocus open orgId={`prim-${i}`} items={[item]} onClose={() => undefined} onReply={() => undefined} ownerOf={ownerOf} />));
+      expect(document.querySelectorAll('.ds-focus-view__actions button').length).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.ds-button--primary')).toHaveLength(0);
+    }
+  });
 });

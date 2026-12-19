@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildTimeline } from '../../src/shared/timeline';
-import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop, planJump, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
+import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop, planJump, railPress, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
 import { isMac } from '../../src/renderer/platform';
 
 describe('timelineMode', () => {
-  it('docks from 992 with the side panel closed and from 1292 with it open', () => {
-    expect(timelineMode(991, false)).toBe('overlay');
-    expect(timelineMode(992, false)).toBe('docked');
-    expect(timelineMode(1291, true)).toBe('overlay');
-    expect(timelineMode(1292, true)).toBe('docked');
+  it('docks from 1064 with the side panel closed and from 1364 with it open', () => {
+    expect(timelineMode(1063, false)).toBe('overlay');
+    expect(timelineMode(1064, false)).toBe('docked');
+    expect(timelineMode(1363, true)).toBe('overlay');
+    expect(timelineMode(1364, true)).toBe('docked');
   });
   it('matches the reference windows', () => {
     expect(timelineMode(1440, false)).toBe('docked');
@@ -20,17 +20,17 @@ describe('timelineMode', () => {
 
 describe('chatWidth', () => {
   it('gives the reference widths with the side panel closed', () => {
-    expect(chatWidth(1440, false, false, 'docked')).toBe(1312);
-    expect(chatWidth(1440, false, true, 'docked')).toBe(1008);
-    expect(chatWidth(1280, false, false, 'docked')).toBe(1152);
-    expect(chatWidth(1280, false, true, 'docked')).toBe(848);
+    expect(chatWidth(1440, false, false, 'docked')).toBe(1296);
+    expect(chatWidth(1440, false, true, 'docked')).toBe(936);
+    expect(chatWidth(1280, false, false, 'docked')).toBe(1136);
+    expect(chatWidth(1280, false, true, 'docked')).toBe(776);
   });
-  it('narrows by 304 px when the panel opens, and not at all when it floats', () => {
-    expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(304);
+  it('narrows by 360 px when the panel opens, and not at all when it floats', () => {
+    expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(360);
     expect(chatWidth(960, false, true, 'overlay')).toBe(chatWidth(960, false, false, 'overlay'));
   });
   it('keeps at least 560 px beside a docked panel', () => {
-    for (const w of [992, 1100, 1292, 1440]) for (const side of [false, true]) if (timelineMode(w, side) === 'docked') expect(chatWidth(w, side, true, 'docked')).toBeGreaterThanOrEqual(560);
+    for (const w of [1048, 1100, 1348, 1440]) for (const side of [false, true]) if (timelineMode(w, side) === 'docked') expect(chatWidth(w, side, true, 'docked')).toBeGreaterThanOrEqual(560);
   });
 });
 
@@ -107,5 +107,16 @@ describe('jump maths', () => {
   it('moves once and instantly under reduced motion', () => {
     expect(planJump({ current: 0, targetOffset: 5000, lineShown: true, reducedMotion: true })).toEqual({ first: null, top: 4940, behavior: 'auto' });
     expect(planJump({ current: 0, targetOffset: 1000, lineShown: false, reducedMotion: true })).toEqual({ first: null, top: 976, behavior: 'auto' });
+  });
+});
+
+describe('railPress', () => {
+  it('does nothing for a press on the empty column, open or closed', () => {
+    expect(railPress(undefined, false)).toEqual({ kind: 'none' });
+    expect(railPress(undefined, true)).toEqual({ kind: 'none' });
+  });
+  it('a date opens the closed panel at that period, and takes the open panel there', () => {
+    expect(railPress('w-2026-01-05', false)).toEqual({ kind: 'open', periodId: 'w-2026-01-05' });
+    expect(railPress('w-2026-01-05', true)).toEqual({ kind: 'goto', periodId: 'w-2026-01-05' });
   });
 });

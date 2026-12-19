@@ -27,7 +27,8 @@
 .skills-conn-name { flex: 1 1 auto; min-width: 0; }
 
 /* content and files */
-.skills-md { overflow-wrap: anywhere; user-select: text; }
+/* the body under the frontmatter table: a gap between them (the package's Markdown body has no top margin on its first element) */
+.skills-md { padding-block-start: var(--space-16); user-select: text; }
 .skills-link-url { margin: 0; overflow-wrap: anywhere; font: var(--font-code); letter-spacing: var(--tracking-code); }
 .skills-file-name { margin: 0 0 var(--space-4); font: var(--font-code); letter-spacing: var(--tracking-code); }
 .skills-text { margin: 0; padding: var(--space-12); max-block-size: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: var(--border-width-hairline) solid var(--color-border-edge); border-radius: var(--radius-sm); background: var(--color-bg-page); color: var(--color-text-primary); font: var(--font-code); letter-spacing: var(--tracking-code); user-select: text; }
@@ -42,3 +43,4 @@
 /* a disabled Connect with its reason: the wrapper takes the hover and the focus the disabled button cannot */
 .skills-blocked { display: inline-flex; border-radius: var(--radius-sm); }
 .skills-blocked:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+

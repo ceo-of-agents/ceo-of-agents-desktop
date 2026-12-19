@@ -3,7 +3,7 @@ import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type W
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
-import { avatarKindOf, dsAvatarOf, useLookPictures } from './ds-avatar';
+import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { buildDeck, childCountOf, linkChipsOf, newItemCount, newItemsAnnouncement, openingPosition, recommendedKey, rememberCode, rememberedCode, resolveFocus, type FocusPosition } from './focus-logic';
 import { useLooksContext } from './look-context';
@@ -69,14 +69,13 @@ const stripEllipsis = (s: string): string => s.replace(/…$/, '');
 const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${a.type}`, { key: a.type === 'option' ? a.key : '' });
 
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
-function slideOf(item: WaitingItem, all: WaitingItem[], owner: ItemOwnerView | null | undefined, cosName: string, picture: string | undefined): FocusItem {
+function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): FocusItem {
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);
   const due = dueDisplay(item.due);
   const card = item.card;
   const cardOptions = (card?.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
   const itemOptions = (item.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
-  const target = owner?.target ?? { kind: 'cos' as const };
   const parent = item.parent ? all.find((x) => x.code === item.parent) : undefined;
   const children = childCountOf(all, item.code);
   const slotLabel = due
@@ -99,7 +98,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], owner: ItemOwnerView | n
     kindLabel: kindKey ? t(kindKey) : undefined,
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
-    avatar: { name: owner?.name ?? cosName, kind: avatarKindOf(target), ...dsAvatarOf(owner?.look, target, picture, owner?.name ?? cosName) },
+    avatar,
     slotLabel,
     parentLabel: parent ? t('waiting.focus.partOf', { title: titleOf(parent) }) : undefined,
     text: item.title && item.text ? <InlineBody text={item.text} /> : undefined,
@@ -167,9 +166,9 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cos
   }, [items]);
 
   const owners = deck.map((i) => ({ item: i, owner: ownerOf?.(i) }));
-  const pictures = useLookPictures(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look })));
   const cosName = cos ?? t('orgchart.cos.role');
-  const slides = owners.map(({ item, owner }) => slideOf(item, items, owner, cosName, pictures[item.code]));
+  const avatars = useDsAvatars(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look, name: owner?.name ?? cosName })));
+  const slides = owners.map(({ item }) => slideOf(item, items, avatars[item.code]));
   const byCode = (code: string) => deck.find((i) => i.code === code);
 
   return (

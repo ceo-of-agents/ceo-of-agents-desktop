@@ -1,15 +1,18 @@
+import { useMemo, useRef } from 'react';
 import { OrgRail, WelcomeScreen, type OrgRailCopy, type RailOrg } from '@ceo-of-agents/design-system';
 import type { OrgSummary } from '../shared/types';
 import { t, tn } from '../shared/strings';
-import { initials } from './logic';
 import { stripMarkdown } from './markdown-safety';
-import { useOrgIconUrls } from './org-icon-cache';
+import { useRailIcons } from './org-icon-cache';
+import { orgTileOf } from './OrgIcon';
 import { needsInputLabel } from './attention';
 import { isMac } from './platform';
 
 interface Props {
   orgs: OrgSummary[];
   activeOrgId: string | null;
+  /** The org list has been read. False (the first paint): the rail holds back its orgs, so they appear in one step with their pictures. Default true. */
+  loaded?: boolean;
   /** Running dispatches per org id (the chief of staff's helpers, departments, department chats' sub-agents): the working mark on the org's tile. Missing: none. */
   running?: Record<string, number>;
   /** Items that wait on the user per org id (open permission and question cards): the "?" mark that takes the place of the working mark. Missing: none. */
@@ -55,16 +58,29 @@ const railCopy: Partial<OrgRailCopy> = {
   appName: t('sidebar.appName'),
 };
 
-/** The org rail: the design system's `OrgRail` fed with the app's orgs. The frame keeps the strip under the window buttons clear. */
-export function Sidebar({ orgs, activeOrgId, running, needsInput, onSelect, onAdd, onCreate, onSettings, onAbout, onSkills, skillsOpen, skillsAttention = 0, onSetIcon, onRemoveIcon }: Props) {
-  const icons = useOrgIconUrls(orgs);
+/** True when two rail lists draw the same tiles (every field the rail reads, the picture by value). */
+export function sameRailOrgs(a: readonly RailOrg[], b: readonly RailOrg[]): boolean {
+  return a.length === b.length && a.every((x, i) => {
+    const y = b[i];
+    return x.id === y.id && x.name === y.name && x.src === y.src && x.initials === y.initials && x.active === y.active && x.waiting === y.waiting && x.working === y.working && x.needsInput === y.needsInput && x.unavailable === y.unavailable && x.hasIcon === y.hasIcon;
+  });
+}
+
+/**
+ * The org rail: the design system's `OrgRail` fed with the app's orgs. The frame keeps the strip under the window buttons clear.
+ * Until the org list, every picture and the active org are in, the frame stays empty (no "+", no half a list), then the rail
+ * appears in one step. The rail element is rebuilt only when what it draws changes: the package measures its rows on every
+ * render, so a render that changes nothing would only restart its motion.
+ */
+export function Sidebar(props: Props) {
+  const { orgs: allOrgs, loaded = true, activeOrgId, running, needsInput, skillsOpen, skillsAttention = 0 } = props;
+  const { shown: orgs, icons, ready } = useRailIcons(allOrgs, loaded);
   const railOrgs: RailOrg[] = orgs.map((o) => {
     const name = stripMarkdown(o.name);
     return {
       id: o.id,
       name,
-      initials: initials(name),
-      src: icons[o.id],
+      ...orgTileOf(name, icons[o.id], 40),
       active: o.id === activeOrgId,
       waiting: o.waitingCount,
       working: running?.[o.id] ?? 0,
@@ -73,27 +89,46 @@ export function Sidebar({ orgs, activeOrgId, running, needsInput, onSelect, onAd
       hasIcon: o.iconStamp !== null && o.iconStamp !== undefined,
     };
   });
-  return (
-    <div className="rail-frame">
+  // Handlers go through a ref so the rail's props stay the same between renders.
+  const latest = useRef(props);
+  latest.current = props;
+  const handlers = useRef({
+    select: (id: string) => latest.current.onSelect(id),
+    create: () => latest.current.onCreate(),
+    open: () => latest.current.onAdd(),
+    setIcon: (id: string) => latest.current.onSetIcon(id),
+    removeIcon: (id: string) => latest.current.onRemoveIcon(id),
+    skills: () => latest.current.onSkills(),
+    settings: () => latest.current.onSettings(),
+    about: () => latest.current.onAbout(),
+  }).current;
+  const kept = useRef<RailOrg[]>(railOrgs);
+  if (!sameRailOrgs(kept.current, railOrgs)) kept.current = railOrgs;
+  const stable = kept.current;
+  const noOrgOpen = activeOrgId === null;
+  const rail = useMemo(
+    () => (
       <OrgRail
         windowButtonsInset={isMac()}
-        orgs={railOrgs}
+        orgs={stable}
         copy={railCopy}
-        onSelectOrg={onSelect}
-        onCreateOrg={onCreate}
-        onOpenOrg={onAdd}
-        onSetIcon={onSetIcon}
-        onRemoveIcon={onRemoveIcon}
+        onSelectOrg={handlers.select}
+        onCreateOrg={handlers.create}
+        onOpenOrg={handlers.open}
+        onSetIcon={handlers.setIcon}
+        onRemoveIcon={handlers.removeIcon}
         skillsOpen={skillsOpen ?? false}
         skillsAttention={skillsAttention}
-        onToggleSkills={onSkills}
+        onToggleSkills={handlers.skills}
         // Both bottom buttons open a view of the open org: without one (Welcome) they are disabled, not just silent.
-        noOrgOpen={activeOrgId === null}
-        onOpenSettings={onSettings}
-        onOpenAbout={onAbout}
+        noOrgOpen={noOrgOpen}
+        onOpenSettings={handlers.settings}
+        onOpenAbout={handlers.about}
       />
-    </div>
+    ),
+    [stable, skillsOpen, skillsAttention, noOrgOpen, handlers],
   );
+  return <div className="rail-frame">{ready ? rail : null}</div>;
 }
 
 export function Welcome({ onOpen, onCreate }: { onOpen(): void; onCreate(): void }) {

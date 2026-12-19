@@ -66,3 +66,12 @@ describe('a click on a pending card', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 });
+
+describe('the action buttons of a waiting card', () => {
+  const kinds: WaitingItem['action'][] = ['ok', 'do', 'decide'];
+  it.each(kinds)('no card (%s) renders a primary button', (action) => {
+    act(() => root.render(<WaitingItemCard item={{ ...ITEM, action }} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} />));
+    expect(host.querySelectorAll('.ds-waiting-card button').length).toBeGreaterThan(0);
+    expect(host.querySelector('.ds-button--primary')).toBeNull();
+  });
+});

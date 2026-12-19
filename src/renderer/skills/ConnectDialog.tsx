@@ -5,6 +5,8 @@ import type { ConnectResult, ConnectionPlan, DisconnectResult, OrgApplyResult } 
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
+import { useDsAvatars } from '../ds-avatar';
+import { orgAvatarOf } from '../OrgIcon';
 import { useOrgIconUrls } from '../org-icon-cache';
 import {
   buildPlan,
@@ -72,6 +74,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   const [failures, setFailures] = useState<Failure[]>([]);
   const [clashes, setClashes] = useState<Clash[]>([]);
   const icons = useOrgIconUrls(data.orgs);
+  const roleAvatars = useDsAvatars(null, tree.flatMap((o) => o.roles.map((r) => ({ id: r.key, orgId: o.org.id, target: r.role.isCos ? ({ kind: 'cos' } as const) : ({ kind: 'department', id: r.role.roleId } as const), look: r.role.look, name: r.role.name }))));
 
   const q = query.trim().toLowerCase();
   const shown = tree.filter((o) => !q || o.org.name.toLowerCase().includes(q) || o.roles.some((r) => r.role.name.toLowerCase().includes(q)));
@@ -157,7 +160,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
     return {
       id: o.org.id,
       name: o.org.name,
-      src: icons[o.org.id],
+      src: orgAvatarOf(o.org.name, icons[o.org.id], 20).src,
       checked: orgCheckState(o, checked),
       open: isOpen(o.org.id),
       disabled: o.closed,
@@ -169,7 +172,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
           name: r.role.name,
           checked: checked.has(r.key),
           disabled: !!r.disabled,
-          avatar: { kind: r.role.isCos ? ('cos' as const) : ('department' as const), color: r.role.look?.fill },
+          avatar: roleAvatars[r.key],
           notes: [
             ...(r.initial ? [note(t('skills.tree.connected'))] : []),
             ...(r.disabled === 'full' ? [note(t('skills.tree.full'))] : []),

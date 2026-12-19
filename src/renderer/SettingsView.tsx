@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Avatar, Button, Checkbox, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
+import { Button, Checkbox, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
 import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
 import { applyUiLanguageInfo, useUiLanguageInfo } from './ui-language';
-import { useOrgIcon, useOrgIconUrls } from './org-icon-cache';
+import { useOrgIconUrls } from './org-icon-cache';
+import { OrgAvatar, orgTileOf } from './OrgIcon';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
-import { initials, modelOptions, modelSourceNote, settingSourceLabel } from './logic';
+import { modelOptions, modelSourceNote, settingSourceLabel } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { SettingsAbout } from './SettingsAbout';
 import { SettingsConnectors } from './SettingsConnectors';
@@ -87,7 +88,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         backLabel={t('view.back')}
         onBack={onClose}
         orgLabel={t('settings.orgSwitcher')}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id], initials: initials(stripMarkdown(o.name)) }))}
+        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, ...orgTileOf(stripMarkdown(o.name), icons[o.id], 40) }))}
         orgId={orgId}
         onOrgChange={onOrg}
         tabsLabel={t('settings.sections')}
@@ -135,7 +136,6 @@ function UiLanguageRow({ onError }: { onError(text: string): void }) {
 function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, 'orgId' | 'orgName' | 'iconStamp' | 'cosName'>) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<OrgIconNotice | null>(null);
-  const url = useOrgIcon(orgId, iconStamp);
   const run = async (action: () => Promise<OrgIconNotice | null>) => {
     setBusy(true);
     try {
@@ -159,7 +159,7 @@ function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, '
   );
   return (
     <SettingsRow label={t('orgIcon.label')} note={note}>
-      <Avatar kind="org" size={40} name={orgName} initials={initials(orgName)} src={url ?? undefined} decorative />
+      <OrgAvatar orgId={orgId} iconStamp={iconStamp} name={orgName} size={40} />
       <Button size="sm" disabled={busy} onClick={() => void run(async () => setOrgIcon(orgId))}>
         {t('orgIcon.choose')}
       </Button>

@@ -4,7 +4,7 @@
 // and when the user asks. If a result ever shows a model call, the refresh turns itself off for this app run.
 // Only the window lines of the text are read (`parseUsageText`); every other field of the result is dropped unread.
 import os from 'node:os';
-import { parseUsageText, type PlanUsage, type RateLimitInfo } from '../../shared/usage';
+import { hasBaseWindows, parseUsageText, type PlanUsage, type RateLimitInfo } from '../../shared/usage';
 import { run, type Runner } from '../system/exec';
 import { compareVersions } from '../system/version';
 
@@ -92,12 +92,15 @@ export class UsageRefresher {
     this.timer = null;
   }
 
-  /** The timer's step: refresh only when every chat is idle and the last reading is old. */
+  /** The timer's step: refresh when the reading lacks the daily or weekly window, or when every chat is idle and the reading is old. */
   async tick(): Promise<RefreshResult> {
-    if (this.d.busy()) return 'skipped';
     const last = this.d.last();
+    // A reading with only a per-model window (what a chat's own report can carry) leaves the daily and weekly chips empty: read /usage even while
+    // a chat runs or the reading is recent. The command is local (no model call), so this costs no usage.
+    const incomplete = last !== null && !hasBaseWindows(last);
+    if (this.d.busy() && !incomplete) return 'skipped';
     const now = this.d.now?.() ?? new Date();
-    if (last && now.getTime() - new Date(last.at).getTime() < USAGE_STALE_MS) return 'skipped';
+    if (last && !incomplete && now.getTime() - new Date(last.at).getTime() < USAGE_STALE_MS) return 'skipped';
     return this.refresh();
   }
 

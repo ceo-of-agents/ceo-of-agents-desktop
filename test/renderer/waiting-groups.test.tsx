@@ -11,6 +11,7 @@ import { waitingButtons } from '../../src/renderer/logic';
 import { pendingStore } from '../../src/renderer/pending-send';
 import { countAsks } from '../../src/shared/waiting';
 import type { CoaApi, WaitingEntry, WaitingItem } from '../../src/shared/types';
+import { heldOf } from './held';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -120,7 +121,7 @@ const panel = (waiting: WaitingEntry[]) =>
     root.render(
       <SidePanel
         orgId="o1" cosName="Ada" waiting={waiting} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
-        onAnswer={onAnswer} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={noop}
+        onAnswer={onAnswer} onChat={noop} onOpenChart={noop} held={heldOf('o1', [])} revealWaiting={0} onOpenFocus={noop}
       />,
     ),
   );
@@ -217,7 +218,7 @@ describe('the department rows', () => {
         <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
           <SidePanel
             orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'eng', agent: 'max', persona: 'Max', role: 'Engineering' } as never]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
-            onAnswer={onAnswer} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={noop}
+            onAnswer={onAnswer} onChat={noop} onOpenChart={noop} held={heldOf('o1', [{ id: 'eng', agent: 'max', persona: 'Max', role: 'Engineering' } as never])} revealWaiting={0} onOpenFocus={noop}
           />
         </LooksContext.Provider>,
       ),

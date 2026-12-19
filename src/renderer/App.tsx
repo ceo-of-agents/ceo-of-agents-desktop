@@ -8,7 +8,7 @@ import { countAsks } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
-import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
+import { NO_DISPATCHES, resolveDispatches, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
@@ -26,6 +26,7 @@ import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } fr
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
+import { shownOrgId, useHeldDepartments } from './side-departments';
 import { useTip } from './TipCard';
 import { phraseInsertion } from './tip-logic';
 import { Sidebar, Welcome } from './Sidebar';
@@ -41,6 +42,7 @@ import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
+import type { Department } from '../shared/types';
 import { Toasts } from './Toasts';
 import { SkillsView } from './skills/SkillsView';
 import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
@@ -63,6 +65,8 @@ const timeOf = (iso: string | undefined): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+const NO_DEPARTMENTS: Department[] = [];
+
 export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
   const uiLang = useUiLanguage();
@@ -73,6 +77,8 @@ export function App() {
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
+  // The end of the tab strip row: the department chat's Hand over button is drawn here (ThreadView portals into it).
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   // A clicked tip: the selection to apply in the chief of staff's box once it is shown (ThreadView focuses it and clears the request).
   const [insertRequest, setInsertRequest] = useState<{ nonce: number; selStart: number; selEnd: number } | null>(null);
   // The waiting item the user is replying to, per org: shown as a chip in the chief of staff composer.
@@ -210,7 +216,15 @@ export function App() {
       .finally(() => setApplying(false));
   };
 
-  const orgId = state.activeOrgId;
+  // One source of truth for the org on screen: the org the user picked (`activeOrgId`) is shown only once its departments, looks and pictures
+  // are all in (`useHeldDepartments`, held up to DEPARTMENTS_HOLD_MAX_MS). Until then the previous org stays whole, so the header, the rail's
+  // selected tile, the thread and every panel swap in the same frame.
+  const activeOrgId = state.activeOrgId;
+  const activeData = activeOrgId ? state.orgData[activeOrgId] : undefined;
+  const activeDepartments = activeData?.view?.departments ?? NO_DEPARTMENTS;
+  const activeLooks = useMemo(() => byId((activeData?.chart?.departments ?? []).map((d) => [d.id, d.look])), [activeData?.chart]);
+  const heldDepartments = useHeldDepartments(activeOrgId ?? '', activeDepartments, activeLooks, !!activeData?.view && !!activeData.chart);
+  const orgId = shownOrgId(activeOrgId, heldDepartments, state.orgs.map((o) => o.id));
   const data = orgId ? state.orgData[orgId] : undefined;
   // Clears a pending "Ask to fix" when the chief of staff turn that handles it ends (or it never starts: grace time).
   useEffect(() => {
@@ -342,7 +356,8 @@ export function App() {
   };
 
   // Ended dispatches leave the list once the user has seen the chief of staff's report (see dispatch-logic.ts).
-  const dispatches = data?.dispatches ?? NO_DISPATCHES;
+  // A row saved by the last run shows only when its department is one of this org's now (named as it is now).
+  const dispatches = useMemo(() => resolveDispatches(data?.dispatches ?? NO_DISPATCHES, data?.view?.departments ?? []), [data?.dispatches, data?.view?.departments]);
   // The full view of one running-work line: the dispatch's id and the last copy seen (an ended helper leaves the list while the view is open). Closed on any org change.
   const [dispatchView, setDispatchView] = useState<{ orgId: string; dispatch: Dispatch } | null>(null);
   useEffect(() => setDispatchView(null), [orgId]);
@@ -636,7 +651,7 @@ export function App() {
   // The new hq is in the app's orgs: refresh the rail and, for "Open {cosName}", select it and open its chief of staff chat.
   const orgCreated = async (org: OrgSummary, openCos: boolean) => {
     const { orgs } = await api().listOrgs();
-    dispatch({ type: 'orgs', orgs, activeOrgId: openCos ? org.id : orgId });
+    dispatch({ type: 'orgs', orgs, activeOrgId: openCos ? org.id : activeOrgId });
     if (openCos) {
       select(org.id, 'cos');
       await loadOrg(org.id);
@@ -763,7 +778,7 @@ export function App() {
         onChat={(agent) => void chat(agent)}
         onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
-        looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
+        held={heldDepartments}
         dispatches={dispatches}
         revealWaiting={revealWaiting}
         onOpenFocus={() => openFocus()}
@@ -783,6 +798,7 @@ export function App() {
       <>
         <div ref={stripRef} className="chat-tabs">
           <TabStrip label={t('tab.listLabel')} tabs={chatTabs} value={current} onValueChange={(id) => select(orgId, id as ThreadId)} />
+          <div className="chat-tabs__end" ref={setHeadSlot} />
         </div>
         {tab && confirmClose === tab.tabId && (
           <ConfirmBar
@@ -853,6 +869,7 @@ export function App() {
           onOpenSettings={() => openSettings(orgId)}
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
+          headSlot={headSlot}
           rightPanelOpen={!panelHidden}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
@@ -871,6 +888,7 @@ export function App() {
         rail={
           <Sidebar
             orgs={state.orgs}
+            loaded={state.loaded}
             activeOrgId={orgId}
             needsInput={needsInput}
             running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}
@@ -925,6 +943,7 @@ export function App() {
         open={skillsOpen}
         data={skillsData}
         target={skillsTarget}
+        originOrgName={orgSummary?.name}
         onOpenRole={(id, roleId) => setRolePanel({ orgId: id, roleId })}
         onClose={() => setSkillsOpen(false)}
         onNotify={notifySkills}

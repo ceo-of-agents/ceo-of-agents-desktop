@@ -73,12 +73,24 @@ describe('UsageRefresher', () => {
   });
   it('the timer skips while a chat runs or the reading is recent', async () => {
     expect(await setup({ busy: () => true }).r.tick()).toBe('skipped');
-    const fresh: PlanUsage = { status: 'allowed', limitType: null, resetsAt: null, windows: [], at: new Date(now.getTime() - USAGE_STALE_MS + 1000).toISOString() };
+    const base = [{ key: 'five_hour', utilization: 0.1, resetsAt: null, status: 'allowed' }, { key: 'seven_day', utilization: 0.2, resetsAt: null, status: 'allowed' }];
+    const fresh: PlanUsage = { status: 'allowed', limitType: null, resetsAt: null, windows: base, at: new Date(now.getTime() - USAGE_STALE_MS + 1000).toISOString() };
     const s = setup({ last: () => fresh });
     expect(await s.r.tick()).toBe('skipped');
     expect(s.calls).toHaveLength(0);
     const old = setup({ last: () => ({ ...fresh, at: new Date(now.getTime() - USAGE_STALE_MS - 1000).toISOString() }) });
     expect(await old.r.tick()).toBe('ok');
+  });
+  it('a reading with only a per-model window does not count as current: the timer reads /usage, even while a chat runs', async () => {
+    const modelOnly: PlanUsage = {
+      status: 'allowed', limitType: 'seven_day_sonnet', resetsAt: null, at: new Date(now.getTime() - 1000).toISOString(),
+      windows: [{ key: 'seven_day_sonnet', utilization: 0.05, resetsAt: null, status: 'allowed' }],
+    };
+    const s = setup({ last: () => modelOnly, busy: () => true });
+    expect(await s.r.tick()).toBe('ok');
+    expect(s.calls).toHaveLength(1);
+    const full: PlanUsage = { ...modelOnly, windows: [{ key: 'five_hour', utilization: 0.1, resetsAt: null, status: 'allowed' }, { key: 'seven_day', utilization: 0.2, resetsAt: null, status: 'allowed' }] };
+    expect(await setup({ last: () => full, busy: () => true }).r.tick()).toBe('skipped');
   });
   it('turns itself off for the app run after a result that called the model', async () => {
     const o = JSON.parse(fixture) as Record<string, unknown>;

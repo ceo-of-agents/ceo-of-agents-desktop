@@ -7,6 +7,7 @@ import { SidePanel } from '../../src/renderer/SidePanel';
 import { Toasts } from '../../src/renderer/Toasts';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import type { Dispatch, OrgChartLive } from '../../src/shared/types';
+import { heldOf } from './held';
 
 const NOW = Date.parse('2026-11-18T10:10:00Z');
 const at = (s: number): string => new Date(NOW - s * 1000).toISOString();
@@ -46,10 +47,10 @@ describe('DepartmentDispatches (side panel lines)', () => {
     expect((h.match(/<li /g) ?? []).length).toBe(2);
     expect(text(h)).toBe('Working: Fix the CI, 2 min 5 sWorking: Newer, 20 s');
   });
-  it('unknown: "Unknown" and no time', () => {
+  it('unknown: "From the last run" and no time', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'unknown' })]} name="Max" cosName="Ada" />);
     // No time: the row leaves the time out (the item's `time` is undefined).
-    expect(text(h).replace(/^\?/, '')).toBe('Unknown: Fix the CI');
+    expect(text(h).replace(/^\?/, '')).toBe('From the last run: Fix the CI');
     expect(h).toContain('ds-dispatch-row--unknown');
   });
   it('an unknown time is undefined, not an empty string', () => {
@@ -122,7 +123,7 @@ describe('the side panel row', () => {
       <SidePanel
         orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'engineering', agent: 'max', persona: 'Max', role: 'Engineering' }, { id: 'design-brand', agent: 'lena', persona: 'Lena', role: 'Design and brand' }]}
         tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
-        onAnswer={noop} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} dispatches={dispatches}
+        onAnswer={noop} onChat={noop} onOpenChart={noop} held={heldOf('o1', [{ id: 'engineering', agent: 'max', persona: 'Max', role: 'Engineering' }, { id: 'design-brand', agent: 'lena', persona: 'Lena', role: 'Design and brand' }])} revealWaiting={0} dispatches={dispatches}
       />,
     );
   it('lists each dispatch under its own department row, none under the others', () => {

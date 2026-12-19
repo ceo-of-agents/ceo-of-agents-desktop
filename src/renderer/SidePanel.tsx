@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { DepartmentList, DepartmentRow, DepartmentsSection, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
 import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
-import { dsAvatarOf, useLookPictures } from './ds-avatar';
+import { useDsAvatars, type PersonAvatar } from './ds-avatar';
+import type { DepartmentsShown } from './side-departments';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -14,11 +15,11 @@ import {
   defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
-import { groupWaiting, mergeLeaving, waitingActionSpecs, type LeavingRow, type WaitingGroup } from './panel-logic';
+import { groupWaiting, mergeLeaving, type LeavingRow, type WaitingGroup } from './panel-logic';
 import { asksTheCeo } from '../shared/waiting';
 import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
-import { cardKindOf, waitingLabels, WaitingItemCard } from './WaitingCard';
+import { waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
 
 interface Props {
@@ -43,8 +44,8 @@ interface Props {
   onOpenSkills?(departmentId: string): void;
   /** Opens the Org chart view (in place of the thread). */
   onOpenChart(): void;
-  /** The resolved look of each department, by department id (missing: neutral initials). */
-  looks: Record<string, ResolvedLook | null>;
+  /** The department rows with their looks and pictures, already held steady across an org switch by `useHeldDepartments` (App owns it, so the header and the rail follow the same org). Null: not loaded yet, placeholders show. */
+  held: DepartmentsShown | null;
   /** The chief of staff's dispatches of this org (running ones and ended ones not yet seen); shown under each department's row. */
   dispatches?: Dispatch[];
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */
@@ -113,12 +114,6 @@ function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem
   );
 }
 
-/** True when the card of an item carries the affirmative action (the one filled button of the list goes to the first such card). */
-const hasAffirmative = (item: WaitingItem, hasKids: boolean): boolean => {
-  const kind = cardKindOf(item, hasKids);
-  return kind === 'approve' || kind === 'task' || (kind === 'decide' && !waitingActionSpecs(item).visible.some((s) => s.id === 'option'));
-};
-
 /** The card of a line the app could not parse: its text and Reply. */
 function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: string; onAnswer: Props['onAnswer'] }) {
   return (
@@ -151,7 +146,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
 
   // The older-format hint goes under the cards, and only when an item has no kind tag.
   const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
-  const firstPrimary = merged.find((r) => !r.leaving && hasAffirmative(r.item.item, r.item.children.length > 0))?.key;
   return (
     <WaitingList
       ref={sectionRef}
@@ -180,7 +174,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
               onAnswer={onAnswer}
               onOpen={onOpenItem}
               owner={ownerOf?.(item)}
-              primary={r.key === firstPrimary}
               group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
             />
           );
@@ -191,51 +184,150 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   );
 }
 
-function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+/** What the department rows are drawn from. Everything here is a value or a stable callback: the rows re-render only when one of them changes. */
+interface DepartmentRowsProps {
+  departments: Department[];
+  avatars: Record<string, PersonAvatar>;
+  /** Ids of the departments whose chat has a turn running. */
+  working: string[];
+  dispatches: Dispatch[];
+  cosName: string;
+  canOpenSkills: boolean;
+  canOpenLook: boolean;
+  onChat(agent: string): void;
+  onOpenSkills(departmentId: string): void;
+  onOpenLook(departmentId: string): void;
+  onOpenDispatch?(d: Dispatch): void;
+}
+
+/** The ids of the departments that have a chat with a turn running (a list of values, so it compares by content). */
+export const workingDepartments = (departments: readonly Department[], tabs: readonly TabInfo[], busyTabIds: readonly string[]): string[] =>
+  departments.filter((d) => tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId))).map((d) => d.id);
+
+const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The department rows. The package measures its rows on every render to move them, so a render that changes nothing (a fold
+ * that opens or closes, a state change elsewhere in the app) must not reach them: memoised on what they draw. Keys are the
+ * position, not the department, and the list is keyed by org: an org switch replaces the whole list in one render (the package
+ * shows rows present at mount without an entrance, so none enters, leaves or glides one by one); within an org, a longer or
+ * shorter list adds or removes rows at the end.
+ */
+const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, onChat, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
+  return (
+    <DepartmentList label={t('departments.title')}>
+      {departments.flatMap((d, i) => {
+        const persona = stripMarkdown(d.persona);
+        const lines = dispatchesOfDepartment(dispatches, d.id);
+        const row = (
+          <DepartmentRow
+            key={`row-${i}`}
+            name={persona}
+            role={stripMarkdown(d.role)}
+            avatar={avatars[d.id]}
+            working={working.includes(d.id)}
+            workingLabel={t('departments.running')}
+            skillsLabel={canOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
+            onLookClick={canOpenLook ? () => onOpenLook(d.id) : undefined}
+            lookLabel={t('thread.avatar.openLook', { name: persona })}
+            onSkills={canOpenSkills ? () => onOpenSkills(d.id) : undefined}
+            chatLabel={t('departments.chat')}
+            onChat={() => onChat(d.agent)}
+            actionsAlwaysVisible
+          />
+        );
+        return lines.length === 0
+          ? [row]
+          : [row, <li className="dept-dispatches" key={`row-${i}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} /></li>];
+      })}
+    </DepartmentList>
+  );
+}, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.onOpenDispatch === b.onOpenDispatch);
+
+function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   const { open, toggle } = useContext(PanelContext);
-  const { orgId: looksOrg, openLook } = useLooksContext();
-  const pictures = useLookPictures(looksOrg, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id) })));
+  const { openLook } = useLooksContext();
+  // `shown` is held by App across an org switch (see side-departments.ts): the previous org's rows stay until the next org's are all resolved.
+  const departments = shown?.departments ?? NO_DEPARTMENTS;
+  const looks = shown?.looks ?? NO_LOOKS;
+  // The one shared avatar helper. `useHeldDepartments` has already fetched the pictures into the cache, so they are read on this very render.
+  const avatarsNow = useDsAvatars(shown?.orgId, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id), name: d.persona })));
+  // The avatar props keep their identity while their content does not (the helper builds a new object on every render).
+  const kept = useRef(avatarsNow);
+  if (!sameAvatars(kept.current, avatarsNow)) kept.current = avatarsNow;
+  const avatars = kept.current;
+  // Callbacks that never change identity, so the memoised rows are not rebuilt by them.
+  const latest = useRef({ onChat, onOpenSkills, openLook, onOpenDispatch });
+  latest.current = { onChat, onOpenSkills, openLook, onOpenDispatch };
+  const stable = useRef({
+    chat: (agent: string) => latest.current.onChat(agent),
+    skills: (id: string) => latest.current.onOpenSkills?.(id),
+    look: (id: string) => latest.current.openLook?.({ kind: 'department', id }),
+    dispatch: (d: Dispatch) => latest.current.onOpenDispatch?.(d),
+  }).current;
+  const working = workingDepartments(departments, tabs, busyTabIds);
+  const keptWorking = useRef(working);
+  if (!sameList(keptWorking.current, working)) keptWorking.current = working;
+  // One child only: the package shows its empty text when it has none.
+  const body = !shown ? (
+    // One placeholder per department the org has (at least one), as tall as a row, so the rows take their place without moving what is below.
+    <div className="dept-placeholder" aria-hidden="true">
+      {Array.from({ length: Math.min(Math.max(current.length, 1), 8) }, (_, i) => <div className="dept-placeholder__row" key={i}><Skeleton variant="line" /></div>)}
+    </div>
+  ) : departments.length > 0 ? (
+    <DepartmentRows
+      key={shown.orgId}
+      departments={departments}
+      avatars={avatars}
+      working={keptWorking.current}
+      dispatches={dispatches}
+      cosName={cosName}
+      canOpenSkills={!!onOpenSkills}
+      canOpenLook={!!openLook}
+      onChat={stable.chat}
+      onOpenSkills={stable.skills}
+      onOpenLook={stable.look}
+      onOpenDispatch={stable.dispatch}
+    />
+  ) : undefined;
   return (
     <DepartmentsSection
       title={t('departments.title')}
-      count={departments.length}
+      count={shown ? departments.length : current.length}
       orgChartLabel={t('orgchart.open')}
       onOpenOrgChart={onOpenChart}
       emptyText={t(orgUnreadable ? 'departments.unreadable' : 'departments.empty')}
       open={open.departments}
       onOpenChange={() => toggle('departments')}
     >
-      {departments.length > 0 && (
-        <DepartmentList label={t('departments.title')}>
-          {departments.flatMap((d) => {
-            const persona = stripMarkdown(d.persona);
-            const lines = dispatchesOfDepartment(dispatches, d.id);
-            const row = (
-              <DepartmentRow
-                key={d.id}
-                name={persona}
-                role={stripMarkdown(d.role)}
-                avatar={dsAvatarOf(own(looks, d.id), { kind: 'department', id: d.id }, pictures[d.id], d.persona)}
-                working={tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId))}
-                workingLabel={t('departments.running')}
-                skillsLabel={onOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
-                onLookClick={openLook ? () => openLook({ kind: 'department', id: d.id }) : undefined}
-                lookLabel={t('thread.avatar.openLook', { name: persona })}
-                onSkills={onOpenSkills ? () => onOpenSkills(d.id) : undefined}
-                chatLabel={t('departments.chat')}
-                onChat={() => onChat(d.agent)}
-                actionsAlwaysVisible
-              />
-            );
-            return lines.length === 0
-              ? [row]
-              : [row, <li className="dept-dispatches" key={`${d.id}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} /></li>];
-          })}
-        </DepartmentList>
-      )}
+      {body}
     </DepartmentsSection>
   );
 }
+
+const NO_DEPARTMENTS: Department[] = [];
+const NO_LOOKS: Record<string, ResolvedLook | null> = {};
+
+/** True when two avatar maps hold the same props (the picture by value, the icon node by identity: it is rebuilt each time, so by its name). */
+export function sameAvatars(a: Record<string, PersonAvatar>, b: Record<string, PersonAvatar>): boolean {
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => {
+    const x = a[k] as unknown as Record<string, unknown> | undefined;
+    const y = b[k] as unknown as Record<string, unknown> | undefined;
+    if (!x || !y) return x === y;
+    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
+    return [...keys].every((f) => (f === 'iconNode' ? sameIconNode(x[f], y[f]) : x[f] === y[f]));
+  });
+}
+
+const sameIconNode = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  const pa = (a as { props?: { name?: string } } | null)?.props;
+  const pb = (b as { props?: { name?: string } } | null)?.props;
+  return !!pa && !!pb && pa.name === pb.name;
+};
 
 export function SidePanel(p: Props) {
   const [panel, setPanel] = useState(() => ({ orgId: p.orgId, open: loadPanelState(localStorage, p.orgId) }));
@@ -280,12 +372,11 @@ export function SidePanel(p: Props) {
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
-          key={`d-${p.orgId}`}
+          held={p.held}
           departments={p.departments}
           orgUnreadable={p.orgUnreadable}
           tabs={p.tabs}
           busyTabIds={p.busyTabIds}
-          looks={p.looks}
           dispatches={p.dispatches}
           cosName={p.cosName}
           onChat={p.onChat}
