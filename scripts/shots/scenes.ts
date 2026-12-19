@@ -81,7 +81,15 @@ export type Step =
   | { type: { selector: string; value: string; index?: number } }
   /** Sends one more event to the renderer, at this point of the steps (the scene's `events` all go out 500 ms after boot). */
   | { emit: AppEvent }
-  | { wait: number };
+  | { wait: number }
+  /** Writes a PNG of the window now: `<scene>-<label>.png` (frames of a motion). */
+  | { snap: string }
+  /** Evaluates `script` in the page and writes the JSON result to `<scene>-<as>.json`. */
+  | { measure: { as: string; script: string } }
+  /** Samples an expression on every animation frame from now on (see `sampleStop`). */
+  | { sampleStart: { as: string; script: string; maxMs?: number } }
+  /** Stops the sampler and writes its rows ([ms, value]) to `<scene>-<as>.json`. */
+  | { sampleStop: string };
 
 export interface SceneState {
   orgs: OrgSummary[];
@@ -148,6 +156,8 @@ export interface Scene {
    * (see main.cjs, recordScene); without it, the last state is captured as one PNG, as for any scene.
    * A drawn mouse pointer glides to the targets of `hover` and `click` steps; `cursorStart` is where it begins (CSS px).
    */
+  /** A sampler that runs from the start of the page load (before the app's scripts); rows go to `<scene>-<as>.json`. */
+  bootSample?: { as: string; script: string };
   record?: { fps: number; durationMs: number; cursorStart?: [number, number]; /** Hide the toasts (a clip for a social post shows none). */ hideToasts?: boolean };
   timeline?: Array<{ at: number; step: Step }>;
 }
@@ -2503,6 +2513,218 @@ export function buildScenes(): Scene[] {
   }
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+
+  // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----
+  {
+    const R = 'const R = (e) => { const r = e.getBoundingClientRect(); return { l: +r.left.toFixed(2), r: +r.right.toFixed(2), t: +r.top.toFixed(2), b: +r.bottom.toFixed(2), w: +r.width.toFixed(2), h: +r.height.toFixed(2) }; };';
+    const TXT = 'const TXT = (el) => { const rs = []; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.textContent.trim()) continue; const g = document.createRange(); g.selectNodeContents(n); rs.push(...[...g.getClientRects()].filter((x) => x.width > 0)); } return { l: Math.min(...rs.map((x) => x.left)), r: Math.max(...rs.map((x) => x.right)), t: Math.min(...rs.map((x) => x.top)), b: Math.max(...rs.map((x) => x.bottom)), lines: new Set(rs.map((x) => Math.round(x.top))).size }; };';
+    const m = (as: string, body: string): Step => ({ measure: { as, script: `(() => { ${R} ${TXT} ${body} })()` } });
+    const from = (name: string): Scene => {
+      const s = scenes.find((x) => x.name === name);
+      if (!s) throw new Error(`scene ${name} missing`);
+      return s;
+    };
+    const clone = (name: string, src: string, more: Step[], extra: Partial<Scene> = {}): Scene => {
+      const s = from(src);
+      return { ...s, name, steps: [...s.steps, ...more], ...extra };
+    };
+    const pic = `data:image/png;base64,${solidPng(256, 256, [200, 120, 60], (x, y) => (Math.hypot(x - 128, y - 100) < 50 || y > 170 ? [240, 220, 190] : [200, 120, 60])).toString('base64')}`;
+    const withPic = (chart: OrgChart): OrgChart => {
+      const cos = resolveLook({ subject: 'cos', name: 'Ada', entry: { picture: true } as never, roleDefault: chart.looks!.cos.resolved as never, picture: { exists: true, valid: true, stamp: '1-1' } });
+      return { ...chart, looks: { ...chart.looks!, cos: { ...chart.looks!.cos, resolved: cos } } };
+    };
+    const liveNone: OrgChartLive = { cos: { busy: false, handoffsWaiting: 0 }, departments: {} };
+
+    // 2: timeline rail and header chip, measured. Closed, docked open (1280), overlay (960); every date one line, centred on the rail's inner box.
+    const TL = `const rail = document.querySelector('.ds-tl-rail'); const rr = R(rail); const cs = getComputedStyle(rail);
+      const il = rr.l + parseFloat(cs.borderLeftWidth), ir = rr.r - parseFloat(cs.borderRightWidth), cx = (il + ir) / 2;
+      const periods = [...rail.querySelectorAll('.ds-tl-rail__period')].map((p) => { const t = TXT(p); const b = R(p); return { text: p.textContent, selected: p.getAttribute('aria-current') === 'true', lines: t.lines, textOffset: +((t.l + t.r) / 2 - cx).toFixed(2), pillOffset: +((b.l + b.r) / 2 - cx).toFixed(2), pillW: b.w, h: b.h }; });
+      const tg = rail.querySelector('.ds-tl-rail__toggle'); const tb = R(tg);
+      const panel = document.querySelector('.ds-tl-panel'); const pr = panel ? R(panel) : null;
+      const tab = document.querySelector('.chat-tabs [role="tab"]'); const tabR = tab ? R(tab) : null;
+      return { railW: rr.w, railBorder: [cs.borderLeftWidth, cs.borderRightWidth], innerCentre: cx, toggleOffset: +((tb.l + tb.r) / 2 - cx).toFixed(2), toggleBox: tb, periods, panelRight: pr && pr.r, panelFill: panel && getComputedStyle(panel).backgroundColor, railFill: cs.backgroundColor, chipLeft: tabR && tabR.l, chipFromRailEdge: tabR && +(tabR.l - rr.r).toFixed(2), chipFromPanelEdge: tabR && pr ? +(tabR.l - pr.r).toFixed(2) : null, ariaExpanded: tg.getAttribute('aria-expanded') };`;
+    for (const w of [1280, 960]) {
+      for (const st of ['closed', 'open']) scenes.push(clone(`hand2-timeline-${st}-${w}`, `chat-timeline-${st}-${w}`, [m('tl', TL)]));
+    }
+    // 2d at 1280 with the overlay: the chip does not move (960 open is an overlay).
+    scenes.push(clone('hand2-timeline-open-1100', 'chat-timeline-open-960', [m('tl', TL)], { width: 1100 }));
+
+    // 1: org rail gaps.
+    scenes.push(clone('hand2-rail', 'rail', [m('rail', `const tiles = [...document.querySelectorAll('.ds-org-rail__orgs .ds-org-tile'), document.querySelector('.ds-org-rail__add .ds-org-tile, .ds-org-rail__add-tile, .ds-org-rail__add')].filter(Boolean).map((e) => R(e)); const rail = R(document.querySelector('.ds-org-rail')); return { rail, tiles, gaps: tiles.slice(1).map((t, i) => +(t.t - tiles[i].b).toFixed(2)) };`)]));
+
+    // 3: banner and composer edges.
+    scenes.push(clone('hand2-banner-1280', 'hand-banner', [m('edges', `const n = document.querySelector('.ds-composer__notice, .ds-inbox-banner'); const c = document.querySelector('.ds-composer'); return { banner: n && R(n), composer: c && R(c), gap: n && c ? +(R(c).t - R(n).b).toFixed(2) : null };`)]));
+    scenes.push({ ...clone('hand2-banner-960', 'hand-banner', [m('edges', `const n = document.querySelector('.ds-composer__notice, .ds-inbox-banner'); const c = document.querySelector('.ds-composer'); return { banner: n && R(n), composer: c && R(c), gap: n && c ? +(R(c).t - R(n).b).toFixed(2) : null };`)]), width: 960, height: 760 });
+
+    // 4: side panel type and gaps (with a picture fixture so cards are real).
+    scenes.push(clone('hand2-panel', 'hand-picture-waiting', [m('panel', `const heads = [...document.querySelectorAll('.side-panel .ds-section-head')].map((h) => { const tg = h.querySelector('.ds-section-head__toggle'); const cs = getComputedStyle(tg); return { text: h.textContent.trim().slice(0, 20), box: R(h), font: cs.fontSize + '/' + cs.lineHeight + ' ' + cs.fontWeight }; }); const cards = [...document.querySelectorAll('.side-panel .ds-waiting-card')].map((c) => R(c)); const title = document.querySelector('.ds-waiting-card__title, .ds-waiting-card p'); const rows = [...document.querySelectorAll('.side-panel .ds-department-row, .side-panel [class*=dept]')].slice(0, 2).map((e) => R(e)); return { heads, cards, cardTitleFont: title && getComputedStyle(title).fontSize + '/' + getComputedStyle(title).lineHeight, gapHeadToFirstCard: +(cards[0].t - heads[0].box.b).toFixed(2), gapCardsToNextHead: +(heads[1].box.t - cards[cards.length - 1].b).toFixed(2), rows };`)]));
+
+    // 5: ticks inside the bubble.
+    scenes.push(clone('hand2-ticks', 'hand-ticks', [m('ticks', `const out = []; for (const e of document.querySelectorAll('.ds-chat-message')) { const tick = [...e.querySelectorAll('svg')].find((v) => { const r = R(v); return r.w === 16 && r.h === 10; }); if (!tick) continue; let bub = tick.parentElement; while (bub && bub !== e && getComputedStyle(bub).backgroundColor === 'rgba(0, 0, 0, 0)') bub = bub.parentElement; const bb = bub && bub !== e ? R(bub) : null; const tr = R(tick); out.push({ text: e.textContent.slice(0, 24), bubble: bb, tick: tr, rightInset: bb && +(bb.r - tr.r).toFixed(2), bottomInset: bb && +(bb.b - tr.b).toFixed(2), inside: bb ? tr.l >= bb.l && tr.r <= bb.r && tr.t >= bb.t && tr.b <= bb.b : null }); } return { rows: out, delivery: document.querySelectorAll('.ds-chat-message__delivery').length };`)]));
+
+    // 6: legend on one line, small org, 1280 x 800.
+    scenes.push(clone('hand2-legend', 'hand-chart-small', [m('legend', `const lg = document.querySelector('[class*=legend]'); const items = lg ? [...lg.children].map((c) => R(c)) : []; return { legend: lg && R(lg), rows: new Set(items.map((i) => Math.round(i.t))).size, items, view: innerHeight, chartBottom: R(document.querySelector('.ds-org-chart')).b };`)]));
+
+    // 7: skills near their users, links drawn; a skill shared with the chief of staff. Panel closed, 2x crop is taken from this scene.
+    scenes.push({ ...clone('hand2-skills-chart', 'org-chart-skills', [{ click: { selector: sel.panelToggle } }, { wait: 700 }, m('links', `const svg = [...document.querySelectorAll('.ds-org-chart svg')]; const paths = [...document.querySelectorAll('.ds-org-chart svg path, .ds-org-chart svg line, .ds-org-chart svg polyline')].map((p) => ({ cls: p.getAttribute('class'), d: (p.getAttribute('d') || p.getAttribute('points') || '').slice(0, 160), dash: getComputedStyle(p).strokeDasharray, w: getComputedStyle(p).strokeWidth })); const nodes = [...document.querySelectorAll('.ds-org-node')].map((n) => ({ t: n.textContent.slice(0, 24), box: R(n) })); const pills = [...document.querySelectorAll('.ds-org-pill')].map((n) => ({ t: n.textContent, box: R(n) })); return { nodes, pills, paths };`)]), height: 820 });
+
+    // 8/10/21: pictures and looks. The CoS has a picture; Max and Lena have icon-on-colour looks; Tia has no icon (initial).
+    const tia = chartDept('people', 'tia', 'Tia', { look: lookOf(null, 'neutral') });
+    const lookDepts: Department[] = [...departments, { id: 'people', agent: 'tia', persona: 'Tia', role: 'People' }];
+    const lookChart = withPic(chartOf([max, lena, tia]));
+    const lookView = { departments: lookDepts, waiting: waitingFull.slice(0, 2) };
+    const maxTab = tab('t1', 'max', 'Max', 'Engineering');
+    const lookThreads = {
+      [`${ORG}|cos`]: cosThread({ entries: finishedTurn }),
+      [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', { entries: [entry('m1', 'user', 'Fix the flaky test in the welcome screen.', 5 * MIN), entry('m2', 'assistant', 'Fixed. The test waited for a timer that no longer exists; I removed the wait and reran the suite: 212 passed.', 4 * MIN)] }),
+    };
+    const looksState = (): SceneState => ({ ...base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart: lookChart, live: liveNone } }, tabs: { [ORG]: [maxTab] }, threads: lookThreads }, lookView), lookPictureUrl: pic });
+    const AVATARS = `const av = [...document.querySelectorAll('.ds-avatar')].map((a) => { const f = a.querySelector('.ds-avatar__face'); const img = a.querySelector('img'); const txt = (f && f.textContent || '').trim(); const where = a.closest('.ds-waiting-card') ? 'waiting' : a.closest('.side-panel') ? 'panel' : a.closest('.ds-chat-message') ? 'chat' : a.closest('.ds-org-node') ? 'chart' : a.closest('[role=tablist], .ds-tabstrip') ? 'tabs' : a.closest('.ds-skills-row') ? 'skills' : 'other'; const b = R(a); const tb = txt && f ? TXT(f) : null; return { where, size: b.w, img: !!img, imgDraggable: img ? img.draggable : null, letter: txt, letterFits: tb ? tb.l >= b.l - 0.5 && tb.r <= b.r + 0.5 && tb.t >= b.t - 0.5 && tb.b <= b.b + 0.5 : null }; }); return { av, allImgNotDraggable: [...document.querySelectorAll('img')].filter((i) => !i.closest('.ds-chat-message__body')).every((i) => i.draggable === false) };`;
+    scenes.push({ name: 'hand2-looks-chat-cos', state: looksState(), steps: [{ waitFor: '.ds-waiting-card' }, { wait: 800 }, m('avatars', AVATARS)] });
+    scenes.push({ name: 'hand2-looks-chat-dept', state: looksState(), steps: [{ click: { selector: sel.tab, text: 'Max' } }, { waitFor: '.ds-chat-message' }, { wait: 800 }, m('avatars', AVATARS)] });
+    scenes.push({ name: 'hand2-looks-chart', state: looksState(), steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 800 }, m('avatars', AVATARS)] });
+    scenes.push({
+      name: 'hand2-looks-skills',
+      state: (() => {
+        const own = skillsState();
+        const noFork = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+        const a = (name: string, patch: Partial<OrgSkills['roles'][number]['skills'][number]> = {}): OrgSkills['roles'][number]['skills'][number] => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 380, needsTools: [], problems: [], fork: noFork, ...patch });
+        const orgSk: OrgSkills = { ...own.orgs![ORG], roles: [...own.orgs![ORG].roles.map((r) => (r.roleId === 'cos' ? { ...r, skills: [a('release-notes')] } : r.roleId === 'engineering' ? { ...r, skills: [a('release-notes'), a('pdf-tools', { ref: 'computer/pdf-tools' })] } : r)), { ...own.orgs![ORG].roles[1], roleId: 'people', displayName: 'Tia', skills: [a('release-notes')] }] };
+        return { ...looksState(), skills: { ...own, orgs: { [ORG]: orgSk } } };
+      })(),
+      steps: [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsView }, { waitFor: sel.skillsRow }, { wait: 900 }, m('avatars', AVATARS)],
+    });
+
+    // 9: launch. The sampler runs from the first byte of the page: tile count and rail geometry per animation frame.
+    scenes.push({
+      name: 'hand2-launch',
+      state: { ...base(cosThread({ entries: finishedTurn })), orgs: [orgSummary(ORG, 'ACME'), orgSummary('bolt', 'BOLT'), orgSummary('kite', 'KITE')] , views: { [ORG]: emptyView(orgSummary(ORG, 'ACME'), { departments, waiting: waitingFull.slice(0, 2) }), bolt: emptyView(orgSummary('bolt', 'BOLT')), kite: emptyView(orgSummary('kite', 'KITE')) }, tabs: { [ORG]: [], bolt: [], kite: [] } },
+      bootSample: { as: 'launch', script: `JSON.stringify({ rail: !!document.querySelector('.ds-org-rail'), orgTiles: document.querySelectorAll('.ds-org-rail__orgs .ds-org-tile').length, add: document.querySelectorAll('.ds-org-tile--add').length, title: !!document.querySelector('.ds-org-rail__title'), marker: !!document.querySelector('.ds-org-rail__orgs[data-has-active]'), topbar: !!document.querySelector('.ds-topbar'), thread: !!document.querySelector('.ds-composer'), loading: !!(document.body && /Loading/.test(document.body.textContent || '')) })` },
+      steps: [{ waitFor: '.ds-org-tile' }, { wait: 800 }],
+    });
+
+    // 11 + 13: org switch. Marker transform and the department list per frame, plus frames.
+    const bolt2 = orgSummary('bolt', 'BOLT');
+    const kite2 = orgSummary('kite', 'KITE');
+    const nora = chartDept('legal', 'nora', 'Nora', { workers: [], look: lookOf('scale', 'neutral') });
+    const otto = chartDept('finance', 'otto', 'Otto', { workers: [], look: lookOf('wallet', 'neutral') });
+    const pia = chartDept('marketing', 'pia', 'Pia', { workers: [reader], look: lookOf('megaphone', 'pink') });
+    const boltDepts: Department[] = [{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'finance', agent: 'otto', persona: 'Otto', role: 'Finance' }, { id: 'marketing', agent: 'pia', persona: 'Pia', role: 'Marketing' }];
+    const switchState = (): SceneState => ({
+      ...base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart: chartOf([max, lena]), live: liveNone }, bolt: { chart: chartOf([nora, otto, pia]), live: liveNone }, kite: { chart: chartOf([max]), live: liveNone } } }, { departments, waiting: waitingFull.slice(0, 2) }),
+      orgs: [orgSummary(ORG, 'ACME'), bolt2, kite2],
+      views: { ...base(cosThread()).views, bolt: emptyView(bolt2, { departments: boltDepts, waiting: waitingFull.slice(0, 1).map((w) => ('code' in w ? { ...w, code: w.code.replace('ACME-', 'BOLT-') } : w)) }), kite: emptyView(kite2, { departments: departments.slice(0, 1) }) },
+      threads: { [`${ORG}|cos`]: cosThread({ entries: finishedTurn }), 'bolt|cos': cosThread({ orgId: 'bolt', entries: finishedTurn.slice(0, 2) }), 'kite|cos': cosThread({ orgId: 'kite', entries: [] }) },
+      tabs: { [ORG]: [], bolt: [], kite: [] },
+    });
+    const SWITCH = `JSON.stringify({ marker: getComputedStyle(document.querySelector('.ds-org-rail__orgs'), '::before').transform, idx: getComputedStyle(document.querySelector('.ds-org-rail__orgs')).getPropertyValue('--_active-index'), dept: [...document.querySelectorAll('.side-panel .ds-section-head')].map((h) => h.textContent.trim()).join('|') + '#' + [...document.querySelectorAll('.side-panel [class*=department] [class*=name], .side-panel [class*=dept] [class*=name]')].map((x) => x.textContent).join(','), deptText: (document.querySelector('.side-panel')||{}).innerText && document.querySelector('.side-panel').innerText.replace(/\\s+/g, ' ').slice(0, 400), thread: document.querySelectorAll('.ds-chat-message').length })`;
+    scenes.push({
+      name: 'hand2-org-switch',
+      state: switchState(),
+      steps: [{ waitFor: sel.composer }, { wait: 600 }, { snap: 'f0' }, { sampleStart: { as: 'switch', script: SWITCH } }, { click: { selector: sel.orgIcon, index: 1 } }, { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 700 }, { sampleStop: 'switch' }, { snap: 'f4' }],
+    });
+
+    // 12: fold close. Frames and the position of the next heading per frame.
+    const FOLD = `JSON.stringify([...document.querySelectorAll('.side-panel .ds-section-head')].map((h) => Math.round(h.getBoundingClientRect().top * 10) / 10))`;
+    scenes.push({
+      name: 'hand2-fold',
+      state: { ...base(cosThread({ entries: finishedTurn }), {}, { departments, waiting: waitingFull.slice(0, 2) }) },
+      steps: [{ waitFor: '.ds-waiting-card' }, { wait: 600 }, { snap: 'open' }, { sampleStart: { as: 'fold', script: FOLD } }, { click: { selector: '.side-panel .ds-section-head__toggle', index: 0 } }, { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 700 }, { sampleStop: 'fold' }, { snap: 'closed' }],
+    });
+    scenes.push({
+      name: 'hand2-fold-reopen-top',
+      state: { ...base(cosThread({ entries: finishedTurn }), {}, { departments, waiting: waitingFull.slice(0, 2) }) },
+      steps: [{ waitFor: '.ds-waiting-card' }, { click: { selector: '.side-panel .ds-section-head__toggle', index: 0 } }, { wait: 700 }, { snap: 'closed' }, { sampleStart: { as: 'fold', script: FOLD } }, { click: { selector: '.side-panel .ds-section-head__toggle', index: 0 } }, { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 700 }, { sampleStop: 'fold' }, { snap: 'open' }],
+    });
+    scenes.push({
+      name: 'hand2-fold-reopen',
+      state: { ...base(cosThread({ entries: finishedTurn }), {}, { departments, waiting: waitingFull.slice(0, 2) }) },
+      steps: [{ waitFor: '.ds-waiting-card' }, { click: { selector: '.side-panel .ds-section-head__toggle', index: 1 } }, { wait: 700 }, { snap: 'closed' }, { sampleStart: { as: 'fold', script: FOLD } }, { click: { selector: '.side-panel .ds-section-head__toggle', index: 1 } }, { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 700 }, { sampleStop: 'fold' }, { snap: 'open' }],
+    });
+
+    // 15: a skill opened from the org chart has "Back to the org". 19: the skills list appears in its final order.
+    const skFrom = (): SceneState => {
+      const own = skillsState();
+      const noFork = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+      const a = (name: string, patch: Partial<OrgSkills['roles'][number]['skills'][number]> = {}): OrgSkills['roles'][number]['skills'][number] => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 380, needsTools: [], problems: [], fork: noFork, ...patch });
+      const intake = a('intake', { ref: 'plugin/ceo-of-agents/intake', kind: 'plugin', fork: undefined });
+      const orgSk: OrgSkills = { ...own.orgs![ORG], roles: own.orgs![ORG].roles.map((r) => (r.roleId === 'cos' ? { ...r, skills: [intake, a('meeting-notes')] } : r.roleId === 'engineering' ? { ...r, skills: [intake, a('release-notes')] } : r)) };
+      const rn = skillView(`org:${ORG}`, 'release-notes', 'Turn merged changes into plain release notes.');
+      return {
+        ...base(cosThread({ entries: finishedTurn }), { skills: { ...own, bySource: { ...own.bySource, [`org:${ORG}`]: { sourceId: `org:${ORG}`, skills: [brandCopy, rn] } }, orgs: { [ORG]: orgSk }, details: { ...own.details, [`org:${ORG}|release-notes`]: { skill: rn, bodyTruncated: false, frontmatter: [{ key: 'name', value: 'release-notes' }], body: '# Release notes\n\nTurn merged changes into plain release notes.\n' } } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: liveNone } } }, { departments, waiting: waitingFull.slice(0, 2) }),
+      };
+    };
+    scenes.push({
+      name: 'hand2-skill-from-org',
+      state: skFrom(),
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }, { snap: 'chart' }, { click: { selector: '.ds-org-pill', text: 'release-notes' } }, { waitFor: '.ds-skill' }, { wait: 600 }, { snap: 'detail' }, m('back', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), back: [...document.querySelectorAll('button, a')].filter((b) => /Back/i.test(b.textContent + ' ' + (b.getAttribute('aria-label') || ''))).map((b) => ({ text: b.textContent.trim(), box: R(b) })) };`), { click: { selector: 'button', text: 'Back to app' } }, { wait: 700 }, { snap: 'after-back' }, m('after', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), chat: !!document.querySelector('.ds-composer') };`)],
+    });
+    scenes.push({
+      name: 'hand2-skills-list',
+      state: skFrom(),
+      steps: [{ sampleStart: { as: 'list', script: `JSON.stringify({ firstRowY: (() => { const r = document.querySelector('.ds-skills-row'); return r ? Math.round(r.getBoundingClientRect().top * 10) / 10 : null; })(), rows: [...document.querySelectorAll('.ds-skills-row')].map((r) => r.querySelector('.ds-skills-row__name') ? r.querySelector('.ds-skills-row__name').textContent : (r.className.includes('skeleton') ? '~' : '?')) })` } }, { click: { selector: sel.skillsButton } }, { snap: 'f1' }, { snap: 'f2' }, { waitFor: sel.skillsRow }, { snap: 'f3' }, { wait: 800 }, { sampleStop: 'list' }, { snap: 'final' }],
+    });
+
+    // 16 / 17: the tab row at 1280, 960 and 760, a department tab selected: the pill wraps label + close; the hand-over button at the right end.
+    const manyTabs = (): SceneState => ({
+      ...base(cosThread({ entries: finishedTurn }), {
+        tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design and brand'), tab('t3', 'nora', 'Nora', 'Legal')] },
+        threads: { [`${ORG}|cos`]: cosThread({ entries: finishedTurn }), [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', { entries: [entry('m1', 'user', 'Fix the flaky test.', 3 * MIN), entry('m2', 'assistant', 'Fixed and rerun: 212 passed.', 2 * MIN)] }), [`${ORG}|tab:t2`]: tabThread('t2', 'Lena', 'Design and brand', {}), [`${ORG}|tab:t3`]: tabThread('t3', 'Nora', 'Legal', {}) },
+      }),
+    });
+    const TABS = `const pills = [...document.querySelectorAll('.thread-head [role="tab"], .chat-tabs [role="tab"]')].map((p) => { const lab = p.querySelector('.ds-tab__label'); const cl = p.querySelector('.ds-tab__close'); const pr = R(p); const lr = lab && R(lab); const tl = lab && TXT(lab); const cr = cl && R(cl); return { text: p.textContent.trim(), selected: p.getAttribute('aria-selected') === 'true', pill: pr, label: lr, textBox: tl && { l: tl.l, r: tl.r }, close: cr, labelInside: lr ? lr.l >= pr.l - 0.5 && lr.r <= pr.r + 0.5 : null, closeInside: cr ? cr.l >= pr.l - 0.5 && cr.r <= pr.r + 0.5 && cr.t >= pr.t - 0.5 && cr.b <= pr.b + 0.5 : null, padLeft: lr ? +(lr.l - pr.l).toFixed(1) : null, padRight: cr ? +(pr.r - cr.r).toFixed(1) : null, gap: lr && cr ? +(cr.l - lr.r).toFixed(1) : null }; });
+      const head = document.querySelector('.thread-head') || document.querySelector('.chat-tabs'); const hb = R(head); const btn = [...document.querySelectorAll('.thread-head button, .chat-tabs button, .chat-tabs ~ * button')].filter((b) => /hand/i.test(b.textContent + (b.getAttribute('aria-label') || ''))).map((b) => ({ text: b.textContent.trim(), box: R(b) })); const strip = document.querySelector('.ds-tabstrip'); return { head: hb, strip: strip && R(strip), pills, btn, overflowX: document.documentElement.scrollWidth > innerWidth };`;
+    const PILL = `JSON.stringify((() => { const ind = document.querySelector('.ds-tabs__indicator'); const wrap = document.querySelector('.ds-tab-wrap.is-selected') || document.querySelector('.ds-tab[aria-selected="true"]'); if (!wrap) return null; const w = wrap.getBoundingClientRect(); const i = ind ? ind.getBoundingClientRect() : null; const f = (n) => Math.round(n * 100) / 100; return { slide: ind && ind.parentElement.getAttribute('data-slide'), wrap: [f(w.left), f(w.width), f(w.height)], ind: i && [f(i.left), f(i.width), f(i.height)], dW: i && f(i.width - w.width), dL: i && f(i.left - w.left), fonts: document.fonts.status }; })())`;
+    for (const [w, h] of [[1280, 820], [960, 760]] as const) {
+      scenes.push({ name: `hand2-tabs-${w}`, state: manyTabs(), width: w, height: h, steps: [{ waitFor: sel.tab }, { sampleStart: { as: 'pill', script: PILL } }, { click: { selector: sel.tab, text: 'Max', index: 0 } }, { waitFor: '.ds-chat-message' }, { snap: 'f1' }, { wait: 700 }, { sampleStop: 'pill' }, { snap: 'shot' }, m('tabs', TABS)] });
+    }
+
+    // 18: chapter title swap. Scroll the chat across a chapter boundary; sample the sticky line (box and text) per frame, plus frames.
+    scenes.push({
+      ...clone('hand2-topic-swap', 'chat-timeline-closed-1280', []),
+      steps: [...from('chat-timeline-closed-1280').steps, { sampleStart: { as: 'topic', script: `JSON.stringify((() => { const t = document.querySelector('.thread-topic'); if (!t) return null; const r = t.getBoundingClientRect(); const l = t.querySelector('.ds-topic-line'); const lr = l && l.getBoundingClientRect(); return { t: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10, line: l && l.className, lt: lr && Math.round(lr.top * 10) / 10, lh: lr && Math.round(lr.height * 10) / 10, text: t.innerText.replace(/\\s+/g, ' ').trim() }; })())` } }, { snap: 'f0' }, m('scroll', `const b = document.querySelector('.thread-body'); const marks = [...document.querySelectorAll('[class*=chapter], [class*=day-divider], .ds-day-divider')].map((e) => e.getBoundingClientRect().top + b.scrollTop); b.scrollTop = b.scrollTop - Math.min(b.clientHeight * 0.9, 600); return { scrollTop: b.scrollTop, marks: marks.length };`), { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 800 }, { sampleStop: 'topic' }, { snap: 'f4' }],
+    });
+
+    // 20: skill detail: headings and the "Show as text" toggle.
+    scenes.push(clone('hand2-skill-detail', 'skills-detail', [
+      m('detail', `const hs = [...document.querySelectorAll('.ds-skill__h, .ds-skill__section > h2, .ds-skill__section > h3, .ds-skill h2, .ds-skill h3')].map((h) => ({ text: h.textContent.trim().slice(0, 30), box: R(h), tb: TXT(h) })); const tg = document.querySelector('.ds-skill__toggle'); const content = hs.find((h) => /^Content/i.test(h.text)); const tbx = tg && R(tg); const tt = tg && TXT(tg); return { hs: hs.map((h) => ({ text: h.text, t: h.box.t, b: h.box.b, h: h.box.h })), toggle: tg && { text: tg.textContent.trim(), box: tbx, textCentreY: +((tt.t + tt.b) / 2).toFixed(2) }, contentCentreY: content ? +((content.tb.t + content.tb.b) / 2).toFixed(2) : null };`),
+      m('md', `const body = [...document.querySelectorAll('h1, h2, h3, h4')].filter((h) => !h.closest('.ds-skill__section > h2') && h.textContent.trim() === 'Brand review'); const out = body.map((h) => { const cs = getComputedStyle(h); const prev = h.previousElementSibling, next = h.nextElementSibling; h.scrollIntoView({ block: 'center' }); const hb = R(h); const par = h.parentElement; const first = par.firstElementChild === h; const tg = document.querySelector('.ds-skill__toggle'); const nx = next && R(next); return { tag: h.tagName, font: cs.fontSize + '/' + cs.lineHeight + ' ' + cs.fontWeight, marginTop: cs.marginTop, marginBottom: cs.marginBottom, box: hb, isFirstChild: first, gapPrev: prev ? +(hb.t - R(prev).b).toFixed(2) : null, gapNext: nx ? +(nx.t - hb.b).toFixed(2) : null, nextTag: next && next.tagName, nextFont: next && getComputedStyle(next).fontSize + '/' + getComputedStyle(next).lineHeight, textH: TXT(h).b - TXT(h).t, parentClass: par.className }; }); return { count: out.length, headings: out };`),
+      { wait: 300 }, { snap: 'markdown' },
+    ]));
+
+    // 22: usage chips: session, weekly, per model.
+    const usageAll: PlanUsage = {
+      status: 'allowed', limitType: 'five_hour', resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), at: new Date().toISOString(),
+      windows: [
+        { key: 'five_hour', utilization: 0.18, resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), status: 'allowed' },
+        { key: 'seven_day', utilization: 0.42, resetsAt: new Date(Date.now() + 76 * 3_600_000).toISOString(), status: 'allowed' },
+        { key: 'seven_day_opus', utilization: 0.64, resetsAt: new Date(Date.now() + 76 * 3_600_000).toISOString(), status: 'allowed' },
+        { key: 'seven_day_sonnet', utilization: 0.12, resetsAt: new Date(Date.now() + 76 * 3_600_000).toISOString(), status: 'allowed' },
+      ],
+    };
+    for (const [w, h] of [[1280, 820], [960, 760]] as const) {
+      scenes.push({ name: `hand2-usage-${w}`, state: { ...base(cosThread({ entries: finishedTurn })), usage: usageAll }, width: w, height: h, steps: [{ waitFor: '.ds-usage-chip' }, { wait: 500 }, m('usage', `const chips = [...document.querySelectorAll('.ds-usage-chip__chip')].map((c) => ({ text: c.textContent.trim(), box: R(c) })); const bar = document.querySelector('.ds-topbar'); return { chips, count: chips.length, bar: bar && R(bar), overflow: chips.length ? chips[chips.length - 1].box.r > innerWidth : null };`)] });
+    }
+
+    // 23: Model / Effort / Mode selects: the gap between the value text and its chevron, and chevron to the right edge. The text end is measured with a canvas (a native select gives no text box).
+    const SELECTS = `const cv = document.createElement('canvas').getContext('2d'); return [...document.querySelectorAll('.ds-select--quiet')].filter((e) => e.matches('.ds-select') || !e.closest('.ds-select')).map((s) => { const c = s.matches('select') ? s : s.querySelector('select'); const ch = s.querySelector('.ds-select__chevron'); const cs = getComputedStyle(c); cv.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; const txt = c.options[c.selectedIndex].text; const cb = R(c); const textR = cb.l + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) + cv.measureText(txt).width; const chr = ch ? R(ch) : null; return { text: txt, box: cb, padL: cs.paddingLeft, padR: cs.paddingRight, textRight: +textR.toFixed(2), chevron: chr, gapTextToChevron: chr ? +(chr.l - textR).toFixed(2) : null, chevronToEdge: chr ? +(cb.r - chr.r).toFixed(2) : null }; });`;
+    for (const w of [1280, 960]) scenes.push({ name: `hand2-selects-${w}`, state: thread(cosThread({ entries: finishedTurn, permissionMode: 'acceptEdits' })), width: w, height: w === 1280 ? 820 : 760, steps: [{ waitFor: '.ds-select--quiet' }, { wait: 500 }, m('selects', SELECTS), { snap: 'shot' }] });
+
+    // 22: usage chips: a full reading, then a reading with only one window, then an empty one, then a failed refresh click; chips counted after each.
+    const stamp = (windows: PlanUsage['windows']): PlanUsage => ({ ...usageAll, windows, at: new Date().toISOString() });
+    const countStep = (as: string): Step => m(as, `const chips = [...document.querySelectorAll('.ds-usage-chip__chip')].map((c) => ({ text: c.textContent.trim(), box: R(c) })); return { count: chips.length, chips };`);
+    scenes.push({
+      name: 'hand2-usage-updates',
+      state: { ...base(cosThread({ entries: finishedTurn })), usage: usageAll, usageRefresh: 'failed' },
+      steps: [
+        { waitFor: '.ds-usage-chip' }, { wait: 500 }, countStep('c1-full'), { snap: 'c1-full' },
+        { emit: { type: 'usage', usage: stamp([usageAll.windows[2]]) } }, { wait: 300 }, countStep('c2-model-only'), { snap: 'c2-model-only' },
+        { emit: { type: 'usage', usage: stamp([usageAll.windows[0]]) } }, { wait: 300 }, countStep('c3-session-only'),
+        { emit: { type: 'usage', usage: stamp([]) } }, { wait: 300 }, countStep('c4-empty'), { snap: 'c4-empty' },
+        { click: { selector: '.ds-usage-chip__chip', index: 0 } }, { wait: 600 }, countStep('c5-failed-refresh'), { snap: 'c5-failed-refresh' },
+      ],
+    });
+  }
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
   for (const s of scenes) {

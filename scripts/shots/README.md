@@ -188,3 +188,4 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `chat-timeline-weeks-1280`, `chat-timeline-weeks-960` | Timeline panel with November opened as weeks and "and 3 more topics" (docked at 1280, floating at 960) |
 | `usage-stale-1280`, `usage-stale-960` | Top bar usage chips (normal look) after a refresh click that fails (`usageRefresh: 'failed'`) |
 | `look-icon`, `look-colour`, `look-picture-crop` | Change look dialog for Max, one tab each; the crop scene drops an 800 x 600 picture on the Picture tab. Run with `SHOTS_WIDTH=960` for the narrow variant |
+| `hand2-*` | Review scenes with measurements and motion frames: a `measure` step writes `<scene>-<name>.json` (DOM boxes), `snap` writes `<scene>-<label>.png`, `sampleStart` / `sampleStop` and `bootSample` write per-frame rows. Run them without `REDUCED` to see motion |
