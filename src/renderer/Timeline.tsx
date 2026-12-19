@@ -97,7 +97,7 @@ function topicRows(topic: TopicData, ctx: RowsCtx): ReactNode[] {
   ];
   if (earlier) {
     rows.push(
-      <li key={`r-${topic.id}`}>
+      <li key={`r-${topic.id}`} className="tl-resumed">
         <LinkButton type="button" data-fk={`r:${topic.id}`} aria-label={t('timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
           {t('timeline.resumedFrom', { title: earlier.title })}
         </LinkButton>
