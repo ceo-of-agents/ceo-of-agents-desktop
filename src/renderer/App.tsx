@@ -8,7 +8,7 @@ import { countAsks } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
-import { NO_DISPATCHES, runningCount, tabHasRunningDispatches } from './dispatch-logic';
+import { NO_DISPATCHES, resolveDispatches, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
@@ -37,7 +37,6 @@ import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
 import { itemOwnerView } from './item-owner';
 import { LooksContext } from './look-context';
-import { useCeoPictureFallback } from './ceo-look';
 import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
@@ -345,7 +344,8 @@ export function App() {
   };
 
   // Ended dispatches leave the list once the user has seen the chief of staff's report (see dispatch-logic.ts).
-  const dispatches = data?.dispatches ?? NO_DISPATCHES;
+  // A row saved by the last run shows only when its department is one of this org's now (named as it is now).
+  const dispatches = useMemo(() => resolveDispatches(data?.dispatches ?? NO_DISPATCHES, data?.view?.departments ?? []), [data?.dispatches, data?.view?.departments]);
   // The full view of one running-work line: the dispatch's id and the last copy seen (an ended helper leaves the list while the view is open). Closed on any org change.
   const [dispatchView, setDispatchView] = useState<{ orgId: string; dispatch: Dispatch } | null>(null);
   useEffect(() => setDispatchView(null), [orgId]);
@@ -420,19 +420,18 @@ export function App() {
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
   // Avatar of a waiting item: only from structured attribution on its decision card; no chart or no owner: none.
   const ownerOf = useCallback((item: WaitingItem) => itemOwnerView(item, chart, cosName), [chart, cosName]);
-  const ceoPicture = useCeoPictureFallback(orgId, state.orgs.map((o) => o.id), chart?.looks?.ceo.resolved);
   const chatAvatars: ChatAvatars | undefined = useMemo(() => {
     if (!chart) return undefined;
     const dept = chatTab ? chart.departments.find((d) => d.agent === chatTab.agent) : undefined;
     return {
-      you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: ceoPicture?.look ?? chart.looks?.ceo.resolved, target: { kind: 'ceo' }, ...(ceoPicture ? { pictureOrg: ceoPicture.orgId } : {}) },
+      you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: chart.looks?.ceo.resolved, target: { kind: 'ceo' } },
       departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, name: d.displayName, look: d.look })),
       self: chatTab
         ? { name: chatTab.persona, look: dept?.look, target: dept ? { kind: 'department', id: dept.id } : undefined }
         : { name: cosName, look: chart.looks?.cos.resolved, target: { kind: 'cos' } },
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- uiLang: the CEO's fallback name is interface text
-  }, [chart, chatTab, cosName, uiLang, ceoPicture]);
+  }, [chart, chatTab, cosName, uiLang]);
 
   // Arrow keys, Home and End move between tabs: the strip does it and reports the new tab through `onValueChange`.
   const focusStrip = () => requestAnimationFrame(() => stripRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
@@ -933,6 +932,7 @@ export function App() {
         open={skillsOpen}
         data={skillsData}
         target={skillsTarget}
+        originOrgName={orgSummary?.name}
         onOpenRole={(id, roleId) => setRolePanel({ orgId: id, roleId })}
         onClose={() => setSkillsOpen(false)}
         onNotify={notifySkills}

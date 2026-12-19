@@ -1,6 +1,6 @@
 // Pure logic of the department liveness feature: what a dispatch says in a line, in a node, in a tooltip, and when an
 // ended dispatch counts as seen. No DOM, no clock of its own (the caller passes `nowMs`).
-import type { Dispatch, DispatchState } from '../shared/types';
+import type { Department, Dispatch, DispatchState } from '../shared/types';
 import { formatDuration } from '../shared/duration';
 import { t, tn } from '../shared/strings';
 
@@ -26,6 +26,25 @@ export const threadOfDispatch = (d: Dispatch): string => d.by?.threadId ?? 'cos'
  * the ones made in its own chat (`by`), whatever agent they ran.
  */
 export const dispatchesOfDepartment = (list: Dispatch[], departmentId: string): Dispatch[] => list.filter((d) => (d.by ? d.by.departmentId === departmentId : d.departmentId === departmentId));
+
+/**
+ * The dispatches that can be shown for this org's departments: one tied to a department (its own or the chat it was made in) that
+ * is not one of them is dropped, and the persona is the department's current name. Helpers (no department) stay as they are.
+ */
+export function resolveDispatches(list: Dispatch[], departments: Department[]): Dispatch[] {
+  const out: Dispatch[] = [];
+  for (const d of list) {
+    const id = d.by ? d.by.departmentId : d.departmentId;
+    if (id === null) {
+      out.push(d);
+      continue;
+    }
+    const dep = departments.find((x) => x.id === id);
+    if (!dep) continue;
+    out.push(!d.by && d.name !== dep.persona ? { ...d, name: dep.persona } : d);
+  }
+  return out;
+}
 
 /** The running helpers of the chief of staff (a dispatch without a department, not made in a department chat). Ended helpers are never shown. */
 export const runningHelpers = (list: Dispatch[]): Dispatch[] => list.filter((d) => d.departmentId === null && !d.by && isRunning(d));

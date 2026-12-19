@@ -27,6 +27,8 @@ interface Props {
   target?: SkillsTarget | null;
   /** "Open <role>'s skills": the role Skills panel. */
   onOpenRole?(orgId: string, roleId: string): void;
+  /** The org view the skill was opened from (the org chart or the role panel): the detail's Back button names it. */
+  originOrgName?: string;
 }
 
 /**
@@ -47,7 +49,7 @@ type Tab = 'list' | 'discover';
 
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
-function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpenRole }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpenRole, originOrgName }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
@@ -192,7 +194,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
         <div className="skills-frame" role="dialog" aria-modal="true" aria-label={t('skills.heading')}>
           <header className="skills-frame-strip">
             <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={editing ? () => leaveEditorRef.current?.() : goBack}>
-              {editing ? t('skills.edit.back') : route.from === 'app' ? t('view.back') : t('skills.back.all')}
+              {editing ? t('skills.edit.back') : route.from === 'app' ? (originOrgName ? t('skills.back.org', { name: originOrgName }) : t('skills.back.plain')) : t('skills.back.all')}
             </Button>
             <h2>{t('skills.heading')}</h2>
           </header>

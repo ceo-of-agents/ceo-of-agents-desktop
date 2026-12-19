@@ -300,10 +300,11 @@ describe('the detail', () => {
   it('a skill opened from the org view goes back to the org view (Back and Escape close the view); from the list it says "All skills"', async () => {
     const data = makeData();
     const key = data.items.find((i) => i.skill.name === 'brand-review')!.key;
-    act(() => root.render(<SkillsView open data={data} target={{ nonce: 1, key }} onClose={close as never} onNotify={notify as never} onCreateOrg={createOrg as never} />));
+    act(() => root.render(<SkillsView open data={data} target={{ nonce: 1, key }} originOrgName="Acme" onClose={close as never} onNotify={notify as never} onCreateOrg={createOrg as never} />));
     await flush();
     expect(buttonByText('All skills')).toBeUndefined();
-    click(buttonByText('Back to app'));
+    expect(buttonByText('Back to app')).toBeUndefined();
+    click(buttonByText('Back to Acme'));
     expect(close).toHaveBeenCalledTimes(1);
     act(() => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

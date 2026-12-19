@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Dispatch } from '../../src/shared/types';
 import {
-  ACK_AFTER_MS, SHOW_ENDED_MS, dispatchPanelText, dispatchPanelWords, dispatchSummary, helpersPanelHeader, nextHideDelayMs, railBusyText, runningCount, scheduleHide, shownHelpers, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchText, dispatchTip, dispatchTipLines,
+  ACK_AFTER_MS, SHOW_ENDED_MS, dispatchPanelText, dispatchPanelWords, dispatchSummary, helpersPanelHeader, nextHideDelayMs, railBusyText, resolveDispatches, runningCount, scheduleHide, shownHelpers, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchText, dispatchTip, dispatchTipLines,
   dispatchWords, helpersNodeDispatch, nextAckDelayMs, runningHelpers, syncAckMemory, tabHasRunningDispatches, type AckContext,
 } from '../../src/renderer/dispatch-logic';
 import { initialState, reducer, type AppState } from '../../src/renderer/logic';
@@ -366,5 +366,22 @@ describe('rail busy text', () => {
     expect(railBusyText(0)).toBe('');
     expect(railBusyText(1)).toBe('1 task working');
     expect(railBusyText(3)).toBe('3 tasks working');
+  });
+});
+
+describe('resolveDispatches (rows restored from the last run)', () => {
+  const deps = [{ id: 'engineering', agent: 'max', persona: 'Mike', role: 'Engineering' }];
+  it('names a resolved row as the department is now', () => {
+    expect(resolveDispatches([d('a', { state: 'unknown', name: 'unknown' })], deps)[0]?.name).toBe('Mike');
+  });
+  it('drops a row whose department is not one of the org\'s', () => {
+    expect(resolveDispatches([d('a', { departmentId: 'gone', state: 'unknown' })], deps)).toEqual([]);
+    expect(resolveDispatches([d('b', { by: { threadId: 'tab:1', departmentId: 'gone', name: 'X' } })], deps)).toEqual([]);
+    expect(resolveDispatches([d('c')], [])).toEqual([]);
+  });
+  it('keeps helpers and rows of a chat whose agent is no department', () => {
+    const helper = d('h', { departmentId: null, name: 'worker' });
+    const sub = d('s', { by: { threadId: 'tab:1', departmentId: null, name: 'X' } });
+    expect(resolveDispatches([helper, sub], deps)).toEqual([helper, sub]);
   });
 });

@@ -79,17 +79,6 @@ export function clockTime(iso: string | null): string {
   return formatTime24(d);
 }
 
-/** "just now", "2 min ago", "3 h ago": how long ago the org was read (older than a day: the time of day). */
-export function readAgo(iso: string | null, nowMs: number): string {
-  const at = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(at)) return '';
-  const minutes = Math.max(0, Math.floor((nowMs - at) / 60_000));
-  if (minutes < 1) return t('orgchart.ago.now');
-  if (minutes < 60) return t('orgchart.ago.minutes', { count: minutes });
-  if (minutes < 24 * 60) return t('orgchart.ago.hours', { count: Math.floor(minutes / 60) });
-  return clockTime(iso);
-}
-
 /** The words and callbacks every state of the chart shares. */
 function chartText(p: OrgChartProps & { onBack?(): void }, cosName: string) {
   return {
@@ -298,7 +287,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     { id: 'handoff', sample: <Icon name="transfer" size={12} />, text: t('orgchart.legend.handoff', { cosName }) },
     { id: 'helpers', sample: <OrgDashedPillSample />, text: t('orgchart.legend.helpers') },
     ...(chart.readAt
-      ? [{ id: 'read', text: <Tooltip content={`${p.orgPath}/org.yaml`}><span>{t('orgchart.updated', { time: readAgo(chart.readAt, Date.now()) })}</span></Tooltip> }]
+      ? [{ id: 'read', text: <Tooltip content={`${p.orgPath}/org.yaml`}><span>{t('orgchart.updated', { time: clockTime(chart.readAt) })}</span></Tooltip> }]
       : []),
   ];
   const fileProblems = chart.looks?.fileProblems ?? [];
