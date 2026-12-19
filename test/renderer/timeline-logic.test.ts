@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildTimeline } from '../../src/shared/timeline';
-import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop, planJump, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
+import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop, planJump, railPress, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
 import { isMac } from '../../src/renderer/platform';
 
 describe('timelineMode', () => {
@@ -107,5 +107,16 @@ describe('jump maths', () => {
   it('moves once and instantly under reduced motion', () => {
     expect(planJump({ current: 0, targetOffset: 5000, lineShown: true, reducedMotion: true })).toEqual({ first: null, top: 4940, behavior: 'auto' });
     expect(planJump({ current: 0, targetOffset: 1000, lineShown: false, reducedMotion: true })).toEqual({ first: null, top: 976, behavior: 'auto' });
+  });
+});
+
+describe('railPress', () => {
+  it('does nothing for a press on the empty column, open or closed', () => {
+    expect(railPress(undefined, false)).toEqual({ kind: 'none' });
+    expect(railPress(undefined, true)).toEqual({ kind: 'none' });
+  });
+  it('a date opens the closed panel at that period, and takes the open panel there', () => {
+    expect(railPress('w-2026-01-05', false)).toEqual({ kind: 'open', periodId: 'w-2026-01-05' });
+    expect(railPress('w-2026-01-05', true)).toEqual({ kind: 'goto', periodId: 'w-2026-01-05' });
   });
 });

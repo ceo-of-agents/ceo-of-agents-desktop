@@ -19,7 +19,7 @@ import type { ThreadEntry } from '../shared/types';
 import type { BackfillPass } from './chapter-logic';
 import { isMac } from './platform';
 import { FOCUSABLE, trapIndex } from './ui/hooks';
-import { autoOpenChild, chainFor, defaultOpenIds, openStateOf } from './timeline-logic';
+import { autoOpenChild, chainFor, defaultOpenIds, openStateOf, railPress } from './timeline-logic';
 import type { TimelinePanel as PanelState } from './useTimelinePanel';
 
 /** The search box of the panel; focus it with `focusTimelineSearch`. */
@@ -236,7 +236,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
 
   // Opening the panel opens the rows that hold the topic in view (and the period a column button asked for), then scrolls there.
   const handled = useRef(-1);
-  const [pending, setPending] = useState<{ periodId: string | null; slug: string | null } | null>(null);
+  const [pending, setPending] = useState<{ periodId: string | null; slug: string | null; select: boolean } | null>(null);
   const { open: panelOpen, request } = panel;
   useLayoutEffect(() => {
     if (!panelOpen || nodes.length === 0 || request.nonce === handled.current) return;
@@ -249,7 +249,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
       const child = top ? autoOpenChild(top) : null;
       if (child) st.open.add(child);
     }
-    setPending({ periodId: request.periodId, slug: chain.ids.length > 0 ? inViewSlug : null });
+    setPending({ periodId: request.periodId, slug: chain.ids.length > 0 ? inViewSlug : null, select: !request.focusSearch });
   }, [panelOpen, request, nodes, chain, inViewSlug, st]);
   useLayoutEffect(() => {
     if (!pending) return;
@@ -258,7 +258,12 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
     if (!panelEl) return;
     const find = (attr: 'nodeId' | 'topicId', value: string): HTMLElement | undefined =>
       Array.from(panelEl.querySelectorAll<HTMLElement>(attr === 'nodeId' ? '[data-node-id]' : '[data-topic-id]')).find((el) => el.dataset[attr] === value);
-    if (pending.periodId) find('nodeId', pending.periodId)?.scrollIntoView({ block: 'start' });
+    if (pending.periodId) {
+      const row = find('nodeId', pending.periodId);
+      row?.scrollIntoView({ block: 'start' });
+      // A date pressed while the panel was open: the period is selected (its row takes focus), no cursor in the search box.
+      if (pending.select) row?.querySelector<HTMLElement>('.ds-section-head__toggle')?.focus({ preventScroll: true });
+    }
     else if (pending.slug) find('topicId', pending.slug)?.scrollIntoView({ block: 'center' });
   }, [pending]);
 
@@ -490,7 +495,12 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
         panelId={panelId}
         open={panel.open}
         onKeyDownCapture={onRailKey}
-        onOpen={(periodId) => panel.openPanel(periodId, true)}
+        // Only a date button acts (the empty column does not): closed, it opens the panel at that period; open, it takes the panel there and keeps it open.
+        onOpen={(periodId) => {
+          const press = railPress(periodId, panel.open);
+          if (press.kind === 'open') panel.openPanel(press.periodId, true);
+          else if (press.kind === 'goto') panel.openPanel(press.periodId, false);
+        }}
         onToggle={() => (panel.open ? panel.closePanel() : panel.openPanel(undefined, true))}
       />
       {panel.open && (

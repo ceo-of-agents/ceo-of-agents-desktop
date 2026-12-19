@@ -26,6 +26,12 @@ describe('dsAvatarOf resolves the full look: picture, else icon on its colour, e
     expect(a.icon).toBeUndefined();
     expect(isValidElement(a.iconNode)).toBe(true);
   });
+  it('a placeholder "?" in the look is replaced by the initials of the name (a department with no icon never shows "?")', () => {
+    expect(dsAvatarOf(look({ kind: 'initials', icon: null, initials: '?' }), dept, undefined, 'Max Power').initials).toBe('MP');
+    expect(dsAvatarOf(look({ kind: 'initials', icon: null, initials: '' }), dept, undefined, 'Nora').initials).toBe('NO');
+    expect(dsAvatarOf(look({ kind: 'initials', icon: null, initials: '?' }), { kind: 'cos' }, undefined, 'Ada').initials).toBe('A');
+    expect(dsAvatarOf(look({ kind: 'initials', icon: null, initials: '?' }), dept, undefined, '').initials).toBe('?');
+  });
   it('initials when there is no icon or picture', () => {
     const a = dsAvatarOf(look({ kind: 'initials', icon: null, initials: 'MX' }), dept, undefined, 'Max');
     expect(a.initials).toBe('MX');

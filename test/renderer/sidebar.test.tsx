@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Sidebar } from '../../src/renderer/Sidebar';
+import { Sidebar, sameRailOrgs } from '../../src/renderer/Sidebar';
 import { t } from '../../src/shared/strings';
 import type { OrgSummary } from '../../src/shared/types';
 
@@ -106,5 +106,24 @@ describe('Sidebar: strings', () => {
     expect(t('sidebar.appName')).toBe(t('app.title'));
     expect(t('sidebar.about')).toBe('About CEO of Agents');
     expect(t('sidebar.aboutLabel')).toBe('CEO of Agents, about this app');
+  });
+});
+
+describe('Sidebar: first paint', () => {
+  it('draws nothing in the rail (no "+", no tiles) until the org list is read, then the whole rail at once', () => {
+    const before = renderToStaticMarkup(<Sidebar orgs={[]} loaded={false} activeOrgId={null} onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} />);
+    expect(before).toBe('<div class="rail-frame"></div>');
+    const after = renderToStaticMarkup(<Sidebar orgs={[org('a', 'ACME')]} loaded activeOrgId="a" onSelect={noop} onAdd={noop} onCreate={noop} onSettings={noop} onAbout={noop} onSkills={noop} onSetIcon={noop} onRemoveIcon={noop} />);
+    expect(after).toContain('aria-current="true"'); // the active marker is in the first drawn rail
+    expect(after.match(/<li /g)).toHaveLength(1);
+  });
+});
+
+describe('sameRailOrgs', () => {
+  const tile = { id: 'a', name: 'ACME', src: undefined, initials: 'AC', active: true, waiting: 0, working: 0, needsInput: 0, unavailable: false, hasIcon: false };
+  it('is true for the same tiles and false when anything the rail draws changes', () => {
+    expect(sameRailOrgs([tile], [{ ...tile }])).toBe(true);
+    for (const change of [{ active: false }, { waiting: 2 }, { working: 1 }, { needsInput: 1 }, { src: 'data:x' }, { name: 'B' }, { unavailable: true }]) expect(sameRailOrgs([tile], [{ ...tile, ...change }])).toBe(false);
+    expect(sameRailOrgs([tile], [tile, tile])).toBe(false);
   });
 });

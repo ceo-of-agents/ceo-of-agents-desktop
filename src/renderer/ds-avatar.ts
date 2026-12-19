@@ -26,7 +26,9 @@ export const avatarKindOf = (target: LookTarget | undefined): AvatarKind => (tar
  */
 export function dsAvatarOf(look: ResolvedLook | null | undefined, target: LookTarget | undefined, picture?: string | null, name?: string): DsAvatar {
   if (!look) return name ? { initials: target && target.kind !== 'department' ? firstLetter(name) : initialsOf(name) } : {};
-  const base: DsAvatar = { initials: look.initials, src: picture ?? undefined };
+  // The look's own letters are a placeholder ("?") when the chart had no name for it: the name given here fills in, like in 0.1.20.
+  const asked = look.initials && look.initials !== '?' ? look.initials : name ? (target && target.kind !== 'department' ? firstLetter(name) : initialsOf(name)) : look.initials;
+  const base: DsAvatar = { initials: asked, src: picture ?? undefined };
   // A picture that is on its way draws nothing yet (no icon flashes before it); once it is there the package draws it.
   const wantsIcon = look.icon !== null && !picture && !iconFailed(look.icon);
   const icon = wantsIcon && isIconName(look.icon) ? look.icon : undefined;

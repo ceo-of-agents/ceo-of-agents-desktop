@@ -164,10 +164,29 @@ describe('opening and closing', () => {
     expect(railEl().hasAttribute('inert')).toBe(false);
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: false });
   });
-  it('opens on a press on empty column space', async () => {
+  it('does not open on a press on empty column space: only the toggle and a date open it', async () => {
     await mount();
     await click(railEl());
+    expect(isOpen()).toBe(false);
+    expect(panelEl()).toBeNull();
+    expect(onSet).not.toHaveBeenCalled();
+    await click(expand());
     expect(isOpen()).toBe(true);
+  });
+  it('with the panel open, a date goes to that period, opens it and keeps the panel open', async () => {
+    await mount();
+    await click(expand());
+    expect(periodBtn('December').getAttribute('aria-expanded')).toBe('false');
+    onSet.mockClear();
+    await click(all('.ds-tl-rail__period')[1]);
+    expect(isOpen()).toBe(true);
+    expect(onSet).not.toHaveBeenCalled(); // nothing closed or reopened
+    expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(periodBtn('December')); // the period is selected
+    // And back to the first date: the panel is still open.
+    await click(all('.ds-tl-rail__period')[0]);
+    expect(isOpen()).toBe(true);
+    expect(document.activeElement).toBe(periodBtn('This week'));
   });
   it('opens on a period button with that period open', async () => {
     await mount();

@@ -23,6 +23,15 @@ export function chatWidth(windowWidth: number, rightPanelOpen: boolean, panelOpe
   return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W : 0);
 }
 
+/** What a press on the column means. Only a date button acts: the empty part of the column does nothing (the toggle has its own handler). */
+export type RailPress = { kind: 'none' } | { kind: 'open'; periodId: string } | { kind: 'goto'; periodId: string };
+
+/** A press on the column: `periodId` is the date button pressed, or undefined for a press on the empty column. A date opens the closed panel at that period, and takes the open panel to it. */
+export function railPress(periodId: string | undefined, panelOpen: boolean): RailPress {
+  if (!periodId) return { kind: 'none' };
+  return panelOpen ? { kind: 'goto', periodId } : { kind: 'open', periodId };
+}
+
 /** `inert` for a React 18 element (its types do not know the attribute): spread the result on the element. */
 export function inertProps(on: boolean): Record<string, string> {
   return on ? { inert: '' } : {};

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRailIcons } from '../../src/renderer/org-icon-cache';
 import { useHeldDepartments, DEPARTMENTS_HOLD_MAX_MS, type DepartmentsShown } from '../../src/renderer/side-departments';
 import { clearLookPictures, primeLookPicture } from '../../src/renderer/look-picture-cache';
+import { iconReady, preloadIcons } from '../../src/renderer/look-icon';
 import type { ResolvedLook } from '../../src/shared/looks';
 import type { Department } from '../../src/shared/types';
 
@@ -144,6 +145,23 @@ describe('department rows across an org switch', () => {
     render('two', [dept('eng')], { eng: picture('2-2') }, true);
     expect(seen.at(-1)).toMatchObject({ orgId: 'two', pictures: { eng: 'data:two-eng' } });
     expect(getLookPicture).not.toHaveBeenCalled();
+  });
+
+  it('keeps the previous org until the icons of the next one are loaded: no row is drawn with an empty avatar', async () => {
+    vi.useRealTimers();
+    const iconLook = (icon: string): ResolvedLook => ({ ...initialsLook, kind: 'icon', icon } as ResolvedLook);
+    const { seen, render } = run();
+    render('one', [dept('eng')], {}, true); // no icon: shown at once
+    expect(iconReady('anchor')).toBe(false);
+    render('two', [dept('eng')], { eng: iconLook('anchor') }, true);
+    expect(seen.at(-1)?.orgId).toBe('one');
+    await act(async () => {
+      await preloadIcons(['anchor']);
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+    expect(seen.at(-1)?.orgId).toBe('two');
+    expect(iconReady('anchor')).toBe(true);
+    expect(seen.filter((s) => s.orgId === 'two').length).toBeGreaterThan(0);
   });
 
   it('gives up holding when the looks never arrive', async () => {

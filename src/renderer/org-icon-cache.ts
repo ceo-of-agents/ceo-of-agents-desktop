@@ -103,7 +103,7 @@ type RailIconState = Record<string, { key: string | null; url: string | null }>;
  * later joins when its own icon is settled, and an org whose icon changes keeps the old picture until the new one is ready.
  * `loaded` false (the org list is not read yet) keeps the rail empty. No tile ever draws initials and then its picture.
  */
-export function useRailIcons<T extends { id: string; iconStamp: string | null | undefined }>(orgs: readonly T[], loaded = true): { shown: T[]; icons: Record<string, string> } {
+export function useRailIcons<T extends { id: string; iconStamp: string | null | undefined }>(orgs: readonly T[], loaded = true): { shown: T[]; icons: Record<string, string>; ready: boolean } {
   const [state, setState] = useState<RailIconState>(() => {
     const init: RailIconState = {};
     for (const o of orgs) {
@@ -149,6 +149,8 @@ export function useRailIcons<T extends { id: string; iconStamp: string | null | 
     const url = state[o.id]?.url;
     if (url) icons[o.id] = url;
   }
-  const shown = !loaded || !(revealed || allSettled) ? [] : orgs.filter((o) => isSettled(o) || !!state[o.id]);
-  return { shown, icons };
+  // `ready`: the list is read and every picture is settled (or the rail was revealed before). Until then the caller draws nothing in the rail's place.
+  const ready = loaded && (revealed || allSettled);
+  const shown = !ready ? [] : orgs.filter((o) => isSettled(o) || !!state[o.id]);
+  return { shown, icons, ready };
 }
