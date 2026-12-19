@@ -669,6 +669,7 @@
   "composer.attach": "Attach files",
   "composer.attachInput": "Attach files",
   "composer.videoHint": "{agent} can't watch videos. It gets the file and can use tools on it, for example to pull out frames.",
+  "composer.videoHintNoName": "This chat can't watch videos. It gets the file and can use tools on it, for example to pull out frames.",
   "files.error.count": "At most {max} files in one message.",
   "files.error.size": "{name} is over {mb} MB, the limit for this kind of file.",
   "files.error.total": "The files of one message together cannot be over {total} MB.",

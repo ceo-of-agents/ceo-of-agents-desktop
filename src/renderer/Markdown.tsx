@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { LinkButton, MarkdownBody } from '@ceo-of-agents/design-system';
+import { LinkButton, MarkdownBody, StreamingCaret } from '@ceo-of-agents/design-system';
 import { api } from './api';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
@@ -9,6 +9,7 @@ import { coaUrlTransform, ITEM_CODE_ELEMENT, parseCoaHref, remarkItemCodes } fro
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
+import { remarkStreamCaret, STREAM_CARET_ELEMENT } from './stream-caret';
 import { hastText, keepCellWhole } from './table-cells';
 import { Check } from './icons';
 
@@ -114,7 +115,7 @@ function DoneItem({ children }: { children: ReactNode }) {
   );
 }
 
-export const Markdown = memo(function Markdown({ text, itemCodes = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean }) {
+export const Markdown = memo(function Markdown({ text, itemCodes = false, caret = false }: { text: string; /** Only assistant messages set it: codes become buttons. */ itemCodes?: boolean; /** The text is still streaming: the caret follows its last word. */ caret?: boolean }) {
   useUiLanguage(); // memoized: re-render when the interface language changes
   const ctx = useContext(ItemCodeContext);
   const codes = itemCodes ? ctx : null;
@@ -132,7 +133,7 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
   titles.current = codes?.titles;
   const active = !!codes;
   const chapterLinks = !!codes?.onOpenChapter;
-  const plugins = useMemo(() => (prefix ? [remarkGfm, [remarkItemCodes, { prefix }] as never] : [remarkGfm]), [prefix]);
+  const plugins = useMemo(() => [remarkGfm, ...(prefix ? [[remarkItemCodes, { prefix }] as never] : []), ...(caret ? [remarkStreamCaret] : [])], [prefix, caret]);
   const comps = useMemo<Components>(
     () =>
       active
@@ -182,9 +183,10 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
         : components,
     [prefix, active, chapterLinks],
   );
+  const withCaret = useMemo<Components>(() => (caret ? ({ ...comps, [STREAM_CARET_ELEMENT]: () => <StreamingCaret className="stream-caret" /> } as Components) : comps), [comps, caret]);
   const urlTransform = useMemo(() => (active ? coaUrlTransform(prefix) : undefined), [active, prefix]);
   return (
-    <ReactMarkdown remarkPlugins={plugins} components={comps} urlTransform={urlTransform}>
+    <ReactMarkdown remarkPlugins={plugins} components={withCaret} urlTransform={urlTransform}>
       {text}
     </ReactMarkdown>
   );

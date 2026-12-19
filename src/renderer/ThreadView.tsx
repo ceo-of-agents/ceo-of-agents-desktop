@@ -20,7 +20,6 @@ import {
   PermissionCard as PermissionCardView,
   ReplyQuotes,
   Select,
-  StreamingCaret,
   SystemLine,
   ThreadEmpty,
   ThreadHead,
@@ -39,7 +38,7 @@ import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared
 import { topLevelByTopic } from '../shared/timeline-search';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { api } from './api';
-import { ComposerFileItems, MessageFiles, hasVideo } from './ComposerFiles';
+import { ComposerFileItems, MessageFiles, hasVideo, videoHintText } from './ComposerFiles';
 import { ComposerThumbItems, MessageImages } from './ComposerImages';
 import { ImageLightbox } from './ImageLightbox';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
@@ -266,10 +265,10 @@ function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: stri
 }
 
 /** The message text as the package's Markdown look, with the chat's safe rendering inside. */
-function Body({ text }: { text: string }) {
+function Body({ text, caret }: { text: string; /** The text is still streaming: the caret follows its last word. */ caret?: boolean }) {
   return (
     <MarkdownBody>
-      <Markdown text={text} itemCodes />
+      <Markdown text={text} itemCodes caret={caret} />
     </MarkdownBody>
   );
 }
@@ -278,10 +277,15 @@ function Body({ text }: { text: string }) {
  * A reply whose text has quote markers (`quote-markers.ts`): the quotes no marker claimed at the top, then the lead and each section with
  * its quote right above it (clickable when the marker names an answered message, else the model's label as a plain line).
  */
-function QuotedSections({ placed, onGo }: { placed: PlacedQuotes; onGo(id: string): void }) {
+function QuotedSections({ placed, onGo, caret }: { placed: PlacedQuotes; onGo(id: string): void; /** The reply is still streaming: the caret goes inside the last text. */ caret?: boolean }) {
+  let lastText = -1;
+  placed.sections.forEach((s, i) => {
+    if (s.text !== '') lastText = i;
+  });
+  const caretLead = !!caret && lastText < 0 && placed.lead !== '';
   return (
     <>
-      {placed.lead !== '' && <Body text={placed.lead} />}
+      {placed.lead !== '' && <Body text={placed.lead} caret={caretLead} />}
       {placed.sections.map((s, i) => (
         <Fragment key={i}>
           <ReplyQuotes
@@ -290,7 +294,7 @@ function QuotedSections({ placed, onGo }: { placed: PlacedQuotes; onGo(id: strin
             showLabel=""
             hideLabel=""
           />
-          {s.text !== '' && <Body text={s.text} />}
+          {s.text !== '' && <Body text={s.text} caret={!!caret && i === lastText} />}
         </Fragment>
       ))}
     </>
@@ -1354,10 +1358,7 @@ export function ThreadView(p: Props) {
                   }
                 >
                   {thread.streaming ? (
-                    <>
-                      {streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} /> : <Body text={thread.streaming} />}
-                      <StreamingCaret />
-                    </>
+                    streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} caret /> : <Body text={thread.streaming} caret />
                   ) : null}
                 </ChatMessage>
               </div>
@@ -1430,7 +1431,8 @@ export function ThreadView(p: Props) {
           sendLabel={t('thread.send')}
           // The hint gives way first: it hides while a change waits for the next message.
           hint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : undefined}
-          videoNote={hasVideo(fls) ? t('composer.videoHint', { agent: stripMarkdown(p.persona) }) : undefined}
+          // The chief of staff chat has no persona prop: the name on its messages is the speaker.
+          videoNote={hasVideo(fls) ? videoHintText(speaker) : undefined}
           error={imgError || undefined}
           confirm={
             <>

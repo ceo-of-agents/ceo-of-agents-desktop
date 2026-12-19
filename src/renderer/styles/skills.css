@@ -15,6 +15,9 @@
 .skills-check-anchor:focus { outline: none; }
 .skills-check-anchor:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .skills-account { color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The list page's strip and note (the package's `SkillsArea`): a narrow window wraps the account line instead of cutting the address, and the note under the strip starts on the content column (after the filter column), not under the filters. */
+.ds-skills-area__account { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.ds-skills-area__follow { padding-inline-start: calc(var(--size-settings-column) + var(--space-gutter)); }
 
 /* connected to: an org, and the roles that use the skill */
 .skills-conn { display: flex; flex-direction: column; gap: var(--space-16); }

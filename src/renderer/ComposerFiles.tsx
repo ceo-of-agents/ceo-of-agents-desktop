@@ -32,3 +32,9 @@ export function MessageFiles({ orgId, files }: { orgId: string; files: ThreadFil
 export function hasVideo(files: DraftFile[]): boolean {
   return files.some((f) => fileKind(f.attachment.name, f.attachment.mediaType) === 'video');
 }
+
+/** The note under the composer for a video: names the one who cannot watch it; with no name (an empty one), plain wording without a name. */
+export function videoHintText(name: string): string {
+  const who = name.trim();
+  return who ? t('composer.videoHint', { agent: who }) : t('composer.videoHintNoName');
+}

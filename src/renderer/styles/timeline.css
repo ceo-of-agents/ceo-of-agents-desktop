@@ -11,5 +11,5 @@
 .tl-dock[data-mode='overlay'] .ds-tl-scrim { inset-inline-start: var(--size-timeline-rail); }
 .tl-dock[data-mode='overlay'] .ds-tl-panel--overlay { inset-inline-start: var(--size-timeline-rail); }
 
-/* The "Picked up from" link starts on the topic rows' left edge (the chevron column's edge), not on their text: it takes no inline padding. */
-.tl-resumed { padding-inline: 0; }
+/* The "Picked up from" link starts on the topic titles' left edge: it takes the same inline padding as a topic row. */
+.tl-resumed { padding-inline: var(--space-12); }

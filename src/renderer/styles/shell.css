@@ -16,5 +16,5 @@ button, a, input, select, textarea, summary, [role='tab'] { -webkit-app-region: 
 
 .org-icon-img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--r-l) - 1px); }
 
-/* The waiting count on the panel toggle sits on the button's upper corner, outside the icon (the package's offset covers its corner). */
-.ds-topbar__badge { top: calc(var(--space-12) * -1); right: calc(var(--space-4) * -1); }
+/* The waiting count on the panel toggle sits on the button's upper corner, outside the icon, its ring included (the package's offset covers its corner). */
+.ds-topbar__badge { top: calc(var(--space-12) * -1); right: calc(var(--space-8) * -1); }
