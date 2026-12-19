@@ -43,6 +43,16 @@ function colourValue(colour: string): Pick<LookValue, 'look' | 'color'> {
   return { color: parseColour(colour) ?? SWATCHES[0].hex };
 }
 
+/** The colour a stored colour is drawn in: a named look is the design system's own tint (the preview, the swatch and every avatar use it), a custom code is itself. Falls back to the swatch's code when the token is not there. */
+function shownColour(colour: string): string | null {
+  const name = colour.trim().toLowerCase();
+  if (isLookName(name) && typeof document !== 'undefined') {
+    const token = normaliseHex(getComputedStyle(document.documentElement).getPropertyValue(`--color-look-${name}-bg`));
+    if (token) return token;
+  }
+  return parseColour(colour);
+}
+
 const LOOK_NAME_LABELS = Object.fromEntries(lookNames.map((n) => [n, t(`looks.colour.name.${n}`)])) as Record<LookName, string>;
 
 const drawIcon = (name: string, size: number, className?: string): ReactNode => <LookIcon name={name} size={size} className={className} />;
@@ -80,7 +90,7 @@ export function LookModal({ orgId, target, displayName, slot, onClose, onSaved, 
   useEffect(() => () => { alive.current = false; }, []);
 
   const def = slot.roleDefault;
-  const fill = parseColour(draft.colour ?? def.colour) ?? parseColour(def.colour) ?? SWATCHES[0].hex;
+  const fill = shownColour(draft.colour ?? def.colour) ?? shownColour(def.colour) ?? SWATCHES[0].hex;
   const [hexText, setHexText] = useState(fill);
   const hexInvalid = normaliseHex(hexText) === null;
   // The colour changed from outside the field (a swatch, the wheel): follow it. A half-typed code stays until it is valid.
@@ -230,6 +240,8 @@ export function LookModal({ orgId, target, displayName, slot, onClose, onSaved, 
   const onHexChange = (text: string) => {
     setHexText(text);
     const n = normaliseHex(text);
+    // The code of the colour already chosen (a named look's shown colour) is no change: keep the name.
+    if (n && n === fill) return;
     const store = n ? colourToStore(n) : null;
     if (store) edit({ colour: store });
   };
