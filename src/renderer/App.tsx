@@ -958,6 +958,7 @@ export function App() {
           onClose={closeFocus}
           onReply={answerFromFocus}
           ownerOf={ownerOf}
+          cosName={cosName}
         />
       )}
       {decisionView && decisionView.orgId === orgId && (

@@ -12,7 +12,7 @@ import { LooksContext } from '../../src/renderer/look-context';
 import { preloadIcons } from '../../src/renderer/look-icon';
 import { fixLookMessage, fixLooksFileMessage } from '../../src/renderer/logic';
 import { readOrgChart } from '../../src/main/hq/org-chart';
-import { CUSTOM_DEFAULT, resolveLook, type LooksFileProblem, type LookTarget } from '../../src/shared/looks';
+import { CUSTOM_DEFAULT, resolveLook, type LooksFileProblem } from '../../src/shared/looks';
 import type { OrgChart as Chart, OrgChartLive, ThreadEntry } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,39 +45,20 @@ afterEach(() => {
 });
 
 describe('org chart', () => {
-  it('draws 28 px avatars on every node: two circles and a rounded square per department, each named after its node', () => {
+  const nodeOf = (id: string): HTMLElement => host.querySelector<HTMLElement>(`[role="treeitem"][data-node-id="${id}"]`)!;
+  const menuOf = (id: string) => act(() => nodeOf(id).querySelector<HTMLElement>('.ds-org-node__menu button')!.click());
+  const items = () => [...host.querySelectorAll('[role="menuitem"]')].map((x) => x.querySelector('.ds-menu__label')?.textContent);
+
+  it('draws 28 px avatars on every node: a person, a chief of staff and a department avatar per department', () => {
     mount(
       <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
         <OrgChart {...props(base)} />
       </LooksContext.Provider>,
     );
-    expect(host.querySelectorAll('.look-avatar.ci.s28').length).toBe(2);
-    expect(host.querySelectorAll('.look-avatar.sq.s28').length).toBe(base.departments.length);
-    expect(host.querySelector('button[data-look-target="ceo"]')!.getAttribute('aria-label')).toBe('You');
-    expect(host.querySelector('button[data-look-target="cos"]')!.getAttribute('aria-label')).toBe('Ada');
-    const dept = host.querySelector(`button[data-look-target="${base.departments[0].id}"]`)!;
-    expect(dept.getAttribute('aria-label')).toBe(base.departments[0].displayName);
-    expect(dept.getAttribute('tabindex')).toBe('-1');
-    expect(host.querySelector('.oc-avatar')).toBeNull();
-  });
-
-  it('clicking an avatar opens the look of that node and does not open the node', () => {
-    const openLook = vi.fn<(t: LookTarget) => void>();
-    const onDepartment = vi.fn();
-    const onCeo = vi.fn();
-    mount(
-      <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
-        <OrgChart {...props(base, { onDepartment, onCeo })} />
-      </LooksContext.Provider>,
-    );
-    act(() => host.querySelector<HTMLElement>(`button[data-look-target="${base.departments[1].id}"]`)!.click());
-    expect(openLook).toHaveBeenLastCalledWith({ kind: 'department', id: base.departments[1].id });
-    act(() => host.querySelector<HTMLElement>('button[data-look-target="ceo"]')!.click());
-    expect(openLook).toHaveBeenLastCalledWith({ kind: 'ceo' });
-    act(() => host.querySelector<HTMLElement>('button[data-look-target="cos"]')!.click());
-    expect(openLook).toHaveBeenLastCalledWith({ kind: 'cos' });
-    expect(onDepartment).not.toHaveBeenCalled();
-    expect(onCeo).not.toHaveBeenCalled();
+    expect(host.querySelectorAll('.ds-avatar--person.ds-avatar--28').length).toBe(1);
+    expect(host.querySelectorAll('.ds-avatar--cos.ds-avatar--28').length).toBe(1);
+    expect(host.querySelectorAll('.ds-avatar--department.ds-avatar--28').length).toBe(base.departments.length);
+    for (const id of ['ceo', 'cos', base.departments[0].id]) expect(nodeOf(id).querySelector('.ds-avatar')!.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('the node menu has "Change look" for every node, which opens that look', () => {
@@ -87,60 +68,58 @@ describe('org chart', () => {
         <OrgChart {...props(base)} />
       </LooksContext.Provider>,
     );
-    const buttons = host.querySelectorAll<HTMLElement>('.oc-menu-btn');
-    expect(buttons.length).toBe(2 + base.departments.length);
-    act(() => host.querySelector<HTMLElement>('[data-node="cos"] .oc-menu-btn')!.click());
-    const items = [...host.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent);
-    expect(items).toEqual(['Change look']);
+    expect(host.querySelectorAll('.ds-org-node__menu button').length).toBe(2 + base.departments.length);
+    menuOf('cos');
+    expect(items()).toEqual(['Change look']);
     act(() => (host.querySelector('[role="menuitem"]') as HTMLElement).click());
     expect(openLook).toHaveBeenCalledWith({ kind: 'cos' });
+    menuOf('ceo');
+    act(() => (host.querySelector('[role="menuitem"]') as HTMLElement).click());
+    expect(openLook).toHaveBeenLastCalledWith({ kind: 'ceo' });
+    menuOf(base.departments[1].id);
+    act(() => nodeOf(base.departments[1].id).querySelectorAll<HTMLElement>('[role="menuitem"]')[1].click());
+    expect(openLook).toHaveBeenLastCalledWith({ kind: 'department', id: base.departments[1].id });
   });
 
-  it('an entry problem: the tile keeps its fallback with the dot; the menu says what is wrong and offers the ask-fix action; the node stays usable', () => {
+  it('an entry problem: the tile keeps its fallback; the menu says what is wrong and offers the ask-fix action; the node stays usable', () => {
     const chart = withProblem(base, 0);
     const onAskFix = vi.fn();
-    const onDepartment = vi.fn();
-    const openLook = vi.fn();
     mount(
-      <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
-        <OrgChart {...props(chart, { onAskFix, onDepartment })} />
+      <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
+        <OrgChart {...props(chart, { onAskFix })} />
       </LooksContext.Provider>,
     );
-    const node = host.querySelector(`[data-node="dept:${chart.departments[0].id}"]`)!;
-    expect(node.querySelector('[data-problem]')).not.toBeNull();
-    expect(node.getAttribute('data-inert')).toBeNull();
-    expect(node.querySelector('.oc-mark.bang')).toBeNull();
-    expect(host.querySelectorAll('[data-problem]').length).toBe(1);
-    act(() => node.querySelector<HTMLElement>('.oc-menu-btn')!.click());
-    const items = [...host.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent);
-    expect(items).toEqual(['Open chat', 'Change look', 'Ask the chief of staff to fix']);
-    expect(host.querySelector('.oc-menu-note')!.textContent).toBe('Look problem: unknown icon "cod"');
-    act(() => (host.querySelectorAll('[role="menuitem"]')[2] as HTMLElement).click());
-    const name = chart.departments[0].displayName;
-    expect(onAskFix).toHaveBeenCalledWith(fixLookMessage(name, ['Look problem: unknown icon "cod"']));
+    const node = nodeOf(chart.departments[0].id);
+    expect(node.getAttribute('aria-disabled')).toBeNull();
+    menuOf(chart.departments[0].id);
+    expect(items()).toEqual(['Open chat', 'Change look', 'Ask the chief of staff to fix']);
+    expect(host.querySelector('.ds-menu__desc')!.textContent).toBe('Look problem: unknown icon "cod"');
+    act(() => host.querySelectorAll<HTMLElement>('[role="menuitem"]')[2].click());
+    expect(onAskFix).toHaveBeenCalledWith(fixLookMessage(chart.departments[0].displayName, ['Look problem: unknown icon "cod"']));
   });
 
-  it('a look problem on a department with a missing agent file keeps the orange mark for the agent, not for the look', () => {
+  it('a department with a missing agent file is inert and says so; its look problem stays in its menu', () => {
     const chart = withProblem({ ...base, departments: base.departments.map((d, i) => (i === 0 ? { ...d, agentFile: { found: false, name: null, model: null } } : d)) }, 0);
-    const h = renderToStaticMarkup(
+    mount(
       <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
         <OrgChart {...props(chart)} />
       </LooksContext.Provider>,
     );
-    expect((h.match(/oc-mark bang/g) ?? []).length).toBe(1);
-    expect(h).toContain('data-problem');
+    expect(nodeOf(chart.departments[0].id).getAttribute('aria-disabled')).toBe('true');
+    expect(nodeOf(chart.departments[0].id).textContent).toContain('Agent file missing');
+    menuOf(chart.departments[0].id);
+    expect(items()).toContain('Ask the chief of staff to fix');
   });
 
   it('a file problem shows a note under the chart with the ask-fix action; nothing is shown for a file without problems', () => {
-    expect(renderToStaticMarkup(<OrgChart {...props(base)} />)).not.toContain('look-note');
+    expect(renderToStaticMarkup(<OrgChart {...props(base)} />)).not.toContain('ds-banner');
     const onAskFix = vi.fn();
     const chart = withFile(base, [{ code: 'invalidYaml', severity: 'problem' }]);
     mount(<OrgChart {...props(chart, { onAskFix })} />);
-    const note = host.querySelector('.look-note')!;
-    expect(note.className).toContain('attention');
-    expect(note.className).not.toContain('soft');
+    const note = host.querySelector('.ds-banner')!;
+    expect(note.className).toContain('ds-banner--warning');
     expect(note.textContent).toContain('The look file company/looks.yaml is not valid YAML, so default looks are shown.');
-    expect(note.compareDocumentPosition(host.querySelector('.oc-chart')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(note.compareDocumentPosition(host.querySelector('.ds-org-chart__canvas')!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     const button = note.querySelector('button')!;
     expect(button.textContent).toBe('Ask the chief of staff to fix');
     act(() => button.click());
@@ -149,24 +128,26 @@ describe('org chart', () => {
 
   it('the old-file note is softer than a problem', () => {
     mount(<OrgChart {...props(withFile(base, [{ code: 'oldFileIgnored', severity: 'note' }]))} />);
-    const note = host.querySelector('.look-note')!;
-    expect(note.className).toContain('soft');
+    const note = host.querySelector('.ds-banner')!;
+    expect(note.className).toContain('ds-banner--neutral');
     expect(note.textContent).toContain('Old look file ignored');
+    expect(note.querySelector('button')).toBeNull();
     act(() => root.render(<OrgChart {...props(withFile(base, [{ code: 'oldFileIgnored', severity: 'note' }, { code: 'tooLarge', severity: 'problem' }]))} />));
-    expect(host.querySelector('.look-note')!.className).not.toContain('soft');
+    expect(host.querySelector('.ds-banner')!.className).toContain('ds-banner--warning');
   });
 
   it('re-renders from the next chart: a changed look shows with the chart prop alone (the org chart event carries it)', () => {
     mount(<OrgChart {...props(base)} />);
-    const before = host.querySelector(`[data-node="dept:${base.departments[0].id}"] .la-face`)!.getAttribute('style');
+    const id = base.departments[0].id;
+    const before = nodeOf(id).querySelector('.ds-avatar')!.className;
     const changed = {
       ...base,
       departments: base.departments.map((d, i) => (i === 0 ? { ...d, look: resolveLook({ subject: 'department', name: 'x', entry: { icon: 'code', colour: 'plum' }, roleDefault: CUSTOM_DEFAULT, picture: null }) } : d)),
     };
     act(() => root.render(<OrgChart {...props(changed)} />));
-    const after = host.querySelector(`[data-node="dept:${base.departments[0].id}"] .la-face`)!.getAttribute('style');
-    expect(after).toContain('rgb(157, 23, 77)');
-    expect(after).not.toBe(before);
+    const el = nodeOf(id).querySelector<HTMLElement>('.ds-avatar')!;
+    expect(el.className).not.toBe(before);
+    expect(el.className).toContain('ds-avatar--look-plum');
   });
 });
 
@@ -174,21 +155,18 @@ describe('side panel', () => {
   beforeAll(() => {
     (globalThis as { localStorage?: unknown }).localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
   });
-  it('shows a 24 px avatar on each Departments row; a click opens that department look', () => {
-    const openLook = vi.fn();
+  it('shows a department avatar with its look on each Departments row', () => {
     const looks = { legal: resolveLook({ subject: 'department', name: 'Nora', entry: { icon: 'palette', colour: 'pink' }, roleDefault: CUSTOM_DEFAULT, picture: null }) };
     mount(
-      <LooksContext.Provider value={{ orgId: 'o1', openLook }}>
+      <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
         <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} looks={looks} revealWaiting={0} />
       </LooksContext.Provider>,
     );
-    const avatars = host.querySelectorAll('.dept-row .look-avatar.sq.s24');
+    const avatars = host.querySelectorAll('.ds-dept-row .ds-avatar--department');
     expect(avatars.length).toBe(2);
-    expect(avatars[0].getAttribute('aria-label')).toBe('Nora');
+    expect(avatars[0].className).toContain('ds-avatar--look-pink');
     expect(avatars[1].textContent).toBe('OL');
-    expect(host.querySelector('.dept-name')!.textContent).toContain('Nora');
-    act(() => (avatars[0] as HTMLElement).click());
-    expect(openLook).toHaveBeenCalledWith({ kind: 'department', id: 'legal' });
+    expect(host.querySelector('.ds-dept-row__name')!.textContent).toContain('Nora');
   });
 });
 

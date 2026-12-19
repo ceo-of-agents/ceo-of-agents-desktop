@@ -1,186 +1,140 @@
-import { useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { WaitingCard, type WaitingCardLabels, type WaitingKind, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
-import { ClampText } from './ClampText';
-import { LookAvatar } from './LookAvatar';
+import { avatarKindOf, dsAvatarOf, useLookPictures } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
-import { ChevronRight } from './icons';
+import { useLooksContext } from './look-context';
 import { ageText } from './logic';
-import { InlineMarkdown } from './Markdown';
+import { InlineBody } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
-import { dueDisplay, hasLongOption, pendingLabelKeyOf, sinceLabel, waitingActionSpecs, waitingKindKey, type ActionSpec } from './panel-logic';
-import { pendingStore, type Pending } from './pending-send';
+import { dueDisplay, hasLongOption, sinceLabel, waitingKindKey } from './panel-logic';
+import { pendingStore, UNDO_MS } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
-import { Button } from './ui/Button';
-import { Fold } from './ui/Fold';
-import { Spinner } from './ui/Spinner';
-import { Tooltip } from './ui/Tooltip';
 
-const INTERACTIVE = 'button, a, input, textarea, select, summary, label, [role="button"], [role="link"], [contenteditable="true"]';
+/** The kind of card an item is: a `{wait}` heading with items under it is a group, an item with no kind tag is neutral. */
+export function cardKindOf(item: WaitingItem, hasChildren: boolean): WaitingKind {
+  if (item.action === 'wait') return hasChildren ? 'group' : 'neutral';
+  if (item.action === 'ok') return 'approve';
+  if (item.action === 'do') return 'task';
+  if (item.action === 'decide') return 'decide';
+  return 'neutral';
+}
+
+/** Words of the card, from the app's strings. */
+export function waitingLabels(cosName: string): WaitingCardLabels {
+  return {
+    approve: t('waiting.approve'),
+    decline: t('waiting.decline'),
+    done: t('waiting.done'),
+    answer: t('waiting.answer'),
+    reply: t('waiting.reply'),
+    undo: t('waiting.undo'),
+    showMore: t('panel.showMore'),
+    showLess: t('panel.showLess'),
+    moreOptions: t('waiting.moreOptions'),
+    fewerOptions: t('waiting.lessOptions'),
+    approving: t('waiting.pending.approve'),
+    declining: t('waiting.pending.decline'),
+    markingDone: t('waiting.pending.done'),
+    sendingOption: (key) => t('waiting.pending.option', { key }),
+    sentTo: t('waiting.sent', { cosName }),
+    optionButton: (key) => t('waiting.option.pick', { key }),
+    itemsBelow: (count) => tn('waiting.group', count),
+    itemsUnder: (title) => t('waiting.group.label', { title }),
+  };
+}
+
+const sequenceOf = (a: WaitingSequenceAction): { kind: 'approve' | 'decline' | 'done' | 'option'; key?: string } =>
+  a.type === 'option' ? { kind: 'option', key: a.key } : { kind: a.type };
 
 interface Props {
   item: WaitingItem;
   orgId: string;
   cosName: string;
-  expanded: boolean;
-  onToggleExpanded(): void;
-  /** The card is on its way out (the item left the list): it keeps its last look while it collapses. */
+  /** The item left the list: the card collapses out, then `onLeft`. */
   leaving: boolean;
+  onLeft?(): void;
   onAnswer(code: string | null, text?: string): void;
-  /** Opens the item on its own (a click on the card outside its buttons, links and controls, or on its code). */
+  /** Opens the item on its own (a click on the card outside its buttons, or its title). */
   onOpen?(code: string): void;
-  /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: no avatar. */
+  /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: the chief of staff, who holds the list. */
   owner?: ItemOwnerView | null;
-  /** A parent with children (plugin "Parent and child items"): how many, whether they are shown, the toggle and the child cards. A card without them is a plain item. */
-  group?: { count: number; open: boolean; onToggle(): void; children: ReactNode };
+  /** The first card with an affirmative action carries the one primary button. */
+  primary?: boolean;
+  /** The items under this one (as cards), nested in the card. */
+  group?: { count: number; children: ReactNode };
 }
 
-/** `asText`: some option label is long, so the labels are listed as text and each button reads "Option a" (no label is ever only in a tooltip). */
-function ActionButton({ spec, onClick, asText }: { spec: ActionSpec; onClick(): void; asText: boolean }) {
-  if (spec.id !== 'option') {
-    const key = spec.id === 'decline' ? 'waiting.decline' : spec.id === 'reply' ? 'waiting.reply' : spec.id === 'answer' ? 'waiting.answer' : spec.id === 'done' ? 'waiting.done' : 'waiting.approve';
-    return <Button small variant={spec.variant} onClick={onClick}>{t(key)}</Button>;
-  }
-  const ariaLabel = t('waiting.option', { key: spec.optionKey ?? '', label: stripMarkdown(spec.optionLabel ?? '') });
-  if (asText) {
-    return <Button small variant="you-outline" aria-label={ariaLabel} onClick={onClick}>{t('waiting.option.pick', { key: spec.optionKey ?? '' })}</Button>;
-  }
-  return (
-    <Button small variant="you-outline" className="option" aria-label={ariaLabel} onClick={onClick}>
-      <span className="option-text" aria-hidden="true">
-        {spec.optionKey} · <InlineMarkdown text={spec.optionLabel ?? ''} noLinks />
-      </span>
-    </Button>
-  );
-}
-
-/** One waiting item (5.9): what it asks (kind chip), how urgent and old it is, its text, and the actions of its kind. */
-export function WaitingCard({ item, orgId, cosName, expanded, onToggleExpanded, leaving, onAnswer, onOpen, owner, group }: Props) {
+/**
+ * One waiting item as the design system's card. The 4 s undo window and the send belong to the app's pending store, so they
+ * outlive the card (another org selected, the panel hidden): the card's own window only draws it.
+ */
+export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswer, onOpen, owner, primary, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
-  // While the card collapses out, the item is gone and so is its pending state: keep the last one it showed.
-  const last = useRef<Pending | undefined>();
-  if (live) last.current = live;
-  const pending = live ?? (leaving ? last.current : undefined);
-  const [more, setMore] = useState(false);
-  const untagged = item.action === null;
-  // A `{wait}` group heading asks nothing: no buttons, no violet bar.
-  const heading = item.action === 'wait';
-  const { visible, more: rest } = waitingActionSpecs(item);
-  const optionsAsText = hasLongOption(item);
-  const kindKey = waitingKindKey(item);
+  // The card shows "Sent to ..." until its item leaves; when the store gives up on it (the chief of staff's turn ended and the item is still there), the card starts over.
+  const [epoch, setEpoch] = useState(0);
+  const lastStage = useRef<string | undefined>(undefined);
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
+  useEffect(() => {
+    const was = lastStage.current;
+    lastStage.current = live?.stage;
+    if (live || was !== 'sent') return;
+    const id = setTimeout(() => {
+      if (!leavingRef.current) setEpoch((n) => n + 1);
+    }, 0);
+    return () => clearTimeout(id);
+  }, [live]);
+
+  const { orgId: looksOrg } = useLooksContext();
+  const target = owner?.target ?? { kind: 'cos' as const };
+  const pictures = useLookPictures(looksOrg, [{ id: item.code, target, look: owner?.look }]);
+  const avatar = { name: owner?.name ?? cosName, kind: avatarKindOf(target), ...dsAvatarOf(owner?.look, target, pictures[item.code], owner?.name ?? cosName) };
+
+  const kind = cardKindOf(item, (group?.count ?? 0) > 0);
   const age = ageText(item.since);
   const since = sinceLabel(item.since);
   const due = dueDisplay(item.due);
   const tip = due?.overdue ? t('waiting.due.tooltip', { due: due.label, date: since }) : since ? t('waiting.since', { date: since }) : '';
-
-  const act = (s: ActionSpec) => {
-    if (s.id === 'answer') return onAnswer(item.code);
-    if (s.id === 'reply') return onAnswer(item.code, item.text || item.title);
-    startWaitingAction(orgId, item.code, s.id === 'option' ? 'option' : s.id, s.optionKey);
-  };
-  const moreOptions = rest.length > 0;
-
-  // A click anywhere on the card opens it (title and text included), except on a button, a link or another control (they keep
-  // their own action), on a child card (it handles its own click), after a double click (`detail > 1`, a word selection) or
-  // while text of this card is selected (a drag that selected). A selection that lives elsewhere does not block.
-  const openFromCard = (e: MouseEvent<HTMLDivElement>) => {
-    const target = e.target as Element;
-    if (!onOpen || e.detail > 1 || target.closest(INTERACTIVE) || target.closest('.item') !== e.currentTarget) return;
-    const sel = window.getSelection();
-    if (sel && !sel.isCollapsed && (e.currentTarget.contains(sel.anchorNode) || e.currentTarget.contains(sel.focusNode))) return;
-    onOpen(item.code);
-  };
+  const kindKey = waitingKindKey(item);
+  const title = stripMarkdown(item.title ?? item.text);
+  const body = item.title ? stripMarkdown(item.text) : undefined;
 
   return (
-    <div className={`item waiting${onOpen ? ' openable' : ''}${untagged || heading ? ' neutral' : ''}${item.parent ? ' child' : ''}`} onClick={openFromCard}>
-      <div className="w-head">
-        {owner && <LookAvatar plain size={20} look={owner.look} name={owner.name} target={owner.target} className="w-owner" />}
-        {kindKey && <span className={`chip${heading ? '' : ' kind'}`}>{t(kindKey)}</span>}
-        {item.urgency === 'high' && <span className="chip high">{t('waiting.urgency.high')}</span>}
-        {item.urgency === 'low' && <span className="muted">{t('waiting.urgency.low')}</span>}
-        {onOpen ? (
-          <button type="button" className="code code-open" aria-label={t('waiting.item.open', { code: item.code })} onClick={() => onOpen(item.code)}>
-            {item.code}
-          </button>
-        ) : (
-          <code className="code">{item.code}</code>
-        )}
-        {(due || age) && (
-          <Tooltip label={due?.overdue && !since ? due.label : tip} placement="top">
-            <span className={`age tnum${due?.overdue ? ' overdue' : ''}`}>{due ? due.text : age}</span>
-          </Tooltip>
-        )}
-      </div>
-      {item.title && <h5 className="w-title">{item.title}</h5>}
-      {(item.text || !item.title) && (
-        <ClampText open={expanded} onToggle={onToggleExpanded} lines={3} text={item.text} clickToToggle={!onOpen} className="item-text">
-          <InlineMarkdown text={item.text} />
-        </ClampText>
-      )}
-      {item.status && <p className="muted small w-status">{t('waiting.status', { status: item.status })}</p>}
-      {optionsAsText && (
-        <ul className="w-options">
-          {(item.options ?? []).map((o) => (
-            <li key={o.key}>
-              {o.key} · <InlineMarkdown text={o.label} noLinks />
-            </li>
-          ))}
-        </ul>
-      )}
-      {pending ? (
-        <div className="w-pending" role="status" key={pending.stage}>
-          {pending.stage === 'undo' ? (
-            <>
-              <span className="muted small">{t(pendingLabelKeyOf(pending.kind), { key: pending.optionKey ?? '' })}</span>
-              <Button small variant="quiet" onClick={() => pendingStore.undo(orgId, item.code)}>{t('waiting.undo')}</Button>
-            </>
-          ) : (
-            <>
-              <Spinner delay={0} />
-              <span className="muted small">{t('waiting.sent', { cosName })}</span>
-            </>
-          )}
-        </div>
-      ) : visible.length === 0 ? null : (
-        <div className="w-actions-wrap">
-          <div className="w-actions">
-            {visible.filter((s) => s.id !== 'reply').map((s) => (
-              <ActionButton key={`${s.id}${s.optionKey ?? ''}`} spec={s} asText={optionsAsText} onClick={() => act(s)} />
-            ))}
-            {moreOptions && (
-              <Button small variant="quiet" aria-expanded={more} onClick={() => setMore(!more)}>
-                {t(more ? 'waiting.lessOptions' : 'waiting.moreOptions')}
-              </Button>
-            )}
-            {visible.filter((s) => s.id === 'reply').map((s) => (
-              <ActionButton key="reply" spec={s} asText={optionsAsText} onClick={() => act(s)} />
-            ))}
-          </div>
-          {moreOptions && (
-            <Fold open={more}>
-              <div className="w-actions w-more">
-                {rest.map((s) => (
-                  <ActionButton key={s.optionKey} spec={s} asText={optionsAsText} onClick={() => act(s)} />
-                ))}
-              </div>
-            </Fold>
-          )}
-        </div>
-      )}
-      {group && (
-        <div className="w-group">
-          <button className="group-toggle" aria-expanded={group.open} aria-controls={`wg-${orgId}-${item.code}`} onClick={group.onToggle}>
-            <ChevronRight size={10} strokeWidth={2} className={`chev${group.open ? ' open' : ''}`} />
-            {tn('waiting.group', group.count)}
-          </button>
-          <Fold open={group.open} id={`wg-${orgId}-${item.code}`}>
-            <div className="w-children" role="group" aria-label={t('waiting.group.label', { code: item.code })}>
-              {group.children}
-            </div>
-          </Fold>
-        </div>
-      )}
-      {pending?.stage === 'undo' && <span className="undo-bar" aria-hidden="true" />}
-    </div>
+    <WaitingCard
+      key={epoch}
+      kind={kind}
+      compact
+      primary={primary}
+      title={title}
+      titleContent={<InlineBody text={item.title ?? item.text} />}
+      body={body}
+      bodyContent={item.title && item.text ? <InlineBody text={item.text} /> : undefined}
+      status={item.status ? t('waiting.status', { status: item.status }) : undefined}
+      avatar={avatar}
+      kindLabel={kindKey ? t(kindKey) : undefined}
+      urgency={item.urgency ?? 'normal'}
+      urgencyLabel={item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined}
+      ageLabel={due ? due.text : age || undefined}
+      ageTooltip={(due?.overdue && !since ? due.label : tip) || undefined}
+      overdue={due?.overdue}
+      options={(item.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }))}
+      longOptions={hasLongOption(item)}
+      labels={waitingLabels(cosName)}
+      onOpen={onOpen ? () => onOpen(item.code) : undefined}
+      onAnswer={() => onAnswer(item.code)}
+      onReply={() => onAnswer(item.code, item.text || item.title)}
+      onAction={(a) => {
+        const s = sequenceOf(a);
+        startWaitingAction(orgId, item.code, s.kind, s.key);
+      }}
+      onUndo={() => pendingStore.undo(orgId, item.code)}
+      undoWindowMs={UNDO_MS}
+      leaving={leaving}
+      onLeft={onLeft}
+      groupCount={group?.count}
+      groupItems={group?.children}
+    />
   );
 }

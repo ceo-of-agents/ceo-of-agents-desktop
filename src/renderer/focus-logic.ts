@@ -3,7 +3,7 @@
 import type { DecisionOption, WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { asksTheCeo } from '../shared/waiting';
-import { flattenGroups, groupWaiting, waitingKindKey } from './panel-logic';
+import { flattenGroups, groupWaiting } from './panel-logic';
 
 /**
  * The deck: the waiting items in the panel's order (groups by the parent's urgency, then date; high urgency first, then oldest)
@@ -147,29 +147,6 @@ export function linkChipsOf(item: WaitingItem): LinkChip[] {
   return extractLinks(item.text, card?.context, card?.recommendation, ...(card?.options.map((o) => o.label) ?? [])).map(linkChip);
 }
 
-// ---------- labels and announcements ----------
-
-/** "Approving ACME-A12…" from the pending strings: the label without its ellipsis, the code, the ellipsis. */
-export function pendingStripText(label: string, code: string): string {
-  return `${label.replace(/…$/, '')} ${code}…`;
-}
-
-/** "3 of 12" */
-export const positionText = (index: number, count: number): string => t('waiting.focus.position', { index: index + 1, count });
-
-/** The slide's accessible name: "3 of 12: ACME-A12". */
-export const slideLabel = (index: number, count: number, code: string): string => t('waiting.focus.slide', { index: index + 1, count, code });
-
-/** The announcement of a move: "3 of 12. Approve, ACME-A12, high." (an untagged item has no kind). */
-export function moveAnnouncement(index: number, count: number, item: WaitingItem): string {
-  const kindKey = waitingKindKey(item);
-  const parts = [kindKey ? t(kindKey) : null, item.code, item.urgency && item.urgency !== 'normal' ? t(`waiting.urgency.${item.urgency}`) : null].filter(Boolean);
-  return `${positionText(index, count)}. ${parts.join(', ')}.`;
-}
+// ---------- announcements ----------
 
 export const newItemsAnnouncement = (count: number): string => tn('waiting.focus.newItems', count);
-
-/** The announcement when an action starts: "Approving ACME-A12. Undo available." */
-export function pendingAnnouncement(code: string, label: string): string {
-  return t('waiting.focus.pendingUndo', { what: label.replace(/…$/, ''), code });
-}

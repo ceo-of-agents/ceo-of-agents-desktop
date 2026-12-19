@@ -38,9 +38,12 @@ function Harness({ list }: { list: Dispatch[] }) {
 let host: HTMLDivElement;
 let root: Root;
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const dialog = () => host.querySelector('[role="dialog"]');
-const field = (id: string) => host.querySelector(`[data-testid="${id}"]`)?.textContent;
-const lines = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.dp-line'));
+const dialog = () => document.querySelector('[role="dialog"]');
+const section = (h: string) => Array.from(document.querySelectorAll('.ds-work-sheet section')).find((x) => x.querySelector('h3')?.textContent === h)?.querySelector('p')?.textContent;
+const fact = (dt: string) => Array.from(document.querySelectorAll('.ds-work-sheet__fact')).find((x) => x.querySelector('dt')?.textContent === dt)?.querySelector('dd')?.textContent;
+const field = (id: string): string | undefined =>
+  ({ 'dpf-task': section('Task'), 'dpf-now': section('Now'), 'dpf-who': fact('Who'), 'dpf-state': fact('State'), 'dpf-elapsed': fact('Elapsed') })[id];
+const lines = () => Array.from(host.querySelectorAll<HTMLButtonElement>('.ds-dispatch-row__button'));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -54,6 +57,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  document.querySelectorAll('.ds-work-sheet-layer').forEach((x) => x.remove());
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -78,21 +82,22 @@ describe('DispatchFocus', () => {
   });
   it('never invents progress: an ended task has no latest line', () => {
     act(() => root.render(<Harness list={[d('d2', { state: 'done', endedAt: at(30), startedAt: at(105), latest: 'stale' })]} />));
-    click(lines()[0]);
+    act(() => void vi.advanceTimersByTime(1000));
+    click(lines().filter((l) => l.textContent?.startsWith('Done'))[0]);
     expect(field('dpf-now')).toBeUndefined();
     expect(field('dpf-state')).toBe('Done');
     expect(field('dpf-elapsed')).toBe('1 min 15 s');
   });
   it('the Back button closes it', () => {
     click(lines()[0]);
-    const back = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Back to app'))!;
+    const back = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Back to app'))!;
     click(back);
     act(() => void vi.advanceTimersByTime(200));
     expect(dialog()).toBeNull();
   });
   it('Esc closes it', () => {
     click(lines()[0]);
-    act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    act(() => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     act(() => void vi.advanceTimersByTime(200));
     expect(dialog()).toBeNull();
   });

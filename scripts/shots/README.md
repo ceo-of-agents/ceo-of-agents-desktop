@@ -84,6 +84,8 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-waiting` | "Waiting on you": one item of each kind (ok high, do, decide with options a/b/c, decide without, untagged, unparsed) |
 | `panel-waiting-groups` | "Waiting on you" with parent and child items: a high parent collapsed with "3 items below", a `{wait}` group heading (GROUP chip, no buttons) with "1 item below", a plain item; the header counts the asks, children included, the heading left out |
 | `panel-waiting-groups-open` | The same, the first parent expanded: its three children nested under a rail, each with its own kind chip and buttons |
+| `panel-waiting-nested-markdown` | A parent that asks, with bold, inline code, a link and item and decision references (title only) in its title and body, and its three children nested in its card (toggle opened) |
+| `waiting-focus-markdown-title` | The focus view on a parent whose title and text are Markdown (inline code in the title, a link in the text) |
 | `panel-hidden` | The whole side panel hidden from the top bar toggle: the toggle shows the violet badge with the waiting count |
 | `panel-departments` | Departments: Max with a running chat (teal dot), Lena handing over; a closed chat shows nowhere |
 | `panel-showmore` | A long waiting text expanded by "Show more" |
@@ -134,13 +136,13 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `hover-waiting` | Real mouse move over a waiting card's Approve button |
 | `org-chart` | The live org chart (opened from the top bar's Network button, side panel open): this org's shape, You, Ada working with one handoff waiting (her node shows the handoff, the higher status), Max working, Lena with a handoff waiting for Ada, the `app-look.yaml` icons and colours, the legend. The live marks are computed by the renderer from the scene's tabs and threads |
 | `org-chart-0` | No departments: the dashed stem and the "No departments yet" placeholder, the shorter first legend line |
-| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open (k = 4: rows of 4 and 4, the chip rows stay in their 200 px column, also in the last column) and closed (k = 5: rows of 4 and 4), trunk and buses, the legend on the trunk |
-| `org-chart-5-panel` | 5 departments with the side panel open: k = 4, so rows of 3 and 2 |
+| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open and closed: the package chart wraps its rows by itself, with the legend below |
+| `org-chart-5-panel` | 5 departments with the side panel open |
 | `org-chart-sample` | A sample org shape with invented names, read with `readOrgChart` from `test/fixtures/org-chart/sample-org/` (Ada, Max and Nora are agent personas, not people), with its `app-look.yaml` |
 | `org-chart-look-broken` | The same fixture with an unparseable `app-look.yaml`, copied to a temp folder for the scene: initials on every tile and no error in the UI |
-| `org-chart-chips-fold` | Helpers that do not fit the node's column: the model text is dropped first, then the extra chips fold into a "+n" chip |
+| `org-chart-chips-fold` | Many helpers on one node: the package folds the chips that do not fit into a "+n" chip |
 | `org-chart-menu-top` | Max's node menu: its one item, "Open chat" |
-| `org-chart-5` | 5 departments, panel closed: still tree mode (k = 5) |
+| `org-chart-5` | 5 departments, panel closed |
 | `org-chart-error` | `org.yaml` unreadable at first load: the error plate with the parser detail and "Ask Ada to fix it"; the side panel has no departments and says "org.yaml could not be read." |
 | `org-chart-stale` | `org.yaml` unreadable after a good read: the plate pinned above the last good chart ("Showing the org as of hh:mm") |
 | `org-chart-live` | Every status: Max working, Lena handing over, Nora handoff waiting, Otto chat open, Pia agent file missing; Ada's node shows her waiting handoff |
@@ -149,6 +151,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `tab-close-dialog`, `tab-close-dialog-busy` | The x on Max's tab (not handed over): the close dialog with "Hand over to Ada" (focused), "Close without handover" and "Cancel"; the busy variant adds "Its current reply will be stopped." |
 | `dispatch-running` | Department liveness: Max has one task running in the background (pulsing dot, short description, elapsed time) and a helper (`reader`) runs under Ada's node; the panel row lists the task |
 | `dispatch-parallel` | Two tasks running for Max ("2 tasks working" with the oldest time on the node, one line each in the panel) and one `unknown` task for Lena ("Unknown", tooltip explains) |
+| `dispatch-row-no-time` | A department row and a helper whose dispatch has an unknown time: "Unknown: <task>", no time and no trailing comma |
 | `dispatch-done` | A finished task: the toast "Max finished: ..." with its button, the done mark and the duration on the node and in the panel row |
 | `settings` | The Settings view (full window, replaces the chat area): the org switcher and the sections in the 220 px left column, General selected (default effort, default CoS model, auto push, the "applies from the next message" line) |
 | `settings-permissions` | Settings, Permissions: mode radios, "Allowed by this hq" (one rule marked "Ignored by the app: too broad"), "Saved with Always allow" with a Remove button on each, "Denied" from the hq and from the user, read-only |

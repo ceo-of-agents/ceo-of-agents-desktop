@@ -29,12 +29,12 @@ export const sel = {
   tab: '[role="tab"]',
   tabClose: '.ds-tab__close',
   alertDialog: '[role="alertdialog"]',
-  showMore: '.show-more',
+  showMore: '.ds-waiting-card__more',
   panelToggle: 'button[aria-controls="side-panel"]',
-  waitingApprove: '.item.waiting .btn.you',
-  groupToggle: '.w-group > .group-toggle',
+  waitingApprove: '.ds-waiting-card [data-action="approve"]',
+  groupToggle: '.ds-waiting-card__group-toggle',
   focusNext: 'button[aria-label="Next item"]',
-  unparsedReply: '.item.unparsed .btn',
+  unparsedReply: '.ds-waiting-card[data-unparsed] button',
   popover: '[role="dialog"]',
   toast: '.ds-toast',
   permissionCard: '.card.permission',
@@ -53,13 +53,13 @@ export const sel = {
   orgIcon: '.ds-org-tile',
   headButton: '.thread-head .btn',
   chartToggle: '.ds-topbar button[aria-label="Open org chart"]',
-  orgChart: '.org-chart',
-  chartNode: '.oc-node',
+  orgChart: '.ds-org-chart',
+  chartNode: '.ds-org-node',
   threadBody: '.thread-body',
   threadRow: '.thread-body .row-wrap[data-kind="assistant"]',
   jumpDot: '.jump-dot',
   focusOpen: 'button[aria-label="Open focus view"]',
-  focusSheet: '.fv-sheet',
+  focusSheet: '.ds-focus-view',
 };
 
 /** A DOM step. `click` waits for the element (matching `selector`, whose text or aria-label contains `text`) and clicks it. */
@@ -248,6 +248,23 @@ const waitingGroups: WaitingEntry[] = [
   { code: 'ACME-D3', kind: 'D', urgency: 'normal', action: 'wait', escalate: false, since: dayStr(9), text: 'Pricing model decided (decision 0012); follow-ups below.' },
   { code: 'ACME-A7', kind: 'A', urgency: 'low', action: 'do', escalate: false, since: dayStr(1), parent: 'ACME-D3', text: 'Update the price in the store console, Pricing > Edit.' },
   { code: 'ACME-A8', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), text: 'Create the `acme/site` repository on GitHub and send us the link.' },
+];
+
+/** Markdown in titles and bodies (bold, inline code, a link, an item and a decision reference) on a parent that asks, with nested children. */
+const waitingMarkdown: WaitingEntry[] = [
+  {
+    code: 'ACME-A4', kind: 'A', urgency: 'high', action: 'ok', escalate: false, since: dayStr(5),
+    title: 'Launch the **beta** from `main`',
+    text: 'Once [the store copy](coa:item/ACME-A5) and [the beta price](coa:decision/12) are settled, follow [the launch notes](https://example.com/launch).',
+  },
+  { code: 'ACME-A5', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5), parent: 'ACME-A4', title: 'Approve the **store copy**', text: 'The text is in `docs/beta-copy.md`.' },
+  {
+    code: 'ACME-D4', kind: 'D', urgency: 'normal', action: 'decide', escalate: false, since: dayStr(4), parent: 'ACME-A4',
+    title: 'Decide the beta price', text: 'See [the pricing notes](https://example.com/pricing).',
+    options: [{ key: 'a', label: 'Free during the beta' }, { key: 'b', label: '5 euro a month' }],
+  },
+  { code: 'ACME-A6', kind: 'A', urgency: 'low', action: 'do', escalate: false, since: dayStr(2), parent: 'ACME-A4', text: 'Send the invite list to the first ten testers.' },
+  { code: 'ACME-A8', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(3), title: 'Create the `acme/site` repository', text: 'Send us the **link** when it exists.' },
 ];
 
 const tab = (tabId: string, agent: string, persona: string, role: string, patch: Partial<TabInfo> = {}): TabInfo => ({
@@ -793,12 +810,12 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'focus-waiting',
     state: focusState,
-    steps: [{ focus: { selector: '.item.waiting .btn.you', text: 'Approve' } }],
+    steps: [{ focus: { selector: sel.waitingApprove, text: 'Approve' } }],
   });
   scenes.push({
     name: 'hover-waiting',
     state: focusState,
-    steps: [{ hover: { selector: '.item.waiting .btn.you', text: 'Approve' } }],
+    steps: [{ hover: { selector: sel.waitingApprove, text: 'Approve' } }],
   });
   scenes.push({
     name: 'focus-tab',
@@ -869,7 +886,7 @@ export function buildScenes(): Scene[] {
       {},
       {
         waiting: [{
-          code: 'ACME-A9', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5),
+          code: 'ACME-A9', kind: 'A', title: 'Merge the sign-in change', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5),
           text: 'Merge pull request #31 on acme/app. It changes the sign-in flow, adds two screens, removes the old token helper and touches the release script, so please read the description before you approve it, and check that the new copy matches the voice rules.',
         }],
       },
@@ -940,7 +957,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'waiting-focus-empty',
     state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [waitingFull[0]] }),
-    steps: [...openFocus, { click: { selector: `${sel.focusSheet} .btn`, text: 'Approve' } }, { wait: 400 }],
+    steps: [...openFocus, { click: { selector: `${sel.focusSheet} button`, text: 'Approve' } }, { wait: 400 }],
   });
 
   // Parent and child items: groups collapsed with their child count, one expanded, and the focus view on a child.
@@ -954,6 +971,18 @@ export function buildScenes(): Scene[] {
     name: 'panel-waiting-groups-open',
     state: groupsState,
     steps: [{ click: { selector: sel.groupToggle } }, { wait: 400 }],
+  });
+  // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).
+  const markdownState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingMarkdown });
+  scenes.push({
+    name: 'panel-waiting-nested-markdown',
+    state: markdownState,
+    steps: [{ click: { selector: sel.groupToggle } }, { wait: 500 }],
+  });
+  scenes.push({
+    name: 'waiting-focus-markdown-title',
+    state: markdownState,
+    steps: openFocus,
   });
   scenes.push({
     name: 'waiting-focus-child',
@@ -1269,7 +1298,7 @@ export function buildScenes(): Scene[] {
     id, agent, departmentId, name, description, background: true, state: 'running', startedAt: ago(2 * MIN + 5000), lastActivityAt: ago(8000), endedAt: null, ...patch,
   });
   const dispatchScene = (name: string, list: Dispatch[], patch: Partial<Scene> = {}): Scene => {
-    const s = chartScene(name, chartOf([max, lena]), departments, { dispatches: { [ORG]: list } }, [{ waitFor: '.dp-status' }, { scroll: { selector: sel.sidePanel, to: 'bottom' } }, { wait: 300 }]);
+    const s = chartScene(name, chartOf([max, lena]), departments, { dispatches: { [ORG]: list } }, [{ waitFor: '.ds-org-node__status' }, { scroll: { selector: sel.sidePanel, to: 'bottom' } }, { wait: 300 }]);
     return { ...s, ...patch };
   };
   // One department working in the background, and a helper under the chief of staff.
@@ -1287,6 +1316,13 @@ export function buildScenes(): Scene[] {
       dispatch('d3', 'lena', 'design-brand', 'Lena', 'Draft the empty states', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
     ]),
   );
+  // A dispatch whose time is unknown: the row reads "Unknown: <task>" with no time (and no trailing comma), in the department list and as a helper.
+  scenes.push(
+    dispatchScene('dispatch-row-no-time', [
+      dispatch('d3', 'lena', 'design-brand', 'Lena', 'Draft the empty states', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
+      dispatch('d4', 'reader', null, 'reader', 'Read the CI logs', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) }),
+    ]),
+  );
   // A department finished: the toast (with its button) and the done row, until the user has seen the report.
   const finished = dispatch('d1', 'max', 'engineering', 'Max', 'Fix the failing CI check', { state: 'done', startedAt: ago(3 * MIN + 12_000), endedAt: ago(2000), lastActivityAt: ago(2000) });
   scenes.push(
@@ -1302,16 +1338,26 @@ export function buildScenes(): Scene[] {
   // Max's node menu: one item, "Open chat" (starts a chat, or focuses the open one).
   scenes.push(
     chartScene('org-chart-menu-top', chartOf([max, lena]), departments, {}, [
-      { click: { selector: '.oc-menu-btn', index: 0 } },
-      { waitFor: '.oc-menu-item' },
+      { click: { selector: '.ds-org-node__menu button', index: 0 } },
+      { waitFor: '[role="menuitem"]' },
       { wait: 300 },
+    ]),
+  );
+
+  // The look modal, opened from a department node's menu ("Change look").
+  scenes.push(
+    chartScene('org-chart-look-modal', chartOf([max, lena]), departments, {}, [
+      { click: { selector: '.ds-org-node[data-node-id="engineering"] .ds-org-node__menu button' } },
+      { click: { selector: '[role="menuitem"]', text: 'Change look' } },
+      { waitFor: '.look-modal' },
+      { wait: 500 },
     ]),
   );
 
   // Keyboard focus on a department node: the ring, the tooltip and the `···` button (shown while focus is inside).
   scenes.push(
     chartScene('org-chart-focus', chartOf([max, lena]), departments, {}, [
-      { focus: { selector: '.oc-node[data-node="cos"]' } },
+      { focus: { selector: '.ds-org-node[data-node-id="cos"]' } },
       { press: 'Down' },
       { wait: 700 },
     ]),
@@ -1559,11 +1605,21 @@ export function buildScenes(): Scene[] {
         tabs: { [ORG]: [], bolt: [], kite: [] },
       },
       events: [{ type: 'dispatches', orgId: 'bolt', dispatches: [running('b1', 'reader', null, 'reader', 'Read the roadmap notes', 'Reading roadmap.md')] }],
-      steps: [{ waitFor: '.dp-helpers' }, { waitFor: '.ds-org-tile__busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []),
-        ...(suffix === '-view' ? [{ click: { selector: '.dp-helpers .dp-line', index: 0 } } as Step, { waitFor: '.dpf-sheet' } as Step] : []), { wait: 400 }],
+      steps: [{ waitFor: '.ds-helpers' }, { waitFor: '.ds-org-tile__busy' }, ...(suffix === '-departments' ? [{ scroll: { selector: sel.sidePanel, to: 'bottom' } } as Step] : []),
+        ...(suffix === '-view' ? [{ click: { selector: '.ds-helpers .ds-dispatch-row__button', index: 0 } } as Step, { waitFor: '.ds-work-sheet' } as Step] : []), { wait: 400 }],
       ...(width ? { width } : {}),
     });
   }
+
+  // A department task that failed, opened in the full view.
+  const failedWork: Dispatch[] = [running('r4', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Running the tests', { state: 'failed', startedAt: ago(4 * MIN), endedAt: ago(30_000) })];
+  scenes.push({
+    name: 'running-work-failed-view',
+    state: {
+      ...base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: failedWork } }, { departments, waiting: waitingFull.slice(0, 2) }),
+    },
+    steps: [{ waitFor: '.ds-dispatch-row__button' }, { click: { selector: '.ds-dispatch-row__button', index: 0 } }, { waitFor: '.ds-work-sheet' }, { wait: 400 }],
+  });
 
   // An org with its own icon in the rail (company/icon.png in its hq): the image replaces the initials; the other orgs keep theirs.
   const acmeIcon = orgSummary(ORG, 'ACME', { iconStamp: '1700000000000-4096' });
@@ -1956,9 +2012,9 @@ export function buildScenes(): Scene[] {
       steps: expandGroup,
       record: { fps: 30, durationMs: 7500, cursorStart: [1240, 640] },
       timeline: [
-        { at: 800, step: { hover: { selector: '.item.waiting', text: 'ACME-A2' } } },
-        { at: 1500, step: { hover: { selector: '.item.waiting .btn.you', text: 'Approve' } } },
-        { at: 2000, step: { click: { selector: '.item.waiting .btn.you', text: 'Approve' } } },
+        { at: 800, step: { hover: { selector: '.ds-waiting-card' } } },
+        { at: 1500, step: { hover: { selector: sel.waitingApprove, text: 'Approve' } } },
+        { at: 2000, step: { click: { selector: sel.waitingApprove, text: 'Approve' } } },
         { at: 6000, step: { emit: { type: 'orgs', orgs: [{ ...acmeOrg, waitingCount: 2 }, bolt, kiteOrg], activeOrgId: ORG } } },
         { at: 6000, step: { emit: { type: 'org-view', orgId: ORG, view: afterApprove } } },
         { at: 6400, step: { hover: { selector: sel.threadBody } } },
@@ -2311,7 +2367,7 @@ export function buildScenes(): Scene[] {
     scenes.push({
       name: 'org-chart-skills',
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
-      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.oc-pill' }, { wait: 500 }],
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }],
     });
   }
 

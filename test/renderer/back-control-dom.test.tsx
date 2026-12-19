@@ -36,9 +36,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const back = () => Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === t('view.back'));
+const back = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === t('view.back'));
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const esc = () => act(() => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+const esc = () => act(() => void (document.activeElement ?? document).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
 
 const views: Record<string, (onClose: () => void) => React.ReactElement> = {
   Settings: (onClose) => (
@@ -55,8 +55,8 @@ describe.each(Object.keys(views))('%s', (name) => {
     const b = back();
     expect(b).toBeTruthy();
     expect(b!.querySelector('svg')).toBeTruthy();
-    expect(host.querySelector(`button[aria-label="${t('view.back')}"]`)).toBeNull();
-    expect(host.querySelector('.icon-btn svg.lucide-x')).toBeNull();
+    expect(document.querySelector(`button[aria-label="${t('view.back')}"]`)).toBeNull();
+    expect(document.querySelector('.icon-btn svg.lucide-x')).toBeNull();
   });
   it('leaves with the Back control', () => {
     const onClose = vi.fn();

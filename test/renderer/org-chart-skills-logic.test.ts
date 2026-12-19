@@ -5,10 +5,13 @@ import {
   countLabelName,
   cosBadgeText,
   countText,
-  hotSets,
   listText,
   moreName,
   nodeDescription,
+  planPills,
+  MAX_OWN_SKILLS,
+  OWN_SHOWN,
+  MAX_PILLS,
   pillDescription,
   pillName,
   plusName,
@@ -112,32 +115,28 @@ describe('the switch announcement', () => {
   });
 });
 
-describe('hover and focus sets', () => {
-  const pills = [
-    { id: 'a', roles: ['d0', 'd1'] },
-    { id: 'b', roles: ['d1'] },
-    { id: 'more', roles: [] },
-  ];
-  const links = [
-    { id: 'l-a-d0', pillId: 'a', roleId: 'd0' },
-    { id: 'l-a-d1', pillId: 'a', roleId: 'd1' },
-    { id: 'l-b-d1', pillId: 'b', roleId: 'd1' },
-  ];
-  it('a pill lights its roles and its links', () => {
-    const s = hotSets({ kind: 'pill', id: 'a' }, pills, links)!;
-    expect([...s.roles].sort()).toEqual(['d0', 'd1']);
-    expect([...s.pills]).toEqual(['a']);
-    expect([...s.links].sort()).toEqual(['l-a-d0', 'l-a-d1']);
+describe('planPills', () => {
+  const sk = (name: string, roles: string[]) => ({ id: name, ref: `org/${name}`, name, roles, markers: [], text: name, markerCount: 0 }) as unknown as Parameters<typeof planPills>[0][number];
+  it('puts each skill under the first role that uses it (roles come in chart order)', () => {
+    const p = planPills([sk('a', ['cos', 'd1']), sk('b', ['d1'])], ['cos', 'd1']);
+    expect(p.held.get('cos')?.map((s) => s.name)).toEqual(['a']);
+    expect(p.held.get('d1')?.map((s) => s.name)).toEqual(['b']);
+    expect(p.folded).toBe(0);
+    expect(p.plus.size).toBe(0);
   });
-  it('a role lights its skills and the links to it', () => {
-    const s = hotSets({ kind: 'role', roleId: 'd1' }, pills, links)!;
-    expect([...s.pills].sort()).toEqual(['a', 'b']);
-    expect([...s.links].sort()).toEqual(['l-a-d1', 'l-b-d1']);
-    expect([...s.roles]).toEqual(['d1']);
+  it('a role with too many skills shows a few and a "+N" for the rest', () => {
+    const many = Array.from({ length: MAX_OWN_SKILLS + 2 }, (_, i) => sk(`s${i}`, ['d1']));
+    const p = planPills(many, ['cos', 'd1']);
+    expect(p.held.get('d1')).toHaveLength(OWN_SHOWN);
+    expect(p.plus.get('d1')).toBe(many.length - OWN_SHOWN);
   });
-  it('nothing is hot without a hover or focus', () => {
-    expect(hotSets(null, pills, links)).toBeNull();
-    expect(hotSets({ kind: 'pill', id: 'gone' }, pills, links)).toBeNull();
+  it('folds the least shared skills into "+N more skills" beyond the total cap', () => {
+    const roles = Array.from({ length: 12 }, (_, i) => `d${i}`);
+    const list = roles.flatMap((r) => [0, 1, 2].map((i) => sk(`${r}-${i}`, [r])));
+    const p = planPills(list, ['cos', ...roles]);
+    const shown = [...p.held.values()].reduce((n, l) => n + l.length, 0) + p.plus.size;
+    expect(shown).toBeLessThanOrEqual(MAX_PILLS);
+    expect(p.folded).toBeGreaterThan(0);
   });
 });
 

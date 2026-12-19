@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { TipBox } from '@ceo-of-agents/design-system';
 import type { Tip } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
@@ -48,33 +49,21 @@ export function useTip(orgId: string, enabled: boolean): [Tip | null, (id: strin
 }
 
 /**
- * The tip box of the org side panel, directly under Departments: a section framed like the others, with a static
- * header. The panel renders it only when there is a tip, so it takes no room otherwise. Click the text to put the phrase in the
- * chief of staff's box (it never sends; the app switches to that chat first); "Got it" hides this tip for good in this org and shows the next one; "Next tip" (only when several apply) shows the next one without dismissing.
+ * The tip box of the org side panel, directly under Departments (the design system's `TipBox`). The panel renders it only when there is
+ * a tip, so it takes no room otherwise. Click the text to put the phrase in the chief of staff's box (it never sends; the app switches to
+ * that chat first); "Got it" hides this tip for good in this org and shows the next one; "Next tip" (only when several apply) shows the next one without dismissing.
  */
 export function TipCard({ tip, onUse, onDismiss, onNext, many = false }: { tip: Tip; onUse(phrase: string): void; onDismiss(id: string): void; onNext?(): void; many?: boolean }) {
   return (
-    <section className="panel-section tip-box" aria-label={t('tips.label')}>
-      <h4 className="section-title">
-        <span className="section-head static">
-          <span className="section-name">{t('tips.title')}</span>
-        </span>
-      </h4>
-      <div className="tip-body" role="note">
-        <button type="button" className="tip-use" title={t('tips.use', { phrase: tip.phrase })} onClick={() => onUse(tip.phrase)}>
-          {tip.text}
-        </button>
-        <div className="tip-actions">
-          <button type="button" className="tip-dismiss" onClick={() => onDismiss(tip.id)}>
-            {t('tips.dismiss')}
-          </button>
-          {many && (
-            <button type="button" className="tip-next" onClick={() => onNext?.()}>
-              {t('tips.next')}
-            </button>
-          )}
-        </div>
-      </div>
-    </section>
+    <TipBox
+      heading={t('tips.title')}
+      text={tip.text}
+      tooltip={t('tips.use', { phrase: tip.phrase })}
+      onUse={() => onUse(tip.phrase)}
+      gotItLabel={t('tips.dismiss')}
+      onGotIt={() => onDismiss(tip.id)}
+      nextLabel={many ? t('tips.next') : undefined}
+      onNext={() => onNext?.()}
+    />
   );
 }

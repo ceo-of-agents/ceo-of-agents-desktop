@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MarkdownBody } from '@ceo-of-agents/design-system';
 import { api } from './api';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
@@ -193,3 +194,12 @@ export const InlineMarkdown = memo(function InlineMarkdown({ text, noLinks }: { 
     </span>
   );
 });
+
+/** Short text inside a line (a card title or body, a focus view title): the chat's safe rendering in the design system's inline look. An item or decision link shows its title only. */
+export function InlineBody({ text }: { text: string }) {
+  return (
+    <MarkdownBody inline>
+      <Markdown text={text} />
+    </MarkdownBody>
+  );
+}

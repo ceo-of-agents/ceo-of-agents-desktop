@@ -20,12 +20,3 @@ button.look-avatar:focus-visible { outline: var(--focus-ring); outline-offset: 2
 button.look-avatar:hover .la-face { filter: brightness(1.12); }
 .la-dot { position: absolute; top: -2px; right: -2px; box-sizing: border-box; width: 8px; height: 8px; border-radius: 50%; background: var(--status-attention); border: 1px solid var(--bg); }
 .look-avatar.s96 .la-dot { top: 0; right: 0; width: 14px; height: 14px; border-width: 2px; }
-
-/* The look file note under the org chart: the error plate at attention level; the "old file ignored" note is softer. */
-.plate.attention { display: flex; align-items: center; gap: var(--sp-3); background: rgba(250, 204, 21, 0.1); border-radius: var(--r-m); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text); }
-.plate.attention .err-mark { background: var(--status-attention); }
-.plate.attention .btn { flex: none; }
-.plate.attention.soft { background: var(--bg-raised); color: var(--text-2); }
-.plate.attention.soft .err-mark { background: var(--text-2); }
-.oc-menu-note { padding: var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); overflow-wrap: anywhere; }
-.look-note { margin-top: var(--sp-5); margin-bottom: var(--sp-5); }

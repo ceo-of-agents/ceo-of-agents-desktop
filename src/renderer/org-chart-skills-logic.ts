@@ -138,29 +138,52 @@ export const plusName = (count: number, role: string): string => t('skills.chart
 /** The live message when the switch changes: "Skills shown: 12" or "Skills hidden". */
 export const toggleMessage = (show: boolean, count: number): string => (show ? t('skills.chart.live.shown', { count }) : t('skills.chart.live.hidden'));
 
-// ---- hover and focus (11.4) ----
+// ---- density (spec 11.3): how many pills the chart draws ----
 
-export type Hot = { kind: 'pill'; id: string } | { kind: 'role'; roleId: string } | null;
+/** A role with more than this many skills of its own shows `OWN_SHOWN` of them and a "+N" pill. */
+export const MAX_OWN_SKILLS = 5;
+export const OWN_SHOWN = 4;
+/** The chart draws at most this many skill pills; the least shared ones fold into one "+N more skills" pill. */
+export const MAX_PILLS = 24;
 
-export interface HotSets {
-  /** Role ids to light up. */
-  roles: Set<string>;
-  /** Pill ids to keep at full strength. */
-  pills: Set<string>;
-  /** Link ids to draw 2 px solid. */
-  links: Set<string>;
+export interface PillPlan {
+  /** The skills each role holds as pills (a skill is held by the first role that uses it, the chief of staff first), by role id. */
+  held: Map<string, ChartSkill[]>;
+  /** The "+N" pill of a role: how many of its own skills are not shown. */
+  plus: Map<string, number>;
+  /** Skills folded into the "+N more skills" pill. */
+  folded: number;
 }
 
-/** What a hovered or focused pill (its roles and links) or role (its skills and links) lights up; everything else dims. `null` when nothing is hot. */
-export function hotSets(hot: Hot, pills: ReadonlyArray<{ id: string; roles: string[] }>, links: ReadonlyArray<{ id: string; pillId: string; roleId: string }>): HotSets | null {
-  if (!hot) return null;
-  if (hot.kind === 'pill') {
-    const pill = pills.find((p) => p.id === hot.id);
-    if (!pill) return null;
-    return { roles: new Set(pill.roles), pills: new Set([pill.id]), links: new Set(links.filter((l) => l.pillId === pill.id).map((l) => l.id)) };
+/** Which pills the chart shows and under which role they sit. Pure. */
+export function planPills(skills: readonly ChartSkill[], roleIds: readonly string[]): PillPlan {
+  const known = new Set(roleIds);
+  const own = new Map<string, ChartSkill[]>();
+  for (const s of skills) {
+    const owner = s.roles.find((r) => known.has(r));
+    if (owner) own.set(owner, [...(own.get(owner) ?? []), s]);
   }
-  const mine = pills.filter((p) => p.roles.includes(hot.roleId));
-  return { roles: new Set([hot.roleId]), pills: new Set(mine.map((p) => p.id)), links: new Set(links.filter((l) => l.roleId === hot.roleId).map((l) => l.id)) };
+  const held = new Map<string, ChartSkill[]>();
+  const plus = new Map<string, number>();
+  for (const [roleId, list] of own) {
+    if (list.length <= MAX_OWN_SKILLS) held.set(roleId, list);
+    else {
+      held.set(roleId, list.slice(0, OWN_SHOWN));
+      plus.set(roleId, list.length - OWN_SHOWN);
+    }
+  }
+  let folded = 0;
+  const total = () => [...held.values()].reduce((n, l) => n + l.length, 0) + plus.size;
+  while (total() > MAX_PILLS) {
+    // Fold the least shared skill, the last one first.
+    let pick: { roleId: string; index: number; used: number } | null = null;
+    for (const [roleId, list] of held) list.forEach((s, index) => (pick === null || s.roles.length <= pick.used ? (pick = { roleId, index, used: s.roles.length }) : undefined));
+    if (!pick) break;
+    const { roleId, index } = pick as { roleId: string; index: number };
+    held.set(roleId, (held.get(roleId) ?? []).filter((_, i) => i !== index));
+    folded++;
+  }
+  return { held, plus, folded };
 }
 
 // ---- opening a skill from the chart ----

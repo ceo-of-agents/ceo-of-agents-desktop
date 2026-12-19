@@ -1,26 +1,24 @@
-import { createContext, Fragment, useCallback, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { DepartmentList, DepartmentRow, DepartmentsSection, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
 import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
-import { LookAvatar } from './LookAvatar';
+import { dsAvatarOf, useLookPictures } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
-import { Check, ChevronRight, LibraryBig, Maximize2, Network } from './icons';
-import { InlineMarkdown } from './Markdown';
+import { useLooksContext } from './look-context';
 import { stripMarkdown } from './markdown-safety';
 import {
   defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
-import { groupWaiting, mergeLeaving, type LeavingRow, type WaitingGroup } from './panel-logic';
+import { groupWaiting, mergeLeaving, waitingActionSpecs, type LeavingRow, type WaitingGroup } from './panel-logic';
 import { asksTheCeo } from '../shared/waiting';
 import { pendingStore } from './pending-send';
-import { WaitingCard } from './WaitingCard';
-import { Button } from './ui/Button';
-import { Fold } from './ui/Fold';
-import { Tooltip } from './ui/Tooltip';
+import { InlineBody } from './Markdown';
+import { cardKindOf, waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
 
 interface Props {
@@ -75,126 +73,75 @@ interface PanelCtx {
   orgId: string;
   open: PanelState;
   toggle(section: PanelSection): void;
-  expanded: Record<string, boolean>;
-  toggleExpanded(key: string): void;
   onOpenItem?(code: string): void;
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
 }
 
-// Created in SidePanel: sections read the org id, their open state and the expanded items from here.
-const PanelContext = createContext<PanelCtx>({ orgId: '', open: defaultPanelState(), toggle: () => {}, expanded: {}, toggleExpanded: () => {} });
-
-const sectionId = (orgId: string, section: PanelSection) => `panel-${orgId}-${section}`;
-
-const Chevron = ({ open }: { open: boolean }) => <ChevronRight size={10} strokeWidth={2} className={`chev${open ? ' open' : ''}`} />;
-
-/** Section header (5.8): a button with a chevron, the title in mono capitals and the count. "Waiting on you" is violet with a badge. */
-function SectionHead({ section, title, count, you, action }: { section: PanelSection; title: string; count: number; you?: boolean; action?: ReactNode }) {
-  const { orgId, open, toggle } = useContext(PanelContext);
-  const isOpen = open[section];
-  return (
-    <h4 className={`section-title${action ? ' has-action' : ''}`}>
-      <button className={`section-head${you ? ' you' : ''}`} aria-expanded={isOpen} aria-controls={sectionId(orgId, section)} onClick={() => toggle(section)}>
-        <Chevron open={isOpen} />
-        <span className="section-name">{title}</span>
-        {you ? (
-          count > 0 && (
-            <span className="count-badge" key={count} aria-live="polite">
-              {count}
-            </span>
-          )
-        ) : (
-          <span className="count">{count}</span>
-        )}
-      </button>
-      {action}
-    </h4>
-  );
-}
-
-/** The body of a section: folds away when the section is collapsed. */
-function Section({ section, children }: { section: PanelSection; children: ReactNode }) {
-  const { orgId, open } = useContext(PanelContext);
-  return (
-    <Fold open={open[section]} id={sectionId(orgId, section)}>
-      {children}
-    </Fold>
-  );
-}
+// Created in SidePanel: sections read the org id, their open state and the card hooks from here.
+const PanelContext = createContext<PanelCtx>({ orgId: '', open: defaultPanelState(), toggle: () => {} });
 
 const keyOfItem = (w: WaitingItem) => w.code;
 const keyOfGroup = (g: WaitingGroup) => g.item.code;
 
-/** Rows of a list whose removed items stay for 340 ms (fade 120 + fold 220), marked `leaving`, so their card can collapse out. */
-function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): LeavingRow<T>[] {
+/** The longest a card that left stays if it never reports that its slot closed (the card normally says so itself). */
+const LEAVE_FALLBACK_MS = 1000;
+
+/** Rows of a list whose removed items stay while their card collapses out (marked `leaving`); `done(key)` drops one once its slot has closed. */
+function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): [LeavingRow<T>[], (key: string) => void] {
   const [rows, setRows] = useState<LeavingRow<T>[]>(() => mergeLeaving([], items, keyOf));
   const merged = useMemo(() => mergeLeaving(rows, items, keyOf), [rows, items, keyOf]);
   useLayoutEffect(() => {
     if (merged.length !== rows.length || merged.some((r, i) => r.key !== rows[i].key || r.leaving !== rows[i].leaving || r.item !== rows[i].item)) setRows(merged);
     if (!merged.some((r) => r.leaving)) return;
-    const id = setTimeout(() => setRows((cur) => cur.filter((r) => !r.leaving)), 340);
+    const id = setTimeout(() => setRows((cur) => cur.filter((r) => !r.leaving)), LEAVE_FALLBACK_MS);
     return () => clearTimeout(id);
   }, [merged, rows]);
-  return merged;
-}
-
-/** The cards of one waiting item, each in its slot so it can collapse out when it leaves. */
-function WaitingRow({ r, orgId, cosName, onAnswer }: { r: LeavingRow<WaitingGroup>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded, onOpenItem, ownerOf } = useContext(PanelContext);
-  const { item, children: kids } = r.item;
-  return (
-    <div className="card-slot" data-leaving={r.leaving}>
-      <div className="card-slot-inner">
-        <WaitingCard
-          item={item}
-          orgId={orgId}
-          cosName={cosName}
-          expanded={!!expanded[`w:${r.key}`]}
-          onToggleExpanded={() => toggleExpanded(`w:${r.key}`)}
-          leaving={r.leaving}
-          onAnswer={onAnswer}
-          onOpen={onOpenItem}
-          owner={ownerOf?.(item)}
-          group={kids.length > 0 ? { count: kids.length, open: !!expanded[`g:${r.key}`], onToggle: () => toggleExpanded(`g:${r.key}`), children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
-        />
-      </div>
-    </div>
-  );
+  const done = useCallback((key: string) => setRows((cur) => cur.filter((r) => r.key !== key || !r.leaving)), []);
+  return [merged, done];
 }
 
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
 function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem[]; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
-  const { expanded, toggleExpanded, onOpenItem, ownerOf } = useContext(PanelContext);
-  const rows = useLeavingRows(kids, keyOfItem);
+  const { onOpenItem, ownerOf } = useContext(PanelContext);
+  const [rows, done] = useLeavingRows(kids, keyOfItem);
   return (
     <>
       {rows.map((r) => (
-        <div className="card-slot" data-leaving={r.leaving} key={r.key}>
-          <div className="card-slot-inner">
-            <WaitingCard
-              item={r.item}
-              orgId={orgId}
-              cosName={cosName}
-              expanded={!!expanded[`w:${r.key}`]}
-              onToggleExpanded={() => toggleExpanded(`w:${r.key}`)}
-              leaving={r.leaving}
-              onAnswer={onAnswer}
-              onOpen={onOpenItem}
-              owner={ownerOf?.(r.item)}
-            />
-          </div>
-        </div>
+        <WaitingItemCard key={r.key} item={r.item} orgId={orgId} cosName={cosName} leaving={r.leaving} onLeft={() => done(r.key)} onAnswer={onAnswer} onOpen={onOpenItem} owner={ownerOf?.(r.item)} />
       ))}
     </>
   );
 }
 
-function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer, onOpenFocus }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'onAnswer' | 'onOpenFocus'>) {
+/** True when the card of an item carries the affirmative action (the one filled button of the list goes to the first such card). */
+const hasAffirmative = (item: WaitingItem, hasKids: boolean): boolean => {
+  const kind = cardKindOf(item, hasKids);
+  return kind === 'approve' || kind === 'task' || (kind === 'decide' && !waitingActionSpecs(item).visible.some((s) => s.id === 'option'));
+};
+
+/** The card of a line the app could not parse: its text and Reply. */
+function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: string; onAnswer: Props['onAnswer'] }) {
+  return (
+    <WaitingCard
+      data-unparsed=""
+      kind="neutral"
+      compact
+      title={stripMarkdown(text)}
+      titleContent={<InlineBody text={text} />}
+      avatar={{ name: cosName, kind: 'cos' }}
+      labels={waitingLabels(cosName)}
+      onReply={() => onAnswer(null, text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''))}
+    />
+  );
+}
+
+function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
+  const { open, toggle, onOpenItem, ownerOf } = useContext(PanelContext);
   const items = useMemo(() => waiting.filter(isWaitingItem), [waiting]);
   const groups = useMemo(() => groupWaiting(items), [items]);
   const asking = useMemo(() => items.filter(asksTheCeo).length, [items]);
   const unparsed = waiting.filter((w) => !isWaitingItem(w));
-  const merged = useLeavingRows(groups, keyOfGroup);
+  const [merged, done] = useLeavingRows(groups, keyOfGroup);
 
   // Tell the pending-send store what is on screen, so a sent card leaves or returns to normal.
   const version = useSyncExternalStore(pendingStore.subscribe, pendingStore.version, pendingStore.version);
@@ -202,115 +149,97 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
     pendingStore.observe(orgId, cosBusy, new Set(items.map((w) => w.code)), cosTurnStartedAt);
   }, [orgId, cosBusy, cosTurnStartedAt, items, version]);
 
-  // The older-format hint goes directly under the last group that has an untagged item, and only when there is one.
-  const lastUntagged = merged.reduce((last, r, i) => (!r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)) ? i : last), -1);
+  // The older-format hint goes under the cards, and only when an item has no kind tag.
+  const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
+  const firstPrimary = merged.find((r) => !r.leaving && hasAffirmative(r.item.item, r.item.children.length > 0))?.key;
   return (
-    <section className="panel-section">
-      <SectionHead
-        section="waiting"
-        title={t('waiting.title')}
-        count={asking}
-        you
-        action={
-          asking > 0 && onOpenFocus ? (
-            <Tooltip
-              label={t('waiting.focus.open')}
-              content={
-                <>
-                  {t('waiting.focus.open')} <span className="muted">{t('waiting.focus.openShortcut')}</span>
-                </>
-              }
-            >
-              <button className="icon-btn s24" aria-label={t('waiting.focus.open')} onClick={onOpenFocus}>
-                <Maximize2 size={14} />
-              </button>
-            </Tooltip>
-          ) : undefined
-        }
-      />
-      <Section section="waiting">
-        {items.length === 0 && unparsed.length === 0 && (
-          <p className="panel-empty muted small">
-            <Check size={12} strokeWidth={2.5} className="ok-check" />
-            {t('waiting.empty')}
-          </p>
-        )}
-        {merged.map((r, i) => (
-          <Fragment key={r.key}>
-            <WaitingRow r={r} orgId={orgId} cosName={cosName} onAnswer={onAnswer} />
-            {i === lastUntagged && <p className="panel-hint">{t('waiting.untaggedHint')}</p>}
-          </Fragment>
-        ))}
-        {unparsed.map((w, i) =>
-          isWaitingItem(w) ? null : (
-            <div className="item neutral unparsed" key={`u${i}`}>
-              <div className="muted small">
-                <InlineMarkdown text={w.unparsed} />
-              </div>
-              <div className="w-actions-wrap">
-                <Button small variant="quiet" onClick={() => onAnswer(null, w.unparsed.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''))}>{t('waiting.reply')}</Button>
-              </div>
-            </div>
-          ),
-        )}
-      </Section>
-    </section>
+    <WaitingList
+      ref={sectionRef}
+      title={t('waiting.title')}
+      count={asking}
+      countLabel={t('orgchart.waiting', { count: asking })}
+      focusViewLabel={t('waiting.focus.open')}
+      focusViewShortcut={t('waiting.focus.openShortcut')}
+      onOpenFocusView={onOpenFocus}
+      emptyLabel={t('waiting.empty')}
+      oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
+      open={open.waiting}
+      onOpenChange={() => toggle('waiting')}
+    >
+      {[
+        ...merged.map((r) => {
+          const { item, children: kids } = r.item;
+          return (
+            <WaitingItemCard
+              key={r.key}
+              item={item}
+              orgId={orgId}
+              cosName={cosName}
+              leaving={r.leaving}
+              onLeft={() => done(r.key)}
+              onAnswer={onAnswer}
+              onOpen={onOpenItem}
+              owner={ownerOf?.(item)}
+              primary={r.key === firstPrimary}
+              group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
+            />
+          );
+        }),
+        ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
+      ]}
+    </WaitingList>
   );
 }
 
 function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+  const { open, toggle } = useContext(PanelContext);
+  const { orgId: looksOrg, openLook } = useLooksContext();
+  const pictures = useLookPictures(looksOrg, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id) })));
   return (
-    <section className="panel-section">
-      <SectionHead
-        section="departments"
-        title={t('departments.title')}
-        count={departments.length}
-        action={
-          <Tooltip label={t('orgchart.open')}>
-            <button className="icon-btn s24" aria-label={t('orgchart.open')} onClick={onOpenChart}>
-              <Network />
-            </button>
-          </Tooltip>
-        }
-      />
-      <Section section="departments">
-        {departments.length === 0 && <p className="panel-empty muted small">{t(orgUnreadable ? 'departments.unreadable' : 'departments.empty')}</p>}
-        {departments.map((d) => {
-          const running = tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId));
-          const title = t('tab.title', { name: d.persona, role: d.role });
-          return (
-            <div className="dept" key={d.id}>
-              <div className="dept-row">
-                <LookAvatar name={stripMarkdown(d.persona)} look={own(looks, d.id)} target={{ kind: 'department', id: d.id }} size={24} />
-                <span className="dept-name">
-                  <InlineMarkdown text={title} noLinks />
-                </span>
-                {running && (
-                  <Tooltip label={t('departments.running')} placement="top">
-                    <span className="tab-dot" role="img" aria-label={t('departments.running')} />
-                  </Tooltip>
-                )}
-                {onOpenSkills && (
-                  <Tooltip label={t('skills.panel.sidePanel', { name: stripMarkdown(d.persona) })} placement="top">
-                    <button type="button" className="icon-btn s24 dept-skills" aria-label={t('skills.panel.sidePanel', { name: stripMarkdown(d.persona) })} onClick={() => onOpenSkills(d.id)}>
-                      <LibraryBig />
-                    </button>
-                  </Tooltip>
-                )}
-                <Button small className="dept-chat" onClick={() => onChat(d.agent)}>{t('departments.chat')}</Button>
-              </div>
-              <DepartmentDispatches dispatches={dispatchesOfDepartment(dispatches, d.id)} name={stripMarkdown(d.persona)} cosName={cosName} onOpen={onOpenDispatch} />
-            </div>
-          );
-        })}
-      </Section>
-    </section>
+    <DepartmentsSection
+      title={t('departments.title')}
+      count={departments.length}
+      orgChartLabel={t('orgchart.open')}
+      onOpenOrgChart={onOpenChart}
+      emptyText={t(orgUnreadable ? 'departments.unreadable' : 'departments.empty')}
+      open={open.departments}
+      onOpenChange={() => toggle('departments')}
+    >
+      {departments.length > 0 && (
+        <DepartmentList label={t('departments.title')}>
+          {departments.flatMap((d) => {
+            const persona = stripMarkdown(d.persona);
+            const lines = dispatchesOfDepartment(dispatches, d.id);
+            const row = (
+              <DepartmentRow
+                key={d.id}
+                name={persona}
+                role={stripMarkdown(d.role)}
+                avatar={dsAvatarOf(own(looks, d.id), { kind: 'department', id: d.id }, pictures[d.id], d.persona)}
+                working={tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId))}
+                workingLabel={t('departments.running')}
+                skillsLabel={onOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
+                onLookClick={openLook ? () => openLook({ kind: 'department', id: d.id }) : undefined}
+                lookLabel={t('thread.avatar.openLook', { name: persona })}
+                onSkills={onOpenSkills ? () => onOpenSkills(d.id) : undefined}
+                chatLabel={t('departments.chat')}
+                onChat={() => onChat(d.agent)}
+                actionsAlwaysVisible
+              />
+            );
+            return lines.length === 0
+              ? [row]
+              : [row, <li className="dept-dispatches" key={`${d.id}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} /></li>];
+          })}
+        </DepartmentList>
+      )}
+    </DepartmentsSection>
   );
 }
 
 export function SidePanel(p: Props) {
   const [panel, setPanel] = useState(() => ({ orgId: p.orgId, open: loadPanelState(localStorage, p.orgId) }));
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const waitingRef = useRef<HTMLElement>(null);
   let open = panel.open;
   if (panel.orgId !== p.orgId) {
     // another org selected: load its remembered state
@@ -327,7 +256,7 @@ export function SidePanel(p: Props) {
       savePanelState(localStorage, p.orgId, next);
       setPanel({ orgId: p.orgId, open: next });
     }
-    const id = setTimeout(() => document.getElementById(sectionId(p.orgId, 'waiting'))?.closest('.panel-section')?.scrollIntoView({ block: 'start' }), 260);
+    const id = setTimeout(() => waitingRef.current?.scrollIntoView({ block: 'start' }), 260);
     return () => clearTimeout(id);
   }, [p.revealWaiting, p.orgId, open]);
   const toggle = useCallback(
@@ -342,9 +271,6 @@ export function SidePanel(p: Props) {
     orgId: p.orgId,
     open,
     toggle,
-    // keyed by org, so a refresh of the same org keeps what is expanded
-    expanded: Object.fromEntries(Object.entries(expanded).filter(([k]) => k.startsWith(`${p.orgId}|`)).map(([k, v]) => [k.slice(p.orgId.length + 1), v])),
-    toggleExpanded: (key) => setExpanded((e) => ({ ...e, [`${p.orgId}|${key}`]: !e[`${p.orgId}|${key}`] })),
     onOpenItem: p.onOpenItem,
     ownerOf: p.ownerOf,
   };
@@ -352,7 +278,7 @@ export function SidePanel(p: Props) {
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
-        <Waiting key={`w-${p.orgId}`} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
+        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
           key={`d-${p.orgId}`}
           departments={p.departments}

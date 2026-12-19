@@ -3,6 +3,7 @@
 //   SHOTS         output folder for the PNGs
 //   SHOTS_DIST    folder with the built app (dist/) and the harness bundles (dist/shots/)
 //   SHOTS_SCENES  comma-separated scene names (empty: all)
+//   SHOTS_WIDTH   window width for scenes that set none (default 1280)
 //   REDUCED=1     emulate prefers-reduced-motion: reduce (files get a "-reduced" suffix)
 //   (a scene may set `now` (the page clock, set by preload.ts) and `storage` (localStorage entries, set here); see scenes.ts)
 //   SHOTS_SCALE   device scale factor (default 1; the shared media screenshots use 2). An offscreen window ignores the
@@ -22,6 +23,7 @@ if (!(SCALE >= 1 && SCALE <= 3)) throw new Error('SHOTS_SCALE must be a number f
 if (process.env.SHOTS_DISABLE_GPU !== '0') app.commandLine.appendSwitch('disable-gpu');
 
 const WIDTH = Number(process.env.SHOTS_WIDTH || '1280');
+if (!(WIDTH >= 600 && WIDTH <= 2000)) throw new Error('SHOTS_WIDTH must be a number from 600 to 2000');
 const WIDTH_SUFFIX = process.env.SHOTS_WIDTH ? `-${WIDTH}` : '';
 const HEIGHT = 820;
 const BOOT_MS = 1500; // the app boots and the scene's events (500 ms after subscribing) have landed
