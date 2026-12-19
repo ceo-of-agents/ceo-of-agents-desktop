@@ -3,6 +3,7 @@
 // when the UI is restyled, update the selectors here and nowhere else.
 import type {
   AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  DecisionRecord,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,7 +14,7 @@ import { defaultLooksState } from '../../src/main/hq/looks';
 import { CUSTOM_DEFAULT, resolveLook, type LooksState, type ResolvedLook } from '../../src/shared/looks';
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
-import type { ChaptersInfo } from '../../src/shared/chapters';
+import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
@@ -131,6 +132,8 @@ export interface SceneState {
   tip?: Tip | null;
   /** The chapters of the chief of staff chat (`getChapters`); none: no chapters, no cards, no summaries. */
   chapters?: ChaptersInfo;
+  /** The decision record `readDecision` returns (shots of the record dialog). */
+  decisionRecord?: DecisionRecord;
   /** A picture (data: URL) returned for every look picture (hand-test shots). */
   lookPictureUrl?: string;
   /** `getLooks(orgId)` per org (the CEO's picture set in another org); none: null. */
@@ -2411,6 +2414,51 @@ export function buildScenes(): Scene[] {
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }],
     });
+  }
+
+  // The role skills panel with about 30 available skills (generic names): the dialog must fit the window and scroll inside.
+  {
+    const names = ['api-review', 'release-notes', 'changelog', 'code-review', 'test-plan', 'bug-triage', 'incident-report', 'meeting-agenda', 'status-update', 'roadmap-review', 'user-interview', 'survey-summary', 'style-guide', 'icon-audit', 'copy-edit', 'data-brief', 'budget-check', 'risk-register', 'vendor-review', 'onboarding-plan', 'faq-draft', 'press-note', 'newsletter', 'translation-check', 'accessibility-audit', 'performance-review', 'migration-plan', 'dependency-audit', 'security-checklist', 'launch-checklist'];
+    const base0 = skillsState();
+    const many = { ...base0, bySource: { ...base0.bySource, personal: { sourceId: 'personal', skills: [...base0.bySource!.personal.skills, ...names.map((n) => skillView('personal', n, `Generic helper: ${n.replace(/-/g, ' ')}.`))] } } };
+    const openPanel: Step[] = [{ click: { selector: 'button[aria-label="Skills: Lena"]' } }, { waitFor: '.ds-dialog' }, { wait: 600 }, { snap: 'shot' },
+      { measure: { as: 'box', script: '(() => { const d = document.querySelector(".ds-dialog").getBoundingClientRect(); const b = document.querySelector(".ds-dialog__body"); return { top: d.top, bottom: d.bottom, h: d.height, win: innerHeight, bodyScroll: b ? b.scrollHeight > b.clientHeight : null, docScroll: document.scrollingElement.scrollHeight > innerHeight }; })()' } }];
+    for (const [w, h] of [[1280, 800], [960, 700]]) {
+      scenes.push({ name: `hand5-skills-modal-${w}`, state: base(cosThread({ entries: finishedTurn }), { skills: many, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }), steps: openPanel, width: w, height: h });
+    }
+  }
+
+  // Every dialog on the design system's Dialog, at two window sizes and one short window, with a measure of the dialog box: it must
+  // sit inside the window and scroll its own body (names `dialogfit-<dialog>-<w>x<h>`).
+  {
+    const longText = (n: number, what: string): string => Array.from({ length: n }, (_, i) => `${what} ${i + 1}: a generic line of demo text that fills one row of the dialog.`).join('\n\n');
+    const dialogMeasure: Step = { measure: { as: 'box', script: '(() => { const all = [...document.querySelectorAll(".ds-dialog, .modal")]; const el = all[all.length - 1]; if (!el) return null; const d = el.getBoundingClientRect(); const b = el.querySelector(".ds-dialog__body") || el; const hd = el.querySelector(".ds-dialog__head"); return { top: Math.round(d.top), bottom: Math.round(d.bottom), h: Math.round(d.height), win: innerHeight, fits: d.top >= 0 && d.bottom <= innerHeight, bodyScrolls: b.scrollHeight > b.clientHeight, headTop: hd ? Math.round(hd.getBoundingClientRect().top) : null, docScroll: document.scrollingElement.scrollHeight > innerHeight }; })()' } };
+    const record: DecisionRecord = { number: '0042', title: 'A long demo record', summary: 'A demo record with many sections.', body: Array.from({ length: 12 }, (_, i) => `## Section ${i + 1}\n\n${longText(3, 'Paragraph')}`).join('\n\n') };
+    const chapterOpen: ThreadCard[] = [{ slug: 'older-topic', title: 'Older topic', schema: 'thread/2', theme: 'launch', state: 'open', line: 'Waiting on the final copy.', opened: '2026-12-01', updated: '2026-12-10', source: 'chat', summary: longText(8, 'Summary'), whereItStands: longText(8, 'Stands'), stillOpen: Array.from({ length: 25 }, (_, i) => `Open item ${i + 1}: a generic task that is still pending.`), branches: '', links: [], words: 400, problems: [] }];
+    const chapterState = (): SceneState => {
+      const st = base(cosThread({ entries: [
+        entry('c1', 'user', 'Where are we on the launch?', 3 * 24 * 60 * MIN),
+        entry('c2', 'assistant', 'The copy is nearly final.', 3 * 24 * 60 * MIN - MIN),
+        entry('c3', 'session', '', 2 * 24 * 60 * MIN),
+        entry('c4', 'user', 'Anything new?', 5 * MIN),
+        entry('c5', 'assistant', 'Nothing yet. Details are in [the older chapter](coa:chapter/older-topic).', 4 * MIN),
+      ] }));
+      st.chapters = { cards: chapterOpen, backfillChapters: [], backfill: { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null }, dismissed: true, periods: { summaries: {}, problems: [] } };
+      return st;
+    };
+    const decisionState = (): SceneState => ({ ...base(cosThread({ entries: [entry('d1', 'assistant', 'We settled this in [the long demo record](coa:decision/42).', 4 * MIN)] })), decisionRecord: record });
+    const sources: { name: string; make: () => { state: SceneState; steps: Step[] } }[] = [];
+    for (const n of ['skills-connect', 'skills-import', 'skills-new', 'tab-close-dialog', 'look-icon', 'look-colour', 'look-picture-crop']) {
+      sources.push({ name: n, make: () => { const f = scenes.find((x) => x.name === n)!; return { state: f.state, steps: f.steps }; } });
+    }
+    sources.push({ name: 'decision-record', make: () => ({ state: decisionState(), steps: [{ click: { selector: 'button, a', text: 'the long demo record' } }, { waitFor: '.ds-dialog' }, { wait: 600 }] }) });
+    sources.push({ name: 'chapter-card', make: () => ({ state: chapterState(), steps: [{ waitFor: '.ds-chat-message' }, { wait: 600 }, { click: { selector: 'button, a', text: 'the older chapter' } }, { waitFor: '.ds-dialog' }, { wait: 600 }] }) });
+    for (const src of sources) {
+      for (const [w, h] of [[1280, 800], [960, 700], [960, 360]]) {
+        const made = src.make();
+        scenes.push({ name: `dialogfit-${src.name}-${w}x${h}`, state: made.state, steps: [...made.steps, dialogMeasure], width: w, height: h });
+      }
+    }
   }
 
   // ---- 1.0 hand-test shots (uncommitted harness variants; `hand-*`) ----
