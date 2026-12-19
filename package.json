@@ -23,7 +23,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#9aaf1542f4306950f3c95316b2d0acfc8078ee6b",
+    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#aea86add954060cfb7c5152d1d4392573530d51e",
     "@tanstack/react-virtual": "^3.14.28",
     "fflate": "^0.8.3",
     "lucide-react": "^1.74.0",
