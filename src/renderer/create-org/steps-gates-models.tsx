@@ -1,81 +1,66 @@
 // Steps 8 and 9: approval gates (what agents may do on their own) and model tiers.
 import { t } from '../../shared/strings';
 import type { GateAction, GateTier } from '../../shared/setup';
-import { departmentEntries, type Draft } from '../create-org-logic';
-import { ChoiceField, Field, MultiField, Notice, SelectField, Subhead } from './fields';
+import { WizardGateChanges, WizardGates, WizardHelp, WizardSubhead } from '@ceo-of-agents/design-system';
+import { departmentEntries, helpKey, questionKey, type Draft } from '../create-org-logic';
+import { ChoiceField, MultiField, Notice, SelectField } from './fields';
 import type { StepProps } from './types';
+
+/** The question's help line, or nothing when the strings have none. */
+const helpOf = (q: string): string | undefined => {
+  const h = t(helpKey(q));
+  return h === '' || h === helpKey(q) ? undefined : h;
+};
 
 const TIERS: GateTier[] = ['free', 'notice', 'ok'];
 const rank = (tier: GateTier): number => TIERS.indexOf(tier);
 
-/** The gates the plugin ships, grouped by tier, read only: the CEO sees what the table says before moving anything. */
-function GateTable({ gates }: { gates: GateAction[] }) {
-  return (
-    <div className="co-gates">
-      {TIERS.map((tier) => (
-        <section key={tier} aria-label={t(`createOrg.o.tier.${tier}`)}>
-          <h4>{t(`createOrg.o.tier.${tier}`)}</h4>
-          <ul>
-            {gates.filter((g) => g.tier === tier).map((g) => (
-              <li key={g.id}>
-                <code>{g.id}</code> <span className="muted">{g.meaning}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
-
-/** One list of moves ("stricter" or "looser"): each action that can move that way has a select of the groups it can move to. */
-function MoveList({ kind, draft, data, errors, update }: { kind: 'stricter' | 'looser' } & Pick<StepProps, 'draft' | 'data' | 'errors' | 'update'>) {
-  const moves = draft.gates[kind];
-  const targets = (g: GateAction): GateTier[] => TIERS.filter((x) => (kind === 'stricter' ? rank(x) > rank(g.tier) && x !== 'free' : rank(x) < rank(g.tier) && x !== 'ok'));
-  const rows = data.gates.filter((g) => !g.locked && targets(g).length > 0);
-  return (
-    <Field k={`gates.${kind}`} q={`gates.${kind}`} errors={errors}>
-      {rows.map((g) => (
-        <SelectField
-          key={g.id}
-          k={`gates.${g.id}.${kind}`}
-          label={`${g.id} (${t(`createOrg.o.tier.${g.tier}`)})`}
-          errors={g.id in moves && (kind === 'stricter' || !(g.id in draft.gates.stricter)) ? { [`gates.${g.id}.${kind}`]: errors[`gates.${g.id}`] ?? '' } : {}}
-          value={moves[g.id] ?? ''}
-          options={targets(g).map((x) => ({ value: x, label: t(`createOrg.o.tier.${x}`) }))}
-          onChange={(v) =>
-            update((d) => {
-              if (v === '') delete d.gates[kind][g.id];
-              else d.gates[kind][g.id] = v as GateTier;
-            })
-          }
-        />
-      ))}
-    </Field>
-  );
-}
+/** The tiers an action can move to: the stricter ones and the looser ones, never its own. */
+const targets = (g: GateAction): GateTier[] => TIERS.filter((x) => x !== g.tier);
 
 export function GatesStep({ draft, data, errors, update }: StepProps) {
   const advisory = departmentEntries(draft, data)
     .filter((e) => e.from === 'catalog' && data.catalog.find((c) => c.id === e.id)?.advisory)
     .map((e) => e.role);
+  const gatesError = errors.gates ?? errors[Object.keys(errors).find((k) => k.startsWith('gates.')) ?? ''];
   return (
     <>
-      <ChoiceField
-        k="gates"
-        errors={errors}
-        value={draft.gates.mode}
-        options={(['accept', 'custom'] as const).map((m) => ({ value: m, label: t(`createOrg.o.gates.${m}`) }))}
-        onChange={(v) => update((d) => void (d.gates.mode = v as Draft['gates']['mode']))}
+      <WizardGates
+        mode={{
+          legend: t(questionKey('gates')),
+          help: helpOf('gates'),
+          columns: 1,
+          options: (['accept', 'custom'] as const).map((m) => ({ id: m, title: t(`createOrg.o.gates.${m}`) })),
+          value: draft.gates.mode === null ? [] : [draft.gates.mode],
+          onChange: (v) => v[0] !== undefined && update((d) => void (d.gates.mode = v[0] as Draft['gates']['mode'])),
+        }}
+        changes={
+          draft.gates.mode === 'custom' ? (
+            <WizardGateChanges
+              gates={data.gates.filter((g) => !g.locked).map((g) => ({ id: g.id, currentTier: t(`createOrg.o.tier.${g.tier}`), options: targets(g).map((x) => ({ value: x, label: t(`createOrg.o.tier.${x}`) })) }))}
+              values={Object.fromEntries(data.gates.map((g) => [g.id, draft.gates.stricter[g.id] ?? draft.gates.looser[g.id] ?? '']))}
+              gatePlaceholder={t('createOrg.gates.keep')}
+              onGateChange={(id, v) =>
+                update((d) => {
+                  delete d.gates.stricter[id];
+                  delete d.gates.looser[id];
+                  const g = data.gates.find((x) => x.id === id);
+                  if (v !== '' && g) d.gates[rank(v as GateTier) > rank(g.tier) ? 'stricter' : 'looser'][id] = v as GateTier;
+                })
+              }
+            />
+          ) : undefined
+        }
+        error={gatesError ? t(gatesError) : undefined}
+        groups={TIERS.map((tier) => ({
+          id: tier,
+          title: t(`createOrg.o.tier.${tier}`),
+          rows: data.gates.filter((g) => g.tier === tier).map((g) => ({ id: g.id, action: g.id, meaning: g.meaning })),
+        }))}
+        actionHeader={t('createOrg.gates.action')}
+        meaningHeader={t('createOrg.gates.meaning')}
+        notice={advisory.length > 0 ? t('createOrg.n.advisory', { names: advisory.join(', ') }) : undefined}
       />
-      <GateTable gates={data.gates} />
-      {advisory.length > 0 && <Notice>{t('createOrg.n.advisory', { names: advisory.join(', ') })}</Notice>}
-      {draft.gates.mode === 'custom' && (
-        <>
-          <MoveList kind="stricter" draft={draft} data={data} errors={errors} update={update} />
-          <MoveList kind="looser" draft={draft} data={data} errors={errors} update={update} />
-        </>
-      )}
       <ChoiceField
         k="destructive"
         errors={errors}
@@ -97,8 +82,10 @@ export function ModelsStep({ draft, data, errors, update }: StepProps) {
       <ChoiceField k="models.departments" errors={errors} value={draft.models.departments} options={data.tiers.map(tier)} onChange={(v) => update((d) => void (d.models.departments = v))} />
       {mine.length > 0 && (
         <>
-          <Subhead>{t('createOrg.q.models.overrides')}</Subhead>
-          <p className="co-help">{t('createOrg.h.models.overrides')}</p>
+          <>
+            <WizardSubhead>{t('createOrg.q.models.overrides')}</WizardSubhead>
+            <WizardHelp>{t('createOrg.h.models.overrides')}</WizardHelp>
+          </>
           {mine.map((e) => (
             <SelectField
               key={e.id}

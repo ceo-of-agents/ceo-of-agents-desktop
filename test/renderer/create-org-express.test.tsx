@@ -217,7 +217,6 @@ describe('express summary', () => {
   });
   it('shows the defaults on screen with an Edit link on each block', () => {
     const html = renderToStaticMarkup(<CreateOrgStep step="x-summary" draft={answered('product')} data={data} errors={{}} update={() => undefined} changePurpose={() => undefined} onEdit={() => undefined} />);
-    expect(html).toContain(t('createOrg.expressAnswers'));
     expect(html).toContain(t('createOrg.q.ceo.profile'));
     expect(html.match(new RegExp(`>${t('createOrg.edit')}<`, 'g'))?.length).toBeGreaterThanOrEqual(5 + 9);
   });

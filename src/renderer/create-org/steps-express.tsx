@@ -3,12 +3,12 @@
 import { t } from '../../shared/strings';
 import { expressSummary, suggestedDepartments, withExpressDefaults } from '../create-org-express';
 import type { OrgPurpose } from '../../shared/setup';
-import { questionKey, todos } from '../create-org-logic';
+import { todos } from '../create-org-logic';
 import { stepLabelKey } from '../create-org-flow';
-import { Button } from '../ui/Button';
+import { WizardSummary } from '@ceo-of-agents/design-system';
 import { ChoiceField, LanguageField, MultiField, Notice } from './fields';
 import { NameIdStep } from './steps-basic';
-import { SummaryList, TodoList } from './SummaryStep';
+import { summarySection, summaryTodos } from './SummaryStep';
 import type { StepProps } from './types';
 import type { StepId } from '../create-org-logic';
 
@@ -105,32 +105,16 @@ export function ExpressSummaryStep({ draft, data, onEdit }: StepProps & { onEdit
   const s = expressSummary(draft, data);
   const list = todos(withExpressDefaults(draft, data));
   return (
-    <>
-      <section className="co-sum" aria-labelledby="co-sum-answers">
-        <h3 id="co-sum-answers">{t('createOrg.expressAnswers')}</h3>
-        {s.answers.map(({ edit, row }) => (
-          <div className="co-sum-head" key={row.key}>
-            <SummaryList rows={[row]} />
-            <Button variant="quiet" small aria-label={`${t('createOrg.edit')}: ${t(questionKey(row.key))}`} onClick={() => onEdit(edit)}>
-              {t('createOrg.edit')}
-            </Button>
-          </div>
-        ))}
-      </section>
-      <p className="co-help">{t('createOrg.expressDefaults')}</p>
-      {s.defaults.map((b) => (
-        <section className="co-sum" key={b.step} aria-labelledby={`co-sum-${b.step}`}>
-          <div className="co-sum-head">
-            <h3 id={`co-sum-${b.step}`}>{t(stepLabelKey(b.step))}</h3>
-            <Button variant="quiet" small aria-label={`${t('createOrg.edit')}: ${t(stepLabelKey(b.step))}`} onClick={() => onEdit(b.step)}>
-              {t('createOrg.edit')}
-            </Button>
-          </div>
-          <SummaryList rows={b.rows} />
-        </section>
-      ))}
-      <TodoList list={list} />
-    </>
+    <WizardSummary
+      intro={t('createOrg.expressDefaults')}
+      laterLabel={t('createOrg.later')}
+      laterNote={t('createOrg.deferred')}
+      sections={[
+        ...s.answers.map(({ edit, row }) => summarySection(`answer-${row.key}`, t(stepLabelKey(edit)), [row], () => onEdit(edit))),
+        ...s.defaults.map((b) => summarySection(b.step, t(stepLabelKey(b.step)), b.rows, () => onEdit(b.step))),
+      ]}
+      todos={summaryTodos(list)}
+    />
   );
 }
 
