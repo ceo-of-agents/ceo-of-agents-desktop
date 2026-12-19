@@ -20,6 +20,7 @@ import {
   PermissionCard as PermissionCardView,
   ReplyQuotes,
   Select,
+  StreamingCaret,
   SystemLine,
   ThreadEmpty,
   ThreadHead,
@@ -1352,7 +1353,12 @@ export function ThreadView(p: Props) {
                     ) : undefined
                   }
                 >
-                  {thread.streaming ? streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} /> : <Body text={thread.streaming} /> : null}
+                  {thread.streaming ? (
+                    <>
+                      {streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} /> : <Body text={thread.streaming} />}
+                      <StreamingCaret />
+                    </>
+                  ) : null}
                 </ChatMessage>
               </div>
             )}
