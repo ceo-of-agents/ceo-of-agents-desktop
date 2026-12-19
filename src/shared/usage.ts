@@ -40,6 +40,12 @@ export function mergeUsageWindows(known: UsageWindow[], fresh: UsageWindow[]): U
   return [...merged, ...fresh.filter((w) => !have.has(w.key))];
 }
 
+/** True when the reading has both the 5-hour and the weekly window. A chat's own report can carry only the window that applies (a per-model one),
+ * which is not enough to show the plan's usage: such a reading does not count as current. */
+export function hasBaseWindows(usage: { windows: UsageWindow[] } | null): boolean {
+  return !!usage && usage.windows.some((w) => w.key === 'five_hour') && usage.windows.some((w) => w.key === 'seven_day');
+}
+
 export type UsageLevel = 'ok' | 'warn' | 'full';
 
 /** At or over this share a window shows as close to its limit. */

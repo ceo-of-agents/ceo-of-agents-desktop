@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { reducer, initialState } from '../../src/renderer/logic';
-import { span, usageView } from '../../src/renderer/usage-view';
+import { span, usageView, USAGE_DIM_MS } from '../../src/renderer/usage-view';
 import { resetTime, type PlanUsage } from '../../src/shared/usage';
 
 const now = new Date(2026, 10, 18, 10, 0);
@@ -29,11 +29,13 @@ describe('usageView', () => {
       // unknown reset time: no countdown
       { key: 'seven_day_opus', text: 'Opus 100%', level: 'full' },
     ]);
-    expect(v.rows).toHaveLength(4);
+    expect(v.rows).toHaveLength(5);
     expect(v.rows[0]).toBe(`5-hour window: 13% used, resets at ${resetTime(usage.windows[0].resetsAt, now)} (in 5 h)`);
     expect(v.rows[1]).toBe(`Weekly limit: 89% used, resets at ${resetTime(usage.windows[1].resetsAt, now)} (in 47 h)`);
     expect(v.rows[2]).toBe('Weekly Opus limit: 100% used, resets at an unknown time');
-    expect(v.rows[3]).toMatch(/^Click to refresh now: .*no model call/);
+    expect(v.rows[3]).toMatch(/^As of 2 min ago\./);
+    expect(v.rows[4]).toMatch(/^Click to refresh now: .*no model call/);
+    expect(v.stale).toBe(false);
     expect(v.aria.startsWith('Plan usage: 5-hour window: 13% used')).toBe(true);
   });
   it('the age and the countdown move with the clock; a passed reset waits for a new reading', () => {
@@ -42,7 +44,7 @@ describe('usageView', () => {
     expect(v.chips[0]).toEqual({ key: 'five_hour', text: 'Session ?%', level: 'ok' });
     expect(v.chips[1].text).toBe('Week 89%, 41 h 30 min');
     expect(v.rows[0]).toBe(`5-hour window: reset at ${resetTime(usage.windows[0].resetsAt, later)}, waiting for a new reading`);
-    expect(v.rows.some((r) => r.startsWith('As of'))).toBe(false);
+    expect(v.rows.some((r) => r.startsWith('As of'))).toBe(true);
   });
   it('the chip counts down to the reset with the clock, without a new reading', () => {
     const at = (h: number, m: number) => new Date(2026, 10, 18, h, m).toISOString();
@@ -81,11 +83,20 @@ describe('usageView', () => {
     expect(reducer(withUsage, { type: 'set-active', orgId: null }).usage).toBe(usage);
     expect(reducer(withUsage, { type: 'set-active', orgId: 'other' }).usage).toBe(usage);
   });
-  it('keeps an old reading as it is: no age row, no stale look', () => {
-    const later = new Date(new Date(usage.at).getTime() + 15 * 60 * 1000);
-    const old = usageView(usage, later);
+  it('an old reading is kept, dimmed, with its age in the tooltip', () => {
+    const at = new Date(usage.at).getTime();
+    const fresh = usageView(usage, new Date(at + 14 * 60 * 1000));
+    expect(fresh.stale).toBe(false);
+    const old = usageView(usage, new Date(at + USAGE_DIM_MS));
     expect(old.chips.length).toBe(3);
-    expect(old.rows.some((r) => r.startsWith('As of'))).toBe(false);
+    expect(old.stale).toBe(true);
+    expect(old.rows.some((r) => r.startsWith('As of 15 min ago'))).toBe(true);
+    expect(usageView(usage, new Date(at + 30000)).rows.some((r) => r.startsWith('As of just now'))).toBe(true);
+  });
+  it('a full reading, then a model-only reading: the daily and weekly chips are still shown', () => {
+    const modelOnly: PlanUsage = { ...usage, at: new Date(2026, 10, 18, 9, 59).toISOString(), limitType: 'seven_day_sonnet', windows: [{ key: 'seven_day_sonnet', utilization: 0.2, resetsAt: null, status: 'allowed' }] };
+    const s = reducer(reducer(initialState, { type: 'usage', usage }), { type: 'usage', usage: modelOnly });
+    expect(usageView(s.usage, now).chips.map((c) => c.key)).toEqual(['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet']);
   });
   it('shows the placeholder, not nothing, when no reading exists or it has no window', () => {
     for (const u of [null, { ...usage, windows: [] }]) {

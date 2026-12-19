@@ -200,6 +200,7 @@ export function Usage({ usage }: { usage: PlanUsage | null }) {
         </>
       }
       busy={refreshing}
+      stale={v.stale}
       onClick={refresh}
     />
   );

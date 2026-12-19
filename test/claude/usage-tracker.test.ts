@@ -23,6 +23,13 @@ function make() {
 }
 
 describe('UsageTracker', () => {
+  it('a full reading, then a model-only reading: the daily and weekly windows stay', () => {
+    const { tr } = make();
+    tr.update(info(0.3));
+    tr.update({ status: 'allowed', limitType: 'seven_day_sonnet', resetsAt: R5, windows: [{ key: 'seven_day_sonnet', utilization: 0.05, resetsAt: R5, status: 'allowed' }] });
+    expect(tr.get()?.windows.map((w) => w.key)).toEqual(['five_hour', 'seven_day', 'seven_day_sonnet']);
+  });
+
   it('keeps and emits the last usage with the time it arrived', () => {
     const { tr, events } = make();
     expect(tr.get()).toBeNull();

@@ -7,6 +7,7 @@ import {
   Icon,
   IconButton,
   LoadingView,
+  MarkdownBody,
   SkillCheck,
   SkillContent,
   SkillDetail as DsSkillDetail,
@@ -689,7 +690,7 @@ function Content({ detail }: { detail: SkillDetailData | null | undefined }) {
           header={detail.frontmatter.map((f) => ({ id: f.key, label: f.key, value: f.value }))}
           note={detail.bodyTruncated ? t('skills.content.truncated') : undefined}
         >
-          {asText ? detail.body : <div className="skills-md" onClickCapture={onClickCapture}><Markdown text={detail.body} /></div>}
+          {asText ? detail.body : <MarkdownBody className="skills-md" onClickCapture={onClickCapture}><Markdown text={detail.body} /></MarkdownBody>}
         </SkillContent>
       )}
       <Dialog

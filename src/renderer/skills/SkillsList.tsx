@@ -159,6 +159,7 @@ export function SkillRows({ items, orgs, onOpen, onConnect, onCheckFirst, pendin
           <SkillsRow
             key={item.key}
             rowId={`skill-row-${item.key}`}
+            className="skills-row-still"
             name={item.skill.name}
             description={item.skill.description}
             chips={skillChips(item)}
