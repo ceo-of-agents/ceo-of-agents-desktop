@@ -219,8 +219,9 @@ const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
 /**
  * The department rows. The package measures its rows on every render to move them, so a render that changes nothing (a fold
  * that opens or closes, a state change elsewhere in the app) must not reach them: memoised on what they draw. Keys are the
- * position, not the department: an org switch updates the rows in place (no row leaves, none enters, no height moves); only a
- * longer or shorter list adds or removes rows at the end.
+ * position, not the department, and the list is keyed by org: an org switch replaces the whole list in one render (the package
+ * shows rows present at mount without an entrance, so none enters, leaves or glides one by one); within an org, a longer or
+ * shorter list adds or removes rows at the end.
  */
 const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, onChat, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
   return (
@@ -286,6 +287,7 @@ function Departments({ orgId, departments: current, orgUnreadable, tabs, busyTab
     </div>
   ) : departments.length > 0 ? (
     <DepartmentRows
+      key={shown.orgId}
       departments={departments}
       avatars={avatars}
       working={keptWorking.current}

@@ -30,10 +30,10 @@ describe('dispatch text', () => {
   it('an empty description uses the bare line', () => {
     expect(dispatchText(d('a', { description: '  ' }), NOW)).toBe('Working, 2 min 5 s');
   });
-  it('unknown says Unknown with no time, and has the explaining tooltip', () => {
+  it('unknown says From the last run with no time, and has the explaining tooltip', () => {
     const u = d('a', { state: 'unknown' });
-    expect(dispatchText(u, NOW)).toBe('Unknown: Fix the CI');
-    expect(dispatchText(d('a', { state: 'unknown', description: '' }), NOW)).toBe('Unknown');
+    expect(dispatchText(u, NOW)).toBe('From the last run: Fix the CI');
+    expect(dispatchText(d('a', { state: 'unknown', description: '' }), NOW)).toBe('From the last run');
     expect(dispatchElapsedMs(u, NOW)).toBeNull();
     expect(dispatchTip(u, NOW, 'Ada')).toContain('Ask Ada for its status');
   });
@@ -308,7 +308,7 @@ describe('dispatchSummary', () => {
     expect(dispatchPanelText(x, NOW)).toBe('Working: Fix the CI. Now: Reading the logs, 2 min 5 s');
     expect(dispatchPanelWords(x)).toBe('Working: Fix the CI. Now: Reading the logs');
     expect(dispatchPanelText(d('a', { description: '' }), NOW)).toBe('Working, 2 min 5 s');
-    expect(dispatchPanelText(d('a', { state: 'unknown' }), NOW)).toBe('Unknown: Fix the CI');
+    expect(dispatchPanelText(d('a', { state: 'unknown' }), NOW)).toBe('From the last run: Fix the CI');
   });
 });
 

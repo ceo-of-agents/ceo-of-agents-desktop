@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The side panel's department rows: an org switch updates them in place (nothing leaves or enters), the fold does not touch them,
+// The side panel's department rows: an org switch swaps the whole list at once, the fold does not touch them,
 // an empty list says so, and the panel never scrolls sideways.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,15 +43,15 @@ const rows = () => [...host.querySelectorAll<HTMLElement>('.ds-dept-row')];
 const names = () => rows().map((r) => r.querySelector('.ds-dept-row__name')?.textContent ?? '');
 
 describe('department rows', () => {
-  it('an org switch updates the rows in place: no row is removed or added when the count is the same', () => {
+  it('an org switch swaps the whole list at once: every row of the next org is there in the same render, none enters one by one', () => {
     render(panel('one', [dept('a', 'Max'), dept('b', 'Lena')]));
-    const before = rows();
-    for (const r of before) (r as unknown as { _kept: boolean })._kept = true;
-    render(panel('two', [dept('c', 'Nora'), dept('d', 'Otto')]));
-    expect(names().join('|')).toContain('Nora');
-    expect(names().join('|')).toContain('Otto');
-    expect(rows().every((r) => (r as unknown as { _kept?: boolean })._kept)).toBe(true);
+    render(panel('two', [dept('c', 'Nora'), dept('d', 'Otto'), dept('e', 'Pia')]));
+    expect(names().join('|')).toBe('Nora|Otto|Pia');
+    expect(host.querySelectorAll('.ds-enter')).toHaveLength(0);
     expect(host.querySelector('.dept-swap')).toBeNull(); // no fade of its own
+    render(panel('one', [dept('a', 'Max'), dept('b', 'Lena')]));
+    expect(names().join('|')).toBe('Max|Lena');
+    expect(host.querySelectorAll('.ds-enter')).toHaveLength(0);
   });
 
   it('a render that changes nothing (a fold, a state change elsewhere) does not reach the rows', () => {

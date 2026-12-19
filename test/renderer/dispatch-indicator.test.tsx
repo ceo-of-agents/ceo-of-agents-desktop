@@ -46,10 +46,10 @@ describe('DepartmentDispatches (side panel lines)', () => {
     expect((h.match(/<li /g) ?? []).length).toBe(2);
     expect(text(h)).toBe('Working: Fix the CI, 2 min 5 sWorking: Newer, 20 s');
   });
-  it('unknown: "Unknown" and no time', () => {
+  it('unknown: "From the last run" and no time', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'unknown' })]} name="Max" cosName="Ada" />);
     // No time: the row leaves the time out (the item's `time` is undefined).
-    expect(text(h).replace(/^\?/, '')).toBe('Unknown: Fix the CI');
+    expect(text(h).replace(/^\?/, '')).toBe('From the last run: Fix the CI');
     expect(h).toContain('ds-dispatch-row--unknown');
   });
   it('an unknown time is undefined, not an empty string', () => {
