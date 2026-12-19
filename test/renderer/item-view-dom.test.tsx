@@ -22,6 +22,9 @@ const HEAD = item('ACME-A20', { action: 'wait' as WaitingItem['action'] });
 const KID = item('ACME-A21', { parent: 'ACME-A20' });
 const ITEMS = [item('ACME-A12'), D3, HEAD, KID];
 
+// The title each code shows in chat (App builds it from the pending list; A99 stands for a line that left the list a moment ago).
+const TITLES = new Map([...ITEMS.map((i) => [i.code, i.text] as const), ['ACME-A99', 'Old item']]);
+
 // The wiring of App: one `useFocusView`, handed to the chat codes, the panel cards, the header button and the menu.
 let menu: () => void = () => undefined;
 let notices: string[] = [];
@@ -29,7 +32,7 @@ function Wiring({ items = ITEMS }: { items?: WaitingItem[] }) {
   const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView('org1', items, (code, title) => notices.push(title ? `${code}|${title}` : code));
   menu = () => openFocus();
   return (
-    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openFocus }}>
+    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openFocus, titles: TITLES }}>
       <div id="chat">
         <Markdown text="Please look at ACME-D3, ACME-A12, ACME-A99 and ACME-A20. [Pick the plan](coa:item/ACME-D3) [Gone item](coa:item/ACME-A98)" itemCodes />
       </div>
@@ -46,7 +49,7 @@ let host: HTMLDivElement;
 let root: Root;
 const render = (el: React.ReactElement) => act(() => root.render(el));
 const click = (el: Element) => act(() => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-const codeBtn = (code: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('#chat button.item-code')).find((b) => b.textContent === code)!;
+const codeBtn = (code: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('#chat button.item-code')).find((b) => b.textContent === TITLES.get(code))!;
 const cardOf = () => host.querySelector<HTMLElement>('#panel .ds-waiting-card__title-button')!;
 const dialogs = () => document.querySelectorAll('[role="dialog"]');
 const slideLabel = () => document.querySelector('[aria-roledescription="slide"]')?.getAttribute('aria-label');
@@ -116,7 +119,7 @@ describe('one view for every way in', () => {
 
   it('a code that is no longer pending shows a notice and opens nothing', () => {
     click(codeBtn('ACME-A99'));
-    expect(notices).toEqual(['ACME-A99']);
+    expect(notices).toEqual(['ACME-A99|Old item']);
     expect(dialogs().length).toBe(0);
     // acted on and in the undo window: also gone from the deck
     click(codeBtn('ACME-A12'));
@@ -124,7 +127,7 @@ describe('one view for every way in', () => {
     closeX();
     settle();
     click(codeBtn('ACME-A12'));
-    expect(notices).toEqual(['ACME-A99', 'ACME-A12']);
+    expect(notices).toEqual(['ACME-A99|Old item', 'ACME-A12|Text of ACME-A12']);
     expect(dialogs().length).toBe(0);
   });
 });

@@ -1424,7 +1424,7 @@ export function ThreadView(p: Props) {
           sendLabel={t('thread.send')}
           // The hint gives way first: it hides while a change waits for the next message.
           hint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : undefined}
-          videoNote={hasVideo(fls) ? t('composer.videoHint') : undefined}
+          videoNote={hasVideo(fls) ? t('composer.videoHint', { agent: stripMarkdown(p.persona) }) : undefined}
           error={imgError || undefined}
           confirm={
             <>

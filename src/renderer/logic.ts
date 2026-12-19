@@ -291,7 +291,7 @@ function modelNames(i: { tiers?: string[]; seen?: string[]; present?: (string | 
 
 /** Options of the CoS model select: "as set in org.yaml" (value ''), the aliases, then the specific models (seen ids and the current choice). */
 export function modelOptions(s: Settings): { value: string; label: string }[] {
-  const first = { value: '', label: t('settings.model.orgYaml', { value: s.orgYamlModel ?? t('settings.model.cliDefault') }) };
+  const first = { value: '', label: t('settings.model.orgYaml', { value: nameOf(s.orgYamlModel) }) };
   return [first, ...modelNames({ tiers: s.modelTiers, seen: s.seenModels, present: [s.model] })];
 }
 

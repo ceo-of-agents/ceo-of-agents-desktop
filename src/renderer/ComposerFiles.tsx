@@ -1,6 +1,6 @@
 // Files around the composer: the chips waiting in the box, and the ones shown with a user message. The package's attachment chips.
 import { AttachmentList, FileAttachment } from '@ceo-of-agents/design-system';
-import { fileKind } from '../shared/attachments';
+import { fileKind, sizeText } from '../shared/attachments';
 import { t } from '../shared/strings';
 import type { ThreadFileRef } from '../shared/types';
 import type { DraftFile } from './composer-files';
@@ -11,7 +11,7 @@ export function ComposerFileItems({ files, onRemove }: { files: DraftFile[]; onR
   return (
     <>
       {files.map((f) => (
-        <FileAttachment key={f.key} name={f.attachment.name} mimeType={f.attachment.mediaType || undefined} removeLabel={t('composer.removeFile', { name: f.attachment.name })} onRemove={() => onRemove(f.key)} />
+        <FileAttachment key={f.key} name={f.attachment.name} mimeType={f.attachment.mediaType || undefined} size={sizeText(f.attachment.data.byteLength)} removeLabel={t('composer.removeFile', { name: f.attachment.name })} onRemove={() => onRemove(f.key)} />
       ))}
     </>
   );
@@ -28,7 +28,7 @@ export function MessageFiles({ orgId, files }: { orgId: string; files: ThreadFil
   );
 }
 
-/** True when one of the files is a video: the composer then says the model does not read video natively. */
+/** True when one of the files is a video: the composer then says the agent cannot watch it. */
 export function hasVideo(files: DraftFile[]): boolean {
   return files.some((f) => fileKind(f.attachment.name, f.attachment.mediaType) === 'video');
 }
