@@ -15,6 +15,7 @@ import { fixLookMessage, fixLooksFileMessage } from '../../src/renderer/logic';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { CUSTOM_DEFAULT, resolveLook, type LooksFileProblem } from '../../src/shared/looks';
 import type { OrgChart as Chart, OrgChartLive, ThreadEntry } from '../../src/shared/types';
+import { heldOf } from './held';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -160,7 +161,7 @@ describe('side panel', () => {
     const looks = { legal: resolveLook({ subject: 'department', name: 'Nora', entry: { icon: 'palette', colour: 'pink' }, roleDefault: CUSTOM_DEFAULT, picture: null }) };
     mount(
       <LooksContext.Provider value={{ orgId: 'o1', openLook: noop }}>
-        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} looks={looks} revealWaiting={0} />
+        <SidePanel orgId="o1" cosName="Ada" waiting={[]} departments={[{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={noop} onOpenChart={noop} held={heldOf('o1', [{ id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }, { id: 'ops', agent: 'ola', persona: 'Ola', role: 'Ops' }], looks)} revealWaiting={0} />
       </LooksContext.Provider>,
     );
     const avatars = host.querySelectorAll('.ds-dept-row .ds-avatar--department');

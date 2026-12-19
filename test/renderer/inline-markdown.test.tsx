@@ -4,6 +4,7 @@ import { InlineMarkdown } from '../../src/renderer/Markdown';
 import { stripMarkdown } from '../../src/renderer/markdown-safety';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import type { WaitingItem } from '../../src/shared/types';
+import { heldOf } from './held';
 
 const inline = (md: string, noLinks = false) => renderToStaticMarkup(<InlineMarkdown text={md} noLinks={noLinks} />);
 
@@ -92,7 +93,7 @@ describe('SidePanel with Markdown lines', () => {
       onAnswer={() => undefined}
       onChat={() => undefined}
       onOpenChart={() => undefined}
-      looks={{}}
+      held={heldOf('o', [{ id: 'e', agent: 'max', persona: 'Max', role: '**Eng**' } as never])}
       revealWaiting={0}
     />,
     );

@@ -6,6 +6,7 @@ import { SidePanel } from '../../src/renderer/SidePanel';
 import { WaitingFocus } from '../../src/renderer/WaitingFocus';
 import { pendingStore } from '../../src/renderer/pending-send';
 import type { WaitingItem } from '../../src/shared/types';
+import { heldOf } from './held';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const noop = () => undefined;
@@ -149,7 +150,7 @@ describe('the Waiting header button', () => {
       root.render(
         <SidePanel
           orgId="o1" cosName="Ada" waiting={waiting} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null}
-          onAnswer={noop} onChat={noop} onOpenChart={noop} looks={{}} revealWaiting={0} onOpenFocus={onOpenFocus}
+          onAnswer={noop} onChat={noop} onOpenChart={noop} held={heldOf('o1', [])} revealWaiting={0} onOpenFocus={onOpenFocus}
         />,
       ),
     );

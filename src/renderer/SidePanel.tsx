@@ -5,7 +5,7 @@ import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } fr
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
-import { useHeldDepartments } from './side-departments';
+import type { DepartmentsShown } from './side-departments';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -44,10 +44,8 @@ interface Props {
   onOpenSkills?(departmentId: string): void;
   /** Opens the Org chart view (in place of the thread). */
   onOpenChart(): void;
-  /** The resolved look of each department, by department id (missing: neutral initials). */
-  looks: Record<string, ResolvedLook | null>;
-  /** The looks are loaded (the org's chart has arrived). Until then the department rows are held back, so they appear once with their looks. Default true. */
-  looksReady?: boolean;
+  /** The department rows with their looks and pictures, already held steady across an org switch by `useHeldDepartments` (App owns it, so the header and the rail follow the same org). Null: not loaded yet, placeholders show. */
+  held: DepartmentsShown | null;
   /** The chief of staff's dispatches of this org (running ones and ended ones not yet seen); shown under each department's row. */
   dispatches?: Dispatch[];
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */
@@ -254,11 +252,10 @@ const DepartmentRows = memo(function DepartmentRows({ departments, avatars, work
   );
 }, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.onOpenDispatch === b.onOpenDispatch);
 
-function Departments({ orgId, departments: current, orgUnreadable, tabs, busyTabIds, looks: currentLooks, looksReady = true, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'orgId' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'looksReady' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   const { open, toggle } = useContext(PanelContext);
   const { openLook } = useLooksContext();
-  // One swap per org switch: the previous org's rows stay until the next org's rows and looks are all resolved (see side-departments.ts).
-  const shown = useHeldDepartments(orgId, current, currentLooks, looksReady);
+  // `shown` is held by App across an org switch (see side-departments.ts): the previous org's rows stay until the next org's are all resolved.
   const departments = shown?.departments ?? NO_DEPARTMENTS;
   const looks = shown?.looks ?? NO_LOOKS;
   // The one shared avatar helper. `useHeldDepartments` has already fetched the pictures into the cache, so they are read on this very render.
@@ -383,13 +380,11 @@ export function SidePanel(p: Props) {
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
-          orgId={p.orgId}
+          held={p.held}
           departments={p.departments}
           orgUnreadable={p.orgUnreadable}
           tabs={p.tabs}
           busyTabIds={p.busyTabIds}
-          looks={p.looks}
-          looksReady={p.looksReady}
           dispatches={p.dispatches}
           cosName={p.cosName}
           onChat={p.onChat}

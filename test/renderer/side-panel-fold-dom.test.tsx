@@ -10,6 +10,7 @@ import { SidePanel } from '../../src/renderer/SidePanel';
 import { LooksContext } from '../../src/renderer/look-context';
 import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared/looks';
 import type { Department } from '../../src/shared/types';
+import { heldOf } from './held';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,7 +36,7 @@ afterEach(() => {
 
 const panel = (orgId: string, departments: Department[], extra: { unreadable?: boolean; onChat?: (a: string) => void } = {}) => (
   <LooksContext.Provider value={{ orgId, openLook: noop }}>
-    <SidePanel orgId={orgId} cosName="Ada" waiting={[]} departments={departments} orgUnreadable={extra.unreadable} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={extra.onChat ?? noop} onOpenChart={noop} looks={looksFor(departments)} revealWaiting={0} />
+    <SidePanel orgId={orgId} cosName="Ada" waiting={[]} departments={departments} orgUnreadable={extra.unreadable} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={extra.onChat ?? noop} onOpenChart={noop} held={heldOf(orgId, departments, looksFor(departments))} revealWaiting={0} />
   </LooksContext.Provider>
 );
 const render = (node: React.ReactNode) => act(() => root.render(node));

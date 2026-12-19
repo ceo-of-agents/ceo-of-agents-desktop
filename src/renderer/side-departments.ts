@@ -104,3 +104,11 @@ export function useHeldDepartments(orgId: string, departments: Department[], loo
   // Same org, not resolved (a picture changed): live rows with the pictures already in. Another org: the previous one, untouched.
   return previous?.orgId === orgId ? { orgId, departments, looks, pictures: { ...previous.pictures, ...peeked } } : previous;
 }
+
+/**
+ * The org the whole window draws: the held org (its departments, looks and pictures are all in), else the active one (first load, nothing held
+ * yet, or a held org that is no longer in the list). The header, the rail's selected tile and every panel read this one id, so they swap together.
+ */
+export function shownOrgId(activeOrgId: string | null, held: DepartmentsShown | null, knownOrgIds: readonly string[]): string | null {
+  return activeOrgId && held && knownOrgIds.includes(held.orgId) ? held.orgId : activeOrgId;
+}

@@ -2634,6 +2634,14 @@ export function buildScenes(): Scene[] {
       steps: [{ waitFor: sel.composer }, { wait: 600 }, { sampleStart: { as: 'detail', script: SWITCH_DETAIL } }, { click: { selector: sel.orgIcon, index: 1 } }, { wait: 900 }, { sampleStop: 'detail' }, { sampleStart: { as: 'back', script: SWITCH_DETAIL } }, { click: { selector: sel.orgIcon, index: 0 } }, { wait: 900 }, { sampleStop: 'back' }],
     });
 
+    // Org switch, one source of truth: per painted frame the header name, the rail's active tile and what the side panel shows (a frame that names two orgs is a mixed frame).
+    const SWITCH_SYNC = `JSON.stringify({ head: ((document.querySelector('.ds-topbar') || {}).innerText || '').split('\\n')[0].trim(), rail: document.querySelector('.ds-org-rail__orgs').style.getPropertyValue('--_active-index'), cards: document.querySelectorAll('.side-panel .ds-waiting-card').length, depts: [...document.querySelectorAll('.side-panel .ds-dept-row__name')].map((e) => e.textContent.trim().split(' ')[0]).join(','), msgs: document.querySelectorAll('.ds-chat-message').length })`;
+    scenes.push({
+      name: 'org-switch-sync',
+      state: switchState(),
+      steps: [{ waitFor: sel.composer }, { wait: 600 }, { sampleStart: { as: 'sync', script: SWITCH_SYNC } }, { click: { selector: sel.orgIcon, index: 1 } }, { wait: 900 }, { sampleStop: 'sync' }],
+    });
+
     // The Departments fold in detail: row identity (a row that is rebuilt loses its mark), geometry, opacity and running animations per frame.
     const DEPT_FOLD = `JSON.stringify({ rows: [...document.querySelectorAll('.side-panel .ds-dept-row')].map((e) => { const k = e._seen ? 'same' : 'NEW'; e._seen = 1; const r = e.getBoundingClientRect(); return k + '@' + Math.round(r.top) + '/' + getComputedStyle(e).opacity; }), anims: document.querySelectorAll('.side-panel .ds-dept-row').length ? [...document.querySelectorAll('.side-panel .ds-dept-row')[0].getAnimations()].map((a) => a.animationName || 'x').join(',') : '', sw: document.querySelector('.ds-app-shell__side') ? [document.querySelector('.ds-app-shell__side').scrollWidth, document.querySelector('.ds-app-shell__side').clientWidth] : null })`;
     scenes.push({

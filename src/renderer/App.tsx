@@ -26,6 +26,7 @@ import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } fr
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
+import { shownOrgId, useHeldDepartments } from './side-departments';
 import { useTip } from './TipCard';
 import { phraseInsertion } from './tip-logic';
 import { Sidebar, Welcome } from './Sidebar';
@@ -41,6 +42,7 @@ import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
+import type { Department } from '../shared/types';
 import { Toasts } from './Toasts';
 import { SkillsView } from './skills/SkillsView';
 import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
@@ -62,6 +64,8 @@ const timeOf = (iso: string | undefined): number | null => {
   const n = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(n) ? n : null;
 };
+
+const NO_DEPARTMENTS: Department[] = [];
 
 export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
@@ -212,7 +216,15 @@ export function App() {
       .finally(() => setApplying(false));
   };
 
-  const orgId = state.activeOrgId;
+  // One source of truth for the org on screen: the org the user picked (`activeOrgId`) is shown only once its departments, looks and pictures
+  // are all in (`useHeldDepartments`, held up to DEPARTMENTS_HOLD_MAX_MS). Until then the previous org stays whole, so the header, the rail's
+  // selected tile, the thread and every panel swap in the same frame.
+  const activeOrgId = state.activeOrgId;
+  const activeData = activeOrgId ? state.orgData[activeOrgId] : undefined;
+  const activeDepartments = activeData?.view?.departments ?? NO_DEPARTMENTS;
+  const activeLooks = useMemo(() => byId((activeData?.chart?.departments ?? []).map((d) => [d.id, d.look])), [activeData?.chart]);
+  const heldDepartments = useHeldDepartments(activeOrgId ?? '', activeDepartments, activeLooks, !!activeData?.view && !!activeData.chart);
+  const orgId = shownOrgId(activeOrgId, heldDepartments, state.orgs.map((o) => o.id));
   const data = orgId ? state.orgData[orgId] : undefined;
   // Clears a pending "Ask to fix" when the chief of staff turn that handles it ends (or it never starts: grace time).
   useEffect(() => {
@@ -639,7 +651,7 @@ export function App() {
   // The new hq is in the app's orgs: refresh the rail and, for "Open {cosName}", select it and open its chief of staff chat.
   const orgCreated = async (org: OrgSummary, openCos: boolean) => {
     const { orgs } = await api().listOrgs();
-    dispatch({ type: 'orgs', orgs, activeOrgId: openCos ? org.id : orgId });
+    dispatch({ type: 'orgs', orgs, activeOrgId: openCos ? org.id : activeOrgId });
     if (openCos) {
       select(org.id, 'cos');
       await loadOrg(org.id);
@@ -766,8 +778,7 @@ export function App() {
         onChat={(agent) => void chat(agent)}
         onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
-        looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
-        looksReady={!!chart}
+        held={heldDepartments}
         dispatches={dispatches}
         revealWaiting={revealWaiting}
         onOpenFocus={() => openFocus()}

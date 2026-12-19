@@ -57,6 +57,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `rail-many-orgs-dense`, `rail-many-orgs-dense-end` | 24 orgs in a 640 px window, some with waiting badges, one busy: the list scrolls on its own and fades out above the divider (no scrollbar); `-end` is scrolled to the last tile, fully opaque, the "+" above the divider |
 | `rail-org-icon` | Org with its own icon (`company/icon.png`) in the rail, replacing the initials; the other orgs keep theirs |
 | `settings-org-icon` | Settings > General with an org icon: the preview row (Choose image, Remove) and the icon in the org switcher tile |
+| `org-switch-sync` | Org switch ACME to BOLT sampled per frame (`-sync.json`: header name, rail active index, waiting cards, department names): a frame that names two orgs is a mixed frame; there must be none |
 | `thread-live` | CoS thread: Markdown reply, finished turn with a 5-step summary, running turn (Reading state.md, 3 steps) |
 | `thread-table` | Two Markdown tables in a reply: short Code and Priority columns beside one long Description column (whole words in the short columns), and a wide 11-column table that scrolls sideways |
 | `thread-code-wrap`, `thread-code-wrap-narrow` | CoS reply with fenced code blocks: a long prose draft, an indented snippet with a long line, a URL with no spaces; all wrap inside the bubble, no sideways scroll, text clear of the copy button. The narrow variant is 960 px wide (the app's minimum) |

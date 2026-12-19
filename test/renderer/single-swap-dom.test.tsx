@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRailIcons } from '../../src/renderer/org-icon-cache';
-import { useHeldDepartments, DEPARTMENTS_HOLD_MAX_MS, resetHeldDepartments, type DepartmentsShown } from '../../src/renderer/side-departments';
+import { useHeldDepartments, shownOrgId, DEPARTMENTS_HOLD_MAX_MS, resetHeldDepartments, type DepartmentsShown } from '../../src/renderer/side-departments';
 import { clearLookPictures, primeLookPicture } from '../../src/renderer/look-picture-cache';
 import { iconReady, preloadIcons } from '../../src/renderer/look-icon';
 import type { ResolvedLook } from '../../src/shared/looks';
@@ -136,6 +136,39 @@ describe('department rows across an org switch', () => {
     expect(seen.at(-1)).toMatchObject({ orgId: 'two', pictures: { eng: 'data:two-eng' } });
     // No state of org two ever had a picture look without its picture.
     expect(seen.filter((s) => s.orgId === 'two').every((s) => s.pictures.eng === 'data:two-eng')).toBe(true);
+  });
+
+  it('the org the window draws (header, rail selection, panels) follows the held org: it swaps in the same render as the rows, never before', async () => {
+    primeLookPicture('one', { kind: 'department', id: 'eng' }, '1-1', 'data:one-eng');
+    getLookPicture.mockImplementation(() => new Promise((r) => setTimeout(() => r('data:two-eng'), 40)));
+    const known = ['one', 'two'];
+    // Per render: the org the header and the rail draw, and the org of the rows.
+    const frames: string[] = [];
+    function Probe(p: { active: string; deps: Department[]; looks: Record<string, ResolvedLook | null>; ready: boolean }) {
+      const held = useHeldDepartments(p.active, p.deps, p.looks, p.ready);
+      frames.push(`${shownOrgId(p.active, held, known)}/${held?.orgId ?? '-'}`);
+      return null;
+    }
+    const draw = (active: string, deps: Department[], looks: Record<string, ResolvedLook | null>, ready: boolean) => act(() => root.render(<Probe active={active} deps={deps} looks={looks} ready={ready} />));
+    draw('one', [dept('eng')], { eng: picture('1-1') }, true);
+    // The user picks org two: its view is here, its chart and picture are not.
+    draw('two', [dept('eng'), dept('ops')], {}, false);
+    draw('two', [dept('eng'), dept('ops')], { eng: picture('2-2'), ops: initialsLook }, true);
+    expect(frames.at(-1)).toBe('one/one');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(frames.at(-1)).toBe('two/two');
+    // Every render drew one org only: the shown org is always the one of the rows.
+    expect(frames.every((f) => f.split('/')[0] === f.split('/')[1])).toBe(true);
+  });
+
+  it('the shown org is the active one while nothing is held (first load) and when the held org left the list', () => {
+    expect(shownOrgId('two', null, ['one', 'two'])).toBe('two');
+    expect(shownOrgId(null, null, [])).toBeNull();
+    const held: DepartmentsShown = { orgId: 'gone', departments: [], looks: {}, pictures: {} };
+    expect(shownOrgId('two', held, ['one', 'two'])).toBe('two');
+    expect(shownOrgId('two', { ...held, orgId: 'one' }, ['one', 'two'])).toBe('one');
   });
 
   it('an org seen before swaps on the first render (looks cached)', () => {
