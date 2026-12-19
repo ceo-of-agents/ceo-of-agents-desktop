@@ -500,7 +500,7 @@
   "settings.source.default": "App default",
   "settings.source.model.override": "Your choice for this org",
   "settings.source.model.pinned": "Pinned for this org: {value}",
-  "settings.source.model.org-yaml": "From this org's org.yaml",
+  "settings.source.model.org-yaml": "The org's default",
   "settings.source.model.default": "Claude Code default model",
   "settings.source.autoPush": "Saved by the app for this org",
   "settings.newSessionAfter": "New chief of staff session after inactivity",

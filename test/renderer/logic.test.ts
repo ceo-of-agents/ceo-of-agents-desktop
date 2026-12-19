@@ -257,7 +257,7 @@ describe('settings helpers', () => {
   it('the note under the model says "Pinned for this org" for a specific model', () => {
     expect(modelSourceNote(settings({ model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override' }))).toBe('Pinned for this org: Opus 5.5');
     expect(modelSourceNote(settings({ model: 'sonnet', cosModelSource: 'override' }))).toBe('Your choice for this org');
-    expect(modelSourceNote(settings())).toBe("From this org's org.yaml");
+    expect(modelSourceNote(settings())).toBe("The org's default");
   });
   it('run label', () => {
     expect(runLabel('opus', 'medium')).toBe('opus · effort medium');
