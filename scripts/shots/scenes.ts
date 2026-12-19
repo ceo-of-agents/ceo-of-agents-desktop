@@ -10,7 +10,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { defaultLooksState } from '../../src/main/hq/looks';
-import { CUSTOM_DEFAULT, resolveLook, type ResolvedLook } from '../../src/shared/looks';
+import { CUSTOM_DEFAULT, resolveLook, type LooksState, type ResolvedLook } from '../../src/shared/looks';
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo } from '../../src/shared/chapters';
@@ -133,6 +133,8 @@ export interface SceneState {
   chapters?: ChaptersInfo;
   /** A picture (data: URL) returned for every look picture (hand-test shots). */
   lookPictureUrl?: string;
+  /** `getLooks(orgId)` per org (the CEO's picture set in another org); none: null. */
+  looksByOrg?: Record<OrgId, LooksState>;
 }
 
 export interface Scene {
@@ -2735,11 +2737,177 @@ export function buildScenes(): Scene[] {
       steps: [
         { waitFor: '.ds-usage-chip' }, { wait: 500 }, countStep('c1-full'), { snap: 'c1-full' },
         { emit: { type: 'usage', usage: stamp([usageAll.windows[2]]) } }, { wait: 300 }, countStep('c2-model-only'), { snap: 'c2-model-only' },
-        { emit: { type: 'usage', usage: stamp([usageAll.windows[0]]) } }, { wait: 300 }, countStep('c3-session-only'),
+        { emit: { type: 'usage', usage: stamp([usageAll.windows[0]]) } }, { wait: 300 }, countStep('c3-session-only'), { snap: 'c3-session-only' },
         { emit: { type: 'usage', usage: stamp([]) } }, { wait: 300 }, countStep('c4-empty'), { snap: 'c4-empty' },
         { click: { selector: '.ds-usage-chip__chip', index: 0 } }, { wait: 600 }, countStep('c5-failed-refresh'), { snap: 'c5-failed-refresh' },
       ],
     });
+
+    // ===== Round 3 (`hand4-*`): the final fixes, measured =====
+    const EFF = 'const eff = (e) => { let o = 1; for (let n = e; n && n !== document.documentElement; n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity); return +o.toFixed(3); };';
+    const iife = (body: string): string => `(() => { ${R} ${TXT} ${EFF} ${body} })()`;
+    const mi = (as: string, script: string): Step => ({ measure: { as, script } });
+
+    // 9: launch, 3 orgs, badges on two. Per frame from the first byte: rail, tiles, "+", badges, marker (transform, transitions).
+    const LAUNCH = iife(`const o = document.querySelector('.ds-org-rail__orgs'); const cs = o && getComputedStyle(o, '::before'); const tiles = [...document.querySelectorAll('.ds-org-rail__orgs .ds-org-tile')]; return JSON.stringify({ rail: !!document.querySelector('.ds-org-rail'), tiles: tiles.length, tops: tiles.map((e) => Math.round(e.getBoundingClientRect().top)), add: document.querySelectorAll('.ds-org-tile--add').length, badges: document.querySelectorAll('.ds-org-tile__badge').length, marker: !!(o && o.hasAttribute('data-has-active')), settled: !!(o && o.hasAttribute('data-settled')), markerT: cs ? cs.transform : null, markerOp: cs ? cs.opacity : null, pseudoAnims: document.getAnimations().filter((a) => a.effect && a.effect.pseudoElement).length, railOp: eff(document.querySelector('.ds-org-rail') || document.body), topbar: !!document.querySelector('.ds-topbar'), thread: !!document.querySelector('.ds-composer') });`);
+    scenes.push({
+      name: 'hand4-launch',
+      state: { ...base(cosThread({ entries: finishedTurn })), orgs: [orgSummary(ORG, 'ACME'), orgSummary('bolt', 'BOLT'), orgSummary('kite', 'KITE')], views: { [ORG]: emptyView(orgSummary(ORG, 'ACME'), { departments, waiting: waitingFull.slice(0, 2) }), bolt: emptyView(orgSummary('bolt', 'BOLT'), { waiting: waitingFull.slice(0, 1) }), kite: emptyView(orgSummary('kite', 'KITE')) }, tabs: { [ORG]: [], bolt: [], kite: [] } },
+      bootSample: { as: 'launch', script: LAUNCH },
+      steps: [{ snap: 'f0' }, { wait: 120 }, { snap: 'f1' }, { wait: 300 }, { snap: 'f2' }, { wait: 600 }, { snap: 'f3' }, { wait: 1000 }, { snap: 'f4' }],
+    });
+
+    // 11 / 13: org switch with the Departments section open and closed: tile tops, rows (name@top/effective opacity), heads, cards, chat, animations per frame.
+    const SW4 = iife(`const orgs = document.querySelector('.ds-org-rail__orgs'); const side = document.querySelector('.side-panel'); return JSON.stringify({ tiles: [...document.querySelectorAll('.ds-org-rail__orgs .ds-org-tile')].map((e) => Math.round(e.getBoundingClientRect().top * 10) / 10), marker: getComputedStyle(orgs, '::before').transform, rows: [...document.querySelectorAll('.side-panel .ds-dept-row')].map((e) => e.textContent.trim().slice(0, 4) + '@' + Math.round(e.getBoundingClientRect().top) + '/' + eff(e)), heads: [...document.querySelectorAll('.side-panel .ds-section-head')].map((h) => Math.round(h.getBoundingClientRect().top)), cards: [...document.querySelectorAll('.side-panel .ds-waiting-card')].map((e) => Math.round(e.getBoundingClientRect().top) + '/' + eff(e)), ph: document.querySelectorAll('.side-panel .dept-placeholder__row').length, rowCount: document.querySelectorAll('.side-panel .ds-dept-row').length, msgs: document.querySelectorAll('.ds-chat-message').length, msgOp: document.querySelector('.ds-chat-message') ? eff(document.querySelector('.ds-chat-message')) : null, sideOp: eff(side), anims: document.getAnimations().map((a) => (a.animationName || a.transitionProperty || 'x')).filter((n) => n !== 'ds-live-shimmer').join(','), sw: [side.scrollWidth, side.clientWidth] });`);
+    const deptToggle = '.side-panel .ds-section-head__toggle';
+    // Closed: the section is folded in both orgs (the fold is remembered per org), then ACME to BOLT.
+    const foldBoth: Step[] = [{ click: { selector: deptToggle, index: 1 } }, { wait: 600 }, { click: { selector: sel.orgIcon, index: 1 } }, { wait: 900 }, { click: { selector: deptToggle, index: 1 } }, { wait: 600 }, { click: { selector: sel.orgIcon, index: 0 } }, { wait: 900 }];
+    for (const [suffix, pre] of [['', [] as Step[]], ['-closed', foldBoth]] as const) {
+      scenes.push({
+        name: `hand4-switch${suffix}`,
+        state: switchState(),
+        steps: [{ waitFor: sel.composer }, { wait: 600 }, ...pre, { snap: 'f0' }, { sampleStart: { as: 'go', script: SW4 } }, { click: { selector: sel.orgIcon, index: 1 } }, { snap: 'f1' }, { snap: 'f2' }, { snap: 'f3' }, { wait: 800 }, { sampleStop: 'go' }, { snap: 'f4' }, { sampleStart: { as: 'back', script: SW4 } }, { click: { selector: sel.orgIcon, index: 0 } }, { wait: 800 }, { sampleStop: 'back' }],
+      });
+    }
+
+    // 12 + Departments fold: heads, cards and rows (identity "s" kept / "N" new, top, effective opacity) per frame; four sequences with frames.
+    const FOLD4 = iife(`return JSON.stringify({ heads: [...document.querySelectorAll('.side-panel .ds-section-head')].map((h) => Math.round(h.getBoundingClientRect().top * 10) / 10), cards: [...document.querySelectorAll('.side-panel .ds-waiting-card')].map((e) => { const k = e._s ? 's' : 'N'; e._s = 1; return k + '@' + Math.round(e.getBoundingClientRect().top) + '/' + eff(e); }), rows: [...document.querySelectorAll('.side-panel .ds-dept-row')].map((e) => { const k = e._s ? 's' : 'N'; e._s = 1; return k + '@' + Math.round(e.getBoundingClientRect().top) + '/' + eff(e); }) });`);
+    const seq = (tag: string, idx: number): Step[] => [{ snap: `${tag}-f0` }, { sampleStart: { as: tag, script: FOLD4 } }, { click: { selector: deptToggle, index: idx } }, { snap: `${tag}-f1` }, { snap: `${tag}-f2` }, { snap: `${tag}-f3` }, { wait: 700 }, { sampleStop: tag }, { snap: `${tag}-f4` }];
+    scenes.push({
+      name: 'hand4-fold',
+      state: { ...base(cosThread({ entries: finishedTurn }), {}, { departments, waiting: waitingFull.slice(0, 2) }) },
+      steps: [{ waitFor: '.ds-waiting-card' }, { wait: 800 }, { sampleStart: { as: 'init', script: FOLD4 } }, { wait: 100 }, { sampleStop: 'init' }, ...seq('wclose', 0), ...seq('wopen', 0), ...seq('dclose', 1), ...seq('dopen', 1)],
+    });
+
+    // 19: skills. Opening the view (first row y per frame, rows with opacity), then typing a filter one character at a time.
+    const ROWS4 = iife(`return JSON.stringify([...document.querySelectorAll('.ds-skills-row')].map((r) => { const n = r.querySelector('.ds-skills-row__name'); return (n ? n.textContent : '?') + '@' + Math.round(r.getBoundingClientRect().top * 10) / 10 + '/' + eff(r); }));`);
+    const typeFilter = (v: string): Step[] => [{ type: { selector: '.skills-view input[type="search"]', value: v } }, { wait: 140 }];
+    scenes.push({
+      name: 'hand4-skills',
+      state: skFrom(),
+      steps: [
+        { sampleStart: { as: 'open', script: ROWS4 } }, { click: { selector: sel.skillsButton } }, { snap: 'open-f1' }, { snap: 'open-f2' }, { waitFor: sel.skillsRow }, { snap: 'open-f3' }, { wait: 800 }, { sampleStop: 'open' }, { snap: 'open-f4' },
+        { sampleStart: { as: 'filter', script: ROWS4 } },
+        ...typeFilter('r'), { snap: 'filter-f1' }, ...typeFilter('re'), ...typeFilter('rel'), { snap: 'filter-f2' }, ...typeFilter('rele'), ...typeFilter('relea'), ...typeFilter('releas'), { snap: 'filter-f3' }, ...typeFilter('release'),
+        ...typeFilter('releas'), ...typeFilter('rel'), ...typeFilter('re'), ...typeFilter('r'), ...typeFilter(''), { wait: 500 }, { sampleStop: 'filter' }, { snap: 'filter-f4' },
+      ],
+    });
+
+    // 20: a long skill: frontmatter table, h1, three paragraphs, h2, ordered list.
+    {
+      const longBody = '# Brand review\n\nCheck every draft against the brand rules before it goes out, and say plainly what you changed.\n\nStart with the palette: only the approved colours are allowed, and a new colour needs a note in the review.\n\nThen read the draft aloud. Voice is plain and short; a sentence that needs a breath in the middle is two sentences.\n\n## Steps\n\n1. Open the draft and the brand file side by side.\n2. Mark every colour, font and logo use that breaks a rule.\n3. Rewrite the lines that sound too long.\n4. Send the list back with the fixed draft.\n';
+      const fm = [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandCopy.description }, { key: 'allowed-tools', value: 'Read, Grep' }, { key: 'version', value: '1.2' }];
+      const ownL = skillsState();
+      const detailsL = { ...ownL.details, 'personal|brand-review': { skill: brandPersonal, bodyTruncated: false, frontmatter: fm, body: longBody }, [`org:${ORG}|brand-review`]: { skill: brandCopy, bodyTruncated: false, frontmatter: fm, body: longBody } };
+      const MD4 = iife(`const c = document.querySelector('.skills-md'); if (!c) return { error: 'no .skills-md' }; const kids = [...c.children]; const blocks = kids.map((k) => ({ tag: k.tagName, box: R(k), text: k.textContent.trim().slice(0, 24), mt: getComputedStyle(k).marginTop, mb: getComputedStyle(k).marginBottom })); const fmEl = [...document.querySelectorAll('.ds-skill *')].filter((x) => /frontmatter|header|table|dl/i.test(String(x.className) + x.tagName) && !c.contains(x) && !x.contains(c) && x.getBoundingClientRect().height > 40 && x.textContent.includes('allowed-tools')).sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height); const fmBox = fmEl.length ? fmEl[fmEl.length - 1] : null; const table = fmBox ? [{ cls: String(fmBox.className), tag: fmBox.tagName, box: R(fmBox) }] : []; const gaps = blocks.slice(1).map((b, i) => ({ from: blocks[i].tag, to: b.tag, gap: +(b.box.t - blocks[i].box.b).toFixed(2) })); const ol = c.querySelector('ol'); const p = c.querySelector('p'); const li = ol && ol.querySelector('li'); const olR = ol && R(ol); const pR = p && R(p); const liR = li && R(li); return { cls: c.className, parent: c.parentElement && c.parentElement.className, siblings: table, blocks, gaps, tableToH1: table.length ? +(blocks[0].box.t - table[0].box.b).toFixed(2) : null, chainKids: (() => { const out = []; for (let n = c.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) out.push({ cls: String(n.className).slice(0, 40), kids: [...n.children].map((k) => String(k.className).slice(0, 36) + '|' + k.tagName + '|' + Math.round(k.getBoundingClientRect().top) + '-' + Math.round(k.getBoundingClientRect().bottom)) }); return out; })(), olIndent: olR && pR ? +(olR.l - pR.l).toFixed(2) : null, olPadLeft: ol && getComputedStyle(ol).paddingLeft, liLeft: liR && liR.l, liTextLeft: li ? TXT(li).l : null, pLeft: pR && pR.l };`);
+      scenes.push({
+        name: 'hand4-skill-md',
+        state: base(cosThread({ entries: finishedTurn }), { skills: skillsState({ details: detailsL }), charts: { [ORG]: { chart: chartOf([max, lena]), live: liveNone } } }),
+        steps: [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'brand-review', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 500 }, mi('md', MD4), { snap: 'top' }, m('scroll', `const s = document.querySelector('.skills-md'); s.scrollIntoView({ block: 'center' }); return true;`), { wait: 300 }, { snap: 'md' }],
+      });
+    }
+
+    // 21 + the user's picture: the CoS picture and the CEO's picture on "You" messages (own org; only in another org; nowhere).
+    const withPics = (chart: OrgChart, which: Array<'cos' | 'ceo'>): OrgChart => {
+      const looks = { ...chart.looks! };
+      for (const w of which) {
+        const slot = looks[w];
+        looks[w] = { ...slot, resolved: resolveLook({ subject: w, name: w === 'cos' ? 'Ada' : 'You', entry: { picture: true } as never, roleDefault: slot.resolved as never, picture: { exists: true, valid: true, stamp: '1-1' } }) };
+      }
+      return { ...chart, looks };
+    };
+    const MSGS = iife(`return { msgs: [...document.querySelectorAll('.ds-chat-message')].map((e) => { const a = e.querySelector('.ds-avatar'); const f = a && a.querySelector('.ds-avatar__face'); const img = a && a.querySelector('img'); const ar = a && R(a); const im = img && R(img); return { author: (e.querySelector('[class*=author], [class*=name], [class*=who]') || {}).textContent || e.textContent.trim().slice(0, 12), avatar: ar && ar.w, img: !!img, imgBox: im && { w: im.w, h: im.h, nat: img.naturalWidth }, draggable: img ? img.draggable : null, letter: img ? '' : ((f && f.textContent) || '').trim() }; }) };`);
+    const picStepsU: Step[] = [{ waitFor: '.ds-chat-message' }, { wait: 800 }];
+    const ceoState = (own: boolean, other: boolean): SceneState => {
+      const plain = chartOf([max, lena]);
+      const chart = own ? withPics(plain, ['cos', 'ceo']) : withPics(plain, ['cos']);
+      const s: SceneState = { ...base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live: liveNone } } }, { departments, waiting: waitingFull.slice(0, 2) }), lookPictureUrl: pic };
+      if (!other) return s;
+      const bolt3 = orgSummary('bolt', 'BOLT');
+      return { ...s, orgs: [orgSummary(ORG, 'ACME'), bolt3], views: { ...s.views, bolt: emptyView(bolt3) }, tabs: { [ORG]: [], bolt: [] }, looksByOrg: { bolt: withPics(chartOf([max, lena]), ['ceo']).looks! } };
+    };
+    scenes.push({ name: 'hand4-user-picture-own', state: ceoState(true, false), steps: [...picStepsU, mi('msgs', MSGS)] });
+    scenes.push({ name: 'hand4-user-picture-other-org', state: ceoState(false, true), steps: [...picStepsU, mi('msgs', MSGS)] });
+    scenes.push({ name: 'hand4-user-picture-none', state: ceoState(false, false), steps: [...picStepsU, mi('msgs', MSGS)] });
+
+    // Clarifications: timeline date labels (centre, one line), the selected pill and the hover shape.
+    const PILLS = iife(`const rail = document.querySelector('.ds-tl-rail'); const rr = R(rail); const cs = getComputedStyle(rail); const il = rr.l + parseFloat(cs.borderLeftWidth); const ir = rr.r - parseFloat(cs.borderRightWidth); const cx = (il + ir) / 2; return { railBox: rr, innerCentre: cx, periods: [...rail.querySelectorAll('.ds-tl-rail__period')].map((p) => { const t = TXT(p); const b = R(p); const cs2 = getComputedStyle(p); return { text: p.textContent, selected: p.getAttribute('aria-current') === 'true', lines: t.lines, bg: cs2.backgroundColor, btn: b, textW: +(t.r - t.l).toFixed(2), padLeft: +(t.l - b.l).toFixed(2), padRight: +(b.r - t.r).toFixed(2), leftOffset: +(t.l - il).toFixed(2), rightOffset: +(ir - t.r).toFixed(2), offsetDiff: +((t.l - il) - (ir - t.r)).toFixed(2), wider: +(b.w - (t.r - t.l)).toFixed(2) }; }) };`);
+    for (const w of [1280, 960]) {
+      scenes.push({
+        ...clone(`hand4-timeline-pill-${w}`, `chat-timeline-closed-${w}`, []),
+        steps: [...from(`chat-timeline-closed-${w}`).steps, mi('rest', PILLS), { snap: 'rest' }, { hover: { selector: '.ds-tl-rail__period:not([aria-current="true"])', text: 'Nov' } }, { wait: 300 }, mi('hover-other', PILLS), { snap: 'hover-other' }, { hover: { selector: '.ds-tl-rail__period[aria-current="true"]' } }, { wait: 300 }, mi('hover-selected', PILLS), { snap: 'hover-selected' }],
+      });
+    }
+
+    // Timeline clicks: an empty rail click with the panel closed; a date click closed; a date click open. State per step: panel open, selected period, scroll, topic line.
+    const TLS = iife(`const b = document.querySelector('.thread-body'); const sel = document.querySelector('.ds-tl-rail__period[aria-current="true"]'); const dock = document.querySelector('.tl-dock'); const topic = document.querySelector('.thread-topic'); const pan = document.querySelector('.ds-tl-panel'); const sc = pan ? [pan, ...pan.querySelectorAll('*')].find((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 2) : null; const groups = [...document.querySelectorAll('.ds-timeline-period .ds-section-head__toggle')].map((t) => t.textContent.trim().slice(0, 18) + ':' + t.getAttribute('aria-expanded') + '@' + Math.round(t.getBoundingClientRect().top)); return { panelScroll: sc ? Math.round(sc.scrollTop) : null, panelTop: pan ? Math.round(R(pan).t) : null, groups, open: !!document.querySelector('.tl-dock[data-open="true"]'), dockOpenAttr: dock && dock.getAttribute('data-open'), panelPresent: !!document.querySelector('.ds-tl-panel'), selected: sel && sel.textContent, scrollTop: b && Math.round(b.scrollTop), topic: topic && topic.innerText.replace(/\\s+/g, ' ').trim(), periods: [...document.querySelectorAll('.ds-tl-rail__period')].map((p) => p.textContent) };`);
+    for (const w of [1280, 960]) {
+      const closedSteps = from(`chat-timeline-closed-${w}`).steps;
+      const openSteps = from(`chat-timeline-open-${w}`).steps;
+      scenes.push({ ...clone(`hand4-tl-click-empty-${w}`, `chat-timeline-closed-${w}`, []), steps: [...closedSteps, mi('before', TLS), { click: { selector: '.ds-tl-rail' } }, { wait: 800 }, mi('after', TLS), { snap: 'after' }] });
+      scenes.push({ ...clone(`hand4-tl-click-date-closed-${w}`, `chat-timeline-closed-${w}`, []), steps: [...closedSteps, mi('before', TLS), { click: { selector: '.ds-tl-rail__period', text: 'Oct' } }, { wait: 1200 }, mi('after', TLS), { snap: 'after' }] });
+      scenes.push({ ...clone(`hand4-tl-click-date-open-${w}`, `chat-timeline-open-${w}`, []), steps: [...openSteps, mi('before', TLS), { snap: 'before' }, { click: { selector: '.ds-tl-rail__period', text: 'Oct' } }, { wait: 1200 }, mi('after', TLS), { snap: 'after' }] });
+    }
+
+    // Org rail fade: 4 orgs (no fade); many orgs, top / middle / end of the scroll.
+    const FADE = iife(`const o = document.querySelector('.ds-org-rail__orgs'); const cs = getComputedStyle(o); return { orgs: o.querySelectorAll('.ds-org-tile').length, scrollTop: Math.round(o.scrollTop), max: Math.round(o.scrollHeight - o.clientHeight), fadeTop: o.hasAttribute('data-fade-top'), fadeBottom: o.hasAttribute('data-fade-bottom'), mask: cs.maskImage === 'none' ? 'none' : cs.maskImage.slice(0, 70) };`);
+    {
+      const rail3 = scenes.find((x) => x.name === 'rail')!.state;
+      const four = [orgSummary(ORG, 'ACME'), orgSummary('bolt', 'BOLT'), orgSummary('kite', 'KITE'), orgSummary('fjord', 'FJORD')];
+      scenes.push({ name: 'hand4-rail-fade-4', state: { ...rail3, orgs: four, activeOrgId: 'bolt', views: Object.fromEntries(four.map((o) => [o.id, emptyView(o)])), tabs: Object.fromEntries(four.map((o) => [o.id, []])) }, steps: [{ waitFor: '.ds-org-tile' }, { wait: 500 }, mi('fade', FADE)] });
+      const dense = scenes.find((x) => x.name === 'rail-many-orgs-dense')!;
+      const setScroll = (frac: number): Step => m(`set${frac}`, `const o = document.querySelector('.ds-org-rail__orgs'); o.scrollTop = ${frac} * (o.scrollHeight - o.clientHeight); return true;`);
+      scenes.push({ ...dense, name: 'hand4-rail-fade-many', steps: [{ waitFor: '.ds-org-tile__busy' }, { wait: 500 }, mi('top', FADE), { snap: 'top' }, setScroll(0.5), { wait: 400 }, mi('middle', FADE), { snap: 'middle' }, setScroll(1), { wait: 400 }, mi('end', FADE), { snap: 'end' }] });
+    }
+
+    // Ticks inline. Probe: a short message, a long wrapping one, and candidates whose last line grows; the tick is on the last text line unless that line is full.
+    const TICKS4 = iife(`return { rows: [...document.querySelectorAll('.ds-chat-message')].map((e) => { const tick = [...e.querySelectorAll('svg')].find((v) => { const r = R(v); return r.w === 16 && r.h === 10; }); if (!tick) return null; let bub = tick.parentElement; while (bub && bub !== e && getComputedStyle(bub).backgroundColor === 'rgba(0, 0, 0, 0)') bub = bub.parentElement; const bb = bub && bub !== e ? R(bub) : null; const tr = R(tick); const rects = []; const w = document.createTreeWalker(bub, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (!n.textContent.trim()) continue; const g = document.createRange(); g.selectNodeContents(n); rects.push(...[...g.getClientRects()].filter((x) => x.width > 0)); } const lastTop = Math.max(...rects.map((x) => x.top)); const last = rects.filter((x) => Math.abs(x.top - lastTop) < 3); const lastR = Math.max(...last.map((x) => x.right)); const lastB = Math.max(...last.map((x) => x.bottom)); const lines = new Set(rects.map((x) => Math.round(x.top))).size; return { text: e.textContent.slice(0, 18), lines, bubble: bb, tick: tr, lastTextRight: +lastR.toFixed(1), lastTextBottom: +lastB.toFixed(1), sameLine: tr.t < lastB - 1 && tr.b > lastTop + 1, gapAfterText: +(tr.l - lastR).toFixed(1), tickRightInset: bb && +(bb.r - tr.r).toFixed(1), tickBottomInset: bb && +(bb.b - tr.b).toFixed(1) }; }).filter(Boolean), delivery: document.querySelectorAll('.ds-chat-message__delivery').length };`);
+    const words = (n: number): string => Array.from({ length: n }, (_, i) => ['alfa', 'bravo', 'carta', 'delta', 'eco', 'fiore', 'gamma'][i % 7]).join(' ');
+    scenes.push({
+      name: 'hand4-ticks',
+      state: thread(cosThread({ entries: [entry('t1', 'user', 'prova', 3 * MIN), entry('t2', 'user', words(38), 2 * MIN), entry('t3', 'user', words(42), 1 * MIN)], busy: false, ticks: { t1: 'taken', t2: 'taken', t3: 'taken' } })),
+      steps: [{ waitFor: '.ds-chat-message' }, { wait: 500 }, mi('ticks', TICKS4), { snap: 'shot' }],
+    });
+
+    // Side panel: hover the icon right of each heading; the panel (and the scroll boxes around it) must not scroll sideways.
+    const OVER = iife(`const side = document.querySelector('.side-panel'); const chain = []; for (let n = side; n && n !== document.body; n = n.parentElement) chain.push({ cls: String(n.className).slice(0, 40), sw: n.scrollWidth, cw: n.clientWidth }); return { chain, actions: [...document.querySelectorAll('.side-panel .ds-section-head button')].map((b) => ({ label: b.getAttribute('aria-label'), cls: String(b.className).slice(0, 40), box: R(b) })), tip: [...document.querySelectorAll('[role=tooltip]')].map((x) => ({ text: x.textContent.slice(0, 40), box: R(x) })).filter((x) => x.box.w > 0) };`);
+    scenes.push({
+      name: 'hand4-panel-hover',
+      state: { ...base(cosThread({ entries: finishedTurn }), {}, { departments, waiting: waitingFull.slice(0, 2) }) },
+      steps: [{ waitFor: '.ds-waiting-card' }, { wait: 800 }, mi('rest', OVER), { hover: { selector: '.side-panel button[aria-label="Open focus view"]' } }, { wait: 900 }, mi('hover-waiting', OVER), { snap: 'hover-waiting' }, { hover: { selector: '.side-panel button[aria-label="Open org chart"]' } }, { wait: 900 }, mi('hover-departments', OVER), { snap: 'hover-departments' }],
+    });
+
+    // Chat scrollbar: the scroller's right edge against the side panel's left edge, panel open and closed; the message column centred.
+    const SB = iife(`const b = document.querySelector('.thread-body'); const br = R(b); const side = document.querySelector('.side-panel'); const sp = side ? R(side) : null; const sh = document.querySelector('.ds-app-shell__side'); const shr = sh ? R(sh) : null; const ms = [...document.querySelectorAll('.ds-chat-message')].map((e) => R(e)); const cl = Math.min(...ms.map((x) => x.l)); const cr = Math.max(...ms.map((x) => x.r)); const rail = document.querySelector('.ds-tl-rail'); return { scroller: br, clientW: b.clientWidth, offsetW: b.offsetWidth, scrollbarW: b.offsetWidth - b.clientWidth, sidePanel: sp, shellSide: shr, sideLeftMinusScrollerRight: shr ? +(shr.l - br.r).toFixed(2) : +(innerWidth - br.r).toFixed(2), panelOpen: !!side && side.getBoundingClientRect().width > 0, column: { l: cl, r: cr, centre: +((cl + cr) / 2).toFixed(2), width: +(cr - cl).toFixed(2) }, scrollerContentCentre: +(br.l + b.clientWidth / 2).toFixed(2), columnOffset: +((cl + cr) / 2 - (br.l + b.clientWidth / 2)).toFixed(2), rail: rail && R(rail), winW: innerWidth };`);
+    for (const w of [1280, 960]) {
+      const closedPanelSteps = from(`chat-timeline-closed-${w}`).steps;
+      scenes.push({ ...clone(`hand4-scrollbar-panel-closed-${w}`, `chat-timeline-closed-${w}`, []), steps: [...closedPanelSteps, mi('sb', SB), { snap: 'shot' }] });
+      scenes.push({ ...clone(`hand4-scrollbar-panel-open-${w}`, `chat-timeline-closed-${w}`, []), storage: {}, steps: [...closedPanelSteps, mi('sb', SB), { snap: 'shot' }] });
+    }
+
+    // Focus view: a decide item with long Italian options (the card and the line): they wrap, no sideways scroll, "Recommended" on the first line, no empty block above.
+    {
+      const itOpts = [
+        { key: 'a', label: 'Annunciare il giorno del lancio con il changelog completo e una breve demo video, così i tester vedono subito le novità e possiamo raccogliere i primi commenti già nella prima settimana' },
+        { key: 'b', label: 'Annunciare una settimana dopo il lancio, quando il traffico si è stabilizzato e il team ha il tempo di rispondere a ogni domanda arrivata dagli utenti' },
+        { key: 'c', label: 'Non annunciare nulla e aggiornare soltanto il file README del progetto' },
+      ];
+      const itCard: WaitingEntry = {
+        code: 'ACME-D9', kind: 'D', urgency: 'high', action: 'decide', escalate: false, since: dayStr(3),
+        text: 'Come vogliamo gestire l\'annuncio del lancio della versione beta per i primi cinquanta tester?',
+        options: itOpts,
+        card: { context: 'Il lancio è previsto per la prossima settimana.\n\n- I tester sono cinquanta.\n- Il changelog è pronto.\n- La demo video richiede un giorno di lavoro.', options: itOpts, recommendation: '(a): il costo è basso e i primi commenti arrivano subito.', proposedBy: 'Max', escalate: false },
+      };
+      const FOCUS = iife(`const sheet = document.querySelector('.ds-focus-view'); if (!sheet) return { error: 'no sheet' }; const sr = R(sheet); const wide = [...sheet.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => ({ cls: String(e.className).slice(0, 50), sw: e.scrollWidth, cw: e.clientWidth })); const rec = [...sheet.querySelectorAll('.ds-focus-view__options .ds-chip')].map((e) => ({ text: e.textContent.trim(), box: R(e), cy: +((R(e).t + R(e).b) / 2).toFixed(2) })); const labels = [...sheet.querySelectorAll('.ds-focus-view__option-label')].map((e) => { const t = TXT(e); return { text: e.textContent.slice(0, 20), lines: t.lines, firstLineTop: t.t, firstLineCy: +(t.t + 10).toFixed(1), box: R(e) }; }); const slide = sheet.querySelector('.ds-focus-view__slide'); const bodyEl = sheet.querySelector('.ds-focus-view__body'); const firstKid = slide && slide.firstElementChild; const topGap = firstKid && bodyEl ? +(R(firstKid).t - R(bodyEl).t).toFixed(2) : null; const slotEl = sheet.querySelector('.ds-focus-view__slot'); const slotBox = slotEl ? R(slotEl) : null; const opts = [...sheet.querySelectorAll('[class*=option]')].filter((e) => e.textContent.length > 40 && !e.querySelector('[class*=option]')).map((e) => { const t = TXT(e); return { cls: String(e.className).slice(0, 40), box: R(e), lines: t.lines, textTop: t.t, textBottom: t.b, text: e.textContent.slice(0, 30) }; }); const body = [...sheet.querySelectorAll('*')].find((e) => /scroll|body/.test(String(e.className)) && e.scrollHeight > 0); const first = [...sheet.querySelectorAll('h1, h2, h3, p, [class*=title], [class*=text]')].filter((e) => e.textContent.trim()).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top); const head = sheet.querySelector('[class*=head], header'); return { classes: [...new Set([...sheet.querySelectorAll('*')].map((e) => String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).split(' ')[0]).filter(Boolean))], sheet: sr, sheetSW: [sheet.scrollWidth, sheet.clientWidth], wide, recommended: rec, labels, topGap, slotBox, optionsBox: sheet.querySelector('.ds-focus-view__options') ? R(sheet.querySelector('.ds-focus-view__options')) : null, opts, bodyCls: body && String(body.className), bodyBox: body && R(body), bodyScrollW: body && [body.scrollWidth, body.clientWidth], headBox: head && R(head), firstText: first[0] && { text: first[0].textContent.slice(0, 40), box: R(first[0]) }, pageSW: [document.documentElement.scrollWidth, innerWidth] };`);
+      scenes.push({ name: 'hand4-focus-italian', state: base(cosThread({ entries: finishedTurn }), {}, { waiting: [itCard, ...waitingFull.slice(0, 2)] }), steps: [{ click: { selector: sel.focusOpen } }, { waitFor: sel.focusSheet }, { click: { selector: sel.focusNext } }, { wait: 700 }, mi('focus', FOCUS), { snap: 'shot' }] });
+    }
+
+    // Unknown dispatch row: the "?" icon centred like the other rows' icons.
+    {
+      const dp = scenes.find((x) => x.name === 'dispatch-parallel')!;
+      const ICONS = iife(`const lead = (r) => { const kids = [...r.querySelectorAll('*')].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 0 && b.width <= 24 && b.height <= 24 && (k.querySelector('svg') || k.tagName === 'svg' || /^\\?$/.test(k.textContent.trim()) || /dot|glyph|status|mark|icon/i.test(String(k.className && k.className.baseVal !== undefined ? k.className.baseVal : k.className))); }); return kids.slice(0, 3).map((k) => { const b = R(k); return { cls: String(k.className && k.className.baseVal !== undefined ? k.className.baseVal : k.className).slice(0, 40), txt: k.textContent.trim().slice(0, 3), box: b, cy: +((b.t + b.b) / 2).toFixed(2) }; }); }; return { dispatchRows: [...document.querySelectorAll('.side-panel .ds-dispatch-row')].map((r) => { const rb = R(r); const txt = r.querySelector('.ds-dispatch-row__text'); const tb = txt && TXT(txt); return { text: r.textContent.trim().slice(0, 40), cls: r.className, row: rb, rowCy: +((rb.t + rb.b) / 2).toFixed(2), textCy: tb && +((tb.t + tb.b) / 2).toFixed(2), lead: lead(r) }; }), deptIcons: [...document.querySelectorAll('.side-panel .ds-dept-row')].map((r) => ({ text: r.textContent.trim().slice(0, 12), lead: lead(r).slice(0, 2) })), nodeQ: [...document.querySelectorAll('.ds-org-node *')].filter((e) => e.children.length === 0 && e.textContent.trim() === '?').map((e) => ({ cls: String(e.className).slice(0, 40), box: R(e) })) };`);
+      scenes.push({ ...dp, name: 'hand4-dispatch-unknown', steps: [...dp.steps, { wait: 300 }, mi('icons', ICONS), { snap: 'shot' }] });
+    }
   }
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.
