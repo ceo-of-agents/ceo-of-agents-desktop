@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items to approve or decide">
+  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items: a decision, a to-do under it and an approval">
 </p>
 
 ## What it does
@@ -72,7 +72,7 @@ Windows support is new: it is tested in CI only so far. Please [report issues](h
 <p align="center">
   <picture>
     <source media="(min-width: 700px)" srcset="docs/media/dispatch.gif">
-    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to redo the pricing page; the chief of staff replies that it sent the work to the engineering department, which is shown as running">
+    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to redo the pricing page; the chief of staff replies that it sent the work to the engineering department, which is shown as working">
   </picture>
 </p>
 <p align="center"><sub><b>Ask, and it routes</b>: your chief of staff sends the work to engineering and tells you when the handoff is in.</sub></p>
@@ -82,7 +82,7 @@ Talk in plain language. Each message goes to your own Claude Code, running in yo
 | You type | What happens |
 |---|---|
 | `What's waiting on me?` | Your chief of staff lists what needs your OK, with its codes. |
-| `Ask engineering to redo the pricing page.` | The work goes to the engineering department; you see it running, then its handoff. |
+| `Ask engineering to redo the pricing page.` | The work goes to the engineering department; you see it working, then its handoff. |
 | `Approve ACME-A2.` | Your chief of staff carries out exactly that and records it in the hq. |
 | `Brief.` | A dated brief of what changed, saved in the hq. |
 

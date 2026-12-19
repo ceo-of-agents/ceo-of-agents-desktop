@@ -1908,6 +1908,11 @@ export function buildScenes(): Scene[] {
   // README of this folder, "Media set". Names: orgs ACME, BOLT, KITE; Ada, Max, Lena; codes ACME-*.
   {
     const MEDIA = { width: 1440, height: 900 } as const;
+    // One demo org in every media scene: Max, Lena and Nora with their department looks, plugin at the current release.
+    const nora = chartDept('legal', 'nora', 'Nora', { workers: [], look: lookOf('scale', 'neutral') });
+    const mediaDepts: Department[] = [...departments, { id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }];
+    const mediaChart = chartOf([max, lena, nora]);
+    const PLUGIN = '0.47.0'; // latest release of the plugin at shoot time (gh release list, ceo-of-agents-core)
     const bolt = orgSummary('bolt', 'BOLT');
     const kiteOrg = orgSummary('kite', 'KITE');
     const usage: PlanUsage = {
@@ -1919,9 +1924,10 @@ export function buildScenes(): Scene[] {
     };
     /** ACME selected, BOLT and KITE below it in the rail, two usage chips, hq health green. */
     const mediaState = (info: ThreadInfo, patch: Partial<SceneState> = {}, viewPatch: Partial<OrgView> = {}): SceneState => {
-      const b = base(info, patch, viewPatch);
+      const b = base(info, { charts: { [ORG]: { chart: mediaChart, live: noLive } }, ...patch }, { frameworkVersion: PLUGIN, ...viewPatch });
       return {
         ...b,
+        prereq: { ...prereqOk, plugin: { ...prereqOk.plugin!, installed: PLUGIN, latest: PLUGIN, hqFrameworkVersion: PLUGIN } },
         orgs: [b.orgs[0], bolt, kiteOrg],
         views: { ...b.views, bolt: emptyView(bolt), kite: emptyView(kiteOrg) },
         tabs: { ...b.tabs, bolt: [], kite: [] },
@@ -1965,14 +1971,14 @@ export function buildScenes(): Scene[] {
     // M1: the main window, idle, side panel open.
     scenes.push({
       name: 'media-hero', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments: mediaDepts, waiting: [a2, d3, a4] }),
       steps: expandGroup,
     });
 
     // M2: the focus view on the decision (the first of three slides is the decision: it is the high-urgency item).
     scenes.push({
       name: 'media-focus-view', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [d3, a4, a2] }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments: mediaDepts, waiting: [d3, a4, a2] }),
       steps: [{ click: { selector: sel.focusOpen } }, { waitFor: sel.focusSheet }, { wait: 500 }],
     });
 
@@ -1984,15 +1990,13 @@ export function buildScenes(): Scene[] {
           entries: [...mediaTurn, entry('e4', 'user', 'Push the welcome screen branch to GitHub.', 2 * MIN)], busy: true,
           activity: { startedAt: ago(42_000), current: 'Sending to GitHub', steps: 3 },
         }),
-        {}, { departments, waiting: [a2, d3, a4] },
+        {}, { departments: mediaDepts, waiting: [a2, d3, a4] },
       ),
       events: [permissionRequest],
       steps: [{ waitFor: sel.permissionCard }, { wait: 400 }],
     });
 
     // M4: the org chart, Max working, Lena and Nora idle, one handoff waiting for Ada.
-    const nora = chartDept('legal', 'nora', 'Nora', { workers: [], look: lookOf('scale', 'neutral') });
-    const chartDepts: Department[] = [...departments, { id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' }];
     scenes.push({
       name: 'media-org-chart', ...MEDIA,
       state: mediaState(
@@ -2005,7 +2009,7 @@ export function buildScenes(): Scene[] {
             [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', { busy: true, activity: { startedAt: ago(75_000), current: 'Running the tests', steps: 6 } }),
           },
         },
-        { departments: chartDepts, waiting: [a2, d3, a4] },
+        { departments: mediaDepts, waiting: [a2, d3, a4] },
       ),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 700 }],
     });
@@ -2037,7 +2041,7 @@ export function buildScenes(): Scene[] {
             }),
           },
         },
-        { departments, waiting: [a2, d3, a4] },
+        { departments: mediaDepts, waiting: [a2, d3, a4] },
       ),
       steps: [{ click: { selector: sel.tab, text: 'Max', index: 0 } }, { waitFor: sel.headButton }, { wait: 500 }],
     });
@@ -2046,7 +2050,7 @@ export function buildScenes(): Scene[] {
     scenes.push({ ...scenes.find((x) => x.name === 'create-step')!, name: 'media-create-org', ...MEDIA });
 
     // G1: approve ACME-A2 with undo. The item leaves when the chief of staff has acted: here, an org-view event at 6.0 s.
-    const approveState = mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] });
+    const approveState = mediaState(cosThread({ entries: mediaTurn }), {}, { departments: mediaDepts, waiting: [a2, d3, a4] });
     const acmeOrg = approveState.orgs[0];
     const afterApprove: OrgView = { ...approveState.views[ORG], waiting: [d3, a4], org: { ...acmeOrg, waitingCount: 2 } };
     scenes.push({
@@ -2095,7 +2099,7 @@ export function buildScenes(): Scene[] {
     );
     scenes.push({
       name: 'media-dispatch', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments: mediaDepts, waiting: [a2, d3, a4] }),
       steps: [{ waitFor: sel.composer }, { wait: 300 }],
       record: { fps: 30, durationMs: 7000 },
       timeline: dispatchTimeline,
@@ -2130,7 +2134,7 @@ export function buildScenes(): Scene[] {
             [`${ORG}|tab:t3`]: idleTab('t3', 'Nora', 'Legal'),
           },
         },
-        { departments: chartDepts, waiting: [a2, d3, a4] },
+        { departments: mediaDepts, waiting: [a2, d3, a4] },
       ),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 700 }],
       record: { fps: 30, durationMs: 6000, cursorStart: OFFSCREEN },
@@ -2297,7 +2301,21 @@ export function buildScenes(): Scene[] {
     ...patch,
   });
   // The media org chart shows each node's skill count from the skills state, as the app does with skills set up.
-  scenes.find((x) => x.name === 'media-org-chart')!.state.skills = skillsState();
+  {
+    // Every node of the media org chart has a few placeholder skills, so none reads "No skills".
+    const ms = skillsState();
+    const msOrg = ms.orgs![ORG];
+    const roles = msOrg.roles;
+    const proto = roles[2].skills[0];
+    const mk = (names: string[]) => names.map((n) => ({ ...proto, ref: `org/${n}`, name: n, description: `Placeholder skill: ${n}.` }));
+    msOrg.roles = [
+      { ...roles[0], skills: mk(['weekly-brief', 'intake', 'record-decision', 'status-report']) },
+      { ...roles[1], skills: mk(['code-review', 'release-checklist', 'test-plan']) },
+      { ...roles[2], skills: mk(['brand-review', 'copy-check', 'layout-audit']) },
+      { ...roles[1], roleId: 'legal', displayName: 'Nora', skills: mk(['contract-review', 'policy-check']) },
+    ];
+    scenes.find((x) => x.name === 'media-org-chart')!.state.skills = ms;
+  }
   const skillsSteps: Step[] = [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsView }, { waitFor: sel.skillsRow }, { wait: 300 }];
   const skillsOrg = (name: string, steps: Step[]): Scene => ({
     name,

@@ -374,6 +374,8 @@ async function shoot(scene) {
     } else {
       await sleep(scene.settleMs ?? SETTLE_MS);
     }
+    // The last-state PNG of a recorded scene (the still) shows no mouse pointer.
+    if (scene.record) await wc.executeJavaScript(`(() => { const e = document.getElementById('shots-cursor'); if (e) e.style.display = 'none'; return true; })()`);
     const image = await grab(wc);
     const size = image.getSize();
     if (size.width !== Math.round(width * SCALE) || size.height !== Math.round(height * SCALE)) throw new Error(`unexpected size ${size.width}x${size.height}`);
