@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { CreateOrgWizard, WizardConfirmDialog, type WizardStage, type WizardStep } from '@ceo-of-agents/design-system';
 import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { t } from '../shared/strings';
@@ -10,23 +11,18 @@ import { ExistingStep, type NotesProblem } from './create-org/steps-existing';
 import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
-import { StageBar } from './create-org/StageBar';
-import { StepList } from './create-org/StepList';
-import { PluginFailure, Prereqs } from './Prereqs';
+import { GetReadyFailure, GetReadyLoading, Prereqs } from './Prereqs';
 import { pluginFailedKey, type PluginFailCode } from './requirements-logic';
 import { readSetupDataWithInstall } from './setup-plugin-check';
-import { currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stepLabelKey, stepNumber, stepUnlockKey } from './create-org-flow';
+import { STAGES, STAGE_MINUTES, currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stageLabelKey, stageStateOf, stageTimeKey, stepClickable, stepLabelKey, stepNumber, stepState, stepUnlockKey, type Stage } from './create-org-flow';
 import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
 import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
 import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
-import { X } from './icons';
 import type { Notify } from './skills/skills-logic';
 import type { SkillsData } from './skills/useSkillsData';
+import { isMac } from './platform';
 import { initialState, isBlocking, reducer, threadKey } from './logic';
-import { Button } from './ui/Button';
-import { BackButton } from './ui/BackButton';
 import { useDismiss, useFocusTrap } from './ui/hooks';
-import { Modal } from './ui/Modal';
 import { Presence } from './ui/Presence';
 
 interface Props {
@@ -59,14 +55,9 @@ interface Run {
   startedAt: number;
 }
 
-/** Step changes: the old step fades out (120 ms, 80 ms under reduced motion), then the new one comes in. */
-const fadeMs = (): number => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 80 : 120);
-
 function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotify }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const ref = useRef<HTMLDivElement>(null);
-  const mainRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   // ---- before the run
   const [data, setData] = useState<SetupData | null>(null);
   const [prereq, setPrereq] = useState<PrereqStatus | null>(null);
@@ -83,7 +74,6 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   const [notes, setNotes] = useState<Partial<Record<StepId, string>>>({});
   const [errors, setErrors] = useState<Errors>({});
   const [fromSummary, setFromSummary] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const [announce, setAnnounce] = useState({ text: '', n: 0 });
   const [confirm, setConfirm] = useState<'discard' | 'stop' | null>(null);
   const [pick, setPick] = useState<SetupFolderPick | null>(null);
@@ -223,25 +213,21 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   // ---- moving between steps
   const focusFirstInvalid = () =>
     requestAnimationFrame(() => {
-      const field = mainRef.current?.querySelector<HTMLElement>('.co-field[data-invalid="true"]');
-      field?.querySelector<HTMLElement>('input, textarea, select, button')?.focus();
+      const field = ref.current?.querySelector<HTMLElement>('[data-invalid="true"], [aria-invalid="true"]');
+      const control = 'input, textarea, select, button';
+      (field?.matches(control) ? field : field?.querySelector<HTMLElement>(control))?.focus();
     });
 
   const go = (step: StepId) => {
     setErrors({});
-    setLeaving(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      setCurrent(step);
-      setVisited((v) => (v.includes(step) ? v : [...v, step]));
-      setLeaving(false);
-      mainRef.current?.scrollTo?.({ top: 0 });
-    }, fadeMs());
+    setCurrent(step);
+    setVisited((v) => (v.includes(step) ? v : [...v, step]));
+    ref.current?.querySelector('main')?.scrollTo?.({ top: 0 });
   };
-  // Focus goes to each step's title when it opens.
+  // Focus goes to each step's title when it opens (the design system moves it on a step change; this also covers the first one).
   useEffect(() => {
-    if (open && data && !leaving) titleRef.current?.focus();
-  }, [open, data, current, run === null, leaving]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (open && data) ref.current?.querySelector<HTMLElement>('main h2')?.focus();
+  }, [open, data, current, run === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (fn: (d: Draft) => void) => {
     setDraft((d) => {
@@ -283,7 +269,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   };
 
   const next = () => {
-    if (!data || leaving) return;
+    if (!data) return;
     if (current === 'folder') return void create();
     const errs = validateFlowStep(current, draft, data);
     const count = Object.keys(errs).length;
@@ -306,7 +292,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         setAttention((a) => (a.includes(bad.step) ? a : [...a, bad.step]));
         setFromSummary(true);
         go(bad.step);
-        window.setTimeout(() => setErrors(bad.errors), fadeMs() + 20);
+        setErrors(bad.errors);
         return;
       }
     }
@@ -327,7 +313,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     if (!r.ok) return setNotesProblem('unreadable');
     setNotesProblem(null);
     update((d) => void (d.notes = { mode: 'picked', path: r.path }));
-    requestAnimationFrame(() => document.getElementById('co-notes-choose')?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('#co-notes button')?.focus());
   };
   const skipNotes = () => {
     setNotesProblem(null);
@@ -339,7 +325,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     if (!r) return;
     setPick(r);
     setStartError(null);
-    requestAnimationFrame(() => document.getElementById('co-folder-change')?.focus());
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('#co-folder button')?.focus());
   };
 
   // ---- the run
@@ -357,7 +343,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     if (bad) {
       setAttention((a) => (a.includes(bad.step) ? a : [...a, bad.step]));
       go(bad.step);
-      window.setTimeout(() => setErrors(bad.errors), fadeMs() + 20);
+      setErrors(bad.errors);
       return;
     }
     setStarting(true);
@@ -423,29 +409,17 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     onClose();
   };
 
-  // ---- keys: Enter in a one-line field and Cmd+Enter anywhere mean Next
-  const onKey = (e: KeyboardEvent) => {
-    if (run || !ready || e.nativeEvent.isComposing) return;
-    const el = e.target as HTMLElement;
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      next();
-    } else if (e.key === 'Enter' && el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'text') {
-      e.preventDefault();
-      next();
-    }
-  };
-
   const total = listed.length;
   const name = facts?.orgName ?? draft.name.trim() ?? '';
   const stepFolder = pick?.path ?? '';
   const todoCount = todos(express && data ? withExpressDefaults(draft, data) : draft).length;
-  const showSteps = ready;
   const showList = ready && draft.mode !== null;
   const stage = currentStage({ ready, running: run !== null, phase: phase ?? null });
 
+  /** The screens that are not a question step (Get ready, the run, the result): they sit in the wizard shell's stage variant. */
   let main;
   if (!ready) {
+    const readyTitle = { title: t('createOrg.prereqTitle'), subtitle: t('createOrg.prereqText') };
     main = prereq ? (
       <Prereqs
         orgId={null}
@@ -453,34 +427,14 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         signIn={signIn}
         pluginAction={null}
         pluginReady={data ? { ok: true, error: null } : installing ? { ok: false, error: null, installing: true } : prereqError ? { ok: false, error: prereqError.text, code: prereqError.code } : null}
-        title={t('createOrg.prereqTitle')}
-        subtitle={t('createOrg.prereqText')}
+        {...readyTitle}
         onRecheck={checkPrereqs}
         onRetry={checkPrereqs}
       />
     ) : prereqError ? (
-      <div className="prereqs">
-        <h1>{t('createOrg.prereqTitle')}</h1>
-        <p className="muted">{t('createOrg.prereqText')}</p>
-        <ul className="checklist">
-          <li>
-            <span className="mark20 failed" role="img" aria-label={t('prereq.status.failed')}>
-              <X size={12} strokeWidth={3} />
-            </span>
-            <div className="check-body">
-              <PluginFailure message={t(pluginFailedKey('check'))} detail={prereqError.text} onRetry={checkPrereqs} />
-            </div>
-          </li>
-        </ul>
-        <div className="prereqs-foot">
-          <span />
-          <Button onClick={checkPrereqs}>{t('prereq.checkAgain')}</Button>
-        </div>
-      </div>
+      <GetReadyFailure message={t(pluginFailedKey('check'))} detail={prereqError.text} onRetry={checkPrereqs} {...readyTitle} />
     ) : (
-      <p className="muted" role="status">
-        {t('createOrg.loading')}
-      </p>
+      <GetReadyLoading {...readyTitle} />
     );
   } else if (run && phase && facts) {
     if (phase === 'done') {
@@ -494,88 +448,95 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     main = (
       <RunView name={name} phase="working" startedAt={run.startedAt} facts={facts ?? { orgYaml: false, decisionRecord: false, state: false, settings: false, pluginEnabled: false, commit: null, orgName: null, cosName: null }} thread={thread} message={null} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />
     );
-  } else {
-    const title = current === 'summary' || current === 'x-summary' ? t('createOrg.summaryTitle') : current === 'folder' ? t('createOrg.folderTitle') : t(stepLabelKey(current));
-    main = (
-      <div className={`co-step${leaving ? ' leaving' : ''}`} key={current}>
-        {listed.includes(current) ? (
-          <p className="co-stepcount" aria-live="polite">
-            {t('createOrg.step', { n: stepNumber(listed, current), total })}
-          </p>
-        ) : null}
-        <h2 className="co-title" tabIndex={-1} ref={titleRef}>
-          {title}
-        </h2>
-        <p className="co-unlock">{t(stepUnlockKey(current))}</p>
-        {current === 'folder' && <p className="co-intro">{t('createOrg.folderText')}</p>}
-        {notes[current] && <Notice>{notes[current]}</Notice>}
-        {current === 'folder' ? (
-          <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} />
-        ) : current === 'existing' ? (
-          <ExistingStep mode={draft.notes.mode} path={draft.notes.path} problem={notesProblem} errors={errors} onChoose={() => void chooseNotes()} onNone={skipNotes} />
-        ) : (
-          <CreateOrgStep step={current} draft={draft} data={data} errors={errors} update={current === 'mode' ? chooseMode : update} changePurpose={changePurpose} onEdit={editFromSummary} />
-        )}
-      </div>
-    );
   }
 
+  const attentionSteps = failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention;
+  const stageList: WizardStage[] = STAGES.map((s: Stage) => {
+    const time = stageTimeKey(s);
+    const st = stageStateOf(s, stage);
+    return { id: s, label: t(stageLabelKey(s)), duration: time ? t(time, { minutes: STAGE_MINUTES[s] ?? 0 }) : undefined, state: st === 'todo' ? 'upcoming' : st };
+  });
+  const stepList: WizardStep[] = listed.map((s) => {
+    const st = stepState(s, current, done, attentionSteps);
+    const state: WizardStep['state'] = st === 'todo' ? (stepClickable(st, visited.includes(s)) ? 'visited' : 'unvisited') : st;
+    return { id: s, label: t(stepLabelKey(s)), state, stateWord: state === 'done' ? t('prereq.status.done') : state === 'attention' ? t('createOrg.needsAttention') : undefined };
+  });
+
   const atStart = current === steps[0];
+  const stepTitle = current === 'summary' || current === 'x-summary' ? t('createOrg.summaryTitle') : current === 'folder' ? t('createOrg.folderTitle') : t(stepLabelKey(current));
+  const announcement = announce.text + (announce.n % 2 === 1 ? '\u200b' : '');
+  const asQuestion = ready && !run && data !== null;
+  // The shell is the same for every screen: the question steps are its steps, the others (Get ready, the run, the result) its stage variant.
+  const shell = {
+    title: t('createOrg.title'),
+    backLabel: t('view.back'),
+    onBack: requestClose,
+    stagesLabel: t('createOrg.stages'),
+    stages: stageList,
+    stepsLabel: showList ? t('createOrg.stepsLabel') : undefined,
+    steps: showList ? stepList : undefined,
+    onStepSelect: (s: string) => {
+      setFromSummary(false);
+      go(s as StepId);
+    },
+    announce: announcement,
+    windowButtonsInset: isMac(),
+    stateWords: { done: t('createOrg.state.done'), current: t('createOrg.state.current'), upcoming: t('createOrg.state.upcoming') },
+    nextLabel: t(nextLabelKey(current, fromSummary)),
+  };
   return (
     <>
-    <div ref={ref} className="co-view" data-state={state} role="dialog" aria-modal="true" aria-label={t('createOrg.title')} tabIndex={-1}>
-      <header className="co-strip">
-        <BackButton onClick={requestClose} />
-        <h2>{t('createOrg.title')}</h2>
-      </header>
-      <StageBar current={stage} />
-      <div className="co-body">
-        {showList && <StepList steps={listed} current={current} done={done} attention={failedStep && !attention.includes(failedStep) ? [...attention, failedStep] : attention} visited={visited} frozen={run !== null} onGo={(s) => { setFromSummary(false); go(s); }} />}
-        <div className="co-main" ref={mainRef} onKeyDown={onKey}>
-          <div className={`co-col${showList ? '' : ' alone'}`}>{main}</div>
-        </div>
-      </div>
-      <span className="sr-only" aria-live="polite" key={announce.n}>
-        {announce.text}
-      </span>
-      {showSteps && !run && (
-        <footer className="co-foot">
-          <div className="co-foot-inner">
-            {!atStart || fromSummary ? <Button onClick={back}>{t('createOrg.back')}</Button> : <span />}
-            <Button variant="primary" loading={starting} loadingLabel={t('createOrg.starting')} onClick={next}>
-              {t(nextLabelKey(current, fromSummary))}
-            </Button>
-          </div>
-        </footer>
-      )}
-    </div>
-      <Modal open={confirm === 'discard'} onClose={() => setConfirm(null)} label={t('createOrg.discardTitle')} role="alertdialog">
-        <h2>{t('createOrg.discardTitle')}</h2>
-        <p>{t('createOrg.discardText')}</p>
-        <div className="row end">
-          <Button variant="primary" onClick={() => setConfirm(null)}>
-            {t('createOrg.keepEditing')}
-          </Button>
-          <Button
-            onClick={() => {
-              setConfirm(null);
-              onClose();
-            }}
+      <div ref={ref} className="co-view" data-state={state}>
+        {asQuestion ? (
+          <CreateOrgWizard
+            {...shell}
+            counter={listed.includes(current) ? t('createOrg.step', { n: stepNumber(listed, current), total }) : undefined}
+            stepTitle={stepTitle}
+            stepKey={current}
+            animateStep
+            unlock={t(stepUnlockKey(current))}
+            notice={notes[current] ? <Notice>{notes[current]}</Notice> : undefined}
+            footerBackLabel={!atStart || fromSummary ? t('createOrg.back') : undefined}
+            onFooterBack={back}
+            nextLoadingLabel={t('createOrg.starting')}
+            nextLoading={starting}
+            onNext={next}
           >
-            {t('createOrg.discard')}
-          </Button>
-        </div>
-      </Modal>
-      <Modal open={confirm === 'stop'} onClose={() => setConfirm(null)} label={t('createOrg.stopTitle')} role="alertdialog">
-        <h2>{t('createOrg.stopTitle')}</h2>
-        <p>{t('createOrg.stopText', { folder: stepFolder })}</p>
-        <div className="row end">
-          <Button variant="primary" onClick={() => setConfirm(null)}>
-            {t('createOrg.keepGoing')}
-          </Button>
-          <Button onClick={() => void backToSummary()}>{t('createOrg.stop')}</Button>
-        </div>
-      </Modal>
+            {current === 'folder' ? (
+              <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} />
+            ) : current === 'existing' ? (
+              <ExistingStep mode={draft.notes.mode} path={draft.notes.path} problem={notesProblem} errors={errors} onChoose={() => void chooseNotes()} onNone={skipNotes} />
+            ) : (
+              <CreateOrgStep key={current} step={current} draft={draft} data={data} errors={errors} update={current === 'mode' ? chooseMode : update} changePurpose={changePurpose} onEdit={editFromSummary} />
+            )}
+          </CreateOrgWizard>
+        ) : (
+          <CreateOrgWizard {...shell} variant="stage" stepsFrozen={run !== null} stepsReadOnly={run !== null} stepTitle={t('createOrg.title')} stepKey={run ? (phase ?? 'run') : 'ready'}>
+            {main}
+          </CreateOrgWizard>
+        )}
+      </div>
+      <WizardConfirmDialog
+        open={confirm === 'discard'}
+        title={t('createOrg.discardTitle')}
+        message={t('createOrg.discardText')}
+        keepLabel={t('createOrg.keepEditing')}
+        leaveLabel={t('createOrg.discard')}
+        onKeep={() => setConfirm(null)}
+        onLeave={() => {
+          setConfirm(null);
+          onClose();
+        }}
+      />
+      <WizardConfirmDialog
+        open={confirm === 'stop'}
+        title={t('createOrg.stopTitle')}
+        message={t('createOrg.stopText', { folder: stepFolder })}
+        keepLabel={t('createOrg.keepGoing')}
+        leaveLabel={t('createOrg.stop')}
+        onKeep={() => setConfirm(null)}
+        onLeave={() => void backToSummary()}
+      />
     </>
   );
 }

@@ -29,7 +29,12 @@ import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
 import type { AppEvent, EffortLevel, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
+/** What a request gets when the app could not finish loading its orgs. */
+export const START_FAILED = 'The app could not finish starting.';
+
 export interface IpcDeps {
+  /** Settles when the orgs are loaded: every handler waits for it, so the window can load before that. */
+  ready?: Promise<void>;
   win: () => BrowserWindow | null;
   orgs: OrgManager;
   broker: PermissionBroker;
@@ -83,7 +88,11 @@ export function registerIpc(d: IpcDeps): void {
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   };
   const skills = d.skills ?? (d.userDataDir ? new SkillsService(defaultEnv(d.userDataDir, skillOrgs, () => d.orgs.lastPrereq()?.claude.path || 'claude'), { pickFolder: pickSkillsFolder, model: () => DEV.model, reveal: (file) => shell.showItemInFolder(file) }) : null);
-  const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
+  const h = (name: string, fn: (...args: never[]) => unknown) => ipcMain.handle(name, (_e, ...args) => {
+    const run = fn as (...a: unknown[]) => unknown;
+    // A start that failed answers every request with one plain error, so a request never waits for ever and none reads half-loaded orgs.
+    return d.ready ? d.ready.then(() => run(...args), () => { throw new Error(START_FAILED); }) : run(...args);
+  });
 
   h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
   h('openOrgDialog', async () => {

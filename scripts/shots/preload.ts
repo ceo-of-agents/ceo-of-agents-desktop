@@ -25,3 +25,21 @@ if (scene.now) {
     window.Date = FakeDate;
   })()`);
 }
+
+// A scene's `bootSample`: a sampler in the page from before the app's own scripts: it evaluates `script` on every DOM change and every animation frame,
+// and keeps a row ([ms, value]) whenever the value changes. The steps' end writes the rows (main.cjs).
+if (scene.bootSample) {
+  void webFrame.executeJavaScript(`(() => {
+    const rec = (window.__samples = window.__samples || {})[${JSON.stringify(scene.bootSample.as)}] = { stop: false, rows: [] };
+    const t0 = performance.now();
+    let last = null;
+    const f = () => (${scene.bootSample.script});
+    const take = () => {
+      let v; try { v = f(); } catch (e) { v = String(e); }
+      if (v !== last) { last = v; rec.rows.push([Math.round((performance.now() - t0) * 10) / 10, v]); }
+    };
+    new MutationObserver(take).observe(document, { childList: true, subtree: true, attributes: true });
+    const tick = () => { if (performance.now() - t0 < 4000) { take(); requestAnimationFrame(tick); } };
+    requestAnimationFrame(tick);
+  })()`);
+}

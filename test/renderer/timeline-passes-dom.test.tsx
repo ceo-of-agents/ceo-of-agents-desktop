@@ -61,6 +61,7 @@ beforeEach(() => {
   Object.defineProperty(proto, 'offsetHeight', { configurable: true, get: () => 90 });
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 600 });
   proto.scrollTo = function () {} as typeof proto.scrollTo;
+  proto.scrollIntoView = function () {} as typeof proto.scrollIntoView;
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -73,18 +74,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const mount = async (over: Partial<ChaptersInfo>) => {
+const mount = async (over: Partial<ChaptersInfo>, open = true) => {
   coa.getChapters.mockResolvedValue(info(over));
   if (root) act(() => root!.unmount());
   host.replaceChildren();
   root = createRoot(host);
   await act(async () => root!.render(createElement(ThreadView, props())));
   await act(async () => { await Promise.resolve(); });
+  // The panel is drawn only while it is open: the passes live in it.
+  if (open) await act(async () => void document.querySelector<HTMLButtonElement>('button.ds-tl-rail__toggle')!.click());
 };
-const passes = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.tl-pass')).map((b) => b.textContent);
+const passes = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.ds-tl-pass')).map((b) => b.textContent);
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const flush = () => act(async () => { await Promise.resolve(); });
-const pass = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.tl-pass')).find((b) => b.textContent === label)!;
+const pass = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('.ds-tl-pass')).find((b) => b.textContent === label)!;
 const dialog = () => document.querySelector('[role="dialog"]');
 const startBtn = () => Array.from(dialog()!.querySelectorAll('button')).find((b) => b.textContent === 'Start') as HTMLButtonElement;
 const done = { ...EMPTY_BACKFILL, status: 'done' as const };
@@ -136,10 +139,10 @@ describe('the passes under the timeline', () => {
   });
 
   it('a floating panel gets out of the way of the dialog without saving the closed state; a docked one stays', async () => {
-    const expandBtn = () => document.querySelector<HTMLButtonElement>('.tl-expand')!;
+    const expandBtn = () => document.querySelector<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
     const wide = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 });
-    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done });
+    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done }, false);
     await click(expandBtn());
     onSet.mockClear();
     await click(pass('Redo topics with the new rules'));
@@ -148,7 +151,7 @@ describe('the passes under the timeline', () => {
     expect(onSet).not.toHaveBeenCalled();
     expect(dialog()).not.toBeNull();
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
-    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done });
+    await mount({ backfillChapters: [old('a', 'Line.')], backfill: done }, false);
     await click(expandBtn());
     await click(pass('Redo topics with the new rules'));
     await flush();

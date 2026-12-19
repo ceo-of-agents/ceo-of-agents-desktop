@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GENERATED_FILE, computeIconList, renderGenerated } from '../../scripts/lucide-icons.mjs';
 import {
-  ALLOWED_ICON_NAMES, DENIED_ICON_PARTS, ICON_SYNONYMS, SUGGESTED_ICONS, canonicalIconName, iconRefusal, isIconAllowed, searchIcons, suggestedIcons,
+  ALLOWED_ICON_NAMES, DENIED_ICON_PARTS, ICON_SYNONYMS, SUGGESTED_ICONS, PICKER_ICON_NAMES, canonicalIconName, iconRefusal, isFormattingIcon, isIconAllowed, searchIcons, suggestedIcons,
 } from '../../src/shared/look-icons';
 import { LUCIDE_DEPRECATED_ICONS, LUCIDE_ICON_ALIASES, LUCIDE_ICON_NAMES, LUCIDE_VERSION } from '../../src/shared/lucide-icons.generated';
 import { ROLE_DEFAULTS } from '../../src/shared/looks';
@@ -126,5 +126,19 @@ describe('search', () => {
     expect(searchIcons('   ')).toEqual([]);
     expect(searchIcons('badge', 5)).toHaveLength(5);
     expect(searchIcons(undefined as unknown as string)).toEqual([]);
+  });
+});
+
+describe('the avatar picker list', () => {
+  it('leaves out text-formatting and alignment glyphs but keeps useful ones', () => {
+    for (const n of ['arrow-down-a-z', 'align-center-horizontal', 'align-horizontal-distribute-center', 'text-align-start', 'heading-1', 'italic', 'a-large-small']) {
+      expect(isFormattingIcon(n), n).toBe(true);
+      expect(PICKER_ICON_NAMES, n).not.toContain(n);
+      expect(isIconAllowed(n), n).toBe(true);
+    }
+    for (const n of ['file-text', 'book-open-text', 'scale', 'briefcase', 'pc-case']) expect(PICKER_ICON_NAMES, n).toContain(n);
+  });
+  it('opens with the role-related icons', () => {
+    expect(PICKER_ICON_NAMES.slice(0, 3)).toEqual(['scale', 'gavel', 'landmark']);
   });
 });

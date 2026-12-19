@@ -97,3 +97,21 @@ export function searchIcons(query: string, limit = Infinity): string[] {
   for (const n of prefix) push(n);
   return out;
 }
+
+/** Parts of an icon name that mark a text-formatting or alignment glyph: a poor avatar, so the picker leaves them out (a saved name still reads). */
+const FORMATTING_PARTS: readonly string[] = ['align', 'bold', 'italic', 'underline', 'strikethrough', 'heading', 'pilcrow', 'indent', 'outdent', 'baseline', 'subscript', 'superscript', 'formatting', 'spell'];
+
+/** True for a text-formatting, text-alignment or sort-by-letter glyph (A-Z, text-select, wrap-text and the like). */
+export function isFormattingIcon(name: string): boolean {
+  const parts = name.split('-');
+  return parts.some((p) => FORMATTING_PARTS.includes(p)) || (parts.includes('a') && parts.includes('z')) || name === 'a-large-small' || name === 'type' || name === 'text' || name.startsWith('text-') || name.startsWith('case-');
+}
+
+/** The icons the avatar picker offers: the allowed set without formatting glyphs, those the search synonyms point at (the role-related ones) first, then the rest in order. */
+export const PICKER_ICON_NAMES: readonly string[] = (() => {
+  const usable = ALLOWED_ICON_NAMES.filter((n) => !isFormattingIcon(n));
+  const first = new Set<string>();
+  for (const names of Object.values(ICON_SYNONYMS)) for (const n of names) if (usable.includes(n)) first.add(n);
+  for (const n of SUGGESTED_ICONS) if (usable.includes(n)) first.add(n);
+  return [...first, ...usable.filter((n) => !first.has(n))];
+})();

@@ -15,13 +15,13 @@ export interface TimelineHelpers {
 }
 
 export const tlSel = {
-  railButton: '.tl-rail-btn',
+  railButton: '.ds-tl-rail__period',
   dock: '.tl-dock',
   dockOpen: '.tl-dock[data-open="true"]',
-  period: '.tl-period',
-  topic: '.tl-topic',
-  search: '.tl-search-input',
-  hit: '.tl-hit',
+  period: '.ds-timeline-period .ds-section-head__toggle',
+  topic: '.ds-timeline-topic',
+  search: '.ds-tl-panel__search input',
+  hit: '.ds-tl-hit',
   tab: '[role="tab"]',
 };
 
@@ -58,6 +58,21 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
       [{ waitFor: tlSel.dockOpen }, { click: { selector: tlSel.period, index: 0 } }, { click: { selector: tlSel.period, text: 'October' } }, { wait: 500 }, { click: { selector: tlSel.topic, text: 'Beta price' } }, { wait: 1100 }],
       { settleMs: 100 },
     ),
+    // The chat window shots (area A), at the two supported widths: the timeline docked, and the topic line after a jump.
+    ...[1280, 960].flatMap((w) => [
+      // Pre-1.0 review: the rail closed (the column of periods), and the panel with a month opened as weeks.
+      scene(`chat-timeline-closed-${w}`, tl('en', false), [{ waitFor: tlSel.railButton }, { wait: 500 }], { width: w, height: w === 1280 ? 820 : 760, storage: sidePanelHidden }),
+      scene(
+        `chat-timeline-weeks-${w}`,
+        tl('en', w === 1280),
+        w === 1280
+          ? monthAsWeeks('November', '9-15 Nov')
+          : [{ waitFor: tlSel.railButton }, { click: { selector: tlSel.railButton, index: 0 } }, ...monthAsWeeks('November', '9-15 Nov')],
+        { width: w, height: w === 1280 ? 820 : 760, storage: sidePanelHidden },
+      ),
+      scene(`chat-timeline-open-${w}`, tl('en', w === 1280), w === 1280 ? docked : [{ waitFor: tlSel.railButton }, { click: { selector: tlSel.railButton, index: 0 } }, { waitFor: tlSel.dockOpen }, { wait: 900 }], { width: w, height: w === 1280 ? 820 : 760, storage: sidePanelHidden }),
+      scene(`chat-topic-${w}`, tl('en', false), [{ waitFor: tlSel.railButton }, { click: { selector: tlSel.railButton, text: 'November' } }, { wait: 1400 }], { width: w, height: w === 1280 ? 820 : 760, storage: sidePanelHidden, settleMs: 200 }),
+    ]),
     scene('timeline-it-content', tl('it', true), monthAsWeeks('November', '9-15 Nov')),
     scene('timeline-tooltip', tl('en', false), [{ waitFor: tlSel.railButton }, { focus: { selector: tlSel.railButton, text: 'November' } }, { waitFor: '.tl-tip' }, { wait: 400 }], { storage: sidePanelHidden }),
   ];

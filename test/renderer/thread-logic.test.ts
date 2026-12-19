@@ -33,8 +33,8 @@ describe('steps of an activity entry', () => {
     expect(normalizeSteps(undefined)).toEqual([]);
   });
   it('the summary is "N steps · m:ss", or the stored text when there is no duration', () => {
-    expect(activitySummary(e('a', 'activity', { steps: ['x', 'y'], durationMs: 42_000 }))).toBe('2 steps · 0:42');
-    expect(activitySummary(e('a', 'activity', { steps: ['x'], durationMs: 5000 }))).toBe('1 step · 0:05');
+    expect(activitySummary(e('a', 'activity', { steps: ['x', 'y'], durationMs: 42_000 }))).toBe('2 steps, 0:42');
+    expect(activitySummary(e('a', 'activity', { steps: ['x'], durationMs: 5000 }))).toBe('1 step, 0:05');
     expect(activitySummary(e('a', 'activity', { steps: ['x', 'y'], text: '2 steps · 40 s' }))).toBe('2 steps · 40 s');
   });
 });

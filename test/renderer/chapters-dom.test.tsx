@@ -97,7 +97,7 @@ afterEach(() => {
 const mount = async (entries: ThreadEntry[], pending?: ReadonlySet<string> | null, prefix = 'ACME') => {
   root = createRoot(host);
   const view = createElement(ThreadView, props(entries));
-  await act(async () => root!.render(pending === undefined ? view : createElement(ItemCodeContext.Provider, { value: { prefix, onOpen: noop, pending }, children: view })));
+  await act(async () => root!.render(pending === undefined ? view : createElement(ItemCodeContext.Provider, { value: { prefix, onOpen: noop, pending, titles: new Map([['ACME-A1', 'Item one'], ['ACME-A2', 'Item two']]) }, children: view })));
 };
 const $ = <T extends HTMLElement>(sel: string) => host.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(host.querySelectorAll<T>(sel));
@@ -116,7 +116,7 @@ describe('marker rows and references', () => {
     expect(text(marker)).not.toContain('Open');
     const row = $('.row-wrap[data-entry-id="e6"]')!;
     expect(row.contains(marker)).toBe(true);
-    const body = row.querySelector('.text')!;
+    const body = row.querySelector('.ds-markdown')!;
     expect(text(body)).toContain('Work on beta.');
     expect(text(body.querySelector('p'))).toBe('Work on beta. See Alpha topic.');
     expect(body.querySelector('a')).toBeNull();
@@ -138,12 +138,12 @@ describe('marker rows and references', () => {
     expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Resume']));
     expect(text(dialog)).not.toContain('Show in chat');
     await click(dialog.querySelector('button[aria-label="Close"]'));
-    await act(async () => { await new Promise((r) => setTimeout(r, 160)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(ref);
     await click(ref);
-    await key(document, 'Escape');
-    await act(async () => { await new Promise((r) => setTimeout(r, 160)); });
+    await key(document.querySelector('[role="dialog"]')!, 'Escape');
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
@@ -151,7 +151,7 @@ describe('marker rows and references', () => {
     await mount([user('x1', 'hi', 1), bot('x2', 'See [Ghost](coa:chapter/ghost).', 2)]);
     await click($('button.chapter-ref'));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(text($('.composer-error'))).toContain('Ghost');
+    expect(text($('.ds-composer__error'))).toContain('Ghost');
   });
 
   it('shows a card with problems quietly', async () => {
@@ -159,20 +159,22 @@ describe('marker rows and references', () => {
     await mount(orphanAlpha);
     await flush();
     await click($('button.chapter-ref'));
-    expect(text(document.querySelector('.ch-card-problems'))).toContain('missing or invalid date');
+    expect(text(document.querySelector('.ds-chapter-card'))).toContain('missing or invalid date');
   });
 });
 
 describe('session divider', () => {
   it('keeps the session divider and its tooltip, and shows a date label', async () => {
     await mount(chat);
-    const label = $<HTMLElement>('.session-label')!;
+    const label = $<HTMLElement>('.ds-chat-day__label[tabindex]')!;
     expect(label.textContent).toMatch(/^New session, /);
-    await act(async () => { label.focus(); label.dispatchEvent(new FocusEvent('focus')); });
-    const tip = document.body.querySelector('[role="tooltip"]')!;
+    await act(async () => { label.focus(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+    const tip = document.body.querySelector('[role="tooltip"]:not([hidden])')!;
     expect(tip.textContent).toMatch(/^New session, read from hq at /);
-    await key(document, 'Escape');
-    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => { label.blur(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(document.body.querySelector('[role="tooltip"]:not([hidden])')).toBeNull();
   });
 });
 
@@ -225,14 +227,14 @@ describe('resume', () => {
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
-    const chip = $('.resume-chip')!;
+    const chip = $('.ds-composer__chip--resume')!;
     expect(text(chip)).toContain('Resuming: Alpha topic');
-    expect($<HTMLButtonElement>('.send')!.disabled).toBe(true);
+    expect($<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(true);
     await type('Let us pick this up');
-    await click($('.send'));
+    await click($('button[aria-label="Send"]'));
     expect(coa.resumeChapter).toHaveBeenCalledWith(ORG, 'alpha', 'Let us pick this up', undefined);
     expect(coa.send).not.toHaveBeenCalled();
-    expect($('.resume-chip')).toBeNull();
+    expect($('.ds-composer__chip--resume')).toBeNull();
   });
 
   it('a plain send still uses send, and the chip can be removed', async () => {
@@ -240,10 +242,10 @@ describe('resume', () => {
     await flush();
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
-    await click($('.resume-chip .reply-close'));
-    expect($('.resume-chip')).toBeNull();
+    await click($('.ds-composer__chip--resume button'));
+    expect($('.ds-composer__chip--resume')).toBeNull();
     await type('Just a message');
-    await click($('.send'));
+    await click($('button[aria-label="Send"]'));
     expect(coa.send).toHaveBeenCalled();
     expect(coa.resumeChapter).not.toHaveBeenCalled();
   });
@@ -255,18 +257,18 @@ describe('resume', () => {
     await click($('button.chapter-ref'));
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
     await type('Back please');
-    await click($('.send'));
+    await click($('button[aria-label="Send"]'));
     await flush();
-    expect($('.resume-chip')).not.toBeNull();
+    expect($('.ds-composer__chip--resume')).not.toBeNull();
     expect(draftText.get(`${ORG}|cos`)).toBe('Back please');
-    expect(text($('.composer-error'))).toContain('not found');
+    expect(text($('.ds-composer__error'))).toContain('not found');
   });
 
   it('shows "Resumed from" and the quote line of a resumed message; the quote click jumps and tints the quoted message', async () => {
     const resumed = user('e7', 'Back to alpha', 7, { resumeOf: { slug: 'alpha', title: 'Alpha topic', from: '2026-01-03', quoteEntryId: 'e5', quoteText: 'Now the new work' } });
     await mount([...chat, resumed]);
-    expect(text($('.ch-resumed'))).toMatch(/^Resumed from /);
-    const quote = $<HTMLButtonElement>('.row-wrap[data-entry-id="e7"] .reply-quote')!;
+    expect(text($('.ds-chat-sysline[data-slug="alpha"]'))).toMatch(/^Resumed from /);
+    const quote = $<HTMLButtonElement>('.row-wrap[data-entry-id="e7"] .ds-reply-quote')!;
     expect(quote.textContent).toBe('Now the new work');
     await click(quote);
     expect($('.row-wrap.flash[data-entry-id="e5"]')).not.toBeNull();
@@ -281,41 +283,41 @@ describe('old messages', () => {
 
   it('shows Copy and Reply on a message from an earlier session, and none on this session', async () => {
     await expandAlpha();
-    const old = $('.row-wrap[data-entry-id="e3"] .msg')!;
+    const old = $('.row-wrap[data-entry-id="e3"]')!;
     const actions = old.querySelector('.old-actions')!;
-    expect(actions.querySelector('.copy-btn')).not.toBeNull();
-    expect(text(actions.querySelector('.old-reply'))).toBe('Reply');
+    expect(actions.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
+    expect(actions.querySelector('button[aria-label="Reply"]')).not.toBeNull();
     expect($('.row-wrap[data-entry-id="e5"] .old-actions')).toBeNull();
     expect($('.row-wrap[data-entry-id="e6"] .old-actions')).toBeNull();
-    expect($('.row-wrap[data-entry-id="e6"] .msg-actions')).not.toBeNull();
+    expect($('.row-wrap[data-entry-id="e6"] .ds-chat-message__tools')).not.toBeNull();
   });
 
   it('hides Reply on an old message that belongs to no chapter', async () => {
     await expandAlpha();
-    const none = $('.row-wrap[data-entry-id="e1"] .msg')!;
-    expect(none.querySelector('.copy-btn')).not.toBeNull();
-    expect(none.querySelector('.old-reply')).toBeNull();
+    const none = $('.row-wrap[data-entry-id="e1"]')!;
+    expect(none.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
+    expect(none.querySelector('button[aria-label="Reply"]')).toBeNull();
   });
 
   it('Reply resumes the chapter and attaches the message as a one-line quote that can jump or be removed', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] .old-reply'));
-    expect(text($('.resume-chip'))).toContain('Resuming: Alpha topic');
-    const quote = $<HTMLButtonElement>('.quote-chip .quote-jump')!;
+    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
+    expect(text($('.ds-composer__chip--resume'))).toContain('Resuming: Alpha topic');
+    const quote = $<HTMLButtonElement>('.ds-composer__chip--quote .ds-composer__chip-button')!;
     expect(quote.textContent).toBe('More about alpha');
     await click(quote);
     expect($('.row-wrap.flash[data-entry-id="e3"]')).not.toBeNull();
     await type('Reply text');
-    await click($('.send'));
+    await click($('button[aria-label="Send"]'));
     expect(coa.resumeChapter).toHaveBeenCalledWith(ORG, 'alpha', 'Reply text', { entryId: 'e3', author: 'You', time: at(3), text: 'More about alpha\nsecond line' });
   });
 
   it('removing the quote keeps the chapter chip', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] .old-reply'));
-    await click($('.quote-chip .reply-close'));
-    expect($('.quote-chip')).toBeNull();
-    expect($('.resume-chip')).not.toBeNull();
+    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
+    await click($('.ds-composer__chip--quote .ds-icon-button'));
+    expect($('.ds-composer__chip--quote')).toBeNull();
+    expect($('.ds-composer__chip--resume')).not.toBeNull();
   });
 });
 
@@ -327,9 +329,11 @@ describe('pending links', () => {
     const done = all('.item-done');
     expect(done).toHaveLength(2);
     expect(text(done[0])).toContain('the first');
+    expect(text(done[1])).toContain('an item');
+    expect(text(done[1])).not.toContain('ACME-A1');
     expect(text(done[0].querySelector('.sr-only'))).toContain('No longer pending');
     expect(done.every((d) => d.tagName === 'SPAN' && d.closest('button') === null)).toBe(true);
-    expect(all('button.item-code').map((b) => b.textContent)).toEqual(['ACME-A2', 'the second']);
+    expect(all('button.item-code').map((b) => b.textContent)).toEqual(['Item two', 'the second']);
   });
 
   it('keeps every link live while the pending list is not known', async () => {
@@ -343,7 +347,7 @@ describe('backfill', () => {
   it('offers one quiet banner; nothing is estimated or started before a click', async () => {
     await mount(chat);
     await flush();
-    const banner = $('.ch-notice.banner')!;
+    const banner = $('[data-notice]')!;
     expect(text(banner)).toContain('Add chapters to your earlier chat');
     expect(coa.estimateChapterBackfill).not.toHaveBeenCalled();
     expect(coa.startChapterBackfill).not.toHaveBeenCalled();
@@ -352,7 +356,7 @@ describe('backfill', () => {
   it('opens a dialog with the estimate, re-estimates on "The whole chat", and Start calls the API with the chosen range', async () => {
     await mount(chat);
     await flush();
-    await click(Array.from(host.querySelectorAll('.ch-notice.banner button')).find((b) => b.textContent === 'Review') as HTMLElement);
+    await click(Array.from(host.querySelectorAll('[data-notice] button')).find((b) => b.textContent === 'Review') as HTMLElement);
     await flush();
     expect(coa.estimateChapterBackfill).toHaveBeenCalledWith(ORG, '30d');
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -373,11 +377,11 @@ describe('backfill', () => {
   it('Not now only closes; Don\'t ask again dismisses for the org', async () => {
     await mount(chat);
     await flush();
-    const open = async () => click(Array.from(host.querySelectorAll('.ch-notice.banner button')).find((b) => b.textContent === 'Review') as HTMLElement);
+    const open = async () => click(Array.from(host.querySelectorAll('[data-notice] button')).find((b) => b.textContent === 'Review') as HTMLElement);
     await open();
     await flush();
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Not now') as HTMLElement);
-    await act(async () => { await new Promise((r) => setTimeout(r, 160)); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     expect(coa.dismissChapterBackfill).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await open();
@@ -391,7 +395,7 @@ describe('backfill', () => {
     coa.getChapters.mockResolvedValue(info({ cards: [], notReady: 'updateOrg' }));
     await mount(chat);
     await flush();
-    const banner = $('.ch-notice.banner')!;
+    const banner = $('[data-notice]')!;
     expect(text(banner)).toContain('needs its update');
     expect(banner.querySelector('button')).toBeNull();
   });
@@ -400,31 +404,31 @@ describe('backfill', () => {
     coa.getChapters.mockResolvedValue(info({ dismissed: true }));
     await mount(chat);
     await flush();
-    expect($('.ch-notice')).toBeNull();
+    expect($('[data-notice]')).toBeNull();
   });
 
   it('shows progress with Pause while running, Continue and the reason when it failed, and the result once', async () => {
     coa.getChapters.mockResolvedValue(info({ backfill: { ...EMPTY_BACKFILL, status: 'running', chunksDone: 2, chunksTotal: 5 } }));
     await mount(chat);
     await flush();
-    expect(text($('.ch-notice.banner'))).toContain('part 2 of 5');
-    await click(Array.from(host.querySelectorAll('.ch-notice.banner button')).find((b) => b.textContent === 'Pause') as HTMLElement);
+    expect(text($('[data-notice]'))).toContain('part 2 of 5');
+    await click(Array.from(host.querySelectorAll('[data-notice] button')).find((b) => b.textContent === 'Pause') as HTMLElement);
     expect(coa.pauseChapterBackfill).toHaveBeenCalledWith(ORG);
 
     coa.getChapters.mockResolvedValue(info({ backfill: { ...EMPTY_BACKFILL, status: 'failed', chunksDone: 2, chunksTotal: 5, error: 'timeout', cap: 'all' } }));
     await act(async () => listener?.({ type: 'chapters', orgId: ORG }));
     await flush();
-    expect(text($('.ch-notice.banner'))).toContain('A call took too long.');
-    await click(Array.from(host.querySelectorAll('.ch-notice.banner button')).find((b) => b.textContent === 'Continue') as HTMLElement);
+    expect(text($('[data-notice]'))).toContain('A call took too long.');
+    await click(Array.from(host.querySelectorAll('[data-notice] button')).find((b) => b.textContent === 'Continue') as HTMLElement);
     expect(coa.startChapterBackfill).toHaveBeenCalledWith(ORG, 'all');
 
     coa.getChapters.mockResolvedValue(info({ backfill: { ...EMPTY_BACKFILL, status: 'done' }, backfillChapters: [] }));
     await act(async () => listener?.({ type: 'chapter-backfill', orgId: ORG, status: { ...EMPTY_BACKFILL, status: 'running' } }));
     await act(async () => listener?.({ type: 'chapter-backfill', orgId: ORG, status: { ...EMPTY_BACKFILL, status: 'done' } }));
     await flush();
-    expect(text($('.ch-notice.banner'))).toContain('Done: 0 chapters found');
-    await click(Array.from(host.querySelectorAll('.ch-notice.banner button')).find((b) => b.textContent === 'Hide') as HTMLElement);
-    expect($('.ch-notice')).toBeNull();
+    expect(text($('[data-notice]'))).toContain('Done: 0 chapters found');
+    await click(Array.from(host.querySelectorAll('[data-notice] button')).find((b) => b.textContent === 'Hide') as HTMLElement);
+    expect($('[data-notice]')).toBeNull();
   });
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Banner, LoadingView, SettingsFacts, SettingsNote } from '@ceo-of-agents/design-system';
 import type { AboutInfo } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
@@ -9,6 +10,7 @@ import { aboutRows, type SectionProps } from './settings-logic';
 export function SettingsAbout({ orgId }: SectionProps) {
   const [about, setAbout] = useState<AboutInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setAbout(null);
@@ -20,20 +22,23 @@ export function SettingsAbout({ orgId }: SectionProps) {
     return () => {
       live = false;
     };
-  }, [orgId]);
-  if (failed) return <p className="error-text">{failed}</p>;
-  if (!about) return <p className="muted">{t('settings.about.loading')}</p>;
+  }, [orgId, attempt]);
+  if (failed) {
+    return (
+      <Banner tone="danger" role="alert" actionLabel={t('settings.tryAgain')} onAction={() => setAttempt((n) => n + 1)}>
+        {failed}
+      </Banner>
+    );
+  }
+  if (!about) return <LoadingView layout="rows" label={t('settings.about.loading')} />;
   return (
     <>
-      <p className="muted small">{t('settings.about.note')}</p>
-      <dl className="settings-group about-list">
-        {aboutRows(about).map((r) => (
-          <div className="about-row" key={r.key}>
-            <dt className="setting-label">{r.label}</dt>
-            <dd className={`about-value${r.known ? '' : ' muted'}${r.known && r.mono ? ' mono' : ''}`}>{r.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <SettingsNote>{t('settings.about.note')}</SettingsNote>
+      <SettingsFacts
+        label={t('settings.section.about')}
+        unknownLabel={t('settings.about.unknown')}
+        facts={aboutRows(about).map((r) => ({ id: r.key, label: r.label, value: r.known ? r.value : undefined, code: r.known && r.mono }))}
+      />
     </>
   );
 }

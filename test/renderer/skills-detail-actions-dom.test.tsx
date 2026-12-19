@@ -39,7 +39,9 @@ const lists = (): Array<[string, SkillView[]]> => [
 const makeData = (o: { orgs?: OrgData[]; sources?: SkillSource[] } = {}): SkillsData => {
   const orgs = o.orgs ?? [acme(), orgData('BOLT', 'BOLT', orgSkills('BOLT'))];
   const sources = o.sources ?? SOURCES;
-  const by = bySource(...lists());
+  const given = lists();
+  // Every source has answered (the list is drawn only once all have), those without skills with an empty list.
+  const by = bySource(...given, ...sources.filter((s) => !given.some(([id]) => id === s.id)).map((s): [string, SkillView[]] => [s.id, []]));
   const items = buildItems(sources, by, orgs);
   return { sources, bySource: by, orgs, items, attention: attentionCount(items), account: { ok: true, email: 'me@example.com', orgName: 'ACME' }, reload: vi.fn(), reloadSource: vi.fn(), reloadOrg: vi.fn() };
 };
@@ -60,10 +62,10 @@ const click = (el: Element | null | undefined) => {
   act(() => (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
 };
 const buttonByText = (t: string, within: ParentNode = document) => Array.from(within.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === t);
-const actions = () => Array.from(host.querySelectorAll('.skills-actions button')).map((b) => b.textContent?.trim());
+const actions = () => Array.from(host.querySelectorAll('.ds-skill__actions button')).map((b) => b.textContent?.trim());
 const openDetail = async (name: string, source?: string) => {
-  const row = Array.from(host.querySelectorAll<HTMLElement>('.skills-row')).find((r) => r.querySelector('.skills-name')?.textContent === name && (!source || r.textContent?.includes(source)))!;
-  click(row.querySelector('.skills-name'));
+  const row = Array.from(host.querySelectorAll<HTMLElement>('.ds-skills-row:not([inert])')).find((r) => r.querySelector('.ds-skills-row__name')?.textContent === name && (!source || r.textContent?.includes(source)))!;
+  click(row.querySelector('.ds-skills-row__main'));
   await flush();
 };
 const typeInto = (el: HTMLInputElement, value: string) =>
@@ -74,6 +76,8 @@ const typeInto = (el: HTMLInputElement, value: string) =>
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Reduced motion: the design system's lists and dialogs then add and remove their rows and panes at once.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   Element.prototype.scrollIntoView = vi.fn();
   notify = vi.fn();
   coa = {
@@ -145,7 +149,7 @@ describe('plugin on and off', () => {
   it('Turn plugin off asks main with the plugin id, says it also affects other sessions, tells the user and reloads', async () => {
     const data = await mount();
     await openDetail('intake');
-    expect(host.querySelector('.skills-detail-head')?.textContent).toContain('Affects your other Claude Code sessions on this computer too.');
+    expect(host.querySelector('.ds-skill')?.textContent).toContain('Affects your other Claude Code sessions on this computer too.');
     const off = buttonByText('Turn plugin off')!;
     expect(off.disabled).toBe(false);
     click(off);
@@ -169,7 +173,7 @@ describe('plugin on and off', () => {
     await openDetail('intake');
     await flush();
     expect(buttonByText('Turn plugin off')!.disabled).toBe(true);
-    expect(host.querySelector('.skills-detail-head')?.textContent).toContain('The org needs this plugin.');
+    expect(host.querySelector('.ds-skill')?.textContent).toContain('The org needs this plugin.');
     click(buttonByText('Turn plugin off'));
     await flush();
     expect(coa.setPluginEnabled).not.toHaveBeenCalled();
@@ -186,7 +190,7 @@ describe('plugin on and off', () => {
     await mount();
     await openDetail('pdf-tools');
     expect(actions().join('|')).not.toContain('plugin');
-    expect(host.querySelector('.skills-detail-head')?.textContent).not.toContain('Affects your other');
+    expect(host.querySelector('.ds-skill')?.textContent).not.toContain('Affects your other');
   });
 });
 
@@ -196,7 +200,7 @@ describe('copy into an org to adapt it', () => {
     await openDetail('intake');
     click(buttonByText('Copy into an org to adapt it…'));
     await flush();
-    return document.querySelector('.modal')!;
+    return document.querySelector('.ds-dialog')!;
   };
   it('copies into the chosen org with no role, then says so and reloads that org', async () => {
     const data = makeData();
@@ -204,7 +208,7 @@ describe('copy into an org to adapt it', () => {
     await openDetail('intake');
     click(buttonByText('Copy into an org to adapt it…'));
     await flush();
-    const dialog = document.querySelector('.modal')!;
+    const dialog = document.querySelector('.ds-dialog')!;
     expect(dialog.textContent).toContain('Copy intake into an org');
     expect(dialog.querySelectorAll('input[type="radio"]')).toHaveLength(2);
     click(dialog.querySelectorAll('input[type="radio"]')[1]);
@@ -213,7 +217,7 @@ describe('copy into an org to adapt it', () => {
     expect(coa.connectSkill).toHaveBeenCalledWith({ orgId: 'BOLT', sourceId: 'plugin:tools', name: 'intake', copyOnly: true });
     expect(notify).toHaveBeenCalledWith('Copied intake into BOLT. No role uses it yet.');
     expect(data.reloadOrg).toHaveBeenCalledWith('BOLT');
-    expect(document.querySelector('.modal')).toBeNull();
+    expect(document.querySelector('.ds-dialog')).toBeNull();
   });
   it('a name clash asks for a new name and never overwrites without it', async () => {
     coa.connectSkill.mockResolvedValueOnce({ ok: false, reason: 'clash', name: 'intake', suggestedName: 'intake-2' });
@@ -221,7 +225,7 @@ describe('copy into an org to adapt it', () => {
     click(buttonByText('Copy', dialog));
     await flush();
     expect(dialog.textContent).toContain('This org already has a different skill called intake.');
-    const input = dialog.querySelector<HTMLInputElement>('input.input')!;
+    const input = dialog.querySelector<HTMLInputElement>('input.ds-input')!;
     expect(input.value).toBe('intake-2');
     typeInto(input, 'Bad Name');
     click(buttonByText('Copy as Bad Name', dialog));
@@ -251,7 +255,7 @@ describe('copy into an org to adapt it', () => {
     await openDetail('intake');
     click(buttonByText('Copy into an org to adapt it…'));
     await flush();
-    const dialog = document.querySelector('.modal')!;
+    const dialog = document.querySelector('.ds-dialog')!;
     expect(dialog.textContent).toContain('This skill is larger than 20 MB, so it cannot be copied into an org.');
     expect(dialog.textContent).not.toContain('has problems that must be fixed first');
     const copy = buttonByText('Copy', dialog)!;
@@ -265,7 +269,7 @@ describe('copy into an org to adapt it', () => {
     await openDetail('intake');
     click(buttonByText('Copy into an org to adapt it…'));
     await flush();
-    const dialog = document.querySelector('.modal')!;
+    const dialog = document.querySelector('.ds-dialog')!;
     const radios = dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]');
     expect(radios[0].disabled).toBe(true);
     expect(radios[1].checked).toBe(true);
@@ -273,7 +277,7 @@ describe('copy into an org to adapt it', () => {
     click(buttonByText('Copy', dialog));
     await flush();
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe('This skill needs a check before it can be copied.');
-    expect(document.querySelector('.modal')).toBeTruthy();
+    expect(document.querySelector('.ds-dialog')).toBeTruthy();
   });
 });
 
@@ -335,7 +339,7 @@ describe('delete a skill waiting to be added', () => {
     expect(coa.deletePendingSkill).toHaveBeenCalledWith('meeting-notes');
     expect(notify).toHaveBeenCalledWith('Deleted meeting-notes from this computer.');
     expect(data.reload).toHaveBeenCalled();
-    expect(host.querySelector('.skills-list')).toBeTruthy();
+    expect(host.querySelector('.ds-skills-area')).toBeTruthy();
   });
   it('a refusal stays on the detail and says why', async () => {
     coa.deletePendingSkill.mockResolvedValueOnce({ ok: false, reason: 'symlink' });
@@ -346,7 +350,7 @@ describe('delete a skill waiting to be added', () => {
     click(buttonByText('Delete', document.querySelector('[role="alertdialog"]')!));
     await flush();
     expect(notify).toHaveBeenCalledWith('This skill contains a link, which is not copied.');
-    expect(host.querySelector('.skills-detail')).toBeTruthy();
+    expect(host.querySelector('.ds-skill')).toBeTruthy();
   });
   it('other sources have no plain Delete button', async () => {
     await mount();

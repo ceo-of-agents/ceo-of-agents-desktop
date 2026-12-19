@@ -2,10 +2,10 @@
 // the default open rows. No React, no window: tested in test/renderer/timeline-logic.test.ts.
 import type { TimelineNode } from '../shared/timeline';
 
-/** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel. */
+/** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel and the column. */
 export const APP_RAIL_W = 72;
 export const SIDE_PANEL_W = 300;
-export const TIMELINE_RAIL_W = 56;
+export const TIMELINE_RAIL_W = 72;
 export const TIMELINE_PANEL_W = 360;
 export const CHAT_MIN_W = 560;
 
@@ -14,13 +14,22 @@ export type TimelineMode = 'docked' | 'overlay';
 /** Docked when the chat keeps at least `CHAT_MIN_W` beside the open panel; else the panel floats over the chat. */
 export function timelineMode(windowWidth: number, rightPanelOpen: boolean): TimelineMode {
   const available = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0);
-  return available - TIMELINE_PANEL_W >= CHAT_MIN_W ? 'docked' : 'overlay';
+  return available - TIMELINE_RAIL_W - TIMELINE_PANEL_W >= CHAT_MIN_W ? 'docked' : 'overlay';
 }
 
-/** The width of the chat column. The closed column always takes its 56 px; only a docked open panel takes more. */
+/** The width of the chat column. The column always takes its width and stays beside the panel; a docked open panel takes its own width on top. */
 export function chatWidth(windowWidth: number, rightPanelOpen: boolean, panelOpen: boolean, mode: TimelineMode): number {
   const beside = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0) - TIMELINE_RAIL_W;
-  return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W - TIMELINE_RAIL_W : 0);
+  return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W : 0);
+}
+
+/** What a press on the column means. Only a date button acts: the empty part of the column does nothing (the toggle has its own handler). */
+export type RailPress = { kind: 'none' } | { kind: 'open'; periodId: string } | { kind: 'goto'; periodId: string };
+
+/** A press on the column: `periodId` is the date button pressed, or undefined for a press on the empty column. A date opens the closed panel at that period, and takes the open panel to it. */
+export function railPress(periodId: string | undefined, panelOpen: boolean): RailPress {
+  if (!periodId) return { kind: 'none' };
+  return panelOpen ? { kind: 'goto', periodId } : { kind: 'open', periodId };
 }
 
 /** `inert` for a React 18 element (its types do not know the attribute): spread the result on the element. */
@@ -87,7 +96,7 @@ export function resetOpenStates(): void {
 
 // ---------- the topic in view, and where a jump lands ----------
 
-/** The height of the sticky topic line (the `--h-sticky-topic` token), and the space left between it and a message a jump brought in. */
+/** The height of the sticky topic line (the `--size-topicline` token), and the space left between it and a message a jump brought in. */
 export const STICKY_TOPIC_H = 36;
 export const JUMP_GAP = 24;
 /** The reading line sits this far under the top of the scroll box: the line, the gap and one pixel. */

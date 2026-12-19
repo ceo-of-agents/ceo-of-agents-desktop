@@ -14,6 +14,7 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 ```
 SHOTS=/some/folder node scripts/shots/shoot.mjs [--no-build] [scene ...]     # or: SHOTS=... npm run shots -- [scene ...]
 REDUCED=1 SHOTS=/other/folder node scripts/shots/shoot.mjs                   # prefers-reduced-motion: reduce (files end in -reduced.png)
+SHOTS_WIDTH=960 SHOTS=/other/folder node scripts/shots/shoot.mjs               # window width in CSS px (default 1280); files end in -960.png
 ```
 
 - `SHOTS` (required): output folder.
@@ -56,6 +57,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `rail-many-orgs-dense`, `rail-many-orgs-dense-end` | 24 orgs in a 640 px window, some with waiting badges, one busy: the list scrolls on its own and fades out above the divider (no scrollbar); `-end` is scrolled to the last tile, fully opaque, the "+" above the divider |
 | `rail-org-icon` | Org with its own icon (`company/icon.png`) in the rail, replacing the initials; the other orgs keep theirs |
 | `settings-org-icon` | Settings > General with an org icon: the preview row (Choose image, Remove) and the icon in the org switcher tile |
+| `org-switch-sync` | Org switch ACME to BOLT sampled per frame (`-sync.json`: header name, rail active index, waiting cards, department names): a frame that names two orgs is a mixed frame; there must be none |
 | `thread-live` | CoS thread: Markdown reply, finished turn with a 5-step summary, running turn (Reading state.md, 3 steps) |
 | `thread-table` | Two Markdown tables in a reply: short Code and Priority columns beside one long Description column (whole words in the short columns), and a wide 11-column table that scrolls sideways |
 | `thread-code-wrap`, `thread-code-wrap-narrow` | CoS reply with fenced code blocks: a long prose draft, an indented snippet with a long line, a URL with no spaces; all wrap inside the bubble, no sideways scroll, text clear of the copy button. The narrow variant is 960 px wide (the app's minimum) |
@@ -83,6 +85,8 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-waiting` | "Waiting on you": one item of each kind (ok high, do, decide with options a/b/c, decide without, untagged, unparsed) |
 | `panel-waiting-groups` | "Waiting on you" with parent and child items: a high parent collapsed with "3 items below", a `{wait}` group heading (GROUP chip, no buttons) with "1 item below", a plain item; the header counts the asks, children included, the heading left out |
 | `panel-waiting-groups-open` | The same, the first parent expanded: its three children nested under a rail, each with its own kind chip and buttons |
+| `panel-waiting-nested-markdown` | A parent that asks, with bold, inline code, a link and item and decision references (title only) in its title and body, and its three children nested in its card (toggle opened) |
+| `waiting-focus-markdown-title` | The focus view on a parent whose title and text are Markdown (inline code in the title, a link in the text) |
 | `panel-hidden` | The whole side panel hidden from the top bar toggle: the toggle shows the violet badge with the waiting count |
 | `panel-departments` | Departments: Max with a running chat (teal dot), Lena handing over; a closed chat shows nowhere |
 | `panel-showmore` | A long waiting text expanded by "Show more" |
@@ -102,8 +106,23 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |
 | `add-menu` | The rail's "+" opened: the two-item menu ("Create a new org", "Open an existing org") |
+| `prereqs-checking` | Get ready while the checks run |
+| `prereqs-action` | Get ready with a row that needs action |
+| `create-start` | The wizard entry (Start step) |
+| `create-mode` | The express or advanced choice |
+| `create-express-purpose` | An express question step |
+| `create-express-summary` | The express summary |
+| `create-advanced-name` | An advanced step (name and id) |
+| `create-field-error` | A field error under a question |
+| `create-gates` | The approval gates step |
+| `create-discard` | The discard dialog (safe action is primary) |
+| `create-stop` | The stop confirmation during a run |
+| `create-permission` | A permission card during a run |
+| `create-asking-nonempty` | The asking view with a reply typed |
+| `create-done-complete` | The done view, setup complete |
+| `*-960` | Variants of the create scenes at 960 wide |
 | `create-prereqs` | "Create a new org" when the plugin data cannot be read (`setupData` returns an error): the prerequisites pattern, no steps |
-| `create-step` | Step 1 of the wizard (Language and profile): step list, "Step 1 of 13", fixed footer without Back |
+| `create-step` | Step 1 of the wizard (Language and profile): step list, "Step 1 of 13", fixed footer with Back (it returns to the choice of way: the start and mode screens come before step 1) |
 | `create-step-error` | Next pressed on step 1 with nothing answered: inline errors under both questions |
 | `create-summary` | The Summary after answering every step by clicks and typing (a product company; the hq remote deferred): blocks with Edit, to-dos, the plugin question |
 | `create-folder-not-empty` | The folder step with a folder that holds 7 entries: the error, five entries and "+2 more" |
@@ -118,13 +137,13 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `hover-waiting` | Real mouse move over a waiting card's Approve button |
 | `org-chart` | The live org chart (opened from the top bar's Network button, side panel open): this org's shape, You, Ada working with one handoff waiting (her node shows the handoff, the higher status), Max working, Lena with a handoff waiting for Ada, the `app-look.yaml` icons and colours, the legend. The live marks are computed by the renderer from the scene's tabs and threads |
 | `org-chart-0` | No departments: the dashed stem and the "No departments yet" placeholder, the shorter first legend line |
-| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open (k = 4: rows of 4 and 4, the chip rows stay in their 200 px column, also in the last column) and closed (k = 5: rows of 4 and 4), trunk and buses, the legend on the trunk |
-| `org-chart-5-panel` | 5 departments with the side panel open: k = 4, so rows of 3 and 2 |
+| `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open and closed: the package chart wraps its rows by itself, with the legend below |
+| `org-chart-5-panel` | 5 departments with the side panel open |
 | `org-chart-sample` | A sample org shape with invented names, read with `readOrgChart` from `test/fixtures/org-chart/sample-org/` (Ada, Max and Nora are agent personas, not people), with its `app-look.yaml` |
 | `org-chart-look-broken` | The same fixture with an unparseable `app-look.yaml`, copied to a temp folder for the scene: initials on every tile and no error in the UI |
-| `org-chart-chips-fold` | Helpers that do not fit the node's column: the model text is dropped first, then the extra chips fold into a "+n" chip |
+| `org-chart-chips-fold` | Many helpers on one node: the package folds the chips that do not fit into a "+n" chip |
 | `org-chart-menu-top` | Max's node menu: its one item, "Open chat" |
-| `org-chart-5` | 5 departments, panel closed: still tree mode (k = 5) |
+| `org-chart-5` | 5 departments, panel closed |
 | `org-chart-error` | `org.yaml` unreadable at first load: the error plate with the parser detail and "Ask Ada to fix it"; the side panel has no departments and says "org.yaml could not be read." |
 | `org-chart-stale` | `org.yaml` unreadable after a good read: the plate pinned above the last good chart ("Showing the org as of hh:mm") |
 | `org-chart-live` | Every status: Max working, Lena handing over, Nora handoff waiting, Otto chat open, Pia agent file missing; Ada's node shows her waiting handoff |
@@ -133,10 +152,12 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `tab-close-dialog`, `tab-close-dialog-busy` | The x on Max's tab (not handed over): the close dialog with "Hand over to Ada" (focused), "Close without handover" and "Cancel"; the busy variant adds "Its current reply will be stopped." |
 | `dispatch-running` | Department liveness: Max has one task running in the background (pulsing dot, short description, elapsed time) and a helper (`reader`) runs under Ada's node; the panel row lists the task |
 | `dispatch-parallel` | Two tasks running for Max ("2 tasks working" with the oldest time on the node, one line each in the panel) and one `unknown` task for Lena ("Unknown", tooltip explains) |
+| `dispatch-row-no-time` | A department row and a helper whose dispatch has an unknown time: "Unknown: <task>", no time and no trailing comma |
 | `dispatch-done` | A finished task: the toast "Max finished: ..." with its button, the done mark and the duration on the node and in the panel row |
 | `settings` | The Settings view (full window, replaces the chat area): the org switcher and the sections in the 220 px left column, General selected (default effort, default CoS model, auto push, the "applies from the next message" line) |
 | `settings-permissions` | Settings, Permissions: mode radios, "Allowed by this hq" (one rule marked "Ignored by the app: too broad"), "Saved with Always allow" with a Remove button on each, "Denied" from the hq and from the user, read-only |
 | `settings-permissions-lower` | The same section scrolled to the bottom: the "Denied" list, hq rules and the user's own (marked as such), no buttons |
+| `settings-general`, `settings-general-reduced-motion`, `skill-detail`, `skill-editor`, `skills-dialog-delete` | Screen-named copies of `settings`, `skills-detail` and `skills-edit`, and the delete-a-draft confirm on the Skills detail |
 | `settings-about` | Settings, About: app, Claude Code (and its supported range), plugin installed and latest (latest unknown), the org's framework version, the hq folder |
 | `settings-connectors` | Settings, Connectors: the three muted lines (requests go to the chief of staff, chats run without connectors, no user or account connectors listed), Max with two chips (one marked "not in agent file") and Lena (advisory, "Read-only tools only", none granted), "Forbidden for this org", "Available in this hq" |
 | `settings-connectors-request` | The same section with Max's "Request a connector" form open: a connector picked, a reason typed, "Send to Ada" enabled |
@@ -161,3 +182,12 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
 | `timeline-department` | A department chat: no column, no sticky line |
 | `rail` | Three orgs in the rail, second active with badge 3, third unavailable |
+| `chat-ticks-1280`, `chat-ticks-960` | Sent messages with delivery ticks (two taken in, one queued with "Stop and replace") while a turn runs |
+| `chat-attachments-1280`, `chat-attachments-960` | Composer with a video, an audio and a PDF chip (file kind icons) and the "videos are not read natively" note |
+| `chat-item-codes-1280`, `chat-item-codes-960` | A reply with item codes (`ACME-A4`, `ACME-A5`, `ACME-A6`) and a `coa:item` link rendered as links, the waiting list beside it |
+| `chat-timeline-closed-1280`, `chat-timeline-closed-960` | Timeline rail closed (period column), side panel hidden |
+| `chat-timeline-weeks-1280`, `chat-timeline-weeks-960` | Timeline panel with November opened as weeks and "and 3 more topics" (docked at 1280, floating at 960) |
+| `usage-stale-1280`, `usage-stale-960` | Top bar usage chips (normal look) after a refresh click that fails (`usageRefresh: 'failed'`) |
+| `look-icon`, `look-colour`, `look-picture-crop` | Change look dialog for Max, one tab each; the crop scene drops an 800 x 600 picture on the Picture tab. Run with `SHOTS_WIDTH=960` for the narrow variant |
+| `hand4-*` | Final-fix review scenes (launch, org switch with the Departments section open and folded, folds, skills open and filter, a long skill page, the CEO picture in chat, timeline date pills and clicks, rail fade, inline ticks, side panel hover, chat scrollbar edges, focus view with long options, the unknown dispatch row): same `measure` / sampler / `snap` steps; `looksByOrg` in a scene's state feeds `getLooks` per org |
+| `hand2-*` | Review scenes with measurements and motion frames: a `measure` step writes `<scene>-<name>.json` (DOM boxes), `snap` writes `<scene>-<label>.png`, `sampleStart` / `sampleStop` and `bootSample` write per-frame rows. Run them without `REDUCED` to see motion |

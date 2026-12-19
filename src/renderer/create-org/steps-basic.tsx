@@ -1,9 +1,8 @@
 // Steps 1 to 5: language and profile, purpose and level, name and id, about the org, file language.
 import { useState } from 'react';
+import { Button, Disclosure } from '@ceo-of-agents/design-system';
 import { t } from '../../shared/strings';
 import { stageKey, stagesFor, aboutVariant, renameOrg, suggestOrgId, type Draft } from '../create-org-logic';
-import { ChevronRight } from '../icons';
-import { Button } from '../ui/Button';
 import { ChoiceField, LanguageField, Notice, TextField } from './fields';
 import type { StepProps } from './types';
 
@@ -59,21 +58,21 @@ export function NameIdStep({ draft, errors, update }: StepProps) {
   const open = shown || 'org.id' in errors;
   // An id that does not pass comes with one that does, made from the name.
   const suggestion = 'org.id' in errors ? suggestOrgId(draft.id, draft.name) : '';
+  const idPreview = draft.id.trim() !== '' && !open ? t('createOrg.idPreview', { id: draft.id.trim() }) : undefined;
   return (
     <>
-      <TextField k="org.name" errors={errors} value={draft.name} onChange={(v) => update((d) => renameOrg(d, v))} />
-      {draft.id.trim() !== '' && !open && <p className="co-note">{t('createOrg.idPreview', { id: draft.id.trim() })}</p>}
-      <div className="co-advanced">
-        <button type="button" className="group-toggle" aria-expanded={open} aria-controls="co-advanced-id" onClick={() => setShown(!open)}>
-          <ChevronRight size={10} strokeWidth={2} className={`chev${open ? ' open' : ''}`} />
-          {t('createOrg.advanced')}
-        </button>
-        {open && (
-          <div id="co-advanced-id">
-            <TextField k="org.id" errors={errors} value={draft.id} mono maxLength={8} onChange={(v) => update((d) => void (d.id = v))} below={suggestion && suggestion !== draft.id.trim() ? <IdSuggestion id={suggestion} onUse={() => update((d) => void (d.id = suggestion))} /> : undefined} />
-          </div>
-        )}
-      </div>
+      <TextField k="org.name" errors={errors} value={draft.name} hint={idPreview} onChange={(v) => update((d) => renameOrg(d, v))} />
+      <Disclosure label={t('createOrg.advanced')} open={open} onToggle={(e) => setShown(e.currentTarget.open)}>
+        <TextField
+          k="org.id"
+          errors={errors}
+          value={draft.id}
+          mono
+          maxLength={8}
+          onChange={(v) => update((d) => void (d.id = v))}
+          hint={suggestion && suggestion !== draft.id.trim() ? <IdSuggestion id={suggestion} onUse={() => update((d) => void (d.id = suggestion))} /> : undefined}
+        />
+      </Disclosure>
     </>
   );
 }
@@ -101,13 +100,13 @@ export function FileLanguageStep({ draft, errors, update }: StepProps) {
 }
 
 /** "Use ACME": the valid id made from the name, offered under an id that did not pass. */
-export function IdSuggestion({ id, onUse }: { id: string; onUse(): void }) {
+function IdSuggestion({ id, onUse }: { id: string; onUse(): void }) {
   return (
-    <p className="co-suggest">
-      <span>{t('createOrg.idSuggest', { id })}</span>
-      <Button small onClick={onUse}>
+    <>
+      {t('createOrg.idSuggest', { id })}{' '}
+      <Button size="sm" onClick={onUse}>
         {t('createOrg.idUse', { id })}
       </Button>
-    </p>
+    </>
   );
 }

@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items to approve or decide">
+  <img src="docs/media/hero.png" width="900" alt="The CEO of Agents window: on the left, the list of orgs; in the middle, a conversation with the chief of staff, Ada, with a formatted reply and a finished task summary; on the right, the Waiting on you list with three items: a decision, a to-do under it and an approval">
 </p>
 
 ## What it does
@@ -72,7 +72,7 @@ Windows support is new: it is tested in CI only so far. Please [report issues](h
 <p align="center">
   <picture>
     <source media="(min-width: 700px)" srcset="docs/media/dispatch.gif">
-    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to redo the pricing page; the chief of staff replies that it sent the work to the engineering department, which is shown as running">
+    <img src="docs/media/dispatch-still.png" width="900" alt="Animation: you ask the chief of staff to redo the pricing page; the chief of staff replies that it sent the work to the engineering department, which is shown as working">
   </picture>
 </p>
 <p align="center"><sub><b>Ask, and it routes</b>: your chief of staff sends the work to engineering and tells you when the handoff is in.</sub></p>
@@ -82,7 +82,7 @@ Talk in plain language. Each message goes to your own Claude Code, running in yo
 | You type | What happens |
 |---|---|
 | `What's waiting on me?` | Your chief of staff lists what needs your OK, with its codes. |
-| `Ask engineering to redo the pricing page.` | The work goes to the engineering department; you see it running, then its handoff. |
+| `Ask engineering to redo the pricing page.` | The work goes to the engineering department; you see it working, then its handoff. |
 | `Approve ACME-A2.` | Your chief of staff carries out exactly that and records it in the hq. |
 | `Brief.` | A dated brief of what changed, saved in the hq. |
 
@@ -115,18 +115,18 @@ When Claude Code asks for permission, the app shows its prompt as a card in the 
 ## Department chats
 
 <p align="center">
-  <img src="docs/media/department-chat.png" width="900" alt="A chat with the engineering department, Max, with a reply and the Hand over button">
+  <img src="docs/media/department-chat.png" width="900" alt="A chat with the engineering department, Max, with a reply and the Hand over to Ada button in the tab bar">
 </p>
-<p align="center"><sub><b>Hand over</b>: when you are done, the result goes to your chief of staff.</sub></p>
+<p align="center"><sub><b>Hand over to Ada</b>: when you are done, the result goes to your chief of staff.</sub></p>
 
-Open a chat with one department for longer work. Chats with different departments run side by side. When you are done, **Hand over** passes the result to your chief of staff, so nothing gets lost.
+Open a chat with one department for longer work. Chats with different departments run side by side. When you are done, the **Hand over to Ada** button (the name is your chief of staff's) passes the result to your chief of staff, so nothing gets lost.
 
 ## A live org chart
 
 <p align="center">
-  <img src="docs/media/org-chart.png" width="900" alt="The org chart: you at the top, the chief of staff Ada below, and three departments with their model and status; engineering is running">
+  <img src="docs/media/org-chart.png" width="900" alt="The org chart: you at the top, the chief of staff Ada below, and three departments with their model, helpers and skill count; engineering is working and one handoff waits for Ada, with a Show skills switch and a Back to chat button">
 </p>
-<p align="center"><sub><b>Org chart</b> (⌘⇧O): who reports to whom, which model each one uses, who is working and where a handoff waits.</sub></p>
+<p align="center"><sub><b>Org chart</b> (⌘⇧O): who reports to whom, which model each one uses, who is working, where a handoff waits and how many skills each one has (turn on <b>Show skills</b> to see them).</sub></p>
 
 ## Requirements
 

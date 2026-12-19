@@ -57,7 +57,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const body = () => $<HTMLElement>('.thread-body')!;
 const rowOf = (id: string) => $<HTMLElement>(`.row-wrap[data-entry-id="${id}"]`)!;
-const topicBtn = (slug: string) => $<HTMLButtonElement>(`[data-topic-id="${slug}"] > .tl-topic`)!;
+const topicBtn = (slug: string) => $<HTMLButtonElement>(`button[data-topic-id="${slug}"]`)!;
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
 const mount = async (extra: Record<string, unknown> = {}) => {
   root = createRoot(host);
@@ -103,6 +103,7 @@ beforeEach(() => {
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 30000 });
   Object.defineProperty(proto, 'scrollTop', { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = v; } });
   proto.scrollTo = function () {} as typeof proto.scrollTo;
+  proto.scrollIntoView = function () {} as typeof proto.scrollIntoView;
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -117,15 +118,24 @@ afterEach(() => {
 });
 
 describe('the sticky topic line', () => {
-  it('names the period and the topic in view, with a hidden prefix, and is a plain label', async () => {
+  it('names the period and the topic in view, with a hidden prefix; the title is the one button and jumps to the topic start', async () => {
     await mount();
     const line = $('.thread-topic')!;
-    expect(line.querySelector('.sr-only')!.textContent).toBe('Topic in view: ');
-    expect(line.querySelector('.thread-topic-period')!.textContent).toBe('This week');
-    expect(line.querySelector('.thread-topic-sep')!.getAttribute('aria-hidden')).toBe('true');
-    expect(line.querySelector('.thread-topic-title')!.textContent).toBeTruthy();
-    expect(line.querySelector('button, a, [tabindex], [role]')).toBeNull();
+    expect(line.querySelector('.ds-visually-hidden')!.textContent).toBe('Topic in view: ');
+    expect(line.querySelector('.ds-topic-line__period')!.textContent).toBe('This week');
+    expect(line.querySelector('.ds-topic-line__slash')!.getAttribute('aria-hidden')).toBe('true');
+    expect(line.querySelector('.ds-topic-line__title')!.textContent).toBeTruthy();
+    expect(line.querySelectorAll('button')).toHaveLength(1);
     expect(line.parentElement!.classList.contains('thread-scroll')).toBe(true);
+  });
+  it('a click on the title goes to the first message of the topic in view', async () => {
+    await mount();
+    layoutShort();
+    await scrollTo(0);
+    const to = vi.spyOn(body(), 'scrollTo');
+    await click($('.ds-topic-line__title'));
+    expect(to).toHaveBeenCalled();
+    expect(document.activeElement).toBe(rowOf('e2'));
   });
   it('adds the room for the line to the content, so the first date divider is not hidden', async () => {
     await mount();
@@ -150,29 +160,29 @@ describe('the sticky topic line', () => {
   });
   it('follows a scroll that moves the reading line into another topic, and a keyboard scroll too, and tells the timeline', async () => {
     await mount();
-    await click($('.tl-expand'));
+    await click($('button.ds-tl-rail__toggle'));
     layoutShort();
     await scrollTo(0);
-    expect($('.thread-topic-title')!.textContent).toBe('Alpha topic');
-    expect($('[data-topic-id="alpha"]')!.getAttribute('data-here')).toBe('true');
+    expect($('.ds-topic-line__title')!.textContent).toBe('Alpha topic');
+    expect($('[data-topic-id="alpha"]')!.getAttribute('aria-current')).toBe('location');
     await scrollTo(500); // reading line at 561: e6 (bottom 700) is the first that passes it
-    expect($('.thread-topic-title')!.textContent).toBe('Beta topic');
-    expect($('[data-topic-id="beta"]')!.getAttribute('data-here')).toBe('true');
-    expect($('[data-topic-id="alpha"]')!.getAttribute('data-here')).toBeNull();
+    expect($('.ds-topic-line__title')!.textContent).toBe('Beta topic');
+    expect($('[data-topic-id="beta"]')!.getAttribute('aria-current')).toBe('location');
+    expect($('[data-topic-id="alpha"]')!.getAttribute('aria-current')).toBeNull();
     await act(async () => { body().dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })); });
     await scrollTo(100); // the key moved the box; the scroll event is what it produces
-    expect($('.thread-topic-title')!.textContent).toBe('Alpha topic');
+    expect($('.ds-topic-line__title')!.textContent).toBe('Alpha topic');
   });
   it('keeps the label "Topic in view:" in English when the chat is in Italian', async () => {
     await mount();
-    expect($('.thread-topic .sr-only')!.textContent).toBe('Topic in view: ');
+    expect($('.thread-topic .ds-visually-hidden')!.textContent).toBe('Topic in view: ');
   });
 
 });
 
 describe('a jump', () => {
   const openAndJump = async (slug: string) => {
-    await click($('.tl-expand'));
+    await click($('button.ds-tl-rail__toggle'));
     layoutShort();
     const to = vi.spyOn(body(), 'scrollTo');
     await click(topicBtn(slug));
@@ -192,7 +202,7 @@ describe('a jump', () => {
     expect(document.activeElement).toBe(rowOf('e6'));
     expect(rowOf('e6').getAttribute('tabindex')).toBe('-1');
     expect(rowOf('e6').classList.contains('flash')).toBe(true);
-    expect($('.tl-expand')!.getAttribute('aria-expanded')).toBe('true');
+    expect($('button.ds-tl-rail__toggle')!.getAttribute('aria-expanded')).toBe('true');
   });
   it('floors the scroll at 0 for a message near the top', async () => {
     await mount();
@@ -242,7 +252,7 @@ describe('a jump', () => {
       body().getBoundingClientRect = () => rect(0, 600);
       scrollTop = 0;
       const to = vi.spyOn(body(), 'scrollTo');
-      await click($('.tl-expand'));
+      await click($('button.ds-tl-rail__toggle'));
       await click(topicBtn('beta'));
       expect(to).toHaveBeenCalledTimes(1);
       const target = START - 60;
@@ -259,7 +269,7 @@ describe('a jump', () => {
       body().getBoundingClientRect = () => rect(0, 600);
       scrollTop = 0;
       const to = vi.spyOn(body(), 'scrollTo');
-      await click($('.tl-expand'));
+      await click($('button.ds-tl-rail__toggle'));
       await click(topicBtn('beta'));
       await act(async () => { flushFrames(); });
       expect(to).toHaveBeenCalledTimes(1);

@@ -1,13 +1,13 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useMemo, useState } from 'react';
+import { ConnectSkillDialog, type SkillConnectFailure, type SkillNameClash, type TriStateNote, type TriStateOrg } from '@ceo-of-agents/design-system';
 import { isSkillName } from '../../shared/skills';
 import type { ConnectResult, ConnectionPlan, DisconnectResult, OrgApplyResult } from '../../shared/skills-api';
 import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
-import { Check, ChevronDown, ChevronRight } from '../icons';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
-import { OrgTile, RoleAvatar } from './parts';
+import { useDsAvatars } from '../ds-avatar';
+import { orgAvatarOf } from '../OrgIcon';
+import { useOrgIconUrls } from '../org-icon-cache';
 import {
   buildPlan,
   buildTree,
@@ -22,13 +22,10 @@ import {
   type Notify,
   type SkillItem,
   type TreeOrg,
-  type TreeRole,
 } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 export const ASK_MORE_THAN = 5;
-
-type Row = { kind: 'org'; key: string; org: TreeOrg } | { kind: 'role'; key: string; org: TreeOrg; role: TreeRole };
 
 interface Failure {
   orgId: string;
@@ -55,6 +52,18 @@ const failureText = (r: DisconnectResult | ConnectResult): { text: string; large
   return { text: reasonText(r.reason), large: false };
 };
 
+const note = (text: string, tone?: TriStateNote['tone']): TriStateNote => ({ text, tone });
+
+/** The notes after an org row's name: why it cannot take the skill, or what it already holds. */
+function orgNotes(o: TreeOrg): TriStateNote[] {
+  return [
+    ...(o.closed ? [note(t('skills.tree.closed'))] : []),
+    ...(o.copy === 'own' ? [note(t('skills.tree.hasCopy'))] : []),
+    ...(o.copy === 'adapted' ? [note(t('skills.tree.hasAdapted'))] : []),
+    ...(o.copiesIntoIt && !o.closed ? [note(t('skills.tree.copiesInto', { org: o.org.name }))] : []),
+  ];
+}
+
 export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { item: SkillItem; data: SkillsData; onClose(): void; onNotify: Notify; onCreateOrg(): void }) {
   const tree = useMemo(() => buildTree(item, data.orgs), [item, data.orgs]);
   const [baseline, setBaseline] = useState<Set<string>>(() => initialChecked(tree));
@@ -64,53 +73,15 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   const [applying, setApplying] = useState(false);
   const [failures, setFailures] = useState<Failure[]>([]);
   const [clashes, setClashes] = useState<Clash[]>([]);
-  const [focusKey, setFocusKey] = useState<string | null>(null);
-  const treeRef = useRef<HTMLDivElement>(null);
+  const icons = useOrgIconUrls(data.orgs);
+  const roleAvatars = useDsAvatars(null, tree.flatMap((o) => o.roles.map((r) => ({ id: r.key, orgId: o.org.id, target: r.role.isCos ? ({ kind: 'cos' } as const) : ({ kind: 'department', id: r.role.roleId } as const), look: r.role.look, name: r.role.name }))));
 
   const q = query.trim().toLowerCase();
   const shown = tree.filter((o) => !q || o.org.name.toLowerCase().includes(q) || o.roles.some((r) => r.role.name.toLowerCase().includes(q)));
-  const rows: Row[] = shown.flatMap((o): Row[] => {
-    const orgMatch = !q || o.org.name.toLowerCase().includes(q);
-    const open = !!q || expanded[o.org.id] !== false;
-    const roles = o.roles.filter((r) => orgMatch || r.role.name.toLowerCase().includes(q));
-    return [{ kind: 'org', key: `org|${o.org.id}`, org: o }, ...(open ? roles.map((r): Row => ({ kind: 'role', key: r.key, org: o, role: r })) : [])];
-  });
-  const current = rows.find((r) => r.key === focusKey) ?? rows[0];
+  const isOpen = (orgId: string) => !!q || expanded[orgId] !== false;
 
   const changes = treeChanges(tree, checked, baseline);
   const dirty = changes.connect.length + changes.disconnect.length > 0;
-
-  const moveFocus = (key: string) => {
-    setFocusKey(key);
-    requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus());
-  };
-  const toggleRow = (row: Row) => setChecked((c) => (row.kind === 'org' ? toggleOrg(row.org, c) : toggleRole(row.role, c)));
-  const setOpen = (orgId: string, open: boolean) => setExpanded((e) => ({ ...e, [orgId]: open }));
-  const isOpen = (orgId: string) => !!q || expanded[orgId] !== false;
-
-  const onKey = (e: KeyboardEvent, row: Row) => {
-    const i = rows.findIndex((r) => r.key === row.key);
-    const go = (n: number) => {
-      e.preventDefault();
-      if (rows[n]) moveFocus(rows[n].key);
-    };
-    if (e.key === 'ArrowDown') go(Math.min(rows.length - 1, i + 1));
-    else if (e.key === 'ArrowUp') go(Math.max(0, i - 1));
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(rows.length - 1);
-    else if (e.key === ' ' || e.key === 'Enter') {
-      e.preventDefault();
-      toggleRow(row);
-    } else if (e.key === 'ArrowRight' && row.kind === 'org') {
-      e.preventDefault();
-      if (!isOpen(row.org.org.id)) setOpen(row.org.org.id, true);
-      else if (rows[i + 1]?.kind === 'role') moveFocus(rows[i + 1].key);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      if (row.kind === 'org' && isOpen(row.org.org.id)) setOpen(row.org.org.id, false);
-      else if (row.kind === 'role') moveFocus(`org|${row.org.org.id}`);
-    }
-  };
 
   /** Applies the per-item results to the saved state: what was written is now the baseline. */
   const mark = (result: OrgApplyResult, base: Set<string>): void => {
@@ -121,7 +92,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   const apply = async (only?: string, confirmLarge = false) => {
     const plan: ConnectionPlan[] = buildPlan(item, tree, checked, baseline, only);
     if (confirmLarge) for (const p of plan) for (const c of p.connect) c.confirmLarge = true;
-    if (plan.length === 0) return;
+    if (plan.length === 0 || applying) return;
     setApplying(true);
     try {
       const results = await api().applySkillConnections(plan);
@@ -140,8 +111,8 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
       }
       // An org the plan named but the answer does not: it did not run.
       for (const p of plan) if (!results.some((r) => r.orgId === p.orgId)) fails.push({ orgId: p.orgId, text: reasonText('unknownOrg'), large: false });
-      const allFails = [...(only ? failures.filter((x) => x.orgId !== only) : []), ...fails];
       const allClashes = [...(only ? clashes.filter((c) => c.orgId !== only) : []), ...newClashes];
+      const allFails = [...(only ? failures.filter((x) => x.orgId !== only) : []), ...fails];
       setBaseline(base);
       setFailures(allFails);
       setClashes(allClashes);
@@ -158,6 +129,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   };
 
   const resolveClash = async (c: Clash, useOrgs: boolean) => {
+    if (applying) return;
     const name = c.value.trim();
     if (!useOrgs && !isSkillName(name)) {
       setClashes((l) => l.map((x) => (x === c ? { ...x, error: t('skills.err.badName') } : x)));
@@ -183,128 +155,101 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
   const orgName = (id: string): string => data.orgs.find((o) => o.id === id)?.name ?? id;
   const roleLabel = (c: Clash): string => tree.find((o) => o.org.id === c.orgId)?.roles.find((r) => r.role.roleId === c.roleId)?.role.name ?? c.roleId;
 
+  const orgs: TriStateOrg[] = shown.map((o) => {
+    const orgMatch = !q || o.org.name.toLowerCase().includes(q);
+    return {
+      id: o.org.id,
+      name: o.org.name,
+      src: orgAvatarOf(o.org.name, icons[o.org.id], 20).src,
+      checked: orgCheckState(o, checked),
+      open: isOpen(o.org.id),
+      disabled: o.closed,
+      notes: orgNotes(o),
+      roles: o.roles
+        .filter((r) => orgMatch || r.role.name.toLowerCase().includes(q))
+        .map((r) => ({
+          id: r.key,
+          name: r.role.name,
+          checked: checked.has(r.key),
+          disabled: !!r.disabled,
+          avatar: roleAvatars[r.key],
+          notes: [
+            ...(r.initial ? [note(t('skills.tree.connected'))] : []),
+            ...(r.disabled === 'full' ? [note(t('skills.tree.full'))] : []),
+            ...(r.disabled === 'closed' ? [note(t('skills.tree.closed'))] : []),
+            ...(r.needsTools.length > 0 ? [note(t('skills.tree.needsTools'), 'warning')] : []),
+            ...(r.needsPluginFiles ? [note(t('skills.tree.pluginFiles'), 'warning')] : []),
+            ...(r.suggestion && !r.initial ? [note(r.suggestion, 'outline')] : []),
+          ],
+        })),
+    };
+  });
+
+  const clashPlates: SkillNameClash[] =
+    data.orgs.length === 0
+      ? []
+      : clashes.map((c) => ({
+          id: `${c.orgId}|${c.roleId}`,
+          text: t('skills.clash.text', { name: c.name, suggested: c.suggested }),
+          where: t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) }),
+          name: {
+            label: t('skills.clash.name'),
+            value: c.value,
+            error: c.error,
+            onChange: (value: string) => setClashes((l) => l.map((x) => (x === c ? { ...x, value, error: undefined } : x))),
+          },
+          useLabel: t('skills.clash.use'),
+          copyLabel: t('skills.clash.copy', { name: c.value.trim() || c.suggested }),
+          onUse: () => void resolveClash(c, true),
+          onCopy: () => void resolveClash(c, false),
+        }));
+  const failurePlates: SkillConnectFailure[] =
+    data.orgs.length === 0
+      ? []
+      : failures.map((f, i) => ({
+          id: `${f.orgId}|${i}`,
+          text: t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text }),
+          actionLabel: f.large ? t('skills.apply.continue') : t('skills.tryAgain'),
+          onAction: () => !applying && void apply(f.orgId, f.large),
+        }));
+
+  const toggleById = (id: string, orgId?: string) => {
+    if (orgId) {
+      const role = tree.find((o) => o.org.id === orgId)?.roles.find((r) => r.key === id);
+      if (role) setChecked((c) => toggleRole(role, c));
+    } else {
+      const org = tree.find((o) => o.org.id === id);
+      if (org) setChecked((c) => toggleOrg(org, c));
+    }
+  };
+
   return (
-    <Modal open onClose={onClose} label={t('skills.connect.title', { name: item.skill.name })}>
-      <div className="skills-connect">
-        <h2>{t('skills.connect.title', { name: item.skill.name })}</h2>
-        {data.orgs.length === 0 ? (
-          <>
-            <p>{t('skills.connect.noOrg')}</p>
-            <div className="row end">
-              <Button onClick={onClose}>{t('skills.cancel')}</Button>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  onClose();
-                  onCreateOrg();
-                }}
-              >
-                {t('skills.connect.createOrg')}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="muted">{t('skills.connect.intro')}</p>
-            {tree.length > ASK_MORE_THAN && <input className="input" type="search" aria-label={t('skills.connect.find')} placeholder={t('skills.connect.find')} value={query} onChange={(e) => setQuery(e.target.value)} />}
-            <div className="skills-tree" role="tree" aria-label={t('skills.connect.title', { name: item.skill.name })} aria-multiselectable="true" ref={treeRef}>
-              {rows.map((row) => {
-                const isOrg = row.kind === 'org';
-                const state = isOrg ? orgCheckState(row.org, checked) : checked.has(row.role.key);
-                const disabled = !isOrg && !!row.role.disabled;
-                const closed = isOrg && row.org.closed;
-                return (
-                  <div
-                    key={row.key}
-                    role="treeitem"
-                    data-key={row.key}
-                    className={`skills-tree-row${isOrg ? ' org' : ' role'}`}
-                    aria-level={isOrg ? 1 : 2}
-                    aria-checked={state === 'mixed' ? 'mixed' : state}
-                    aria-expanded={isOrg ? isOpen(row.org.org.id) : undefined}
-                    aria-disabled={disabled || closed ? true : undefined}
-                    tabIndex={current?.key === row.key ? 0 : -1}
-                    onFocus={() => setFocusKey(row.key)}
-                    onKeyDown={(e) => onKey(e, row)}
-                    onClick={() => toggleRow(row)}
-                  >
-                    {isOrg ? (
-                      <button
-                        type="button"
-                        className="icon-btn skills-disclose"
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpen(row.org.org.id, !isOpen(row.org.org.id));
-                        }}
-                      >
-                        {isOpen(row.org.org.id) ? <ChevronDown /> : <ChevronRight />}
-                      </button>
-                    ) : (
-                      <span className="skills-indent" aria-hidden="true" />
-                    )}
-                    <span className="skills-box" data-state={state === 'mixed' ? 'mixed' : state ? 'on' : 'off'} aria-hidden="true">
-                      {state === true && <Check size={12} />}
-                      {state === 'mixed' && <span className="skills-box-dash" />}
-                    </span>
-                    {isOrg ? <OrgTile org={row.org.org} /> : <RoleAvatar role={row.role.role} />}
-                    <span className="skills-tree-name">{isOrg ? row.org.org.name : row.role.role.name}</span>
-                    <span className="skills-tree-notes">
-                      {isOrg && row.org.closed && <span className="skills-note">{t('skills.tree.closed')}</span>}
-                      {isOrg && row.org.copy === 'own' && <span className="skills-note">{t('skills.tree.hasCopy')}</span>}
-                      {isOrg && row.org.copy === 'adapted' && <span className="skills-note">{t('skills.tree.hasAdapted')}</span>}
-                      {isOrg && row.org.copiesIntoIt && !row.org.closed && <span className="skills-note">{t('skills.tree.copiesInto', { org: row.org.org.name })}</span>}
-                      {!isOrg && row.role.initial && <span className="skills-note">{t('skills.tree.connected')}</span>}
-                      {!isOrg && row.role.disabled === 'full' && <span className="skills-note">{t('skills.tree.full')}</span>}
-                      {!isOrg && row.role.disabled === 'closed' && <span className="skills-note">{t('skills.tree.closed')}</span>}
-                      {!isOrg && row.role.needsTools.length > 0 && <span className="skills-note warn">{t('skills.tree.needsTools')}</span>}
-                      {!isOrg && row.role.needsPluginFiles && <span className="skills-note warn">{t('skills.tree.pluginFiles')}</span>}
-                      {!isOrg && row.role.suggestion && !row.role.initial && <span className="skills-note outline">{row.role.suggestion}</span>}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-            <p className="muted skills-connect-note">{t('skills.connect.note')}</p>
-            {clashes.map((c) => (
-              <div key={`${c.orgId}|${c.roleId}`} className="skills-plate attention" role="alert">
-                <p>{t('skills.clash.text', { name: c.name, suggested: c.suggested })}</p>
-                <p className="muted">{t('skills.clash.where', { role: roleLabel(c), org: orgName(c.orgId) })}</p>
-                <input className="input" aria-label={t('skills.clash.name')} value={c.value} onChange={(e) => setClashes((l) => l.map((x) => (x === c ? { ...x, value: e.target.value, error: undefined } : x)))} />
-                {c.error && <p className="error-text">{c.error}</p>}
-                <div className="row end">
-                  <Button disabled={applying} onClick={() => void resolveClash(c, true)}>
-                    {t('skills.clash.use')}
-                  </Button>
-                  <Button disabled={applying} onClick={() => void resolveClash(c, false)}>
-                    {t('skills.clash.copy', { name: c.value.trim() || c.suggested })}
-                  </Button>
-                </div>
-              </div>
-            ))}
-            {failures.map((f, i) => (
-              <div key={`${f.orgId}|${i}`} className="skills-plate attention" role="alert">
-                <span>{t('skills.apply.failed', { org: orgName(f.orgId), reason: f.text })}</span>
-                <Button disabled={applying} onClick={() => void apply(f.orgId, f.large)}>
-                  {f.large ? t('skills.apply.continue') : t('skills.tryAgain')}
-                </Button>
-              </div>
-            ))}
-            <div className="skills-connect-foot">
-              <span className="skills-summary" role="status" aria-live="polite">
-                {changeSummary(changes)}
-              </span>
-              <div className="row end">
-                <Button onClick={onClose}>{t('skills.cancel')}</Button>
-                <Button variant="primary" disabled={!dirty || applying} loading={applying} onClick={() => void apply()}>
-                  {t('skills.apply')}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
+    <ConnectSkillDialog
+      open
+      onClose={onClose}
+      title={t('skills.connect.title', { name: item.skill.name })}
+      closeLabel={t('skills.cancel')}
+      intro={t('skills.connect.intro')}
+      searchLabel={tree.length > ASK_MORE_THAN ? t('skills.connect.find') : undefined}
+      search={query}
+      onSearchChange={setQuery}
+      tree={{
+        label: t('skills.connect.title', { name: item.skill.name }),
+        orgs,
+        disclosureLabel: (name) => t('skills.filter.roles', { org: name }),
+        onToggle: toggleById,
+        onOpenChange: (orgId, open) => setExpanded((e) => ({ ...e, [orgId]: open })),
+      }}
+      summary={changeSummary(changes)}
+      clashes={clashPlates}
+      failures={failurePlates}
+      note={t('skills.connect.note')}
+      empty={data.orgs.length === 0 ? { text: t('skills.connect.noOrg'), actionLabel: t('skills.connect.createOrg'), onAction: () => { onClose(); onCreateOrg(); } } : undefined}
+      cancelLabel={t('skills.cancel')}
+      applyLabel={t('skills.apply')}
+      applyDisabled={!dirty}
+      applying={applying}
+      onApply={() => void apply()}
+    />
   );
 }

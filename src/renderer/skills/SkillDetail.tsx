@@ -1,4 +1,22 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
+import {
+  Banner,
+  Button,
+  ConfirmDialog,
+  Dialog,
+  Icon,
+  IconButton,
+  LoadingView,
+  MarkdownBody,
+  SkillCheck,
+  SkillContent,
+  SkillDetail as DsSkillDetail,
+  SkillFacts,
+  SkillFiles,
+  SkillSection,
+  SkillSuggestions,
+  type FileTreeNode,
+} from '@ceo-of-agents/design-system';
 import type { SkillDetail as SkillDetailData, SkillFileRead } from '../../shared/skills-api';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
@@ -7,17 +25,13 @@ import { ipcReason } from '../logic';
 import { isWindows } from '../platform';
 import { Markdown } from '../Markdown';
 import { safeHref } from '../markdown-safety';
-import { ChevronDown, ChevronRight, ExternalLink, FileCode, File as FileIcon, Folder, Hourglass, TriangleAlert, X } from '../icons';
-import { Button } from '../ui/Button';
-import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
 import { SkillEditor } from './SkillEditor';
 import { CopyIntoOrgDialog } from './CopyIntoOrgDialog';
-import { Chip, OrgTile, RoleAvatar, SkillChips } from './parts';
+import { OrgTile, RoleAvatar, skillChips } from './parts';
 import {
   blocksConnect,
   canRunCheck,
-  checkChip,
   checkErrorText,
   checkReasonTexts,
   copyStateText,
@@ -31,6 +45,7 @@ import {
   rolesOf,
   shortFingerprint,
   sizeText,
+  stampText,
   suggestionsFor,
   toolNeeds,
   tokensText,
@@ -53,23 +68,30 @@ export interface DetailProps {
   onBack(): void;
   onConnect(item: SkillItem): void;
   onNotify: Notify;
+  /** The editor is open (the view's top strip then reads "Back to the skill"). */
+  editing: boolean;
+  onEditingChange(editing: boolean): void;
+  /** The editor puts its "leave" here: the top strip calls it, and it asks first when there are unsaved edits. */
+  leaveEditorRef: MutableRefObject<(() => void) | null>;
 }
 
 const cosNameOf = (org: OrgData | undefined): string => org?.chart?.cos.displayName || t('cos.role');
 
-export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotify }: DetailProps) {
+export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotify, editing, onEditingChange, leaveEditorRef }: DetailProps) {
   const { orgs } = data;
   const [detail, setDetail] = useState<SkillDetailData | null | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const checkRef = useRef<HTMLHeadingElement>(null);
+  const checkRef = useRef<HTMLDivElement>(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [allowOpen, setAllowOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
   const [confirmPending, setConfirmPending] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [required, setRequired] = useState<string[] | null>(null);
+
+  // Leaving the detail (back to the list, or the skill is gone) ends the edit state of the view's strip.
+  useEffect(() => () => onEditingChange(false), [onEditingChange]);
 
   useEffect(() => {
     let live = true;
@@ -290,10 +312,10 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const suggestions = connectable && !isDraft ? suggestionsFor(item, orgs) : [];
   const needs = toolNeeds(item);
   const running = checking || skill.check.status === 'running';
-  const chip = checkChip(running ? { ...item, skill: { ...skill, check: { ...skill.check, status: 'running' } } } : item);
   const rec = skill.check.record;
   const runnable = canRunCheck(item);
   const showCheck = connectable && (skill.check.reasons.length > 0 || !!item.copy?.check);
+  const runPrimary = skill.check.status === 'needed' || skill.check.status === 'changed';
 
   const editable = ['org', 'org-draft', 'personal-pending'].includes(item.source.kind);
   if (editing) {
@@ -301,7 +323,8 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
       <SkillEditor
         item={item}
         onNotify={onNotify}
-        onClose={() => setEditing(false)}
+        leaveRef={leaveEditorRef}
+        onClose={() => onEditingChange(false)}
         onSaved={() => {
           data.reloadSource(item.source.id);
           if (item.source.orgId) data.reloadOrg(item.source.orgId);
@@ -310,363 +333,333 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
     );
   }
 
+  // One filled button per state: Connect when clean, "Add to this org" for a draft; a blocked skill steps Connect down to "Check first" and Run check is the one.
+  const connectPrimary = connectable && !blocked;
+  const checkByLine = (by: string, date: string) => t(by === 'user' ? 'skills.check.by.user' : 'skills.check.by.app', { date: date.slice(0, 10) });
+  const markers = forkMarkers(item.copy?.fork);
+  const problemAction = problems.length > 0 && item.source.kind === 'personal' ? { label: t('skills.problems.fixAccount'), run: openAccount } : problems.length > 0 && item.source.orgId ? { label: t('skills.problems.askFix'), run: () => void sendToCos(item.source.orgId!, t('cos.msg.skillFix', { skill: `\`${item.folder}\`` })) } : null;
+
   return (
-    <article className="skills-detail" aria-labelledby="skill-title">
-      <header className="skills-detail-head">
-        <h1 id="skill-title">{skill.name}</h1>
-        <SkillChips item={item} />
-        <p className="skills-detail-desc">{skill.description}</p>
-        <div className="skills-actions">
-          {editable && (
-            <Button disabled={org?.skills?.closed === true} onClick={() => setEditing(true)}>
-              {t('skills.edit')}
-            </Button>
-          )}
-          {connectable && (
-            <Button variant="primary" onClick={() => (blocked ? checkRef.current?.scrollIntoView?.({ block: 'start' }) : onConnect(item))} disabled={problems.length > 0}>
-              {blocked ? t('skills.checkFirst') : t('skills.connect')}
-            </Button>
-          )}
-          {isDraft && (
-            <>
-              <Button variant="primary" loading={busy === 'add'} disabled={busy !== null} onClick={() => void addToOrg()}>
-                {t('skills.draft.add')}
+    <>
+      <DsSkillDetail
+        title={skill.name}
+        chips={skillChips(item)}
+        description={skill.description}
+        actions={
+          <>
+            {editable && (
+              <Button disabled={org?.skills?.closed === true} onClick={() => onEditingChange(true)}>
+                {t('skills.edit')}
               </Button>
-              <Button disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
-                {t('skills.draft.delete')}
+            )}
+            {connectable && !blocked && (
+              <Button variant={connectPrimary ? 'primary' : 'quiet'} onClick={() => onConnect(item)} disabled={problems.length > 0}>
+                {t('skills.connect')}
               </Button>
-            </>
-          )}
-          {item.source.kind === 'personal-pending' && (
-            <Button disabled={busy !== null} onClick={() => setConfirmPending(true)}>
-              {t('skills.pending.delete')}
-            </Button>
-          )}
-          {(item.source.kind === 'computer' || item.source.kind === 'org' || item.source.kind === 'org-draft') && (
-            <Button disabled={busy !== null} onClick={() => void reveal()}>
-              {t(isWindows() ? 'skills.reveal.win' : 'skills.reveal.mac')}
-            </Button>
-          )}
-          {item.source.kind === 'plugin' && !!item.source.pluginId && (
-            <>
-              <Button disabled={busy !== null || pluginRequired || (pluginOn && required === null)} loading={busy === 'plugin'} onClick={() => void togglePlugin()}>
-                {t(pluginOn ? 'skills.plugin.off' : 'skills.plugin.on')}
+            )}
+            {connectable && blocked && (
+              <Tooltip label={t('skills.connect.blocked')} placement="top">
+                <span className="skills-blocked" tabIndex={0}>
+                  <Button variant="quiet" disabled aria-label={t('skills.connect.blockedLabel', { name: skill.name })}>
+                    {t('skills.connect')}
+                  </Button>
+                </span>
+              </Tooltip>
+            )}
+            {isDraft && (
+              <>
+                <Button variant="primary" loading={busy === 'add'} disabled={busy !== null} onClick={() => void addToOrg()}>
+                  {t('skills.draft.add')}
+                </Button>
+                <Button disabled={busy !== null} onClick={() => setConfirmDelete(true)}>
+                  {t('skills.draft.delete')}
+                </Button>
+              </>
+            )}
+            {item.source.kind === 'personal-pending' && (
+              <Button disabled={busy !== null} onClick={() => setConfirmPending(true)}>
+                {t('skills.pending.delete')}
               </Button>
-              <Button disabled={busy !== null} onClick={() => setCopyOpen(true)}>
-                {t('skills.copyInto')}
+            )}
+            {(item.source.kind === 'computer' || item.source.kind === 'org' || item.source.kind === 'org-draft') && (
+              <Button disabled={busy !== null} onClick={() => void reveal()}>
+                {t(isWindows() ? 'skills.reveal.win' : 'skills.reveal.mac')}
               </Button>
-            </>
-          )}
-          {turnOffOrgs.map((o) => (
-            <Button key={o.id} aria-label={turnOffOrgs.length > 1 ? t('skills.turnOff.label', { skill: skill.name, org: o.name }) : undefined} disabled={o.skills?.closed === true} onClick={() => void sendToCos(o.id, t('cos.msg.skillOff', { skill: `\`${turnOffName}\`` }))}>
-              {t('skills.turnOff')}
-            </Button>
-          ))}
-          {(item.source.kind === 'personal' || item.source.kind === 'personal-pending') && (
-            <Button icon={<ExternalLink size={14} />} onClick={openAccount}>
-              {t('skills.account.open')}
-            </Button>
-          )}
-        </div>
+            )}
+            {item.source.kind === 'plugin' && !!item.source.pluginId && (
+              <>
+                <Button disabled={busy !== null || pluginRequired || (pluginOn && required === null)} loading={busy === 'plugin'} onClick={() => void togglePlugin()}>
+                  {t(pluginOn ? 'skills.plugin.off' : 'skills.plugin.on')}
+                </Button>
+                <Button disabled={busy !== null} onClick={() => setCopyOpen(true)}>
+                  {t('skills.copyInto')}
+                </Button>
+              </>
+            )}
+            {turnOffOrgs.map((o) => (
+              <Button key={o.id} aria-label={turnOffOrgs.length > 1 ? t('skills.turnOff.label', { skill: skill.name, org: o.name }) : undefined} disabled={o.skills?.closed === true} onClick={() => void sendToCos(o.id, t('cos.msg.skillOff', { skill: `\`${turnOffName}\`` }))}>
+                {t('skills.turnOff')}
+              </Button>
+            ))}
+            {(item.source.kind === 'personal' || item.source.kind === 'personal-pending') && (
+              <Button leadingIcon={<Icon name="external-link" size={16} />} onClick={openAccount}>
+                {t('skills.account.open')}
+              </Button>
+            )}
+          </>
+        }
+      >
         {item.source.kind === 'plugin' && !!item.source.pluginId && (
-          <p className="muted">
+          <p className="skills-note-line">
             {pluginRequired ? `${t('skills.plugin.required')} ` : ''}
             {t('skills.plugin.note')}
           </p>
         )}
-      </header>
 
-      {(problems.length > 0 || item.copy?.fork?.needsPluginFiles) && (
-        <section className="skills-plate attention" aria-labelledby="skill-problems">
-          <h2 id="skill-problems" className="skills-h2">
-            <TriangleAlert size={14} /> {t('skills.problems')}
-          </h2>
-          <ul>
-            {problems.map((p) => (
-              <li key={p}>{t(`skills.problem.${p}`)}</li>
-            ))}
-            {item.copy?.fork?.needsPluginFiles && <li>{t('skills.problem.pluginFiles')}</li>}
-          </ul>
-          {problems.length > 0 && item.source.kind === 'personal' && (
-            <Button onClick={openAccount}>{t('skills.problems.fixAccount')}</Button>
-          )}
-          {problems.length > 0 && item.source.orgId && (
-            <Button onClick={() => void sendToCos(item.source.orgId!, t('cos.msg.skillFix', { skill: `\`${item.folder}\`` }))}>{t('skills.problems.askFix')}</Button>
-          )}
-        </section>
-      )}
-
-      <section aria-labelledby="skill-when">
-        <h2 id="skill-when" className="skills-h2">
-          {t('skills.section.when')}
-        </h2>
-        <p>{whenText(skill)}</p>
-      </section>
-
-      {connectable && (
-        <section aria-labelledby="skill-connected">
-          <h2 id="skill-connected" className="skills-h2">
-            {t('skills.section.connected')}
-          </h2>
-          {orgsWithCopies.length === 0 ? (
-            <p className="muted">{t('skills.connected.none')}</p>
-          ) : (
-            <div className="skills-conn">
-              {orgsWithCopies.map((o) => {
-                const conns = item.connections.filter((c) => c.orgId === o.id);
-                const unused = item.madeCopies.filter((m) => m.orgId === o.id && !conns.some((c) => c.copyName === m.copy.name));
-                return (
-                  <div key={o.id} className="skills-conn-org" role="group" aria-label={o.name}>
-                    <div className="skills-conn-head">
-                      <OrgTile org={o} />
-                      <span>{o.name}</span>
-                    </div>
-                    <ul className="skills-conn-roles">
-                      {conns.map((c) => {
-                        const role = rolesOf(o).find((r) => r.roleId === c.roleId);
-                        const names = roleName(orgs, c.orgId, c.roleId);
-                        const key = `disc|${c.orgId}|${c.roleId}|${c.ref}`;
-                        return (
-                          <li key={`${c.roleId}|${c.ref}`} className="skills-conn-role">
-                            {role && <RoleAvatar role={role} />}
-                            <span className="skills-conn-name">{names.role}</span>
-                            {item.source.kind !== 'org' && c.copyName && <span className="muted">{copyStateText(c.fork)}</span>}
-                            <Tooltip label={t('skills.disconnect.label', { role: names.role, org: names.org })} placement="top">
-                              <button type="button" className="icon-btn" aria-label={t('skills.disconnect.label', { role: names.role, org: names.org })} disabled={busy === key || o.skills?.closed === true} onClick={() => void disconnect(c)}>
-                                <X />
-                              </button>
-                            </Tooltip>
-                          </li>
-                        );
-                      })}
-                      {unused.map((m) => (
-                        <li key={`copy|${m.copy.name}`} className="skills-conn-role">
-                          <span className="skills-conn-name muted">{t('skills.conn.unused', { name: m.copy.name })}</span>
-                          <span className="muted">{copyStateText(m.copy.fork)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {item.copy && (
-        <section aria-labelledby="skill-origin">
-          <h2 id="skill-origin" className="skills-h2">
-            {t('skills.section.origin')}
-          </h2>
-          <p>{t('skills.origin.copied', { origin: originLabel(item.copy.origin.ref), date: item.copy.copied })}</p>
-          {item.copy.origin.version && <p className="muted">{t('skills.origin.version', { version: item.copy.origin.version })}</p>}
-          <div className="skills-chips">
-            {forkMarkers(item.copy.fork).length === 0 && item.copy.fork?.originalAvailable !== false && <span>{t('skills.fork.same')}</span>}
-            {item.copy.fork?.originalAvailable === false && <span className="muted">{t('skills.fork.unavailable')}</span>}
-          </div>
-          {forkMarkers(item.copy.fork).length > 0 && (
-            <ul className="skills-plain-list">
-              {forkMarkers(item.copy.fork).map((m) => (
-                <li key={m.kind}>{m.label}</li>
+        {(problems.length > 0 || item.copy?.fork?.needsPluginFiles) && (
+          <Banner tone="warning" heading={t('skills.problems')} actionLabel={problemAction?.label} onAction={problemAction?.run}>
+            <ul>
+              {problems.map((p) => (
+                <li key={p}>{t(`skills.problem.${p}`)}</li>
               ))}
+              {item.copy?.fork?.needsPluginFiles && <li>{t('skills.problem.pluginFiles')}</li>}
             </ul>
-          )}
-        </section>
-      )}
+          </Banner>
+        )}
 
-      {suggestions.length > 0 && (
-        <section aria-labelledby="skill-suggested">
-          <h2 id="skill-suggested" className="skills-h2">
-            {t('skills.section.suggested')}
-          </h2>
-          <ul className="skills-suggest">
-            {suggestions.map((s) => {
-              const names = roleName(orgs, s.orgId, s.roleId);
-              const o = orgs.find((x) => x.id === s.orgId);
-              const role = o ? rolesOf(o).find((r) => r.roleId === s.roleId) : undefined;
-              return (
-                <li key={`${s.orgId}|${s.roleId}`} className="skills-suggest-row">
-                  {role && <RoleAvatar role={role} />}
-                  <span className="skills-suggest-text">
-                    <span>{t('skills.roleIn', { role: names.role, org: names.org })}</span>
-                    <span className="muted">{s.reason}</span>
-                  </span>
-                  {blocked ? (
-                    <Button onClick={() => checkRef.current?.scrollIntoView?.({ block: 'start' })}>{t('skills.checkFirst')}</Button>
-                  ) : (
-                    <Button aria-label={t('skills.suggest.connectLabel', { role: names.role, org: names.org })} loading={busy === `sug|${s.orgId}|${s.roleId}`} disabled={busy !== null} onClick={() => void connectSuggestion(s.orgId, s.roleId)}>
-                      {t('skills.suggest.connect')}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+        <SkillSection title={t('skills.section.when')}>
+          <p>{whenText(skill)}</p>
+        </SkillSection>
 
-      {showCheck && (
-        <section aria-labelledby={CHECK_SECTION_ID}>
-          <h2 id={CHECK_SECTION_ID} className="skills-h2" tabIndex={-1} ref={checkRef}>
-            {t('skills.section.check')}
-          </h2>
-          {chip && <Chip tone={chip.tone} label={chip.label} />}
-          {running && (
-            <p className="skills-checking" role="status">
-              <Hourglass size={14} /> {t('skills.check.running')}. {t('skills.check.runningNote')}
-            </p>
-          )}
-          {rec ? (
-            <div className="skills-check-record">
-              <p className="muted">{t(rec.by === 'user' ? 'skills.check.by.user' : 'skills.check.by.app', { date: rec.date.slice(0, 10) })}</p>
-              {rec.summary && (
+        {connectable && (
+          <SkillSection title={t('skills.section.connected')}>
+            {orgsWithCopies.length === 0 ? (
+              <p>{t('skills.connected.none')}</p>
+            ) : (
+              <div className="skills-conn">
+                {orgsWithCopies.map((o) => {
+                  const conns = item.connections.filter((c) => c.orgId === o.id);
+                  const unused = item.madeCopies.filter((m) => m.orgId === o.id && !conns.some((c) => c.copyName === m.copy.name));
+                  return (
+                    <div key={o.id} className="skills-conn-org" role="group" aria-label={o.name}>
+                      <div className="skills-conn-head">
+                        <OrgTile org={o} />
+                        <span>{o.name}</span>
+                      </div>
+                      <ul className="skills-conn-roles">
+                        {conns.map((c) => {
+                          const role = rolesOf(o).find((r) => r.roleId === c.roleId);
+                          const names = roleName(orgs, c.orgId, c.roleId);
+                          const key = `disc|${c.orgId}|${c.roleId}|${c.ref}`;
+                          return (
+                            <li key={`${c.roleId}|${c.ref}`} className="skills-conn-role">
+                              {role && <RoleAvatar role={role} />}
+                              <span className="skills-conn-name">{names.role}</span>
+                              {item.source.kind !== 'org' && c.copyName && <span className="skills-note-line">{copyStateText(c.fork)}</span>}
+                              <IconButton size="sm" label={t('skills.disconnect.label', { role: names.role, org: names.org })} disabled={busy === key || o.skills?.closed === true} onClick={() => void disconnect(c)}>
+                                <Icon name="close" size={16} />
+                              </IconButton>
+                            </li>
+                          );
+                        })}
+                        {unused.map((m) => (
+                          <li key={`copy|${m.copy.name}`} className="skills-conn-role">
+                            <span className="skills-conn-name skills-note-line">{t('skills.conn.unused', { name: m.copy.name })}</span>
+                            <span className="skills-note-line">{copyStateText(m.copy.fork)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SkillSection>
+        )}
+
+        {item.copy && (
+          <SkillSection title={t('skills.section.origin')}>
+            <p title={item.copy.copied}>{t('skills.origin.copied', { origin: originLabel(item.copy.origin.ref), date: stampText(item.copy.copied) })}</p>
+            {item.copy.origin.version && (
+              <p className="skills-note-line" title={item.copy.origin.version}>
+                {t('skills.origin.version', { version: stampText(item.copy.origin.version, true) })}
+              </p>
+            )}
+            {markers.length === 0 && item.copy.fork?.originalAvailable !== false && <p>{t('skills.fork.same')}</p>}
+            {item.copy.fork?.originalAvailable === false && <p className="skills-note-line">{t('skills.fork.unavailable')}</p>}
+            {markers.length > 0 && (
+              <ul>
+                {markers.map((m) => (
+                  <li key={m.kind}>{m.label}</li>
+                ))}
+              </ul>
+            )}
+          </SkillSection>
+        )}
+
+        {suggestions.length > 0 && (
+          <SkillSection title={t('skills.section.suggested')}>
+            <SkillSuggestions
+              label={t('skills.section.suggested')}
+              suggestions={suggestions.map((s) => {
+                const names = roleName(orgs, s.orgId, s.roleId);
+                const o = orgs.find((x) => x.id === s.orgId);
+                const role = o ? rolesOf(o).find((r) => r.roleId === s.roleId) : undefined;
+                return {
+                  id: `${s.orgId}|${s.roleId}`,
+                  avatar: role ? <RoleAvatar role={role} /> : undefined,
+                  title: t('skills.roleIn', { role: names.role, org: names.org }),
+                  reason: s.reason,
+                  actionLabel: t('skills.suggest.connect'),
+                  actionAriaLabel: blocked ? t('skills.connect.blockedLabel', { name: skill.name }) : t('skills.suggest.connectLabel', { role: names.role, org: names.org }),
+                  onAction: () => void connectSuggestion(s.orgId, s.roleId),
+                  busy: busy === `sug|${s.orgId}|${s.roleId}`,
+                  disabled: blocked || busy !== null,
+                };
+              })}
+            />
+          </SkillSection>
+        )}
+
+        {showCheck && (
+          <div id={CHECK_SECTION_ID} ref={checkRef} tabIndex={-1} className="skills-check-anchor">
+            <SkillSection title={t('skills.section.check')}>
+              {!rec && !item.copy?.check && (
                 <>
-                  <h3 className="skills-h3">{t('skills.check.summary')}</h3>
-                  <p>{rec.summary}</p>
-                </>
-              )}
-              {rec.findings && rec.findings.length > 0 && (
-                <>
-                  <h3 className="skills-h3">{t('skills.check.findings')}</h3>
-                  <ul className="skills-plain-list">
-                    {rec.findings.map((f, i) => (
-                      <li key={`${i}|${f}`}>{f}</li>
+                  <p>{t('skills.check.why')}</p>
+                  <ul>
+                    {checkReasonTexts(skill.check.reasons).map((r) => (
+                      <li key={r}>{r}</li>
                     ))}
                   </ul>
                 </>
               )}
-            </div>
-          ) : item.copy?.check ? (
-            <p className="muted">{t(item.copy.check.by === 'user' ? 'skills.check.by.user' : 'skills.check.by.app', { date: item.copy.check.date.slice(0, 10) })}</p>
-          ) : (
-            <>
-              <p>{t('skills.check.why')}</p>
-              <ul className="skills-plain-list">
-                {checkReasonTexts(skill.check.reasons).map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-              <p className="muted">{t('skills.check.reads')}</p>
-            </>
-          )}
-          {checkError && (
-            <div className="skills-plate attention" role="alert">
-              {checkError}
-            </div>
-          )}
-          {runnable && (
-            <div className="skills-actions">
-              <Button variant={skill.check.status === 'needed' || skill.check.status === 'changed' ? 'primary' : 'secondary'} loading={running} loadingLabel={t('skills.check.running')} disabled={busy !== null} onClick={() => void runCheck()}>
-                {skill.check.status === 'needed' || skill.check.status === 'changed' ? t('skills.check.run') : t('skills.check.runAgain')}
-              </Button>
-              {skill.check.status === 'failed' && !running && (
-                <Button disabled={busy !== null} onClick={() => setAllowOpen(true)}>
-                  {t('skills.check.allow')}
-                </Button>
+              {runnable ? (
+                <SkillCheck
+                  runningText={running ? `${t('skills.check.running')}. ${t('skills.check.runningNote')}` : undefined}
+                  foundHeading={rec?.summary ? t('skills.check.summary') : undefined}
+                  found={rec?.summary}
+                  findingsHeading={t('skills.check.findings')}
+                  findings={rec?.findings}
+                  reads={rec ? checkByLine(rec.by, rec.date) : item.copy?.check ? checkByLine(item.copy.check.by, item.copy.check.date) : t('skills.check.reads')}
+                  runLabel={runPrimary ? t('skills.check.run') : t('skills.check.runAgain')}
+                  running={running}
+                  primary={blocked}
+                  onRun={() => !busy && void runCheck()}
+                  allowLabel={skill.check.status === 'failed' && !running ? t('skills.check.allow') : undefined}
+                  onAllow={() => setAllowOpen(true)}
+                  error={checkError ?? undefined}
+                />
+              ) : (
+                <>
+                  {running && <p role="status">{`${t('skills.check.running')}. ${t('skills.check.runningNote')}`}</p>}
+                  {rec?.summary && (
+                    <>
+                      <h3>{t('skills.check.summary')}</h3>
+                      <p>{rec.summary}</p>
+                    </>
+                  )}
+                  {rec?.findings && rec.findings.length > 0 && (
+                    <>
+                      <h3>{t('skills.check.findings')}</h3>
+                      <ul>
+                        {rec.findings.map((f, i) => (
+                          <li key={`${i}|${f}`}>{f}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <p className="skills-note-line">{rec ? checkByLine(rec.by, rec.date) : item.copy?.check ? checkByLine(item.copy.check.by, item.copy.check.date) : t('skills.check.reads')}</p>
+                  {checkError && <p role="alert">{checkError}</p>}
+                </>
               )}
-            </div>
-          )}
-          {allowOpen && (
-            <Modal open onClose={() => setAllowOpen(false)} label={t('skills.check.allow.title')}>
-              <h2>{t('skills.check.allow.title')}</h2>
-              <p>{t('skills.check.allow.text')}</p>
-              <div className="row end">
-                <Button onClick={() => setAllowOpen(false)}>{t('skills.cancel')}</Button>
-                <Button variant="primary" loading={busy === 'allow'} onClick={() => void allowAnyway()}>
-                  {t('skills.check.allow.yes')}
-                </Button>
-              </div>
-            </Modal>
-          )}
-        </section>
-      )}
+            </SkillSection>
+          </div>
+        )}
 
-      {needs.length > 0 && (
-        <section aria-labelledby="skill-tools">
-          <h2 id="skill-tools" className="skills-h2">
-            {t('skills.section.tools')}
-          </h2>
-          {needs.map((n) => {
-            const names = roleName(orgs, n.orgId, n.roleId);
-            const o = orgs.find((x) => x.id === n.orgId);
-            const role = o ? rolesOf(o).find((r) => r.roleId === n.roleId) : undefined;
-            return (
-              <div key={`${n.orgId}|${n.roleId}`} className="skills-plate attention skills-tools">
-                <span>
-                  <TriangleAlert size={14} /> {t('skills.tools.needs', { tools: n.tools.join(', '), role: names.role, org: names.org })}
-                </span>
-                {role && !role.isCos && (
-                  <Button
-                    onClick={() =>
-                      void sendToCos(
-                        n.orgId,
-                        t('cos.msg.skillTools', { skill: `\`${item.folder}\``, tools: `\`${n.tools.join(', ')}\``, department: `\`${names.role}\``, agent: `\`${role.agent ?? role.roleId}\`` }),
-                      )
-                    }
-                  >
-                    {t('skills.tools.ask')}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-        </section>
-      )}
+        {needs.length > 0 && (
+          <SkillSection title={t('skills.section.tools')}>
+            {needs.map((n) => {
+              const names = roleName(orgs, n.orgId, n.roleId);
+              const o = orgs.find((x) => x.id === n.orgId);
+              const role = o ? rolesOf(o).find((r) => r.roleId === n.roleId) : undefined;
+              const ask =
+                role && !role.isCos
+                  ? () => void sendToCos(n.orgId, t('cos.msg.skillTools', { skill: `\`${item.folder}\``, tools: `\`${n.tools.join(', ')}\``, department: `\`${names.role}\``, agent: `\`${role.agent ?? role.roleId}\`` }))
+                  : undefined;
+              return (
+                <Banner key={`${n.orgId}|${n.roleId}`} tone="warning" actionLabel={ask ? t('skills.tools.ask') : undefined} onAction={ask}>
+                  {t('skills.tools.needs', { tools: n.tools.join(', '), role: names.role, org: names.org })}
+                </Banner>
+              );
+            })}
+          </SkillSection>
+        )}
 
-      <Content detail={detail} />
-      <Files item={item} />
+        <Content detail={detail} />
+        <Files item={item} />
 
-      <section aria-labelledby="skill-about">
-        <h2 id="skill-about" className="skills-h2">
-          {t('skills.section.about')}
-        </h2>
-        <dl className="skills-about">
-          <dt>{t('skills.about.location')}</dt>
-          <dd>{item.source.kind === 'personal' ? t('skills.about.account') : item.source.root ? `${item.source.root}/${item.folder}` : t('skills.about.account')}</dd>
-          {skill.updatedAt && (
-            <>
-              <dt>{t('skills.about.updated')}</dt>
-              <dd>{skill.updatedAt.slice(0, 10)}</dd>
-            </>
-          )}
-          <dt>{t('skills.about.size')}</dt>
-          <dd>{sizeText(skill.sizeBytes)}</dd>
-          <dt>{t('skills.about.tokensLabel')}</dt>
-          <dd>{tokensText(skill.tokenEstimate)}</dd>
-          {skill.hash && (
-            <>
-              <dt>{t('skills.about.fingerprint')}</dt>
-              <dd className="mono">{shortFingerprint(skill.hash)}</dd>
-            </>
-          )}
-        </dl>
-      </section>
+        <SkillSection title={t('skills.section.about')}>
+          <SkillFacts
+            label={t('skills.section.about')}
+            facts={[
+              { id: 'location', label: t('skills.about.location'), value: item.source.kind === 'personal' ? t('skills.about.account') : item.source.root ? `${item.source.root}/${item.folder}` : t('skills.about.account'), code: item.source.kind !== 'personal' && !!item.source.root },
+              ...(skill.updatedAt ? [{ id: 'updated', label: t('skills.about.updated'), value: stampText(skill.updatedAt) }] : []),
+              { id: 'size', label: t('skills.about.size'), value: sizeText(skill.sizeBytes) },
+              { id: 'tokens', label: t('skills.about.tokensLabel'), value: tokensText(skill.tokenEstimate) },
+              ...(skill.hash ? [{ id: 'fingerprint', label: t('skills.about.fingerprint'), value: shortFingerprint(skill.hash), code: true }] : []),
+            ]}
+          />
+        </SkillSection>
+      </DsSkillDetail>
 
       {copyOpen && <CopyIntoOrgDialog item={item} data={data} onClose={() => setCopyOpen(false)} onNotify={onNotify} />}
 
-      <Modal open={confirmPending} onClose={() => setConfirmPending(false)} label={t('skills.pending.confirm', { skill: skill.name })} role="alertdialog">
-        <h2>{t('skills.pending.confirm', { skill: skill.name })}</h2>
-        <p className="muted">{t('skills.pending.confirm.note')}</p>
-        <div className="row end">
-          <Button onClick={() => setConfirmPending(false)}>{t('skills.cancel')}</Button>
-          <Button variant="primary" loading={busy === 'deletePending'} onClick={() => void deletePending()}>
-            {t('skills.pending.confirm.yes')}
-          </Button>
-        </div>
-      </Modal>
+      <Dialog
+        open={allowOpen}
+        onClose={() => setAllowOpen(false)}
+        role="alertdialog"
+        title={t('skills.check.allow.title')}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setAllowOpen(false)}>
+              {t('skills.cancel')}
+            </Button>
+            <Button variant="primary" loading={busy === 'allow'} onClick={() => void allowAnyway()}>
+              {t('skills.check.allow.yes')}
+            </Button>
+          </>
+        }
+      >
+        <p>{t('skills.check.allow.text')}</p>
+      </Dialog>
 
-      <Modal open={confirmDelete} onClose={() => setConfirmDelete(false)} label={t('skills.draft.confirm', { skill: skill.name })} role="alertdialog">
-        <h2>{t('skills.draft.confirm', { skill: skill.name })}</h2>
-        <p className="muted">{t('skills.draft.confirm.note')}</p>
-        <div className="row end">
-          <Button onClick={() => setConfirmDelete(false)}>{t('skills.cancel')}</Button>
-          <Button variant="primary" loading={busy === 'delete'} onClick={() => void deleteDraft()}>
-            {t('skills.draft.confirm.yes')}
-          </Button>
-        </div>
-      </Modal>
-    </article>
+      <ConfirmDialog
+        open={confirmPending}
+        variant="destructive"
+        title={t('skills.pending.confirm', { skill: skill.name })}
+        confirmLabel={t('skills.pending.confirm.yes')}
+        cancelLabel={t('skills.cancel')}
+        busy={busy === 'deletePending'}
+        onConfirm={() => void deletePending()}
+        onCancel={() => setConfirmPending(false)}
+      >
+        <p>{t('skills.pending.confirm.note')}</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        variant="destructive"
+        title={t('skills.draft.confirm', { skill: skill.name })}
+        confirmLabel={t('skills.draft.confirm.yes')}
+        cancelLabel={t('skills.cancel')}
+        busy={busy === 'delete'}
+        onConfirm={() => void deleteDraft()}
+        onCancel={() => setConfirmDelete(false)}
+      >
+        <p>{t('skills.draft.confirm.note')}</p>
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -685,85 +678,60 @@ function Content({ detail }: { detail: SkillDetailData | null | undefined }) {
     if (href) setLink(href);
   };
   return (
-    <section aria-labelledby="skill-content">
-      <div className="skills-section-head">
-        <h2 id="skill-content" className="skills-h2">
-          {t('skills.section.content')}
-        </h2>
-        {detail && (
-          <Button variant="quiet" aria-pressed={asText} onClick={() => setAsText((v) => !v)}>
-            {t('skills.content.asText')}
-          </Button>
-        )}
-      </div>
-      {detail === undefined && <p className="muted">{t('loading')}</p>}
-      {detail === null && <p className="muted">{t('skills.content.unavailable')}</p>}
+    <SkillSection title={t('skills.section.content')}>
+      {detail === undefined && <LoadingView layout="rows" label={t('loading')} count={2} />}
+      {detail === null && <p className="skills-note-line">{t('skills.content.unavailable', { action: t(isWindows() ? 'skills.reveal.win' : 'skills.reveal.mac') })}</p>}
       {detail && (
-        <>
-          {detail.frontmatter.length > 0 && (
-            <dl className="skills-frontmatter" aria-label={t('skills.content.frontmatter')}>
-              {detail.frontmatter.map((f) => (
-                <div key={f.key} className="skills-fm-row">
-                  <dt className="mono">{f.key}</dt>
-                  <dd>{f.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {asText ? <pre className="skills-text">{detail.body}</pre> : <div className="skills-md" onClickCapture={onClickCapture}><Markdown text={detail.body} /></div>}
-          {detail.bodyTruncated && <p className="muted">{t('skills.content.truncated')}</p>}
-        </>
+        <SkillContent
+          toggleLabel={t('skills.content.asText')}
+          asText={asText}
+          onToggle={() => setAsText((v) => !v)}
+          headerLabel={t('skills.content.frontmatter')}
+          header={detail.frontmatter.map((f) => ({ id: f.key, label: f.key, value: f.value }))}
+          note={detail.bodyTruncated ? t('skills.content.truncated') : undefined}
+        >
+          {asText ? detail.body : <MarkdownBody className="skills-md" onClickCapture={onClickCapture}><Markdown text={detail.body} /></MarkdownBody>}
+        </SkillContent>
       )}
-      <Modal open={link !== null} onClose={() => setLink(null)} label={t('skills.link.title')}>
-        <h2>{t('skills.link.title')}</h2>
+      <Dialog
+        open={link !== null}
+        onClose={() => setLink(null)}
+        title={t('skills.link.title')}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setLink(null)}>
+              {t('skills.cancel')}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (link) void api().openExternal(link);
+                setLink(null);
+              }}
+            >
+              {t('skills.link.open')}
+            </Button>
+          </>
+        }
+      >
         <p className="skills-link-url">{link}</p>
-        <div className="row end">
-          <Button onClick={() => setLink(null)}>{t('skills.cancel')}</Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              if (link) void api().openExternal(link);
-              setLink(null);
-            }}
-          >
-            {t('skills.link.open')}
-          </Button>
-        </div>
-      </Modal>
-    </section>
+      </Dialog>
+    </SkillSection>
   );
 }
 
 // ---- Files --------------------------------------------------------------------------------------------------------
 
-function TreeNodes({ nodes, depth, selected, onSelect, open, onToggle }: { nodes: FileNode[]; depth: number; selected: string | null; onSelect(path: string): void; open: Record<string, boolean>; onToggle(path: string): void }) {
-  return (
-    <ul className="skills-files-list" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? t('skills.section.files') : undefined}>
-      {nodes.map((n) => {
-        const expanded = open[n.path] !== false;
-        return (
-          <li key={n.path} role="treeitem" aria-expanded={n.dir ? expanded : undefined} aria-selected={!n.dir ? selected === n.path : undefined}>
-            {n.dir ? (
-              <>
-                <button type="button" className="skills-file dir" style={{ paddingInlineStart: `calc(var(--sp-3) + ${depth} * var(--sp-5))` }} onClick={() => onToggle(n.path)}>
-                  {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <Folder size={14} />
-                  <span className="skills-ellipsis">{n.name}</span>
-                </button>
-                {expanded && <TreeNodes nodes={n.children} depth={depth + 1} selected={selected} onSelect={onSelect} open={open} onToggle={onToggle} />}
-              </>
-            ) : (
-              <button type="button" className={`skills-file${selected === n.path ? ' selected' : ''}`} style={{ paddingInlineStart: `calc(var(--sp-3) + ${depth} * var(--sp-5))` }} onClick={() => onSelect(n.path)}>
-                {n.file?.isScript ? <FileCode size={14} /> : <FileIcon size={14} />}
-                <span className="skills-ellipsis">{n.name}</span>
-                {n.file?.isScript && <Chip icon={null} label={t('skills.files.script')} className="script" />}
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
+function treeNodes(nodes: FileNode[], selected: string | null, open: Record<string, boolean>): FileTreeNode[] {
+  return nodes.map((n) => ({
+    id: n.path,
+    name: n.name,
+    folder: n.dir,
+    open: n.dir ? open[n.path] !== false : undefined,
+    selected: !n.dir && selected === n.path,
+    script: !n.dir && !!n.file?.isScript,
+    children: n.dir ? treeNodes(n.children, selected, open) : undefined,
+  }));
 }
 
 function Files({ item }: { item: SkillItem }) {
@@ -785,31 +753,25 @@ function Files({ item }: { item: SkillItem }) {
       .catch(() => setRead({ ok: false, reason: 'unreadable' }));
   };
   return (
-    <section aria-labelledby="skill-files">
-      <h2 id="skill-files" className="skills-h2">
-        {t('skills.section.files')}
-      </h2>
+    <SkillSection title={t('skills.section.files')}>
       {files.length === 0 ? (
-        <p className="muted">{t('skills.files.none')}</p>
+        <p className="skills-note-line">{t('skills.files.none')}</p>
       ) : (
-        <div className="skills-files">
-          <TreeNodes nodes={tree} depth={0} selected={selected} onSelect={select} open={open} onToggle={(p) => setOpen({ ...open, [p]: open[p] === false })} />
-          <div className="skills-file-view" aria-live="polite">
-            {read === null && <p className="muted">{t('skills.files.pick')}</p>}
-            {read === 'loading' && <p className="muted">{t('loading')}</p>}
-            {read && read !== 'loading' && !read.ok && <p className="muted">{t('skills.files.unreadable')}</p>}
-            {read && read !== 'loading' && read.ok && (
-              <>
-                <p className="skills-file-name mono">
-                  {read.path} <span className="muted">{sizeText(read.size)}</span>
-                </p>
-                {read.binary ? <p className="muted">{t('skills.files.binary', { type: read.path.includes('.') ? read.path.slice(read.path.lastIndexOf('.') + 1) : '?', size: sizeText(read.size) })}</p> : <pre className="skills-text" tabIndex={0}>{read.text}</pre>}
-                {read.truncated && <p className="muted">{t('skills.files.tooLarge')}</p>}
-              </>
-            )}
-          </div>
-        </div>
+        <SkillFiles label={t('skills.section.files')} scriptLabel={t('skills.files.script')} nodes={treeNodes(tree, selected, open)} onToggle={(p) => setOpen({ ...open, [p]: open[p] === false })} onSelect={select}>
+          {read === null && <p className="skills-note-line">{t('skills.files.pick')}</p>}
+          {read === 'loading' && <p className="skills-note-line">{t('loading')}</p>}
+          {read && read !== 'loading' && !read.ok && <p className="skills-note-line">{t('skills.files.unreadable')}</p>}
+          {read && read !== 'loading' && read.ok && (
+            <>
+              <p className="skills-file-name">
+                {read.path} <span className="skills-note-line">{sizeText(read.size)}</span>
+              </p>
+              {read.binary ? <p className="skills-note-line">{t('skills.files.binary', { type: read.path.includes('.') ? read.path.slice(read.path.lastIndexOf('.') + 1) : '?', size: sizeText(read.size) })}</p> : <pre className="skills-text" tabIndex={0}>{read.text}</pre>}
+              {read.truncated && <p className="skills-note-line">{t('skills.files.tooLarge')}</p>}
+            </>
+          )}
+        </SkillFiles>
       )}
-    </section>
+    </SkillSection>
   );
 }

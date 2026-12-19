@@ -75,6 +75,7 @@ beforeEach(() => {
   Object.defineProperty(proto, 'offsetHeight', { configurable: true, get: () => 90 });
   Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 600 });
   proto.scrollTo = function () {} as typeof proto.scrollTo;
+  proto.scrollIntoView = function () {} as typeof proto.scrollIntoView;
 });
 afterEach(() => {
   if (root) act(() => root!.unmount());
@@ -96,14 +97,14 @@ const mount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('.tl-expand')!;
-const railEl = () => $('.tl-rail')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
+const railEl = () => $('.ds-tl-rail')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
-const periodBtn = (name: string) => all<HTMLButtonElement>('.tl-period').find((b) => b.textContent?.includes(name))!;
-const topicBtn = (slug: string) => $<HTMLButtonElement>(`[data-topic-id="${slug}"] > .tl-topic`)!;
+const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
+const topicBtn = (slug: string) => $<HTMLButtonElement>(`button[data-topic-id="${slug}"]`)!;
 
 const composer = () => $<HTMLTextAreaElement>('textarea')!;
-const search = () => $<HTMLInputElement>('.tl-search-input')!;
+const search = () => $<HTMLInputElement>('.ds-tl-panel__search input')!;
 const active = () => document.activeElement;
 const setPlatform = (platform: string) => Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
 const key = (target: Element, k: string, init: KeyboardEventInit = {}) => {
@@ -111,7 +112,11 @@ const key = (target: Element, k: string, init: KeyboardEventInit = {}) => {
   act(() => { target.dispatchEvent(ev); });
   return ev;
 };
-const fks = () => all('[data-fk]').filter((el) => !el.closest('.tl-fold[data-open="false"]')).map((el) => el.dataset.fk);
+/** What the arrow keys visit, in order, as keys: "s" the search box, "p:<id>" a period button, otherwise the item's own data-fk. Items in a closed period are out. */
+const keyOf = (el: HTMLElement): string | undefined =>
+  el.matches('input[type="search"]') ? 's' : el.matches('.ds-section-head__toggle') ? 'p:' + el.closest('section')!.dataset.nodeId : el.dataset.fk;
+const visibleEls = () => all<HTMLElement>('.ds-tl-panel button, .ds-tl-panel input').filter((el) => !el.closest('[inert], [hidden]') && keyOf(el) !== undefined);
+const fks = () => visibleEls().map(keyOf);
 const open = async (opener: HTMLElement = expand()) => {
   opener.focus();
   await click(opener);
@@ -219,8 +224,8 @@ describe('focus', () => {
     await mount();
     await open();
     expect(active()).toBe(search());
-    await click($('button[aria-label="Close timeline"]'));
-    await open(all<HTMLButtonElement>('.tl-rail-btn')[1]);
+    await click(expand());
+    await open(all<HTMLButtonElement>('.ds-tl-rail__period')[1]);
     expect(active()).toBe(search());
   });
   it('returns to the expand button on Esc and on the collapse button', async () => {
@@ -230,12 +235,12 @@ describe('focus', () => {
     expect(isOpen()).toBe(false);
     expect(active()).toBe(expand());
     await open();
-    await click($('button[aria-label="Close timeline"]'));
+    await click(expand());
     expect(active()).toBe(expand());
   });
   it('returns to the column button that opened the panel', async () => {
     await mount();
-    const btn = all<HTMLButtonElement>('.tl-rail-btn')[1];
+    const btn = all<HTMLButtonElement>('.ds-tl-rail__period')[1];
     await open(btn);
     key(periodBtn('December'), 'Escape');
     expect(isOpen()).toBe(false);
@@ -263,34 +268,41 @@ describe('focus', () => {
     coa.getChapters.mockResolvedValue(info({ cards: many }));
     await mount();
     await open();
-    const more = $<HTMLButtonElement>('.tl-more')!;
+    const more = $<HTMLButtonElement>('button[data-fk^="m:"]')!;
     expect(more).not.toBeNull();
     const before = fks().indexOf(more.dataset.fk);
     more.focus();
     await click(more);
-    expect($('.tl-more')).toBeNull();
-    expect(active()).toBe(fks().length > before ? all('[data-fk]').filter((e) => !e.closest('.tl-fold[data-open="false"]'))[before] : null);
-    expect((active() as HTMLElement).dataset.fk).toMatch(/^t:/);
+    // The button leaves with an exit animation; the first topic it revealed takes the focus at once.
+    expect(keyOf(active() as HTMLElement)).toMatch(/^t:/);
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect($('button[data-fk^="m:"]')).toBeNull();
+    expect(active()).toBe(visibleEls()[before]);
+    expect(keyOf(active() as HTMLElement)).toMatch(/^t:/);
   });
 });
 
 describe('arrow keys', () => {
-  it('move between the column buttons and the expand button', async () => {
+  it('move between the expand button and the column buttons', async () => {
     await mount();
-    const btns = all<HTMLButtonElement>('.tl-rail-btn');
+    const btns = all<HTMLButtonElement>('.ds-tl-rail__period');
     btns[0].focus();
     expect(key(btns[0], 'ArrowDown').defaultPrevented).toBe(true);
     expect(active()).toBe(btns[1]);
     key(btns[1], 'ArrowDown');
-    expect(active()).toBe(expand());
-    key(expand(), 'ArrowDown');
+    expect(active()).toBe(btns[1]);
+    key(btns[1], 'ArrowUp');
+    expect(active()).toBe(btns[0]);
+    key(btns[0], 'ArrowUp');
     expect(active()).toBe(expand());
     key(expand(), 'ArrowUp');
-    expect(active()).toBe(btns[1]);
+    expect(active()).toBe(expand());
+    key(expand(), 'ArrowDown');
+    expect(active()).toBe(btns[0]);
   });
   it('open the panel on a column button with Enter or Space (the native click) and put the cursor in the search box', async () => {
     await mount();
-    const btn = all<HTMLButtonElement>('.tl-rail-btn')[1];
+    const btn = all<HTMLButtonElement>('.ds-tl-rail__period')[1];
     btn.focus();
     await click(btn);
     expect(periodBtn('December').getAttribute('aria-expanded')).toBe('true');
@@ -301,13 +313,13 @@ describe('arrow keys', () => {
     await open();
     const visible = fks();
     expect(visible[0]).toBe('s');
-    expect(visible).toContain('p:' + periodBtn('This week').closest('li')!.dataset.nodeId);
+    expect(visible).toContain('p:' + periodBtn('This week').closest('section')!.dataset.nodeId);
     expect(visible.some((k) => k?.startsWith('t:gamma'))).toBe(false);
     expect(visible.some((k) => k?.startsWith('r:'))).toBe(true);
     key(search(), 'ArrowDown');
-    expect((active() as HTMLElement).dataset.fk).toBe(visible[1]);
+    expect(keyOf(active() as HTMLElement)).toBe(visible[1]);
     for (let i = 2; i < visible.length; i++) key(active()!, 'ArrowDown');
-    expect((active() as HTMLElement).dataset.fk).toBe(visible[visible.length - 1]);
+    expect(keyOf(active() as HTMLElement)).toBe(visible[visible.length - 1]);
     expect(periodBtn('December')).toBe(active());
     key(active()!, 'ArrowDown');
     expect(active()).toBe(periodBtn('December'));
@@ -351,7 +363,7 @@ describe('the floating panel', () => {
     setWidth(960);
     await mount();
     await open();
-    const items = all<HTMLElement>('.tl-panel button, .tl-panel input').filter((el) => !el.closest('.tl-fold[data-open="false"]'));
+    const items = all<HTMLElement>('.ds-tl-panel button, .ds-tl-panel input').filter((el) => !el.closest('.ds-fold[data-open="false"]'));
     const first = items[0];
     const last = items[items.length - 1];
     last.focus();
@@ -382,7 +394,7 @@ describe('the floating panel', () => {
   it('does not trap Tab when docked', async () => {
     await mount();
     await open();
-    const last = all<HTMLElement>('.tl-panel button').filter((el) => !el.closest('.tl-fold[data-open="false"]')).pop()!;
+    const last = all<HTMLElement>('.ds-tl-panel button').filter((el) => !el.closest('.ds-fold[data-open="false"]')).pop()!;
     last.focus();
     expect(key(last, 'Tab').defaultPrevented).toBe(false);
   });
@@ -403,11 +415,11 @@ describe('names for assistive tech', () => {
     expect(expand().getAttribute('aria-keyshortcuts')).toBe('Meta+J');
     expect(expand().getAttribute('aria-label')).toBe('Open the timeline (⌘J)');
     await open();
-    expect($('.tl-hint')!.textContent).toBe('⌘J');
-    expect(all('.tl-period').every((b) => b.getAttribute('aria-controls') && document.getElementById(b.getAttribute('aria-controls')!))).toBe(true);
-    expect(all('.tl-period').every((b) => b.hasAttribute('aria-expanded'))).toBe(true);
+    expect($('.ds-tl-panel__shortcut')!.textContent).toBe('⌘J');
+    expect(all('.ds-timeline-period .ds-section-head__toggle').every((b) => b.getAttribute('aria-controls') && document.getElementById(b.getAttribute('aria-controls')!))).toBe(true);
+    expect(all('.ds-timeline-period .ds-section-head__toggle').every((b) => b.hasAttribute('aria-expanded'))).toBe(true);
     expect(all('.tl-dock svg').every((s) => s.getAttribute('aria-hidden') === 'true')).toBe(true);
-    expect(railEl().hasAttribute('inert')).toBe(true);
+    expect(railEl().hasAttribute('inert')).toBe(false);
   });
   it('shows Ctrl+J elsewhere', async () => {
     setPlatform('Linux x86_64');
@@ -415,6 +427,6 @@ describe('names for assistive tech', () => {
     expect(expand().getAttribute('aria-keyshortcuts')).toBe('Control+J');
     expect(expand().getAttribute('aria-label')).toBe('Open the timeline (Ctrl+J)');
     await open();
-    expect($('.tl-hint')!.textContent).toBe('Ctrl+J');
+    expect($('.ds-tl-panel__shortcut')!.textContent).toBe('Ctrl+J');
   });
 });

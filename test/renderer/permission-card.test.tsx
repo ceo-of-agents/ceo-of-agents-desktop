@@ -11,7 +11,7 @@ describe('PermissionCard: Artifact', () => {
     const request = { ...req(''), toolName: 'Artifact', input: { action: 'publish', title: 'Capture test' }, summary: 'Publish the artifact "Capture test"' } as PermissionRequest;
     const html = renderToStaticMarkup(<PermissionCard request={request} onOpenSettings={() => undefined} />);
     expect(html).toContain('Publish the artifact &quot;Capture test&quot;');
-    expect(html).not.toContain('rule-input');
+    expect(html).not.toContain('ds-permission-card__rule');
     expect(html).not.toContain(t('permission.always'));
     expect(html).toContain(t('permission.allow'));
   });
@@ -20,12 +20,12 @@ describe('PermissionCard: Artifact', () => {
 describe('PermissionCard', () => {
   it('shows the rule input and Always allow when there is a proposal', () => {
     const html = renderToStaticMarkup(<PermissionCard request={req('Bash(ls *)')} onOpenSettings={() => undefined} />);
-    expect(html).toContain('rule-input');
+    expect(html).toContain('ds-permission-card__rule');
     expect(html).toContain(t('permission.always'));
   });
   it('hides both when there is no proposal; Allow and Deny stay', () => {
     const html = renderToStaticMarkup(<PermissionCard request={req('')} onOpenSettings={() => undefined} />);
-    expect(html).not.toContain('rule-input');
+    expect(html).not.toContain('ds-permission-card__rule');
     expect(html).not.toContain(t('permission.always'));
     expect(html).toContain(t('permission.allow'));
     expect(html).toContain(t('permission.deny'));

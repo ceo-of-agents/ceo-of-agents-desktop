@@ -9,6 +9,7 @@ import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
 import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
 import { formatDate, formatDayMonthTime, formatTime } from '../shared/format';
+import { mergeUsageWindows } from '../shared/usage';
 
 export const threadKey = (orgId: OrgId, threadId: ThreadId | string): string => `${orgId}|${threadId}`;
 
@@ -291,7 +292,7 @@ function modelNames(i: { tiers?: string[]; seen?: string[]; present?: (string | 
 
 /** Options of the CoS model select: "as set in org.yaml" (value ''), the aliases, then the specific models (seen ids and the current choice). */
 export function modelOptions(s: Settings): { value: string; label: string }[] {
-  const first = { value: '', label: t('settings.model.orgYaml', { value: s.orgYamlModel ?? t('settings.model.cliDefault') }) };
+  const first = { value: '', label: t('settings.model.orgYaml', { value: nameOf(s.orgYamlModel) }) };
   return [first, ...modelNames({ tiers: s.modelTiers, seen: s.seenModels, present: [s.model] })];
 }
 
@@ -544,7 +545,12 @@ export function reducer(s: AppState, a: Action): AppState {
     case 'sign-in':
       return { ...s, signIn: a.state };
     case 'usage':
-      return { ...s, usage: a.usage };
+    {
+      const known = s.usage?.windows ?? [];
+      const fresh = new Set(a.usage.windows.map((w) => w.key));
+      // A reading that carries every known window stands as it is; otherwise the missing ones keep their last value.
+      return { ...s, usage: known.every((w) => fresh.has(w.key)) ? a.usage : { ...a.usage, windows: mergeUsageWindows(known, a.usage.windows) } };
+    }
     case 'app-update':
       return { ...s, appUpdate: a.status };
     case 'plugin-action':
@@ -555,8 +561,11 @@ export function reducer(s: AppState, a: Action): AppState {
       return patchOrg(s, a.orgId, { settings: a.settings });
     case 'settings-pending':
       return patchOrg(s, a.orgId, { settingsPending: a.pending });
-    case 'notice':
-      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text }], nextNoticeId: s.nextNoticeId + 1 };
+    case 'notice': {
+      const cosName = a.orgId ? (s.orgData[a.orgId]?.view?.org.cosName ?? s.orgs.find((o) => o.id === a.orgId)?.cosName ?? t('cos.role')) : '';
+      const action: NoticeAction | undefined = a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : undefined;
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
+    }
     case 'notice-run':
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, action: { kind: 'run', label: a.label, run: a.run }, durationMs: a.durationMs }], nextNoticeId: s.nextNoticeId + 1 };
     case 'dispatches':

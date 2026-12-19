@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { limitReachedText, parseRateLimitInfo, parseResetText, parseUsageText, resetTime, usageLevel, windowLabel, windowShort } from '../../src/shared/usage';
+import { mergeUsageWindows, limitReachedText, parseRateLimitInfo, parseResetText, parseUsageText, resetTime, usageLevel, windowLabel, windowShort } from '../../src/shared/usage';
 
 const FIX = path.join(__dirname, '..', 'fixtures', 'claude');
 const event = (f: string) =>
@@ -89,6 +89,19 @@ describe('parseUsageText', () => {
     ]);
     expect(info?.status).toBe('rejected');
   });
+  it('reads the current output with extra segments before the reset (Claude Code 2.1.347)', () => {
+    const text = 'You are currently using your subscription\n\nCurrent session: 74% used · 3h 47m of 5h · resets Dec 19 at 5:10pm (Europe/Rome)\nCurrent week (all models): 47% used · day 3 of 7 · resets Dec 24 at 6am (Europe/Rome)\nCurrent week (Fable): 0% used · resets Dec 24 at 6am (Europe/Rome)\n\nLast 24h · 4847 requests';
+    const info = parseUsageText(text, new Date('2026-12-19T10:00:00Z'));
+    expect(info?.windows.map((w) => [w.key, w.utilization, w.resetsAt !== null])).toEqual([
+      ['five_hour', 0.74, true],
+      ['seven_day', 0.47, true],
+      ['seven_day_fable', 0, true],
+    ]);
+  });
+  it('keeps a window whose reset text it cannot read', () => {
+    const info = parseUsageText('Current session: 10% used · 1h of 5h · resets whenever\nCurrent week (all models): 20% used', now);
+    expect(info?.windows.map((w) => [w.key, w.utilization, w.resetsAt])).toEqual([['five_hour', 0.1, null], ['seven_day', 0.2, null]]);
+  });
   it('null without a window line', () => {
     expect(parseUsageText('No usage data', now)).toBeNull();
     expect(parseUsageText(undefined, now)).toBeNull();
@@ -111,5 +124,13 @@ describe('parseResetText', () => {
   it('null for what it cannot read', () => {
     expect(parseResetText('soon', now)).toBeNull();
     expect(parseResetText('Nov 19 at 13pm', now)).toBeNull();
+  });
+});
+
+describe('mergeUsageWindows', () => {
+  it('a fresh window without value or reset keeps the known ones; its status counts', () => {
+    const known = [{ key: 'five_hour', utilization: 0.3, resetsAt: '2026-11-18T21:00:00.000Z', status: 'allowed' }];
+    const merged = mergeUsageWindows(known, [{ key: 'five_hour', utilization: null, resetsAt: null, status: 'allowed_warning' }]);
+    expect(merged).toEqual([{ key: 'five_hour', utilization: 0.3, resetsAt: '2026-11-18T21:00:00.000Z', status: 'allowed_warning' }]);
   });
 });

@@ -1,5 +1,6 @@
-// Decoding a source picture and exporting the crop on a canvas (DOM). The geometry is in `crop.ts`.
-import { cropRect, dataUrlToBase64, exportFits, PICTURE_SIZE, type CropState } from './crop';
+// Decoding a source picture and exporting the crop on a canvas (DOM). The geometry is the design system's `cropRect`.
+import { cropRect, type CropValue } from '@ceo-of-agents/design-system';
+import { dataUrlToBase64, exportFits, MAX_ZOOM, PICTURE_SIZE } from './crop';
 
 export interface DecodedImage {
   width: number;
@@ -23,13 +24,13 @@ export function decodeImage(url: string): Promise<DecodedImage> {
  * The crop as a 256 x 256 PNG, base64 without prefix. Drawing on a canvas drops EXIF and location data. Throws when the canvas
  * is unavailable or the PNG is over 1 MB. `makeCanvas` is for tests.
  */
-export function exportCropPng(image: DecodedImage, crop: CropState, makeCanvas: () => HTMLCanvasElement = () => document.createElement('canvas')): string {
+export function exportCropPng(image: DecodedImage, crop: CropValue, makeCanvas: () => HTMLCanvasElement = () => document.createElement('canvas')): string {
   const canvas = makeCanvas();
   canvas.width = PICTURE_SIZE;
   canvas.height = PICTURE_SIZE;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('no canvas');
-  const { sx, sy, side } = cropRect(image.width, image.height, crop);
+  const { sx, sy, side } = cropRect(image.width, image.height, crop, MAX_ZOOM);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image.source, sx, sy, side, side, 0, 0, PICTURE_SIZE, PICTURE_SIZE);

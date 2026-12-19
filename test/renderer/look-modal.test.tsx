@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// The change-look modal in a real DOM: nothing is written until Save, tabs and arrows, icon search, swatches, hex, wheel, picture, conflict, reset, errors.
+// The change-look dialog (the design system's ChangeLookModal fed by the app) in a real DOM: nothing is written until Save, tabs, icon search, swatches, hex, wheel, picture, conflict, reset, errors.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LookModal } from '../../src/renderer/looks/LookModal';
+import { initialTab, LookModal } from '../../src/renderer/looks/LookModal';
 import type { LookSlot, LookTarget } from '../../src/shared/looks';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,12 +54,14 @@ async function type(el: HTMLInputElement, value: string) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-const blur = (el: HTMLElement) => act(async () => { el.focus(); el.blur(); });
 const tabs = () => all('[role="tab"]');
 const selectedTab = () => tabs().find((t) => t.getAttribute('aria-selected') === 'true')!.textContent;
 const save = () => byText('Save');
-const cells = () => all('.look-icon-cell').map((c) => c.getAttribute('aria-label'));
+const cells = () => all('.ds-look__cell').map((c) => c.getAttribute('aria-label'));
 const goTab = (name: string) => click(tabs().find((t) => t.textContent === name)!);
+const icon = (name: string) => q(`.ds-look__cell[aria-label="${name}"]`)!;
+const hexField = () => q<HTMLInputElement>('input.ds-look__hex')!;
+const frame = () => q('.ds-look__crop');
 
 beforeEach(() => {
   Object.values(coa).forEach((f) => f.mockClear());
@@ -76,46 +78,38 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
+
 describe('opening and closing', () => {
-  it('has the title, the previews and the sample line, focuses the search field and writes nothing', async () => {
+  it('has the title, the previews at the real sizes and the sample line, and writes nothing', async () => {
     await open();
-    expect(q('[role="dialog"]')?.getAttribute('aria-label')).toBe('Change look: Sam');
+    expect(q('[role="dialog"]')).not.toBeNull();
     expect(q('h2')?.textContent).toBe('Change look: Sam');
-    expect(all('[data-testid^="look-preview-"]').map((e) => e.getAttribute('data-testid'))).toEqual(['look-preview-28', 'look-preview-24', 'look-preview-20']);
-    expect(q('[data-testid="look-preview"] .look-tile')?.getAttribute('style')).toContain('width: 96px');
-    expect(q('.look-sample')?.textContent).toContain('This is how your messages look.');
-    expect(document.activeElement).toBe(q('input[type="search"]'));
+    expect(all('.ds-look__preview .ds-avatar').map((e) => e.getAttribute('style') ?? e.className).length).toBe(5);
+    expect(q('.ds-look__sample')?.textContent).toContain('This is how your messages look.');
     expect(writes().every((f) => f.mock.calls.length === 0)).toBe(true);
   });
-  it('Escape and Cancel close without writing', async () => {
+  it('Escape, Close and Cancel close without writing', async () => {
     await open();
-    await key(document.body, 'Escape');
+    await key(q('[role="dialog"]')!, 'Escape');
     expect(onClose).toHaveBeenCalledTimes(1);
     await click(byText('Cancel'));
     expect(onClose).toHaveBeenCalledTimes(2);
+    await click(q('[aria-label="Close"]')!);
+    expect(onClose).toHaveBeenCalledTimes(3);
     expect(writes().every((f) => f.mock.calls.length === 0)).toBe(true);
     expect(onSaved).not.toHaveBeenCalled();
   });
   it('Cancel after edits still writes nothing', async () => {
     await open();
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(byText('Cancel'));
     expect(writes().every((f) => f.mock.calls.length === 0)).toBe(true);
   });
   it('Save is disabled until something changed', async () => {
     await open();
     expect(save().disabled).toBe(true);
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     expect(save().disabled).toBe(false);
-  });
-  it('the CEO and the chief of staff are circles, a department a rounded square', async () => {
-    await open(slot(), { kind: 'ceo' }, 'Ada');
-    expect(q('[data-testid="look-preview"] .look-tile')?.getAttribute('style')).toContain('border-radius: 50%');
-    expect(q('[data-testid="look-preview"] .look-tile')?.textContent).toBe('A');
-    await act(async () => root.unmount());
-    root = createRoot(host);
-    await open();
-    expect(q('[data-testid="look-preview"] .look-tile')?.getAttribute('style')).toContain('border-radius: 20px');
   });
 });
 
@@ -127,42 +121,29 @@ describe('tabs', () => {
     root = createRoot(host);
     await open(slot({ entry: { icon: 'code', picture: true }, picture: { exists: true, valid: true, stamp: '1-1' } }));
     expect(selectedTab()).toBe('Picture');
+    expect(initialTab(null)).toBe('icon');
   });
-  it('is a tablist; arrows move between the tabs (roving tabindex)', async () => {
+  it('is a tablist with Icon, Colour and Picture', async () => {
     await open();
     expect(q('[role="tablist"]')).not.toBeNull();
     expect(tabs().map((t) => t.textContent)).toEqual(['Icon', 'Colour', 'Picture']);
-    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
-    await key(tabs()[0], 'ArrowRight');
-    expect(selectedTab()).toBe('Colour');
-    expect(document.activeElement).toBe(tabs()[1]);
-    await key(tabs()[1], 'ArrowRight');
-    expect(selectedTab()).toBe('Picture');
-    await key(tabs()[2], 'ArrowRight');
     expect(selectedTab()).toBe('Icon');
-    await key(tabs()[0], 'ArrowLeft');
+    await goTab('Picture');
     expect(selectedTab()).toBe('Picture');
-    expect(q('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe('look-tab-picture');
   });
 });
 
 describe('icon tab', () => {
-  it('shows a skeleton first, then the suggested row with the role default first and a grid', async () => {
-    // Synchronous act flushes effects but not the 0 ms timer, so the skeleton is still there.
-    act(() => {
-      root.render(<LookModal orgId="o" target={dept} displayName="Sam" slot={slot({ roleDefault: { icon: 'scale', colour: 'steel' } })} onClose={onClose} onSaved={onSaved} renderIcon={renderIcon} />);
-    });
-    expect(q('[data-testid="look-icon-skeleton"]')).not.toBeNull();
-    await settle();
-    expect(q('[data-testid="look-icon-skeleton"]')).toBeNull();
-    const suggested = all('.look-suggested .look-icon-cell').map((c) => c.getAttribute('aria-label'));
+  it('shows the suggested row with the role default first and a grid of the whole set', async () => {
+    await open(slot({ roleDefault: { icon: 'scale', colour: 'steel' } }));
+    const suggested = all('[role="radiogroup"][aria-label="Suggested"] [role="radio"]').map((c) => c.getAttribute('aria-label'));
     expect(suggested[0]).toBe('scale');
     expect(suggested).toHaveLength(16);
-    expect(all('.look-icon-grid.scroll .look-icon-cell').length).toBeGreaterThan(100);
+    expect(all('[role="radiogroup"][aria-label="All icons"] [role="radio"]').length).toBeGreaterThan(100);
   });
-  it('cells have the icon name as name and tooltip, 20 px glyph slot', async () => {
+  it('cells have the icon name as name and tooltip', async () => {
     await open();
-    const c = q('.look-icon-cell')!;
+    const c = q('.ds-look__cell')!;
     expect(c.getAttribute('aria-label')).toBe(c.getAttribute('title'));
   });
   it('finds scale from "law" and wallet from "money"', async () => {
@@ -183,27 +164,22 @@ describe('icon tab', () => {
       expect(cells().some(bad)).toBe(false);
     }
     await type(search, 'sparkle');
-    expect(q('.look-empty')?.textContent).toBe('No icon matches "sparkle". Try another word.');
+    expect(q('.ds-look__note')?.textContent).toBe('No icon matches "sparkle". Try another word.');
   });
-  it('grid: roving tabindex, arrows move, Enter or a click selects', async () => {
+  it('a click or an arrow picks an icon', async () => {
     await open();
-    const grid = q('.look-icon-grid.scroll')!;
-    const cs = () => Array.from(grid.querySelectorAll<HTMLButtonElement>('.look-icon-cell'));
-    expect(cs().map((c) => c.tabIndex).filter((i) => i === 0)).toHaveLength(1);
-    expect(cs()[0].tabIndex).toBe(0);
-    await key(cs()[0], 'ArrowRight');
-    expect(cs()[1].tabIndex).toBe(0);
-    expect(cs()[0].tabIndex).toBe(-1);
-    expect(document.activeElement).toBe(cs()[1]);
-    await key(cs()[1], 'ArrowDown');
-    expect(document.activeElement).toBe(cs()[9]);
-    await click(cs()[9]);
-    expect(cs()[9].getAttribute('aria-checked')).toBe('true');
+    await click(icon('users'));
+    expect(icon('users').getAttribute('aria-checked')).toBe('true');
+    const grid = q('[role="radiogroup"][aria-label="Suggested"]')!;
+    const first = grid.querySelectorAll<HTMLElement>('[role="radio"]')[0];
+    await click(first);
+    await key(first, 'ArrowRight');
+    expect(grid.querySelectorAll('[role="radio"]')[1].getAttribute('aria-checked')).toBe('true');
   });
   it('choosing an icon while the picture is on turns the picture off in the saved entry', async () => {
     await open(slot({ entry: { icon: 'code', colour: 'blue', picture: true }, picture: { exists: true, valid: true, stamp: '1-1' } }));
     await goTab('Icon');
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(save());
     expect(coa.saveLook).toHaveBeenCalledTimes(1);
     expect(coa.saveLook.mock.calls[0][2]).toEqual({ icon: 'users', colour: 'blue' });
@@ -213,31 +189,27 @@ describe('icon tab', () => {
 
 describe('colour tab', () => {
   const swatches = () => all('[role="radiogroup"][aria-label="Colour"] [role="radio"]');
+  const checked = () => swatches().filter((s) => s.getAttribute('aria-checked') === 'true').map((s) => s.getAttribute('aria-label'));
   it('has ten swatches as a radio group with names, the selected one checked', async () => {
     await open(slot({ entry: { colour: 'blue' } }));
-    expect(swatches().map((s) => s.getAttribute('aria-label'))).toEqual(['neutral', 'steel', 'silver', 'blue', 'navy', 'pink', 'fuchsia', 'plum', 'lime', 'moss']);
-    expect(swatches().filter((s) => s.getAttribute('aria-checked') === 'true').map((s) => s.getAttribute('aria-label'))).toEqual(['blue']);
-    expect(swatches().filter((s) => s.tabIndex === 0)).toHaveLength(1);
-    expect(q('.look-swatch-check')).not.toBeNull();
+    expect(swatches().map((s) => s.getAttribute('aria-label'))).toEqual(['Neutral', 'Steel', 'Silver', 'Blue', 'Navy', 'Pink', 'Fuchsia', 'Plum', 'Lime', 'Moss']);
+    expect(checked()).toEqual(['Blue']);
   });
-  it('arrow keys move and select; the swatch name is saved', async () => {
+  it('a click or an arrow selects; the swatch name is saved', async () => {
     await open(slot({ entry: { colour: 'blue' } }));
-    await key(swatches()[3], 'ArrowRight');
-    expect(swatches()[4].getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(swatches()[4]);
-    await key(swatches()[4], 'ArrowLeft');
+    await act(async () => swatches()[3].focus());
     await key(swatches()[3], 'ArrowLeft');
-    expect(swatches()[2].getAttribute('aria-checked')).toBe('true');
+    expect(checked()).toEqual(['Silver']);
     await click(save());
     expect(coa.saveLook.mock.calls[0][2]).toEqual({ colour: 'silver' });
   });
   it('shows the icon contrast, and a hue hint only near an app colour', async () => {
     await open(slot({ entry: { colour: 'blue' } }));
-    expect(q('.look-contrast')?.textContent).toBe('Icon contrast 7.0:1');
-    expect(q('.look-hint')).toBeNull();
-    const hex = q<HTMLInputElement>('input[aria-label="Colour code"]')!;
-    await type(hex, '#22C55E');
-    expect(q('.look-hint')?.textContent).toBe('Close to a colour the app uses for status. It may be confusing.');
+    const notes = () => all('.ds-look__note').map((n) => n.textContent);
+    expect(notes()).toContain('Icon contrast 7.0:1');
+    expect(notes().some((n) => n?.startsWith('Close to a colour'))).toBe(false);
+    await type(hexField(), '#22C55E');
+    expect(notes()).toContain('Close to a colour the app uses for status. It may be confusing.');
   });
   it.each([
     ['#60a5fa', '#60A5FA'],
@@ -245,49 +217,51 @@ describe('colour tab', () => {
     ['#6af', '#66AAFF'],
   ])('hex %s is normalised to %s and saved', async (typed, stored) => {
     await open(slot({ entry: { colour: 'steel' } }));
-    const hex = q<HTMLInputElement>('input[aria-label="Colour code"]')!;
-    await type(hex, typed);
+    await type(hexField(), typed);
     expect(save().disabled).toBe(false);
-    await blur(hex);
-    expect(hex.value).toBe(stored);
     await click(save());
     expect(coa.saveLook.mock.calls[0][2]).toEqual({ colour: stored });
   });
-  it('Enter normalises the hex too', async () => {
-    await open(slot({ entry: { colour: 'steel' } }));
-    const hex = q<HTMLInputElement>('input[aria-label="Colour code"]')!;
-    await type(hex, '6af');
-    await key(hex, 'Enter');
-    expect(hex.value).toBe('#66AAFF');
-  });
   it('an invalid hex shows the message, marks the field and disables Save until fixed', async () => {
     await open(slot({ entry: { colour: 'steel' } }));
-    const hex = q<HTMLInputElement>('input[aria-label="Colour code"]')!;
-    await type(hex, '#12');
+    await type(hexField(), '#12');
     expect(save().disabled).toBe(true);
-    await blur(hex);
-    expect(q('.look-hex-error')?.textContent).toBe('Use a colour code like #60A5FA.');
-    expect(hex.className).toContain('invalid');
-    await type(hex, '#123456');
+    expect(q('.ds-field__error')?.textContent).toBe('Use a colour code like #60A5FA.');
+    expect(hexField().getAttribute('aria-invalid')).toBe('true');
+    await type(hexField(), '#123456');
     expect(save().disabled).toBe(false);
-    expect(q('.look-hex-error')).toBeNull();
+    expect(q('.ds-field__error')).toBeNull();
   });
-  it('the wheel: arrows change hue by 5, Shift+arrows saturation by 5, valuetext is the hex', async () => {
+  it('the wheel: arrows change the hue, Shift+arrows the saturation, and the code follows', async () => {
     await open(slot({ entry: { colour: '#FF0000' } }));
     const wheel = q('[role="slider"][aria-label="Hue and saturation"]')!;
     expect(wheel.getAttribute('aria-valuetext')).toBe('#FF0000');
     await key(wheel, 'ArrowRight');
-    expect(wheel.getAttribute('aria-valuenow')).toBe('5');
-    const hue5 = wheel.getAttribute('aria-valuetext');
-    expect(hue5).toMatch(/^#[0-9A-F]{6}$/);
-    expect(hue5).not.toBe('#FF0000');
-    await key(wheel, 'ArrowLeft');
-    expect(wheel.getAttribute('aria-valuenow')).toBe('0');
+    const turned = wheel.getAttribute('aria-valuetext');
+    expect(turned).toMatch(/^#[0-9A-F]{6}$/);
+    expect(turned).not.toBe('#FF0000');
+    expect(hexField().value).toBe(turned);
     await key(wheel, 'ArrowDown', { shiftKey: true });
-    const less = wheel.getAttribute('aria-valuetext');
-    expect(less).not.toBe('#FF0000');
-    expect(q<HTMLInputElement>('input[aria-label="Colour code"]')!.value).toBe(less);
-    expect(q<HTMLInputElement>('input[type="range"][aria-label="Lightness"]')!.step).toBe('2');
+    expect(hexField().value).not.toBe(turned);
+    expect(q('[aria-label="Lightness"]')).not.toBeNull();
+    await click(save());
+    expect(coa.saveLook.mock.calls[0][2]).toEqual({ colour: hexField().value });
+  });
+  it('picking a swatch moves the code field', async () => {
+    await open(slot({ entry: { colour: 'steel' } }));
+    await click(swatches()[3]);
+    expect(hexField().value).toBe('#60A5FA');
+  });
+  it('a named colour shows the colour it is drawn in (the design system tint) in the code field, and typing it again is no change', async () => {
+    document.documentElement.style.setProperty('--color-look-blue-bg', '#95BAEA');
+    try {
+      await open(slot({ entry: { colour: 'blue' } }));
+      expect(hexField().value).toBe('#95BAEA');
+      await type(hexField(), '#95BAEA');
+      expect(save().disabled).toBe(true);
+    } finally {
+      document.documentElement.style.removeProperty('--color-look-blue-bg');
+    }
   });
   it('choosing a colour while the picture is on keeps the picture', async () => {
     await open(slot({ entry: { icon: 'code', picture: true }, picture: { exists: true, valid: true, stamp: '1-1' } }));
@@ -299,26 +273,29 @@ describe('colour tab', () => {
 });
 
 describe('picture tab', () => {
+  const choose = async () => {
+    await goTab('Picture');
+    await click(byText('Choose a picture'));
+    await settle();
+  };
   it('always shows the privacy notice, with a choose button and a drop zone', async () => {
     await open();
     await goTab('Picture');
-    expect(q('.look-privacy')?.textContent).toContain('anyone with access to the org\'s repository can see it');
+    expect(q('[role="status"]')?.textContent).toContain('anyone with access to the org\'s repository can see it');
     expect(byText('Choose a picture')).toBeTruthy();
-    expect(q('[data-testid="look-drop"]')).not.toBeNull();
+    expect(q('.ds-look__drop')).not.toBeNull();
     expect(byText('Remove picture')).toBeUndefined();
   });
   it('choose -> crop view with a zoom slider; Save writes the picture first, then the entry with expected', async () => {
     const entry = { icon: 'code' };
     await open(slot({ entry }));
-    await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
+    await choose();
     expect(coa.pickPictureSource).toHaveBeenCalledWith('o');
-    expect(q('.look-crop-frame')).not.toBeNull();
+    expect(frame()).not.toBeNull();
     const zoom = q<HTMLInputElement>('input[type="range"][aria-label="Zoom"]')!;
     expect(zoom.min).toBe('1');
     expect(zoom.max).toBe('4');
-    expect(q('.look-small')).toBeNull();
+    expect(all('.ds-look__note').some((n) => n.textContent === 'Small picture: it may look blurry.')).toBe(false);
     await click(save());
     expect(coa.savePicture).toHaveBeenCalledWith('o', dept, 'UE5H');
     expect(coa.saveLook).toHaveBeenCalledWith('o', dept, { icon: 'code', picture: true }, { expected: entry, force: false });
@@ -326,33 +303,31 @@ describe('picture tab', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-  it('keyboard in the crop frame: arrows move, plus and minus zoom (no write)', async () => {
+  it('the exported crop follows the frame: a key zoom reaches the PNG export', async () => {
+    const { exportCropPng } = await import('../../src/renderer/looks/look-image');
     await open();
-    await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
-    const frame = q('.look-crop-frame')!;
-    const img = q<HTMLImageElement>('.look-crop-img')!;
-    const left0 = parseFloat(img.style.left);
-    await key(frame, '+');
-    const zoom = q<HTMLInputElement>('input[aria-label="Zoom"]')!;
-    expect(Number(zoom.value)).toBeCloseTo(1.1, 5);
-    const left1 = parseFloat(img.style.left);
-    await key(frame, 'ArrowRight');
-    expect(parseFloat(img.style.left)).toBeGreaterThan(left1 - 1000);
-    expect(left0).toBeCloseTo(-(512 - 384) / 2 * (240 / 384), 5);
-    await key(frame, '-');
-    expect(Number(zoom.value)).toBeCloseTo(1, 5);
+    await choose();
+    await key(frame()!, '+');
+    const zoom = q<HTMLInputElement>('input[type="range"][aria-label="Zoom"]')!;
+    expect(Number(zoom.value)).toBeGreaterThan(1);
+    await click(save());
+    const crop = vi.mocked(exportCropPng).mock.calls.at(-1)![1];
+    expect(crop.zoom).toBeGreaterThan(1);
+    expect(crop.x).toBeCloseTo(0.5, 5);
+  });
+  it('keyboard in the crop frame writes nothing', async () => {
+    await open();
+    await choose();
+    await key(frame()!, 'ArrowRight');
+    await key(frame()!, '-');
     expect(writes().every((f) => f.mock.calls.length === 0)).toBe(true);
   });
   it('shows the small-picture note for a short side under 256', async () => {
     const { decodeImage } = await import('../../src/renderer/looks/look-image');
     vi.mocked(decodeImage).mockResolvedValueOnce({ width: 200, height: 300, source: {} as CanvasImageSource, url: 'data:' });
     await open();
-    await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
-    expect(q('.look-small')?.textContent).toBe('Small picture: it may look blurry.');
+    await choose();
+    expect(all('.ds-look__note').some((n) => n.textContent === 'Small picture: it may look blurry.')).toBe(true);
   });
   it.each([
     ['notAFile', 'This is not a picture file.'],
@@ -361,19 +336,15 @@ describe('picture tab', () => {
   ])('shows %s in place', async (error, text) => {
     coa.pickPictureSource.mockResolvedValueOnce({ ok: false, error });
     await open();
-    await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
-    expect(q('.look-picture-actions')!.parentElement!.querySelector('[role="alert"]')?.textContent).toBe(text);
+    await choose();
+    expect(q('.ds-look__error')?.textContent?.trim()).toBe(text);
   });
   it('a picture that cannot be decoded shows the decode error', async () => {
     const { decodeImage } = await import('../../src/renderer/looks/look-image');
     vi.mocked(decodeImage).mockRejectedValueOnce(new Error('decode'));
     await open();
-    await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
-    expect(q('[role="alert"]')?.textContent).toBe('This picture could not be opened.');
+    await choose();
+    expect(q('.ds-look__error')?.textContent?.trim()).toBe('This picture could not be opened.');
   });
   it('a dropped file is checked in the renderer: wrong type and too large are refused, a PNG opens the crop', async () => {
     await open();
@@ -381,7 +352,7 @@ describe('picture tab', () => {
     const drop = async (file: File) => {
       const ev = new Event('drop', { bubbles: true, cancelable: true }) as Event & { dataTransfer?: unknown };
       ev.dataTransfer = { files: [file], items: [] };
-      await act(async () => { q('[data-testid="look-drop"]')!.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 10)); });
+      await act(async () => { q('.ds-look__drop')!.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 10)); });
     };
     const mk = (bytes: number[], name: string) => {
       const f = new File([new Uint8Array(bytes)], name);
@@ -389,13 +360,13 @@ describe('picture tab', () => {
       return f;
     };
     await drop(mk([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 'x.txt'));
-    expect(q('[role="alert"]')?.textContent).toBe('Use a PNG, JPEG or WebP picture.');
+    expect(q('.ds-look__error')?.textContent?.trim()).toBe('Use a PNG, JPEG or WebP picture.');
     const big = mk([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'big.png');
     Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
     await drop(big);
-    expect(q('[role="alert"]')?.textContent).toBe('This picture is over 10 MB. Choose a smaller one.');
+    expect(q('.ds-look__error')?.textContent?.trim()).toBe('This picture is over 10 MB. Choose a smaller one.');
     await drop(mk([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0], 'ok.png'));
-    expect(q('.look-crop-frame')).not.toBeNull();
+    expect(frame()).not.toBeNull();
   });
   it('Remove picture is deferred to Save, then deletes the file and turns the picture off', async () => {
     await open(slot({ entry: { icon: 'code', picture: true }, picture: { exists: true, valid: true, stamp: '1-1' } }));
@@ -406,12 +377,22 @@ describe('picture tab', () => {
     expect(coa.removePicture).toHaveBeenCalledWith('o', dept);
     expect(coa.saveLook.mock.calls[0][2]).toEqual({ icon: 'code' });
   });
-  it('the circle mask is on for the CEO', async () => {
-    await open(slot(), { kind: 'cos' }, 'Ada');
+  it('Use this picture turns a stored but unused picture back on', async () => {
+    await open(slot({ entry: { icon: 'code' }, picture: { exists: true, valid: true, stamp: '1-1' } }));
     await goTab('Picture');
-    await click(byText('Choose a picture'));
-    await settle();
-    expect(q('.look-crop-frame')?.className).toContain('circle');
+    await click(byText('Use this picture'));
+    await click(save());
+    expect(coa.saveLook.mock.calls[0][2]).toEqual({ icon: 'code', picture: true });
+  });
+  it('the circle mask is on for the chief of staff, off for a department', async () => {
+    await open(slot(), { kind: 'cos' }, 'Ada');
+    await choose();
+    expect(frame()?.className).toContain('is-circle');
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await open();
+    await choose();
+    expect(frame()?.className).not.toContain('is-circle');
   });
 });
 
@@ -419,7 +400,7 @@ describe('saving', () => {
   it('sends the entry with expected = the stored entry, then reports and closes', async () => {
     const entry = { icon: 'code', colour: 'blue' };
     await open(slot({ entry }));
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(save());
     expect(coa.saveLook).toHaveBeenCalledWith('o', dept, { icon: 'users', colour: 'blue' }, { expected: entry, force: false });
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -428,9 +409,10 @@ describe('saving', () => {
   it('on a conflict shows the question; Keep mine saves again with force', async () => {
     coa.saveLook.mockResolvedValueOnce({ ok: false, error: 'conflict', current: { icon: 'wrench' } });
     await open();
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(save());
-    expect(q('.look-conflict')?.textContent).toContain('This look was changed elsewhere. Keep yours or use the new one?');
+    expect(q('[role="alert"]')?.textContent).toContain('This look was changed elsewhere');
+    expect(q('[role="alert"]')?.textContent).toContain('Keep yours or use the new one?');
     expect(onClose).not.toHaveBeenCalled();
     await click(byText('Keep mine'));
     expect(coa.saveLook).toHaveBeenCalledTimes(2);
@@ -440,21 +422,21 @@ describe('saving', () => {
   it('on a conflict, Use the new one reloads the draft from the current entry and writes nothing more', async () => {
     coa.saveLook.mockResolvedValueOnce({ ok: false, error: 'conflict', current: { icon: 'wrench', colour: 'plum' } });
     await open();
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(save());
     await click(byText('Use the new one'));
-    expect(q('.look-conflict')).toBeNull();
+    expect(byText('Keep mine')).toBeUndefined();
     expect(coa.saveLook).toHaveBeenCalledTimes(1);
-    expect(q('.look-suggested [aria-label="wrench"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(icon('wrench').getAttribute('aria-checked')).toBe('true');
     expect(save().disabled).toBe(true);
-    await click(q('.look-suggested [aria-label="users"]')!);
+    await click(all('[role="radiogroup"][aria-label="Suggested"] [aria-label="users"]')[0]);
     await click(save());
     expect(coa.saveLook.mock.calls[1][3]).toEqual({ expected: { icon: 'wrench', colour: 'plum' }, force: false });
   });
   it('Reset sets the default, shows the picture line, and Save calls resetLook (no saveLook)', async () => {
     const entry = { icon: 'code', picture: true };
     await open(slot({ entry, picture: { exists: true, valid: true, stamp: '1-1' }, roleDefault: { icon: 'scale', colour: 'steel' } }));
-    expect(q('.look-reset-note')?.textContent).toBe('The picture is deleted too.');
+    expect(all('.ds-look__note').some((n) => n.textContent === 'The picture is deleted too.')).toBe(true);
     await click(byText('Reset to default'));
     expect(save().disabled).toBe(false);
     expect(writes().every((f) => f.mock.calls.length === 0)).toBe(true);
@@ -467,28 +449,28 @@ describe('saving', () => {
     await open();
     await click(byText('Reset to default'));
     expect(save().disabled).toBe(true);
-    expect(q('.look-reset-note')).toBeNull();
+    expect(all('.ds-look__note').some((n) => n.textContent === 'The picture is deleted too.')).toBe(false);
   });
-  it('a failed picture write keeps the modal open and the draft, with the message in place', async () => {
+  it('a failed picture write keeps the dialog open and the draft, with the message in place', async () => {
     coa.savePicture.mockResolvedValueOnce({ ok: false, error: 'writeFailed' });
     await open();
     await goTab('Picture');
     await click(byText('Choose a picture'));
     await settle();
     await click(save());
-    expect(q('[role="alert"]')?.textContent).toBe('Could not save in the org folder. Check that it is not read-only and try again.');
+    expect(all('[role="alert"]').map((a) => a.textContent).join(' ')).toContain('Could not save in the org folder. Check that it is not read-only and try again.');
     expect(onClose).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(coa.saveLook).not.toHaveBeenCalled();
-    expect(q('.look-crop-frame')).not.toBeNull();
+    expect(frame()).not.toBeNull();
     expect(save().disabled).toBe(false);
   });
-  it('a failed entry write keeps the modal open too', async () => {
+  it('a failed entry write keeps the dialog open too', async () => {
     coa.saveLook.mockResolvedValueOnce({ ok: false, error: 'fileProblem' });
     await open();
-    await click(q('[aria-label="users"]')!);
+    await click(icon('users'));
     await click(save());
-    expect(q('[role="alert"]')?.textContent).toContain('Ask the chief of staff to fix');
+    expect(all('[role="alert"]').map((a) => a.textContent).join(' ')).toContain('Ask the chief of staff to fix');
     expect(onClose).not.toHaveBeenCalled();
   });
 });

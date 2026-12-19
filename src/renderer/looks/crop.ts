@@ -1,4 +1,4 @@
-// The crop of a picture (pure): geometry, limits and the checks on a source file. The canvas export is in `look-image.ts`.
+// The limits of a look picture (pure) and the checks on a source file. The crop geometry is the design system's (`cropRect`); the canvas export is in `look-image.ts`.
 import { hasImageMagic } from '../../shared/images';
 import type { ImageMediaType } from '../../shared/types';
 
@@ -8,59 +8,8 @@ export const PICTURE_SIZE = 256;
 export const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 /** The stored PNG is at most this size. */
 export const MAX_STORED_BYTES = 1024 * 1024;
-export const MIN_ZOOM = 1;
+/** The largest crop zoom. */
 export const MAX_ZOOM = 4;
-/** The crop frame on screen, in px. */
-export const FRAME_PX = 240;
-/** Arrow keys move the picture this many screen px. */
-export const KEY_STEP_PX = 4;
-export const KEY_ZOOM_STEP = 0.1;
-
-/** The crop: `zoom` 1 to 4, `cx` and `cy` the centre of the visible square in source px. */
-export interface CropState {
-  zoom: number;
-  cx: number;
-  cy: number;
-}
-
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
-
-/** Centred, zoom 1: the square of the short side ("cover"). */
-export const initialCrop = (w: number, h: number): CropState => ({ zoom: MIN_ZOOM, cx: w / 2, cy: h / 2 });
-
-/** Side in source px of the visible square. */
-export const visibleSide = (w: number, h: number, zoom: number): number => Math.min(w, h) / clamp(zoom, MIN_ZOOM, MAX_ZOOM);
-
-/** Keeps the zoom in range and the visible square inside the image. */
-export function clampCrop(w: number, h: number, c: CropState): CropState {
-  const zoom = clamp(c.zoom, MIN_ZOOM, MAX_ZOOM);
-  const side = visibleSide(w, h, zoom);
-  return { zoom, cx: clamp(c.cx, side / 2, w - side / 2), cy: clamp(c.cy, side / 2, h - side / 2) };
-}
-
-/** The source square to draw: top-left corner and side, in source px. */
-export function cropRect(w: number, h: number, c: CropState): { sx: number; sy: number; side: number } {
-  const k = clampCrop(w, h, c);
-  const side = visibleSide(w, h, k.zoom);
-  return { sx: k.cx - side / 2, sy: k.cy - side / 2, side };
-}
-
-/** Moves the picture by `dx`, `dy` screen px inside a frame of `frame` px (the picture follows the pointer). */
-export function panBy(w: number, h: number, c: CropState, dx: number, dy: number, frame = FRAME_PX): CropState {
-  const side = visibleSide(w, h, c.zoom);
-  const per = side / frame;
-  return clampCrop(w, h, { ...c, cx: c.cx - dx * per, cy: c.cy - dy * per });
-}
-
-/** Sets the zoom, keeping the centre (and so the visible square inside the image). */
-export const zoomTo = (w: number, h: number, c: CropState, zoom: number): CropState => clampCrop(w, h, { ...c, zoom });
-
-/** Where the whole image sits inside the frame (px, relative to the frame) so that the crop square fills it. */
-export function displayRect(w: number, h: number, c: CropState, frame = FRAME_PX): { left: number; top: number; width: number; height: number } {
-  const { sx, sy, side } = cropRect(w, h, c);
-  const scale = frame / side;
-  return { left: -sx * scale, top: -sy * scale, width: w * scale, height: h * scale };
-}
 
 /** A source with a short side under 256 px is accepted with a note. */
 export const isSmallPicture = (w: number, h: number): boolean => Math.min(w, h) < PICTURE_SIZE;

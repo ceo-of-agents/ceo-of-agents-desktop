@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WaitingCard } from '../../src/renderer/WaitingCard';
+import { WaitingItemCard } from '../../src/renderer/WaitingCard';
 import { WaitingFocus } from '../../src/renderer/WaitingFocus';
 import { itemOwnerView } from '../../src/renderer/item-owner';
 import { pendingStore } from '../../src/renderer/pending-send';
@@ -39,38 +39,45 @@ afterEach(() => {
 
 const card = (item: WaitingItem) =>
   act(() =>
-    root.render(<WaitingCard item={item} orgId="o1" cosName="Ada" expanded={false} onToggleExpanded={() => undefined} leaving={false} onAnswer={() => undefined} onOpen={() => undefined} owner={ownerOf(item)} />),
+    root.render(<WaitingItemCard item={item} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} onOpen={() => undefined} owner={ownerOf(item)} />),
   );
 
-describe('WaitingCard owner avatar', () => {
+const avatarOf = (root: ParentNode, scope: string) => root.querySelector(`${scope} .ds-avatar`);
+
+describe('WaitingItemCard owner avatar', () => {
   it('shows the department for a decision it proposed, first in the header', () => {
     card(decision('engineering'));
-    const av = host.querySelector('.w-head .look-avatar.s20')!;
-    expect(av.getAttribute('aria-label')).toBe('Max');
-    expect(host.querySelector('.w-head')!.firstElementChild).toBe(host.querySelector('.w-head .look-avatar'));
-    expect(host.querySelector('button.look-avatar')).toBeNull();
+    const head = host.querySelector('.ds-waiting-card__head')!;
+    expect(head.firstElementChild).toBe(avatarOf(host, '.ds-waiting-card__head'));
+    expect(head.firstElementChild?.className).toContain('department');
+    expect(head.querySelector('button.ds-avatar')).toBeNull();
   });
   it('shows the chief of staff for cos', () => {
     card(decision('cos'));
-    expect(host.querySelector('.w-head [aria-label="Ada"]')).not.toBeNull();
-    expect(host.querySelector('.w-head .look-avatar.ci')).not.toBeNull();
+    expect(avatarOf(host, '.ds-waiting-card__head')?.className).toContain('cos');
   });
-  it('shows none for an action item, an unknown id or an agent name', () => {
-    card(decision('engineering', 'A'));
-    expect(host.querySelector('.look-avatar')).toBeNull();
-    card(decision('finance'));
-    expect(host.querySelector('.look-avatar')).toBeNull();
-    card(decision('max'));
-    expect(host.querySelector('.look-avatar')).toBeNull();
+  it('falls back to the chief of staff, who holds the list, for an action item, an unknown id or an agent name', () => {
+    for (const d of [decision('engineering', 'A'), decision('finance'), decision('max')]) {
+      card(d);
+      expect(avatarOf(host, '.ds-waiting-card__head')?.className).toContain('cos');
+    }
   });
 });
 
 describe('WaitingFocus owner avatar', () => {
-  it('shows it in the meta row of the slide, and none without an owner', () => {
+  it('shows it in the meta row of the slide', () => {
     act(() => root.render(<WaitingFocus open orgId="owner-1" items={[decision('engineering')]} onClose={() => undefined} onReply={() => undefined} ownerOf={ownerOf} />));
-    expect(host.querySelector('.fv-meta .look-avatar.s20')).not.toBeNull();
-    expect(host.querySelector('.fv-meta [aria-label="Max"]')).not.toBeNull();
+    expect(avatarOf(document, '.ds-focus-view__meta')?.className).toContain('department');
     act(() => root.render(<WaitingFocus open orgId="owner-2" items={[decision('finance')]} onClose={() => undefined} onReply={() => undefined} ownerOf={ownerOf} />));
-    expect(host.querySelector('.fv-meta .look-avatar')).toBeNull();
+    expect(avatarOf(document, '.ds-focus-view__meta')?.className).toContain('cos');
+  });
+  it('renders no primary button for any action (Approve, Done, Answer)', () => {
+    const approve: WaitingItem = { ...decision('engineering'), code: 'ACME-A1', kind: 'A', action: 'ok' };
+    const task: WaitingItem = { ...decision('engineering'), code: 'ACME-A2', kind: 'A', action: 'do' };
+    for (const [i, item] of [approve, task, decision('engineering')].entries()) {
+      act(() => root.render(<WaitingFocus open orgId={`prim-${i}`} items={[item]} onClose={() => undefined} onReply={() => undefined} ownerOf={ownerOf} />));
+      expect(document.querySelectorAll('.ds-focus-view__actions button').length).toBeGreaterThan(0);
+      expect(document.querySelectorAll('.ds-button--primary')).toHaveLength(0);
+    }
   });
 });

@@ -4,6 +4,7 @@ import { InlineMarkdown } from '../../src/renderer/Markdown';
 import { stripMarkdown } from '../../src/renderer/markdown-safety';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import type { WaitingItem } from '../../src/shared/types';
+import { heldOf } from './held';
 
 const inline = (md: string, noLinks = false) => renderToStaticMarkup(<InlineMarkdown text={md} noLinks={noLinks} />);
 
@@ -89,25 +90,26 @@ describe('SidePanel with Markdown lines', () => {
       busyTabIds={[]}
       cosBusy={false}
       cosTurnStartedAt={null}
-      hidden={false}
       onAnswer={() => undefined}
       onChat={() => undefined}
       onOpenChart={() => undefined}
-      looks={{}}
+      held={heldOf('o', [{ id: 'e', agent: 'max', persona: 'Max', role: '**Eng**' } as never])}
       revealWaiting={0}
     />,
     );
   });
-  it('shows no Markdown markers in text', () => {
+  it('shows no Markdown markers in text and draws the title as inline Markdown (strong, code, link)', () => {
     const visible = html.replace(/<[^>]*>/g, '');
     expect(visible).not.toMatch(/\*\*|`|\]\(/);
-    expect(html).toContain('<strong>one</strong>');
-    expect(html).toContain('<code>state.md</code>');
-    expect(html).toContain('<strong>Eng</strong>');
+    expect(visible).toContain('Pick one for state.md see doc');
+    expect(html).toContain('ds-markdown--inline');
+    expect(html).toMatch(/<strong>one<\/strong>/);
+    expect(html).toMatch(/<code>state\.md<\/code>/);
+    expect(html).toContain('Eng');
   });
   it('keeps the option label of a button plain and buttons free of links', () => {
     const buttons = html.match(/<button[^>]*>.*?<\/button>/g) ?? [];
     for (const b of buttons) expect(b).not.toContain('<a ');
-    expect(html).toContain('aria-label="a · Ship now with notes"');
+    expect(html).toContain('Ship now with notes');
   });
 });

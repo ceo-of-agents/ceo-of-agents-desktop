@@ -1,75 +1,50 @@
-// Small pieces the Skills view shares: chips (always text plus an icon or shape, never colour alone), the org tile, the role avatar.
-import type { ComponentType } from 'react';
-import { BadgeCheck, CircleAlert, FileWarning, GitFork, Hourglass, ShieldAlert, ShieldCheck, ShieldX, TriangleAlert, User, type IconProps } from '../icons';
-import { LooksContext } from '../look-context';
-import { LookAvatar } from '../LookAvatar';
-import { OrgIconOrInitials } from '../OrgIcon';
+// Small pieces the Skills view shares: the chips of a skill (always words, with an icon where the status needs one), the org tile, the role avatar.
+import { Avatar, type AvatarProps, type IconName, type SkillsRowChip } from '@ceo-of-agents/design-system';
+import { useDsAvatars } from '../ds-avatar';
+import { OrgAvatar } from '../OrgIcon';
 import { t } from '../../shared/strings';
-import { checkChip, forkMarkers, type ChipIcon, type ForkMarker, type OrgData, type RoleInfo, type SkillItem } from './skills-logic';
-
-const CHIP_ICONS: Record<ChipIcon, ComponentType<IconProps>> = {
-  user: User,
-  'badge-check': BadgeCheck,
-  'shield-alert': ShieldAlert,
-  hourglass: Hourglass,
-  'shield-check': ShieldCheck,
-  'shield-x': ShieldX,
-};
+import { checkChip, forkMarkers, type ChipIcon, type ChipTone, type ForkMarker, type OrgData, type RoleInfo, type SkillItem } from './skills-logic';
 
 /** The org's icon (or its initials) as a 20 px tile. */
 export function OrgTile({ org }: { org: Pick<OrgData, 'id' | 'name' | 'iconStamp'> }) {
-  return (
-    <span className="skills-org-tile" aria-hidden="true">
-      <OrgIconOrInitials orgId={org.id} iconStamp={org.iconStamp} name={org.name} />
-    </span>
-  );
+  return <OrgAvatar orgId={org.id} iconStamp={org.iconStamp} name={org.name} size={20} />;
 }
 
-/** A role's look as a plain 20 px avatar (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
-export function RoleAvatar({ role }: { role: RoleInfo }) {
-  return (
-    <LooksContext.Provider value={{ orgId: role.orgId, openLook: null }}>
-      <LookAvatar look={role.look} name={role.name} size={20} target={role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }} plain />
-    </LooksContext.Provider>
-  );
+/** A role's look as an avatar, 20 px by default (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
+export function RoleAvatar({ role, size = 20 }: { role: RoleInfo; size?: AvatarProps['size'] }) {
+  const avatar = useDsAvatars(null, [{ id: 'role', orgId: role.orgId, target: role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }, look: role.look, name: role.name }]).role;
+  return <Avatar {...avatar} size={size} decorative />;
 }
 
-export function Chip({ tone = 'muted', icon, label, className }: { tone?: string; icon?: ComponentType<IconProps> | null; label: string; className?: string }) {
-  const Icon = icon;
-  return (
-    <span className={`skills-chip tone-${tone}${className ? ` ${className}` : ''}`}>
-      {Icon && <Icon size={12} />}
-      {label}
-    </span>
-  );
+// The design system draws neutral chips with an icon where the app used a tinted one: only "needs a check" and "problem" keep a tone.
+const CHIP_ICONS: Record<ChipIcon, IconName | undefined> = {
+  user: undefined,
+  'badge-check': 'check',
+  'shield-alert': 'shield-alert',
+  hourglass: 'hourglass',
+  'shield-check': 'check',
+  'shield-x': 'alert',
+};
+const CHIP_TONES: Record<ChipTone, SkillsRowChip['tone']> = { muted: 'neutral', ok: 'neutral', degraded: 'neutral', attention: 'warning', error: 'danger' };
+
+function markerChip(m: ForkMarker): SkillsRowChip {
+  if (m.kind === 'adapted') return { label: m.label, icon: 'git-fork' };
+  if (m.kind === 'needsCheck' || m.kind === 'pluginFiles') return { label: m.label, tone: 'warning', icon: 'alert' };
+  return { label: m.label };
 }
 
-function MarkerView({ m }: { m: ForkMarker }) {
-  if (m.kind === 'adapted') return <Chip icon={GitFork} label={m.label} className="fork" />;
-  if (m.kind === 'needsCheck') return <Chip tone="attention" icon={TriangleAlert} label={m.label} className="fork" />;
-  if (m.kind === 'pluginFiles') return <Chip tone="attention" icon={FileWarning} label={m.label} className="fork" />;
-  return (
-    <span className="skills-chip fork tone-text">
-      <span className="skills-dot" aria-hidden="true" />
-      {m.label}
-    </span>
-  );
-}
-
-/** Source chip, check chip, fork markers, "same name" and problem chips of a skill. */
-export function SkillChips({ item }: { item: SkillItem }) {
+/** Source chip, check chip, fork markers, "same name" and problem chips of a skill, as the design system's row chips. */
+export function skillChips(item: SkillItem): SkillsRowChip[] {
   const check = checkChip(item);
-  const markers = forkMarkers(item.copy?.fork);
   const same = item.skill.sameNameIn;
-  return (
-    <span className="skills-chips">
-      <Chip label={item.source.label} className="source" />
-      {check && <Chip tone={check.tone} icon={CHIP_ICONS[check.icon]} label={check.label} className="check" />}
-      {markers.map((m) => (
-        <MarkerView key={m.kind} m={m} />
-      ))}
-      {same && <Chip label={t('skills.sameName', { source: t(same === 'personal' ? 'skills.filter.src.personal' : 'skills.filter.src.computer') })} className="same" />}
-      {item.skill.problems.length > 0 && <Chip tone="error" icon={CircleAlert} label={t('skills.chip.problem')} className="problem" />}
-    </span>
-  );
+  return [
+    { label: item.source.label },
+    ...(check ? [{ label: check.label, tone: CHIP_TONES[check.tone], icon: CHIP_ICONS[check.icon] }] : []),
+    ...forkMarkers(item.copy?.fork).map(markerChip),
+    ...(same ? [{ label: t('skills.sameName', { source: t(same === 'personal' ? 'skills.filter.src.personal' : 'skills.filter.src.computer') }) }] : []),
+    ...(item.skill.problems.length > 0 ? [{ label: t('skills.chip.problem'), tone: 'danger' as const, icon: 'alert' as const }] : []),
+  ];
 }
+
+/** Chip of a fork marker, for the role panel's assigned rows. */
+export const markerChips = (markers: ForkMarker[]): SkillsRowChip[] => markers.map(markerChip);

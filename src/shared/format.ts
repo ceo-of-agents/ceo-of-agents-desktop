@@ -19,6 +19,16 @@ export function formatDate(d: Date, locale: string = intlLocale()): string {
   return formatDayMonth(d, 'short', true, locale);
 }
 
+/** "14 December 2026" (the month in full). */
+export function formatDateLong(d: Date, locale: string = intlLocale()): string {
+  return formatDayMonth(d, 'long', true, locale);
+}
+
+/** "14 December 2026, 09:30" (a 24-hour clock, as a stamp reads). */
+export function formatDateLongTime(d: Date, locale: string = intlLocale()): string {
+  return t('format.dateTime', { date: formatDateLong(d, locale), time: formatTime24(d, locale) });
+}
+
 /** "Monday, 14 December". */
 export function formatWeekdayDayMonth(d: Date, locale: string = intlLocale()): string {
   return t('format.weekdayDayMonth', { weekday: d.toLocaleDateString(locale, { weekday: 'long' }), day: d.getDate(), month: monthName(d.getMonth(), 'long', locale) });

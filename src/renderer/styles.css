@@ -1,4 +1,8 @@
 /* Entry file: esbuild bundles these into dist/renderer/styles.css (scripts/build.mjs). */
+/* Design system foundation first (fonts, tokens, base styles), then the app's own layers on top. */
+@import '@ceo-of-agents/design-system/fonts.css';
+@import '@ceo-of-agents/design-system/tokens.css';
+@import '@ceo-of-agents/design-system/styles.css';
 @import './styles/tokens.css';
 @import './styles/base.css';
 @import './styles/controls.css';
@@ -8,12 +12,7 @@
 @import './styles/timeline.css';
 @import './styles/panel.css';
 @import './styles/org-chart.css';
-@import './styles/look.css';
-@import './styles/dispatch.css';
 @import './styles/overlays.css';
-@import './styles/focus.css';
 @import './styles/settings.css';
 @import './styles/create-org.css';
-@import './styles/look-modal.css';
 @import './styles/skills.css';
-@import './styles/skills-role.css';

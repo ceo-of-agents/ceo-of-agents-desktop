@@ -4,7 +4,7 @@ import { percent, resetTime, usageLevel, windowLabel, windowShort, type PlanUsag
 
 export interface UsageChip {
   key: string;
-  /** "Session 13% · 2 h 5 min"; no countdown when the reset time is unknown or has passed ("Session ?%"). */
+  /** "Session 13%, 2 h 5 min"; no countdown when the reset time is unknown or has passed ("Session ?%"). */
   text: string;
   level: UsageLevel;
 }

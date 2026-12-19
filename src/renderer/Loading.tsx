@@ -1,43 +1,21 @@
+import { LoadingView } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
-import { InlineMarkdown } from './Markdown';
-import { stripMarkdown } from './markdown-safety';
-import { useDelayed } from './ui/hooks';
+import { DELAY_LOADER_MS } from './ui/timers';
 
-/** Loading an org (7): the layout stays; static placeholders (no shimmer) show after 300 ms, so a quick load never flashes them. */
-export function Loading({ name }: { name?: string }) {
-  const show = useDelayed(true);
+/** Loading an org (7): the layout stays; the package's skeleton shapes show after the loader delay, so a quick load never flashes them. This is the centre column; the top bar and the side panel's placeholders are the frame's other slots. `showMark`: the first load of the app draws the logo mark above the shapes. */
+export function Loading({ showMark = false }: { showMark?: boolean }) {
   return (
-    <>
-      <header className="topbar">
-        {name && (
-          <h2 title={stripMarkdown(name)}>
-            <InlineMarkdown text={name} noLinks />
-          </h2>
-        )}
-      </header>
-      <div className="org-body" role="status" aria-busy="true" aria-label={t('loading')}>
-        <div className="center-col">
-          <div className="ph-thread">
-            {show && (
-              <>
-                <span className="ph-bar" style={{ width: '60%' }} />
-                <span className="ph-bar" style={{ width: '80%' }} />
-                <span className="ph-bar" style={{ width: '40%' }} />
-              </>
-            )}
-          </div>
-        </div>
-        <div className="panel-shell">
-          <div className="side-panel">
-            {show && (
-              <>
-                <span className="ph-card" />
-                <span className="ph-card" />
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </>
+    <div className="loading-slot">
+      <LoadingView layout="thread" label={t('loading')} showMark={showMark} delayMs={DELAY_LOADER_MS} />
+    </div>
+  );
+}
+
+/** The side panel's placeholders while an org loads (the centre column already says "Loading"). */
+export function LoadingSide() {
+  return (
+    <div className="loading-side" aria-hidden="true">
+      <LoadingView layout="side-panel" label={t('loading')} delayMs={DELAY_LOADER_MS} />
+    </div>
   );
 }

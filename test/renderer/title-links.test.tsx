@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { coaUrlTransform, parseCoaHref } from '../../src/renderer/item-codes';
 import { ItemCodeContext, Markdown } from '../../src/renderer/Markdown';
 import { DecisionView } from '../../src/renderer/DecisionView';
-import { WaitingCard } from '../../src/renderer/WaitingCard';
-import { SlideContent } from '../../src/renderer/WaitingFocus';
+import { WaitingItemCard } from '../../src/renderer/WaitingCard';
 import type { CoaApi, WaitingItem } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -86,6 +85,7 @@ describe('title links in assistant messages', () => {
     expect(buttons()).toHaveLength(1);
     expect(b.textContent).toBe('Merge the login fix');
     expect(b.getAttribute('aria-label')).toBeNull();
+    expect(b.getAttribute('title')).toBeNull();
     expect(host.textContent).toBe('Please check Merge the login fix soon.');
     expect(host.textContent).not.toContain('ACME-A2');
     expect(host.querySelector('a')).toBeNull();
@@ -122,10 +122,30 @@ describe('title links in assistant messages', () => {
     }
   });
   it('plain codes in older messages keep working as before', () => {
-    chat('Old: ACME-A5 and `ACME-D6`.');
-    expect(buttons().map((b) => b.textContent)).toEqual(['ACME-A5', 'ACME-D6']);
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision, titles: new Map([['ACME-A5', 'Launch the beta']]) }}>
+        <Markdown text={'Old: ACME-A5 and `ACME-A5` and ACME-D6.'} itemCodes />
+      </ItemCodeContext.Provider>,
+    );
+    expect(buttons().map((b) => b.textContent)).toEqual(['Launch the beta', 'Launch the beta']);
+    expect(host.textContent).toBe('Old: Launch the beta and Launch the beta and an item.');
+    expect(host.innerHTML).not.toMatch(/ACME-/);
     click(buttons()[0]);
-    expect(onOpen).toHaveBeenCalledWith('ACME-A5');
+    expect(onOpen).toHaveBeenCalledWith('ACME-A5', 'Launch the beta');
+  });
+  it('a bare code with no matching item shows a neutral word, no code, no button', () => {
+    chat('Old: ACME-A5.');
+    expect(buttons()).toHaveLength(0);
+    expect(host.textContent).toBe('Old: an item.');
+  });
+  it('a title link with no text shows the item title, or a neutral word; no code in text, tooltip or label', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision, titles: new Map([['ACME-A5', 'Launch the beta']]) }}>
+        <Markdown text={'[](coa:item/ACME-A5) [](coa:item/ACME-A9) [](coa:decision/0002)'} itemCodes />
+      </ItemCodeContext.Provider>,
+    );
+    expect(buttons().map((b) => b.textContent)).toEqual(['Launch the beta', 'an item', 'a decision']);
+    expect(host.innerHTML).not.toMatch(/ACME-|0002/);
   });
   it('an https link still opens in the browser, next to title links', () => {
     chat('[Docs](https://example.com/x) and [Item](coa:item/ACME-A1)');
@@ -171,46 +191,42 @@ const item = (patch: Partial<WaitingItem> = {}): WaitingItem => ({ code: 'ACME-A
 
 describe('pending cards show the title', () => {
   const card = (i: WaitingItem, onOpen?: (c: string) => void) =>
-    render(<WaitingCard item={i} orgId="o1" cosName="Ada" expanded={false} onToggleExpanded={() => undefined} leaving={false} onAnswer={() => undefined} onOpen={onOpen} />);
+    render(<WaitingItemCard item={i} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} onOpen={onOpen} />);
 
-  it('with a title: the title is the card heading, the code a small tag, the text below', () => {
+  it('with a title: the title is the card heading, the text below, no item code', () => {
     card(item({ title: 'Merge the login fix' }), () => undefined);
-    const h = host.querySelector('.w-title')!;
-    expect(h.textContent).toBe('Merge the login fix');
-    expect(host.querySelector('.w-head .code')?.textContent).toBe('ACME-A2');
-    expect(host.querySelector('.item-text')?.textContent).toContain('Merge PR 4');
+    expect(host.querySelector('.ds-waiting-card__title')?.textContent).toBe('Merge the login fix');
+    expect(host.querySelector('.ds-waiting-card__body')?.textContent).toContain('Merge PR 4');
+    expect(host.textContent).not.toContain('ACME-A2');
   });
   it('a title with no text left shows no empty text block', () => {
     card(item({ title: 'Call the bank', text: '' }));
-    expect(host.querySelector('.w-title')?.textContent).toBe('Call the bank');
-    expect(host.querySelector('.item-text')).toBeNull();
+    expect(host.querySelector('.ds-waiting-card__title')?.textContent).toBe('Call the bank');
+    expect(host.querySelector('.ds-waiting-card__body')).toBeNull();
   });
   it('a title is plain text, never Markdown or HTML', () => {
     card(item({ title: '<b>x</b> `y`' }));
-    expect(host.querySelector('.w-title')?.textContent).toBe('<b>x</b> `y`');
-    expect(host.querySelector('.w-title b')).toBeNull();
+    expect(host.querySelector('.ds-waiting-card__title')?.textContent).toBe('<b>x</b> y');
+    expect(host.querySelector('.ds-waiting-card__title b')).toBeNull();
   });
-  it('without a title: unchanged, no heading', () => {
+  it('inside an item-code context, item and decision links in the text are reference buttons', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision }}>
+        <WaitingItemCard item={item({ text: 'Settle [the store copy](coa:item/ACME-A5) and [the beta price](coa:decision/12).' })} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} />
+      </ItemCodeContext.Provider>,
+    );
+    const labels = buttons().map((b) => b.textContent);
+    expect(labels).toContain('the store copy');
+    expect(labels).toContain('the beta price');
+    click(buttons().find((b) => b.textContent === 'the store copy')!);
+    expect(onOpen).toHaveBeenCalledWith('ACME-A5', 'the store copy');
+    click(buttons().find((b) => b.textContent === 'the beta price')!);
+    expect(onOpenDecision).toHaveBeenCalledWith('12', 'the beta price');
+  });
+  it('without a title: the text is the heading', () => {
     card(item());
-    expect(host.querySelector('.w-title')).toBeNull();
-    expect(host.querySelector('.item-text')?.textContent).toContain('Merge PR 4');
-    expect(host.querySelector('.w-head .code')?.textContent).toBe('ACME-A2');
-  });
-  it('a child card shows its title too', () => {
-    card(item({ code: 'ACME-A3', parent: 'ACME-A1', title: 'Send the invoice' }));
-    expect(host.querySelector('.item.child .w-title')?.textContent).toBe('Send the invoice');
-  });
-});
-
-describe('focus slides show the title large', () => {
-  it('title as heading, code as a small tag; without a title unchanged', () => {
-    render(<SlideContent item={item({ title: 'Merge the login fix' })} childCount={0} />);
-    expect(host.querySelector('h2.fv-title')?.textContent).toBe('Merge the login fix');
-    expect(host.querySelector('code.fv-code.tag')?.textContent).toBe('ACME-A2');
-    expect(host.querySelector('.fv-text')?.textContent).toContain('Merge PR 4');
-    render(<SlideContent item={item()} childCount={0} />);
-    expect(host.querySelector('.fv-title')).toBeNull();
-    expect(host.querySelector('code.fv-code')?.className).toBe('fv-code');
+    expect(host.querySelector('.ds-waiting-card__title')?.textContent).toContain('Merge PR 4');
+    expect(host.querySelector('.ds-waiting-card__body')).toBeNull();
   });
 });
 
@@ -219,15 +235,16 @@ describe('the decision dialog', () => {
   it('shows the title, the Summary, the body as safe Markdown, and never the number', () => {
     render(<DecisionView record={record} open onClose={() => undefined} />);
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.getAttribute('aria-label')).toBe('Flat price for the beta');
+    const nameId = dialog.getAttribute('aria-labelledby');
+    expect(nameId && document.getElementById(nameId)?.textContent).toBe('Flat price for the beta');
     expect(dialog.querySelector('h2')?.textContent).toBe('Flat price for the beta');
-    expect(dialog.querySelector('.dv-summary')?.textContent).toBe('One flat price.');
-    expect(dialog.querySelector('h2.md, .iv-body h2')?.textContent).toBe('Context');
-    expect(dialog.querySelector('.iv-body b')).toBeNull();
+    expect(dialog.textContent).toContain('One flat price.');
+    expect(Array.from(dialog.querySelectorAll('h3, h2')).map((h) => h.textContent)).toContain('Context');
+    expect(dialog.querySelector('b')).toBeNull();
     expect(dialog.textContent).not.toContain('0002');
   });
   it('shows no Summary line for an old record without one', () => {
     render(<DecisionView record={{ ...record, summary: null }} open onClose={() => undefined} />);
-    expect(document.querySelector('.dv-summary')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('One flat price.');
   });
 });

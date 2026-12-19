@@ -3,11 +3,13 @@
 //   SHOTS         output folder for the PNGs
 //   SHOTS_DIST    folder with the built app (dist/) and the harness bundles (dist/shots/)
 //   SHOTS_SCENES  comma-separated scene names (empty: all)
+//   SHOTS_WIDTH   window width for scenes that set none (default 1280)
 //   REDUCED=1     emulate prefers-reduced-motion: reduce (files get a "-reduced" suffix)
 //   (a scene may set `now` (the page clock, set by preload.ts) and `storage` (localStorage entries, set here); see scenes.ts)
 //   SHOTS_SCALE   device scale factor (default 1; the shared media screenshots use 2). An offscreen window ignores the
 //                 Chromium scale switch, so a scale above 1 is set with the DevTools device metrics override and the
 //                 frames are taken with Page.captureScreenshot (see grab).
+//   SHOTS_WIDTH   window width in CSS px (default 1280); when set, the files get a "-<width>" suffix (name-960.png)
 //   SHOTS_FRAMES=1  scenes with a `record` setting write raw frames (15 fps) instead of one PNG; see recordScene
 //   (the encoder that turns them into GIF and MP4 is encode.mjs)
 const { app, BrowserWindow, nativeImage } = require('electron');
@@ -20,7 +22,9 @@ const SCALE = Number(process.env.SHOTS_SCALE || '1');
 if (!(SCALE >= 1 && SCALE <= 3)) throw new Error('SHOTS_SCALE must be a number from 1 to 3');
 if (process.env.SHOTS_DISABLE_GPU !== '0') app.commandLine.appendSwitch('disable-gpu');
 
-const WIDTH = 1280;
+const WIDTH = Number(process.env.SHOTS_WIDTH || '1280');
+if (!(WIDTH >= 600 && WIDTH <= 2000)) throw new Error('SHOTS_WIDTH must be a number from 600 to 2000');
+const WIDTH_SUFFIX = process.env.SHOTS_WIDTH ? `-${WIDTH}` : '';
 const HEIGHT = 820;
 const BOOT_MS = 1500; // the app boots and the scene's events (500 ms after subscribing) have landed
 const SETTLE_MS = 900; // after the last step: transitions are 240 ms
@@ -215,8 +219,41 @@ function isBlank(image) {
   return true;
 }
 
+let currentScene = null;
+const fileSuffix = () => `${reduced ? '-reduced' : ''}${WIDTH_SUFFIX}`;
+/** Per-frame sampler (requestAnimationFrame): `script` is an expression evaluated every frame; results go to window.__samples[as]. */
+const samplerScript = (as, script, maxMs) => `(() => {
+  window.__samples = window.__samples || {};
+  const rec = window.__samples[${JSON.stringify(as)}] = { stop: false, rows: [] };
+  const t0 = performance.now();
+  const f = () => (${script});
+  const tick = () => {
+    if (rec.stop || performance.now() - t0 > ${maxMs}) return;
+    try { rec.rows.push([Math.round(performance.now() - t0), f()]); } catch (e) { rec.rows.push([Math.round(performance.now() - t0), String(e)]); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  return true;
+})()`;
+
 /** Runs one scene step in the page (see the Step type in scenes.ts). */
 async function runStep(wc, step) {
+  if (step.snap) {
+    const image = await grab(wc);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.snap}${fileSuffix()}.png`), image.toPNG());
+    return;
+  }
+  if (step.measure) {
+    const value = await wc.executeJavaScript(step.measure.script);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.measure.as}${fileSuffix()}.json`), JSON.stringify(value, null, 1));
+    return;
+  }
+  if (step.sampleStart) { await wc.executeJavaScript(samplerScript(step.sampleStart.as, step.sampleStart.script, step.sampleStart.maxMs ?? 5000)); return; }
+  if (step.sampleStop) {
+    const rows = await wc.executeJavaScript(`(() => { const r = window.__samples[${JSON.stringify(step.sampleStop)}]; r.stop = true; return r.rows; })()`);
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.sampleStop}${fileSuffix()}.json`), JSON.stringify(rows));
+    return;
+  }
   if (step.click) {
     wc.executeJavaScript(cursorPressScript).catch(() => undefined);
     await wc.executeJavaScript(clickScript(step.click));
@@ -281,6 +318,7 @@ async function recordScene(wc, scene, width, height) {
 }
 
 async function shoot(scene) {
+  currentScene = scene.name;
   const win = new BrowserWindow({
     width: scene.width ?? WIDTH, height: scene.height ?? HEIGHT, show: false, backgroundColor: '#0F172A',
     webPreferences: {
@@ -316,6 +354,10 @@ async function shoot(scene) {
     const width = scene.width ?? WIDTH;
     const height = scene.height ?? HEIGHT;
     for (const step of scene.steps) await runStep(wc, step);
+    if (scene.bootSample) {
+      const rows = await wc.executeJavaScript(`window.__samples[${JSON.stringify(scene.bootSample.as)}].rows`);
+      fs.writeFileSync(path.join(out, `${scene.name}-${scene.bootSample.as}${fileSuffix()}.json`), JSON.stringify(rows));
+    }
     // A scene with a `record` setting: the first state is what the sequence starts from, the timeline plays in real time.
     if (scene.record && framesMode) {
       const dir = await recordScene(wc, scene, Math.round(width * SCALE), Math.round(height * SCALE));
@@ -332,6 +374,8 @@ async function shoot(scene) {
     } else {
       await sleep(scene.settleMs ?? SETTLE_MS);
     }
+    // The last-state PNG of a recorded scene (the still) shows no mouse pointer.
+    if (scene.record) await wc.executeJavaScript(`(() => { const e = document.getElementById('shots-cursor'); if (e) e.style.display = 'none'; return true; })()`);
     const image = await grab(wc);
     const size = image.getSize();
     if (size.width !== Math.round(width * SCALE) || size.height !== Math.round(height * SCALE)) throw new Error(`unexpected size ${size.width}x${size.height}`);
@@ -339,7 +383,7 @@ async function shoot(scene) {
     // The shell never scrolls: the document must be exactly the window's height in every scene.
     const doc = await wc.executeJavaScript('({ scroll: document.scrollingElement.scrollHeight, inner: innerHeight })');
     if (doc.scroll > doc.inner) throw new Error(`the window scrolls: document ${doc.scroll} px in a ${doc.inner} px window`);
-    const file = path.join(out, `${scene.name}${reduced ? '-reduced' : ''}.png`);
+    const file = path.join(out, `${scene.name}${reduced ? '-reduced' : ''}${WIDTH_SUFFIX}.png`);
     fs.writeFileSync(file, image.toPNG());
     if (errors.length) console.warn(`  renderer errors in ${scene.name}: ${errors.join(' | ')}`);
     return file;
