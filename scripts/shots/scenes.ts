@@ -2675,7 +2675,7 @@ export function buildScenes(): Scene[] {
     scenes.push({
       name: 'hand2-skill-from-org',
       state: skFrom(),
-      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }, { snap: 'chart' }, { click: { selector: '.ds-org-pill', text: 'release-notes' } }, { waitFor: '.ds-skill' }, { wait: 600 }, { snap: 'detail' }, m('back', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), back: [...document.querySelectorAll('button, a')].filter((b) => /Back/i.test(b.textContent + ' ' + (b.getAttribute('aria-label') || ''))).map((b) => ({ text: b.textContent.trim(), box: R(b) })) };`), { click: { selector: 'button', text: 'Back to app' } }, { wait: 700 }, { snap: 'after-back' }, m('after', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), chat: !!document.querySelector('.ds-composer') };`)],
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }, { snap: 'chart' }, { click: { selector: '.ds-org-pill', text: 'release-notes' } }, { waitFor: '.ds-skill' }, { wait: 600 }, { snap: 'detail' }, m('back', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), back: [...document.querySelectorAll('button, a')].filter((b) => /Back/i.test(b.textContent + ' ' + (b.getAttribute('aria-label') || ''))).map((b) => ({ text: b.textContent.trim(), box: R(b) })) };`), { click: { selector: 'button', text: 'Back to ACME' } }, { wait: 700 }, { snap: 'after-back' }, m('after', `return { skillOpen: !!document.querySelector('.ds-skill'), chartOpen: !!document.querySelector('.ds-org-chart'), chat: !!document.querySelector('.ds-composer') };`)],
     });
     scenes.push({
       name: 'hand2-skills-list',
@@ -2908,6 +2908,27 @@ export function buildScenes(): Scene[] {
       const ICONS = iife(`const lead = (r) => { const kids = [...r.querySelectorAll('*')].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 0 && b.width <= 24 && b.height <= 24 && (k.querySelector('svg') || k.tagName === 'svg' || /^\\?$/.test(k.textContent.trim()) || /dot|glyph|status|mark|icon/i.test(String(k.className && k.className.baseVal !== undefined ? k.className.baseVal : k.className))); }); return kids.slice(0, 3).map((k) => { const b = R(k); return { cls: String(k.className && k.className.baseVal !== undefined ? k.className.baseVal : k.className).slice(0, 40), txt: k.textContent.trim().slice(0, 3), box: b, cy: +((b.t + b.b) / 2).toFixed(2) }; }); }; return { dispatchRows: [...document.querySelectorAll('.side-panel .ds-dispatch-row')].map((r) => { const rb = R(r); const txt = r.querySelector('.ds-dispatch-row__text'); const tb = txt && TXT(txt); return { text: r.textContent.trim().slice(0, 40), cls: r.className, row: rb, rowCy: +((rb.t + rb.b) / 2).toFixed(2), textCy: tb && +((tb.t + tb.b) / 2).toFixed(2), lead: lead(r) }; }), deptIcons: [...document.querySelectorAll('.side-panel .ds-dept-row')].map((r) => ({ text: r.textContent.trim().slice(0, 12), lead: lead(r).slice(0, 2) })), nodeQ: [...document.querySelectorAll('.ds-org-node *')].filter((e) => e.children.length === 0 && e.textContent.trim() === '?').map((e) => ({ cls: String(e.className).slice(0, 40), box: R(e) })) };`);
       scenes.push({ ...dp, name: 'hand4-dispatch-unknown', steps: [...dp.steps, { wait: 300 }, mi('icons', ICONS), { snap: 'shot' }] });
     }
+
+    // Hand test 1.0 (uncommitted): restored rows read "From the last run"; a row whose department is gone is hidden.
+    {
+      const dp = scenes.find((x) => x.name === 'dispatch-parallel')!;
+      const gone = dispatch('d9', 'ghost', 'ghost-dept', 'Ghost', 'Old task of a removed department', { state: 'unknown', lastActivityAt: ago(9 * MIN), startedAt: ago(10 * MIN) });
+      scenes.push({ ...dp, name: 'hand5-restored-rows', state: { ...dp.state, dispatches: { [ORG]: [...dp.state.dispatches![ORG], gone] } }, steps: [...dp.steps, { wait: 300 }, { snap: 'shot' }] });
+    }
+    // Hand test 1.0 (uncommitted): a skill opened from the Skills list says "All skills".
+    scenes.push({ name: 'hand5-skill-from-list', state: skFrom(), steps: [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsRow }, { wait: 600 }, { click: { selector: '.ds-skills-row__name', text: 'release-notes', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 600 }, { snap: 'detail' }] });
+    // Hand test 1.0 (uncommitted): the reply icon of an old message, hovered, with its tooltip.
+    scenes.push({
+      name: 'hand5-reply-tooltip',
+      state: base(cosThread({ entries: [
+        entry('o1', 'user', 'Which launch date did we agree on?', 3 * 24 * 60 * MIN),
+        entry('o2', 'assistant', '[Launch plan](coa:chapter/launch-plan)\n\nWe agreed on the first Tuesday of March.', 3 * 24 * 60 * MIN - MIN),
+        entry('s1', 'session', '', 2 * 24 * 60 * MIN),
+        entry('n1', 'user', 'Where are we on the onboarding flow?', 5 * MIN),
+        entry('n2', 'assistant', 'The welcome screen is ready for review.', 4 * MIN),
+      ] })),
+      steps: [{ waitFor: '.ds-chat-message' }, { wait: 600 }, { hover: { selector: '.ds-chat-message', text: 'first Tuesday' } }, { wait: 300 }, { hover: { selector: '.old-actions button[aria-label="Reply"]' } }, { wait: 1200 }, { snap: 'shot' }, m('tip', `return { tips: [...document.querySelectorAll('.ds-tooltip')].map((t) => ({ text: t.textContent, hidden: t.hidden, cls: t.className, box: R(t) })), btn: [...document.querySelectorAll('.old-actions button')].map((b) => ({ label: b.getAttribute('aria-label'), title: b.getAttribute('title'), cls: b.className })) };`)],
+    });
   }
 
   // The rail badge comes from the same parsed list as the "Waiting on you" panel (OrgManager.summaries): derive it from each scene's items.

@@ -1,6 +1,6 @@
 // The small pieces chapters add to the thread's rows: the divider above a topic's first message, the "Resumed from" line,
 // the quote of a resumed chapter, and the Copy and Reply actions of an old message.
-import { Icon, IconButton, ReplyQuotes, SystemLine } from '@ceo-of-agents/design-system';
+import { Icon, IconButton, ReplyQuotes, SystemLine, Tooltip } from '@ceo-of-agents/design-system';
 import type { Chapter } from '../shared/chapters';
 import { t } from '../shared/strings';
 import type { ResumeOf, ThreadEntry } from '../shared/types';
@@ -46,9 +46,11 @@ export function OldActions({ entry, canReply, onReply }: { entry: ThreadEntry; c
         <Icon name="copy" size={12} />
       </IconButton>
       {canReply && (
-        <IconButton size="xs" label={t('chapters.old.replyLabel')} onClick={() => onReply(entry.id)}>
-          <Icon name="reply" size={12} />
-        </IconButton>
+        <Tooltip content={t('chapters.old.replyLabel')}>
+          <IconButton size="xs" label={t('chapters.old.replyLabel')} onClick={() => onReply(entry.id)}>
+            <Icon name="reply" size={12} />
+          </IconButton>
+        </Tooltip>
       )}
     </div>
   );
