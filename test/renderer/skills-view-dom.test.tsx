@@ -142,11 +142,11 @@ describe('the list', () => {
     const pdf = rowOf('pdf-tools');
     expect(pdf.textContent).toContain('Needs a check');
     expect(pdf.textContent).toContain('Not connected');
-    // a skill that needs a check keeps its Connect button, disabled, and says why
+    // a skill that needs a check offers "Check first" in place of Connect
     const blockedConnect = pdf.querySelector<HTMLButtonElement>('.ds-skills-row__aside button');
-    expect(blockedConnect?.textContent).toBe('Connect');
-    expect(blockedConnect?.disabled).toBe(true);
-    expect(blockedConnect?.getAttribute('aria-label')).toBe('Connect pdf-tools. Run the check first');
+    expect(blockedConnect?.textContent).toBe('Check first');
+    expect(blockedConnect?.disabled).toBe(false);
+    expect(blockedConnect?.getAttribute('aria-label')).toBe('Check pdf-tools first');
     expect(rowOf('intake').textContent).toContain('Provider');
     expect(rowOf('onboarding-guide').textContent).toContain('Draft in ACME');
     expect(rowOf('onboarding-guide').querySelector('.ds-skills-row__aside button')).toBeNull(); // a draft is added to its org first
@@ -241,13 +241,20 @@ describe('the list', () => {
     click(buttonByText('Try again'));
     expect(data.reloadSource).toHaveBeenCalledWith('computer');
   });
-  it('sources that are still loading show skeleton rows while the loaded ones show their rows', async () => {
+  it('while a source is still loading no row is drawn (rows never appear above others later); the loading view shows instead', async () => {
     const by = bySource(...lists());
     delete (by as Record<string, unknown>).computer;
     await mount(makeData({ bySource: by }));
-    expect(host.querySelector('.ds-skills-row--skeleton')).toBeTruthy();
-    expect(rowNames()).toContain('brand-review');
-    expect(rowNames()).not.toContain('pdf-tools');
+    expect(rowNames()).toEqual([]);
+    expect(host.querySelector('.ds-loading, [aria-busy="true"]')).toBeTruthy();
+  });
+  it('the first render with data is already in the final order (name sort), with no change after it', async () => {
+    await mount();
+    const first = rowNames();
+    expect(first.length).toBeGreaterThan(3);
+    expect(first).toEqual([...first].sort((a, b) => String(a).localeCompare(String(b))));
+    await flush();
+    expect(rowNames()).toEqual(first);
   });
   it('the Add skill menu: the two imports, writing a new skill, the draft request and the account page', async () => {
     await mount();
@@ -290,6 +297,19 @@ describe('the list', () => {
 });
 
 describe('the detail', () => {
+  it('a skill opened from the org view goes back to the org view (Back and Escape close the view); from the list it says "All skills"', async () => {
+    const data = makeData();
+    const key = data.items.find((i) => i.skill.name === 'brand-review')!.key;
+    act(() => root.render(<SkillsView open data={data} target={{ nonce: 1, key }} onClose={close as never} onNotify={notify as never} onCreateOrg={createOrg as never} />));
+    await flush();
+    expect(buttonByText('All skills')).toBeUndefined();
+    click(buttonByText('Back to app'));
+    expect(close).toHaveBeenCalledTimes(1);
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    expect(close).toHaveBeenCalledTimes(2);
+  });
   it('has the sections of the spec in order, and "All skills" keeps filters and search', async () => {
     await mount(makeData({ orgs: [acme(), orgData('BOLT', 'BOLT', orgSkills('BOLT'))] }));
     typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'brand');
@@ -368,15 +388,13 @@ describe('the detail', () => {
     expect(section.textContent).toContain('It converts files with a script.');
     expect(section.textContent).toContain('The script writes outside its folder.');
   });
-  it('the disabled Connect of a skill that needs a check opens nothing; the row still opens the detail', async () => {
+  it('"Check first" on a skill that needs a check opens no connect dialog but its detail, at the Check section', async () => {
     await mount();
     click(rowOf('pdf-tools').querySelector('.ds-skills-row__aside button'));
     await flush();
     expect(document.querySelector('.ds-connect')).toBeNull(); // no dialog for a skill that is blocked
-    expect(host.querySelector('.ds-skill')).toBeNull();
-    click(rowOf('pdf-tools').querySelector('.ds-skills-row__main'));
-    await flush();
     expect(host.querySelector('.ds-skill')).toBeTruthy();
+    expect(host.querySelector('#skill-check')).toBeTruthy();
   });
   it('needs tools is a warning with a request to the chief of staff, never a block', async () => {
     const org = acme({ roles: [roleSkills('cos', 'Chief of staff'), roleSkills('design-brand', 'Lena', [assigned('brand-review', 'personal/brand-review', { needsTools: ['Bash'] })])] });

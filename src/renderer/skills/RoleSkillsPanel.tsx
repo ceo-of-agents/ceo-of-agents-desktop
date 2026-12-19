@@ -4,8 +4,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import { RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
 import { MAX_SKILLS_PER_ROLE, isSkillName, parseRef } from '../../shared/skills';
-import { LooksContext } from '../look-context';
-import { LookAvatar } from '../LookAvatar';
 import type { AssignedSkill, ConnectResult, DisconnectResult, RoleSkills } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
 import { t } from '../../shared/strings';
@@ -15,6 +13,7 @@ import { candidatesFor, connectedMessage, disconnectedMessage, driftDetail, empt
 import { forkMarkers, originLabel, reasonText, reconnectSource, rolesOf, sizeText, type Notify, type RoleInfo } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 import { formatNumber } from '../../shared/format';
+import { RoleAvatar } from './parts';
 
 interface Props {
   orgId: string;
@@ -275,11 +274,7 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
         }))}
         addEmptyText={query.trim() ? t('skills.empty.noMatch') : t('skills.panel.add.none')}
         titleAvatar={
-          ready ? (
-            <LooksContext.Provider value={{ orgId, openLook: null }}>
-              <LookAvatar look={info?.look ?? null} name={name} size={28} plain target={info?.isCos ? { kind: 'cos' } : { kind: 'department', id: roleId }} />
-            </LooksContext.Provider>
-          ) : undefined
+          ready && info ? <RoleAvatar role={info} size={28} /> : undefined
         }
         drift={
           ready && drift.length > 0

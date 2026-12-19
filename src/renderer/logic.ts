@@ -9,6 +9,7 @@ import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
 import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
 import { formatDate, formatDayMonthTime, formatTime } from '../shared/format';
+import { mergeUsageWindows } from '../shared/usage';
 
 export const threadKey = (orgId: OrgId, threadId: ThreadId | string): string => `${orgId}|${threadId}`;
 
@@ -544,7 +545,12 @@ export function reducer(s: AppState, a: Action): AppState {
     case 'sign-in':
       return { ...s, signIn: a.state };
     case 'usage':
-      return { ...s, usage: a.usage };
+    {
+      const known = s.usage?.windows ?? [];
+      const fresh = new Set(a.usage.windows.map((w) => w.key));
+      // A reading that carries every known window stands as it is; otherwise the missing ones keep their last value.
+      return { ...s, usage: known.every((w) => fresh.has(w.key)) ? a.usage : { ...a.usage, windows: mergeUsageWindows(known, a.usage.windows) } };
+    }
     case 'app-update':
       return { ...s, appUpdate: a.status };
     case 'plugin-action':

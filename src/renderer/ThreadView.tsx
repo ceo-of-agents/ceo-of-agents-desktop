@@ -48,7 +48,7 @@ import { draftText, useDraftText } from './draft-text';
 import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, screenCandidates, type DraftImage } from './composer-images';
 import { writeClipboard } from './copy-logic';
 import { useLooksContext } from './look-context';
-import { useLookPicture } from './look-picture-cache';
+import { useDsAvatars } from './ds-avatar';
 import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
@@ -130,17 +130,12 @@ export interface ChatAvatars {
 
 type MessageAvatar = ComponentProps<typeof ChatMessage>['avatar'];
 
-/**
- * What the package's message avatar takes from a look: the picture when the look has one, else its initials. (The package avatar draws no look
- * colour or icon here yet.) `fallback` is the avatar kind when there is no target.
- */
+/** What the package's message avatar takes from a look, through the one shared helper (`useDsAvatars`). `fallback` is the avatar kind when there is no target. */
 function useChatAvatar(who: ChatAvatar | undefined, fallback: 'person' | 'cos' | 'department'): MessageAvatar {
   const { orgId } = useLooksContext();
-  const look = who?.look;
-  const picture = useLookPicture(orgId, look?.kind === 'picture' ? who?.target : undefined, look?.pictureStamp);
-  if (!who) return undefined;
-  const kind = who.target ? (who.target.kind === 'ceo' ? 'person' : who.target.kind) : fallback;
-  return { kind, initials: look?.initials || undefined, src: typeof picture === 'string' ? picture : undefined };
+  const target: LookTarget = who?.target ?? (fallback === 'person' ? { kind: 'ceo' } : fallback === 'cos' ? { kind: 'cos' } : { kind: 'department', id: '' });
+  const avatars = useDsAvatars(orgId, who ? [{ id: 'who', target, look: who.look, name: who.name }] : []);
+  return who ? avatars.who : undefined;
 }
 
 /** The avatar's press action: opens the sender's look (the same modal the old avatar button opened). None without a target or an app around it. */
@@ -706,6 +701,8 @@ interface Props {
   avatars?: ChatAvatars;
   /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
   timelineSlot?: HTMLElement | null;
+  /** Where the Hand over button of a department chat is drawn (the end of the tab strip row); in the thread's own head when absent. */
+  headSlot?: HTMLElement | null;
   /** A requirement fails (the prerequisite banner is shown): the composer cannot send until it is fixed. */
   sendPaused?: boolean;
   /** The right side panel is open (it takes room the docked timeline panel needs). */
@@ -1249,15 +1246,19 @@ export function ThreadView(p: Props) {
     <ItemCodeContext.Provider value={chapterCtx}>
     <section className="thread">
     <ComposerDropZone canWrite={canWrite} onDropFiles={addFiles}>
-      {showHead && (
-        <ThreadHead
-          handOverLabel={t('thread.handOver', { cosName: p.cosName })}
-          onHandOver={p.onHandOver}
-          disabled={!p.pendingWork}
-          disabledReason={t('dept.handOverNoWork', { persona: p.persona })}
-          handingOverLabel={handingOver ? t('tab.handingOver', { cosName: p.cosName }) : undefined}
-        />
-      )}
+      {showHead && (() => {
+        const head = (
+          <ThreadHead
+            inline={!!p.headSlot}
+            handOverLabel={t('thread.handOver', { cosName: p.cosName })}
+            onHandOver={p.onHandOver}
+            disabled={!p.pendingWork}
+            disabledReason={t('dept.handOverNoWork', { persona: p.persona })}
+            handingOverLabel={handingOver ? t('tab.handingOver', { cosName: p.cosName }) : undefined}
+          />
+        );
+        return p.headSlot ? createPortal(head, p.headSlot) : head;
+      })()}
 
       {notice && chInfo && (
         <div className="thread-notice">

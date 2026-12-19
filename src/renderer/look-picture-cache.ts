@@ -16,6 +16,12 @@ export function lookPictureKey(orgId: string | null | undefined, target: LookTar
   return orgId && stamp ? `${slot(orgId, target)}|${stamp}` : null;
 }
 
+/** The picture if it is already in memory (undefined: not fetched yet; null: fetched, there is none). */
+export function peekLookPicture(orgId: string, target: LookTarget, stamp: string | null | undefined): string | null | undefined {
+  const key = lookPictureKey(orgId, target, stamp);
+  return key ? settled.get(key) : null;
+}
+
 /** Number of cached pictures (for tests). */
 export function lookPictureCacheSize(): number {
   return cache.size;

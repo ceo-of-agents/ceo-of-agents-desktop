@@ -1,31 +1,51 @@
 // Maps the app's resolved looks to the design system's avatar props (look name or custom colour, icon, picture, initials).
-import { useEffect, useState } from 'react';
+import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { iconNames, lookNames, type AvatarKind, type AvatarProps, type IconName, type LookName } from '@ceo-of-agents/design-system';
 import { firstLetter, hexToColourName, initialsOf, lookKey, type LookTarget, type ResolvedLook } from '../shared/looks';
-import { loadLookPicture } from './look-picture-cache';
+import { lookProblemText } from '../shared/look-texts';
+import { loadLookPicture, peekLookPicture } from './look-picture-cache';
+import { LookIcon, iconFailed } from './look-icon';
 
 /** What the package's rows, cards and nodes take for an avatar. */
-export type DsAvatar = Pick<AvatarProps, 'look' | 'icon' | 'src' | 'color' | 'initials'>;
+export type DsAvatar = Pick<AvatarProps, 'look' | 'icon' | 'iconNode' | 'src' | 'color' | 'initials' | 'problem'>;
 
 const isLookName = (name: string | null): name is LookName => name !== null && (lookNames as readonly string[]).includes(name);
 const isIconName = (name: string | null): name is IconName => name !== null && (iconNames as string[]).includes(name);
 
+/** Any icon of the app's set (the package knows only a few), drawn by the app and sized to the avatar's face (about 0.57 of it, as the spec says). */
+const glyphOf = (name: string): ReactNode => createElement(LookIcon, { name, size: '58%' });
+
 /** The avatar kind of a look target: the CEO is a person, the chief of staff a circle, a department a rounded square. */
 export const avatarKindOf = (target: LookTarget | undefined): AvatarKind => (target?.kind === 'ceo' ? 'person' : target?.kind === 'cos' ? 'cos' : 'department');
 
-/** The avatar props of a look (`name` gives the app's two-letter initials when there is no look yet). A department draws a named look or a custom colour, an icon the package has, else initials; the CEO and the chief of staff keep the package's own colours. */
+/**
+ * The avatar props of a look (`name` gives the app's two-letter initials when there is no look yet). Order: the picture, else the
+ * chosen icon (a package icon, or any icon of the app's set drawn as `iconNode`), else initials. Every kind draws a named look or a
+ * custom colour; the CEO's violet and the chief of staff's teal are the package's own defaults and are not passed. A look with problems
+ * adds `problem`. An icon the app cannot draw falls back to initials (a department).
+ */
 export function dsAvatarOf(look: ResolvedLook | null | undefined, target: LookTarget | undefined, picture?: string | null, name?: string): DsAvatar {
   if (!look) return name ? { initials: target && target.kind !== 'department' ? firstLetter(name) : initialsOf(name) } : {};
   const base: DsAvatar = { initials: look.initials, src: picture ?? undefined };
-  if (target && target.kind !== 'department') return base;
+  // A picture that is on its way draws nothing yet (no icon flashes before it); once it is there the package draws it.
+  const wantsIcon = look.icon !== null && !picture && !iconFailed(look.icon);
+  const icon = wantsIcon && isIconName(look.icon) ? look.icon : undefined;
+  const iconNode = wantsIcon && !icon ? glyphOf(look.icon as string) : undefined;
+  const isDepartment = !target || target.kind === 'department';
+  // A look with problems carries the package's warning dot and its words (what the old file reader said is wrong).
+  const problem = look.problems.length > 0 ? look.problems.map(lookProblemText).join('; ') : undefined;
   const named = hexToColourName(look.fill);
-  const icon = isIconName(look.icon) ? look.icon : undefined;
+  // The CEO's and the chief of staff's reserved colours (violet, teal) are the package's own defaults: never drawn as a fill.
+  const reserved = named === 'violet-ceo' || named === 'teal-cos';
+  const fill = reserved ? {} : isLookName(named) ? { look: named } : { color: look.fill };
   return {
     ...base,
-    // An icon the package lacks falls back to the name's initials (the look's own initials are a placeholder then).
-    ...(look.icon && !icon && name ? { initials: initialsOf(name) } : {}),
-    ...(isLookName(named) ? { look: named } : { color: look.fill }),
+    ...(problem ? { problem } : {}),
+    // An icon the app cannot draw shows the name's initials (the look's own initials are a placeholder then).
+    ...(isDepartment && look.icon && iconFailed(look.icon) && name ? { initials: initialsOf(name) } : {}),
+    ...fill,
     icon,
+    iconNode,
   };
 }
 
@@ -56,7 +76,13 @@ export function useLookPictures(orgId: string | null | undefined, subjects: Look
     // `wanted` is rebuilt each render; its content is in `signature`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
-  return Object.fromEntries(wanted.flatMap((w) => (got[w.id]?.stamp === w.stamp ? [[w.id, got[w.id].url]] : [])));
+  // A picture already in the cache is read on this very render, so it never flashes initials first.
+  return Object.fromEntries(
+    wanted.flatMap((w) => {
+      const cached = peekLookPicture(w.org, w.target, w.stamp);
+      return typeof cached === 'string' ? [[w.id, cached]] : got[w.id]?.stamp === w.stamp ? [[w.id, got[w.id].url]] : [];
+    }),
+  );
 }
 
 /** What `<Avatar>` takes for a person or a department: its name, kind, look and picture. */

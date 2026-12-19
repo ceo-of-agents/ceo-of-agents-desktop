@@ -123,6 +123,8 @@ export interface SceneState {
   tip?: Tip | null;
   /** The chapters of the chief of staff chat (`getChapters`); none: no chapters, no cards, no summaries. */
   chapters?: ChaptersInfo;
+  /** A picture (data: URL) returned for every look picture (hand-test shots). */
+  lookPictureUrl?: string;
 }
 
 export interface Scene {
@@ -2392,6 +2394,61 @@ export function buildScenes(): Scene[] {
       name: 'org-chart-skills',
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }],
+    });
+  }
+
+  // ---- 1.0 hand-test shots (uncommitted harness variants; `hand-*`) ----
+  {
+    const handChart = (depts: OrgChartDepartment[], picture: boolean): OrgChart => {
+      const chart = chartOf(depts);
+      if (!picture) return chart;
+      const cos = resolveLook({ subject: 'cos', name: 'Ada', entry: { picture: true } as never, roleDefault: chart.looks!.cos.resolved as never, picture: { exists: true, valid: true, stamp: '1-1' } });
+      return { ...chart, looks: { ...chart.looks!, cos: { ...chart.looks!.cos, resolved: cos } } };
+    };
+    const pic = `data:image/png;base64,${solidPng(256, 256, [200, 120, 60], (x, y) => (Math.hypot(x - 128, y - 100) < 50 || y > 170 ? [240, 220, 190] : [200, 120, 60])).toString('base64')}`;
+    const live: OrgChartLive = { cos: { busy: false, handoffsWaiting: 0 }, departments: {} };
+    const nora3 = chartDept('legal', 'nora', 'Nora', { workers: [], look: lookOf('scale', 'neutral') });
+    scenes.push({
+      name: 'hand-banner',
+      state: thread(cosThread({ entries: finishedTurn, inbox: [{ path: 'inbox/2026-12-18-max-checklist.md', name: 'Max', stamp: '1-1' }] })),
+      steps: [{ waitFor: sel.composer }, { wait: 400 }],
+    });
+    scenes.push({
+      name: 'hand-ticks',
+      state: thread(cosThread({
+        entries: [
+          entry('k1', 'user', 'Summarise the open items.', 4 * MIN),
+          entry('k2', 'assistant', 'Two items are open: the release notes and the login typo.', 3 * MIN),
+          entry('k3', 'user', 'Two things for today:\n1. Check the login typo.\n2. Ask Max when the release checklist will be ready, and tell me as soon as it is.', 2 * MIN),
+          entry('k4', 'user', 'And tell me when engineering is done.', 1 * MIN),
+        ],
+        busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
+        ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
+      })),
+      steps: [{ waitFor: '.ds-chat-message' }, { wait: 500 }],
+    });
+    scenes.push({ ...chartScene('hand-chart-small', handChart([max, lena, nora3], false), departments, {}, panelClosed), height: 800 });
+    scenes.push({ ...chartScene('hand-chart-small-panel', handChart([max, lena, nora3], false), departments), height: 800 });
+    scenes.push({
+      name: 'hand-picture-waiting',
+      state: { ...base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart: handChart([max, lena], true), live } } }, { departments, waiting: waitingFull.slice(0, 2) }), lookPictureUrl: pic },
+      steps: [{ waitFor: '.ds-waiting-card' }, { wait: 800 }],
+    });
+    scenes.push({
+      name: 'hand-picture-chart',
+      state: { ...base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart: handChart([max, lena], true), live } } }, { departments, waiting: waitingFull.slice(0, 2) }), lookPictureUrl: pic },
+      steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { wait: 800 }],
+    });
+    scenes.push({
+      name: 'hand-picture-skills',
+      state: (() => {
+        const own = skillsState();
+        const noFork = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+        const a = (name: string, patch: Partial<OrgSkills['roles'][number]['skills'][number]> = {}): OrgSkills['roles'][number]['skills'][number] => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 380, needsTools: [], problems: [], fork: noFork, ...patch });
+        const withCos: OrgSkills = { ...own.orgs![ORG], roles: own.orgs![ORG].roles.map((r) => (r.roleId === 'cos' ? { ...r, skills: [a('release-notes'), a('intake', { ref: 'plugin/ceo-of-agents/intake', kind: 'plugin', fork: undefined })] } : r)) };
+        return { ...base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withCos } }, charts: { [ORG]: { chart: handChart([max, lena], true), live } } }), lookPictureUrl: pic };
+      })(),
+      steps: [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsView }, { waitFor: sel.skillsRow }, { wait: 800 }],
     });
   }
 

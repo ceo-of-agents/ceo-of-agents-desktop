@@ -31,6 +31,15 @@ export interface PlanUsage extends RateLimitInfo {
   at: string;
 }
 
+/** A newer reading of some windows over the known ones: a window keeps its last value until a newer one for the same key
+ * arrives, so a reading that carries only one window never removes the others. */
+export function mergeUsageWindows(known: UsageWindow[], fresh: UsageWindow[]): UsageWindow[] {
+  const byKey = new Map(fresh.map((w) => [w.key, w]));
+  const merged = known.map((w) => byKey.get(w.key) ?? w);
+  const have = new Set(known.map((w) => w.key));
+  return [...merged, ...fresh.filter((w) => !have.has(w.key))];
+}
+
 export type UsageLevel = 'ok' | 'warn' | 'full';
 
 /** At or over this share a window shows as close to its limit. */

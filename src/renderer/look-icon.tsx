@@ -104,7 +104,7 @@ export function useLookIcon(name: string | null | undefined): { data: LucideIcon
  * One Lucide icon by name at `size` px, 1.75 stroke, in `color` (default: the current text colour). While it loads, and for a
  * name that cannot be drawn, it holds the same space and draws nothing, so nothing shifts.
  */
-export function LookIcon({ name, size, color, className }: { name: string | null | undefined; size: number; color?: string; className?: string }) {
+export function LookIcon({ name, size, color, className }: { name: string | null | undefined; size: number | string; color?: string; className?: string }) {
   const { data } = useLookIcon(name);
   if (!data) return <span className={className} style={{ display: 'inline-block', width: size, height: size, flex: 'none' }} aria-hidden="true" data-icon-loading="" />;
   return <Icon icon={data} size={size} strokeWidth={1.75} color={color ?? 'currentColor'} className={className} aria-hidden="true" />;

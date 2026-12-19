@@ -6,6 +6,7 @@ import { t } from '../../shared/strings';
 import { api } from '../api';
 import { ipcReason } from '../logic';
 import { useDsAvatars } from '../ds-avatar';
+import { orgAvatarOf } from '../OrgIcon';
 import { useOrgIconUrls } from '../org-icon-cache';
 import {
   buildPlan,
@@ -159,7 +160,7 @@ export function ConnectDialog({ item, data, onClose, onNotify, onCreateOrg }: { 
     return {
       id: o.org.id,
       name: o.org.name,
-      src: icons[o.org.id],
+      src: orgAvatarOf(o.org.name, icons[o.org.id], 20).src,
       checked: orgCheckState(o, checked),
       open: isOpen(o.org.id),
       disabled: o.closed,

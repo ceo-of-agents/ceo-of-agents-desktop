@@ -1,15 +1,17 @@
 import { OrgRail, WelcomeScreen, type OrgRailCopy, type RailOrg } from '@ceo-of-agents/design-system';
 import type { OrgSummary } from '../shared/types';
 import { t, tn } from '../shared/strings';
-import { initials } from './logic';
 import { stripMarkdown } from './markdown-safety';
-import { useOrgIconUrls } from './org-icon-cache';
+import { useRailIcons } from './org-icon-cache';
+import { orgTileOf } from './OrgIcon';
 import { needsInputLabel } from './attention';
 import { isMac } from './platform';
 
 interface Props {
   orgs: OrgSummary[];
   activeOrgId: string | null;
+  /** The org list has been read. False (the first paint): the rail holds back its orgs, so they appear in one step with their pictures. Default true. */
+  loaded?: boolean;
   /** Running dispatches per org id (the chief of staff's helpers, departments, department chats' sub-agents): the working mark on the org's tile. Missing: none. */
   running?: Record<string, number>;
   /** Items that wait on the user per org id (open permission and question cards): the "?" mark that takes the place of the working mark. Missing: none. */
@@ -56,15 +58,14 @@ const railCopy: Partial<OrgRailCopy> = {
 };
 
 /** The org rail: the design system's `OrgRail` fed with the app's orgs. The frame keeps the strip under the window buttons clear. */
-export function Sidebar({ orgs, activeOrgId, running, needsInput, onSelect, onAdd, onCreate, onSettings, onAbout, onSkills, skillsOpen, skillsAttention = 0, onSetIcon, onRemoveIcon }: Props) {
-  const icons = useOrgIconUrls(orgs);
+export function Sidebar({ orgs: allOrgs, loaded = true, activeOrgId, running, needsInput, onSelect, onAdd, onCreate, onSettings, onAbout, onSkills, skillsOpen, skillsAttention = 0, onSetIcon, onRemoveIcon }: Props) {
+  const { shown: orgs, icons } = useRailIcons(allOrgs, loaded);
   const railOrgs: RailOrg[] = orgs.map((o) => {
     const name = stripMarkdown(o.name);
     return {
       id: o.id,
       name,
-      initials: initials(name),
-      src: icons[o.id],
+      ...orgTileOf(name, icons[o.id], 40),
       active: o.id === activeOrgId,
       waiting: o.waitingCount,
       working: running?.[o.id] ?? 0,

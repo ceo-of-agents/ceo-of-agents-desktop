@@ -73,6 +73,8 @@ export function App() {
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
+  // The end of the tab strip row: the department chat's Hand over button is drawn here (ThreadView portals into it).
+  const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   // A clicked tip: the selection to apply in the chief of staff's box once it is shown (ThreadView focuses it and clears the request).
   const [insertRequest, setInsertRequest] = useState<{ nonce: number; selStart: number; selEnd: number } | null>(null);
   // The waiting item the user is replying to, per org: shown as a chip in the chief of staff composer.
@@ -764,6 +766,7 @@ export function App() {
         onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
         looks={byId((chart?.departments ?? []).map((d) => [d.id, d.look]))}
+        looksReady={!!chart}
         dispatches={dispatches}
         revealWaiting={revealWaiting}
         onOpenFocus={() => openFocus()}
@@ -783,6 +786,7 @@ export function App() {
       <>
         <div ref={stripRef} className="chat-tabs">
           <TabStrip label={t('tab.listLabel')} tabs={chatTabs} value={current} onValueChange={(id) => select(orgId, id as ThreadId)} />
+          <div className="chat-tabs__end" ref={setHeadSlot} />
         </div>
         {tab && confirmClose === tab.tabId && (
           <ConfirmBar
@@ -853,6 +857,7 @@ export function App() {
           onOpenSettings={() => openSettings(orgId)}
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
+          headSlot={headSlot}
           rightPanelOpen={!panelHidden}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
@@ -871,6 +876,7 @@ export function App() {
         rail={
           <Sidebar
             orgs={state.orgs}
+            loaded={state.loaded}
             activeOrgId={orgId}
             needsInput={needsInput}
             running={Object.fromEntries(state.orgs.map((o) => [o.id, runningCount(state.orgData[o.id]?.dispatches ?? NO_DISPATCHES)]))}

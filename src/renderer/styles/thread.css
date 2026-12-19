@@ -3,11 +3,14 @@
 
 .thread { flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
 
-/* The tab chips sit on the space.20 edge. */
-.chat-tabs .ds-tabstrip { padding-inline: var(--space-20); }
-/* Tabs give way to each other down to the package's minimum width, so a narrow window shortens their labels (with an ellipsis) instead of cutting the last tab. */
-.chat-tabs .ds-tabstrip__list > .ds-tab-wrap { flex: 0 1 auto; min-width: calc(var(--size-tab-min) * 3 / 4); }
-.chat-tabs .ds-tabstrip__list .ds-tab-wrap > .ds-tooltip-anchor { flex: 1 1 auto; min-width: 0; }
+/* The tab row spans the whole centre area: the shell's centre column pads its content by the gutter (40, 24 compact), which would add to the strip's own
+   inset, so the row takes that padding back. The chips then sit on the strip's space.20 edge, measured from the timeline's edge line. The Hand over
+   button of a department chat is drawn at the row's end (ThreadView portals into .chat-tabs__end); the end keeps the strip's hairline and fill. */
+.chat-tabs { display: flex; margin-inline: calc(var(--space-gutter) * -1); }
+.ds-app-shell__centre[data-compact] .chat-tabs { margin-inline: calc(var(--space-gutter-compact) * -1); }
+.chat-tabs .ds-tabstrip { flex: 1; min-width: 0; padding-inline: var(--space-20); }
+.chat-tabs__end { flex: none; display: flex; align-items: center; box-sizing: border-box; height: var(--size-tabstrip); }
+.chat-tabs__end:not(:empty) { padding-inline: 0 var(--space-20); border-bottom: var(--border-width-hairline) solid var(--color-border-separator); background: var(--color-bg-page); }
 .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* The backfill banner sits in the flow above the scroll box, on the message column, with space.12 below it. */

@@ -39,7 +39,9 @@ const lists = (): Array<[string, SkillView[]]> => [
 const makeData = (o: { orgs?: OrgData[]; sources?: SkillSource[] } = {}): SkillsData => {
   const orgs = o.orgs ?? [acme(), orgData('BOLT', 'BOLT', orgSkills('BOLT'))];
   const sources = o.sources ?? SOURCES;
-  const by = bySource(...lists());
+  const given = lists();
+  // Every source has answered (the list is drawn only once all have), those without skills with an empty list.
+  const by = bySource(...given, ...sources.filter((s) => !given.some(([id]) => id === s.id)).map((s): [string, SkillView[]] => [s.id, []]));
   const items = buildItems(sources, by, orgs);
   return { sources, bySource: by, orgs, items, attention: attentionCount(items), account: { ok: true, email: 'me@example.com', orgName: 'ACME' }, reload: vi.fn(), reloadSource: vi.fn(), reloadOrg: vi.fn() };
 };

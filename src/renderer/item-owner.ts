@@ -25,11 +25,11 @@ export interface ItemOwnerView {
   target: LookTarget;
 }
 
-/** The owner of an item with its name and look from the org chart; null when there is no chart or no reliable owner. */
+/** The owner of an item with its name and look from the org chart (an item with no reliable owner: the chief of staff); null when there is no chart. */
 export function itemOwnerView(item: WaitingItem, chart: Pick<OrgChart, 'departments' | 'looks'> | null | undefined, cosName: string): ItemOwnerView | null {
   if (!chart) return null;
-  const target = itemOwner(item, chart.departments);
-  if (!target) return null;
+  // An item with no reliable attribution belongs to the chief of staff, who holds the list: it is drawn with the chief of staff's look.
+  const target = itemOwner(item, chart.departments) ?? { kind: 'cos' as const };
   if (target.kind === 'cos') return { name: cosName, look: chart.looks?.cos.resolved, target };
   if (target.kind !== 'department') return null;
   const dep = chart.departments.find((d) => d.id === target.id);

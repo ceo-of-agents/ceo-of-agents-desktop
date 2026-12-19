@@ -4,11 +4,11 @@ import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop
 import { isMac } from '../../src/renderer/platform';
 
 describe('timelineMode', () => {
-  it('docks from 1048 with the side panel closed and from 1348 with it open', () => {
-    expect(timelineMode(1047, false)).toBe('overlay');
-    expect(timelineMode(1048, false)).toBe('docked');
-    expect(timelineMode(1347, true)).toBe('overlay');
-    expect(timelineMode(1348, true)).toBe('docked');
+  it('docks from 1064 with the side panel closed and from 1364 with it open', () => {
+    expect(timelineMode(1063, false)).toBe('overlay');
+    expect(timelineMode(1064, false)).toBe('docked');
+    expect(timelineMode(1363, true)).toBe('overlay');
+    expect(timelineMode(1364, true)).toBe('docked');
   });
   it('matches the reference windows', () => {
     expect(timelineMode(1440, false)).toBe('docked');
@@ -20,10 +20,10 @@ describe('timelineMode', () => {
 
 describe('chatWidth', () => {
   it('gives the reference widths with the side panel closed', () => {
-    expect(chatWidth(1440, false, false, 'docked')).toBe(1312);
-    expect(chatWidth(1440, false, true, 'docked')).toBe(952);
-    expect(chatWidth(1280, false, false, 'docked')).toBe(1152);
-    expect(chatWidth(1280, false, true, 'docked')).toBe(792);
+    expect(chatWidth(1440, false, false, 'docked')).toBe(1296);
+    expect(chatWidth(1440, false, true, 'docked')).toBe(936);
+    expect(chatWidth(1280, false, false, 'docked')).toBe(1136);
+    expect(chatWidth(1280, false, true, 'docked')).toBe(776);
   });
   it('narrows by 360 px when the panel opens, and not at all when it floats', () => {
     expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(360);

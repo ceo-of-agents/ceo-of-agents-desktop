@@ -59,3 +59,14 @@ describe('UsageTracker', () => {
     expect(tr.get()?.windows).toHaveLength(2);
   });
 });
+
+describe('UsageTracker partial readings', () => {
+  it('a reading with one window keeps the other windows; a no-window reading keeps all', () => {
+    const { tr } = make();
+    tr.update(info(0.13));
+    tr.update({ status: 'allowed', limitType: 'seven_day_opus', resetsAt: R5, windows: [{ key: 'seven_day_opus', utilization: 0, resetsAt: R5, status: 'allowed' }] });
+    expect(tr.get()?.windows.map((w) => w.key)).toEqual(['five_hour', 'seven_day', 'seven_day_opus']);
+    tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [] });
+    expect(tr.get()?.windows).toHaveLength(3);
+  });
+});

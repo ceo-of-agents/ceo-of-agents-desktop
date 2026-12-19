@@ -1,11 +1,8 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import path from 'node:path';
 import { OrgChart, clockTime, type OrgChartProps } from '../../src/renderer/OrgChart';
-import { LookAvatar } from '../../src/renderer/LookAvatar';
-import { preloadIcons } from '../../src/renderer/look-icon';
 import { readOrgChart } from '../../src/main/hq/org-chart';
-import { CUSTOM_DEFAULT, resolveLook } from '../../src/shared/looks';
 import type { OrgChartLive } from '../../src/shared/types';
 import type { AssignedSkill } from '../../src/shared/skills-api';
 import { orgSkills, roleSkills } from './skills-helpers';
@@ -53,9 +50,9 @@ describe('OrgChart', () => {
   it('the legend names the chief of staff, and the update time has the file as its tooltip source', () => {
     const h = html();
     expect(h).toContain('You talk to Ada. Ada briefs the departments.');
-    expect(h).toContain('A department chat ends with a handoff: a note in the hq inbox that Ada picks up.');
-    expect(h).toContain('Helpers each agent can hand tasks to, and the model they run on.');
-    expect(h).toContain('Read from org.yaml, updated 10:42');
+    expect(h).toContain('A chat ends with a handoff note for Ada.');
+    expect(h).toContain('Helpers and the model they run on.');
+    expect(h).toContain('From org.yaml, updated 10:42');
   });
 
   it('persona equals role leaves the role line empty', () => {
@@ -131,25 +128,6 @@ describe('clockTime', () => {
     expect(clockTime('2026-11-18T10:42:00')).toBe('10:42');
     expect(clockTime(null)).toBe('');
     expect(clockTime('nope')).toBe('');
-  });
-});
-
-describe('LookAvatar in the chart', () => {
-  beforeAll(() => preloadIcons(['pen-tool']));
-  const look = (icon: string | null, colour: string) => resolveLook({ subject: 'department', name: 'Lena', entry: icon ? { icon, colour } : { colour }, roleDefault: CUSTOM_DEFAULT, picture: null });
-  it('icon on the look fill with the glyph colour, initials otherwise', () => {
-    const icon = renderToStaticMarkup(<LookAvatar name="Lena" look={look('pen-tool', 'pink')} size={28} />);
-    expect(icon).toContain('background:#F472B6');
-    expect(icon).toContain('color:#0F172A');
-    expect(icon).toContain('<svg');
-    expect(icon).not.toContain('>LE<');
-    const plain = renderToStaticMarkup(<LookAvatar name="Lena" look={null} size={24} />);
-    expect(plain).toContain('background:#1E293B');
-    expect(plain).toContain('>LE<');
-    const dark = renderToStaticMarkup(<LookAvatar name="Lena" look={look(null, 'navy')} size={28} />);
-    expect(dark).toContain('background:#1E40AF');
-    expect(dark).toContain('color:#F8FAFC');
-    expect(dark).toContain('>LE<');
   });
 });
 

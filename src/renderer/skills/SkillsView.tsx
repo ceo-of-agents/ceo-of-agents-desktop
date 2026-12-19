@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Banner, Button, Icon, SkillsArea, type MenuEntry } from '@ceo-of-agents/design-system';
 import { isMac } from '../platform';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
@@ -41,7 +41,8 @@ export function SkillsView({ open, ...rest }: Props) {
   );
 }
 
-type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean };
+/** `from`: where a skill's detail was opened. 'app' = from outside the view (the org chart, the role panel): Back closes the view and returns there. 'list' = from the skills list. */
+type Route = { kind: 'list' } | { kind: 'detail'; key: string; focusCheck: boolean; from: 'app' | 'list' };
 type Tab = 'list' | 'discover';
 
 const isTyping = (el: EventTarget | null): boolean => el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
@@ -76,7 +77,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   // Sent here by the org chart or the role panel: open that skill, or filter the list to that org.
   useEffect(() => {
     if (!target) return;
-    if (target.key) setRoute({ kind: 'detail', key: target.key, focusCheck: !!target.check });
+    if (target.key) setRoute({ kind: 'detail', key: target.key, focusCheck: !!target.check, from: 'app' });
     else if (target.orgId) {
       setRoute({ kind: 'list' });
       setFilters({ ...NO_FILTERS, connected: 'some', orgs: [target.orgId] });
@@ -88,7 +89,9 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const detailItem = route.kind === 'detail' ? data.items.find((i) => i.key === route.key) : undefined;
   const loaded = data.sources !== null && data.sources.every((s) => data.bySource[s.id] !== undefined);
 
-  const backToList = () => setRoute({ kind: 'list' });
+  const backToList = useCallback(() => setRoute({ kind: 'list' }), []);
+  // Back from a detail opened elsewhere (the org chart) returns there, to its scroll and selection, which the closed view never touched.
+  const goBack = useCallback(() => (route.kind === 'detail' && route.from === 'app' ? onClose() : backToList()), [route, onClose, backToList]);
 
   // A skill just written opens once the waiting list has been read again and has it.
   useEffect(() => {
@@ -97,7 +100,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
     if (!item) return;
     setOpenNew(null);
     setTab('list');
-    setRoute({ kind: 'detail', key: item.key, focusCheck: false });
+    setRoute({ kind: 'detail', key: item.key, focusCheck: false, from: 'list' });
   }, [openNew, data.items]);
   // A skill that is gone (a draft just added or deleted) sends the detail back to the list.
   useEffect(() => {
@@ -107,7 +110,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const scroller = () => ref.current?.querySelector<HTMLElement>('.ds-skills-area__main') ?? scrollRef.current;
   const openItem = (item: SkillItem, focusCheck = false) => {
     savedScroll.current = scroller()?.scrollTop ?? 0;
-    setRoute({ kind: 'detail', key: item.key, focusCheck });
+    setRoute({ kind: 'detail', key: item.key, focusCheck, from: 'list' });
   };
   useLayoutEffect(() => {
     const el = route.kind === 'list' ? scroller() : scrollRef.current;
@@ -121,7 +124,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
       const layered = !!document.querySelector('.ds-scrim:not(.is-leaving), .ds-menu');
       if (e.key === 'Escape' && !e.defaultPrevented && !layered) {
         e.stopPropagation();
-        if (route.kind === 'detail') backToList();
+        if (route.kind === 'detail') goBack();
         else onClose();
       } else if (e.key === '/' && route.kind === 'list' && !layered && !isTyping(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
@@ -130,7 +133,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, route.kind, onClose]);
+  }, [open, route, onClose, goBack]);
 
   const discover = useDiscover({
     enabled: tab === 'discover',
@@ -188,14 +191,14 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
       {inDetail && detailItem && route.kind === 'detail' ? (
         <div className="skills-frame" role="dialog" aria-modal="true" aria-label={t('skills.heading')}>
           <header className="skills-frame-strip">
-            <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={editing ? () => leaveEditorRef.current?.() : backToList}>
-              {editing ? t('skills.edit.back') : t('skills.back.all')}
+            <Button variant="ghost" size="sm" leadingIcon={<Icon name="back" size={16} />} onClick={editing ? () => leaveEditorRef.current?.() : goBack}>
+              {editing ? t('skills.edit.back') : route.from === 'app' ? t('view.back') : t('skills.back.all')}
             </Button>
             <h2>{t('skills.heading')}</h2>
           </header>
           <div className="skills-frame-scroll" ref={scrollRef}>
             <div className="skills-column">
-              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={backToList} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} editing={editing} onEditingChange={setEditing} leaveEditorRef={leaveEditorRef} />
+              <SkillDetail key={detailItem.key} item={detailItem} data={data} focusCheck={route.focusCheck} onBack={goBack} onConnect={(i) => setConnectKey(i.key)} onNotify={onNotify} editing={editing} onEditingChange={setEditing} leaveEditorRef={leaveEditorRef} />
             </div>
           </div>
         </div>
@@ -237,7 +240,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           sortHidden={onDiscover}
           onSortChange={(value) => setSort(value as SortKey)}
           notices={onDiscover ? discover.notices : notices}
-          loading={onDiscover ? discover.loading : listLoading && visible.length === 0}
+          loading={onDiscover ? discover.loading : listLoading}
           loadingLabel={onDiscover ? discover.loadingLabel : t('skills.loading')}
           empty={
             onDiscover
@@ -247,7 +250,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                 : undefined
           }
         >
-          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} pending={listLoading} />}
+          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} />}
         </SkillsArea>
       )}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />

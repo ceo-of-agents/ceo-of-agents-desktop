@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { DepartmentList, DepartmentRow, DepartmentsSection, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
+import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
 import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
-import { dsAvatarOf, useLookPictures } from './ds-avatar';
+import { useDsAvatars } from './ds-avatar';
+import { useHeldDepartments } from './side-departments';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -45,6 +46,8 @@ interface Props {
   onOpenChart(): void;
   /** The resolved look of each department, by department id (missing: neutral initials). */
   looks: Record<string, ResolvedLook | null>;
+  /** The looks are loaded (the org's chart has arrived). Until then the department rows are held back, so they appear once with their looks. Default true. */
+  looksReady?: boolean;
   /** The chief of staff's dispatches of this org (running ones and ended ones not yet seen); shown under each department's row. */
   dispatches?: Dispatch[];
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */
@@ -191,10 +194,15 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   );
 }
 
-function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+function Departments({ orgId, departments: current, orgUnreadable, tabs, busyTabIds, looks: currentLooks, looksReady = true, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'orgId' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'looks' | 'looksReady' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   const { open, toggle } = useContext(PanelContext);
-  const { orgId: looksOrg, openLook } = useLooksContext();
-  const pictures = useLookPictures(looksOrg, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id) })));
+  const { openLook } = useLooksContext();
+  // One swap per org switch: the previous org's rows stay until the next org's rows and looks are all resolved (see side-departments.ts).
+  const shown = useHeldDepartments(orgId, current, currentLooks, looksReady);
+  const departments = shown?.departments ?? [];
+  const looks = shown?.looks ?? {};
+  // The one shared avatar helper. `useHeldDepartments` has already fetched the pictures into the cache, so they are read on this very render.
+  const avatars = useDsAvatars(shown?.orgId, departments.map((d) => ({ id: d.id, target: { kind: 'department' as const, id: d.id }, look: own(looks, d.id), name: d.persona })));
   return (
     <DepartmentsSection
       title={t('departments.title')}
@@ -205,7 +213,14 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
       open={open.departments}
       onOpenChange={() => toggle('departments')}
     >
-      {departments.length > 0 && (
+      {!shown && (
+        <div className="dept-placeholder" aria-hidden="true">
+          {[0, 1, 2].map((i) => <Skeleton key={i} variant="block" />)}
+        </div>
+      )}
+      {shown && departments.length > 0 && (
+        // The key changes only when the org does: the rows fade in once; within an org they are never remounted.
+        <div className="dept-swap" key={shown.orgId}>
         <DepartmentList label={t('departments.title')}>
           {departments.flatMap((d) => {
             const persona = stripMarkdown(d.persona);
@@ -215,7 +230,7 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
                 key={d.id}
                 name={persona}
                 role={stripMarkdown(d.role)}
-                avatar={dsAvatarOf(own(looks, d.id), { kind: 'department', id: d.id }, pictures[d.id], d.persona)}
+                avatar={avatars[d.id]}
                 working={tabs.some((x) => x.agent === d.agent && busyTabIds.includes(x.tabId))}
                 workingLabel={t('departments.running')}
                 skillsLabel={onOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
@@ -232,6 +247,7 @@ function Departments({ departments, orgUnreadable, tabs, busyTabIds, looks, disp
               : [row, <li className="dept-dispatches" key={`${d.id}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} /></li>];
           })}
         </DepartmentList>
+        </div>
       )}
     </DepartmentsSection>
   );
@@ -280,12 +296,13 @@ export function SidePanel(p: Props) {
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
-          key={`d-${p.orgId}`}
+          orgId={p.orgId}
           departments={p.departments}
           orgUnreadable={p.orgUnreadable}
           tabs={p.tabs}
           busyTabIds={p.busyTabIds}
           looks={p.looks}
+          looksReady={p.looksReady}
           dispatches={p.dispatches}
           cosName={p.cosName}
           onChat={p.onChat}

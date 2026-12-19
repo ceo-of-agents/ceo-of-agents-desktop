@@ -117,8 +117,8 @@ describe('the column', () => {
     expect(btns.length).toBeGreaterThan(0);
     expect(btns.length).toBeLessThanOrEqual(6);
     expect(btns.map((b) => b.getAttribute('aria-label'))).toEqual(['This week, 2 topics. Open the timeline on this period', 'December 2025, 1 topic. Open the timeline on this period']);
-    expect(btns[0].textContent).toBe('5Jan');
-    expect(slot.querySelectorAll('.ds-tl-rail__line')).toHaveLength(4);
+    expect(btns[0].textContent).toBe('5 Jan');
+    expect(slot.querySelectorAll('.ds-tl-rail__line')).toHaveLength(2) // one line per period, parts joined;
     const e = expand();
     expect(e.getAttribute('aria-label')).toMatch(/^Open the timeline \((⌘J|Ctrl\+J)\)$/);
     expect(e.getAttribute('aria-controls')).toBeTruthy();

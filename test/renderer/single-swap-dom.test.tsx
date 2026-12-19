@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+// The org rail and the department rows swap once: never initials first and the picture after, never a half-resolved list.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useRailIcons } from '../../src/renderer/org-icon-cache';
+import { useHeldDepartments, DEPARTMENTS_HOLD_MAX_MS, type DepartmentsShown } from '../../src/renderer/side-departments';
+import { clearLookPictures, primeLookPicture } from '../../src/renderer/look-picture-cache';
+import type { ResolvedLook } from '../../src/shared/looks';
+import type { Department } from '../../src/shared/types';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+const getOrgIcon = vi.fn();
+const getLookPicture = vi.fn();
+beforeEach(() => {
+  vi.useFakeTimers();
+  getOrgIcon.mockReset();
+  getLookPicture.mockReset();
+  (window as unknown as { coa: unknown }).coa = { getOrgIcon, getLookPicture };
+  clearLookPictures();
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+const flush = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+};
+
+type RailOrg = { id: string; iconStamp: string | null };
+describe('org rail icons', () => {
+  it('first paint with the list not loaded shows nothing, then the orgs once with their pictures (no initials-then-picture state)', async () => {
+    getOrgIcon.mockImplementation((id: string) => new Promise((r) => setTimeout(() => r(`data:${id}`), 50)));
+    const seen: string[] = [];
+    function Probe({ orgs, loaded }: { orgs: RailOrg[]; loaded: boolean }) {
+      const { shown, icons } = useRailIcons(orgs, loaded);
+      seen.push(shown.map((o) => `${o.id}:${icons[o.id] ?? 'none'}`).join('|'));
+      return null;
+    }
+    const orgs = [{ id: 'a', iconStamp: '1-1' }, { id: 'b', iconStamp: '1-1' }, { id: 'c', iconStamp: null }];
+    act(() => root.render(<Probe orgs={[]} loaded={false} />));
+    act(() => root.render(<Probe orgs={orgs} loaded />));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60);
+    });
+    const states = [...new Set(seen)];
+    // Intermediate states: empty (before), then the final one. No state has an org whose picture is missing.
+    expect(states).toEqual(['', 'a:data:a|b:data:b|c:none']);
+  });
+
+  it('a second launch with the icons already in memory draws the orgs with pictures on the very first render', () => {
+    getOrgIcon.mockResolvedValue('data:x');
+    const seen: string[] = [];
+    function Probe({ orgs }: { orgs: RailOrg[] }) {
+      const { shown, icons } = useRailIcons(orgs, true);
+      seen.push(shown.map((o) => `${o.id}:${icons[o.id] ?? 'none'}`).join('|'));
+      return null;
+    }
+    return (async () => {
+      const orgs = [{ id: 'p', iconStamp: '2-2' }];
+      act(() => root.render(<Probe orgs={orgs} />));
+      await flush();
+      seen.length = 0;
+      act(() => root.unmount());
+      root = createRoot(host);
+      act(() => root.render(<Probe orgs={orgs} />));
+      expect(seen[0]).toBe('p:data:x');
+    })();
+  });
+
+  it('an org added later joins once its own icon is in; the others do not move', async () => {
+    getOrgIcon.mockImplementation((id: string) => new Promise((r) => setTimeout(() => r(`data:${id}`), 30)));
+    const seen: string[] = [];
+    function Probe({ orgs }: { orgs: RailOrg[] }) {
+      const { shown } = useRailIcons(orgs, true);
+      seen.push(shown.map((o) => o.id).join(','));
+      return null;
+    }
+    const first = [{ id: 'q1', iconStamp: '1-1' }];
+    act(() => root.render(<Probe orgs={first} />));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40);
+    });
+    act(() => root.render(<Probe orgs={[...first, { id: 'q2', iconStamp: '1-1' }]} />));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(40);
+    });
+    expect([...new Set(seen)]).toEqual(['', 'q1', 'q1,q2']);
+  });
+});
+
+const dept = (id: string): Department => ({ id, agent: id, persona: id, role: id });
+const picture = (stamp: string): ResolvedLook => ({ kind: 'picture', fill: '#112233', glyphColour: '#F8FAFC', contrast: 9, icon: null, initials: 'XX', pictureStamp: stamp } as ResolvedLook);
+const initialsLook: ResolvedLook = { kind: 'initials', fill: '#112233', glyphColour: '#F8FAFC', contrast: 9, icon: null, initials: 'XX' } as ResolvedLook;
+
+describe('department rows across an org switch', () => {
+  function run(): { seen: DepartmentsShown[]; render(orgId: string, deps: Department[], looks: Record<string, ResolvedLook | null>, ready: boolean): void } {
+    const seen: DepartmentsShown[] = [];
+    function Probe(p: { orgId: string; deps: Department[]; looks: Record<string, ResolvedLook | null>; ready: boolean }) {
+      const shown = useHeldDepartments(p.orgId, p.deps, p.looks, p.ready);
+      if (shown) seen.push(shown);
+      return null;
+    }
+    return { seen, render: (orgId, deps, looks, ready) => act(() => root.render(<Probe orgId={orgId} deps={deps} looks={looks} ready={ready} />)) };
+  }
+
+  it('keeps the previous org until the next one has its looks and pictures, then swaps once with everything in', async () => {
+    primeLookPicture('one', { kind: 'department', id: 'eng' }, '1-1', 'data:one-eng');
+    getLookPicture.mockImplementation(() => new Promise((r) => setTimeout(() => r('data:two-eng'), 40)));
+    const { seen, render } = run();
+    render('one', [dept('eng')], { eng: picture('1-1') }, true);
+    expect(seen.at(-1)).toMatchObject({ orgId: 'one', pictures: { eng: 'data:one-eng' } });
+    // Switch: the view is here, the chart (looks) is not.
+    render('two', [dept('eng'), dept('ops')], {}, false);
+    expect(seen.at(-1)?.orgId).toBe('one');
+    // The chart arrives, the picture is still loading: still the previous org.
+    render('two', [dept('eng'), dept('ops')], { eng: picture('2-2'), ops: initialsLook }, true);
+    expect(seen.at(-1)?.orgId).toBe('one');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const orgs = seen.map((s) => s.orgId);
+    expect(orgs.filter((o, i) => o !== orgs[i - 1])).toEqual(['one', 'two']); // one swap
+    expect(seen.at(-1)).toMatchObject({ orgId: 'two', pictures: { eng: 'data:two-eng' } });
+    // No state of org two ever had a picture look without its picture.
+    expect(seen.filter((s) => s.orgId === 'two').every((s) => s.pictures.eng === 'data:two-eng')).toBe(true);
+  });
+
+  it('an org seen before swaps on the first render (looks cached)', () => {
+    primeLookPicture('one', { kind: 'department', id: 'eng' }, '1-1', 'data:one-eng');
+    primeLookPicture('two', { kind: 'department', id: 'eng' }, '2-2', 'data:two-eng');
+    const { seen, render } = run();
+    render('one', [dept('eng')], { eng: picture('1-1') }, true);
+    render('two', [dept('eng')], { eng: picture('2-2') }, true);
+    expect(seen.at(-1)).toMatchObject({ orgId: 'two', pictures: { eng: 'data:two-eng' } });
+    expect(getLookPicture).not.toHaveBeenCalled();
+  });
+
+  it('gives up holding when the looks never arrive', async () => {
+    const { seen, render } = run();
+    render('one', [dept('eng')], { eng: initialsLook }, true);
+    render('two', [dept('ops')], {}, false);
+    expect(seen.at(-1)?.orgId).toBe('one');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(DEPARTMENTS_HOLD_MAX_MS + 10);
+    });
+    expect(seen.at(-1)?.orgId).toBe('two');
+  });
+});

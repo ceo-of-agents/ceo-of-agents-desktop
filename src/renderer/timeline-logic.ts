@@ -5,7 +5,7 @@ import type { TimelineNode } from '../shared/timeline';
 /** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel and the column. */
 export const APP_RAIL_W = 72;
 export const SIDE_PANEL_W = 300;
-export const TIMELINE_RAIL_W = 56;
+export const TIMELINE_RAIL_W = 72;
 export const TIMELINE_PANEL_W = 360;
 export const CHAT_MIN_W = 560;
 

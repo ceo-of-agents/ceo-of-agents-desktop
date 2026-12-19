@@ -68,7 +68,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     pickPictureSource: () => Promise.resolve(null),
     savePicture: () => Promise.resolve({ ok: true as const }),
     removePicture: () => Promise.resolve({ ok: true }),
-    getLookPicture: () => Promise.resolve(null),
+    getLookPicture: () => Promise.resolve(s.lookPictureUrl ?? null),
     listTabs: (orgId) => Promise.resolve(s.tabs[orgId] ?? []),
     closeTab: done,
     startTab: (orgId, agent) => Promise.reject(new Error(`mock: startTab(${orgId}, ${agent}) is not available`)),
