@@ -87,7 +87,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         backLabel={t('view.back')}
         onBack={onClose}
         orgLabel={t('settings.orgSwitcher')}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id] }))}
+        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id], initials: initials(stripMarkdown(o.name)) }))}
         orgId={orgId}
         onOrgChange={onOrg}
         tabsLabel={t('settings.sections')}
