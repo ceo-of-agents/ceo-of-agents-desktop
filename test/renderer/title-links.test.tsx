@@ -85,6 +85,7 @@ describe('title links in assistant messages', () => {
     expect(buttons()).toHaveLength(1);
     expect(b.textContent).toBe('Merge the login fix');
     expect(b.getAttribute('aria-label')).toBeNull();
+    expect(b.getAttribute('title')).toBeNull();
     expect(host.textContent).toBe('Please check Merge the login fix soon.');
     expect(host.textContent).not.toContain('ACME-A2');
     expect(host.querySelector('a')).toBeNull();
@@ -121,10 +122,30 @@ describe('title links in assistant messages', () => {
     }
   });
   it('plain codes in older messages keep working as before', () => {
-    chat('Old: ACME-A5 and `ACME-D6`.');
-    expect(buttons().map((b) => b.textContent)).toEqual(['ACME-A5', 'ACME-D6']);
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision, titles: new Map([['ACME-A5', 'Launch the beta']]) }}>
+        <Markdown text={'Old: ACME-A5 and `ACME-A5` and ACME-D6.'} itemCodes />
+      </ItemCodeContext.Provider>,
+    );
+    expect(buttons().map((b) => b.textContent)).toEqual(['Launch the beta', 'Launch the beta']);
+    expect(host.textContent).toBe('Old: Launch the beta and Launch the beta and an item.');
+    expect(host.innerHTML).not.toMatch(/ACME-/);
     click(buttons()[0]);
-    expect(onOpen).toHaveBeenCalledWith('ACME-A5');
+    expect(onOpen).toHaveBeenCalledWith('ACME-A5', 'Launch the beta');
+  });
+  it('a bare code with no matching item shows a neutral word, no code, no button', () => {
+    chat('Old: ACME-A5.');
+    expect(buttons()).toHaveLength(0);
+    expect(host.textContent).toBe('Old: an item.');
+  });
+  it('a title link with no text shows the item title, or a neutral word; no code in text, tooltip or label', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision, titles: new Map([['ACME-A5', 'Launch the beta']]) }}>
+        <Markdown text={'[](coa:item/ACME-A5) [](coa:item/ACME-A9) [](coa:decision/0002)'} itemCodes />
+      </ItemCodeContext.Provider>,
+    );
+    expect(buttons().map((b) => b.textContent)).toEqual(['Launch the beta', 'an item', 'a decision']);
+    expect(host.innerHTML).not.toMatch(/ACME-|0002/);
   });
   it('an https link still opens in the browser, next to title links', () => {
     chat('[Docs](https://example.com/x) and [Item](coa:item/ACME-A1)');
@@ -187,6 +208,20 @@ describe('pending cards show the title', () => {
     card(item({ title: '<b>x</b> `y`' }));
     expect(host.querySelector('.ds-waiting-card__title')?.textContent).toBe('<b>x</b> y');
     expect(host.querySelector('.ds-waiting-card__title b')).toBeNull();
+  });
+  it('inside an item-code context, item and decision links in the text are reference buttons', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision }}>
+        <WaitingItemCard item={item({ text: 'Settle [the store copy](coa:item/ACME-A5) and [the beta price](coa:decision/12).' })} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} />
+      </ItemCodeContext.Provider>,
+    );
+    const labels = buttons().map((b) => b.textContent);
+    expect(labels).toContain('the store copy');
+    expect(labels).toContain('the beta price');
+    click(buttons().find((b) => b.textContent === 'the store copy')!);
+    expect(onOpen).toHaveBeenCalledWith('ACME-A5', 'the store copy');
+    click(buttons().find((b) => b.textContent === 'the beta price')!);
+    expect(onOpenDecision).toHaveBeenCalledWith('12', 'the beta price');
   });
   it('without a title: the text is the heading', () => {
     card(item());

@@ -135,7 +135,7 @@ describe('the list', () => {
     // connected to Lena in ACME: avatar stack with the accessible text, no colour-only cue
     expect(personal.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Connected to Lena in ACME');
     expect(personal.querySelector('.skills-stack-item')).toBeTruthy(); // the role avatars, not the org's tile
-    expect(personal.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Connect…');
+    expect(personal.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Connect');
     const copy = rowOf('brand-review', 'Org: ACME');
     expect(copy.textContent).toContain('Adapted by this org');
     expect(copy.textContent).toContain('The original changed');
@@ -144,7 +144,7 @@ describe('the list', () => {
     expect(pdf.textContent).toContain('Not connected');
     // a skill that needs a check keeps its Connect button, disabled, and says why
     const blockedConnect = pdf.querySelector<HTMLButtonElement>('.ds-skills-row__aside button');
-    expect(blockedConnect?.textContent).toBe('Connect…');
+    expect(blockedConnect?.textContent).toBe('Connect');
     expect(blockedConnect?.disabled).toBe(true);
     expect(blockedConnect?.getAttribute('aria-label')).toBe('Connect pdf-tools. Run the check first');
     expect(rowOf('intake').textContent).toContain('Provider');
@@ -352,7 +352,7 @@ describe('the detail', () => {
     expect(buttonByText('Run check', section)).toBeTruthy();
     expect(buttonByText('Allow anyway', section)).toBeUndefined();
     const connect = host.querySelector<HTMLButtonElement>('.ds-skill__actions button[aria-label="Connect pdf-tools. Run the check first"]');
-    expect(connect?.textContent).toBe('Connect…'); // a blocked skill keeps Connect, disabled and not filled
+    expect(connect?.textContent).toBe('Connect'); // a blocked skill keeps Connect, disabled and not filled
     expect(connect?.disabled).toBe(true);
     expect(connect?.classList.contains('ds-button--primary')).toBe(false);    expect(Array.from(host.querySelectorAll('.ds-skill .ds-button--primary')).map((b) => b.textContent)).toEqual(['Run check']); // one filled button
   });
@@ -384,7 +384,7 @@ describe('the detail', () => {
     await openDetail('brand-review', 'Personal area');
     const section = sectionOf('Needs tools')!;
     expect(section.textContent).toContain('This skill needs Bash, which Lena in ACME does not have. It will stop at the step that uses it.');
-    expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect…'); // connecting stays possible
+    expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect'); // connecting stays possible
     click(buttonByText('Ask for these tools', section));
     await flush();
     expect(coa.send).toHaveBeenCalledTimes(1);
@@ -469,8 +469,8 @@ describe('the detail', () => {
     await mount();
     await openDetail('brand-review', 'Org: ACME');
     const labels = Array.from(host.querySelectorAll('.ds-skill__actions button')).map((b) => b.textContent);
-    expect(labels.slice(0, 2)).toEqual(['Edit', 'Connect…']);
-    expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect…');
+    expect(labels.slice(0, 2)).toEqual(['Edit', 'Connect']);
+    expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect');
     expect(host.querySelectorAll('.ds-skill__actions .ds-button--primary')).toHaveLength(1);
   });
   it('each role of the "Connected in" filter has "Open <role>\'s skills", the way to its panel', async () => {
@@ -496,7 +496,7 @@ describe('the detail', () => {
     expect(rowOf('bad').textContent).toContain('Has a problem');
     // a skill with a problem keeps its Connect, disabled, as before (it is not hidden)
     const connect = rowOf('bad').querySelector<HTMLButtonElement>('.ds-skills-row__aside button');
-    expect(connect?.textContent).toBe('Connect…');
+    expect(connect?.textContent).toBe('Connect');
     expect(connect?.disabled).toBe(true);
     click(connect);
     expect(document.querySelector('.ds-dialog')).toBeNull();

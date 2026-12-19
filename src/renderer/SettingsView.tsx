@@ -7,7 +7,7 @@ import { applyUiLanguageInfo, useUiLanguageInfo } from './ui-language';
 import { useOrgIcon, useOrgIconUrls } from './org-icon-cache';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
-import { modelOptions, modelSourceNote, settingSourceLabel } from './logic';
+import { initials, modelOptions, modelSourceNote, settingSourceLabel } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { SettingsAbout } from './SettingsAbout';
 import { SettingsConnectors } from './SettingsConnectors';
@@ -87,7 +87,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         backLabel={t('view.back')}
         onBack={onClose}
         orgLabel={t('settings.orgSwitcher')}
-        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id] }))}
+        orgs={orgs.map((o) => ({ id: o.id, name: o.available ? stripMarkdown(o.name) : t('sidebar.unavailable', { name: stripMarkdown(o.name) }), available: o.available, src: icons[o.id], initials: initials(stripMarkdown(o.name)) }))}
         orgId={orgId}
         onOrgChange={onOrg}
         tabsLabel={t('settings.sections')}
@@ -159,7 +159,7 @@ function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, '
   );
   return (
     <SettingsRow label={t('orgIcon.label')} note={note}>
-      <Avatar kind="org" size={40} name={orgName} src={url ?? undefined} decorative />
+      <Avatar kind="org" size={40} name={orgName} initials={initials(orgName)} src={url ?? undefined} decorative />
       <Button size="sm" disabled={busy} onClick={() => void run(async () => setOrgIcon(orgId))}>
         {t('orgIcon.choose')}
       </Button>

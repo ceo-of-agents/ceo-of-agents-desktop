@@ -256,7 +256,7 @@ describe('imports', () => {
     expect(coa.commitSkillImport).not.toHaveBeenCalled();
   });
 
-  it('a link: the field takes an https link, a refusal shows its reason, then the checklist and the summary; Connect… opens the first skill', async () => {
+  it('a link: the field takes an https link, a refusal shows its reason, then the checklist and the summary; Connect opens the first skill', async () => {
     const data = makeData([], [view('personal-pending', 'alpha'), view('personal-pending', 'beta')]);
     coa.importSkillsFromLink.mockResolvedValueOnce({ ok: false, reason: 'notHttps' });
     await mount(data);
@@ -280,7 +280,7 @@ describe('imports', () => {
     await flush();
     const done = dlg('Skills added')!;
     expect(done.textContent).toContain('2 skills added. They are not connected yet.');
-    click(buttonByText('Connect…', done));
+    click(buttonByText('Connect', done));
     await flush();
     expect(dlg('Connect alpha')).toBeTruthy();
     click(buttonByText('Cancel', dlg('Connect alpha')!));

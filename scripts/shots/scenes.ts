@@ -1599,7 +1599,7 @@ export function buildScenes(): Scene[] {
       scenes.push({ name: `shell-org-rail-${width}`, state: shellState(), steps: [{ hover: { selector: sel.orgIcon, text: 'KITE' } }, { wait: 500 }], width });
       scenes.push({ name: `shell-health-popover-${width}`, state: shellState({ health: shellHealth }), steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }, { wait: 500 }], width });
       scenes.push({ name: `shell-tabs-${width}`, state: shellState(), steps: [{ click: { selector: sel.tab, text: 'Lena', index: 0 } }, { wait: 500 }], width });
-      // The usage chip in its stale state: a click asks for a fresh reading, the reading fails, the chip keeps the old numbers and dims.
+      // The usage chip after a refresh click that fails: the chip keeps the old numbers and its normal look.
       scenes.push({ name: `usage-stale-${width}`, state: shellState({ usageRefresh: 'failed' }), steps: [{ click: { selector: '.ds-usage-chip__chip', index: 0 } }, { wait: 700 }], width });
     }
   }
@@ -2433,7 +2433,15 @@ export function buildScenes(): Scene[] {
         entry('c1', 'user', 'What is waiting on me?', 3 * MIN),
         entry('c2', 'assistant', 'Two things need you. Start with ACME-A4: it launches the beta once ACME-A5 and ACME-A6 are done. Then [the hosting plan](coa:item/ACME-D1) for the docs site. Both are in the panel on the right.', 2 * MIN),
       ],
-    }), {}, { waiting: waitingFull }), [{ waitFor: '.item-code' }, { wait: 300 }]);
+    }), {}, {
+      // The codes the reply names are on the pending list (a code that is not there reads as a neutral "an item", by design).
+      waiting: [
+        ...waitingFull,
+        { code: 'ACME-A4', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(1), text: 'Launch the beta to the first 50 testers' },
+        { code: 'ACME-A5', kind: 'A', urgency: 'normal', action: 'do', escalate: false, since: dayStr(2), text: 'Send the tester list to the team' },
+        { code: 'ACME-A6', kind: 'A', urgency: 'low', action: 'ok', escalate: false, since: dayStr(2), text: 'Approve the beta welcome email' },
+      ],
+    }), [{ waitFor: '.item-code' }, { wait: 300 }]);
     chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }] });
   }
 

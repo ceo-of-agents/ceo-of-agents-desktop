@@ -3,8 +3,13 @@
 /* The slot in the org body adds no box of its own. */
 .timeline-slot { display: contents; }
 
-/* The column and the panel side by side. Docked, the panel takes its own room beside the column and the chat narrows; floating, it lies over the chat
-   from the column's right edge: a zero-width anchor gives the package's overlay panel that edge to hang from. */
+/* The column and the panel side by side. Docked, the panel takes its own room beside the column and the chat narrows; floating, it lies over the
+   chat. The anchor then has no box and no positioning of its own, so the package's scrim and panel take the org body (the shell's positioned
+   region, thread area included) as their containing block; both start at the column's right edge, so the column stays visible. */
 .tl-dock { display: flex; height: 100%; min-height: 0; }
-.tl-dock[data-mode='docked'] > .tl-anchor { display: contents; }
-.tl-dock[data-mode='overlay'] > .tl-anchor { position: relative; width: 0; }
+.tl-anchor { display: contents; }
+.tl-dock[data-mode='overlay'] .ds-tl-scrim { inset-inline-start: var(--size-timeline-rail); }
+.tl-dock[data-mode='overlay'] .ds-tl-panel--overlay { inset-inline-start: var(--size-timeline-rail); }
+
+/* The "Picked up from" link starts on the topic titles' left edge: it takes the same inline padding as a topic row. */
+.tl-resumed { padding-inline: var(--space-12); }

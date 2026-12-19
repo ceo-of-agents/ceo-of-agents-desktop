@@ -247,8 +247,8 @@ describe('settings helpers', () => {
     expect(affectsSessions({ autoPush: false })).toBe(false);
   });
   it('model options: org.yaml first, the aliases that follow the latest, then the specific models', () => {
-    expect(modelOptions(settings()).map((o) => o.label)).toEqual(['As set in org.yaml (opus)', 'Opus (latest)', 'Sonnet (latest)', 'Haiku (latest)']);
-    expect(modelOptions(settings({ modelTiers: ['big', 'small'], orgYamlModel: null })).map((o) => o.label)).toEqual(['As set in org.yaml (Claude Code default)', 'Big', 'Small']);
+    expect(modelOptions(settings()).map((o) => o.label)).toEqual(['Org default (Opus)', 'Opus (latest)', 'Sonnet (latest)', 'Haiku (latest)']);
+    expect(modelOptions(settings({ modelTiers: ['big', 'small'], orgYamlModel: null })).map((o) => o.label)).toEqual(['Org default (Claude Code default)', 'Big', 'Small']);
     expect(modelOptions(settings({ model: 'custom-1' })).map((o) => o.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'custom-1']);
     const o = modelOptions(settings({ model: 'claude-opus-5-5', seenModels: ['claude-sonnet-4-5-20250929', 'claude-opus-5-5'] }));
     expect(o.map((x) => x.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'claude-opus-5-5', 'claude-sonnet-4-5-20250929']);
@@ -257,7 +257,7 @@ describe('settings helpers', () => {
   it('the note under the model says "Pinned for this org" for a specific model', () => {
     expect(modelSourceNote(settings({ model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override' }))).toBe('Pinned for this org: Opus 5.5');
     expect(modelSourceNote(settings({ model: 'sonnet', cosModelSource: 'override' }))).toBe('Your choice for this org');
-    expect(modelSourceNote(settings())).toBe("From this org's org.yaml");
+    expect(modelSourceNote(settings())).toBe("The org's default");
   });
   it('run label', () => {
     expect(runLabel('opus', 'medium')).toBe('opus · effort medium');

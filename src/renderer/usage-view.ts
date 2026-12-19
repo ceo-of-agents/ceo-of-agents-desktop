@@ -58,8 +58,6 @@ export function usageView(usage: PlanUsage | null, now: Date = new Date(), refre
     const ms = timeOf(w.resetsAt);
     return ms === null ? t('usage.row', vars) : t('usage.row.in', { ...vars, in: span(ms - nowMs) });
   });
-  const at = timeOf(usage.at);
-  if (at !== null) rows.push(nowMs - at < 60000 ? t('usage.asOf.now') : t('usage.asOf', { ago: span(nowMs - at) }));
   rows.push(tail);
   return { chips, rows, aria: t('usage.aria', { summary: rows.slice(0, usage.windows.length).join('; ') }) };
 }

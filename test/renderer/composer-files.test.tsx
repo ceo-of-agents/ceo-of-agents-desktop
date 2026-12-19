@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ComposerFileItems, MessageFiles, hasVideo } from '../../src/renderer/ComposerFiles';
+import { ComposerFileItems, MessageFiles, hasVideo, videoHintText } from '../../src/renderer/ComposerFiles';
 import { draftBytes, draftFiles, splitFiles, type DraftFile } from '../../src/renderer/composer-files';
 import { t } from '../../src/shared/strings';
 
@@ -19,6 +19,7 @@ describe('ComposerFileItems', () => {
     const html = renderToStaticMarkup(<ComposerFileItems files={[draft('f1', 'report.pdf', 'application/pdf'), draft('f2', 'clip.mp4', 'video/mp4', 3 * 1024 * 1024)]} onRemove={() => undefined} />);
     expect(html).toContain('report.pdf');
     expect(html).toContain('clip.mp4');
+    expect(html).toContain('3 MB');
     expect(html).toContain(`aria-label="${t('composer.removeFile', { name: 'clip.mp4' })}"`);
     expect(html.match(/<button/g)).toHaveLength(2);
   });
@@ -28,7 +29,20 @@ describe('ComposerFileItems', () => {
   it('hasVideo tells when the video hint is due', () => {
     expect(hasVideo([draft('a', 'a.pdf', 'application/pdf')])).toBe(false);
     expect(hasVideo([draft('a', 'a.pdf', 'application/pdf'), draft('b', 'x.mov', '')])).toBe(true);
-    expect(t('composer.videoHint')).toMatch(/not read natively/);
+    expect(t('composer.videoHint', { agent: 'Ada' })).toBe("Ada can't watch videos. It gets the file and can use tools on it, for example to pull out frames.");
+  });
+});
+
+describe('videoHintText', () => {
+  it('names who cannot watch the video', () => {
+    expect(videoHintText('Ada')).toBe("Ada can't watch videos. It gets the file and can use tools on it, for example to pull out frames.");
+  });
+  it('never renders an empty name: no name (empty or blank) gives plain wording', () => {
+    for (const name of ['', '   ']) {
+      const text = videoHintText(name);
+      expect(text).toBe("This chat can't watch videos. It gets the file and can use tools on it, for example to pull out frames.");
+      expect(text.startsWith(' ')).toBe(false);
+    }
   });
 });
 

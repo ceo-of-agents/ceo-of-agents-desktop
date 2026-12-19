@@ -2,6 +2,7 @@
 import { app, BrowserWindow, dialog, Notification, powerMonitor } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { tokens } from '@ceo-of-agents/design-system/tokens';
 import { DEV } from './config';
 import { PermissionBroker, defaultSocketPath } from './claude/permissions';
 import { runSmokeIfRequested } from './system/smoke';
@@ -179,7 +180,10 @@ async function main(): Promise<void> {
     else await show({ type: 'info', message: t('appUpdate.check.busy') });
   };
 
-  registerIpc({ win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
+  // The window loads at once and shows its own loading placeholders; the renderer's requests wait for the orgs to be ready.
+  const orgsReady = orgs.init();
+  orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
+  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,
@@ -187,7 +191,9 @@ async function main(): Promise<void> {
     minWidth: 960,
     minHeight: 600,
     title: 'CEO of Agents',
-    backgroundColor: '#0F172A',
+    // The page background token (--color-bg-page), so no other colour shows before the first paint.
+    backgroundColor: tokens.color.bg.page.value,
+    show: false,
     // macOS: content under the traffic lights. Elsewhere: the native frame, the app icon and a visible menu bar.
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } }
@@ -211,8 +217,10 @@ async function main(): Promise<void> {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   setAppMenu(emit, () => void checkForUpdatesDialog());
-  await orgs.init();
-  await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.
+  win.once('ready-to-show', () => win?.show());
+  const loaded = win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  await Promise.all([orgsReady, loaded]);
 
   // Department chats that have not handed over: hand over or close quietly (true: go on, false: the user cancelled).
   const handoverCheck = async (): Promise<boolean> =>

@@ -236,7 +236,7 @@ export function App() {
   const waitingItems = useMemo(() => (data?.view?.waiting ?? []).filter(isWaitingItem), [data?.view?.waiting]);
   // The focus view of "Waiting on you": the org it is open for, null when closed (closed on any org change); the one way in is `openFocus`.
   const onMissing = useCallback(
-    (code: string, title?: string) => orgId && dispatch({ type: 'notice', orgId, text: title ? t('waiting.item.missingTitle', { title }) : t('waiting.item.missing', { code }) }),
+    (_code: string, title?: string) => orgId && dispatch({ type: 'notice', orgId, text: title ? t('waiting.item.missingTitle', { title }) : t('waiting.item.missing') }),
     [orgId],
   );
   const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView(orgId, waitingItems, onMissing);
@@ -260,7 +260,11 @@ export function App() {
     if (!w || w.some((e) => !isWaitingItem(e))) return null;
     return new Set(waitingItems.map((i) => i.code));
   }, [data?.view?.waiting, waitingItems]);
-  const itemCodes = useMemo(() => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision, pending: pendingCodes }), [codePrefix, openItem, openDecision, pendingCodes]);
+  const itemTitles = useMemo(() => new Map(waitingItems.map((i) => [i.code, stripMarkdown(i.title ?? i.text)])), [waitingItems]);
+  const itemCodes = useMemo(
+    () => ({ prefix: codePrefix, onOpen: openItem, onOpenDecision: openDecision, pending: pendingCodes, titles: itemTitles }),
+    [codePrefix, openItem, openDecision, pendingCodes, itemTitles],
+  );
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
   const needsInput = useMemo(() => needsInputByOrg(state.orgs.map((o) => o.id), state.permissions), [state.orgs, state.permissions]);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
@@ -744,6 +748,7 @@ export function App() {
       }),
     ];
     side = (
+      <ItemCodeContext.Provider value={itemCodes}>
       <SidePanel
         orgId={orgId}
         cosName={cosName}
@@ -771,6 +776,7 @@ export function App() {
         onNextTip={nextTip}
         tipCount={tipCount}
       />
+      </ItemCodeContext.Provider>
     );
     sideOpen = !panelHidden;
     main = (

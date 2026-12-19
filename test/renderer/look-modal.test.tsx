@@ -252,6 +252,17 @@ describe('colour tab', () => {
     await click(swatches()[3]);
     expect(hexField().value).toBe('#60A5FA');
   });
+  it('a named colour shows the colour it is drawn in (the design system tint) in the code field, and typing it again is no change', async () => {
+    document.documentElement.style.setProperty('--color-look-blue-bg', '#95BAEA');
+    try {
+      await open(slot({ entry: { colour: 'blue' } }));
+      expect(hexField().value).toBe('#95BAEA');
+      await type(hexField(), '#95BAEA');
+      expect(save().disabled).toBe(true);
+    } finally {
+      document.documentElement.style.removeProperty('--color-look-blue-bg');
+    }
+  });
   it('choosing a colour while the picture is on keeps the picture', async () => {
     await open(slot({ entry: { icon: 'code', picture: true }, picture: { exists: true, valid: true, stamp: '1-1' } }));
     await goTab('Colour');
