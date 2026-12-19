@@ -121,7 +121,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `create-done-complete` | The done view, setup complete |
 | `*-960` | Variants of the create scenes at 960 wide |
 | `create-prereqs` | "Create a new org" when the plugin data cannot be read (`setupData` returns an error): the prerequisites pattern, no steps |
-| `create-step` | Step 1 of the wizard (Language and profile): step list, "Step 1 of 13", fixed footer without Back |
+| `create-step` | Step 1 of the wizard (Language and profile): step list, "Step 1 of 13", fixed footer with Back (it returns to the choice of way: the start and mode screens come before step 1) |
 | `create-step-error` | Next pressed on step 1 with nothing answered: inline errors under both questions |
 | `create-summary` | The Summary after answering every step by clicks and typing (a product company; the hq remote deferred): blocks with Edit, to-dos, the plugin question |
 | `create-folder-not-empty` | The folder step with a folder that holds 7 entries: the error, five entries and "+2 more" |
