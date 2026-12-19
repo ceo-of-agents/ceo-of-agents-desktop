@@ -2,6 +2,9 @@
    design system's own components (their look comes from the package); what stays here is layout the package does not cover yet, and Markdown rules shared with other screens. */
 
 .thread { flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
+
+/* The tab chips start where the message column starts (the same width and gutter as `.thread`'s `--col-pad`). */
+.chat-tabs .ds-tabstrip { padding-inline: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
 .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* The backfill banner sits in the flow above the scroll box, on the message column, with space.12 below it. */
@@ -83,7 +86,3 @@
 .md th { background: var(--bg-raised); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: var(--sp-3) 0; }
 
-/* A pending-item code in a message: a button that looks like a link (the package's Markdown look has no such control yet). */
-.md .item-code, .ds-markdown .item-code { padding: 0; border: 0; background: none; font: inherit; font-family: var(--mono); color: var(--teal); cursor: pointer; }
-.md .item-code:hover, .ds-markdown .item-code:hover { text-decoration: underline; }
-.md .item-code.item-title, .ds-markdown .item-code.item-title { font-family: inherit; text-align: inherit; }

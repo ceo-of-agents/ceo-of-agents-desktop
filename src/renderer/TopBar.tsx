@@ -199,6 +199,7 @@ export function Usage({ usage }: { usage: PlanUsage | null }) {
         </>
       }
       busy={refreshing}
+      stale={v.chips.length > 0 && note === t('usage.refreshFailed')}
       onClick={refresh}
     />
   );

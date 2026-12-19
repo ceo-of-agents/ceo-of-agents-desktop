@@ -775,7 +775,7 @@ export function App() {
     sideOpen = !panelHidden;
     main = (
       <>
-        <div ref={stripRef}>
+        <div ref={stripRef} className="chat-tabs">
           <TabStrip label={t('tab.listLabel')} tabs={chatTabs} value={current} onValueChange={(id) => select(orgId, id as ThreadId)} />
         </div>
         {tab && confirmClose === tab.tabId && (

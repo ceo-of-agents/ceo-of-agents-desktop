@@ -6,10 +6,6 @@
 .co-view[data-state='open'] { animation: coa-enter var(--fade) var(--ease-appear) both; }
 .co-view[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; pointer-events: none; }
 
-/* The window has no native title bar: the design system's strip leaves room for the window buttons and drags the window (the package has no inset yet). */
-.co-view .ds-wizard__strip { padding-left: calc(var(--space-72) + var(--space-16)); -webkit-app-region: drag; }
-[data-platform='win32'] .co-view .ds-wizard__strip { padding-left: var(--space-12); }
-
 /* ---------- parts the design system has no component for ---------- */
 .co-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
 .co-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
