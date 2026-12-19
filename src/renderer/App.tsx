@@ -744,6 +744,7 @@ export function App() {
       }),
     ];
     side = (
+      <ItemCodeContext.Provider value={itemCodes}>
       <SidePanel
         orgId={orgId}
         cosName={cosName}
@@ -771,6 +772,7 @@ export function App() {
         onNextTip={nextTip}
         tipCount={tipCount}
       />
+      </ItemCodeContext.Provider>
     );
     sideOpen = !panelHidden;
     main = (

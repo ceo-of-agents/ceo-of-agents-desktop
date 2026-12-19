@@ -188,6 +188,20 @@ describe('pending cards show the title', () => {
     expect(host.querySelector('.ds-waiting-card__title')?.textContent).toBe('<b>x</b> y');
     expect(host.querySelector('.ds-waiting-card__title b')).toBeNull();
   });
+  it('inside an item-code context, item and decision links in the text are reference buttons', () => {
+    render(
+      <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen, onOpenDecision }}>
+        <WaitingItemCard item={item({ text: 'Settle [the store copy](coa:item/ACME-A5) and [the beta price](coa:decision/12).' })} orgId="o1" cosName="Ada" leaving={false} onAnswer={() => undefined} />
+      </ItemCodeContext.Provider>,
+    );
+    const labels = buttons().map((b) => b.textContent);
+    expect(labels).toContain('the store copy');
+    expect(labels).toContain('the beta price');
+    click(buttons().find((b) => b.textContent === 'the store copy')!);
+    expect(onOpen).toHaveBeenCalledWith('ACME-A5', 'the store copy');
+    click(buttons().find((b) => b.textContent === 'the beta price')!);
+    expect(onOpenDecision).toHaveBeenCalledWith('12', 'the beta price');
+  });
   it('without a title: the text is the heading', () => {
     card(item());
     expect(host.querySelector('.ds-waiting-card__title')?.textContent).toContain('Merge PR 4');

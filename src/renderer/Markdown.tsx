@@ -196,11 +196,11 @@ export const InlineMarkdown = memo(function InlineMarkdown({ text, noLinks }: { 
   );
 });
 
-/** Short text inside a line (a card title or body, a focus view title): the chat's safe rendering in the design system's inline look. An item or decision link shows its title only. */
+/** Short text inside a line (a card title or body, a focus view title): the chat's safe rendering in the design system's inline look. An item or decision link is a reference button (when an `ItemCodeContext` is provided, else its title only). */
 export function InlineBody({ text }: { text: string }) {
   return (
     <MarkdownBody inline>
-      <Markdown text={text} />
+      <Markdown text={text} itemCodes />
     </MarkdownBody>
   );
 }
