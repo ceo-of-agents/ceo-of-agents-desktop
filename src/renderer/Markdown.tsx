@@ -99,6 +99,8 @@ export const ItemCodeContext = createContext<{
   onOpenChapter?(slug: string, title: string): void;
   /** The codes that are still on the org's pending list; null while that is not known. An item link or code that is not in it renders as a quiet "done" line. */
   pending?: ReadonlySet<string> | null;
+  /** The title of each pending item by code: the visible text of a bare code (the code itself is never shown). */
+  titles?: ReadonlyMap<string, string>;
 } | null>(null);
 
 /** A pending item that is no longer pending: muted text with a check, no button look, and a screen-reader note. */
@@ -126,6 +128,8 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
   onOpenChapter.current = codes?.onOpenChapter;
   const pending = useRef(codes?.pending);
   pending.current = codes?.pending;
+  const titles = useRef(codes?.titles);
+  titles.current = codes?.titles;
   const active = !!codes;
   const chapterLinks = !!codes?.onOpenChapter;
   const plugins = useMemo(() => (prefix ? [remarkGfm, [remarkItemCodes, { prefix }] as never] : [remarkGfm]), [prefix]);
@@ -150,28 +154,30 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
                 );
               }
               if (pending.current && link.kind === 'item' && !pending.current.has(link.code)) return <DoneItem>{props.children}</DoneItem>;
-              const label = title || (link.kind === 'item' ? link.code : t('md.decision.fallback', { number: link.number }));
+              const label = title || (link.kind === 'item' ? titles.current?.get(link.code) || t('md.item.unnamed') : t('md.decision.unnamed'));
               return (
                 <LinkButton
                   type="button"
                   variant="reference"
                   className="item-code item-title"
-                  title={link.kind === 'item' ? link.code : t('md.decision.tip', { number: link.number })}
                   onClick={() => (link.kind === 'item' ? onOpen.current?.(link.code, title || undefined) : onOpenDecision.current?.(link.number, label))}
                 >
-                  {props.children}
+                  {title ? props.children : label}
                 </LinkButton>
               );
             },
             // A button, never an <a href>: it does not go through openExternal and needs no safe-link check.
-            [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) =>
-              pending.current && code && !pending.current.has(code) ? (
-                <DoneItem>{code}</DoneItem>
-              ) : (
-                <LinkButton type="button" variant="reference" className="item-code" onClick={() => code && onOpen.current?.(code)}>
-                  {code}
+            // Its text is the item's title, never the code; a code with no matching item shows a neutral word.
+            [ITEM_CODE_ELEMENT]: ({ code }: { code?: string }) => {
+              const name = code ? titles.current?.get(code) : undefined;
+              if (pending.current && code && !pending.current.has(code)) return <DoneItem>{t('md.item.unnamed')}</DoneItem>;
+              if (!name) return <span>{t('md.item.unnamed')}</span>;
+              return (
+                <LinkButton type="button" variant="reference" className="item-code item-title" onClick={() => code && onOpen.current?.(code, name)}>
+                  {name}
                 </LinkButton>
-              ),
+              );
+            },
           } as Components)
         : components,
     [prefix, active, chapterLinks],

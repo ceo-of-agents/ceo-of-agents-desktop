@@ -97,7 +97,7 @@ afterEach(() => {
 const mount = async (entries: ThreadEntry[], pending?: ReadonlySet<string> | null, prefix = 'ACME') => {
   root = createRoot(host);
   const view = createElement(ThreadView, props(entries));
-  await act(async () => root!.render(pending === undefined ? view : createElement(ItemCodeContext.Provider, { value: { prefix, onOpen: noop, pending }, children: view })));
+  await act(async () => root!.render(pending === undefined ? view : createElement(ItemCodeContext.Provider, { value: { prefix, onOpen: noop, pending, titles: new Map([['ACME-A1', 'Item one'], ['ACME-A2', 'Item two']]) }, children: view })));
 };
 const $ = <T extends HTMLElement>(sel: string) => host.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(host.querySelectorAll<T>(sel));
@@ -329,9 +329,11 @@ describe('pending links', () => {
     const done = all('.item-done');
     expect(done).toHaveLength(2);
     expect(text(done[0])).toContain('the first');
+    expect(text(done[1])).toContain('an item');
+    expect(text(done[1])).not.toContain('ACME-A1');
     expect(text(done[0].querySelector('.sr-only'))).toContain('No longer pending');
     expect(done.every((d) => d.tagName === 'SPAN' && d.closest('button') === null)).toBe(true);
-    expect(all('button.item-code').map((b) => b.textContent)).toEqual(['ACME-A2', 'the second']);
+    expect(all('button.item-code').map((b) => b.textContent)).toEqual(['Item two', 'the second']);
   });
 
   it('keeps every link live while the pending list is not known', async () => {
