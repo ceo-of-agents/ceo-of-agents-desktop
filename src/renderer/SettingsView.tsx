@@ -7,7 +7,7 @@ import { applyUiLanguageInfo, useUiLanguageInfo } from './ui-language';
 import { useOrgIcon, useOrgIconUrls } from './org-icon-cache';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
-import { modelOptions, modelSourceNote, settingSourceLabel } from './logic';
+import { initials, modelOptions, modelSourceNote, settingSourceLabel } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { SettingsAbout } from './SettingsAbout';
 import { SettingsConnectors } from './SettingsConnectors';
@@ -159,7 +159,7 @@ function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, '
   );
   return (
     <SettingsRow label={t('orgIcon.label')} note={note}>
-      <Avatar kind="org" size={40} name={orgName} src={url ?? undefined} decorative />
+      <Avatar kind="org" size={40} name={orgName} initials={initials(orgName)} src={url ?? undefined} decorative />
       <Button size="sm" disabled={busy} onClick={() => void run(async () => setOrgIcon(orgId))}>
         {t('orgIcon.choose')}
       </Button>
