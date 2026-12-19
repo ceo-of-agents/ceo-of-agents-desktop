@@ -76,4 +76,11 @@ describe('UsageTracker partial readings', () => {
     tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [] });
     expect(tr.get()?.windows).toHaveLength(3);
   });
+  it('a window past its reset stays until new data; an unparseable reading changes nothing', () => {
+    const { tr } = make();
+    tr.update(info(0.3, 'allowed', '2026-11-18T08:00:00.000Z'));
+    tr.update({ status: 'allowed', limitType: null, resetsAt: null, windows: [{ key: 'five_hour', utilization: null, resetsAt: null, status: 'allowed' }] });
+    expect(tr.get()?.windows.find((w) => w.key === 'five_hour')).toMatchObject({ utilization: 0.3, resetsAt: '2026-11-18T08:00:00.000Z' });
+    expect(tr.get()?.windows).toHaveLength(2);
+  });
 });

@@ -114,3 +114,21 @@ describe('usageView', () => {
     expect(bar).not.toMatch(/usage &&|usage \?|if \(!usage\) return null/);
   });
 });
+
+describe('usage chips never vanish', () => {
+  it('a window past its reset stays as a chip, and a model-only report after a full reading keeps every chip', () => {
+    const past: PlanUsage = { ...usage, windows: [{ key: 'five_hour', utilization: 0.5, resetsAt: new Date(2026, 10, 18, 9, 0).toISOString(), status: 'allowed' }, usage.windows[1]] };
+    expect(usageView(past, now).chips.map((c) => c.key)).toEqual(['five_hour', 'seven_day']);
+    const full = reducer(initialState, { type: 'usage', usage });
+    const modelOnly: PlanUsage = { ...usage, windows: [usage.windows[2]] };
+    const after = reducer(full, { type: 'usage', usage: modelOnly });
+    expect(usageView(after.usage, now).chips.map((c) => c.key)).toEqual(['five_hour', 'seven_day', 'seven_day_opus']);
+  });
+  it('an empty reading keeps the known windows (org switch does not clear usage)', () => {
+    const full = reducer(initialState, { type: 'usage', usage });
+    const empty = reducer(full, { type: 'usage', usage: { ...usage, windows: [] } });
+    expect(usageView(empty.usage, now).chips).toHaveLength(3);
+    const switched = reducer(empty, { type: 'orgs', orgs: [], activeOrgId: null });
+    expect(switched.usage?.windows).toHaveLength(3);
+  });
+});

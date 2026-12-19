@@ -37,6 +37,7 @@ import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
 import { itemOwnerView } from './item-owner';
 import { LooksContext } from './look-context';
+import { useCeoPictureFallback } from './ceo-look';
 import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
@@ -419,18 +420,19 @@ export function App() {
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
   // Avatar of a waiting item: only from structured attribution on its decision card; no chart or no owner: none.
   const ownerOf = useCallback((item: WaitingItem) => itemOwnerView(item, chart, cosName), [chart, cosName]);
+  const ceoPicture = useCeoPictureFallback(orgId, state.orgs.map((o) => o.id), chart?.looks?.ceo.resolved);
   const chatAvatars: ChatAvatars | undefined = useMemo(() => {
     if (!chart) return undefined;
     const dept = chatTab ? chart.departments.find((d) => d.agent === chatTab.agent) : undefined;
     return {
-      you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: chart.looks?.ceo.resolved, target: { kind: 'ceo' } },
+      you: { name: chart.ceo.displayName || t('orgchart.ceo.name'), look: ceoPicture?.look ?? chart.looks?.ceo.resolved, target: { kind: 'ceo' }, ...(ceoPicture ? { pictureOrg: ceoPicture.orgId } : {}) },
       departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, name: d.displayName, look: d.look })),
       self: chatTab
         ? { name: chatTab.persona, look: dept?.look, target: dept ? { kind: 'department', id: dept.id } : undefined }
         : { name: cosName, look: chart.looks?.cos.resolved, target: { kind: 'cos' } },
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- uiLang: the CEO's fallback name is interface text
-  }, [chart, chatTab, cosName, uiLang]);
+  }, [chart, chatTab, cosName, uiLang, ceoPicture]);
 
   // Arrow keys, Home and End move between tabs: the strip does it and reports the new tab through `onValueChange`.
   const focusStrip = () => requestAnimationFrame(() => stripRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());

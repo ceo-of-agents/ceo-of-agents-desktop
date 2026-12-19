@@ -118,6 +118,8 @@ export interface ChatAvatar {
   look: ResolvedLook | null | undefined;
   /** Whose look it is. Absent: the avatar is drawn for the speaker's role. */
   target?: LookTarget;
+  /** The org the picture is stored in, when it is not the open one (the CEO's picture set in another org). */
+  pictureOrg?: string;
 }
 
 /** The avatars of a chat: the CEO's for user messages, and the one of whoever answers here (the chief of staff, or the department of this chat). */
@@ -134,7 +136,7 @@ type MessageAvatar = ComponentProps<typeof ChatMessage>['avatar'];
 function useChatAvatar(who: ChatAvatar | undefined, fallback: 'person' | 'cos' | 'department'): MessageAvatar {
   const { orgId } = useLooksContext();
   const target: LookTarget = who?.target ?? (fallback === 'person' ? { kind: 'ceo' } : fallback === 'cos' ? { kind: 'cos' } : { kind: 'department', id: '' });
-  const avatars = useDsAvatars(orgId, who ? [{ id: 'who', target, look: who.look, name: who.name }] : []);
+  const avatars = useDsAvatars(orgId, who ? [{ id: 'who', target, look: who.look, name: who.name, orgId: who.pictureOrg }] : []);
   return who ? avatars.who : undefined;
 }
 

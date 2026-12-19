@@ -35,7 +35,9 @@ export interface PlanUsage extends RateLimitInfo {
  * arrives, so a reading that carries only one window never removes the others. */
 export function mergeUsageWindows(known: UsageWindow[], fresh: UsageWindow[]): UsageWindow[] {
   const byKey = new Map(fresh.map((w) => [w.key, w]));
-  const merged = known.map((w) => byKey.get(w.key) ?? w);
+  // A fresh window that lacks its value or reset time (a chat's report can say only the status) keeps the known ones.
+  const keep = (old: UsageWindow, w: UsageWindow): UsageWindow => ({ ...w, utilization: w.utilization ?? old.utilization, resetsAt: w.resetsAt ?? old.resetsAt });
+  const merged = known.map((w) => { const f = byKey.get(w.key); return f ? keep(w, f) : w; });
   const have = new Set(known.map((w) => w.key));
   return [...merged, ...fresh.filter((w) => !have.has(w.key))];
 }
@@ -136,7 +138,10 @@ export function limitReachedText(limitType: string | null, resetsAt: string | nu
 // Only those lines are read; the rest of the text (what contributes to usage: sessions, agents, servers) is dropped unread.
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const LINE = /^\s*Current (session|week \(([^)]{1,40})\)):\s*(\d{1,3}(?:\.\d+)?)\s*% used(?:\s*[·•-]\s*resets\s+(.{1,80}?))?\s*$/i;
+// A line is "Current <session|week (model)>: N% used", then any number of "· segment" parts (Claude Code 2.1.347 adds "· 3h 47m of 5h" or
+// "· day 3 of 7" before the reset): only the percent and the "resets ..." part are read, so an extra segment never drops the window.
+const LINE = /^\s*Current (session|week \(([^)]{1,40})\)):\s*(\d{1,3}(?:\.\d+)?)\s*% used(.{0,200})$/i;
+const RESETS = /(?:^|[·•-])\s*resets\s+(.{1,80}?)\s*(?:[·•]|$)/i;
 const RESET = /^(?:([A-Za-z]{3})[a-z]*\.? (\d{1,2})(?:,? (\d{4}))?(?: at)? )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([A-Za-z0-9_+\-/]{1,40})\))?$/i;
 
 /** Minutes the zone is ahead of UTC at `ms`, null when the zone is not known. */
@@ -213,7 +218,8 @@ export function parseUsageText(text: unknown, now: Date = new Date()): RateLimit
     const key = usageLineKey(m[1], m[2]);
     if (!key || !KEY.test(key) || windows.some((w) => w.key === key)) continue;
     const utilization = Number(m[3]) / 100;
-    windows.push({ key, utilization, resetsAt: m[4] ? parseResetText(m[4], now) : null, status: utilization >= 1 ? 'rejected' : 'allowed' });
+    const reset = RESETS.exec(m[4])?.[1];
+    windows.push({ key, utilization, resetsAt: reset ? parseResetText(reset, now) : null, status: utilization >= 1 ? 'rejected' : 'allowed' });
   }
   if (windows.length === 0) return null;
   windows.sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
