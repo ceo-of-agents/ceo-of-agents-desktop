@@ -186,5 +186,5 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `chat-item-codes-1280`, `chat-item-codes-960` | A reply with item codes (`ACME-A4`, `ACME-A5`, `ACME-A6`) and a `coa:item` link rendered as links, the waiting list beside it |
 | `chat-timeline-closed-1280`, `chat-timeline-closed-960` | Timeline rail closed (period column), side panel hidden |
 | `chat-timeline-weeks-1280`, `chat-timeline-weeks-960` | Timeline panel with November opened as weeks and "and 3 more topics" (docked at 1280, floating at 960) |
-| `usage-stale-1280`, `usage-stale-960` | Top bar usage chips dimmed after a refresh click that fails (`usageRefresh: 'failed'`) |
+| `usage-stale-1280`, `usage-stale-960` | Top bar usage chips (normal look) after a refresh click that fails (`usageRefresh: 'failed'`) |
 | `look-icon`, `look-colour`, `look-picture-crop` | Change look dialog for Max, one tab each; the crop scene drops an 800 x 600 picture on the Picture tab. Run with `SHOTS_WIDTH=960` for the narrow variant |

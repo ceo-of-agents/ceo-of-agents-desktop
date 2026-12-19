@@ -1599,7 +1599,7 @@ export function buildScenes(): Scene[] {
       scenes.push({ name: `shell-org-rail-${width}`, state: shellState(), steps: [{ hover: { selector: sel.orgIcon, text: 'KITE' } }, { wait: 500 }], width });
       scenes.push({ name: `shell-health-popover-${width}`, state: shellState({ health: shellHealth }), steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }, { wait: 500 }], width });
       scenes.push({ name: `shell-tabs-${width}`, state: shellState(), steps: [{ click: { selector: sel.tab, text: 'Lena', index: 0 } }, { wait: 500 }], width });
-      // The usage chip in its stale state: a click asks for a fresh reading, the reading fails, the chip keeps the old numbers and dims.
+      // The usage chip after a refresh click that fails: the chip keeps the old numbers and its normal look.
       scenes.push({ name: `usage-stale-${width}`, state: shellState({ usageRefresh: 'failed' }), steps: [{ click: { selector: '.ds-usage-chip__chip', index: 0 } }, { wait: 700 }], width });
     }
   }

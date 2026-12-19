@@ -1013,8 +1013,6 @@
   "usage.row": "{window}: {percent}% used, resets at {time}",
   "usage.row.in": "{window}: {percent}% used, resets at {time} (in {in})",
   "usage.row.reset": "{window}: reset at {time}, waiting for a new reading",
-  "usage.asOf": "As of {ago} ago. Updated after each reply, and every few minutes while every chat is idle.",
-  "usage.asOf.now": "As of just now. Updated after each reply, and every few minutes while every chat is idle.",
   "usage.refreshHint": "Click to refresh now: reads Claude Code's /usage, which makes no model call and uses none of your plan.",
   "usage.refreshing": "Refreshing…",
   "usage.refreshFailed": "Could not read plan usage from Claude Code. It updates again after the next reply.",
