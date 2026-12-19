@@ -37,8 +37,8 @@ export const sel = {
   unparsedReply: '.ds-waiting-card[data-unparsed] button',
   popover: '[role="dialog"]',
   toast: '.ds-toast',
-  permissionCard: '.card.permission',
-  questionCard: '.card.question',
+  permissionCard: '.ds-permission-card',
+  questionCard: '.ds-question-card',
   live: '.ds-turn-activity--live',
   composer: '.ds-composer__input',
   replyChip: '.reply-chip',
@@ -51,7 +51,7 @@ export const sel = {
   settingsTab: '.settings-view [role="tab"]',
   sidePanel: '.side-panel',
   orgIcon: '.ds-org-tile',
-  headButton: '.thread-head .btn',
+  headButton: '.ds-thread-head button',
   chartToggle: '.ds-topbar button[aria-label="Open org chart"]',
   orgChart: '.ds-org-chart',
   chartNode: '.ds-org-node',
@@ -1923,6 +1923,8 @@ export function buildScenes(): Scene[] {
         views: { ...b.views, bolt: emptyView(bolt), kite: emptyView(kiteOrg) },
         tabs: { ...b.tabs, bolt: [], kite: [] },
         usage,
+        // The "add chapters to your earlier chat" offer is dismissed: media show the app in use, not a one-off migration prompt.
+        chapters: { cards: [], backfillChapters: [], backfill: { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null }, dismissed: true, periods: { summaries: {}, problems: [] } },
       };
     };
     const a2: WaitingEntry = { code: 'ACME-A2', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(1), text: 'Merge the login fix: pull request #12 on acme/app.' };
@@ -2055,7 +2057,7 @@ export function buildScenes(): Scene[] {
         { at: 2000, step: { click: { selector: sel.waitingApprove, text: 'Approve' } } },
         { at: 6000, step: { emit: { type: 'orgs', orgs: [{ ...acmeOrg, waitingCount: 2 }, bolt, kiteOrg], activeOrgId: ORG } } },
         { at: 6000, step: { emit: { type: 'org-view', orgId: ORG, view: afterApprove } } },
-        { at: 6400, step: { hover: { selector: sel.threadBody } } },
+        { at: 6400, step: { hover: { selector: '.ds-topbar' } } },
       ],
     });
 
@@ -2074,7 +2076,7 @@ export function buildScenes(): Scene[] {
     const dispatchTimeline: Array<{ at: number; step: Step }> = [];
     for (let i = 1; i <= ask.length; i++) dispatchTimeline.push({ at: 500 + Math.round((i * 1200) / ask.length), step: { type: { selector: sel.composer, value: ask.slice(0, i) } } });
     dispatchTimeline.push(
-      { at: 2100, step: { click: { selector: '.composer button.send' } } },
+      { at: 2100, step: { click: { selector: '.ds-composer__row button[aria-label="Send"]' } } },
       { at: 2120, step: { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('g2-u', 'user', ask, 0, { time: NOW }) } } },
       { at: 2140, step: { emit: cosState(true, 0, { startedAt: NOW, current: 'Reading state.md', steps: 1 }) } },
       { at: 3000, step: { emit: cosState(true, 0, { startedAt: '@now-900', current: 'Sending to engineering', steps: 2 }) } },
@@ -2090,7 +2092,7 @@ export function buildScenes(): Scene[] {
     );
     scenes.push({
       name: 'media-dispatch', ...MEDIA,
-      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2] }),
+      state: mediaState(cosThread({ entries: mediaTurn }), {}, { departments, waiting: [a2, d3, a4] }),
       steps: [{ waitFor: sel.composer }, { wait: 300 }],
       record: { fps: 30, durationMs: 7000 },
       timeline: dispatchTimeline,
@@ -2291,6 +2293,8 @@ export function buildScenes(): Scene[] {
     },
     ...patch,
   });
+  // The media org chart shows each node's skill count from the skills state, as the app does with skills set up.
+  scenes.find((x) => x.name === 'media-org-chart')!.state.skills = skillsState();
   const skillsSteps: Step[] = [{ click: { selector: sel.skillsButton } }, { waitFor: sel.skillsView }, { waitFor: sel.skillsRow }, { wait: 300 }];
   const skillsOrg = (name: string, steps: Step[]): Scene => ({
     name,

@@ -115,18 +115,18 @@ When Claude Code asks for permission, the app shows its prompt as a card in the 
 ## Department chats
 
 <p align="center">
-  <img src="docs/media/department-chat.png" width="900" alt="A chat with the engineering department, Max, with a reply and the Hand over button">
+  <img src="docs/media/department-chat.png" width="900" alt="A chat with the engineering department, Max, with a reply and the Hand over to Ada button in the tab bar">
 </p>
-<p align="center"><sub><b>Hand over</b>: when you are done, the result goes to your chief of staff.</sub></p>
+<p align="center"><sub><b>Hand over to Ada</b>: when you are done, the result goes to your chief of staff.</sub></p>
 
-Open a chat with one department for longer work. Chats with different departments run side by side. When you are done, **Hand over** passes the result to your chief of staff, so nothing gets lost.
+Open a chat with one department for longer work. Chats with different departments run side by side. When you are done, the **Hand over to Ada** button (the name is your chief of staff's) passes the result to your chief of staff, so nothing gets lost.
 
 ## A live org chart
 
 <p align="center">
-  <img src="docs/media/org-chart.png" width="900" alt="The org chart: you at the top, the chief of staff Ada below, and three departments with their model and status; engineering is running">
+  <img src="docs/media/org-chart.png" width="900" alt="The org chart: you at the top, the chief of staff Ada below, and three departments with their model, helpers and skill count; engineering is working and one handoff waits for Ada, with a Show skills switch and a Back to chat button">
 </p>
-<p align="center"><sub><b>Org chart</b> (⌘⇧O): who reports to whom, which model each one uses, who is working and where a handoff waits.</sub></p>
+<p align="center"><sub><b>Org chart</b> (⌘⇧O): who reports to whom, which model each one uses, who is working, where a handoff waits and how many skills each one has (turn on <b>Show skills</b> to see them).</sub></p>
 
 ## Requirements
 
