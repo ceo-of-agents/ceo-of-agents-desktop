@@ -250,7 +250,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
                 : undefined
           }
         >
-          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} />}
+          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} filtered={!!query.trim() || filters.groups.length > 0 || filters.connected !== 'any' || filters.orgs.length > 0 || filters.roles.length > 0 || filters.needsYou} />}
         </SkillsArea>
       )}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />

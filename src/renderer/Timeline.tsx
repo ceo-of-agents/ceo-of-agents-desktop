@@ -495,8 +495,8 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
         panelId={panelId}
         open={panel.open}
         onKeyDownCapture={onRailKey}
-        // Only a date button acts (the empty column does not): closed, it opens the panel at that period; open, it takes the panel there and keeps it open.
-        onOpen={(periodId) => {
+        // Every date press arrives here, panel open or closed (the empty column does nothing): closed, it opens the panel at that period; open, it takes the panel there and keeps it open.
+        onSelectPeriod={(periodId) => {
           const press = railPress(periodId, panel.open);
           if (press.kind === 'open') panel.openPanel(press.periodId, true);
           else if (press.kind === 'goto') panel.openPanel(press.periodId, false);

@@ -113,6 +113,8 @@ interface RowsProps {
   onCheckFirst(item: SkillItem): void;
   /** Some sources are still being read: skeleton rows follow the rows that are here. */
   pending?: boolean;
+  /** A search or a filter is active: rows appear and go at once while the person types. */
+  filtered?: boolean;
 }
 
 /** The roles a skill is connected to as a stack of role avatars with their words ("Connected to Lena in ACME"), or "Not connected". */
@@ -149,9 +151,9 @@ function ConnectedStack({ item, orgs }: { item: SkillItem; orgs: readonly OrgDat
  * The skills of the list: one design system row each. A click anywhere on a row opens the detail. The row's side is the stack of role
  * avatars (or "Not connected") and a Connect button that is disabled, not hidden, for a skill with a problem; one that needs a check first reads "Check first" and opens its Check section.
  */
-export function SkillRows({ items, orgs, onOpen, onConnect, onCheckFirst, pending = false }: RowsProps) {
+export function SkillRows({ items, orgs, onOpen, onConnect, onCheckFirst, pending = false, filtered = false }: RowsProps) {
   return (
-    <DsSkillsList label={t('skills.heading')} mode="open" loading={pending}>
+    <DsSkillsList label={t('skills.heading')} mode="open" loading={pending} filtered={filtered}>
       {items.map((item) => {
         const connectable = isConnectable(item.source);
         const blocked = blocksConnect(item);
@@ -159,7 +161,6 @@ export function SkillRows({ items, orgs, onOpen, onConnect, onCheckFirst, pendin
           <SkillsRow
             key={item.key}
             rowId={`skill-row-${item.key}`}
-            className="skills-row-still"
             name={item.skill.name}
             description={item.skill.description}
             chips={skillChips(item)}

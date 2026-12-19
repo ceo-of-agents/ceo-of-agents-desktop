@@ -1,5 +1,4 @@
 import { useMemo, useRef } from 'react';
-import { useSettleOnMount } from './settle-motion';
 import { OrgRail, WelcomeScreen, type OrgRailCopy, type RailOrg } from '@ceo-of-agents/design-system';
 import type { OrgSummary } from '../shared/types';
 import { t, tn } from '../shared/strings';
@@ -107,9 +106,6 @@ export function Sidebar(props: Props) {
   if (!sameRailOrgs(kept.current, railOrgs)) kept.current = railOrgs;
   const stable = kept.current;
   const noOrgOpen = activeOrgId === null;
-  const frame = useRef<HTMLDivElement>(null);
-  // Once, when the rail first appears: one more render so the package measures the settled tiles (see settle-motion.ts).
-  const settled = useSettleOnMount(frame, ready);
   const rail = useMemo(
     () => (
       <OrgRail
@@ -130,11 +126,9 @@ export function Sidebar(props: Props) {
         onOpenAbout={handlers.about}
       />
     ),
-    // `settled` is not read inside: it only makes the rail render once more.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stable, skillsOpen, skillsAttention, noOrgOpen, handlers, settled],
+    [stable, skillsOpen, skillsAttention, noOrgOpen, handlers],
   );
-  return <div className="rail-frame" ref={frame}>{ready ? rail : null}</div>;
+  return <div className="rail-frame">{ready ? rail : null}</div>;
 }
 
 export function Welcome({ onOpen, onCreate }: { onOpen(): void; onCreate(): void }) {

@@ -44,5 +44,3 @@
 .skills-blocked { display: inline-flex; border-radius: var(--radius-sm); }
 .skills-blocked:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
-/* list rows appear in their final place: the package's row slides in by a few pixels, which reads as a drift when the list opens */
-.skills-row-still { animation: none; }

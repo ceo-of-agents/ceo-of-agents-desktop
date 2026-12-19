@@ -6,7 +6,6 @@ import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { useHeldDepartments } from './side-departments';
-import { useSettleOnMount } from './settle-motion';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
@@ -146,8 +145,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   const asking = useMemo(() => items.filter(asksTheCeo).length, [items]);
   const unparsed = waiting.filter((w) => !isWaitingItem(w));
   const [merged, done] = useLeavingRows(groups, keyOfGroup);
-  // The section is rebuilt on every org switch: its cards appear at once with it, not one by one a moment later (see settle-motion.ts).
-  useSettleOnMount(sectionRef);
 
   // Tell the pending-send store what is on screen, so a sent card leaves or returns to normal.
   const version = useSyncExternalStore(pendingStore.subscribe, pendingStore.version, pendingStore.version);
@@ -226,11 +223,8 @@ const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
  * longer or shorter list adds or removes rows at the end.
  */
 const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, onChat, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
-  // The rows are measured once they have settled, so the first change after they appear does not slide them (see settle-motion.ts).
-  const list = useRef<HTMLUListElement>(null);
-  useSettleOnMount(list);
   return (
-    <DepartmentList ref={list} label={t('departments.title')}>
+    <DepartmentList label={t('departments.title')}>
       {departments.flatMap((d, i) => {
         const persona = stripMarkdown(d.persona);
         const lines = dispatchesOfDepartment(dispatches, d.id);
