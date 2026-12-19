@@ -63,15 +63,17 @@ const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => 
   });
 };
 const openDetail = async (name: string, source: string) => {
-  const row = Array.from(host.querySelectorAll<HTMLElement>('.skills-row')).find((r) => r.querySelector('.skills-name')?.textContent === name && r.textContent?.includes(source));
-  click(row?.querySelector('.skills-name'));
+  const row = Array.from(host.querySelectorAll<HTMLElement>('.ds-skills-row:not([inert])')).find((r) => r.querySelector('.ds-skills-row__name')?.textContent === name && r.textContent?.includes(source));
+  click(row?.querySelector('.ds-skills-row__main'));
   await flush();
 };
-const box = (): HTMLTextAreaElement => host.querySelector<HTMLTextAreaElement>('textarea.skills-edit-text')!;
+const box = (): HTMLTextAreaElement => host.querySelector<HTMLTextAreaElement>('textarea.ds-skill__editor')!;
 const text = () => host.textContent ?? '';
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Reduced motion: the design system's lists and dialogs then add and remove their rows and panes at once.
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduce'), media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
   Element.prototype.scrollIntoView = vi.fn();
   (globalThis as { CSS?: unknown }).CSS = { escape: (s: string) => s.replace(/[|"\\]/g, '\\$&') };
   notify = vi.fn();
@@ -99,8 +101,8 @@ describe('the Edit button', () => {
   it('is the first action for an org skill and for a skill waiting to be added; other sources have none', async () => {
     await mount();
     await openDetail('brand-review', 'Org: ACME');
-    const actions = host.querySelector('.skills-actions')!;
-    expect(actions.querySelector('button')?.textContent).toBe('Edit');
+    const actions = host.querySelector('.ds-skill__actions')!;
+    expect(Array.from(actions.querySelectorAll('button')).map((b) => b.textContent)).toContain('Edit');
     click(buttonByText('Back to the skill') ?? buttonByText('All skills'));
     for (const [name, src] of [['brand-review', 'Personal area'], ['pdf-tools', 'This computer'], ['intake', 'Plugin']] as const) {
       act(() => root.unmount());
@@ -133,7 +135,7 @@ describe('the editor', () => {
 
   it('lists the text files only, opens SKILL.md first and shows its text in a plain box', async () => {
     await openEditor();
-    const names = Array.from(host.querySelectorAll('.skills-edit-body .skills-file')).map((b) => b.textContent?.trim());
+    const names = Array.from(host.querySelectorAll('.ds-skill__filelist .ds-skill__file')).map((b) => b.textContent?.trim());
     expect(names).toEqual(['SKILL.md', 'ref/rules.md']);
     expect(coa.readSkillFileForEdit).toHaveBeenCalledWith('org:ACME', 'brand-review', 'SKILL.md');
     expect(box().value).toBe(SKILL_MD);
@@ -143,11 +145,11 @@ describe('the editor', () => {
 
   it('Save sends the text with the version the file was opened with, then says where it went and reads the lists again', async () => {
     const data = await openEditor();
-    click(host.querySelectorAll('.skills-edit-body .skills-file')[1]);
+    click(host.querySelectorAll('.ds-skill__filelist .ds-skill__file')[1]);
     await flush();
     expect(box().value).toBe('Rules one\n');
     typeInto(box(), 'Rules two\n');
-    expect(host.querySelector('.skills-edit-body .skills-file.selected')!.textContent).toContain('Not saved');
+    expect(host.querySelector('.ds-skill__filelist .ds-skill__file.is-selected')!.textContent).toContain('Not saved');
     click(buttonByText('Save'));
     await flush();
     expect(coa.saveSkillFile).toHaveBeenCalledWith('org:ACME', 'brand-review', 'ref/rules.md', 'Rules two\n', 'sha256:v-ref/rules.md');
@@ -168,13 +170,13 @@ describe('the editor', () => {
     coa.saveSkillFile.mockResolvedValueOnce({ ok: false, error: 'changed' });
     click(buttonByText('Save'));
     await flush();
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('This file changed on disk since you opened it.');
+    expect(text()).toContain('This file changed on disk since you opened it.');
     expect(box().value).toBe('Mine\n'); // the user's text is not dropped before they choose
     coa.readSkillFileForEdit.mockResolvedValueOnce({ ok: true, path: 'SKILL.md', text: 'From disk\n', version: 'sha256:fresh' });
     click(buttonByText('Reload'));
     await flush();
     expect(box().value).toBe('From disk\n');
-    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(text()).not.toContain('This file changed on disk since you opened it.');
     typeInto(box(), 'Mine again\n');
     click(buttonByText('Save'));
     await flush();
@@ -187,17 +189,27 @@ describe('the editor', () => {
     coa.saveSkillFile.mockResolvedValueOnce({ ok: false, error: 'closedOrg' });
     click(buttonByText('Save'));
     await flush();
-    expect(text()).toContain('This org is closed, so nothing can be changed.');
+    // told under the text, in the editor (not in a toast)
+    expect(host.querySelector('.ds-skill__fileview [role="alert"]')?.textContent).toBe('This org is closed, so nothing can be changed.');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('the checks show for SKILL.md and the account checks only for a skill waiting to be added', async () => {
+    await openEditor();
+    expect(text()).toContain('No problems found in the header.');
+    expect(text()).not.toContain('For your account'); // an org skill has no account checks
+    click(buttonByText('ref/rules.md', host));
+    await flush();
+    expect(text()).not.toContain('No problems found in the header.'); // another file has no header checks
   });
 
   it('SKILL.md has a live preview of the header checks; a name that no longer equals the folder is a problem and nothing is renamed', async () => {
     await openEditor();
     expect(text()).toContain('No problems found in the header.');
-    expect(text()).not.toContain('For your account'); // an org skill: no account checks
     typeInto(box(), '---\nname: other-name\ndescription: x\n---\nBody\n');
-    expect(host.querySelector('.skills-edit-checks')!.textContent).toContain('The name in SKILL.md is not the name of the folder.');
+    expect(host.querySelector('.ds-skill--editor section.ds-skill__section')!.textContent).toContain('The name in SKILL.md is not the name of the folder.');
     typeInto(box(), '---\nname: [broken\n---\n');
-    expect(host.querySelector('.skills-edit-checks')!.textContent).toContain('The header of SKILL.md is not valid.');
+    expect(host.querySelector('.ds-skill--editor section.ds-skill__section')!.textContent).toContain('The header of SKILL.md is not valid.');
     expect(coa.saveSkillFile).not.toHaveBeenCalled();
   });
 
@@ -207,7 +219,7 @@ describe('the editor', () => {
     expect(text()).toContain('For your account');
     expect(text()).toContain('Meets the account rules.');
     typeInto(box(), `---\nname: claude-notes\ndescription: ${'d'.repeat(201)}\nargument-hint: x\n---\n`);
-    const checks = host.querySelector('.skills-edit-checks')!.textContent!;
+    const checks = host.querySelector('.ds-skill--editor section.ds-skill__section')!.textContent!;
     expect(checks).toContain('The name must not contain "anthropic" or "claude".');
     expect(checks).toContain('The name must be the same as the folder name (meeting-notes).');
     expect(checks).toContain('The description must be at most 200 characters (now 201).');
@@ -220,28 +232,31 @@ describe('the editor', () => {
 
   it('leaving with changes that are not saved asks first; without changes it just leaves', async () => {
     await openEditor();
+    // the top strip holds the one way back while editing; it reads "Back to the skill" instead of "All skills"
+    expect(buttonByText('Back to the skill', host.querySelector('.skills-frame-strip')!)).toBeTruthy();
+    expect(buttonByText('All skills')).toBeUndefined();
     typeInto(box(), 'changed');
     click(buttonByText('Back to the skill'));
     expect(text()).toContain('You have changes that are not saved.');
-    expect(host.querySelector('.skills-editor')).toBeTruthy();
+    expect(host.querySelector('.ds-skill--editor')).toBeTruthy();
     click(buttonByText('Keep editing'));
     expect(text()).not.toContain('You have changes that are not saved.');
     click(buttonByText('Back to the skill'));
     click(buttonByText('Leave without saving'));
     await flush();
-    expect(host.querySelector('.skills-editor')).toBeNull();
-    expect(host.querySelector('.skills-detail h1')?.textContent).toBe('brand-review');
+    expect(host.querySelector('.ds-skill--editor')).toBeNull();
+    expect(host.querySelector('.ds-skill__title')?.textContent).toBe('brand-review');
     click(buttonByText('Edit'));
     await flush();
     click(buttonByText('Back to the skill'));
-    expect(host.querySelector('.skills-editor')).toBeNull();
+    expect(host.querySelector('.ds-skill--editor')).toBeNull();
   });
 
   it('a file that cannot be opened is explained', async () => {
     coa.readSkillFileForEdit.mockResolvedValueOnce({ ok: false, error: 'tooLarge' });
     await openEditor();
     expect(text()).toContain('would be too large to save');
-    expect(host.querySelector('textarea.skills-edit-text')).toBeNull();
+    expect(host.querySelector('textarea.ds-skill__editor')).toBeNull();
   });
 });
 
@@ -254,8 +269,11 @@ describe('Write a new skill', () => {
     await flush();
     return data;
   };
-  const dialog = () => document.querySelector('[role="dialog"][aria-label="Write a new skill"]')!;
-  const field = (label: string) => Array.from(dialog().querySelectorAll<HTMLLabelElement>('label')).find((l) => l.textContent?.startsWith(label))!.querySelector<HTMLInputElement>('input')!;
+  const dialog = () => (Array.from(document.querySelectorAll<HTMLElement>('.ds-dialog')).find((d) => d.querySelector('.ds-dialog__title')?.textContent === 'Write a new skill') ?? null)!;
+  const field = (label: string) => {
+    const l = Array.from(dialog().querySelectorAll<HTMLLabelElement>('label')).find((x) => x.textContent?.startsWith(label))!;
+    return document.getElementById(l.htmlFor) as HTMLInputElement;
+  };
   const create = () => buttonByText('Create skill', dialog())!;
 
   it('the Add menu has it; Create stays off until the form is valid, and the problems are shown as you type', async () => {
@@ -281,8 +299,8 @@ describe('Write a new skill', () => {
     await openForm();
     typeInto(dialog().querySelector<HTMLTextAreaElement>('textarea')!, '# Steps\n\nRead the **draft**.');
     click(buttonByText('Preview', dialog()));
-    expect(dialog().querySelector('textarea')).toBeNull();
-    expect(dialog().querySelector('.skills-new-preview strong')?.textContent).toBe('draft');
+    expect(dialog().querySelector('textarea')?.closest('[hidden]')).toBeTruthy(); // the write pane is hidden
+    expect(dialog().querySelector('[aria-label="Preview"] strong')?.textContent).toBe('draft');
     click(buttonByText('Write', dialog()));
     expect(dialog().querySelector('textarea')!.value).toBe('# Steps\n\nRead the **draft**.');
   });

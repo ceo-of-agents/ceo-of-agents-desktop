@@ -42,13 +42,13 @@ export const sel = {
   live: '.ds-turn-activity--live',
   composer: '.ds-composer__input',
   replyChip: '.reply-chip',
-  prereqs: '.mark20',
-  welcome: '.welcome',
+  prereqs: '.ds-ready__mark',
+  welcome: '.ds-welcome',
   settingsView: '.settings-view',
   skillsButton: 'button[aria-label^="Skills"]',
   skillsView: '.skills-view',
-  skillsRow: '.skills-row',
-  settingsTab: '.settings-tab',
+  skillsRow: '.ds-skills-row',
+  settingsTab: '.settings-view [role="tab"]',
   sidePanel: '.side-panel',
   orgIcon: '.ds-org-tile',
   headButton: '.thread-head .btn',
@@ -1390,8 +1390,8 @@ export function buildScenes(): Scene[] {
     state: thread(cosThread({ entries: finishedTurn })),
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: 'label.radio' },
-      { click: { selector: '.settings-view label.radio', text: 'Auto mode' } }, { waitFor: '.auto-confirm' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.settings-view .ds-radio' },
+      { click: { selector: '.settings-view .ds-radio', text: 'Auto mode' } }, { waitFor: '.ds-confirm-bar' }, { wait: 300 },
     ],
   });
 
@@ -1404,7 +1404,7 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.rule-list' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.ds-conn-row__code' }, { wait: 300 },
     ],
   });
 
@@ -1417,8 +1417,8 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.rule-list' },
-      { scroll: { selector: '.settings-scroll', to: 'bottom' } }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Permissions' } }, { waitFor: '.ds-conn-row__code' },
+      { scroll: { selector: '.ds-settings__main', to: 'bottom' } }, { wait: 300 },
     ],
   });
 
@@ -1456,7 +1456,7 @@ export function buildScenes(): Scene[] {
     state: { ...thread(cosThread({ entries: finishedTurn })), connectors: { [ORG]: connectors } },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.conn-dept' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.ds-conn__dept' }, { wait: 300 },
     ],
   });
 
@@ -1466,10 +1466,10 @@ export function buildScenes(): Scene[] {
     state: { ...thread(cosThread({ entries: finishedTurn })), connectors: { [ORG]: connectors } },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.conn-dept' },
-      { click: { selector: '.conn-dept .btn', text: 'Request a connector', index: 0 } }, { waitFor: '.conn-form select' },
-      { select: { selector: '.conn-form select', value: 'mcp__calendar__*' } },
-      { type: { selector: '.conn-form input[type="text"]', value: 'Needs to read the release calendar to plan the next release.' } }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.ds-conn__dept' },
+      { click: { selector: '.ds-conn__dept button', text: 'Request a connector', index: 0 } }, { waitFor: '.ds-conn__form select' },
+      { select: { selector: '.ds-conn__form select', value: 'mcp__calendar__*' } },
+      { type: { selector: '.ds-conn__form input[type="text"]', value: 'Needs to read the release calendar to plan the next release.' } }, { wait: 300 },
     ],
   });
 
@@ -1482,7 +1482,7 @@ export function buildScenes(): Scene[] {
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
-      { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.about-list' }, { wait: 300 },
+      { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, { wait: 300 },
     ],
   });
 
@@ -1683,62 +1683,125 @@ export function buildScenes(): Scene[] {
   // ---------- "Create a new org" ----------
   {
     const empty = { ...base(cosThread()), orgs: [], activeOrgId: null, views: {}, threads: {} };
-    const create = '.co-foot .btn.primary';
-    const nextBtn: Step = { click: { selector: create } };
-    const openCreate: Step[] = [{ waitFor: sel.welcome }, { click: { selector: '.welcome .btn', text: 'Create a new org' } }, { waitFor: '.co-view .co-title' }];
-    const pickCard = (name: string, value: string): Step => ({ click: { selector: `input[name="${name}"][value="${value}"]` } });
-    const fill = (id: string, value: string): Step => ({ type: { selector: `#${id}`, value } });
-    // Every question answered by clicks and typing, like a user, up to the Summary (placeholder answers, nothing preselected by the app).
-    const toSummary: Step[] = [
-      { waitFor: '#co-language-chat' }, fill('co-language-chat', 'en'), pickCard('co-ceo-profile', 'non-technical'), nextBtn,
-      { waitFor: 'input[name="co-org-purpose"]' }, pickCard('co-org-purpose', 'product'), nextBtn,
-      { waitFor: '#co-org-name' }, fill('co-org-name', 'Acme Labs'), fill('co-org-id', 'ACME'), nextBtn,
-      { waitFor: '#co-about-what' }, fill('co-about-what', 'A planner for small teams'), fill('co-about-why', 'Small teams lose track of work'), pickCard('co-about-stage', 'building'), nextBtn,
-      { waitFor: '#co-language-files' }, fill('co-language-files', 'en'), nextBtn,
-      { waitFor: 'input[type="checkbox"][value="engineering"]' }, { click: { selector: 'input[type="checkbox"][value="engineering"]' } }, nextBtn,
-      { waitFor: '#co-names-cos' }, fill('co-names-cos', 'Ada'), fill('co-names-departments-engineering', 'Max'), fill('co-names-ceo', 'Grace'), nextBtn,
-      { waitFor: 'input[name="co-gates"]' }, pickCard('co-gates', 'accept'), pickCard('co-destructive', 'deny'), nextBtn,
-      { waitFor: 'input[name="co-models-cos"]' }, pickCard('co-models-cos', 'opus'), pickCard('co-models-departments', 'sonnet'), nextBtn,
-      { waitFor: 'input[name="co-policy"]' }, pickCard('co-policy', 'none'), nextBtn,
-      { waitFor: '#co-remote-hq' }, { click: { selector: '.co-field:has(#co-remote-hq) .co-check input' } }, pickCard('co-repos', 'none'), pickCard('co-roadmap', 'none'), pickCard('co-attribution', 'default'), nextBtn,
-      { waitFor: '.co-sum' }, pickCard('co-enable_plugin', 'yes'),
+    const next: Step = { click: { selector: '.ds-wizard__footer .ds-button--primary' } };
+    const openCreate: Step[] = [{ waitFor: sel.welcome }, { click: { selector: '.ds-welcome button', text: 'Create a new org' } }, { waitFor: '.co-view main h2' }];
+    // A choice card by its title (the cards are native radios and checkboxes inside their labels).
+    const card = (title: string, index?: number): Step => ({ click: { selector: '.ds-choice__card', text: title, index } });
+    const text = (value: string, index = 0): Step => ({ type: { selector: 'main input[type="text"]', value, index } });
+    const area = (value: string, index = 0): Step => ({ type: { selector: 'main textarea', value, index } });
+    const lang: Step = { select: { selector: 'main select', value: 'en' } };
+    const choose = (key: string): string => t(key);
+    // The way in: a fresh start, then Express or Advanced.
+    const fresh: Step[] = [{ waitFor: '.ds-choice__card' }, card(choose('createOrg.o.start.fresh')), next, { waitFor: '.ds-choice__card' }];
+    const express: Step[] = [...fresh, card(choose('createOrg.o.mode.express')), next];
+    const advanced: Step[] = [...fresh, card(choose('createOrg.o.mode.advanced')), next];
+    const toExpressSummary: Step[] = [
+      ...express,
+      { waitFor: 'main select' }, lang, next,
+      { waitFor: '.ds-choice__card' }, card(choose('createOrg.o.purpose.product')), next,
+      { waitFor: 'main input[type="text"]' }, text('Acme Labs'), next,
+      { waitFor: '.ds-choice__card' }, card(choose('createOrg.o.expressDepartments.suggested')), next,
+      { waitFor: '.ds-wizard-summary' },
     ];
-    const toFolder: Step[] = [...toSummary, nextBtn, { waitFor: '#co-folder-change' }];
-    const chooseFolder: Step[] = [{ click: { selector: '#co-folder-change' } }, { waitFor: '#co-folder-path' }];
+    // The advanced path up to a given step: language and profile, purpose, name, about, file language, departments, names.
+    const toName: Step[] = [
+      ...advanced,
+      { waitFor: 'main select' }, lang, card(choose('createOrg.o.profile.non-technical')), next,
+      { waitFor: '.ds-choice__card' }, card(choose('createOrg.o.purpose.product')), next,
+      { waitFor: 'main input[type="text"]' }, text('Acme Labs'),
+    ];
+    const toGates: Step[] = [
+      ...toName, next,
+      { waitFor: 'main textarea' }, area('A planner for small teams'), area('Small teams lose track of work', 1), card(choose('createOrg.o.stage.building')), next,
+      { waitFor: 'main select' }, lang, next,
+      { waitFor: '.ds-choice__card' }, card('Engineering'), next,
+      { waitFor: 'main input[type="text"]' }, text('Ada'), text('Max', 1), text('Grace', 2), next,
+      { waitFor: '.ds-choice__card' },
+    ];
+    const toFolder: Step[] = [...toExpressSummary, next, { waitFor: '#co-folder button' }];
+    const chooseFolder: Step[] = [{ click: { selector: '#co-folder button' } }, { waitFor: '#co-folder code' }];
     const emptyFolder: SetupFolderPick = { path: '/Users/me/Orgs/acme-hq', ok: true, entries: [] };
     const run = (facts: Partial<SetupFacts>, busy: boolean, extra: Partial<{ error: string | null; hqReady: boolean }> = {}): AppEvent => ({
       type: 'setup-state', runId: 'r1', busy, exited: false, hqReady: false, facts: { ...EMPTY_FACTS, ...facts }, answersFile: '/tmp/coa-setup-x/answers.yaml', error: null, ...extra,
     });
-    const started: Step[] = [...toFolder, ...chooseFolder, nextBtn, { wait: 500 }];
-    const assistant = (text: string): AppEvent => ({ type: 'thread-entry', orgId: 'setup', threadId: 'setup:r1', entry: { id: 'w1', kind: 'assistant', author: 'Setup', text, time: new Date().toISOString() } });
+    const started: Step[] = [...toFolder, ...chooseFolder, next, { wait: 500 }];
+    const assistant = (message: string): AppEvent => ({ type: 'thread-entry', orgId: 'setup', threadId: 'setup:r1', entry: { id: 'w1', kind: 'assistant', author: 'Setup', text: message, time: new Date().toISOString() } });
+    const running: AppEvent[] = [
+      { type: 'thread-state', state: { orgId: 'setup', threadId: 'setup:r1', busy: true, handoffsWaiting: 0, activity: { startedAt: new Date(Date.now() - 42_000).toISOString(), current: 'Writing company/state.md', steps: 3 } } },
+      run({ orgYaml: true, decisionRecord: true }, true),
+      { type: 'thread-entry', orgId: 'setup', threadId: 'setup:r1', entry: { id: 't1', kind: 'tool', author: '', text: 'Reading the answers file', time: new Date().toISOString() } },
+    ];
 
     scenes.push({
       name: 'add-menu',
       state: { ...base(cosThread()) },
       steps: [{ waitFor: '.ds-org-rail__add-tile' }, { click: { selector: '.ds-org-rail__add-tile' } }, { waitFor: '[role="menu"]' }, { wait: 300 }],
     });
+    // Get ready: the first check running (a recheck that never answers), and the rows that need the person.
+    scenes.push({
+      name: 'prereqs-checking',
+      state: base(cosThread(), { prereq: { ...prereqOk, signedIn: false, plugin: { ...prereqOk.plugin!, state: 'missing', installed: null } } }),
+      steps: [{ waitFor: sel.prereqs }, { click: { selector: '.ds-ready__footer button' } }, { wait: 700 }],
+    });
+    scenes.push({
+      name: 'prereqs-action',
+      state: base(cosThread(), {
+        prereq: {
+          claude: { found: true, path: '/usr/local/bin/claude', version: '2.0.4', supported: false, range: '>=2.1.326 <2.2.0' },
+          signedIn: false,
+          git: { found: false, version: null, devToolsMissing: true },
+          plugin: { ...prereqOk.plugin!, state: 'missing', installed: null, latest: '0.20.0', updateAvailable: false, hqFrameworkVersion: '0.20.0' },
+          checkedAt: ago(MIN),
+        },
+      }),
+      events: [{ type: 'sign-in', state: { running: true, url: 'https://claude.ai/oauth/authorize?client=cli&state=ab12cd34', error: null } }],
+      steps: [{ waitFor: sel.prereqs }, { wait: 500 }],
+    });
     scenes.push({
       name: 'create-prereqs',
       state: { ...empty, setup: { dataError: 'The ceo-of-agents plugin is not installed, so the setup questions cannot be read.' } },
-      steps: [...openCreate.slice(0, 2), { waitFor: '.co-view .prereqs' }],
+      steps: [...openCreate.slice(0, 2), { waitFor: '.co-view .ds-ready' }, { wait: 400 }],
     });
-    scenes.push({ name: 'create-step', state: empty, steps: [...openCreate, { waitFor: '#co-language-chat' }] });
-    scenes.push({ name: 'create-step-error', state: empty, steps: [...openCreate, { waitFor: '#co-language-chat' }, nextBtn, { waitFor: '.co-error' }] });
-    scenes.push({ name: 'create-summary', state: empty, steps: [...openCreate, ...toSummary, { wait: 300 }], settleMs: 600 });
+    scenes.push({ name: 'create-start', state: empty, steps: [...openCreate, { waitFor: '.ds-choice__card' }] });
+    scenes.push({ name: 'create-mode', state: empty, steps: [...openCreate, ...fresh] });
+    scenes.push({ name: 'create-step', state: empty, steps: [...openCreate, ...advanced, { waitFor: 'main select' }] });
+    scenes.push({ name: 'create-express-purpose', state: empty, steps: [...openCreate, ...express, { waitFor: 'main select' }, lang, next, { waitFor: '.ds-choice__card' }, { wait: 300 }] });
+    scenes.push({ name: 'create-express-summary', state: empty, steps: [...openCreate, ...toExpressSummary, { wait: 300 }], settleMs: 600 });
+    scenes.push({ name: 'create-step-error', state: empty, steps: [...openCreate, ...advanced, { waitFor: 'main select' }, next, { waitFor: '.ds-field__error' }] });
+    scenes.push({ name: 'create-advanced-name', state: empty, steps: [...openCreate, ...toName, { click: { selector: '.ds-disclosure__summary' } }, { wait: 300 }] });
+    scenes.push({
+      name: 'create-field-error',
+      state: empty,
+      steps: [...openCreate, ...toName, { click: { selector: '.ds-disclosure__summary' } }, text('acme!!', 1), next, { waitFor: '.ds-field__error' }, { wait: 300 }],
+    });
+    scenes.push({ name: 'create-gates', state: empty, steps: [...openCreate, ...toGates, card(choose('createOrg.o.gates.custom')), { wait: 400 }], settleMs: 600 });
+    scenes.push({
+      name: 'create-discard',
+      state: empty,
+      steps: [...openCreate, ...toName, { click: { selector: '.ds-wizard__strip button' } }, { waitFor: sel.alertDialog }, { wait: 400 }],
+    });
     scenes.push({
       name: 'create-folder-not-empty',
       state: { ...empty, setup: { pick: { path: '/Users/me/Orgs/acme', ok: false, entries: ['Documents', 'notes.txt', 'src', 'package.json', '.env', 'dist', 'README.md'] } } },
-      steps: [...openCreate, ...toFolder, ...chooseFolder, { waitFor: '.co-entries' }],
+      steps: [...openCreate, ...toExpressSummary, next, { waitFor: '#co-folder button' }, ...chooseFolder, { waitFor: '.ds-wizard-folder__entries' }, { wait: 300 }],
     });
     scenes.push({
       name: 'create-running',
       state: { ...empty, setup: { pick: emptyFolder } },
+      steps: [...openCreate, ...started, ...running.map((emit): Step => ({ emit })), { waitFor: '.ds-wizard-run' }, { wait: 400 }],
+    });
+    scenes.push({
+      name: 'create-stop',
+      state: { ...empty, setup: { pick: emptyFolder } },
+      steps: [...openCreate, ...started, ...running.map((emit): Step => ({ emit })), { waitFor: '.ds-wizard-run' }, { click: { selector: '.ds-wizard-run button', text: 'Stop' } }, { waitFor: sel.alertDialog }, { wait: 400 }],
+    });
+    scenes.push({
+      name: 'create-permission',
+      state: { ...empty, setup: { pick: emptyFolder } },
       steps: [
-        ...openCreate, ...started,
-        { emit: { type: 'thread-state', state: { orgId: 'setup', threadId: 'setup:r1', busy: true, handoffsWaiting: 0, activity: { startedAt: new Date(Date.now() - 42_000).toISOString(), current: 'Writing company/state.md', steps: 3 } } } },
-        { emit: run({ orgYaml: true, decisionRecord: true }, true) },
-        { emit: { type: 'thread-entry', orgId: 'setup', threadId: 'setup:r1', entry: { id: 't1', kind: 'tool', author: '', text: 'Reading the answers file', time: new Date().toISOString() } } },
-        { wait: 400 },
+        ...openCreate, ...started, ...running.map((emit): Step => ({ emit })),
+        { emit: { type: 'permission', request: { requestId: 'req-setup-1', orgId: 'setup', threadId: 'setup:r1', toolName: 'Bash', input: { command: 'git init' }, summary: 'Run: git init', rule: 'Bash(git init)' } } },
+        { waitFor: '.ds-permission-card' }, { wait: 500 },
       ],
     });
     scenes.push({
@@ -1748,7 +1811,7 @@ export function buildScenes(): Scene[] {
         ...openCreate, ...started,
         { emit: assistant('Here is the summary of your org.\n\n- Acme Labs (ACME)\n- Departments: Engineering\n\nDo you confirm and want me to create the files?') },
         { emit: run({}, false) },
-        { waitFor: '#co-reply' },
+        { waitFor: '.ds-wizard-asking' }, { wait: 300 },
       ],
     });
     scenes.push({
@@ -1758,7 +1821,7 @@ export function buildScenes(): Scene[] {
         ...openCreate, ...started,
         { emit: assistant('The directory is not empty: it holds notes.txt and a src folder. Do you want to continue generating into it?') },
         { emit: run({}, false) },
-        { waitFor: '#co-reply' },
+        { waitFor: '.ds-wizard-asking' },
       ],
     });
     scenes.push({
@@ -1768,7 +1831,7 @@ export function buildScenes(): Scene[] {
         ...openCreate, ...started,
         { emit: assistant('Your hq is ready in /Users/me/Orgs/acme-hq.') },
         { emit: run({ orgYaml: true, decisionRecord: true, state: true, settings: true, pluginEnabled: true, commit: 'a1b2c3d', orgName: 'Acme Labs', cosName: 'Ada' }, false, { hqReady: true }) },
-        { waitFor: '.co-checks' },
+        { waitFor: '.ds-wizard-done' }, { wait: 300 },
       ],
     });
     scenes.push({
@@ -1778,7 +1841,7 @@ export function buildScenes(): Scene[] {
         ...openCreate, ...started,
         { emit: assistant('Your hq is ready in /Users/me/Orgs/acme-hq.') },
         { emit: run({ orgYaml: true, decisionRecord: true, state: true, settings: true, pluginEnabled: false, commit: 'a1b2c3d', orgName: 'Acme Labs', cosName: 'Ada' }, false, { hqReady: true }) },
-        { waitFor: '.co-checks' },
+        { waitFor: '.ds-wizard-done' }, { wait: 300 },
       ],
     });
     scenes.push({
@@ -1787,9 +1850,16 @@ export function buildScenes(): Scene[] {
       steps: [
         ...openCreate, ...started,
         { emit: run({}, false, { error: 'The plugin reported invalid answers: departments[0].id must be kebab-case (see /Users/me/Orgs/acme-hq/org.yaml).' }) },
-        { waitFor: '.co-verbatim' },
+        { waitFor: '.ds-wizard-failed' }, { wait: 300 },
       ],
     });
+    // The summary of the advanced path is long; one scene keeps it for the media set and the README.
+    scenes.push({ name: 'create-summary', state: empty, steps: [...openCreate, ...toExpressSummary, { wait: 300 }], settleMs: 600 });
+    // The same screens at the app's narrowest width.
+    for (const name of ['welcome', 'loading-app', 'prereqs-checking', 'prereqs-action', 'create-start', 'create-mode', 'create-express-purpose', 'create-advanced-name', 'create-gates', 'create-field-error', 'create-discard', 'create-running', 'create-asking', 'create-permission', 'create-done-complete', 'create-done', 'create-failed']) {
+      const one = scenes.find((x) => x.name === name);
+      if (one) scenes.push({ ...one, name: `${name}-960`, width: 960 });
+    }
   }
 
 
@@ -2175,6 +2245,11 @@ export function buildScenes(): Scene[] {
         frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandPersonal.description }],
         body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n\n```sh\nnpm run check\n```\n',
       },
+      [`org:${ORG}|brand-review`]: {
+        skill: brandCopy, bodyTruncated: false,
+        frontmatter: [{ key: 'name', value: 'brand-review' }, { key: 'description', value: brandCopy.description }],
+        body: '# Brand review\n\nCheck the draft against the brand rules.\n\n- Palette: only the approved colours.\n- Voice: plain and short.\n',
+      },
     },
     ...patch,
   });
@@ -2187,9 +2262,9 @@ export function buildScenes(): Scene[] {
   // The list: the account line, filters, rows with their chips and connections.
   scenes.push(skillsOrg('skills-list', skillsSteps));
   // The detail of a skill: connected roles, suggestions, content and files.
-  scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.skills-name', text: 'brand-review', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-detail', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'brand-review', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 300 }]));
   // The connect dialog: one tree for every org.
-  scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.skills-row-btn', text: 'Connect', index: 0 } }, { waitFor: '.skills-tree' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.ds-skills-row__aside button', text: 'Connect', index: 0 } }, { waitFor: '.ds-tree' }, { wait: 300 }]));
 
   // Discover: the directories' skills, one directory unreachable.
   const discoverCatalog: DiscoverCatalog = {
@@ -2199,10 +2274,10 @@ export function buildScenes(): Scene[] {
       { key: 'local:official|release-notes@official', name: 'release-notes', description: 'Turn merged changes into plain release notes.', directory: 'official', directoryId: 'local:official', check: 'needed', addable: true, license: 'MIT' },
     ],
   };
-  scenes.push({ ...skillsOrg('skills-discover', [...skillsSteps, { click: { selector: '[role="tab"]', text: 'Discover', index: 0 } }, { waitFor: '.skills-discover' }, { wait: 300 }]), });
+  scenes.push({ ...skillsOrg('skills-discover', [...skillsSteps, { click: { selector: '[role="tab"]', text: 'Discover', index: 0 } }, { waitFor: '.ds-skills-row__aside' }, { wait: 300 }]), });
   scenes[scenes.length - 1].state.skills = skillsState({ discover: discoverCatalog });
   // The check section of a skill with scripts, before the first run.
-  scenes.push(skillsOrg('skills-check', [...skillsSteps, { click: { selector: '.skills-name', text: 'pdf-tools', index: 0 } }, { waitFor: '.skills-detail' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-check', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'pdf-tools', index: 0 } }, { waitFor: '.ds-skill' }, { wait: 300 }]));
   // The checklist after choosing a folder with several skills.
   const importStage: ImportStageResult = {
     ok: true, stage: 'shot', origin: { kind: 'folder', label: 'team-skills' },
@@ -2212,15 +2287,25 @@ export function buildScenes(): Scene[] {
       { id: 'draft', name: 'draft', description: '', problems: ['missingDescription'], accountProblems: [], hasScripts: false, hasAllowedTools: false, sizeBytes: 300, files: 1, exists: false },
     ],
   };
-  scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.skills-pick' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-import', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Import from a folder…', index: 0 } }, { waitFor: '.ds-dialog' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({ importStage });
   // The editor of a skill waiting to be added: its text, and the live checks for the account.
-  scenes.push(skillsOrg('skills-edit', [...skillsSteps, { click: { selector: '.skills-name', text: 'meeting-notes', index: 0 } }, { waitFor: '.skills-detail' }, { click: { selector: 'button', text: 'Edit', index: 0 } }, { waitFor: '.skills-edit-text' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-edit', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'meeting-notes', index: 0 } }, { waitFor: '.ds-skill' }, { click: { selector: 'button', text: 'Edit', index: 0 } }, { waitFor: 'textarea.ds-skill__editor' }, { wait: 300 }]));
   scenes[scenes.length - 1].state.skills = skillsState({
     editFiles: { 'personal-pending|meeting-notes|SKILL.md': { ok: true, path: 'SKILL.md', version: 'sha256:shot', text: '---\nname: meeting-notes\ndescription: Write short minutes with decisions and owners.\nargument-hint: topic\n---\n\n# Meeting notes\n\n1. List the decisions.\n2. Name an owner for each action.\n' } },
   });
   // The form for a new skill.
-  scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.skills-ask' }, { wait: 300 }]));
+  scenes.push(skillsOrg('skills-new', [...skillsSteps, { click: { selector: 'button', text: 'Add skill', index: 0 } }, { click: { selector: '[role="menuitem"]', text: 'Write a new skill…', index: 0 } }, { waitFor: '.ds-dialog' }, { wait: 300 }]));
+  // Names used by the settings and skills area review: the same scenes under the screen names, and one confirm dialog (delete a draft).
+  const aliasScene = (from: string, name: string): void => {
+    const found = scenes.find((s) => s.name === from);
+    if (found) scenes.push({ ...found, name });
+  };
+  aliasScene('settings', 'settings-general');
+  aliasScene('settings', 'settings-general-reduced-motion');
+  aliasScene('skills-detail', 'skill-detail');
+  aliasScene('skills-edit', 'skill-editor');
+  scenes.push(skillsOrg('skills-dialog-delete', [...skillsSteps, { click: { selector: '.ds-skills-row__name', text: 'onboarding-guide', index: 0 } }, { waitFor: '.ds-skill' }, { click: { selector: 'button', text: 'Delete from this org', index: 0 } }, { waitFor: '[role="alertdialog"]' }, { wait: 300 }]));
   // Recorded clip for a social post: add a skill of your own and connect it to the chief of staff. The Skills view, the "Write a new skill" form and the
   // connect dialog are the real UI; only the data is mocked (`skills.live`: the mock keeps what the view writes and reads it back). 960 x 960, no toasts.
   {
@@ -2244,17 +2329,17 @@ export function buildScenes(): Scene[] {
       for (let i = 1; i <= n; i++) at.push({ at: from + Math.round((i * (to - from)) / n), step: { type: { selector, index, value: value.slice(0, i * chunk) } } });
     };
     go(500, sel.skillsButton);
-    go(1600, '.skills-add button');
+    go(1600, 'button', 'Add skill');
     go(2300, '[role="menuitem"]', 'Write a new skill');
-    typeOut(2950, 3650, '.skills-ask input', 0, skillName, 2);
-    typeOut(3750, 4750, '.skills-ask input', 1, skillWhat, 3);
-    go(4900, '.skills-ask button[type="submit"]');
+    typeOut(2950, 3650, '.ds-dialog input[type="text"]', 0, skillName, 2);
+    typeOut(3750, 4750, '.ds-dialog input[type="text"]', 1, skillWhat, 3);
+    go(4900, '.ds-dialog button[type="submit"]');
     go(5800, 'button', 'Connect…');
-    go(6600, '.skills-tree-row', 'Chief of staff');
-    go(7300, '.skills-connect-foot button', 'Apply');
-    go(8400, '.back-btn', 'All skills');
+    go(6600, '.ds-tree__row', 'Chief of staff');
+    go(7300, '.ds-dialog__actions button', 'Apply');
+    go(8400, 'button', 'All skills');
     // The tooltip of the new row's avatar stack (who has the skill); the mouse is moved again so the hover is picked up while frames are captured.
-    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.skills-stack', text: 'Chief of staff' } } });
+    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.ds-skills-row__orgs', text: 'ACME' } } });
     scenes.push({
       name: 'media-skills-add',
       width: 960,

@@ -26,6 +26,7 @@ import {
   treeChanges,
   whenText,
   accountLine,
+  stampText,
   avatarStack,
   shortFingerprint,
   type SkillFilters,
@@ -161,6 +162,17 @@ describe('chips and markers', () => {
   });
 });
 
+describe('stamps as dates', () => {
+  it('a date in the app language with the month in full; the time only when asked and present; anything else stays as it is', () => {
+    expect(stampText('2026-12-01')).toBe('1 December 2026');
+    expect(stampText('2026-12-01T09:00:00')).toBe('1 December 2026');
+    expect(stampText('2026-11-30T10:12:00', true)).toBe('30 November 2026, 10:12');
+    expect(stampText('2026-11-30', true)).toBe('30 November 2026');
+    expect(stampText('1.4.2')).toBe('1.4.2');
+    expect(stampText('"etag-abc"', true)).toBe('"etag-abc"');
+  });
+});
+
 describe('plain texts', () => {
   it('when it is used', () => {
     expect(whenText({ invocation: 'auto-and-named', description: 'Does a thing.', whenToUse: 'asked about things' })).toBe('Used automatically when a request matches: asked about things. Anyone can also ask for it by name.');
@@ -174,7 +186,7 @@ describe('plain texts', () => {
     expect(originLabel('folder/my-skills')).toBe('Folder: my-skills');
     expect(originLabel('org/ACME/x')).toBe('Org: ACME');
     expect(accountLine({ ok: true, email: 'me@example.com' })).toBe('Personal area: your Claude account me@example.com');
-    expect(accountLine({ ok: true, email: 'me@example.com', orgName: 'ACME' })).toBe('Personal area: your Claude account me@example.com · ACME');
+    expect(accountLine({ ok: true, email: 'me@example.com', orgName: 'ACME' })).toBe('Personal area: your Claude account me@example.com, ACME');
     expect(accountLine({ ok: false })).toBeNull();
     expect(accountLine(null)).toBeNull();
     expect(shortFingerprint(`sha256:${'ab'.repeat(32)}`)).toBe('abababab');

@@ -1,8 +1,8 @@
 // Steps 10 and 11: policy (only where it applies) and repositories with attribution.
 import { t } from '../../shared/strings';
 import { applicability, blankRepo, type Draft } from '../create-org-logic';
-import { Button } from '../ui/Button';
-import { ChoiceField, DeferField, EntryCard, laterOption, Notice, TextField, type Option } from './fields';
+import { WizardEntryCards } from '@ceo-of-agents/design-system';
+import { ChoiceField, DeferField, laterOption, Notice, TextField, type Option } from './fields';
 import type { StepProps } from './types';
 
 /** The meaning line of an option when the strings have one (`<key>.m`), else none. */
@@ -78,22 +78,29 @@ export function ReposAttributionStep({ draft, errors, update }: StepProps) {
           />
           {draft.repos.mode === 'list' && (
             <>
-              {draft.repos.items.map((r, i) => {
-                const k = `repos.${i}`;
-                const set = (patch: Partial<typeof r>) => update((d) => void Object.assign(d.repos.items[i], patch));
-                return (
-                  <EntryCard key={i} title={t('createOrg.cardRepo', { n: i + 1 })} onRemove={() => update((d) => void d.repos.items.splice(i, 1))}>
-                    <TextField k={`${k}.slug`} q="repos.slug" errors={errors} mono value={r.slug} onChange={(v) => set({ slug: v })} />
-                    <TextField k={`${k}.role`} q="repos.role" errors={errors} value={r.role} onChange={(v) => set({ role: v })} />
-                    <ChoiceField k={`${k}.visibility`} q="repos.visibility" errors={errors} columns={2} value={r.visibility} options={(['public', 'private'] as const).map((x) => ({ value: x, label: t(`createOrg.o.visibility.${x}`) }))} onChange={(v) => set({ visibility: v as 'public' | 'private' })} />
-                    <ChoiceField k={`${k}.protected`} q="repos.protected" errors={errors} columns={2} value={yn(r.protected)} options={yesNo()} onChange={(v) => set({ protected: v === 'yes' })} />
-                    <ChoiceField k={`${k}.exists`} q="repos.exists" errors={errors} columns={2} value={yn(r.exists)} options={yesNo()} onChange={(v) => set({ exists: v === 'yes' })} />
-                  </EntryCard>
-                );
-              })}
-              <div className="co-add-row">
-                <Button onClick={() => update((d) => void d.repos.items.push(blankRepo()))}>{t('createOrg.addRepo')}</Button>
-              </div>
+              <WizardEntryCards
+                addLabel={t('createOrg.addRepo')}
+                onAdd={() => update((d) => void d.repos.items.push(blankRepo()))}
+                entries={draft.repos.items.map((r, i) => {
+                  const k = `repos.${i}`;
+                  const set = (patch: Partial<typeof r>) => update((d) => void Object.assign(d.repos.items[i], patch));
+                  return {
+                    id: `repo-${i}`,
+                    title: t('createOrg.cardRepo', { n: i + 1 }),
+                    removeLabel: t('createOrg.remove'),
+                    onRemove: () => update((d) => void d.repos.items.splice(i, 1)),
+                    children: (
+                      <>
+                        <TextField k={`${k}.slug`} q="repos.slug" errors={errors} mono value={r.slug} onChange={(v) => set({ slug: v })} />
+                        <TextField k={`${k}.role`} q="repos.role" errors={errors} value={r.role} onChange={(v) => set({ role: v })} />
+                        <ChoiceField k={`${k}.visibility`} q="repos.visibility" errors={errors} columns={2} value={r.visibility} options={(['public', 'private'] as const).map((x) => ({ value: x, label: t(`createOrg.o.visibility.${x}`) }))} onChange={(v) => set({ visibility: v as 'public' | 'private' })} />
+                        <ChoiceField k={`${k}.protected`} q="repos.protected" errors={errors} columns={2} value={yn(r.protected)} options={yesNo()} onChange={(v) => set({ protected: v === 'yes' })} />
+                        <ChoiceField k={`${k}.exists`} q="repos.exists" errors={errors} columns={2} value={yn(r.exists)} options={yesNo()} onChange={(v) => set({ exists: v === 'yes' })} />
+                      </>
+                    ),
+                  };
+                })}
+              />
               <ChoiceField
                 k="issues_home"
                 errors={errors}
