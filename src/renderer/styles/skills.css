@@ -10,10 +10,6 @@
 .skills-frame-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .skills-column { box-sizing: border-box; max-width: var(--w-column); padding: var(--space-16) var(--space-24) var(--space-32); }
 
-/* the area's strip drags the window too, and leaves room for the window buttons */
-.skills-view .ds-skills-area__strip { padding-inline-start: var(--size-window-buttons-inset); -webkit-app-region: drag; }
-[data-platform='win32'] .skills-view .ds-skills-area__strip { padding-inline-start: var(--space-12); }
-
 .skills-note-line { margin: 0; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
 .skills-intro { margin: 0; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
 .skills-check-anchor:focus { outline: none; }

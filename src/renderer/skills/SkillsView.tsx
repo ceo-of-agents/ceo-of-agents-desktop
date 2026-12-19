@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Banner, Button, Icon, SkillsArea, type MenuEntry } from '@ceo-of-agents/design-system';
+import { isMac } from '../platform';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
 import { t } from '../../shared/strings';
 import { api } from '../api';
@@ -204,6 +205,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           title={t('skills.heading')}
           backLabel={t('view.back')}
           onBack={onClose}
+          windowButtonsInset={isMac()}
           accountLine={line ?? undefined}
           followNote={line && !onDiscover ? t('skills.account.follow') : undefined}
           searchLabel={onDiscover ? t('skills.discover.placeholder') : t('skills.search')}
