@@ -9,6 +9,7 @@
 # `macos_runner` picks the macOS arm64 image for the .dmg build (a fallback when macos-26 has no capacity).
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
 # (The Windows build runs after the merge, on push to main and redesign, see build-windows.yml.)
+# After the release exists, the docs site gets a pull request with the release's What's new line (job whats-new).
 name: Release
 
 on:
@@ -155,3 +156,20 @@ jobs:
             --title "CEO of Agents $VERSION" \
             --generate-notes \
             --verify-tag
+
+  # The docs site's What's new page gets a pull request with one line written from this release's notes.
+  # It is never merged automatically (merging publishes the site). SITE_PR_TOKEN is a fine-grained personal access
+  # token limited to ceo-of-agents/ceo-of-agents.github.io with Contents and Pull requests read and write.
+  # Runs on ubuntu after the release exists, so it never blocks a release and uses no macOS minutes.
+  whats-new:
+    name: Propose the What's new line on the docs site
+    needs: [build, release]
+    if: ${{ always() && needs.release.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ceo-of-agents/ceo-of-agents.github.io/.github/workflows/whats-new-pr.yml@main
+    with:
+      product: app
+      tag: ${{ needs.build.outputs.tag }}
+    secrets:
+      site_token: ${{ secrets.SITE_PR_TOKEN }}
