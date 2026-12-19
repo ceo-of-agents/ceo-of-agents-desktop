@@ -60,8 +60,6 @@ interface Props {
   onOpen?(code: string): void;
   /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: the chief of staff, who holds the list. */
   owner?: ItemOwnerView | null;
-  /** The first card with an affirmative action carries the one primary button. */
-  primary?: boolean;
   /** The items under this one (as cards), nested in the card. */
   group?: { count: number; children: ReactNode };
 }
@@ -70,7 +68,7 @@ interface Props {
  * One waiting item as the design system's card. The 4 s undo window and the send belong to the app's pending store, so they
  * outlive the card (another org selected, the panel hidden): the card's own window only draws it.
  */
-export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswer, onOpen, owner, primary, group }: Props) {
+export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswer, onOpen, owner, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
   // The card shows "Sent to ..." until its item leaves; when the store gives up on it (the chief of staff's turn ended and the item is still there), the card starts over.
   const [epoch, setEpoch] = useState(0);
@@ -105,7 +103,6 @@ export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswe
       key={epoch}
       kind={kind}
       compact
-      primary={primary}
       title={title}
       titleContent={<InlineBody text={item.title ?? item.text} />}
       body={body}

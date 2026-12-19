@@ -15,11 +15,11 @@ import {
   defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
-import { groupWaiting, mergeLeaving, waitingActionSpecs, type LeavingRow, type WaitingGroup } from './panel-logic';
+import { groupWaiting, mergeLeaving, type LeavingRow, type WaitingGroup } from './panel-logic';
 import { asksTheCeo } from '../shared/waiting';
 import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
-import { cardKindOf, waitingLabels, WaitingItemCard } from './WaitingCard';
+import { waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
 
 interface Props {
@@ -114,12 +114,6 @@ function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem
   );
 }
 
-/** True when the card of an item carries the affirmative action (the one filled button of the list goes to the first such card). */
-const hasAffirmative = (item: WaitingItem, hasKids: boolean): boolean => {
-  const kind = cardKindOf(item, hasKids);
-  return kind === 'approve' || kind === 'task' || (kind === 'decide' && !waitingActionSpecs(item).visible.some((s) => s.id === 'option'));
-};
-
 /** The card of a line the app could not parse: its text and Reply. */
 function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: string; onAnswer: Props['onAnswer'] }) {
   return (
@@ -152,7 +146,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
 
   // The older-format hint goes under the cards, and only when an item has no kind tag.
   const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
-  const firstPrimary = merged.find((r) => !r.leaving && hasAffirmative(r.item.item, r.item.children.length > 0))?.key;
   return (
     <WaitingList
       ref={sectionRef}
@@ -181,7 +174,6 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
               onAnswer={onAnswer}
               onOpen={onOpenItem}
               owner={ownerOf?.(item)}
-              primary={r.key === firstPrimary}
               group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
             />
           );
