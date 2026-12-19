@@ -181,3 +181,10 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
 | `timeline-department` | A department chat: no column, no sticky line |
 | `rail` | Three orgs in the rail, second active with badge 3, third unavailable |
+| `chat-ticks-1280`, `chat-ticks-960` | Sent messages with delivery ticks (two taken in, one queued with "Stop and replace") while a turn runs |
+| `chat-attachments-1280`, `chat-attachments-960` | Composer with a video, an audio and a PDF chip (file kind icons) and the "videos are not read natively" note |
+| `chat-item-codes-1280`, `chat-item-codes-960` | A reply with item codes (`ACME-A4`, `ACME-A5`, `ACME-A6`) and a `coa:item` link rendered as links, the waiting list beside it |
+| `chat-timeline-closed-1280`, `chat-timeline-closed-960` | Timeline rail closed (period column), side panel hidden |
+| `chat-timeline-weeks-1280`, `chat-timeline-weeks-960` | Timeline panel with November opened as weeks and "and 3 more topics" (docked at 1280, floating at 960) |
+| `usage-stale-1280`, `usage-stale-960` | Top bar usage chips dimmed after a refresh click that fails (`usageRefresh: 'failed'`) |
+| `look-icon`, `look-colour`, `look-picture-crop` | Change look dialog for Max, one tab each; the crop scene drops an 800 x 600 picture on the Picture tab. Run with `SHOTS_WIDTH=960` for the narrow variant |
