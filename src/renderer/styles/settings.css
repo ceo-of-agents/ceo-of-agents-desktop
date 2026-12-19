@@ -9,10 +9,6 @@
 .settings-view[data-state='open'] { animation: coa-enter var(--motion-duration-base) var(--motion-easing-appear) both; }
 .settings-view[data-state='closed'] { animation: coa-leave var(--motion-duration-fast) var(--motion-easing-exit) forwards; pointer-events: none; }
 
-/* No native title bar: the strip drags the window and leaves room for the macOS window buttons (the rail's width plus a gap). */
-.settings-view .ds-settings__strip { padding-inline-start: calc(var(--size-rail) + var(--space-16)); -webkit-app-region: drag; }
-[data-platform='win32'] .settings-view .ds-settings__strip { padding-inline-start: var(--space-12); }
-
 /* A row's note can hold two lines (a source line and a hint, or a result line): each on its own line. */
 .setting-line { display: block; }
 .setting-line.is-error { color: var(--color-status-danger-fg); }

@@ -16,6 +16,7 @@ import { api } from './api';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { usageView } from './usage-view';
+import { isMac } from './platform';
 
 const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
@@ -295,7 +296,7 @@ export function UsageSlot({ usage }: { usage: PlanUsage | null }) {
 
 /** The top bar while an org loads: the name (when known) and nothing else. */
 export function LoadingTopBar({ name }: { name?: string }) {
-  return <ShellTopBar orgName={name ? stripMarkdown(name) : ''} />;
+  return <ShellTopBar orgName={name ? stripMarkdown(name) : ''} windowButtonsInset={isMac()} />;
 }
 
 /** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
@@ -305,6 +306,7 @@ export function TopBar({ orgId, name, health, plugin, appUpdate, pluginAction, u
   const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
   return (
     <ShellTopBar
+      windowButtonsInset={isMac()}
       orgName={stripMarkdown(name)}
       plugin={pluginProps}
       appUpdate={appUpdateProps(appUpdate)}

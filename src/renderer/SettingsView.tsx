@@ -15,6 +15,7 @@ import { SettingsPermissions } from './SettingsPermissions';
 import type { SectionProps } from './settings-logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
+import { isMac } from './platform';
 
 const efforts: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -80,6 +81,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
   return (
     <div ref={ref} className="settings-view" data-state={state}>
       <SettingsPanel
+        windowButtonsInset={isMac()}
         label={t('settings.heading')}
         title={t('settings.heading')}
         backLabel={t('view.back')}
