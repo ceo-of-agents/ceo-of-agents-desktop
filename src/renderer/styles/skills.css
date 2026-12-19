@@ -40,9 +40,6 @@
 .skills-stack-item + .skills-stack-item { margin-inline-start: calc(var(--space-4) * -1); }
 .skills-more { margin-inline-start: var(--space-8); color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); font-variant-numeric: tabular-nums; }
 
-/* the editor's one "Back to the skill" is the detail's top strip; the package's own button in the body is not drawn */
-.skills-editor .ds-skill--editor > .ds-skill__row:first-child { display: none; }
-
 /* a disabled Connect with its reason: the wrapper takes the hover and the focus the disabled button cannot */
 .skills-blocked { display: inline-flex; border-radius: var(--radius-sm); }
 .skills-blocked:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }

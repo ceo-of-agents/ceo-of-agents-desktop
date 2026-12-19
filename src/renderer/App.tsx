@@ -37,7 +37,7 @@ import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
 import { itemOwnerView } from './item-owner';
 import { LooksContext } from './look-context';
-import { lookIconNames, preloadIcons, renderLookIcon } from './look-icon';
+import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
@@ -775,7 +775,7 @@ export function App() {
     sideOpen = !panelHidden;
     main = (
       <>
-        <div ref={stripRef}>
+        <div ref={stripRef} className="chat-tabs">
           <TabStrip label={t('tab.listLabel')} tabs={chatTabs} value={current} onValueChange={(id) => select(orgId, id as ThreadId)} />
         </div>
         {tab && confirmClose === tab.tabId && (
@@ -974,7 +974,6 @@ export function App() {
           slot={lookModal.slot}
           onClose={() => setLookTarget(null)}
           onSaved={() => dispatch({ type: 'notice', orgId: lookModal.orgId, text: t('looks.toast.saved') })}
-          renderIcon={renderLookIcon}
         />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />

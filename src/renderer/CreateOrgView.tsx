@@ -20,6 +20,7 @@ import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAn
 import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
 import type { Notify } from './skills/skills-logic';
 import type { SkillsData } from './skills/useSkillsData';
+import { isMac } from './platform';
 import { initialState, isBlocking, reducer, threadKey } from './logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
@@ -479,6 +480,8 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
       go(s as StepId);
     },
     announce: announcement,
+    windowButtonsInset: isMac(),
+    stateWords: { done: t('createOrg.state.done'), current: t('createOrg.state.current'), upcoming: t('createOrg.state.upcoming') },
     nextLabel: t(nextLabelKey(current, fromSummary)),
   };
   return (
@@ -508,7 +511,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
             )}
           </CreateOrgWizard>
         ) : (
-          <CreateOrgWizard {...shell} variant="stage" stepsFrozen={run !== null} stepTitle={t('createOrg.title')} stepKey={run ? (phase ?? 'run') : 'ready'}>
+          <CreateOrgWizard {...shell} variant="stage" stepsFrozen={run !== null} stepsReadOnly={run !== null} stepTitle={t('createOrg.title')} stepKey={run ? (phase ?? 'run') : 'ready'}>
             {main}
           </CreateOrgWizard>
         )}

@@ -9,7 +9,7 @@
 // script, `icon-set.js` (`icon-set.ts`), injected once the first time an icon is needed; it publishes the loaders on
 // `window.__coaIconSet`. A script that fails to load marks every icon failed (initials). Tests have no built script and
 // import the Lucide module directly; the build constant `__ICON_SET_SCRIPT__` selects the branch, so esbuild drops the import.
-import { useEffect, useReducer, type ReactNode } from 'react';
+import { useEffect, useReducer } from 'react';
 import { Icon, type LucideIconData } from 'lucide-react';
 import { canonicalIconName, isIconAllowed } from '../shared/look-icons';
 import type { LooksState } from '../shared/looks';
@@ -116,6 +116,3 @@ export function lookIconNames(looks: LooksState): string[] {
   for (const slot of [looks.ceo, looks.cos, ...Object.values(looks.departments)]) if (slot.resolved.icon) out.add(slot.resolved.icon);
   return [...out];
 }
-
-/** How the change-look modal draws an icon: the same loader and cache as every tile. */
-export const renderLookIcon = (name: string, size: number, colour: string): ReactNode => <LookIcon name={name} size={size} color={colour} />;

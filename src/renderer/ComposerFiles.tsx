@@ -11,7 +11,7 @@ export function ComposerFileItems({ files, onRemove }: { files: DraftFile[]; onR
   return (
     <>
       {files.map((f) => (
-        <FileAttachment key={f.key} name={f.attachment.name} removeLabel={t('composer.removeFile', { name: f.attachment.name })} onRemove={() => onRemove(f.key)} />
+        <FileAttachment key={f.key} name={f.attachment.name} mimeType={f.attachment.mediaType || undefined} removeLabel={t('composer.removeFile', { name: f.attachment.name })} onRemove={() => onRemove(f.key)} />
       ))}
     </>
   );

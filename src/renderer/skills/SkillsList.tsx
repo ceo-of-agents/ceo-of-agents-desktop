@@ -166,6 +166,7 @@ export function SkillRows({ items, orgs, onOpen, onConnect, pending = false }: R
             connectLabel={connectable ? t('skills.connect') : undefined}
             onConnect={() => onConnect(item)}
             connectDisabled={item.skill.problems.length > 0 || blocked}
+            connectDisabledReason={blocked ? t('skills.connect.blocked') : undefined}
             connectAriaLabel={connectable && blocked ? t('skills.connect.blockedLabel', { name: item.skill.name }) : undefined}
           />
         );

@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { MarkdownBody } from '@ceo-of-agents/design-system';
+import { LinkButton, MarkdownBody } from '@ceo-of-agents/design-system';
 import { api } from './api';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
@@ -144,22 +144,23 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
                 // A reference to a chapter: a button that opens its card (a plain span where there are no chapters).
                 if (!chapterLinks) return <span>{props.children}</span>;
                 return (
-                  <button type="button" className="item-code item-title chapter-ref" onClick={() => onOpenChapter.current?.(link.slug, title)}>
+                  <LinkButton type="button" variant="reference" className="item-code item-title chapter-ref" onClick={() => onOpenChapter.current?.(link.slug, title)}>
                     {props.children}
-                  </button>
+                  </LinkButton>
                 );
               }
               if (pending.current && link.kind === 'item' && !pending.current.has(link.code)) return <DoneItem>{props.children}</DoneItem>;
               const label = title || (link.kind === 'item' ? link.code : t('md.decision.fallback', { number: link.number }));
               return (
-                <button
+                <LinkButton
                   type="button"
+                  variant="reference"
                   className="item-code item-title"
                   title={link.kind === 'item' ? link.code : t('md.decision.tip', { number: link.number })}
                   onClick={() => (link.kind === 'item' ? onOpen.current?.(link.code, title || undefined) : onOpenDecision.current?.(link.number, label))}
                 >
                   {props.children}
-                </button>
+                </LinkButton>
               );
             },
             // A button, never an <a href>: it does not go through openExternal and needs no safe-link check.
@@ -167,9 +168,9 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false }: { te
               pending.current && code && !pending.current.has(code) ? (
                 <DoneItem>{code}</DoneItem>
               ) : (
-                <button type="button" className="item-code" onClick={() => code && onOpen.current?.(code)}>
+                <LinkButton type="button" variant="reference" className="item-code" onClick={() => code && onOpen.current?.(code)}>
                   {code}
-                </button>
+                </LinkButton>
               ),
           } as Components)
         : components,

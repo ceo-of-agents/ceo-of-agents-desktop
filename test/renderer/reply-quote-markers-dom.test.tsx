@@ -62,7 +62,10 @@ describe('quote markers in a reply', () => {
     const root = await mount('Lead.\n[something else](coa:quote/5) Extra.', go);
     expect(blocks()).toEqual(['Q:Plan the launch', 'Q:Check the budget', 'T:Lead.', 'Q:something else', 'T:Extra.']);
     expect(msg().querySelectorAll(':scope > .ds-reply-quotes .ds-reply-quote')).toHaveLength(2);
-    const label = quoteButtons().find((x) => x.textContent === 'something else')!;
+    // The package draws a quote that points at no message as a static label, not a button.
+    expect(quoteButtons().some((x) => x.textContent === 'something else')).toBe(false);
+    const label = msg().querySelector<HTMLElement>('.ds-reply-quote--static')!;
+    expect(label.textContent).toBe('something else');
     act(() => label.click());
     expect(go).not.toHaveBeenCalled();
     act(() => root.unmount());

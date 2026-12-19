@@ -130,6 +130,7 @@ export function SkillEditor({ item, onSaved, onClose, onNotify, leaveRef }: Edit
         title={t('skills.edit.title', { skill: item.skill.name })}
         backLabel={t('skills.edit.back')}
         onBack={close}
+        hideBackButton
         leave={leaving ? { text: t('skills.edit.leave'), keepLabel: t('skills.edit.leave.no'), leaveLabel: t('skills.edit.leave.yes'), onKeep: () => setLeaving(false), onLeave: onClose } : undefined}
         filesLabel={t('skills.edit.files')}
         files={files.map((f) => ({ path: f.path, selected: f.path === selected && isBuf(slot), changed: dirtyPaths.includes(f.path) }))}

@@ -5,6 +5,7 @@ import { initials } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { useOrgIconUrls } from './org-icon-cache';
 import { needsInputLabel } from './attention';
+import { isMac } from './platform';
 
 interface Props {
   orgs: OrgSummary[];
@@ -75,6 +76,7 @@ export function Sidebar({ orgs, activeOrgId, running, needsInput, onSelect, onAd
   return (
     <div className="rail-frame">
       <OrgRail
+        windowButtonsInset={isMac()}
         orgs={railOrgs}
         copy={railCopy}
         onSelectOrg={onSelect}

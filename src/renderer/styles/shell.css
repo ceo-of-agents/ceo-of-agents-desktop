@@ -4,13 +4,12 @@
 .app main > .thread { animation: coa-fade-in var(--fade-fast) var(--ease-draw); }
 
 /* The window has no native title bar: the top strip is draggable (it comes first in the document, so the controls below carve their own boxes out of it).
-   The macOS window buttons sit in that strip, over the rail's empty top. */
+   The rail, the top bar and the settings strip are drag regions of their own (windowButtonsInset keeps them clear of the macOS window buttons). */
 .window-drag { position: fixed; top: 0; left: 0; right: 0; height: var(--size-topbar); -webkit-app-region: drag; pointer-events: none; }
 button, a, input, select, textarea, summary, [role='tab'] { -webkit-app-region: no-drag; }
-.rail-frame { box-sizing: border-box; height: 100%; padding-top: var(--size-topbar); background: var(--color-bg-side); }
+.rail-frame { box-sizing: border-box; height: 100%; background: var(--color-bg-side); }
 /* Windows: the native title bar already sits above the window, so the strip for the macOS window buttons goes. */
 [data-platform='win32'] .window-drag { left: var(--size-rail); }
-[data-platform='win32'] .rail-frame { padding-top: 0; }
 
 /* Screens with no top bar (welcome, loading, requirements) still show the plan usage, at the top right. */
 .topbar-solo { position: fixed; top: 0; right: var(--sp-4); z-index: 1; display: flex; align-items: center; height: var(--size-topbar); }

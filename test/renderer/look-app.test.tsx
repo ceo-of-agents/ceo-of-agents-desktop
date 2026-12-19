@@ -59,7 +59,7 @@ afterEach(async () => {
 
 const dept = chart.departments[0];
 const chartOpen = () => act(async () => { q('[aria-label="Open org chart"]')!.click(); });
-const closeModal = () => act(async () => { q('.look-close')!.click(); });
+const closeModal = () => act(async () => { q('.ds-look [aria-label="Close"]')!.click(); });
 /** The avatars of the design system are not buttons: the look opens from the node menu of the org chart ("Change look"). */
 const openLook = async (nodeId: string) => {
   const node = q(`main [role="treeitem"][data-node-id="${nodeId}"]`);
@@ -89,22 +89,22 @@ describe('look modal in the app', () => {
   it('Cancel and Escape close it and write nothing', async () => {
     await openDeptLook();
     await act(async () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!.click());
-    expect(q('.look-modal')).toBeNull();
+    expect(q('.ds-look')).toBeNull();
     await openLook(dept.id);
     await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     await settle();
-    expect(q('.look-modal')).toBeNull();
+    expect(q('.ds-look')).toBeNull();
     expect(writes()).toBe(0);
   });
   it('Save writes through saveLook, closes and shows the toast', async () => {
     await openDeptLook();
-    await act(async () => q('.look-modal [role="tab"]:nth-child(2)')!.click());
-    await act(async () => q('.look-modal [role="tabpanel"] button')!.click());
+    await act(async () => q('.ds-look [role="tab"]:nth-child(2)')!.click());
+    await act(async () => q('.ds-look [aria-label="Colour"] [role="radio"][aria-checked="false"]')!.click());
     await act(async () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Save')!.click());
     await settle();
     expect(saveLook).toHaveBeenCalledTimes(1);
     expect(saveLook.mock.calls[0][0]).toBe('o1');
-    expect(q('.look-modal')).toBeNull();
+    expect(q('.ds-look')).toBeNull();
     expect(document.body.textContent).toContain('Saved in the org folder.');
   });
 });

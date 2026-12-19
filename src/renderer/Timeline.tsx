@@ -177,6 +177,7 @@ function PeriodRow({ node, parent, ctx }: { node: TimelineNode; parent: Timeline
       open={open}
       onOpenChange={() => ctx.toggle(node)}
       aria-current={ctx.chain.has(node.id) ? 'true' : undefined}
+      nested={parent !== null}
       data-node-id={node.id}
       data-parent-id={parent?.id}
     >
