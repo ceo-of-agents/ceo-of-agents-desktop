@@ -46,7 +46,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     listOrgs: () => (s.hang?.listOrgs ? never() : Promise.resolve({ orgs: s.orgs, activeOrgId: s.activeOrgId })),
     getUsage: () => Promise.resolve(s.usage ?? null),
-    refreshUsage: () => Promise.resolve('ok' as const),
+    refreshUsage: () => Promise.resolve(s.usageRefresh ?? ('ok' as const)),
     openOrgDialog: () => Promise.resolve(null),
     activateOrg: (orgId) => (s.hang?.activateOrg ? never() : Promise.resolve(view(orgId))),
     getOrgView: (orgId) => Promise.resolve(view(orgId)),

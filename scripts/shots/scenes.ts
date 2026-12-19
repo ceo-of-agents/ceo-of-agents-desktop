@@ -99,6 +99,8 @@ export interface SceneState {
   rules?: Record<OrgId, PermissionRules>;
   /** Plan usage shown in the top bar (null or absent: "Usage unknown"). */
   usage?: PlanUsage | null;
+  /** What `refreshUsage` resolves with (default 'ok'); 'failed' makes the usage chip show its stale state after a click. */
+  usageRefresh?: 'ok' | 'failed';
   /** About (`getAbout`), per org; none: a plain default. */
   about?: Record<OrgId, AboutInfo>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
@@ -510,7 +512,7 @@ export function buildScenes(): Scene[] {
       busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
       ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
     })),
-    steps: [{ waitFor: '.ticks' }],
+    steps: [{ waitFor: '.ds-chat-message__delivery' }],
   });
 
   scenes.push({
@@ -1349,10 +1351,30 @@ export function buildScenes(): Scene[] {
     chartScene('org-chart-look-modal', chartOf([max, lena]), departments, {}, [
       { click: { selector: '.ds-org-node[data-node-id="engineering"] .ds-org-node__menu button' } },
       { click: { selector: '[role="menuitem"]', text: 'Change look' } },
-      { waitFor: '.look-modal' },
+      { waitFor: '.ds-look' },
       { wait: 500 },
     ]),
   );
+
+  // Change look, one scene per tab (the pre-1.0 review): colour, the crop with a picture loaded (dropped on the dialog), icons.
+  {
+    const openLook: Step[] = [
+      { click: { selector: '.ds-org-node[data-node-id="engineering"] .ds-org-node__menu button' } },
+      { click: { selector: '[role="menuitem"]', text: 'Change look' } },
+      { waitFor: '.ds-look' },
+    ];
+    const lookTab = (text: string): Step => ({ click: { selector: '[role="dialog"] [role="tab"]', text } });
+    scenes.push(chartScene('look-icon', chartOf([max, lena]), departments, {}, [...openLook, lookTab('Icon'), { wait: 700 }]));
+    scenes.push(chartScene('look-colour', chartOf([max, lena]), departments, {}, [...openLook, lookTab('Colour'), { wait: 700 }]));
+    scenes.push(chartScene('look-picture-crop', chartOf([max, lena]), departments, {}, [
+      ...openLook,
+      lookTab('Picture'),
+      { wait: 300 },
+      { files: { event: 'drop', selector: '[role="dialog"]', items: [{ name: 'team-photo.png', type: 'image/png', data: pngBase64(800, 600, [56, 189, 248]) }] } },
+      { waitFor: '[role="dialog"] img' },
+      { wait: 700 },
+    ]));
+  }
 
   // Keyboard focus on a department node: the ring, the tooltip and the `···` button (shown while focus is inside).
   scenes.push(
@@ -1577,6 +1599,8 @@ export function buildScenes(): Scene[] {
       scenes.push({ name: `shell-org-rail-${width}`, state: shellState(), steps: [{ hover: { selector: sel.orgIcon, text: 'KITE' } }, { wait: 500 }], width });
       scenes.push({ name: `shell-health-popover-${width}`, state: shellState({ health: shellHealth }), steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }, { wait: 500 }], width });
       scenes.push({ name: `shell-tabs-${width}`, state: shellState(), steps: [{ click: { selector: sel.tab, text: 'Lena', index: 0 } }, { wait: 500 }], width });
+      // The usage chip in its stale state: a click asks for a fresh reading, the reading fails, the chip keeps the old numbers and dims.
+      scenes.push({ name: `usage-stale-${width}`, state: shellState({ usageRefresh: 'failed' }), steps: [{ click: { selector: '.ds-usage-chip__chip', index: 0 } }, { wait: 700 }], width });
     }
   }
 
@@ -2384,6 +2408,32 @@ export function buildScenes(): Scene[] {
     chat('composer-one-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Please check the login typo as well.' } }, { wait: 200 }]);
     chat('composer-multi-line', thread(cosThread({ entries: finishedTurn })), [{ type: { selector: sel.composer, value: 'Two things for today:\n1. Check the login typo.\n2. Tell me when the welcome screen is ready.\n3. Add the hosting plan to my list.' } }, { wait: 200 }]);
     chat('dialog', closeState(false), [{ click: { selector: sel.tab, text: 'Max' } }, { click: { selector: sel.tabClose, index: 0 } }, { waitFor: sel.alertDialog }, { wait: 300 }]);
+    // Pre-1.0 review: read ticks on sent messages, file chips (video, audio, PDF) in the composer, item-code links in a reply.
+    chat('ticks', thread(cosThread({
+      entries: [
+        entry('k1', 'user', 'Summarise the open items.', 4 * MIN),
+        entry('k2', 'assistant', 'Two items are open: the release notes and the login typo.', 3 * MIN),
+        entry('k3', 'user', 'Also check the login typo.', 2 * MIN),
+        entry('k4', 'user', 'And tell me when engineering is done.', 1 * MIN),
+      ],
+      busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
+      ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
+    })), [{ waitFor: '.ds-chat-message__delivery' }, { wait: 300 }]);
+    chat('attachments', thread(cosThread({ entries: finishedTurn })), [
+      { files: { event: 'drop', selector: '.ds-composer', items: [
+        { name: 'demo-walkthrough.mp4', type: 'video/mp4', data: Buffer.from('placeholder video').toString('base64') },
+        { name: 'voice-note.m4a', type: 'audio/mp4', data: Buffer.from('placeholder audio').toString('base64') },
+        { name: 'launch-brief.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.4 placeholder').toString('base64') },
+      ] } },
+      { waitFor: '.ds-chip--file' },
+      { wait: 400 },
+    ]);
+    chat('item-codes', base(cosThread({
+      entries: [
+        entry('c1', 'user', 'What is waiting on me?', 3 * MIN),
+        entry('c2', 'assistant', 'Two things need you. Start with ACME-A4: it launches the beta once ACME-A5 and ACME-A6 are done. Then [the hosting plan](coa:item/ACME-D1) for the docs site. Both are in the panel on the right.', 2 * MIN),
+      ],
+    }), {}, { waiting: waitingFull }), [{ waitFor: '.item-code' }, { wait: 300 }]);
     chat('toast', thread(cosThread({ entries: finishedTurn })), [{ waitFor: sel.toast }], { events: [{ type: 'notice', orgId: ORG, text: t('notice.handedOver', { org: 'ACME', persona: 'Max' }), openChat: true }] });
   }
 
