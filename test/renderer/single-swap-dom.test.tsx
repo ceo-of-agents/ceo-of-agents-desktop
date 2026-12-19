@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRailIcons } from '../../src/renderer/org-icon-cache';
-import { useHeldDepartments, DEPARTMENTS_HOLD_MAX_MS, type DepartmentsShown } from '../../src/renderer/side-departments';
+import { useHeldDepartments, DEPARTMENTS_HOLD_MAX_MS, resetHeldDepartments, type DepartmentsShown } from '../../src/renderer/side-departments';
 import { clearLookPictures, primeLookPicture } from '../../src/renderer/look-picture-cache';
 import { iconReady, preloadIcons } from '../../src/renderer/look-icon';
 import type { ResolvedLook } from '../../src/shared/looks';
@@ -22,6 +22,7 @@ beforeEach(() => {
   getLookPicture.mockReset();
   (window as unknown as { coa: unknown }).coa = { getOrgIcon, getLookPicture };
   clearLookPictures();
+  resetHeldDepartments();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -162,6 +163,25 @@ describe('department rows across an org switch', () => {
     expect(seen.at(-1)?.orgId).toBe('two');
     expect(iconReady('anchor')).toBe(true);
     expect(seen.filter((s) => s.orgId === 'two').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the previous org when the panel unmounts and mounts again for the next org (the loading side shows in between)', () => {
+    const { seen, render } = run();
+    render('one', [dept('eng')], { eng: initialsLook }, true);
+    expect(seen.at(-1)?.orgId).toBe('one');
+    act(() => root.unmount());
+    root = createRoot(host);
+    seen.length = 0;
+    // First render of the new mount: the next org's view is here, its chart is not.
+    render('two', [dept('ops')], {}, false);
+    expect(seen).toHaveLength(1); // not null: the caller would draw placeholders
+    expect(seen[0].orgId).toBe('one');
+  });
+
+  it('a true first load has nothing to show', () => {
+    const { seen, render } = run();
+    render('one', [dept('eng')], {}, false);
+    expect(seen).toHaveLength(0);
   });
 
   it('gives up holding when the looks never arrive', async () => {

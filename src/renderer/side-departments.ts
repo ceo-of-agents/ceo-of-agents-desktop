@@ -1,7 +1,7 @@
 // The departments of the side panel, held steady across an org switch: the previous org's rows stay until the next org's departments,
 // their looks (the chart has arrived) and their pictures are all resolved, then the panel swaps once. Looks are cached per org
 // (see look-picture-cache), so a visit to an org seen before resolves on the first render and swaps with no wait.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { lookKey, type LookTarget, type ResolvedLook } from '../shared/looks';
 import type { Department } from '../shared/types';
 import { own } from '../shared/own';
@@ -42,6 +42,15 @@ export function iconWants(departments: readonly Department[], looks: Record<stri
   }))];
 }
 
+// The rows last drawn, kept outside the component: the side panel unmounts while the next org's view is still loading (the loading side
+// shows in its place) and mounts again with the new org, so a ref inside the hook would be empty on that first render and show placeholders.
+let lastShown: DepartmentsShown | null = null;
+
+/** Forgets the held rows (a true first load again). For tests. */
+export function resetHeldDepartments(): void {
+  lastShown = null;
+}
+
 const signatureOf = (orgId: string, looksReady: boolean, wants: Want[], icons: string[]): string => `${orgId}|${looksReady}|${wants.map((w) => `${w.id}:${lookKey(w.target)}:${w.stamp}`).join(',')}|${icons.join(',')}`;
 
 /**
@@ -63,7 +72,6 @@ export function useHeldDepartments(orgId: string, departments: Department[], loo
   const sig = signatureOf(orgId, looksReady, wants, icons);
   const [resolved, setResolved] = useState<{ sig: string; pictures: Record<string, string> } | null>(null);
   const [gaveUp, setGaveUp] = useState<string | null>(null);
-  const held = useRef<DepartmentsShown | null>(null);
 
   useEffect(() => {
     if (!looksReady || cached) return;
@@ -87,11 +95,11 @@ export function useHeldDepartments(orgId: string, departments: Department[], loo
     return () => clearTimeout(id);
   }, [settled, orgId]);
 
-  const previous = held.current;
+  const previous = lastShown;
   if (settled) {
     const pictures = ready ? { ...(resolved?.sig === sig ? resolved.pictures : {}), ...peeked } : { ...(previous?.orgId === orgId ? previous.pictures : {}), ...peeked };
-    held.current = { orgId, departments, looks, pictures };
-    return held.current;
+    lastShown = { orgId, departments, looks, pictures };
+    return lastShown;
   }
   // Same org, not resolved (a picture changed): live rows with the pictures already in. Another org: the previous one, untouched.
   return previous?.orgId === orgId ? { orgId, departments, looks, pictures: { ...previous.pictures, ...peeked } } : previous;
