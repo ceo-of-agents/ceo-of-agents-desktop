@@ -1,7 +1,6 @@
 // Small pieces the Skills view shares: the chips of a skill (always words, with an icon where the status needs one), the org tile, the role avatar.
 import { Avatar, type IconName, type SkillsRowChip } from '@ceo-of-agents/design-system';
-import { LooksContext } from '../look-context';
-import { LookAvatar } from '../LookAvatar';
+import { useDsAvatars } from '../ds-avatar';
 import { useOrgIcon } from '../org-icon-cache';
 import { t } from '../../shared/strings';
 import { checkChip, forkMarkers, type ChipIcon, type ChipTone, type ForkMarker, type OrgData, type RoleInfo, type SkillItem } from './skills-logic';
@@ -12,13 +11,10 @@ export function OrgTile({ org }: { org: Pick<OrgData, 'id' | 'name' | 'iconStamp
   return <Avatar kind="org" size={20} name={org.name} src={src ?? undefined} initials={Array.from(org.name.trim())[0]} decorative />;
 }
 
-/** A role's look as a plain 20 px avatar (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
+/** A role's look as a 20 px avatar (the chief of staff is a circle, a department a rounded square). Pictures come from the role's own org. */
 export function RoleAvatar({ role }: { role: RoleInfo }) {
-  return (
-    <LooksContext.Provider value={{ orgId: role.orgId, openLook: null }}>
-      <LookAvatar look={role.look} name={role.name} size={20} target={role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }} plain />
-    </LooksContext.Provider>
-  );
+  const avatar = useDsAvatars(null, [{ id: 'role', orgId: role.orgId, target: role.isCos ? { kind: 'cos' } : { kind: 'department', id: role.roleId }, look: role.look, name: role.name }]).role;
+  return <Avatar {...avatar} size={20} decorative />;
 }
 
 // The design system draws neutral chips with an icon where the app used a tinted one: only "needs a check" and "problem" keep a tone.

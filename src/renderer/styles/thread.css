@@ -3,8 +3,8 @@
 
 .thread { flex: 1; display: flex; flex-direction: column; min-height: 0; --col-pad: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
 
-/* The tab chips start where the message column starts (the same width and gutter as `.thread`'s `--col-pad`). */
-.chat-tabs .ds-tabstrip { padding-inline: max(var(--space-gutter), calc((100% - var(--size-chat-max)) / 2)); }
+/* The tab chips sit on the space.20 edge. */
+.chat-tabs .ds-tabstrip { padding-inline: var(--space-20); }
 /* Tabs give way to each other down to the package's minimum width, so a narrow window shortens their labels (with an ellipsis) instead of cutting the last tab. */
 .chat-tabs .ds-tabstrip__list > .ds-tab-wrap { flex: 0 1 auto; min-width: calc(var(--size-tab-min) * 3 / 4); }
 .chat-tabs .ds-tabstrip__list .ds-tab-wrap > .ds-tooltip-anchor { flex: 1 1 auto; min-width: 0; }

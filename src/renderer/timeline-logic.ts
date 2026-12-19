@@ -2,7 +2,7 @@
 // the default open rows. No React, no window: tested in test/renderer/timeline-logic.test.ts.
 import type { TimelineNode } from '../shared/timeline';
 
-/** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel. */
+/** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel and the column. */
 export const APP_RAIL_W = 72;
 export const SIDE_PANEL_W = 300;
 export const TIMELINE_RAIL_W = 56;
@@ -14,13 +14,13 @@ export type TimelineMode = 'docked' | 'overlay';
 /** Docked when the chat keeps at least `CHAT_MIN_W` beside the open panel; else the panel floats over the chat. */
 export function timelineMode(windowWidth: number, rightPanelOpen: boolean): TimelineMode {
   const available = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0);
-  return available - TIMELINE_PANEL_W >= CHAT_MIN_W ? 'docked' : 'overlay';
+  return available - TIMELINE_RAIL_W - TIMELINE_PANEL_W >= CHAT_MIN_W ? 'docked' : 'overlay';
 }
 
-/** The width of the chat column. The closed column always takes its 56 px; only a docked open panel takes more. */
+/** The width of the chat column. The column always takes its width and stays beside the panel; a docked open panel takes its own width on top. */
 export function chatWidth(windowWidth: number, rightPanelOpen: boolean, panelOpen: boolean, mode: TimelineMode): number {
   const beside = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0) - TIMELINE_RAIL_W;
-  return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W - TIMELINE_RAIL_W : 0);
+  return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W : 0);
 }
 
 /** `inert` for a React 18 element (its types do not know the attribute): spread the result on the element. */

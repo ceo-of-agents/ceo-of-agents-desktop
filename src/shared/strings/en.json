@@ -2291,7 +2291,7 @@
   "timeline.columnLabel": "Chat timeline",
   "timeline.open": "Open the timeline ({shortcut})",
   "timeline.openPeriod": "{name}, {count}. Open the timeline on this period",
-  "timeline.close": "Close timeline",
+  "timeline.close": "Close the timeline ({shortcut})",
   "timeline.shortcutMac": "⌘J",
   "timeline.shortcutOther": "Ctrl+J",
   "timeline.menu": "Timeline",

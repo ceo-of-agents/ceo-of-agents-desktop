@@ -160,7 +160,7 @@ describe('the sticky topic line', () => {
   });
   it('follows a scroll that moves the reading line into another topic, and a keyboard scroll too, and tells the timeline', async () => {
     await mount();
-    await click($('button.ds-tl-rail__expand'));
+    await click($('button.ds-tl-rail__toggle'));
     layoutShort();
     await scrollTo(0);
     expect($('.ds-topic-line__title')!.textContent).toBe('Alpha topic');
@@ -182,7 +182,7 @@ describe('the sticky topic line', () => {
 
 describe('a jump', () => {
   const openAndJump = async (slug: string) => {
-    await click($('button.ds-tl-rail__expand'));
+    await click($('button.ds-tl-rail__toggle'));
     layoutShort();
     const to = vi.spyOn(body(), 'scrollTo');
     await click(topicBtn(slug));
@@ -202,7 +202,7 @@ describe('a jump', () => {
     expect(document.activeElement).toBe(rowOf('e6'));
     expect(rowOf('e6').getAttribute('tabindex')).toBe('-1');
     expect(rowOf('e6').classList.contains('flash')).toBe(true);
-    expect($('button.ds-tl-rail__expand')!.getAttribute('aria-expanded')).toBe('true');
+    expect($('button.ds-tl-rail__toggle')!.getAttribute('aria-expanded')).toBe('true');
   });
   it('floors the scroll at 0 for a message near the top', async () => {
     await mount();
@@ -252,7 +252,7 @@ describe('a jump', () => {
       body().getBoundingClientRect = () => rect(0, 600);
       scrollTop = 0;
       const to = vi.spyOn(body(), 'scrollTo');
-      await click($('button.ds-tl-rail__expand'));
+      await click($('button.ds-tl-rail__toggle'));
       await click(topicBtn('beta'));
       expect(to).toHaveBeenCalledTimes(1);
       const target = START - 60;
@@ -269,7 +269,7 @@ describe('a jump', () => {
       body().getBoundingClientRect = () => rect(0, 600);
       scrollTop = 0;
       const to = vi.spyOn(body(), 'scrollTo');
-      await click($('button.ds-tl-rail__expand'));
+      await click($('button.ds-tl-rail__toggle'));
       await click(topicBtn('beta'));
       await act(async () => { flushFrames(); });
       expect(to).toHaveBeenCalledTimes(1);

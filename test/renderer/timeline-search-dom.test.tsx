@@ -95,7 +95,7 @@ const mount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__expand')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
 const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
 
@@ -229,7 +229,7 @@ describe('column tooltip', () => {
     await mount();
     await click(btn());
     expect(isOpen()).toBe(true);
-    expect($('.ds-tl-rail')!.hasAttribute('inert')).toBe(true);
+    expect($('.ds-tl-rail')!.hasAttribute('inert')).toBe(false);
     expect($('[role="tooltip"]:not([hidden])')).toBeNull();
   });
 });

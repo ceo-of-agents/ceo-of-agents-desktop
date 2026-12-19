@@ -158,10 +158,10 @@ describe('the pills', () => {
     expect(pillNamed('notes')).toBeTruthy();
   });
 
-  it('the description lists what applies; every pill of the chief of staff shows its badge (the package draws it on all of them)', () => {
+  it('the description lists what applies; a skill the chief of staff also uses says so there and draws no badge', () => {
     mount({ show: true });
     expect(pillNamed('brand-review').getAttribute('aria-description')).toBe('Needs a check. Needs tools or plugin files. The original changed. Adapted by this org');
-    expect(pillNamed('notes').querySelector('.ds-org-pill__badge')).toBeTruthy();
+    expect(pillNamed('notes').querySelector('.ds-org-pill__badge')).toBeNull();
     expect(pillNamed('brand-review').querySelector('.ds-org-pill__badge')).toBeNull();
     expect(pillNamed('intake').getAttribute('aria-description')).toBeNull();
   });

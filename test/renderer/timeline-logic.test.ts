@@ -4,11 +4,11 @@ import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop
 import { isMac } from '../../src/renderer/platform';
 
 describe('timelineMode', () => {
-  it('docks from 992 with the side panel closed and from 1292 with it open', () => {
-    expect(timelineMode(991, false)).toBe('overlay');
-    expect(timelineMode(992, false)).toBe('docked');
-    expect(timelineMode(1291, true)).toBe('overlay');
-    expect(timelineMode(1292, true)).toBe('docked');
+  it('docks from 1048 with the side panel closed and from 1348 with it open', () => {
+    expect(timelineMode(1047, false)).toBe('overlay');
+    expect(timelineMode(1048, false)).toBe('docked');
+    expect(timelineMode(1347, true)).toBe('overlay');
+    expect(timelineMode(1348, true)).toBe('docked');
   });
   it('matches the reference windows', () => {
     expect(timelineMode(1440, false)).toBe('docked');
@@ -21,16 +21,16 @@ describe('timelineMode', () => {
 describe('chatWidth', () => {
   it('gives the reference widths with the side panel closed', () => {
     expect(chatWidth(1440, false, false, 'docked')).toBe(1312);
-    expect(chatWidth(1440, false, true, 'docked')).toBe(1008);
+    expect(chatWidth(1440, false, true, 'docked')).toBe(952);
     expect(chatWidth(1280, false, false, 'docked')).toBe(1152);
-    expect(chatWidth(1280, false, true, 'docked')).toBe(848);
+    expect(chatWidth(1280, false, true, 'docked')).toBe(792);
   });
-  it('narrows by 304 px when the panel opens, and not at all when it floats', () => {
-    expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(304);
+  it('narrows by 360 px when the panel opens, and not at all when it floats', () => {
+    expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(360);
     expect(chatWidth(960, false, true, 'overlay')).toBe(chatWidth(960, false, false, 'overlay'));
   });
   it('keeps at least 560 px beside a docked panel', () => {
-    for (const w of [992, 1100, 1292, 1440]) for (const side of [false, true]) if (timelineMode(w, side) === 'docked') expect(chatWidth(w, side, true, 'docked')).toBeGreaterThanOrEqual(560);
+    for (const w of [1048, 1100, 1348, 1440]) for (const side of [false, true]) if (timelineMode(w, side) === 'docked') expect(chatWidth(w, side, true, 'docked')).toBeGreaterThanOrEqual(560);
   });
 });
 

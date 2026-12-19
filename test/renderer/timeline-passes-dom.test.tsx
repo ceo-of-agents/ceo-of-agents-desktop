@@ -82,7 +82,7 @@ const mount = async (over: Partial<ChaptersInfo>, open = true) => {
   await act(async () => root!.render(createElement(ThreadView, props())));
   await act(async () => { await Promise.resolve(); });
   // The panel is drawn only while it is open: the passes live in it.
-  if (open) await act(async () => void document.querySelector<HTMLButtonElement>('button.ds-tl-rail__expand')!.click());
+  if (open) await act(async () => void document.querySelector<HTMLButtonElement>('button.ds-tl-rail__toggle')!.click());
 };
 const passes = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.ds-tl-pass')).map((b) => b.textContent);
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
@@ -139,7 +139,7 @@ describe('the passes under the timeline', () => {
   });
 
   it('a floating panel gets out of the way of the dialog without saving the closed state; a docked one stays', async () => {
-    const expandBtn = () => document.querySelector<HTMLButtonElement>('button.ds-tl-rail__expand')!;
+    const expandBtn = () => document.querySelector<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
     const wide = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 });
     await mount({ backfillChapters: [old('a', 'Line.')], backfill: done }, false);

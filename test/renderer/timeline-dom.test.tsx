@@ -101,12 +101,11 @@ const remount = async (extra: Record<string, unknown> = {}) => {
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const all = <T extends HTMLElement>(sel: string) => Array.from(document.querySelectorAll<T>(sel));
 const click = (el: Element | null) => act(async () => { (el as HTMLElement).click(); });
-const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__expand')!;
+const expand = () => $<HTMLButtonElement>('button.ds-tl-rail__toggle')!;
 const panelEl = () => $('.ds-tl-panel');
 const railEl = () => $('.ds-tl-rail')!;
 const isOpen = () => expand().getAttribute('aria-expanded') === 'true';
 const periodBtn = (name: string) => all<HTMLButtonElement>('.ds-timeline-period .ds-section-head__toggle').find((b) => b.textContent?.includes(name))!;
-const button = (label: string) => $('button[aria-label="' + label + '"]');
 const topicBtn = (slug: string) => $<HTMLButtonElement>(`button[data-topic-id="${slug}"]`)!;
 
 describe('the column', () => {
@@ -155,11 +154,11 @@ describe('opening and closing', () => {
     await click(expand());
     expect(isOpen()).toBe(true);
     expect(panelEl()).not.toBeNull();
-    expect(railEl().hasAttribute('inert')).toBe(true);
+    expect(railEl().hasAttribute('inert')).toBe(false);
     expect($('.tl-dock')!.getAttribute('data-open')).toBe('true');
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: true });
     expect(panelEl()!.querySelector('h2')!.textContent).toBe('Timeline');
-    await click($('button[aria-label="Close timeline"]'));
+    await click(expand());
     expect(isOpen()).toBe(false);
     expect(panelEl()).toBeNull();
     expect(railEl().hasAttribute('inert')).toBe(false);
@@ -218,7 +217,7 @@ describe('opening and closing', () => {
     expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('true');
     await click(periodBtn('This week'));
     expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('false');
-    await click(button('Close timeline'));
+    await click(expand());
     await click(expand());
     expect(periodBtn('This week').getAttribute('aria-expanded')).toBe('true');
     expect(periodBtn('This week').closest('section')!.getAttribute('aria-current')).toBe('true');
@@ -318,7 +317,7 @@ describe('floating panel', () => {
     expect(isOpen()).toBe(false);
     expect(onSet).not.toHaveBeenCalled();
     await click(expand());
-    await click($('button[aria-label="Close timeline"]'));
+    await click(expand());
     expect(onSet).toHaveBeenLastCalledWith({ timelineOpen: false });
   });
   it('keeps an open panel open when the mode switches with the window', async () => {

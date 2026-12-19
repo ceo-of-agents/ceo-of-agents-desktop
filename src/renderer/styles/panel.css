@@ -9,7 +9,7 @@
 .loading-side { padding: var(--space-8) var(--space-16) var(--space-24); }
 
 /* ---------- the side panel's content: the frame (width, border, scroll, hide) is the design system's side slot ---------- */
-.side-panel { padding: var(--space-16) var(--space-12) var(--space-24); display: flex; flex-direction: column; gap: var(--space-24); }
+.side-panel { padding: var(--space-16) var(--space-12) var(--space-24); display: flex; flex-direction: column; gap: var(--space-32); }
 /* The dispatch rows under a department row. */
 .dept-dispatches { list-style: none; }
 .chev { flex: none; color: var(--text-2); transition: transform var(--dur-fast) var(--ease-move); }

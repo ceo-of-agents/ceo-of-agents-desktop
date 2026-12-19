@@ -34,18 +34,19 @@ export interface LookedSubject {
   id: string;
   target: LookTarget;
   look: ResolvedLook | null | undefined;
+  /** The org the picture is stored in, when it is not the one the caller passes (the Skills view lists several orgs). */
+  orgId?: string | null;
 }
 
 /** The pictures of a list of looks, by `id` (a picture that is still loading or failed is missing). Cached by target and stamp like the app's avatar. */
 export function useLookPictures(orgId: string | null | undefined, subjects: LookedSubject[]): Record<string, string> {
-  const wanted = subjects.flatMap((s) => (s.look?.kind === 'picture' && s.look.pictureStamp ? [{ id: s.id, target: s.target, stamp: s.look.pictureStamp }] : []));
-  const signature = wanted.map((w) => `${w.id}|${lookKey(w.target)}|${w.stamp}`).join(',');
+  const wanted = subjects.flatMap((s) => (s.look?.kind === 'picture' && s.look.pictureStamp && (s.orgId ?? orgId) ? [{ id: s.id, org: (s.orgId ?? orgId) as string, target: s.target, stamp: s.look.pictureStamp }] : []));
+  const signature = wanted.map((w) => `${w.id}|${w.org}|${lookKey(w.target)}|${w.stamp}`).join(',');
   const [got, setGot] = useState<Record<string, { stamp: string; url: string }>>({});
   useEffect(() => {
-    if (!orgId) return;
     let live = true;
     for (const w of wanted) {
-      void loadLookPicture(orgId, w.target, w.stamp).then((url) => {
+      void loadLookPicture(w.org, w.target, w.stamp).then((url) => {
         if (live && url) setGot((g) => (g[w.id]?.url === url && g[w.id]?.stamp === w.stamp ? g : { ...g, [w.id]: { stamp: w.stamp, url } }));
       });
     }
@@ -54,6 +55,22 @@ export function useLookPictures(orgId: string | null | undefined, subjects: Look
     };
     // `wanted` is rebuilt each render; its content is in `signature`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, signature]);
+  }, [signature]);
   return Object.fromEntries(wanted.flatMap((w) => (got[w.id]?.stamp === w.stamp ? [[w.id, got[w.id].url]] : [])));
+}
+
+/** What `<Avatar>` takes for a person or a department: its name, kind, look and picture. */
+export type PersonAvatar = DsAvatar & Pick<AvatarProps, 'name' | 'kind'>;
+
+export interface AvatarSubject extends LookedSubject {
+  name: string;
+}
+
+/**
+ * The one place that resolves who is drawn how: for every subject, the props to spread on the package's `<Avatar>`
+ * (kind, look or colour, icon, picture, initials), with the picture the chat header shows. Initials are the fallback inside `<Avatar>`.
+ */
+export function useDsAvatars(orgId: string | null | undefined, subjects: AvatarSubject[]): Record<string, PersonAvatar> {
+  const pictures = useLookPictures(orgId, subjects);
+  return Object.fromEntries(subjects.map((s) => [s.id, { name: s.name, kind: avatarKindOf(s.target), ...dsAvatarOf(s.look, s.target, pictures[s.id], s.name) }]));
 }

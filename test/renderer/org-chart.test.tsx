@@ -153,7 +153,7 @@ describe('LookAvatar in the chart', () => {
   });
 });
 
-describe('the chief of staff badge on skill pills', () => {
+describe('skills the chief of staff also uses', () => {
   const skill = (name: string): AssignedSkill => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 10, needsTools: [], problems: [] });
   const skillsProps = (show: boolean, cosSkills: string[]): Partial<OrgChartProps> => ({
     skills: {
@@ -163,15 +163,16 @@ describe('the chief of staff badge on skill pills', () => {
   });
   const legend = 'Also used by Ada';
 
-  it('with skills shown and a skill shared with a department: the legend line with the badge', () => {
+  it('with skills shown and a skill shared with a department: the pill says so, with no badge and no legend line', () => {
     const h = html(skillsProps(true, ['shared']));
-    expect(h).toContain(`<span>${legend}</span>`);
-    expect(h).toMatch(/<span class="ds-org-chart__sample" aria-hidden="true"><span class="ds-org-pill__badge">/);
+    expect(h).toContain(`aria-description="${legend}"`);
+    expect(h).not.toContain('ds-org-pill__badge');
+    expect(h).not.toContain(`<span>${legend}</span>`);
     expect(h).toContain('data-skills-for="engineering"');
     expect(h).toContain('aria-label="2 skills for Max. Open skills."');
   });
 
-  it('no legend line with skills hidden, or when the chief of staff uses no skill', () => {
+  it('no note with skills hidden, or when the chief of staff uses no skill', () => {
     expect(html(skillsProps(false, ['shared']))).not.toContain(legend);
     expect(html(skillsProps(true, []))).not.toContain(legend);
   });

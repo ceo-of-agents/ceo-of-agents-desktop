@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { WaitingCard, type WaitingCardLabels, type WaitingKind, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
-import { avatarKindOf, dsAvatarOf, useLookPictures } from './ds-avatar';
+import { useDsAvatars } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { useLooksContext } from './look-context';
 import { ageText } from './logic';
@@ -89,8 +89,7 @@ export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswe
 
   const { orgId: looksOrg } = useLooksContext();
   const target = owner?.target ?? { kind: 'cos' as const };
-  const pictures = useLookPictures(looksOrg, [{ id: item.code, target, look: owner?.look }]);
-  const avatar = { name: owner?.name ?? cosName, kind: avatarKindOf(target), ...dsAvatarOf(owner?.look, target, pictures[item.code], owner?.name ?? cosName) };
+  const avatar = useDsAvatars(looksOrg, [{ id: 'owner', target, look: owner?.look, name: owner?.name ?? cosName }]).owner;
 
   const kind = cardKindOf(item, (group?.count ?? 0) > 0);
   const age = ageText(item.since);

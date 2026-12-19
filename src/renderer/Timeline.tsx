@@ -282,8 +282,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
       const inside = !active || active === document.body || !!panelRef.current?.contains(active);
       if (!skip && inside) {
         const from = opener.current;
-        // The expand button is the last button of the column.
-        const expand = Array.from(railRef.current?.querySelectorAll<HTMLElement>('button') ?? []).pop();
+        const expand = railRef.current?.querySelector<HTMLElement>('button.ds-tl-rail__toggle');
         (from?.isConnected ? from : expand)?.focus({ preventScroll: true });
       }
       opener.current = null;
@@ -485,13 +484,14 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
         ref={railRef}
         label={t('timeline.columnLabel')}
         periods={railPeriods}
-        expandLabel={t('timeline.open', { shortcut })}
+        openLabel={t('timeline.open', { shortcut })}
+        closeLabel={t('timeline.close', { shortcut })}
         expandShortcut={isMac() ? 'Meta+J' : 'Control+J'}
         panelId={panelId}
-        panelOpen={panel.open}
+        open={panel.open}
         onKeyDownCapture={onRailKey}
         onOpen={(periodId) => panel.openPanel(periodId, true)}
-        onExpand={() => panel.openPanel(undefined, true)}
+        onToggle={() => (panel.open ? panel.closePanel() : panel.openPanel(undefined, true))}
       />
       {panel.open && (
         <div className="tl-anchor">
@@ -501,7 +501,6 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
             overlay={panel.mode === 'overlay'}
             label={t('timeline.title')}
             title={t('timeline.title')}
-            closeLabel={t('timeline.close')}
             onClose={() => panel.closePanel()}
             shortcut={shortcut}
             searchLabel={t('timeline.searchPlaceholder')}

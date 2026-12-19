@@ -1389,9 +1389,8 @@ export function ThreadView(p: Props) {
         )}
       </div>
 
-      <InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />
-
       <DraftComposer
+        notice={<InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />}
           draftKey={draftKey}
           inputRef={inputRef}
           onTyped={() => setImgError('')}

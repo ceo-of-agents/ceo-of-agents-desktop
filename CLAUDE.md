@@ -150,6 +150,7 @@ Main side; the renderer is in "Skills view" below. Pure rules are in `src/shared
 ## Conventions
 - Commit messages: `<type>: short message` (feat, fix, docs, chore, test, refactor).
 - Work on a branch, open a PR to `main`, run `npm run check` first. A maintainer merges.
+- One component per UI concern and one shared helper per piece of logic. Always use the design system's component when one exists. Never re-implement the same logic at several call sites: search for an existing helper first, and reuse it or move the logic into one shared helper.
 
 ## Interface language
 - Every piece of interface text goes through `t(key, vars)` or `tn(base, count)` (`src/shared/strings.ts`), never inline. Texts live in `src/shared/strings/<code>.json` (a BCP 47 code such as `it`, `pt-BR`); `en.json` is the source and the fallback for a key a language lacks. Each file has `language.name`, the language's own name. A plural is `<base>.one` and `<base>.many`; a language with more forms (`Intl.PluralRules`) adds keys such as `.few`, and the lookup falls back to `.many`.
