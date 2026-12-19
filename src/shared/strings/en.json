@@ -666,7 +666,7 @@
   "composer.removeImage": "Remove image",
   "composer.removeFile": "Remove {name}",
   "composer.attachedFiles": "Attached files",
-  "composer.attach": "Attach files (the model does not read video natively)",
+  "composer.attach": "Attach files",
   "composer.attachInput": "Attach files",
   "composer.videoHint": "{agent} can't watch videos. It gets the file and can use tools on it, for example to pull out frames.",
   "files.error.count": "At most {max} files in one message.",
