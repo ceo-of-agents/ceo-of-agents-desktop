@@ -92,6 +92,22 @@ describe('the helpers block of the chief of staff', () => {
     pass();
     expect(host.querySelector('.ds-helpers')).toBeNull();
   });
+
+  it('each ended helper goes when its own time is up, with no new list', () => {
+    // Due 2 s and 6 s from now: further apart than the grouping of removals, so only a timer can take the second one away.
+    render(block([
+      one({ id: 'a', description: 'Task a', state: 'done', endedAt: at(4) }),
+      one({ id: 'b', description: 'Task b', state: 'done', endedAt: at(0), startedAt: at(90) }),
+    ]));
+    pass(2100);
+    pass(1000);
+    expect(described()).toEqual(['Done: Task b']);
+    pass(2400); // 5.5 s: not due yet
+    expect(described()).toEqual(['Done: Task b']);
+    pass(600);
+    pass();
+    expect(host.querySelector('.ds-helpers')).toBeNull();
+  });
 });
 
 const noop = () => undefined;
