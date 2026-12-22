@@ -360,8 +360,8 @@ export function nextHideDelayMs(list: Dispatch[], nowMs: number): number | null 
 }
 
 /**
- * Calls `onExpire` once the next shown ended helper is due to go (and again for the next one, by being called again with
- * a new list). `timers` is injectable for tests. Returns the cancel function.
+ * Calls `onExpire` once, when the next shown ended helper is due to go: for the one after it, call again (the list may
+ * be the same). `timers` is injectable for tests. Returns the cancel function.
  */
 export function scheduleHide(list: Dispatch[], nowMs: number, onExpire: () => void, timers: { set: (fn: () => void, ms: number) => unknown; clear: (id: unknown) => void } = { set: (fn, delay) => setTimeout(fn, delay), clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) }): () => void {
   const delay = nextHideDelayMs(list, nowMs);

@@ -66,13 +66,13 @@ export function DepartmentDispatches({ dispatches, name, cosName, onOpen }: { di
  * stays a few seconds, then goes. Nothing when none is running or just ended: the block then closes its space.
  */
 export function HelpersBlock({ dispatches, cosName, onOpen }: { dispatches: Dispatch[]; cosName: string; onOpen?(d: Dispatch): void }) {
-  const [, bump] = useState(0);
+  const [expired, bump] = useState(0);
   const running = runningHelpers(dispatches).length > 0;
   const now = useNow(running);
   // Ended helpers wait while the pointer or the focus is on the block, and go in groups.
   const { items: shown, ref } = useCalmRemoval(shownHelpers(dispatches, now), keyOfDispatch);
-  // A timer for the moment the next ended helper goes (no tick runs once all are ended).
-  useEffect(() => scheduleHide(dispatches, Date.now(), () => bump((n) => n + 1)), [dispatches]);
+  // A timer for the moment the next ended helper goes (no tick runs once all are ended), set again after each one.
+  useEffect(() => scheduleHide(dispatches, Date.now(), () => bump((n) => n + 1)), [dispatches, expired]);
   const header = helpersPanelHeader(shown, cosName);
   // Always rendered: `open` closes and opens the space, and the package keeps what it showed last while it closes.
   return (
