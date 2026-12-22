@@ -2,22 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { BackfillProgress, Chapter, ChaptersInfo } from '../../src/shared/chapters';
 import { EMPTY_BACKFILL } from '../../src/shared/chapters';
 import type { ThreadEntry } from '../../src/shared/types';
-import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, hasEarlierChat, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from '../../src/renderer/chapter-logic';
+import { backfillNotice, currentChapterSlug, dayHeading, entryOwners, hasEarlierChat, oldEntryIds, quoteLine, segmentStarts } from '../../src/renderer/chapter-logic';
 
 const at = (i: number) => new Date(Date.UTC(2026, 0, 5, 10, 0, i)).toISOString();
 const e = (id: string, kind: ThreadEntry['kind'], text: string, i: number): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time: at(i) });
 const chapter = (slug: string, segments: string[], extra: Partial<Chapter> = {}): Chapter => ({
   slug, title: slug, startEntryId: segments[0] ?? null, segments, firstTime: at(0), lastTime: at(9), source: 'chat', ...extra,
-});
-
-describe('withoutMarker', () => {
-  it('drops the marker paragraph and keeps the rest', () => {
-    expect(withoutMarker('[Topic](coa:chapter/topic)\n\nFirst.\n\nSecond.')).toBe('First.\n\nSecond.');
-    expect(withoutMarker('  [Topic](coa:chapter/topic)\r\n\r\nBody')).toBe('Body');
-  });
-  it('leaves nothing when the marker is the whole message', () => {
-    expect(withoutMarker('[Topic](coa:chapter/topic)')).toBe('');
-  });
 });
 
 describe('entryOwners, segmentStarts, currentChapterSlug', () => {

@@ -37,6 +37,17 @@ describe('buildResume', () => {
     // The chapter marker paragraph is not part of what is quoted.
     expect(r.ok && r.resumeOf.quoteText).toBe('A flat price then.');
   });
+  it('leaves a topic marker written after a tool ran out of the quote, and on an old entry the one the hq card confirms', () => {
+    const marker = '[Beta pricing](coa:chapter/beta-pricing)';
+    const text = `Looking.\n\n${marker}\n\nA flat price then.`;
+    const quote = { entryId: 'm1', author: 'x', time: '', text: 'x' };
+    const later: ThreadEntry = { ...e('m1', 'assistant', text, '2026-11-20T12:00:00Z'), blockStarts: [0, 10] };
+    for (const entry of [later, { ...later, blockStarts: undefined }]) {
+      const r = buildResume([entry], [card], [], 'beta-pricing', 'More', quote);
+      expect(r.ok && r.resumeOf.quoteText).toBe('Looking.\n\nA flat price then.');
+      expect(r.ok && r.wire).not.toContain('coa:chapter/');
+    }
+  });
   it('ignores a quote that is not an entry of the log or not a message', () => {
     for (const q of [{ entryId: 'nope', author: 'x', time: '', text: 'x' }, { entryId: 's1', author: 'x', time: '', text: 'x' }, null, { entryId: 5 }]) {
       const r = buildResume(entries, [], [], 'beta-pricing', 'hi', q as never);

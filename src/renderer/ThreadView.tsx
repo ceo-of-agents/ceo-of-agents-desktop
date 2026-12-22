@@ -60,8 +60,8 @@ import { useLooksContext } from './look-context';
 import { useDsAvatars } from './ds-avatar';
 import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatModeShown, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
-import { chaptersFromEntries, chapterMarkerOf, localDayOf, quotableText, withoutMarker, type Chapter } from '../shared/chapters';
-import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, segmentStarts } from './chapter-logic';
+import { chaptersFromEntries, localDayOf, quotableText, topicsStartedAt, withDefinitions, type Chapter } from '../shared/chapters';
+import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, segmentStarts, topicLayout, type TopicLayout } from './chapter-logic';
 import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { ChatModelPicker } from './ChatModelPicker';
@@ -251,8 +251,8 @@ interface EntryProps {
   /** "Continue here" under a "context full" error. */
   onContinue?(): void;
   avatars?: ChatAvatars;
-  /** The first paragraph of this message is a chapter marker: it shows as a row above the message, not as text. */
-  marked?: boolean;
+  /** Topics start in this message (chief of staff chat): its text is drawn in parts, with their dividers between them. */
+  topics?: TopicLayout;
   /** Reply on this message (the chats; absent elsewhere, then there is no Reply). */
   onReply?(id: string): void;
   /** Reply shows but cannot be used (the chat is handing over). */
@@ -264,8 +264,8 @@ interface EntryProps {
 }
 
 /** Copy and Reply of a message with text: the same two, in the same place, for both authors. */
-function messageActions(entry: ThreadEntry, name: string, copyText: string, onReply: ((id: string) => void) | undefined, blocked: boolean | undefined) {
-  if (!quotableText(entry.text).trim()) return {};
+function messageActions(entry: ThreadEntry, name: string, copyText: string, onReply: ((id: string) => void) | undefined, blocked: boolean | undefined, started?: ReadonlySet<string>) {
+  if (!quotableText(entry, started).trim()) return {};
   const time = clockTime(entry.time);
   const own = entry.kind === 'user';
   return {
@@ -288,14 +288,18 @@ function messageActions(entry: ThreadEntry, name: string, copyText: string, onRe
 const noGo = (): void => undefined;
 
 /** The text of a quote of a whole message: what Reply takes when no passage is selected. */
-const wholeQuote = (e: ThreadEntry, quotes: AnsweredMessage[] | undefined): string => copyTextWithQuotes(quotableText(e.text), quotes);
+const wholeQuote = (e: ThreadEntry, quotes: AnsweredMessage[] | undefined, started?: ReadonlySet<string>): string => copyTextWithQuotes(quotableText(e, started), quotes);
 
 /**
  * How a quote reads on screen: a reply quoted whole shows as plain text; a selected passage and the user's own words already
  * are, and stay as they are. For display only: the message keeps the text it was sent with.
  */
-export function shownQuote(source: ThreadEntry | undefined, quotes: AnsweredMessage[] | undefined, text: string): string {
-  return source?.kind === 'assistant' && cutQuote(wholeQuote(source, quotes)).text === text ? plainLines(text) : text;
+export function shownQuote(source: ThreadEntry | undefined, quotes: AnsweredMessage[] | undefined, text: string, started?: ReadonlySet<string>): string {
+  if (source?.kind !== 'assistant') return text;
+  const whole = cutQuote(wholeQuote(source, quotes, started)).text;
+  // A quote taken when only a marker at the start of a reply was left out still holds the later ones: it reads as the quote of now.
+  const before = cutQuote(wholeQuote({ ...source, blockStarts: [] }, quotes)).text;
+  return text === whole || text === before ? plainLines(whole) : text;
 }
 
 /** The user messages a reply answers, as quote buttons at the top of the reply (up to two listed; more fold into "N messages"). */
@@ -311,6 +315,27 @@ function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: stri
   );
 }
 
+/**
+ * A reply's text, each topic divider before the part it opens. The quote markers of all parts are placed together, so each answered
+ * message is claimed once; `top` is what is left for the stack above the reply.
+ */
+function replyBody(parts: TopicLayout['parts'], definitions: string, quotes: AnsweredMessage[] | undefined, onGo: (id: string) => void) {
+  const splits = parts.map((part) => splitQuoteMarkers(part.text));
+  const placed = placeQuotes({ lead: '', sections: splits.flatMap((s) => s.sections) }, quotes);
+  let from = 0;
+  const body = parts.map((part, i) => {
+    const count = splits[i].sections.length;
+    const sections = placed.sections.slice(from, (from += count));
+    return (
+      <Fragment key={i}>
+        {part.topic && <ChapterMarkerRow chapter={part.topic} inline />}
+        {count > 0 ? <QuotedSections placed={{ top: [], lead: splits[i].lead, sections }} definitions={definitions} onGo={onGo} /> : part.text !== '' ? <Body text={withDefinitions(part.text, definitions)} /> : null}
+      </Fragment>
+    );
+  });
+  return { top: placed.sections.length > 0 ? placed.top : quotes, body };
+}
+
 /** The message text as the package's Markdown look, with the chat's safe rendering inside. */
 function Body({ text, caret }: { text: string; /** The text is still streaming: the caret follows its last word. */ caret?: boolean }) {
   return (
@@ -324,7 +349,7 @@ function Body({ text, caret }: { text: string; /** The text is still streaming: 
  * A reply whose text has quote markers (`quote-markers.ts`): the quotes no marker claimed at the top, then the lead and each section with
  * its quote right above it (clickable when the marker names an answered message, else the model's label as a plain line).
  */
-function QuotedSections({ placed, onGo, caret }: { placed: PlacedQuotes; onGo(id: string): void; /** The reply is still streaming: the caret goes inside the last text. */ caret?: boolean }) {
+function QuotedSections({ placed, definitions = '', onGo, caret }: { placed: PlacedQuotes; /** See `replyBody`. */ definitions?: string; onGo(id: string): void; /** The reply is still streaming: the caret goes inside the last text. */ caret?: boolean }) {
   let lastText = -1;
   placed.sections.forEach((s, i) => {
     if (s.text !== '') lastText = i;
@@ -332,7 +357,7 @@ function QuotedSections({ placed, onGo, caret }: { placed: PlacedQuotes; onGo(id
   const caretLead = !!caret && lastText < 0 && placed.lead !== '';
   return (
     <>
-      {placed.lead !== '' && <Body text={placed.lead} caret={caretLead} />}
+      {placed.lead !== '' && <Body text={withDefinitions(placed.lead, definitions)} caret={caretLead} />}
       {placed.sections.map((s, i) => (
         <Fragment key={i}>
           <ReplyQuotes
@@ -341,7 +366,7 @@ function QuotedSections({ placed, onGo, caret }: { placed: PlacedQuotes; onGo(id
             showLabel=""
             hideLabel=""
           />
-          {s.text !== '' && <Body text={s.text} caret={!!caret && i === lastText} />}
+          {s.text !== '' && <Body text={withDefinitions(s.text, definitions)} caret={!!caret && i === lastText} />}
         </Fragment>
       ))}
     </>
@@ -357,7 +382,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked, onReply, replyBlocked, quoteSource, quoteText }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, topics, onReply, replyBlocked, quoteSource, quoteText }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -395,11 +420,8 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
       );
     }
     case 'assistant': {
-      // Quote markers in the text (after the chapter marker is cut): each quote goes above the part that answers it.
-      const text = marked ? withoutMarker(entry.text) : entry.text;
-      const split = splitQuoteMarkers(text);
-      const placed = split.sections.length > 0 ? placeQuotes(split, quotes) : null;
-      const topQuotes = placed ? placed.top : quotes;
+      // Quote markers in the text: each quote goes above the part that answers it.
+      const { top: topQuotes, body } = replyBody(topics?.parts ?? [{ topic: null, text: entry.text }], topics?.definitions ?? '', quotes, onGo);
       return (
         <ChatMessage
           author="assistant"
@@ -408,7 +430,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           avatar={selfAvatar}
           {...selfAction}
           continuation={!first}
-          {...messageActions(entry, entry.author || speaker, copyTextWithQuotes(entry.text, quotes), onReply, replyBlocked)}
+          {...messageActions(entry, entry.author || speaker, wholeQuote(entry, quotes, topics?.started), onReply, replyBlocked, topics?.started)}
           above={
             <>
               {topQuotes && topQuotes.length > 0 && <ReplyQuote quotes={topQuotes} onGo={onGo} />}
@@ -416,7 +438,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
             </>
           }
         >
-          {placed ? <QuotedSections placed={placed} onGo={onGo} /> : text !== '' ? <Body text={text} /> : null}
+          {body}
         </ChatMessage>
       );
     }
@@ -483,8 +505,8 @@ const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type =
 
 /** What the rows need to know about chapters (the chief of staff chat only; a department chat has none). */
 export interface ChapterRowsInfo {
-  /** The chapter that starts at an entry (a marker row shows above it). */
-  starts: Map<string, Chapter>;
+  /** The chapters that start at an entry (a marker row shows where each one does). */
+  starts: Map<string, Chapter[]>;
   /** The chapter each entry belongs to, by entry id. */
   owners: Map<string, string>;
 }
@@ -504,7 +526,7 @@ interface MessageListProps {
   onGo(id: string): void;
   /** The entry shown highlighted (a quote led to it), and the last request to scroll to one (a new nonce each click). */
   flashId: string | null;
-  reveal: { id: string; nonce: number } | null;
+  reveal: { id: string; slug?: string; nonce: number } | null;
   /** The sticky topic line shows above the list: a jump leaves room for it. */
   stickyShown: boolean;
   orgId: string;
@@ -547,14 +569,13 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
     );
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered, p.canContinue) : null;
   const starts = ch?.starts.get(r.entry.id);
+  const topics = starts && r.entry.kind === 'assistant' ? topicLayout(r.entry, starts) : undefined;
   const sourceId = r.entry.quote?.entryId ?? r.entry.resumeOf?.quoteEntryId;
   const sentText = r.entry.quote?.text ?? r.entry.resumeOf?.quoteText;
   const fresh = p.isFresh(r.entry.id);
   return (
     <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} data-fresh={fresh} tabIndex={-1}>
-      {starts && ch && (
-        <ChapterMarkerRow chapter={starts} />
-      )}
+      {(topics?.above ?? starts?.slice(0, 1))?.map((c) => <ChapterMarkerRow key={c.slug} chapter={c} />)}
       {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
       <Entry
         entry={r.entry}
@@ -579,7 +600,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onAskNote={p.onAskNote}
         onContinue={() => p.onContinue(r.entry.id)}
         avatars={p.avatars}
-        marked={!!starts && r.entry.kind === 'assistant' && chapterMarkerOf(r.entry.text) !== null}
+        topics={topics}
       />
     </div>
   );
@@ -610,6 +631,7 @@ function VirtualRows(p: MessageListProps) {
     return jumpToRow({
       box: p.scrollEl,
       id,
+      slug: p.reveal?.slug,
       lineShown: p.stickyShown,
       estimate: () => {
         const m = virt.measurementsCache[at];
@@ -648,7 +670,7 @@ const MessageList = memo(function MessageList(p: MessageListProps) {
   useEffect(() => {
     const id = p.reveal?.id;
     if (virtual || !id || !p.scrollEl) return;
-    return jumpToRow({ box: p.scrollEl, id, lineShown: p.stickyShown });
+    return jumpToRow({ box: p.scrollEl, id, slug: p.reveal?.slug, lineShown: p.stickyShown });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request scrolls
   }, [revealNonce]);
   if (virtual) return <VirtualRows {...p} />;
@@ -807,6 +829,7 @@ export function ThreadView(p: Props) {
   const { info: chInfo, finishedNow, ackDone } = useChaptersInfo(p.orgId, p.isCos);
   const chapters = useMemo(() => (p.isCos ? chaptersFromEntries(entries, chInfo?.backfillChapters ?? [], chInfo?.cards ?? []) : []), [p.isCos, entries, chInfo]);
   const owners = useMemo(() => entryOwners(entries, chapters), [entries, chapters]);
+  const startedAt = useMemo(() => topicsStartedAt(chapters), [chapters]);
   const uiLoc = uiLocale();
   const topics = useMemo(() => (p.isCos ? topicsFromChapters(chapters, entries, owners, chInfo?.backfillChapters ?? []) : []), [p.isCos, chapters, entries, owners, chInfo]);
   // The tree of periods is built once: the timeline shows it and the sticky line names the period of the topic in view.
@@ -1010,19 +1033,19 @@ export function ThreadView(p: Props) {
   };
   // A clicked quote: unpin like a reader going up (so the content settling around the jump does not pull the view back to the end),
   // scroll to the message it quotes and highlight it for a moment. The handler is stable: the list is memoized.
-  const [reveal, setReveal] = useState<{ id: string; nonce: number } | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; slug?: string; nonce: number } | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(flashTimer.current), []);
-  const goRef = useRef<(id: string) => void>(() => undefined);
-  goRef.current = (id) => {
+  const goRef = useRef<(id: string, slug?: string) => void>(() => undefined);
+  goRef.current = (id, slug) => {
     intentUp();
-    setReveal((r) => ({ id, nonce: (r?.nonce ?? 0) + 1 }));
+    setReveal((r) => ({ id, slug, nonce: (r?.nonce ?? 0) + 1 }));
     setFlashId(id);
     clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlashId(null), FLASH_MS);
   };
-  const onGo = useCallback((id: string) => goRef.current(id), []);
+  const onGo = useCallback((id: string, slug?: string) => goRef.current(id, slug), []);
 
   // Chapters: handlers for the rows, the index, the card and the composer. The list is memoized, so the handlers are stable and read the latest values.
   const bySlug = useMemo(() => new Map(chapters.map((c) => [c.slug, c])), [chapters]);
@@ -1059,7 +1082,7 @@ export function ThreadView(p: Props) {
     // A topic with messages in this chat: scroll to its first message (a floating timeline closes). A topic with none: its card.
     jump: (topic) => {
       if (topic.startEntryId) {
-        onGo(topic.startEntryId);
+        onGo(topic.startEntryId, topic.id);
         timeline.afterJump();
       } else chLatest.current.openCard(topic.id, topic.title);
     },
@@ -1106,7 +1129,7 @@ export function ThreadView(p: Props) {
     if (!e || !canWrite) return;
     // The passage selected in this message, when there is one, else the whole message.
     const passage = sel.selection?.entryId === entryId ? sel.selection.text : '';
-    const { text, cut } = cutQuote(passage || wholeQuote(e, quotes.get(e.id)));
+    const { text, cut } = cutQuote(passage || wholeQuote(e, quotes.get(e.id), startedAt.get(e.id)));
     if (!text) return;
     applyQuote({ entryId, author: e.author || speaker, time: e.time, text, own: e.kind === 'user', ...(cut ? { cut: true } : {}), ...(passage ? { selection: true } : {}) });
   };
@@ -1136,7 +1159,7 @@ export function ThreadView(p: Props) {
     };
   }, [canReplyToSelection]);
   const entryIds = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
-  const quoteShown = useCallback((id: string, text: string) => shownQuote(entries.find((e) => e.id === id), quotes.get(id), text), [entries, quotes]);
+  const quoteShown = useCallback((id: string, text: string) => shownQuote(entries.find((e) => e.id === id), quotes.get(id), text, startedAt.get(id)), [entries, quotes, startedAt]);
   // A requirement fails (the banner is up): typing stays possible, sending waits.
   const sendPaused = !!p.sendPaused;
   const hasAttachments = imgs.length > 0 || fls.length > 0;
