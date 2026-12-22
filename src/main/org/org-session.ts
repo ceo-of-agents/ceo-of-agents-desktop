@@ -18,7 +18,7 @@ import { departmentModel, parseOrgYaml } from '../hq/parse';
 import { coversPermissionPrompt, mcpLaunch, serverBlock } from '../hq/forbidden-connectors';
 import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors';
 import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
-import { agentEffort } from '../hq/agent-effort';
+import { agentEffort, agentModel } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
 import { ALLOWED_TOOLS, appSessionEnv, DEV, PLUGIN_ID } from '../config';
 import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type RoleSessionSkills } from '../skills/session-prompt';
@@ -170,6 +170,7 @@ export class OrgSession {
     this.tracker = new DispatchTracker({
       file: path.join(dataDir, 'dispatches.json'),
       departments: () => this.departments().map((d) => ({ id: d.id, agent: d.agent, persona: d.persona })),
+      agentModel: (agent) => agentModel(this.hqPath, agent),
       onChange: (list) => {
         deps.onDispatches?.(list);
         deps.onRunningChange?.();

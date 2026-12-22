@@ -362,7 +362,8 @@ export function App() {
   const [dispatchView, setDispatchView] = useState<{ orgId: string; dispatch: Dispatch } | null>(null);
   useEffect(() => setDispatchView(null), [orgId]);
   const liveDispatch = dispatchView ? dispatches.find((x) => x.id === dispatchView.dispatch.id) : undefined;
-  const shownDispatch = liveDispatch ?? dispatchView?.dispatch ?? null;
+  // The last copy of a line that has left the list keeps no helpers: finished ones are never shown.
+  const shownDispatch = liveDispatch ?? (dispatchView ? { ...dispatchView.dispatch, helpers: undefined } : null);
   const prereqBlocking = !!data?.prereq && isBlocking(data.prereq);
   // The Get ready screen is only for an org whose checks never passed. An org that passed before (remembered in localStorage, or already used:
   // its chief of staff chat has messages) keeps its normal view and shows a banner while a check fails.

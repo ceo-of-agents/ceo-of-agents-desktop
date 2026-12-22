@@ -1,0 +1,18 @@
+/* HelperList (the package has no nested list yet). The indent depends on where it is drawn. */
+.helper-list { display: flex; flex-direction: column; gap: var(--space-8); box-sizing: border-box; min-width: 0; margin: 0; padding: 0; list-style: none; font: var(--font-small); letter-spacing: var(--tracking-small); text-align: start; }
+.helper-list__item { display: grid; grid-template-columns: var(--size-icon-12) minmax(0, 1fr) auto; column-gap: var(--space-8); row-gap: var(--space-2); align-items: center; }
+.helper-list__who { min-width: 0; overflow-wrap: anywhere; }
+.helper-list__type { color: var(--color-text-primary); }
+.helper-list__model, .helper-list__time { color: var(--color-text-muted); }
+.helper-list__model { white-space: nowrap; }
+.helper-list__time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.helper-list__step { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--color-text-secondary); }
+/* The hint spans the whole item: the chip does not wrap and the side panel is narrow. */
+.helper-list .quiet-note { grid-column: 1 / -1; }
+
+/* Side panel: one level in from the dispatch line's mark (the package's list indent plus one icon). */
+.dept-dispatches .helper-list { padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--size-avatar-28) + var(--space-12) + var(--size-icon-12)); }
+.dept-dispatches > .quiet-note { padding-inline-start: calc(var(--space-8) + var(--size-avatar-28) + var(--space-12) + var(--size-icon-12)); }
+
+/* Org chart node tooltip: under its dispatch line. */
+.oc-view .helper-list { padding: var(--space-4) 0 var(--space-4) var(--space-12); }

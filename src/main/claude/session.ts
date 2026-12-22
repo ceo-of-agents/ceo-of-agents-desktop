@@ -536,6 +536,10 @@ export class ClaudeSession extends EventEmitter {
         case 'sub-activity':
         case 'task-started':
         case 'task-progress':
+        case 'nested-started':
+        case 'nested-activity':
+        case 'sub-tool-result':
+        case 'background-tasks':
           this.emit('stream', ev);
           break;
         case 'sub-tool-use':

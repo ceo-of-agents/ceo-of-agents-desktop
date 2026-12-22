@@ -37,15 +37,24 @@ export type ClaudeEvent =
   /** Any other streaming event of the model (a message starts, thinking): the session is visibly working. */
   | { kind: 'activity' }
   /** A sub-agent message went by (never its content): the agent with this Agent call id is alive. `agentId`: its `agent_id` (a resumed agent's lines still carry the original Agent call id). */
-  | { kind: 'sub-activity'; parentToolUseId: string; agentId?: string }
+  /** `model`: the `message.model` of an assistant line. */
+  | { kind: 'sub-activity'; parentToolUseId: string; agentId?: string; model?: string }
   /** A tool call of a sub-agent (never shown: only the turn's list of what its sub-agents wrote). */
-  | { kind: 'sub-tool-use'; parentToolUseId: string; name: string; input: unknown }
-  /** A top-level agent task started (`task_started` of type local_agent; nested work is dropped). */
-  | { kind: 'task-started'; toolUseId: string; taskId: string; agent: string; description: string; background: boolean }
+  | { kind: 'sub-tool-use'; parentToolUseId: string; id?: string; name: string; input: unknown }
+  /** The result of a sub-agent's tool call (never its content). `async`: as for `tool-result`. */
+  | { kind: 'sub-tool-result'; parentToolUseId: string; id: string; isError: boolean; async: boolean }
+  /** A top-level agent task started (`task_started` of type local_agent). `runId`: new at every run, a resume too. */
+  | { kind: 'task-started'; toolUseId: string; taskId: string; agent: string; description: string; background: boolean; runId?: string }
+  /** An agent task started by another agent (`parentTaskId`: that agent's task id). */
+  | { kind: 'nested-started'; taskId: string; parentTaskId: string; toolUseId: string; agent: string; description: string; background: boolean; runId?: string }
+  /** A shell command (or other non-agent task) of a sub-agent started. `taskId`: the agent task that owns it. */
+  | { kind: 'nested-activity'; taskId: string; description: string }
+  /** `background_tasks_changed`: every background task alive now. */
+  | { kind: 'background-tasks'; taskIds: string[] }
   /** `description`: Claude Code's own one-line progress text ("Reading the logs"), when it sends one. */
-  | { kind: 'task-progress'; toolUseId: string; description?: string }
+  | { kind: 'task-progress'; toolUseId: string; taskId?: string; description?: string }
   /** A task reached a final status (`task_notification`, or `task_updated` with a final `patch.status`). `status` is Claude Code's word ("completed", "killed", "stopped", ...). */
-  | { kind: 'task-ended'; toolUseId: string | null; taskId: string; status: string; /** From `task_notification` (not `task_updated`). */ notification: boolean; /** The task is a top-level agent seen in `task_started`. */ topLevel: boolean; /** That agent ran in the background (`is_backgrounded`). */ background: boolean };
+  | { kind: 'task-ended'; toolUseId: string | null; taskId: string; status: string; /** From `task_notification` (not `task_updated`). */ notification: boolean; /** The task is a top-level agent seen in `task_started`. */ topLevel: boolean; /** That agent ran in the background (`is_backgrounded`). */ background: boolean; runId?: string };
 
 type Json = Record<string, unknown>;
 
@@ -61,6 +70,16 @@ function resultText(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content.map((b) => (isObj(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
+}
+
+/** What a `tool_result` block says about its call, never its content. `async`: the call only launched a background task. */
+function toolOutcome(b: Json): { isError: boolean; async: boolean } {
+  return { isError: b.is_error === true, async: resultText(b.content).startsWith('Async agent launched') };
+}
+
+/** The `run_id` of a task message (absent in older Claude Code versions). */
+function runOf(msg: Json): { runId?: string } {
+  return typeof msg.run_id === 'string' && msg.run_id ? { runId: msg.run_id } : {};
 }
 
 /** The names of the servers with status `failed` in the `mcp_servers` list of an init message. */
@@ -148,10 +167,15 @@ export class StreamParser {
     if (msg.parent_tool_use_id != null) {
       const parent = msg.parent_tool_use_id;
       if (typeof parent !== 'string') return [];
-      const out: ClaudeEvent[] = [{ kind: 'sub-activity', parentToolUseId: parent, ...(typeof msg.agent_id === 'string' && msg.agent_id ? { agentId: msg.agent_id } : {}) }];
-      const m = msg.type === 'assistant' ? msg.message : null;
-      if (isObj(m) && Array.isArray(m.content)) {
-        for (const b of m.content) if (isObj(b) && b.type === 'tool_use' && typeof b.name === 'string') out.push({ kind: 'sub-tool-use', parentToolUseId: parent, name: b.name, input: b.input });
+      const m = isObj(msg.message) ? msg.message : null;
+      const model = msg.type === 'assistant' && typeof m?.model === 'string' ? m.model.trim() : '';
+      const out: ClaudeEvent[] = [{ kind: 'sub-activity', parentToolUseId: parent, ...(typeof msg.agent_id === 'string' && msg.agent_id ? { agentId: msg.agent_id } : {}), ...(model ? { model } : {}) }];
+      if (m && Array.isArray(m.content)) {
+        for (const b of m.content) {
+          if (!isObj(b)) continue;
+          if (msg.type === 'assistant' && b.type === 'tool_use' && typeof b.name === 'string') out.push({ kind: 'sub-tool-use', parentToolUseId: parent, ...(typeof b.id === 'string' ? { id: b.id } : {}), name: b.name, input: b.input });
+          else if (msg.type === 'user' && b.type === 'tool_result' && typeof b.tool_use_id === 'string') out.push({ kind: 'sub-tool-result', parentToolUseId: parent, id: b.tool_use_id, ...toolOutcome(b) });
+        }
       }
       return out;
     }
@@ -186,7 +210,7 @@ export class StreamParser {
         if (!isObj(m) || !Array.isArray(m.content)) return [];
         const out: ClaudeEvent[] = [];
         for (const b of m.content) {
-          if (isObj(b) && b.type === 'tool_result' && typeof b.tool_use_id === 'string') out.push({ kind: 'tool-result', id: b.tool_use_id, isError: b.is_error === true, async: resultText(b.content).startsWith('Async agent launched') });
+          if (isObj(b) && b.type === 'tool_result' && typeof b.tool_use_id === 'string') out.push({ kind: 'tool-result', id: b.tool_use_id, ...toolOutcome(b) });
         }
         return out;
       }
@@ -244,9 +268,11 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
       const m = isObj(msg.compact_metadata) ? msg.compact_metadata : {};
       return [{ kind: 'compacted', trigger: typeof m.trigger === 'string' ? m.trigger : 'unknown', preTokens: typeof m.pre_tokens === 'number' && Number.isFinite(m.pre_tokens) ? m.pre_tokens : null }];
     }
-    case 'task_started':
-      // Nested work (a sub-agent's shell command, a task owned by another) is not a dispatch.
-      if ((msg.task_type !== undefined && msg.task_type !== 'local_agent') || msg.owned_by_subagent === true || msg.parent_task_id != null) return [];
+    case 'task_started': {
+      const isAgent = msg.task_type === undefined || msg.task_type === 'local_agent';
+      // Nested work (a sub-agent's own agent or shell command) is not a dispatch: it has events of its own.
+      if (msg.parent_task_id != null) return nestedStarted(msg, isAgent);
+      if (!isAgent || msg.owned_by_subagent === true) return [];
       if (typeof msg.tool_use_id !== 'string' || typeof msg.task_id !== 'string') return [];
       topTasks.set(msg.task_id, msg.is_backgrounded === true);
       return [
@@ -257,22 +283,46 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
           agent: typeof msg.subagent_type === 'string' ? msg.subagent_type : '',
           description: typeof msg.description === 'string' ? msg.description : '',
           background: msg.is_backgrounded === true,
+          ...runOf(msg),
         },
       ];
+    }
     case 'task_progress':
-      return typeof msg.tool_use_id === 'string' ? [{ kind: 'task-progress', toolUseId: msg.tool_use_id, ...(typeof msg.description === 'string' && msg.description.trim() ? { description: msg.description } : {}) }] : [];
+      return typeof msg.tool_use_id === 'string' ? [{ kind: 'task-progress', toolUseId: msg.tool_use_id, ...(typeof msg.task_id === 'string' && msg.task_id ? { taskId: msg.task_id } : {}), ...(typeof msg.description === 'string' && msg.description.trim() ? { description: msg.description } : {}) }] : [];
+    case 'background_tasks_changed':
+      return Array.isArray(msg.tasks) ? [{ kind: 'background-tasks', taskIds: msg.tasks.flatMap((x) => (isObj(x) && typeof x.task_id === 'string' ? [x.task_id] : [])) }] : [];
     case 'task_notification': {
       if (typeof msg.status !== 'string' || !FINAL_STATUSES.has(msg.status)) return [];
       const taskId = typeof msg.task_id === 'string' ? msg.task_id : '';
       // Only a top-level agent's notification makes Claude Code start a turn by itself when none is in flight.
-      return [{ kind: 'task-ended', toolUseId: typeof msg.tool_use_id === 'string' ? msg.tool_use_id : null, taskId, status: msg.status, notification: true, topLevel: topTasks.has(taskId), background: topTasks.get(taskId) === true }];
+      return [{ kind: 'task-ended', toolUseId: typeof msg.tool_use_id === 'string' ? msg.tool_use_id : null, taskId, status: msg.status, notification: true, topLevel: topTasks.has(taskId), background: topTasks.get(taskId) === true, ...runOf(msg) }];
     }
     case 'task_updated': {
       const status = isObj(msg.patch) ? msg.patch.status : undefined;
       if (typeof status !== 'string' || !FINAL_STATUSES.has(status) || typeof msg.task_id !== 'string') return [];
-      return [{ kind: 'task-ended', toolUseId: null, taskId: msg.task_id, status, notification: false, topLevel: topTasks.has(msg.task_id), background: topTasks.get(msg.task_id) === true }];
+      return [{ kind: 'task-ended', toolUseId: null, taskId: msg.task_id, status, notification: false, topLevel: topTasks.has(msg.task_id), background: topTasks.get(msg.task_id) === true, ...runOf(msg) }];
     }
     default:
       return []; // everything else is dropped
   }
+}
+
+/** A `task_started` that names a parent task: an agent's own agent, or its shell command. Never throws. */
+function nestedStarted(msg: Json, isAgent: boolean): ClaudeEvent[] {
+  if (typeof msg.parent_task_id !== 'string' || !msg.parent_task_id) return [];
+  const description = typeof msg.description === 'string' ? msg.description : '';
+  if (!isAgent) return description.trim() ? [{ kind: 'nested-activity', taskId: msg.parent_task_id, description }] : [];
+  if (typeof msg.tool_use_id !== 'string' || typeof msg.task_id !== 'string') return [];
+  return [
+    {
+      kind: 'nested-started',
+      taskId: msg.task_id,
+      parentTaskId: msg.parent_task_id,
+      toolUseId: msg.tool_use_id,
+      agent: typeof msg.subagent_type === 'string' ? msg.subagent_type : '',
+      description,
+      background: msg.is_backgrounded === true,
+      ...runOf(msg),
+    },
+  ];
 }

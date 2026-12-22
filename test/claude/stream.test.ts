@@ -140,6 +140,7 @@ describe('StreamParser', () => {
       { kind: 'tool-result', id: 'tu1', isError: false, async: false },
       { kind: 'tool-result', id: 'tu2', isError: true, async: false },
       { kind: 'sub-activity', parentToolUseId: 'toolu_x' },
+      { kind: 'sub-tool-result', parentToolUseId: 'toolu_x', id: 'sub', isError: false, async: false },
     ]);
   });
 
@@ -295,11 +296,11 @@ describe('StreamParser dispatch events (recorded fixtures)', () => {
     const ev = new StreamParser().feed(read('dispatch-foreground.jsonl'));
     expect(ev.find((e) => e.kind === 'tool-use')).toMatchObject({ kind: 'tool-use', name: 'Agent', input: { subagent_type: 'max', description: 'Say pong' } });
     expect(ev.filter((e) => e.kind === 'task-started')).toEqual([
-      { kind: 'task-started', toolUseId: 'toolu_01AwMPXkYJjgz2p1HDNRQMvC', taskId: 'a009c0d7d919ca05b', agent: 'max', description: 'Say pong', background: false },
+      { kind: 'task-started', toolUseId: 'toolu_01AwMPXkYJjgz2p1HDNRQMvC', taskId: 'a009c0d7d919ca05b', agent: 'max', description: 'Say pong', background: false, runId: 'run-0001' },
     ]);
     expect(ev.filter((e) => e.kind === 'task-ended')).toEqual([
-      { kind: 'task-ended', toolUseId: null, taskId: 'a009c0d7d919ca05b', status: 'completed', notification: false, topLevel: true, background: false },
-      { kind: 'task-ended', toolUseId: 'toolu_01AwMPXkYJjgz2p1HDNRQMvC', taskId: 'a009c0d7d919ca05b', status: 'completed', notification: true, topLevel: true, background: false },
+      { kind: 'task-ended', toolUseId: null, taskId: 'a009c0d7d919ca05b', status: 'completed', notification: false, topLevel: true, background: false, runId: 'run-0001' },
+      { kind: 'task-ended', toolUseId: 'toolu_01AwMPXkYJjgz2p1HDNRQMvC', taskId: 'a009c0d7d919ca05b', status: 'completed', notification: true, topLevel: true, background: false, runId: 'run-0001' },
     ]);
     expect(ev.find((e) => e.kind === 'tool-result')).toMatchObject({ id: 'toolu_01AwMPXkYJjgz2p1HDNRQMvC', isError: false, async: false });
     expect(ev.filter((e) => e.kind === 'text-delta')).toEqual([{ kind: 'text-delta', text: 'done.' }]);
@@ -308,10 +309,10 @@ describe('StreamParser dispatch events (recorded fixtures)', () => {
   it('background: the launch result is async, nested shell tasks are dropped', () => {
     const ev = new StreamParser().feed(read('dispatch-background.jsonl'));
     expect(ev.filter((e) => e.kind === 'task-started')).toEqual([
-      { kind: 'task-started', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', taskId: 'a75d2788ce3611bd4', agent: 'max', description: 'Count to three', background: true },
+      { kind: 'task-started', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', taskId: 'a75d2788ce3611bd4', agent: 'max', description: 'Count to three', background: true, runId: 'run-0001' },
     ]);
     expect(ev.find((e) => e.kind === 'tool-result')).toMatchObject({ isError: false, async: true });
-    expect(ev.filter((e) => e.kind === 'task-progress')).toEqual([{ kind: 'task-progress', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', description: 'Running Sleep for 20 seconds' }]);
+    expect(ev.filter((e) => e.kind === 'task-progress')).toEqual([{ kind: 'task-progress', toolUseId: 'toolu_01JxwAaJcbsgbwoVyNd2eEZ7', taskId: 'a75d2788ce3611bd4', description: 'Running Sleep for 20 seconds' }]);
     expect(ev.filter((e) => e.kind === 'result')).toHaveLength(2);
     expect(ev.filter((e) => e.kind === 'assistant-text').map((e) => (e as { text: string }).text)).toEqual(['dispatched.', 'The background agent finished and replied "pong" after its 20-second sleep.']);
   });
@@ -386,7 +387,7 @@ describe('StreamParser sub-agent tool calls', () => {
     const l = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Write', input: { file_path: 'inbox/a.md' } }] }, parent_tool_use_id: 'toolu_x' });
     expect(new StreamParser().feed(l + '\n')).toEqual([
       { kind: 'sub-activity', parentToolUseId: 'toolu_x' },
-      { kind: 'sub-tool-use', parentToolUseId: 'toolu_x', name: 'Write', input: { file_path: 'inbox/a.md' } },
+      { kind: 'sub-tool-use', parentToolUseId: 'toolu_x', id: 'u1', name: 'Write', input: { file_path: 'inbox/a.md' } },
     ]);
   });
 });
@@ -397,5 +398,47 @@ describe('control_response and capabilities', () => {
     expect(feed({ type: 'system', subtype: 'init', session_id: 's', capabilities: ['interrupt_cancel_queued_v1', 7] })).toMatchObject([{ kind: 'init', capabilities: ['interrupt_cancel_queued_v1'] }]);
     expect(feed({ type: 'control_response', response: { subtype: 'success', request_id: 'r1', response: { still_queued: [], cancelled: ['u1', 'u2'] } } })).toEqual([{ kind: 'control-response', requestId: 'r1', ok: true, cancelled: ['u1', 'u2'] }]);
     expect(feed({ type: 'control_response', response: { subtype: 'error', request_id: 'r2', error: 'no' } })).toEqual([{ kind: 'control-response', requestId: 'r2', ok: false, cancelled: [] }]);
+  });
+});
+
+describe('StreamParser nested agents', () => {
+  const parse = (f: string) => new StreamParser().feed(read(f));
+  const one = (msg: object) => new StreamParser().feed(JSON.stringify(msg) + '\n');
+
+  it('nested agents: starts, shell commands, results, run ids and the list of background tasks', () => {
+    const ev = parse('dispatch-nested.jsonl');
+    expect(ev.filter((e) => e.kind === 'nested-started').slice(0, 2)).toEqual([
+      { kind: 'nested-started', taskId: 'agent02', parentTaskId: 'agent01', toolUseId: 'toolu_n02', agent: 'builder-reader', description: 'Read job', background: false, runId: 'run02' },
+      { kind: 'nested-started', taskId: 'agent03', parentTaskId: 'agent01', toolUseId: 'toolu_n03', agent: 'builder-worker', description: 'Work job', background: false, runId: 'run03' },
+    ]);
+    expect(ev.find((e) => e.kind === 'nested-activity')).toEqual({ kind: 'nested-activity', taskId: 'agent02', description: 'Sleep 4 seconds then echo r1' });
+    expect(ev.find((e) => e.kind === 'task-progress')).toMatchObject({ toolUseId: 'toolu_n01', taskId: 'agent01' });
+    expect(ev.find((e) => e.kind === 'sub-tool-use')).toMatchObject({ parentToolUseId: 'toolu_n01', id: 'toolu_n02', name: 'Agent' });
+    expect(ev.find((e) => e.kind === 'sub-activity')).toMatchObject({ model: 'claude-haiku-5-5' });
+    const results = ev.filter((e) => e.kind === 'sub-tool-result');
+    expect(results[0]).toEqual({ kind: 'sub-tool-result', parentToolUseId: 'toolu_n01', id: 'toolu_n02', isError: false, async: false });
+    expect(results.find((e) => e.kind === 'sub-tool-result' && e.id === 'toolu_n11')).toMatchObject({ async: true });
+    expect(ev.filter((e) => e.kind === 'background-tasks').map((e) => (e.kind === 'background-tasks' ? e.taskIds : []))).toEqual([['agent01'], [], ['agent01'], ['agent01', 'agent04'], ['agent04'], []]);
+  });
+
+  it('nested work never reads as top level: one top agent, no top result for a helper call, no report for a helper end', () => {
+    const ev = parse('dispatch-nested.jsonl');
+    expect(ev.filter((e) => e.kind === 'task-started').map((e) => (e.kind === 'task-started' ? e.taskId : ''))).toEqual(['agent01', 'agent01']);
+    expect(ev.filter((e) => e.kind === 'tool-result').map((e) => (e.kind === 'tool-result' ? e.id : ''))).toEqual(['toolu_n01', 'toolu_n10']);
+    const ends = ev.flatMap((e) => (e.kind === 'task-ended' ? [e] : []));
+    expect(ends.filter((e) => e.taskId !== 'agent01').length).toBeGreaterThan(0);
+    expect(ends.filter((e) => e.taskId !== 'agent01').every((e) => !e.topLevel && !e.background)).toBe(true);
+  });
+
+  it('older lines without run_id, task_id or parent give the same events without them, and malformed ones give none', () => {
+    const base = { type: 'system', subtype: 'task_started', task_id: 'k2', tool_use_id: 't2', parent_task_id: 'k1', task_type: 'local_agent' };
+    expect(one(base)).toEqual([{ kind: 'nested-started', taskId: 'k2', parentTaskId: 'k1', toolUseId: 't2', agent: '', description: '', background: false }]);
+    expect(one({ type: 'system', subtype: 'task_progress', tool_use_id: 't2' })).toEqual([{ kind: 'task-progress', toolUseId: 't2' }]);
+    expect(one({ ...base, task_id: undefined })).toEqual([]);
+    expect(one({ ...base, parent_task_id: 7 })).toEqual([]);
+    expect(one({ ...base, task_type: 'local_bash' })).toEqual([]);
+    expect(one({ type: 'system', subtype: 'background_tasks_changed' })).toEqual([]);
+    expect(one({ type: 'system', subtype: 'background_tasks_changed', tasks: [null, {}, { task_id: 'k' }] })).toEqual([{ kind: 'background-tasks', taskIds: ['k'] }]);
+    expect(one({ type: 'user', parent_tool_use_id: 'p', message: { content: [null, { type: 'tool_result' }] } })).toEqual([{ kind: 'sub-activity', parentToolUseId: 'p' }]);
   });
 });

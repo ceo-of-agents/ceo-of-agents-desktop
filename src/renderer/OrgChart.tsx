@@ -14,7 +14,8 @@ import { formatTime24 } from '../shared/format';
 import { t } from '../shared/strings';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { useLooksContext } from './look-context';
-import { departmentNodeDispatch, dispatchesOfDepartment, dispatchTipLines, helpersNodeDispatch, isRunning, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
+import { departmentNodeDispatch, dispatchesOfDepartment, dispatchQuietText, dispatchTipEntries, dispatchTipLines, helpersNodeDispatch, isLive, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
+import { HelperList, QuietNote } from './HelperList';
 import { fixAgentFileMessage, fixLookMessage, fixLooksFileMessage, fixOrgYamlMessage } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { chartSkills, countLabelName, countText, cosBadgeText, planPills, roleSummary, skillKeyOf, type ChartSkill, type SkillMarker } from './org-chart-skills-logic';
@@ -106,7 +107,7 @@ const MARKER_KIND: Record<SkillMarker, OrgSkillMarkerKind> = { needsCheck: 'need
 const partsText = (p: LineParts): string => p.before + p.description + p.after;
 
 /** The lines of a node's tooltip: name, role, model, the dispatch lines and the agent file. */
-function tooltipOf(lines: Array<string | false | undefined>, path?: string): ReactNode {
+function tooltipOf(lines: ReactNode[], path?: string): ReactNode {
   return (
     <>
       {lines.filter(Boolean).map((l, i) => (
@@ -123,7 +124,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   const { openLook, orgId: looksOrg } = useLooksContext();
   const [message, setMessage] = useState('');
   const prevChart = useRef<Chart | null>(null);
-  const now = useNow(dispatches.some(isRunning));
+  const now = useNow(dispatches.some(isLive));
 
   const usable = !!chart && !chart.error;
   const departments = usable ? chart.departments : NO_DEPARTMENTS;
@@ -269,7 +270,11 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       inert: broken,
       workers: workersOf(helpers),
       skills: skillsOf(d.id, name),
-      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), ...dispatchTipLines(dispatched, now, false)], d.agentPath),
+      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
+        const quiet = dispatchQuietText(dispatch, now);
+        if (!dispatch.helpers?.length && quiet === null) return line;
+        return <>{line}<QuietNote text={quiet} /><HelperList dispatch={dispatch} now={now} /></>;
+      })], d.agentPath),
       menu: menuOf(
         { kind: 'department', id: d.id },
         name,

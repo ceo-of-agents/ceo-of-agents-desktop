@@ -53,6 +53,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 
 | Scene | Shows |
 |---|---|
+| `running-work-helpers`, `-narrow`, `-view`, `-chart` | A department task with two helpers of its own, one flagged as possibly stuck: side panel (also at 960 px), full view, org chart tooltip |
 | `rail-many-orgs` | 16 orgs in the rail: the list scrolls under the "My orgs" header, the app identity corner stays pinned above Settings |
 | `rail-many-orgs-dense`, `rail-many-orgs-dense-end` | 24 orgs in a 640 px window, some with waiting badges, one busy: the list scrolls on its own and fades out above the divider (no scrollbar); `-end` is scrolled to the last tile, fully opaque, the "+" above the divider |
 | `rail-org-icon` | Org with its own icon (`company/icon.png`) in the rail, replacing the initials; the other orgs keep theirs |

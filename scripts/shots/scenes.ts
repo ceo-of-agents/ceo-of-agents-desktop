@@ -1652,6 +1652,25 @@ export function buildScenes(): Scene[] {
     });
   }
 
+  // A department task with helpers of its own (one silent long enough to be flagged): side panel, full view and org chart tooltip.
+  const withHelpers: Dispatch[] = [running('r5', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Waiting for the helpers', {
+    startedAt: ago(16 * MIN),
+    helpers: [
+      { id: 'h1', agent: 'max-reader', model: 'haiku', description: 'Read the CI logs', background: false, startedAt: ago(2 * MIN + 10_000), lastActivityAt: ago(4000), latest: 'Reading the logs of the last failed run' },
+      { id: 'h2', agent: 'max-worker', model: 'claude-sonnet-4-5-20250929', description: 'Run the whole test suite', background: true, startedAt: ago(15 * MIN), lastActivityAt: ago(14 * MIN), latest: 'Running the tests' },
+    ],
+  })];
+  const helpersState = { dispatches: { [ORG]: withHelpers } };
+  for (const [suffix, width] of [['', undefined], ['-narrow', 960], ['-view', undefined]] as const) {
+    scenes.push({
+      name: `running-work-helpers${suffix}`,
+      state: base(cosThread({ entries: finishedTurn }), helpersState, { departments, waiting: waitingFull.slice(0, 1) }),
+      steps: [{ waitFor: '.helper-list' }, ...(suffix === '-view' ? [{ click: { selector: '.dept-dispatches .ds-dispatch-row__button', index: 0 } } as Step, { waitFor: '.ds-work-sheet' } as Step] : []), { wait: 400 }],
+      ...(width ? { width } : {}),
+    });
+  }
+  scenes.push(chartScene('running-work-helpers-chart', chartOf([max, lena]), departments, helpersState, [{ hover: { selector: '.ds-org-node[data-node-id="engineering"]' } }, { wait: 700 }]));
+
   // A department task that failed, opened in the full view.
   const failedWork: Dispatch[] = [running('r4', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Running the tests', { state: 'failed', startedAt: ago(4 * MIN), endedAt: ago(30_000) })];
   scenes.push({
