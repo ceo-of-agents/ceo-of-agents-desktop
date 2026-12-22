@@ -117,12 +117,12 @@ describe('TipsService and dismissals', () => {
   });
   it('list gives every applicable tip, the current one first, and drops a dismissed one', async () => {
     const hq = mkHq('l', { orgYaml: 'org:\n  id: X\nframework_version: "0.21.0"\n' });
-    const all = await service().list('l', hq);
+    const all = (await service().list('l', hq))!.tips;
     expect(all.length).toBeGreaterThan(1);
     expect(all[0]).toEqual(await service().current('l', hq));
     const s = service();
     s.dismiss('l', all[0].id);
-    expect((await s.list('l', hq)).map((x) => x.id)).not.toContain(all[0].id);
+    expect((await s.list('l', hq))!.tips.map((x) => x.id)).not.toContain(all[0].id);
   });
   it('ignores a dismissal with an implausible id', () => {
     service().dismiss('a', '../x');
@@ -169,6 +169,25 @@ tips:
 `);
     const hq = mkHq('a', { orgYaml: 'cos:\n  display_name: Nora\nlanguage:\n  chat: it\nframework_version: "0.21.0"\n', state: '---\nlast_updated: 2026-02-01\n---\n## Waiting on the CEO\n' });
     expect(await service().current('a', hq)).toEqual({ id: 'resume', text: 'Chiedi a Nora.', phrase: 'Riprendi' });
+  });
+  it('a failed read is told apart from "no tips", never an error', async () => {
+    expect(await service().list('x', path.join(root, 'missing'))).toBeNull();
+    for (const [name, orgYaml] of [['empty', ''], ['half', 'org:\n  id: "X'], ['text', 'org']]) {
+      expect(await service().list(name, mkHq(name, { orgYaml }))).toBeNull();
+    }
+    expect(await service().list('off', mkHq('off', { orgYaml: 'tips:\n  show: false\n' }))).toMatchObject({ off: true, tips: [] });
+  });
+  it('"done" is no item left for a count, and a condition that no longer holds for the rest', async () => {
+    const item = (n: number) => `- X-A${n} [normal] {ok}: item (since 2026-03-01)\n`;
+    const state = (n: number, updated: string) => `---\nlast_updated: ${updated}\n---\n## Waiting on the CEO\n\n${Array.from({ length: n }, (_, i) => item(i + 1)).join('')}`;
+    const two = (await service().list('two', mkHq('two', { state: state(2, '2026-03-01') })))!;
+    expect(two.tips.map((x) => x.id)).not.toContain('approve-several');
+    expect(two.standing.find((x) => x.id === 'approve-several')?.phrase).toBe('Approve X-A1, X-A2');
+    expect(two.done).not.toContain('approve-several');
+    expect(two.done).not.toContain('resume'); // eight days without a session: still holds
+    const none = (await service().list('none', mkHq('none', { state: state(0, '2026-03-09') })))!;
+    expect(none.done).toEqual(expect.arrayContaining(['approve-several', 'resume']));
+    expect(none.done).not.toContain('app-paste-images');
   });
   it('an unreadable hq gives no tip, never an error', async () => {
     expect(await service().current('x', path.join(root, 'missing'))).toBeNull();

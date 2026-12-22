@@ -26,3 +26,53 @@ export function afterGotIt<T extends { id: string }>(tips: readonly T[], id: str
   if (rest.length === 0) return { tips: rest, current: null };
   return { tips: rest, current: rest[i < 0 ? 0 : i % rest.length] };
 }
+
+/** What one org's tip box holds, kept in memory while the app runs. */
+export interface OrgTips<T> {
+  /** The tips that applied at the last successful read. */
+  tips: T[];
+  /** The tip of the box; null: no box. */
+  shown: T | null;
+  off: boolean;
+  /** Dismissed with "Got it": a list read before the dismissal was saved must not bring them back. */
+  gone: string[];
+}
+
+export const NO_ORG_TIPS: OrgTips<never> = { tips: [], shown: null, off: false, gone: [] };
+
+/**
+ * After a successful read. The tip in the box stays whatever its condition says now; only a dismissal or turning tips off
+ * removes it at once. A tip is chosen when the org is `opening` (or in place of a dismissed one), which is also when a tip
+ * whose suggestion is done entirely is dropped.
+ */
+export function receiveTips<T extends { id: string }>(
+  s: OrgTips<T>,
+  read: { off: boolean; tips: readonly T[]; standing: readonly T[]; done: readonly string[]; dismissed: readonly string[] },
+  opening: boolean,
+): OrgTips<T> {
+  if (read.off) return { ...s, off: true };
+  const tips = read.tips.filter((x) => !s.gone.includes(x.id));
+  let shown = s.shown;
+  const dismissed = !!shown && read.dismissed.includes(shown.id);
+  if (shown && (dismissed || (opening && read.done.includes(shown.id)))) shown = null;
+  else if (shown) shown = read.standing.find((x) => x.id === shown!.id) ?? shown;
+  if (!shown && (opening || dismissed)) shown = tips[0] ?? null;
+  return { ...s, off: false, tips, shown };
+}
+
+/** "Next tip": the one after the tip in the box, among those that apply now. */
+export function chooseNext<T extends { id: string }>(s: OrgTips<T>): OrgTips<T> {
+  return { ...s, shown: nextTip(s.tips, s.shown?.id ?? null) ?? s.shown };
+}
+
+/** "Got it": `id` is gone for good and the tip that followed it takes the box. */
+export function dismiss<T extends { id: string }>(s: OrgTips<T>, id: string): OrgTips<T> {
+  const r = afterGotIt(s.tips, id);
+  return { ...s, tips: r.tips, shown: r.current, gone: [...s.gone, id] };
+}
+
+/** How many tips the box goes through: those that apply now, plus the one on screen when it no longer does. */
+export function tipCount<T extends { id: string }>(s: OrgTips<T>): number {
+  const id = s.shown?.id;
+  return id === undefined ? 0 : s.tips.length + (s.tips.some((x) => x.id === id) ? 0 : 1);
+}

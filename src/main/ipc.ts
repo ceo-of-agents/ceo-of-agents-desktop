@@ -325,7 +325,7 @@ export function registerIpc(d: IpcDeps): void {
   }
   h('getSettings', (orgId: OrgId) => d.orgs.getSettings(orgId));
   h('setSettings', (orgId: OrgId, patch: SettingsPatch) => d.orgs.setSettings(orgId, patch && typeof patch === 'object' ? patch : {}));
-  h('getTips', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getTips(orgId) : []));
+  h('getTips', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getTips(orgId) : null));
   h('dismissTip', (orgId: OrgId, tipId: string) => {
     if (typeof orgId === 'string' && typeof tipId === 'string') d.orgs.dismissTip(orgId, tipId);
   });

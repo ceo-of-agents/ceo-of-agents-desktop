@@ -46,7 +46,7 @@ import { MAX_SKILLS_YAML } from '../../shared/skills-yaml';
 import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
-import type { ResumeQuoteInput, Tip, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
+import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countAsks } from '../../shared/waiting';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
@@ -810,10 +810,10 @@ export class OrgManager {
     return this.d.settings.get(orgId, this.hqPathOf(orgId));
   }
 
-  /** The contextual tips that apply to this org now (not dismissed), in display order; empty when none. */
-  async getTips(orgId: OrgId): Promise<Tip[]> {
+  /** The contextual tips of this org; null when the org is unknown or its hq could not be read. */
+  async getTips(orgId: OrgId): Promise<TipsRead | null> {
     const hqPath = this.registry.get(orgId)?.path;
-    return hqPath ? this.tips.list(orgId, hqPath) : [];
+    return hqPath ? this.tips.list(orgId, hqPath) : null;
   }
 
   dismissTip(orgId: OrgId, tipId: string): void {

@@ -1,27 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { TipBox } from '@ceo-of-agents/design-system';
 import type { Tip } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
-import { afterGotIt, nextTip } from './tip-logic';
+import { chooseNext, dismiss, NO_ORG_TIPS, receiveTips, tipCount, type OrgTips } from './tip-logic';
 
 /**
- * The org's contextual tips: the applicable, not dismissed ones in display order (empty: none, also when tips are off in Settings: the
- * main process returns none), the one shown now, "Got it" (dismisses it for good and shows the one after it), "Next tip" (the next one,
- * wrapping) and how many apply. The list is read again when the org's hq or settings change; the tip on screen stays when it is still
- * in the new list. Errors from the main process leave things as they were: a tip is never worth an error toast.
+ * The org's contextual tips: the one in the box, "Got it" (dismisses it for good and shows the one after it), "Next tip" (the next one,
+ * wrapping) and how many the box goes through (0 and null: no box).
+ *
+ * The tip is chosen at the first successful read after the org is opened (or tips are turned on again) and stays until the user
+ * moves on; see `receiveTips`. A failed read (null, or an error) changes nothing. A tip is never worth an error toast.
  */
 export function useTip(orgId: string, enabled: boolean): [Tip | null, (id: string) => void, () => void, number] {
-  const [state, setState] = useState<{ tips: Tip[]; id: string | null }>({ tips: [], id: null });
+  const [orgs, setOrgs] = useState<Record<string, OrgTips<Tip>>>({});
+  const update = useCallback((id: string, change: (s: OrgTips<Tip>) => OrgTips<Tip>) => setOrgs((all) => ({ ...all, [id]: change(all[id] ?? NO_ORG_TIPS) })), []);
   useEffect(() => {
     if (!enabled) return;
     let stale = false;
+    let opening = true;
     const load = () => {
       api()
         .getTips(orgId)
-        .then((tips) => {
-          if (stale) return;
-          setState((s) => ({ tips, id: tips.some((x) => x.id === s.id) ? s.id : (tips[0]?.id ?? null) }));
+        .then((read) => {
+          if (stale || !read) return;
+          const first = opening;
+          opening = read.off;
+          update(orgId, (s) => receiveTips(s, read, first));
         })
         .catch(() => undefined);
     };
@@ -33,19 +38,16 @@ export function useTip(orgId: string, enabled: boolean): [Tip | null, (id: strin
       stale = true;
       off();
     };
-  }, [orgId, enabled]);
-  const next = () => setState((s) => ({ tips: s.tips, id: nextTip(s.tips, s.id)?.id ?? null }));
+  }, [orgId, enabled, update]);
+  const next = () => update(orgId, chooseNext);
   const gotIt = (id: string) => {
-    setState((s) => {
-      const r = afterGotIt(s.tips, id);
-      return { tips: r.tips, id: r.current?.id ?? null };
-    });
+    update(orgId, (s) => dismiss(s, id));
     void api()
       .dismissTip(orgId, id)
       .catch(() => undefined);
   };
-  const tip = enabled ? (state.tips.find((x) => x.id === state.id) ?? null) : null;
-  return [tip, gotIt, next, enabled ? state.tips.length : 0];
+  const state = (enabled && orgs[orgId]) || NO_ORG_TIPS;
+  return state.off ? [null, gotIt, next, 0] : [state.shown, gotIt, next, tipCount(state)];
 }
 
 /**
