@@ -28,8 +28,9 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await Promise.all(threads.splice(0).map((x) => x.stop()));
-  await Promise.all(orgs.splice(0).map((o) => o.cos.stop()));
-  fs.rmSync(dir, { recursive: true, force: true });
+  await Promise.all(orgs.splice(0).map((o) => o.stopAll()));
+  // Department chats run with their cwd in the hq: Windows frees the folder a moment after they exit (EBUSY), so retry.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const fakeEnv = (form: string, on = 'BIG'): Record<string, string> => ({ FAKE_LOG: fakeLog, FAKE_FULL: JSON.stringify({ on, form, once: path.join(dir, 'stopped') }) });
