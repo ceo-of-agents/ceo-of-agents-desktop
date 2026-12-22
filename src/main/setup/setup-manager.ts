@@ -323,7 +323,7 @@ export class SetupManager {
     run.thread.onTurnEnd((r) => {
       if (this.current !== run) return;
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
-      run.error = r.isError ? lastLine(r.resultText) || t('thread.processExited') : null;
+      run.error = !r.isError ? null : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : lastLine(r.resultText) || t('thread.processExited');
       void this.refresh(run);
     });
     this.current = run;

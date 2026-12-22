@@ -47,6 +47,8 @@ export interface TurnResult {
   resultText: string;
   /** The turn stopped on a usage limit (see ClaudeSession `TurnEnd.limit`). */
   limit?: LimitStop;
+  /** See ClaudeSession `TurnEnd.stopped`. */
+  stopped?: TurnEnd['stopped'];
   tools: ToolUse[];
   /** The tool calls of the chat's sub-agents seen in its stream during the turn (name and input only: no result is tracked). */
   subTools: Array<{ name: string; input: unknown }>;
@@ -965,10 +967,13 @@ export class Thread {
       this.interruptedAt = null;
     } else if (r.isError) {
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
-      const msg = lastLine(r.resultText) || lastLine(s.lastStderr) || t('thread.processExited');
+      // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
+      const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : lastLine(r.resultText) || lastLine(s.lastStderr) || t('thread.processExited');
       this.append('error', '', msg);
     } else if (!r.text) {
       this.append('system', '', t('thread.noReply'));
+    } else if (r.actionsNotRun) {
+      this.append('system', '', t('thread.actionsNotRun'));
     }
     const { uuids: _uuids, ...rest } = r;
     const result: TurnResult = { ...rest, tools: this.tools, subTools: this.subTools, sent: answered.map((u) => u.item) };

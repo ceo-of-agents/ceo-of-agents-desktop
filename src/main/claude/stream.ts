@@ -17,12 +17,13 @@ export type ClaudeEvent =
   /** The answer to a control request this app wrote (`control_response`): `cancelled`: uuids of the queued messages the interrupt withdrew. */
   | { kind: 'control-response'; requestId: string; ok: boolean; cancelled: string[] }
   | { kind: 'text-delta'; text: string }
-  | { kind: 'assistant-text'; text: string }
+  /** `synthetic`: a message Claude Code wrote itself, not the model (an API error, a notice). Absent otherwise. */
+  | { kind: 'assistant-text'; text: string; synthetic?: true }
   | { kind: 'tool-use'; id: string; name: string; input: unknown }
   /** The result of a tool call arrived (a tool_result block in a user message). `async`: the Agent call only launched a background task. */
   | { kind: 'tool-result'; id: string; isError: boolean; async: boolean }
   /** `numTurns`: the result's `num_turns` (null when absent); 0 for a turn with no model call (a leftover notice on --resume). */
-  | { kind: 'result'; isError: boolean; text: string; sessionId: string | null; numTurns: number | null; /** `api_error_status` (429: a rate limit), only when Claude Code gave one. */ apiErrorStatus?: number; /** The context size after the turn's last model call (see `contextOf`), null when Claude Code gave none. */ contextTokens: number | null }
+  | { kind: 'result'; isError: boolean; text: string; sessionId: string | null; numTurns: number | null; /** `api_error_status` (429: a rate limit), only when Claude Code gave one. */ apiErrorStatus?: number; /** The context size after the turn's last model call (see `contextOf`), null when Claude Code gave none. */ contextTokens: number | null; /** The `subtype`, only when it is not `success`. */ subtype?: string; /** `terminal_reason`, only when it is not `completed`. */ terminalReason?: string; /** How many tool calls `permission_denials` lists, only when some. */ denials?: number }
   /** Plan usage after a model call (`rate_limit_event`; only the windows are read). */
   | { kind: 'rate-limit'; info: RateLimitInfo }
   /**
@@ -196,9 +197,10 @@ export class StreamParser {
         }
         if (!isObj(m) || !Array.isArray(m.content)) return [];
         const out: ClaudeEvent[] = [];
+        const synthetic = msg.is_api_error_message === true || msg.isApiErrorMessage === true || m.model === '<synthetic>';
         for (const b of m.content) {
           if (!isObj(b)) continue;
-          if (b.type === 'text' && typeof b.text === 'string') out.push({ kind: 'assistant-text', text: b.text });
+          if (b.type === 'text' && typeof b.text === 'string') out.push({ kind: 'assistant-text', text: b.text, ...(synthetic ? { synthetic: true as const } : {}) });
           else if (b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string')
             out.push({ kind: 'tool-use', id: b.id, name: b.name, input: b.input });
         }
@@ -235,6 +237,9 @@ export class StreamParser {
             numTurns: typeof msg.num_turns === 'number' ? msg.num_turns : null,
             ...(typeof msg.api_error_status === 'number' ? { apiErrorStatus: msg.api_error_status } : {}),
             contextTokens,
+            ...(typeof msg.subtype === 'string' && msg.subtype !== 'success' ? { subtype: msg.subtype } : {}),
+            ...(typeof msg.terminal_reason === 'string' && msg.terminal_reason !== 'completed' ? { terminalReason: msg.terminal_reason } : {}),
+            ...(Array.isArray(msg.permission_denials) && msg.permission_denials.length > 0 ? { denials: msg.permission_denials.length } : {}),
           },
         ];
       }

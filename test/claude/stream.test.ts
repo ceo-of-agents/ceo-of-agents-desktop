@@ -184,7 +184,7 @@ describe('StreamParser', () => {
   it('flush parses a last line without newline and flags error results', () => {
     const p = new StreamParser();
     expect(p.feed('{"type":"result","subtype":"error_during_execution","is_error":true,"result":"boom"}')).toEqual([]);
-    expect(p.flush()).toEqual([{ kind: 'result', isError: true, text: 'boom', sessionId: null, numTurns: null, contextTokens: null }]);
+    expect(p.flush()).toEqual([{ kind: 'result', isError: true, subtype: 'error_during_execution', text: 'boom', sessionId: null, numTurns: null, contextTokens: null }]);
   });
 });
 
