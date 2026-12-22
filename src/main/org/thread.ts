@@ -446,7 +446,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -1117,11 +1117,15 @@ export class Thread {
       this.append('activity', '', t(count === 1 ? 'activity.summaryOne' : 'activity.summary', { count, time: formatDuration(durationMs) }), { steps, durationMs });
     }
     const answers = answered.map((u) => u.item.entryId).filter((id): id is string => id !== undefined);
-    if (r.text) this.appendReply(r, answers.length > 0 ? { answers } : undefined);
-    // A turn that worked shows the session still has room.
-    if (!r.isError) this.sessionFull = false;
     const stderrLine = r.isError ? (s.lastStderr.trim().split('\n').find(isContextFullText) ?? null) : null;
     const contextFull = r.contextFull ?? (r.isError && isContextFullText(r.resultText) ? r.resultText : stderrLine);
+    // The step the user stopped to withdraw messages (not a full context or a limit, which still have their bar).
+    const interrupted = r.isError && !contextFull && !r.limit && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000;
+    // What the error bar shows is not repeated as a message; with no such bar, everything stays.
+    const reply = contextFull || interrupted ? r : (r.withoutError ?? r);
+    if (reply.text) this.appendReply(reply, answers.length > 0 ? { answers } : undefined);
+    // A turn that worked shows the session still has room.
+    if (!r.isError) this.sessionFull = false;
     if (contextFull) {
       // The request to send again: the last shown message of this turn. A hand-over has its own way back.
       const last = [...answered].reverse().find((u) => u.item.entryId && u.item.tag !== 'handover');
@@ -1129,14 +1133,16 @@ export class Thread {
     } else if (r.isError && r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()));
-    } else if (r.isError && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000) {
-      // The step the user stopped to withdraw messages: the system line says it, no error plate.
+    } else if (interrupted) {
+      // The system line says it, no error plate.
       this.interruptedAt = null;
     } else if (r.isError) {
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
       // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
-      const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : lastLine(r.resultText) || lastLine(s.lastStderr) || t('thread.processExited');
-      this.append('error', '', msg);
+      // An error text is shown whole; of stderr, only the last line.
+      const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
+      const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || lastLine(s.lastStderr) || t('thread.processExited');
+      this.append('error', '', msg, r.noRetry ? { noRetry: true } : undefined);
     } else if (!r.text) {
       this.append('system', '', t('thread.noReply'));
     } else if (r.actionsNotRun) {

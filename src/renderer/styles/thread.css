@@ -61,6 +61,9 @@
 .thread-jump > * { pointer-events: auto; }
 .thread-jump-dot { position: relative; align-self: flex-start; margin-inline-start: calc(var(--space-12) * -1); }
 
+/* An error of several lines keeps them: inherited by the package's ErrorPlate text. */
+.row-wrap[data-kind="error"] { white-space: pre-line; }
+
 /* The resolved permission or question card collapses into its system line. */
 .perm-fold { min-width: 0; }
 
