@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Banner, Button, Icon, SkillsArea, type MenuEntry } from '@ceo-of-agents/design-system';
 import { isMac } from '../platform';
 import { CLAUDE_AI_SKILLS_URL } from '../../shared/skills';
@@ -13,7 +13,7 @@ import { NewSkillDialog } from './NewSkillDialog';
 import { SkillDetail } from './SkillDetail';
 import { SkillRows, applyFilterChange, filterGroups } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
-import { NO_FILTERS, accountLine, addedLine, countLine, matchesFilters, sortItems, sourceErrorText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
+import { NO_FILTERS, accountLine, addedLine, allSourcesAnswered, countLine, groupMatchesFilters, groupSkills, sortGroups, sourceErrorText, type Notify, type SkillFilters, type SkillItem, type SortKey } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
 
 interface Props {
@@ -58,6 +58,8 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const [filters, setFilters] = useState<SkillFilters>(NO_FILTERS);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('name');
+  /** The rows whose copies are all showing. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   /** The editor of the open skill is showing: the detail's top strip then says "Back to the skill" and asks before dropping unsaved edits. */
   const [editing, setEditing] = useState(false);
   const leaveEditorRef = useRef<(() => void) | null>(null);
@@ -88,6 +90,10 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target?.nonce]);
 
+  const { sources, bySource, items, orgs, account } = data;
+  // One row per skill, with its copies under it: the list, its count and its filters all work on these.
+  const settled = allSourcesAnswered(sources, bySource);
+  const groups = useMemo(() => groupSkills(items, orgs, settled), [items, orgs, settled]);
   const detailItem = route.kind === 'detail' ? data.items.find((i) => i.key === route.key) : undefined;
   const loaded = data.sources !== null && data.sources.every((s) => data.bySource[s.id] !== undefined);
 
@@ -152,8 +158,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   };
 
   // ---- the list: what the area's slots hold ----
-  const { sources, bySource, items, orgs, account } = data;
-  const visible = sortItems(items.filter((i) => matchesFilters(i, filters, query)), sort);
+  const visible = sortGroups(groups.filter((g) => groupMatchesFilters(g, filters, query)), sort);
   const listLoading = sources === null || sources.some((s) => bySource[s.id] === undefined);
   const failed = (sources ?? []).flatMap((s) => {
     const code = bySource[s.id]?.error ?? s.error;
@@ -220,7 +225,7 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           addMenuLabel={t('skills.add')}
           addItems={addItems}
           filtersLabel={t('skills.filters')}
-          filters={onDiscover ? [] : filterGroups(items, orgs, filters, onOpenRole)}
+          filters={onDiscover ? [] : filterGroups(groups, orgs, filters, onOpenRole)}
           onFilterChange={(group, option, checked) => setFilters((f) => applyFilterChange(f, group, option, checked))}
           clearFiltersLabel={t('skills.filter.clear')}
           onClearFilters={clearAll}
@@ -247,12 +252,12 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
           empty={
             onDiscover
               ? discover.empty
-              : !listLoading && visible.length === 0 && items.length > 0
+              : !listLoading && visible.length === 0 && groups.length > 0
                 ? { text: nothingFilter ? t('skills.empty.allConnected') : t('skills.empty.noMatch'), actionLabel: t('skills.filter.clear'), onAction: clearAll }
                 : undefined
           }
         >
-          {onDiscover ? discover.children : <SkillRows items={visible} orgs={orgs} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} filtered={!!query.trim() || filters.groups.length > 0 || filters.connected !== 'any' || filters.orgs.length > 0 || filters.roles.length > 0 || filters.needsYou} />}
+          {onDiscover ? discover.children : <SkillRows groups={visible} orgs={orgs} expanded={expanded} onExpandedChange={(key, on) => setExpanded((s) => new Set(on ? [...s, key] : [...s].filter((k) => k !== key)))} onOpen={(i) => openItem(i)} onConnect={(i) => setConnectKey(i.key)} onCheckFirst={(i) => openItem(i, true)} filtered={!!query.trim() || filters.groups.length > 0 || filters.connected !== 'any' || filters.orgs.length > 0 || filters.roles.length > 0 || filters.needsYou} />}
         </SkillsArea>
       )}
       <SkillImportDialogs imp={imp} data={data} onNotify={onNotify} onCreateOrg={onCreateOrg} />

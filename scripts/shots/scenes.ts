@@ -2394,6 +2394,73 @@ export function buildScenes(): Scene[] {
   // The connect dialog: one tree for every org.
   scenes.push(skillsOrg('skills-connect', [...skillsSteps, { click: { selector: '.ds-skills-row__aside button', text: 'Connect', index: 0 } }, { waitFor: '.ds-tree' }, { wait: 300 }]));
 
+  // One row per skill with its copies under it: every kind of line, at the usual size, the smallest window and a narrow list.
+  {
+    const orgNames: Record<string, string> = { [ORG]: 'ACME', bolt: 'BOLT', kite: 'KITE', studio: 'The Very Long Name Studio for Seasonal Projects and Events', pine: 'Pine Office' };
+    const ids = Object.keys(orgNames);
+    const hash = (c: string): string => 'sha256:' + c.repeat(64);
+    const plugin = 'plugin:ceo-of-agents@acme';
+    const copy = (name: string, ref: string, fork: Partial<typeof noChange> = {}): OrgSkills['copies'][number] => ({ name, location: 'org', origin: { kind: 'personal', provider: 'claude', ref, fingerprint: hash('0') }, copied: '2026-12-01', fork: { ...noChange, ...fork } });
+    const noChange = { adapted: false, originalChanged: false, skipped: false, originalAvailable: true, needsCheck: false, needsPluginFiles: false };
+    const assigned = (name: string, ref: string): OrgSkills['roles'][number]['skills'][number] => ({ ref: `org/${name}`, name, kind: 'org', description: '', missing: false, tokenEstimate: 380, needsTools: [], problems: [], origin: { kind: 'personal', provider: 'claude', ref, fingerprint: hash('0') }, fork: noChange });
+    const roleNames = [['cos', 'Ada'], ['engineering', 'Max'], ['design-brand', 'Lena']] as const;
+    const orgOf = (orgId: string, copies: OrgSkills['copies'], used: Partial<Record<string, OrgSkills['roles'][number]['skills']>> = {}): OrgSkills => ({
+      orgId, closed: false, fileExists: true, fileProblem: null, problems: [], drafts: [], unassigned: [], off: [], copies,
+      roles: roleNames.map(([roleId, displayName]) => ({ roleId, displayName, mode: 'assigned-plus-on-demand', effectiveMode: 'assigned-plus-on-demand', toolsLackSkill: false, modeSwitch: roleId === 'cos' ? 'cos-fixed' : 'yes', hasAgentFile: roleId !== 'cos', full: false, tokenEstimate: 0, drift: [], skills: used[roleId] ?? [] })),
+    });
+    const ref = (n: string): string => `plugin/ceo-of-agents/${n}`;
+    const report = 'Turns the week\'s notes into a one-page report.';
+    const rowsOrgs: Record<string, OrgSkills> = {
+      [ORG]: orgOf(ORG, [copy('weekly-report', ref('weekly-report'), { adapted: true }), copy('meeting-notes', ref('meeting-notes')), copy('seo-check', 'link/https://example.com/seo'), copy('tone-of-voice', 'folder/tone', { originalChanged: true })], {
+        cos: [assigned('weekly-report', ref('weekly-report'))],
+        engineering: [assigned('weekly-report', ref('weekly-report')), assigned('meeting-notes', ref('meeting-notes'))],
+        'design-brand': [assigned('tone-of-voice', 'folder/tone')],
+      }),
+      bolt: orgOf('bolt', [copy('meeting-notes', ref('meeting-notes'), { originalChanged: true, adapted: true }), copy('seo-check', 'link/https://example.com/seo'), copy('release-notes', 'personal/release-notes')], { engineering: [assigned('meeting-notes', ref('meeting-notes'))] }),
+      kite: orgOf('kite', [copy('meeting-notes', ref('meeting-notes'), { needsCheck: true })]),
+      studio: orgOf('studio', [copy('meeting-notes', ref('meeting-notes'), { adapted: true, needsPluginFiles: true })], { cos: [assigned('meeting-notes', ref('meeting-notes'))] }),
+      pine: orgOf('pine', [copy('meeting-notes', 'org/bolt/meeting-notes')]),
+    };
+    const sources: SkillSource[] = [
+      ...skillSources.filter((s) => !s.orgId),
+      ...ids.map((id): SkillSource => ({ id: `org:${id}`, provider: 'claude', kind: 'org', label: t('skills.source.org', { name: orgNames[id] }), root: `/tmp/${id}-hq/.claude/skills`, readOnly: false, canToggle: false, orgId: id })),
+      skillSources.find((s) => s.kind === 'org-draft')!,
+    ];
+    const inOrg = (id: string, folder: string, description: string, patch: Partial<SkillView> = {}): SkillView => skillView(`org:${id}`, folder, description, patch);
+    const orgList = (id: string, list: SkillView[]) => [`org:${id}`, { sourceId: `org:${id}`, skills: list }] as const;
+    const notes = 'Write short minutes with decisions and owners.';
+    const rows = skillsState({
+      sources,
+      orgs: rowsOrgs,
+      bySource: {
+        personal: { sourceId: 'personal', skills: [skillView('personal', 'release-notes', 'Turn merged changes into plain release notes.'), skillView('personal', 'review', 'Review a draft for plain words.')] },
+        'personal-pending': { sourceId: 'personal-pending', skills: [] },
+        computer: { sourceId: 'computer', skills: [skillView('computer', 'review', 'Review a change before it is merged.')] },
+        [plugin]: { sourceId: plugin, skills: [skillView(plugin, 'weekly-report', report), skillView(plugin, 'meeting-notes', notes)] },
+        ...Object.fromEntries([
+          orgList(ORG, [inOrg(ORG, 'weekly-report', report, { hash: hash('1') }), inOrg(ORG, 'meeting-notes', notes, { hash: hash('2') }), inOrg(ORG, 'seo-check', 'Check a page before it is published.'), inOrg(ORG, 'tone-of-voice', 'Write the way we talk.')]),
+          orgList('bolt', [inOrg('bolt', 'meeting-notes', notes), inOrg('bolt', 'seo-check', 'Check a page before it is published.'), inOrg('bolt', 'release-notes', 'Turn merged changes into plain release notes.')]),
+          orgList('kite', [inOrg('kite', 'meeting-notes', notes)]),
+          orgList('studio', [inOrg('studio', 'meeting-notes', notes)]),
+          orgList('pine', [inOrg('pine', 'meeting-notes', notes)]),
+        ]),
+        [`org-draft:${ORG}`]: { sourceId: `org-draft:${ORG}`, skills: [inOrg(ORG, 'meeting-notes', notes, { sourceId: `org-draft:${ORG}`, hash: hash('3') }), inOrg(ORG, 'weekly-report', report, { sourceId: `org-draft:${ORG}`, hash: hash('1') })] },
+      },
+    });
+    const state = base(cosThread({ entries: finishedTurn }), { skills: rows, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } });
+    const orgs = ids.map((id) => (id === ORG ? state.orgs[0] : orgSummary(id, orgNames[id])));
+    state.orgs = orgs;
+    state.views = { ...state.views, ...Object.fromEntries(orgs.slice(1).map((o) => [o.id, emptyView(o)])) };
+    state.tabs = Object.fromEntries(ids.map((id) => [id, []]));
+    state.charts = Object.fromEntries(ids.map((id) => [id, { chart: chartOf([max, lena]), live: noLive }]));
+    const open: Step[] = [...skillsSteps, { wait: 400 }];
+    const more: Step[] = [...open, { click: { selector: '.ds-skills-row__toggle', index: 0 } }, { wait: 400 }];
+    scenes.push({ name: 'skills-rows', state, steps: open, width: 1280, height: 1100 });
+    scenes.push({ name: 'skills-rows-open', state, steps: more, width: 1280, height: 1400 });
+    scenes.push({ name: 'skills-rows-960', state, steps: open, width: 960, height: 600 });
+    scenes.push({ name: 'skills-rows-narrow', state, steps: more, width: 760, height: 1500 });
+  }
+
   // Discover: the directories' skills, one directory unreachable.
   const discoverCatalog: DiscoverCatalog = {
     directories: [{ id: 'local:official', label: 'official', ok: true, count: 2 }, { id: 'github:acme/skills', label: 'acme/skills', ok: false, error: { code: 'timeout' }, count: 0 }],

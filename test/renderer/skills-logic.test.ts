@@ -11,13 +11,11 @@ import {
   fileTree,
   filtersSet,
   forkMarkers,
-  groupCounts,
   initialChecked,
-  matchesFilters,
+  matchesQuery,
   needsYou,
   orgCheckState,
   originLabel,
-  sortItems,
   sourceGroup,
   suggestionsFor,
   toggleOrg,
@@ -76,40 +74,35 @@ describe('items and connections', () => {
     const list = itemsOf(lists(), [acme(), boltWith]);
     expect(byName(list, 'brand-review', 'org:ACME').connections.map((c) => `${c.orgId}|${c.roleId}`).sort()).toEqual(['ACME|design-brand', 'BOLT|cos']);
   });
+  it('a copy of a copy still marks its org and its roles on the skills it comes from', () => {
+    const boltWith = orgData('BOLT', 'BOLT', orgSkills('BOLT', { roles: [roleSkills('cos', 'Bo', [assigned('again', 'org/ACME/brand-review')])], copies: [copyOf('again', 'org/ACME/brand-review')] }));
+    const orgs = [acme(), boltWith];
+    const personal = byName(itemsOf(lists(), orgs), 'brand-review', 'personal');
+    expect(personal.madeCopies.map((m) => `${m.orgId}|${m.copy.name}`)).toEqual(['ACME|brand-review', 'BOLT|again']);
+    expect(personal.connections.map((c) => `${c.orgId}|${c.roleId}|${c.ref}`)).toEqual(['ACME|design-brand|org/brand-review', 'BOLT|cos|org/again']);
+    expect(buildTree(personal, orgs).map((o) => [o.org.id, o.copy, o.roles.filter((r) => r.initial).map((r) => r.role.roleId)])).toEqual([['ACME', 'own', ['design-brand']], ['BOLT', 'own', ['cos']]]);
+  });
+  it('copies that name each other do not count the skill as its own copy', () => {
+    const a = orgData('ACME', 'ACME', orgSkills('ACME', { copies: [copyOf('brand-review', 'org/BOLT/brand-review')] }));
+    const b = orgData('BOLT', 'BOLT', orgSkills('BOLT', { copies: [copyOf('brand-review', 'org/ACME/brand-review')] }));
+    expect(byName(itemsOf(lists(), [a, b]), 'brand-review', 'org:ACME').madeCopies.map((m) => m.orgId)).toEqual(['BOLT']);
+  });
   it('an unknown key never reaches an inherited property', () => {
     const list = buildItems([{ ...itemsOf([], [])[0]?.source, id: 'constructor' } as never], {}, []);
     expect(list).toEqual([]);
   });
 });
 
-describe('filters, search and sort', () => {
+describe('search and filters on one skill', () => {
   const f = (patch: Partial<SkillFilters>): SkillFilters => ({ ...NO_FILTERS, ...patch });
-  const names = (list: ReturnType<typeof items>) => list.map((i) => `${i.source.id}:${i.skill.name}`);
   it('search matches name, description and when-to-use, every word', () => {
     const all = items();
-    expect(all.filter((i) => matchesFilters(i, NO_FILTERS, 'logo brand')).map((i) => i.skill.name)).toEqual(['brand-review']);
-    expect(all.filter((i) => matchesFilters(i, NO_FILTERS, 'brand check')).length).toBe(1); // when-to-use
-    expect(all.filter((i) => matchesFilters(i, NO_FILTERS, 'zzz')).length).toBe(0);
+    expect(all.filter((i) => matchesQuery(i, 'logo brand')).map((i) => i.skill.name)).toEqual(['brand-review']);
+    expect(all.filter((i) => matchesQuery(i, 'brand check')).length).toBe(1); // when-to-use
+    expect(all.filter((i) => matchesQuery(i, 'zzz')).length).toBe(0);
   });
-  it('source filter: ticked groups only; none ticked is all; an org covers its skills and its drafts', () => {
-    expect(names(items().filter((i) => matchesFilters(i, f({ groups: ['computer'] }), '')))).toEqual(['computer:pdf-tools']);
-    expect(items().filter((i) => matchesFilters(i, f({ groups: ['org:ACME'] }), '')).map((i) => i.skill.name).sort()).toEqual(['brand-review', 'onboarding-guide']);
-    expect(items().filter((i) => matchesFilters(i, NO_FILTERS, '')).length).toBe(items().length);
-  });
-  it('connected: somewhere, not yet, and in a ticked org or role', () => {
-    const some = items().filter((i) => matchesFilters(i, f({ connected: 'some' }), ''));
-    expect(names(some).sort()).toEqual(['org:ACME:brand-review', 'personal:brand-review']);
-    const none = items().filter((i) => matchesFilters(i, f({ connected: 'none' }), ''));
-    expect(none.map((i) => i.skill.name)).not.toContain('brand-review');
-    expect(none.map((i) => i.skill.name)).not.toContain('onboarding-guide'); // a draft cannot be connected, so it is not "not connected yet"
-    expect(items().filter((i) => matchesFilters(i, f({ connected: 'some', orgs: ['BOLT'] }), ''))).toEqual([]);
-    expect(items().filter((i) => matchesFilters(i, f({ connected: 'some', roles: ['ACME|design-brand'] }), '')).length).toBe(2);
-    expect(items().filter((i) => matchesFilters(i, f({ roles: ['ACME|engineering'] }), '')).length).toBe(0);
-  });
-  it('needs you: a check, a changed original or a problem; filters combine with search', () => {
-    expect(names(items().filter((i) => matchesFilters(i, f({ needsYou: true }), '')))).toEqual(['computer:pdf-tools']);
-    expect(items().filter((i) => matchesFilters(i, f({ needsYou: true }), 'pdf')).length).toBe(1);
-    expect(items().filter((i) => matchesFilters(i, f({ needsYou: true, groups: ['personal'] }), '')).length).toBe(0);
+  it('needs you: a check, a changed original or a problem', () => {
+    expect(items().filter(needsYou).map((i) => `${i.source.id}:${i.skill.name}`)).toEqual(['computer:pdf-tools']);
     const withProblem = itemsOf([['personal', [view('personal', 'bad', { problems: ['missingName'] })]]], []);
     expect(needsYou(withProblem[0])).toBe(true);
   });
@@ -118,16 +111,7 @@ describe('filters, search and sort', () => {
     expect(filtersSet(f({ needsYou: true }))).toBe(true);
     expect(filtersSet(f({ connected: 'none' }))).toBe(true);
   });
-  it('sorts by name, recently added and most connected', () => {
-    const all = items();
-    expect(sortItems(all, 'name')[0].skill.name).toBe('brand-review');
-    const recent = sortItems(all.filter((i) => i.source.id === 'personal'), 'recent').map((i) => i.skill.name);
-    expect(recent).toEqual(['release-notes', 'brand-review']);
-    expect(sortItems(all, 'connected')[0].connections.length).toBe(1);
-  });
-  it('counts per source group', () => {
-    const c = groupCounts(items());
-    expect(c).toMatchObject({ personal: 2, 'personal-pending': 1, computer: 1, plugins: 1, 'org:ACME': 2 });
+  it('names the source group of a plugin', () => {
     expect(sourceGroup({ kind: 'plugin' })).toBe('plugins');
   });
 });
