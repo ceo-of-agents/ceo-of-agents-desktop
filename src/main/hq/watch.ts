@@ -5,7 +5,7 @@ export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings
 export function classify(relPath: string): HqChange | null {
   const p = relPath.split('\\').join('/');
   if (p === '.git' || p.startsWith('.git/')) return null;
-  if (p === 'company/state.md' || p === 'company/todo.md') return 'state';
+  if (p === 'company/state.md' || p === 'company/todo.md' || p === 'company/pending-order.md') return 'state';
   if (p === 'company/icon.png') return 'icon';
   if (p === 'org.yaml' || p === 'CLAUDE.md') return 'org';
   if (p === '.claude/agents' || p.startsWith('.claude/agents/')) return 'agents';

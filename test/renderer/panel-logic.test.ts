@@ -83,9 +83,9 @@ describe('sortWaiting', () => {
       const list = [wd('a', null, '2026-12-10'), wd('b', null, '2026-11-30'), wd('c', null, '2026-12-10'), wd('d', null, '2026-12-16')];
       expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'a', 'c', 'd']);
     });
-    it('does not change a list without overdue items', () => {
+    it('orders items that are not overdue by urgency, then the closest due date', () => {
       const list = [wd('a', 'normal'), wd('b', 'high', '2026-12-17'), wd('c', 'low', '2027-01-05'), wd('d', 'high', '2026-12-31')];
-      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'd', 'a', 'c']);
+      expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['b', 'd', 'c', 'a']);
     });
     it('counts an unusable due date as not overdue', () => {
       const list = [wd('a', 'normal', '2026-02-30'), wd('b', 'high', 'soon'), wd('c', 'low', '2026-12-01')];
@@ -96,6 +96,39 @@ describe('sortWaiting', () => {
       expect(sortWaiting(list, now).map((x) => x.code)).toEqual(['t2', 't1', 'a']);
     });
   });
+  describe('default order, rule by rule (pending-order/1)', () => {
+    const now = new Date(2026, 0, 20);
+    const it_ = (code: string, patch: Partial<WaitingItem> = {}): WaitingItem => ({ code, kind: 'A', urgency: 'normal', text: code, since: null, escalate: false, action: 'ok', ...patch });
+    const order = (...list: WaitingItem[]) => sortWaiting(list, now).map((x) => x.code);
+
+    it('overdue: the earliest end of the period first, month and quarter by their last day', () => {
+      expect(order(it_('day', { due: '2026-01-10' }), it_('month', { due: '2025-12' }), it_('quarter', { due: '2025-Q3', urgency: 'low' }))).toEqual(['quarter', 'month', 'day']);
+    });
+    it('overdue with the same end: urgency, then since, then input order', () => {
+      expect(order(
+        it_('a', { due: '2025-12-31', since: '2025-12-02' }),
+        it_('b', { due: '2025-12', since: '2025-12-01' }),
+        it_('c', { due: '2025-Q4', since: '2025-12-01' }),
+        it_('d', { due: '2025-12-31', urgency: 'high' }),
+      )).toEqual(['d', 'b', 'c', 'a']);
+    });
+    it('then high, whatever the dates; normal, low and none are equal', () => {
+      expect(order(it_('soon', { due: '2026-01-21' }), it_('low', { urgency: 'low', since: '2025-01-01' }), it_('none', { urgency: null, since: '2025-02-01' }), it_('high', { urgency: 'high' }))).toEqual(['high', 'soon', 'low', 'none']);
+    });
+    it('then the closest due date by the last day of its period', () => {
+      expect(order(it_('q', { due: '2026-Q1' }), it_('feb', { due: '2026-02' }), it_('d', { due: '2026-02-27' }), it_('today', { due: '2026-01-20' }))).toEqual(['today', 'd', 'feb', 'q']);
+    });
+    it('no valid due (30 February included) comes after the dated ones, then since decides', () => {
+      expect(order(it_('bad', { due: '2026-02-30', since: '2025-01-02' }), it_('none', { since: '2025-01-01' }), it_('dated', { due: '2027-12-31' }))).toEqual(['dated', 'none', 'bad']);
+    });
+    it('then the oldest since, without one last, then the input order', () => {
+      expect(order(it_('x'), it_('new', { since: '2026-01-02' }), it_('y'), it_('old', { since: '2026-01-01' }))).toEqual(['old', 'new', 'x', 'y']);
+    });
+    it('ranked items come first by rank, before overdue and high ones', () => {
+      expect(order(it_('late', { due: '2025-01-01' }), it_('high', { urgency: 'high' }), it_('second', { rank: 3 }), it_('first', { rank: 0, urgency: 'low' }))).toEqual(['first', 'second', 'late', 'high']);
+    });
+  });
+
   it('does not change its input', () => {
     const list = [w('a', null, '2026-11-10'), w('b', 'high', null)];
     sortWaiting(list);
