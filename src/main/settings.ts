@@ -9,6 +9,7 @@ import { parseOrgYaml } from './hq/parse';
 import { anchorPathRule, readDenyRules } from './claude/rules';
 import { asObject, hqLocalSettingsFile, hqSettingsFile, readJsonObject, updateHqLocalSettings, writeFileAtomic, type JsonObject } from './claude/local-settings';
 import { SeenModels } from './claude/seen-models';
+import { MODEL_VALUE_RE } from '../shared/model-list';
 import type { EffortLevel, ModelSource, OrgId, PermissionMode, SettingSource, Settings, SettingsPatch } from '../shared/types';
 
 export const MODES: PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan'];
@@ -23,7 +24,7 @@ const isMode = (v: unknown): v is PermissionMode => MODES.includes(v as Permissi
 const isEffort = (v: unknown): v is EffortLevel => EFFORTS.includes(v as EffortLevel);
 const isNewSessionAfter = (v: unknown): v is number => typeof v === 'number' && NEW_SESSION_AFTER_MINUTES.includes(v);
 const isRenewAt = (v: unknown): v is number => typeof v === 'number' && RENEW_SESSION_AT_TOKENS.includes(v);
-export const isModel = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:\-[\]]*$/.test(v);
+export const isModel = (v: unknown): v is string => typeof v === 'string' && MODEL_VALUE_RE.test(v);
 
 /** The only keys read from a settings file: permissions.defaultMode and effortLevel (and model, from the hq's local file). */
 export interface SettingsFileValues {
