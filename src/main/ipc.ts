@@ -17,7 +17,7 @@ import { DEV } from './config';
 import { SkillsService } from './skills/service';
 import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
-import { updateClaude } from './system/claude-update';
+import type { ClaudeUpdater } from './system/claude-updater';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage, continueAfterFull } from './send';
 import type { UiLanguageStore } from './ui-language';
@@ -47,6 +47,8 @@ export interface IpcDeps {
   setWaitingFocusAvailable?: (available: boolean) => void;
   /** Sets the dock or taskbar badge. */
   setNeedsInputCount?: (count: number) => void;
+  /** The update of Claude Code itself. */
+  claudeUpdate: ClaudeUpdater;
   /** The app's own update. */
   appUpdate: AppUpdater;
   /** The app-wide interface language. */
@@ -299,7 +301,8 @@ export function registerIpc(d: IpcDeps): void {
     });
     flow.start(claude);
   });
-  h('updateClaude', () => updateClaude(d.orgs.lastPrereq()?.claude));
+  h('updateClaude', () => d.claudeUpdate.update());
+  h('getClaudeUpdate', (force?: boolean) => d.claudeUpdate.check(force === true));
   h('cancelSignIn', () => {
     signIn?.cancel();
     signIn = null;

@@ -86,6 +86,8 @@ export interface OrgManagerDeps {
   notify?: (title: string, body: string) => void;
   /** How often a wait for the chief of staff checks that the org and message are still there (ms, default 1000). */
   cosPollMs?: number;
+  /** A requirements check ended: the installed Claude Code may have changed. */
+  onPrereq?: () => void;
   /** Running work may have changed in any org (a dispatch, a chief of staff thread's busy state): the run guard looks again. */
   onRunningChange?: () => void;
   /** The `claude -p` processes this app starts, recorded so that an earlier run's leftovers are found and this run's are stopped. */
@@ -343,6 +345,7 @@ export class OrgManager {
     if (!e) throw new Error('Unknown org.');
     r.session = new OrgSession(orgId, e.path, path.join(this.d.dataDir, 'orgs', orgId), {
       claudePath: () => this.claudePath,
+      claudeKey: () => (this.claudePath && this.prereq?.claude.version ? JSON.stringify([this.claudePath, this.prereq.claude.version]) : null),
       pluginDir: () => this.pluginDirFor(orgId),
       pluginReady: async () => {
         await this.pluginReady(orgId);
@@ -484,6 +487,7 @@ export class OrgManager {
     if (p.plugin) p.plugin = DEV.pluginDir ? devPluginStatus(p.plugin, DEV.pluginDir) : bundledPluginStatus(p.plugin, bundled);
     this.prereq = p;
     this.models.statusChanged();
+    this.d.onPrereq?.();
     if (orgId) {
       const r = this.runtime(orgId);
       r.plugin = p.plugin;

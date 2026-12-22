@@ -57,9 +57,25 @@ describe('updateCommandFor', () => {
     expect(updateCommandFor('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.exe').command).toBe('npm install -g @anthropic-ai/claude-code@latest');
   });
   it('the native install is `claude update`, and the only one the app runs', () => {
-    expect(updateCommandFor('/Users/me/.local/bin/claude')).toEqual({ command: 'claude update', native: true });
-    expect(updateCommandFor('/Users/me/.local/bin/claude', '/Users/me/.local/share/claude/versions/2.1.248')).toEqual({ command: 'claude update', native: true });
+    expect(updateCommandFor('/Users/me/.local/bin/claude')).toEqual({ command: 'claude update', native: true, method: 'native' });
+    expect(updateCommandFor('/Users/me/.local/bin/claude', '/Users/me/.local/share/claude/versions/2.1.248')).toEqual({ command: 'claude update', native: true, method: 'native' });
     expect(updateCommandFor('C:\\Users\\me\\.local\\bin\\claude.exe').native).toBe(true);
     expect(updateCommandFor(null).native).toBe(true);
+  });
+});
+
+describe('updateCommandFor by install method', () => {
+  it('names the method, and the Homebrew cask from the Caskroom path', () => {
+    expect(updateCommandFor('/usr/local/bin/claude', '/usr/local/Caskroom/claude-code@latest/2.1.356/claude')).toEqual({ command: 'brew upgrade claude-code@latest', native: false, method: 'brew', cask: 'claude-code@latest' });
+    expect(updateCommandFor('/opt/homebrew/bin/claude', '/opt/homebrew/Caskroom/claude-code/2.1.352/claude').cask).toBe('claude-code');
+    expect(updateCommandFor('C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe').method).toBe('winget');
+  });
+  it('an npm package under the Node of Homebrew is updated with npm', () => {
+    expect(updateCommandFor('/opt/homebrew/bin/claude', '/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js').method).toBe('npm');
+  });
+  it('npm follows the channel', () => {
+    const p = '/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude';
+    expect(updateCommandFor(p, null, 'stable').command).toBe('npm install -g @anthropic-ai/claude-code@stable');
+    expect(updateCommandFor(p).command).toBe('npm install -g @anthropic-ai/claude-code@latest');
   });
 });
