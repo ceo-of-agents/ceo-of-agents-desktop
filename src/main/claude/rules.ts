@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ASK_USER_QUESTION } from '../../shared/questions';
+import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import { t } from '../../shared/strings';
 import { asObject, hqLocalSettingsFile, hqSettingsFile, readJsonObject, updateHqLocalSettings } from './local-settings';
 import { artifactAction, artifactRuleFor, SAFE_ARTIFACT_ACTIONS } from './artifact-actions';
@@ -437,6 +438,8 @@ export function ruleFor(toolName: string, input: unknown, cwd: string, platform:
   }
   // A question needs the user's answers: a rule would auto-allow future questions with none.
   if (toolName === ASK_USER_QUESTION) return '';
+  // Scheduled tasks run in the cloud with the account's connectors: every request is asked.
+  if (toolName === REMOTE_TRIGGER) return '';
   return toolName;
 }
 
@@ -505,6 +508,7 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string, plat
     return arg !== undefined && validEditRule(arg, cwd, platform);
   }
   if (ruleTool !== toolName) return false;
+  if (ruleTool === REMOTE_TRIGGER) return false;
   if (ruleTool === 'Bash') return arg !== undefined && validBashRule(arg, cwd, platform);
   if (ruleTool === 'Artifact') return SAFE_ARTIFACT_ACTIONS.some((a) => artifactRuleFor(a) === r);
   if (READ_TOOLS.has(ruleTool)) return false;
@@ -787,7 +791,7 @@ export function droppedRulesBySource(hqPath: string): { local: string[]; project
   const shared = ruleList(asObject(readJsonObject(hqSettingsFile(hqPath)).permissions).allow);
   const localSet = new Set(local);
   const project = filterAllowRules(shared, hqPath);
-  // The broad Artifact and AskUserQuestion rules are reported apart (`broadAllowRulesBySource`).
+  // The broad Artifact, AskUserQuestion and RemoteTrigger rules are reported apart (`broadAllowRulesBySource`).
   return {
     local: filterAllowRules(local, hqPath).dropped.filter((r) => !isBroadSelfAllowRule(r)),
     project: [...project.dropped, ...project.kept.filter((r) => !localSet.has(r) && dangerousExactBash(r))].filter((r) => !isBroadSelfAllowRule(r)),
@@ -797,20 +801,21 @@ export function droppedRulesBySource(hqPath: string): { local: string[]; project
 /**
  * True for an allow rule that Claude Code itself would honour (sessions run with `--setting-sources project,local`, so it
  * reads both hq files whatever the app filters out of `--allowedTools`) and that would let a card-only tool run with no
- * card: any `Artifact` rule other than the three safe actions (a bare `Artifact`, `Artifact(*)`, `Artifact(action:*)`,
+ * card: any `RemoteTrigger` rule (the `ask` rule every chat starts with, `args.ts`, should still win, but a terminal
+ * session in the hq has none); any `Artifact` rule other than the three safe actions (a bare `Artifact`, `Artifact(*)`, `Artifact(action:*)`,
  * `Artifact(action:publish)`, ...) and any `AskUserQuestion` rule (it would answer a question without asking).
  */
 export function isBroadSelfAllowRule(rule: string): boolean {
   const m = RULE_SHAPE.exec(rule.trim());
   if (!m) return false;
-  if (m[1] === 'AskUserQuestion') return true;
+  if (m[1] === 'AskUserQuestion' || m[1] === REMOTE_TRIGGER) return true;
   if (m[1] !== 'Artifact') return false;
   if (m[2] === undefined) return true;
   const a = /^action:\s*(.*?)\s*$/.exec(m[2].trim());
   return !(a && SAFE_ARTIFACT_ACTIONS.includes(a[1]));
 }
 
-/** The broad Artifact / AskUserQuestion allow rules (`isBroadSelfAllowRule`) written in each hq settings file. */
+/** The broad Artifact / AskUserQuestion / RemoteTrigger allow rules (`isBroadSelfAllowRule`) written in each hq settings file. */
 export function broadAllowRulesBySource(hqPath: string): { local: string[]; project: string[] } {
   const pick = (file: string): string[] => ruleList(asObject(readJsonObject(file).permissions).allow).filter(isBroadSelfAllowRule);
   return { local: pick(hqLocalSettingsFile(hqPath)), project: pick(hqSettingsFile(hqPath)) };

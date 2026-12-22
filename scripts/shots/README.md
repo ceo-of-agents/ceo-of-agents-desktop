@@ -66,6 +66,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-done-expanded` | Same thread idle, the last activity summary expanded |
 | `thread-permission` | Running turn waiting on a permission card (`git push origin feat/x`, rule proposal) |
 | `thread-permission-artifact` | The same, for an Artifact publish: the plain sentence (`Publish the artifact "Weekly report"`), no rule input and no Always allow button |
+| `thread-permission-scheduled` | The same, for a new scheduled task: plain rows, the warning about all connectors, the instructions behind a button, no Always allow |
 | `thread-question` | Running turn waiting on a question card (one single choice with a recommended option, one multi-select) |
 | `thread-streaming` | Assistant text streaming in |
 | `thread-jump-latest` | Long CoS thread scrolled to the top while a reply arrives (an `emit` step): the "Jump to latest" button with its teal new-content dot |

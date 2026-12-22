@@ -447,6 +447,22 @@ const artifactPermissionRequest: AppEvent = {
   },
 };
 
+// A new scheduled task that names no connector: the card spells it out and warns, with no "Always allow".
+const taskPermissionRequest: AppEvent = {
+  type: 'permission',
+  request: {
+    requestId: 'req-3', orgId: ORG, threadId: 'cos', toolName: 'RemoteTrigger',
+    input: {
+      action: 'create',
+      body: {
+        name: 'Weekly report', cron_expression: '0 8 * * 1', enabled: true,
+        job_config: { ccr: { events: [{ data: { message: { role: 'user', content: 'Write the weekly report from the notes folder and keep it under one page.' } } }] } },
+      },
+    },
+    summary: 'Create a scheduled task: Weekly report', rule: '',
+  },
+};
+
 const questionRequest: AppEvent = {
   type: 'permission',
   request: {
@@ -581,6 +597,16 @@ export function buildScenes(): Scene[] {
       activity: { startedAt: ago(42_000), current: 'Publishing the artifact Weekly report', steps: 3 },
     })),
     events: [artifactPermissionRequest],
+    steps: [{ waitFor: sel.permissionCard }],
+  });
+
+  scenes.push({
+    name: 'thread-permission-scheduled',
+    state: thread(cosThread({
+      entries: runningEntries, busy: true,
+      activity: { startedAt: ago(42_000), current: 'Setting up a scheduled task', steps: 3 },
+    })),
+    events: [taskPermissionRequest],
     steps: [{ waitFor: sel.permissionCard }],
   });
 

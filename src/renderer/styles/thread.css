@@ -102,3 +102,17 @@
 
 /* The streaming caret sits inside the last text: it is never part of a selection or a copy. */
 .stream-caret { user-select: none; margin-inline-start: var(--space-2); }
+
+/* The permission card of a scheduled-task request (RemoteTriggerSummary): spans inside the card's paragraph. */
+.task-request { display: grid; gap: var(--space-8); justify-items: start; min-width: 0; }
+.task-action { color: var(--color-text-primary); }
+.task-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-4) var(--space-12); align-self: stretch; }
+.task-row { display: contents; }
+.task-value { color: var(--color-text-primary); }
+.task-line { display: block; }
+.task-note { color: var(--color-text-secondary); font: var(--font-small); }
+.task-code { font: var(--font-code); }
+.task-warning { display: inline-block; color: var(--color-status-warning-fg); background: var(--color-status-warning-bg); border-radius: var(--radius-sm); padding: var(--space-4) var(--space-8); }
+.task-fold { display: grid; gap: var(--space-8); justify-items: start; justify-self: stretch; min-width: 0; }
+.task-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
+.task-text[hidden] { display: none; }

@@ -243,6 +243,20 @@ describe('broker + MCP server', () => {
     expect(requests).toHaveLength(0);
   });
 
+  it('a RemoteTrigger request has no rule, and "Always allow" is one Allow: the exact repeat asks again', async () => {
+    await startServer();
+    await rpc('initialize', {});
+    const input = { action: 'run', trigger_id: 'trig_example' };
+    for (let n = 0; n < 2; n++) {
+      const p = call('RemoteTrigger', input);
+      const req = await nextRequest();
+      expect(req).toMatchObject({ toolName: 'RemoteTrigger', rule: '', summary: 'Run a scheduled task now: trig_example' });
+      expect(broker.respond(req.requestId, 'always', 'RemoteTrigger')).toBe(true);
+      expect(await p).toEqual({ behavior: 'allow', updatedInput: input });
+    }
+    expect(fs.existsSync(path.join(hq, '.claude', 'settings.local.json'))).toBe(false);
+  });
+
   describe('AskUserQuestion', () => {
     const input = {
       questions: [

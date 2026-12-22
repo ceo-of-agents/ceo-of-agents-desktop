@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
-import { buildClaudeArgs } from '../../src/main/claude/args';
+import { buildClaudeArgs, withAskRules } from '../../src/main/claude/args';
 import { APP_SESSION_ENV, APP_SESSION_PROMPT, APP_VERSION, appSessionEnv } from '../../src/main/config';
 import pkg from '../../package.json';
 
@@ -18,6 +18,7 @@ describe('buildClaudeArgs', () => {
       '--permission-prompt-tool', 'mcp__coa__permission_prompt',
       '--mcp-config', '{"mcpServers":{}}',
       '--setting-sources', 'project,local',
+      '--settings', '{"permissions":{"ask":["RemoteTrigger"]}}',
       '--allowedTools', 'Skill(ceo-of-agents:*)',
       '--effort', 'high',
     ]);
@@ -42,18 +43,22 @@ describe('buildClaudeArgs', () => {
     expect(a.filter((x) => x === '--mcp-config')).toHaveLength(1);
   });
 
-  it('passes --settings right after --setting-sources, only when given', () => {
+  it('always passes --settings right after --setting-sources, asking for RemoteTrigger and keeping the given keys', () => {
     const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{"mcpServers":{"coa":{}}}', allowedTools: ['A'] };
-    const none = buildClaudeArgs(base);
-    expect(none).not.toContain('--settings');
-    expect(buildClaudeArgs({ ...base, settingsJson: '' })).toEqual(none);
-    expect(buildClaudeArgs({ ...base, settingsJson: null })).toEqual(none);
-    const json = '{"deniedMcpServers":[{"serverName":"example-forbidden"}]}';
-    const a = buildClaudeArgs({ ...base, settingsJson: json });
-    const i = a.indexOf('--setting-sources');
-    expect(a.slice(i, i + 4)).toEqual(['--setting-sources', 'project,local', '--settings', json]);
-    expect(a.filter((x) => x === '--settings')).toHaveLength(1);
-    expect(a.filter((x) => x === json)).toHaveLength(1);
+    const ask = { permissions: { ask: ['RemoteTrigger'] } };
+    const denied = { deniedMcpServers: [{ serverName: 'example-forbidden' }] };
+    for (const [given, want] of [[undefined, ask], ['', ask], [null, ask], [JSON.stringify(denied), { ...denied, ...ask }]] as const) {
+      const a = buildClaudeArgs({ ...base, settingsJson: given });
+      const i = a.indexOf('--setting-sources');
+      expect(a.slice(i, i + 3)).toEqual(['--setting-sources', 'project,local', '--settings']);
+      expect(JSON.parse(a[i + 3])).toEqual(want);
+      expect(a.filter((x) => x === '--settings')).toHaveLength(1);
+    }
+  });
+
+  it('withAskRules merges into existing permissions and always gives valid JSON', () => {
+    expect(JSON.parse(withAskRules('{"permissions":{"ask":["WebFetch","RemoteTrigger"],"deny":["X"]},"a":1}'))).toEqual({ permissions: { ask: ['WebFetch', 'RemoteTrigger'], deny: ['X'] }, a: 1 });
+    for (const bad of ['{ nope', '[1]', '7', 'null']) expect(JSON.parse(withAskRules(bad)), bad).toEqual({ permissions: { ask: ['RemoteTrigger'] } });
   });
 
   it('--mcp-config is variadic: an option always follows its value', () => {

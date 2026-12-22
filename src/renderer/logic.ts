@@ -794,7 +794,7 @@ export function ignoredRulesCounts(health: Pick<HealthStatus, 'droppedRules'>): 
   return { total: new Set([...local, ...project]).size, local: local.length, project: project.length };
 }
 
-/** The broad Artifact / AskUserQuestion allow rules (`HealthStatus.broadRules`): how many, and how many "Clean up" removes (local file only). */
+/** The broad Artifact / AskUserQuestion / RemoteTrigger allow rules (`HealthStatus.broadRules`): how many, and how many "Clean up" removes (local file only). */
 export function broadRulesCounts(health: Pick<HealthStatus, 'broadRules'>): { total: number; local: number; project: number } {
   const local = health.broadRules?.local ?? [];
   const project = health.broadRules?.project ?? [];

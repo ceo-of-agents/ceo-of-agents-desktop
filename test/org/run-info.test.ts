@@ -264,6 +264,8 @@ describe('restartSessions with a permission card pending', () => {
 });
 
 describe('MCP servers and forbidden connectors', () => {
+  // every chat's --settings asks for scheduled tasks, with or without forbidden connectors
+  const ASK_ONLY = { permissions: { ask: ['RemoteTrigger'] } };
   const sessionOf = (threadId: string, agent: string | null) => (org as any).makeSession(threadId, null, agent); // eslint-disable-line @typescript-eslint/no-explicit-any
   const envOf = (s: any) => s.o.env as Record<string, string | undefined>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const writeOrgForbidden = (patterns: unknown[]) => fs.appendFileSync(path.join(hq, 'org.yaml'), `accounts:\n  forbidden_connectors: ${JSON.stringify(patterns)}\n`);
@@ -292,7 +294,7 @@ describe('MCP servers and forbidden connectors', () => {
       expect(a).not.toContain('--strict-mcp-config');
       expect(list(a, '--mcp-config')).toEqual(['{}']);
       expect(a.join(' ')).not.toContain('tok-SECRET');
-      expect(a).not.toContain('--settings');
+      expect(JSON.parse(pair(a, '--settings'))).toEqual(ASK_ONLY);
     }
     expect(envOf(sessionOf('cos', null)).ENABLE_CLAUDEAI_MCP_SERVERS).toBeUndefined();
   });
@@ -312,7 +314,7 @@ describe('MCP servers and forbidden connectors', () => {
   it('a whole-server pattern becomes deniedMcpServers in --settings (never coa); other patterns do not', () => {
     writeOrgForbidden(['mcp__example-forbidden__*', 'mcp__coa__*', 'mcp__example-tool__send', 'mcp__example-wild*']);
     const a = argsOf('tab:1', 'max');
-    expect(JSON.parse(pair(a, '--settings'))).toEqual({ deniedMcpServers: [{ serverName: 'example-forbidden' }] });
+    expect(JSON.parse(pair(a, '--settings'))).toEqual({ deniedMcpServers: [{ serverName: 'example-forbidden' }], ...ASK_ONLY });
     expect(pair(a, '--settings')).not.toContain('coa');
     expect(a.indexOf('--settings')).toBe(a.indexOf('--setting-sources') + 2);
     expect(list(a, '--disallowedTools')).toContain('mcp__coa__*'); // forbidden wins: the deny rule is still passed
@@ -323,7 +325,7 @@ describe('MCP servers and forbidden connectors', () => {
     writeLocal('forbidden_connectors:\n  - mcp__claude_ai_*\n');
     const s = sessionOf('cos', null);
     expect(envOf(s).ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
-    expect(s.args).not.toContain('--settings');
+    expect(JSON.parse(pair(s.args, '--settings'))).toEqual(ASK_ONLY);
     expect(list(s.args, '--disallowedTools')).toEqual(['mcp__claude_ai_*']);
     // one named connector is only a deny rule: the others stay on
     writeLocal('forbidden_connectors:\n  - mcp__claude.ai Example__*\n');
@@ -331,7 +333,7 @@ describe('MCP servers and forbidden connectors', () => {
     expect(envOf(one).ENABLE_CLAUDEAI_MCP_SERVERS).toBeUndefined();
     expect(list(one.args, '--disallowedTools')).toEqual(['mcp__claude_ai_Example__*']);
     // a claude.ai connector is never in deniedMcpServers (its real name is not known): the deny rule is all there is
-    expect(one.args).not.toContain('--settings');
+    expect(JSON.parse(pair(one.args, '--settings'))).toEqual(ASK_ONLY);
   });
 
   it('a raw pattern names the real server in deniedMcpServers (never the sanitized name), and so does a sanitized rule through the hq\'s .mcp.json', () => {
@@ -340,7 +342,7 @@ describe('MCP servers and forbidden connectors', () => {
     fs.writeFileSync(path.join(hq, '.mcp.json'), JSON.stringify({ mcpServers: { 'example.second': { command: 'node' } } }));
     const a = argsOf('tab:1', 'max');
     expect(list(a, '--disallowedTools')).toEqual(['mcp__example_second__*', 'mcp__example_dotted__*']);
-    expect(JSON.parse(pair(a, '--settings'))).toEqual({ deniedMcpServers: [{ serverName: 'example.dotted' }, { serverName: 'example.second' }] });
+    expect(JSON.parse(pair(a, '--settings'))).toEqual({ deniedMcpServers: [{ serverName: 'example.dotted' }, { serverName: 'example.second' }], ...ASK_ONLY });
     expect(a).not.toContain('--strict-mcp-config');
   });
 

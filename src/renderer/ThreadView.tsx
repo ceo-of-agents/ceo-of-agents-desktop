@@ -30,6 +30,8 @@ import {
 } from '@ceo-of-agents/design-system';
 import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
+import { REMOTE_TRIGGER } from '../shared/remote-trigger';
+import { RemoteTriggerSummary } from './RemoteTriggerSummary';
 import { QuestionCard } from './QuestionCard';
 import { t, uiLocale } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
@@ -613,11 +615,13 @@ export function PermissionCard({ request, onOpenSettings }: { request: Permissio
   const respond = (d: PermissionDecision, rule?: string) => void api().respondPermission(request.requestId, d, rule);
   // An AskUserQuestion call that did not parse lands here: Allow would answer nothing, so the one way out is to have Claude ask in the chat.
   const unreadable = request.toolName === ASK_USER_QUESTION;
+  // A scheduled-task request is spelled out, and never gets an "Always allow": each one is asked.
+  const task = request.toolName === REMOTE_TRIGGER;
   return (
     <PermissionCardView
       title={t('permission.title')}
-      summary={unreadable ? t('permission.question.unreadableNote') : request.summary}
-      rule={!unreadable && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
+      summary={unreadable ? t('permission.question.unreadableNote') : task ? <RemoteTriggerSummary input={request.input} /> : request.summary}
+      rule={!unreadable && !task && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
       allowLabel={t('permission.allow')}
       alwaysAllowLabel={t('permission.always')}
       denyLabel={t('permission.deny')}

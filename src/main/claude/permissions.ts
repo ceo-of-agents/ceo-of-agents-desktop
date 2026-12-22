@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ASK_USER_QUESTION, parseQuestions } from '../../shared/questions';
 import { t } from '../../shared/strings';
+import { REMOTE_TRIGGER, remoteTriggerSummary } from '../../shared/remote-trigger';
 import type { PermissionDecision } from '../../shared/types';
 import { updateHqLocalSettings } from './local-settings';
 import { artifactSummary } from './artifact-actions';
@@ -37,6 +38,7 @@ export function summarize(toolName: string, input: unknown, cwd: string): string
   if (toolName === 'Skill' && (str(i.skill) ?? str(i.name))) return `Use skill ${str(i.skill) ?? str(i.name)}`;
   if (toolName === 'WebFetch' && str(i.url)) return `Fetch ${str(i.url)}`;
   if (toolName === 'Artifact') return artifactSummary(input);
+  if (toolName === REMOTE_TRIGGER) return remoteTriggerSummary(input);
   if (EDIT_TOOLS.has(toolName)) {
     const p = editPath(i);
     if (p) return `${toolName} ${relPath(p, cwd)}`;

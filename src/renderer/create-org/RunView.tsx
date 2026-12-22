@@ -2,6 +2,7 @@
 // permission cards of the run and, when the wizard waits for an answer, its message verbatim with a reply box.
 import { useEffect, useState } from 'react';
 import { CreateOrgAsking, CreateOrgRun, PermissionCard } from '@ceo-of-agents/design-system';
+import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import type { SetupFacts } from '../../shared/setup';
 import { ASK_USER_QUESTION } from '../../shared/questions';
 import type { PermissionDecision, PermissionRequest, ThreadInfo } from '../../shared/types';
@@ -10,6 +11,7 @@ import { api } from '../api';
 import { formatElapsed, looksLikeQuestion, mentionsNonEmptyFolder, milestones, runSteps, throttleStep, type Throttled } from '../create-org-run';
 import { livePhase } from '../logic';
 import { Markdown } from '../Markdown';
+import { RemoteTriggerSummary } from '../RemoteTriggerSummary';
 
 const ACTIVITY_MS = 2000;
 
@@ -41,11 +43,12 @@ function RunPermission({ request, last }: { request: PermissionRequest; last: bo
   const respond = (d: PermissionDecision, rule?: string) => void api().respondPermission(request.requestId, d, rule);
   // An AskUserQuestion call that did not parse lands here: Allow would answer nothing, so the one way out is to have Claude ask in the chat.
   const unreadable = request.toolName === ASK_USER_QUESTION ? { message: t('permission.question.unreadableNote'), askLabel: t('permission.question.askInChat'), onAsk: () => respond('deny') } : undefined;
+  const task = request.toolName === REMOTE_TRIGGER;
   return (
     <PermissionCard
       title={t('permission.title')}
-      summary={request.summary}
-      rule={request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
+      summary={task ? <RemoteTriggerSummary input={request.input} /> : request.summary}
+      rule={!task && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
       allowLabel={t('permission.allow')}
       alwaysAllowLabel={request.rule ? t('permission.always') : undefined}
       denyLabel={t('permission.deny')}

@@ -1,10 +1,11 @@
 import { APP_SESSION_PROMPT } from '../config';
+import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import type { EffortLevel, PermissionMode } from '../../shared/types';
 
 export interface ClaudeArgsOptions {
   permissionMode: PermissionMode;
   mcpConfigJson: string;
-  /** JSON for `--settings` (`{"deniedMcpServers": [...]}`, see forbidden-connectors.ts), only when set. */
+  /** JSON for `--settings` (`{"deniedMcpServers": [...]}`, see forbidden-connectors.ts); the app's `ask` rules are merged into it (`withAskRules`). */
   settingsJson?: string | null;
   /** The "MCP lock": `--strict-mcp-config`, so only the app's own `--mcp-config` server starts (the permission prompt tool still works). */
   strictMcp?: boolean;
@@ -26,6 +27,30 @@ export interface ClaudeArgsOptions {
   appendSystemPromptFile?: string | null;
   /** Rules Claude Code must refuse (from the hq's permissions.deny). */
   disallowedTools?: string[];
+}
+
+/**
+ * Tools every chat must ask about, whatever the hq's or the user's allow rules and the permission mode say. `RemoteTrigger`
+ * manages the user's cloud scheduled tasks. Claude Code documents that an `ask` rule wins over an allow rule and still
+ * prompts in auto mode; that it does so for this tool has NOT been checked live.
+ */
+export const ASK_RULES: readonly string[] = [REMOTE_TRIGGER];
+
+/**
+ * The `--settings` JSON with `permissions.ask` holding `ASK_RULES`; every other key is kept. Always valid JSON: a value that is
+ * not a JSON object (the app never builds one) is replaced, and the deny rules still reach the chat in `--disallowedTools`.
+ */
+export function withAskRules(settingsJson: string | null | undefined): string {
+  const object = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  let settings: Record<string, unknown> = {};
+  try {
+    settings = object(JSON.parse(settingsJson || '{}'));
+  } catch {
+    // not JSON: see above
+  }
+  const permissions = object(settings.permissions);
+  const ask = Array.isArray(permissions.ask) ? (permissions.ask as unknown[]) : [];
+  return JSON.stringify({ ...settings, permissions: { ...permissions, ask: [...new Set([...ask, ...ASK_RULES])] } });
 }
 
 /** Arguments for one long-lived headless claude process (stream-json in and out). */
@@ -54,7 +79,7 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
   // `deniedMcpServers` limit them.
   if (o.strictMcp) args.push('--strict-mcp-config');
   args.push('--setting-sources', 'project,local');
-  if (o.settingsJson) args.push('--settings', o.settingsJson);
+  args.push('--settings', withAskRules(o.settingsJson));
   // Both flags are variadic: each rule is its own argument (rules can hold commas and spaces), and a `--` option always follows.
   if (o.allowedTools.length > 0) args.push('--allowedTools', ...o.allowedTools);
   if (o.disallowedTools && o.disallowedTools.length > 0) args.push('--disallowedTools', ...o.disallowedTools);
