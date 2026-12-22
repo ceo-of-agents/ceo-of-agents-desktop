@@ -90,7 +90,8 @@ describe('requirement rows', () => {
       const r = byId(input(old, { pluginReady: unreachable })).claude;
       expect(r.textKey).toBe('claude.unsupported');
       expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326' });
-      expect(r.update).toEqual({ command: 'claude update', native: true });
+      expect(r.update).toEqual({ command: 'claude update', native: true, method: 'native' });
+      expect(r.canRun).toBe(true);
       expect(r.link).toEqual({ url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' });
       expect(table['claude.unsupported']).not.toMatch(/<|>=/);
     });
@@ -107,7 +108,8 @@ describe('requirement rows', () => {
     });
     it('Homebrew and npm installs get their own command and cannot be updated by the app', () => {
       const brew = byId(input({ claude: { ...old.claude, path: '/opt/homebrew/bin/claude' } })).claude;
-      expect(brew.update).toEqual({ command: 'brew upgrade claude-code', native: false });
+      expect(brew.update).toEqual({ command: 'brew upgrade claude-code', native: false, method: 'brew', cask: 'claude-code' });
+      expect(brew.canRun).toBe(false);
     });
     it('too new: the app is behind; no update command and no install link', () => {
       const r = byId(input({ ...old, claude: { ...old.claude, version: '2.3.0' } }, { pluginReady: unreachable })).claude;
@@ -118,6 +120,8 @@ describe('requirement rows', () => {
     });
     it('unreadable version: asks for an update too', () => {
       const r = byId(input({ claude: { ...old.claude, version: null } })).claude;
+      // The update refuses a version it cannot read: the command only.
+      expect(r.canRun).toBeFalsy();
       expect(r.textKey).toBe('claude.unreadable');
       expect(r.update?.command).toBe('claude update');
     });

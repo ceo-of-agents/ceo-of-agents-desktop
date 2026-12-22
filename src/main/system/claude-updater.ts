@@ -201,7 +201,16 @@ export class ClaudeUpdater {
     const decided = this.decided(latest);
     const decision = before ? decided.state! : 'unknown';
     if (decision !== 'available' || !claude || !this.commandFor(claude).native) {
-      this.set({ ...decided, state: decision });
+      // The button that was pressed goes away with the state: say why.
+      if (decision === 'checkFailed') {
+        // `latest` stays what it was, so that "Try again" still means something.
+        this.set({ ...decided, latest: this.state.latest });
+        this.failed(t('claudeUpdate.reason.offline'));
+      } else {
+        this.set({ ...decided, state: decision });
+        if (decision === 'unsupported' || decision === 'limited' || decision === 'disabled') this.d.notice(this.refusal(decision, latest));
+        else if (decision === 'upToDate') this.d.notice(t('claudeUpdate.done', { version: before! }));
+      }
       return { ok: false, error: this.refusal(decision, latest) };
     }
     this.set({ ...decided, state: 'updating' });

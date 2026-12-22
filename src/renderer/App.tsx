@@ -162,6 +162,10 @@ export function App() {
         .getAppUpdate()
         .then((status) => dispatch({ type: 'app-update', status }))
         .catch(() => undefined);
+      void api()
+        .getClaudeUpdate()
+        .then((status) => dispatch({ type: 'claude-update', status }))
+        .catch(() => undefined);
       const { orgs, activeOrgId } = await api().listOrgs();
       dispatch({ type: 'orgs', orgs, activeOrgId });
       if (activeOrgId) await loadOrg(activeOrgId);
@@ -716,6 +720,7 @@ export function App() {
           health={data?.health ?? null}
           plugin={data?.prereq?.plugin ?? null}
           appUpdate={state.appUpdate}
+          claudeUpdate={state.claudeUpdate}
           pluginAction={data?.pluginAction ?? null}
           usage={state.usage}
           cosName={cosName}
@@ -732,7 +737,7 @@ export function App() {
           onToggleChart={() => setChartOpen((c) => toggleChart(c, orgId))}
         />
         {prereqBanner && data?.prereq && (
-          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />
+          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />
         )}
       </>
     );
@@ -921,6 +926,7 @@ export function App() {
       </AppShell>
       {settingsFor && (
         <SettingsView
+          claudeUpdate={state.claudeUpdate}
           open={settingsOpen}
           initialSection={settingsSection}
           orgs={state.orgs}

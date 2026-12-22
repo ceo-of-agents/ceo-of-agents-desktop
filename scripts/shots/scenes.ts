@@ -2,7 +2,7 @@
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type {
-  AboutInfo, AppEvent, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
 } from '../../src/shared/types';
 import fs from 'node:fs';
@@ -100,6 +100,8 @@ export interface SceneState {
   threads: Record<string, ThreadInfo>;
   tabs: Record<OrgId, TabInfo[]>;
   prereq: PrereqStatus;
+  /** `getClaudeUpdate`; none: up to date. */
+  claudeUpdate?: ClaudeUpdateStatus;
   health: HealthStatus;
   settings: Settings;
   /** Settings of an org that differ from `settings` (`getSettings(orgId)`). */
@@ -3065,6 +3067,38 @@ export function buildScenes(): Scene[] {
       return next;
     });
   }
+  // The update of Claude Code: the top bar, the popover of an install the app cannot update, Settings > About and the requirements banner.
+  const claudeUpdate = (patch: Partial<ClaudeUpdateStatus> = {}): ClaudeUpdateStatus => ({ state: 'available', current: '2.1.354', latest: '2.1.356', native: true, command: 'claude update', checking: false, error: null, ...patch });
+  const failedUpdate = claudeUpdate({ state: 'failed', error: 'the download did not finish', detail: 'Checking for updates to latest version...\nError: Failed to download the new version: network timeout' });
+  const bySource = claudeUpdate({ native: false, command: 'brew upgrade claude-code' });
+  const manualTrigger = 'button[aria-label^="Update Claude Code."]';
+  const barScene = (name: string, status: ClaudeUpdateStatus, steps: Step[] = [{ wait: 800 }]) => scenes.push({ name, state: { ...base(cosThread({ entries: finishedTurn })), claudeUpdate: status }, steps });
+  barScene('claude-update-available', claudeUpdate());
+  barScene('claude-update-updating', claudeUpdate({ state: 'updating' }));
+  barScene('claude-update-failed', failedUpdate);
+  barScene('claude-update-manual', bySource, [{ waitFor: manualTrigger }, { click: { selector: manualTrigger } }, { waitFor: '.ds-popover' }, { wait: 500 }]);
+  barScene('claude-update-manual-npm', claudeUpdate({ native: false, command: 'npm install -g @anthropic-ai/claude-code@latest' }), [{ waitFor: manualTrigger }, { click: { selector: manualTrigger } }, { waitFor: '.ds-popover' }, { wait: 500 }]);
+  const aboutScene = (name: string, status: ClaudeUpdateStatus, steps: Step[] = []) =>
+    scenes.push({
+      name,
+      state: {
+        ...base(cosThread({ entries: finishedTurn })),
+        claudeUpdate: status,
+        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq' } },
+      },
+      steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, ...steps, { wait: 500 }],
+    });
+  aboutScene('settings-about-claude-available', claudeUpdate());
+  aboutScene('settings-about-claude-uptodate', claudeUpdate({ state: 'upToDate', current: '2.1.356' }));
+  aboutScene('settings-about-claude-failed', failedUpdate, [{ click: { selector: '.claude-about summary' } }]);
+  aboutScene('settings-about-claude-unsupported', claudeUpdate({ state: 'unsupported', latest: '2.2.0' }));
+  aboutScene('settings-about-claude-manual', bySource);
+  scenes.push({
+    name: 'claude-update-banner',
+    state: { ...base(cosThread({ entries: finishedTurn }), { prereq: { ...prereqOk, claude: { ...prereqOk.claude, version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' } } }), claudeUpdate: claudeUpdate({ current: '2.1.248' }) },
+    steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
+  });
+
   return scenes;
 }
 

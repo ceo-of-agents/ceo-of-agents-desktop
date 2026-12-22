@@ -164,19 +164,41 @@ describe('ClaudeUpdater.update', () => {
   });
 
   it.each([
-    ['upToDate', (w: ReturnType<typeof setup>['world']) => (w.latest = '2.1.340')],
-    ['checkFailed', (w: ReturnType<typeof setup>['world']) => (w.latest = null)],
-    ['disabled', (w: ReturnType<typeof setup>['world']) => (w.policy = { ...w.policy, disabled: true })],
-    ['limited', (w: ReturnType<typeof setup>['world']) => (w.policy = { ...w.policy, maximumVersion: '2.1.341' })],
-    ['unsupported', (w: ReturnType<typeof setup>['world']) => (w.latest = '2.2.0')],
-    ['upToDate', (w: ReturnType<typeof setup>['world']) => (w.onDisk = '2.1.360')], // updated in a terminal meanwhile
-  ])('reads everything afresh and refuses when it is %s', async (state, change) => {
-    const { updater, world, runner } = setup();
+    ['upToDate', (w: ReturnType<typeof setup>['world']) => (w.latest = '2.1.340'), 'Claude Code is now 2.1.340. Chats use it from their next message.'],
+    ['disabled', (w: ReturnType<typeof setup>['world']) => (w.policy = { ...w.policy, disabled: true }), 'Updates are turned off in the Claude Code settings'],
+    ['limited', (w: ReturnType<typeof setup>['world']) => (w.policy = { ...w.policy, maximumVersion: '2.1.341' }), 'Claude Code 2.1.356 is out, but the settings on this computer do not allow it'],
+    ['unsupported', (w: ReturnType<typeof setup>['world']) => (w.latest = '2.2.0'), 'Claude Code 2.2.0 is out, but this app does not support it yet'],
+    // updated in a terminal meanwhile
+    ['upToDate', (w: ReturnType<typeof setup>['world']) => (w.onDisk = '2.1.360'), 'Claude Code is now 2.1.360. Chats use it from their next message.'],
+  ])('reads everything afresh, refuses when it is %s and says why once', async (state, change, said) => {
+    const { updater, world, runner, notices } = setup();
     expect((await updater.check()).state).toBe('available');
     change(world);
-    expect((await updater.update()).ok).toBe(false);
+    const a = updater.update();
+    expect(updater.update()).toBe(a);
+    expect((await a).ok).toBe(false);
     expect(updater.status().state).toBe(state);
+    expect(notices).toEqual([said]);
     expect(runner).not.toHaveBeenCalled();
+  });
+
+  it('a newest version that cannot be read ends in failed, and a retry can succeed', async () => {
+    const { updater, world, runner, notices } = setup();
+    await updater.check();
+    world.latest = null;
+    expect(await updater.update()).toEqual({ ok: false, error: 'Could not check for updates' });
+    expect(updater.status()).toMatchObject({
+      state: 'failed',
+      current: '2.1.340',
+      latest: '2.1.356',
+      error: 'the newest version could not be read. Check your connection and try again.',
+    });
+    expect(runner).not.toHaveBeenCalled();
+    expect(notices).toEqual([]);
+    world.latest = '2.1.356';
+    expect(await updater.update()).toEqual({ ok: true });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(updater.status()).toMatchObject({ state: 'upToDate', current: '2.1.356', error: null });
   });
 
   it.each([
