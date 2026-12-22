@@ -5,7 +5,7 @@ import type { AppEvent, CoaApi } from './shared/types';
 const methods = [
   'listOrgs', 'openOrgDialog', 'activateOrg', 'getOrgView', 'getOrgChart', 'getThread', 'send', 'askInbox', 'continueAfterFull', 'runCommand', 'cancelCommand', 'withdrawQueued', 'getImage', 'openFile', 'getOrgIcon', 'pickOrgIcon', 'saveOrgIcon', 'removeOrgIcon', 'getLooks', 'saveLook', 'resetLook', 'pickPictureSource', 'savePicture', 'removePicture', 'getLookPicture', 'listTabs', 'startTab', 'handOver',
   'closeTab',
-  'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'updateClaude', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
+  'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'updateClaude', 'getClaudeUpdate', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
   'applySettings',
   'getHealth', 'sync', 'getUiLanguage', 'setUiLanguage', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'getModels', 'retryModels', 'openExternal',
   'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'connectCatalog', 'addConnectorToClaudeAi', 'refreshConnectors', 'setClaudeAiConnectorOff', 'readDecision',

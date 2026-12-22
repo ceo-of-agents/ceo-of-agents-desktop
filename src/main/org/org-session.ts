@@ -46,6 +46,8 @@ import { readQuote } from '../../shared/quote';
 
 export interface OrgSessionDeps {
   claudePath: () => string | null;
+  /** The Claude Code a process starts with (path and version), null while the version is unknown: a change restarts an idle chat at its next message. */
+  claudeKey?: () => string | null;
   /** How the chats' processes are started (default: `spawnProcess`; the app passes one that records them in the process ledger). */
   spawner?: Spawner;
   /** This org's settings (permission mode, effort, CoS model). */
@@ -144,7 +146,7 @@ export class OrgSession {
   private readonly sessions: SessionStore;
   private readonly tabsFile: string;
   /** Model, effort, permission mode and rule lists each thread's latest process was started with, by thread id. */
-  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string; compact: Record<string, string> }>();
+  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string; compact: Record<string, string>; claude: string | null }>();
   /** The user's model and effort choice per chat. */
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
@@ -964,7 +966,7 @@ export class OrgSession {
     const permissionMode = this.deps.settings().permissionMode;
     const pluginDir = this.pluginDir();
     const agentsJson = this.agentsJsonFor(agent, skills);
-    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson), compact: this.compactEnv() });
+    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson), compact: this.compactEnv(), claude: this.deps.claudeKey?.() ?? null });
     // The role's assigned skills, as a file outside the hq (rewritten only when its content changed, so the prompt cache holds). A problem never stops the chat.
     for (const w of skills.warnings) console.warn(`skills of ${threadId}: ${w}`);
     const skillsFile = syncSessionSkillsFile(path.join(this.dataDir, 'session-skills'), skills.role, skills.text);
@@ -1102,11 +1104,13 @@ export class OrgSession {
 
   /**
    * True when the latest process of this thread was started with other values than the next one would get: model,
-   * effort, the allow/deny lists, the MCP lock or the servers kept out (a rule written by "Always allow" or a change in the hq's files applies only to a new process).
+   * effort, another Claude Code (updated since), the allow/deny lists, the MCP lock or the servers kept out (a rule written by "Always allow" or a change in the hq's files applies only to a new process).
    */
   private runPending(threadId: ThreadId, agent: string | null): boolean {
     const started = this.runs.get(threadId);
     if (!started) return false;
+    const claude = this.deps.claudeKey?.() ?? null;
+    if (started.claude && claude && started.claude !== claude) return true;
     const now = this.runFor(agent, threadId);
     if (started.model !== now.model || started.effort !== now.effort) return true;
     if (started.permissionMode !== this.deps.settings().permissionMode) return true;

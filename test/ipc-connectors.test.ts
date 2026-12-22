@@ -43,7 +43,7 @@ beforeEach(() => {
     notePending: () => undefined,
     settleMs: 0,
   });
-  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: (e) => events.push(e), guard, setup: {} as never, appUpdate: {} as never });
+  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: (e) => events.push(e), guard, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never });
 });
 
 describe('connector handlers', () => {

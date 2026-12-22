@@ -1,5 +1,5 @@
 // App entry. The main process is the supervisor: it owns every child process; the renderer only calls window.coa.
-import { app, BrowserWindow, dialog, Notification, powerMonitor } from 'electron';
+import { app, BrowserWindow, dialog, net, Notification, powerMonitor } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tokens } from '@ceo-of-agents/design-system/tokens';
@@ -11,6 +11,9 @@ import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
+import { findLatest } from './system/claude-latest';
+import { readUpdatePolicy } from './system/claude-update-policy';
+import { ClaudeUpdater } from './system/claude-updater';
 import { bundledPlugin, initBundledPlugin } from './system/bundled-plugin';
 import { fileUserAddonRecord } from './system/user-addon';
 import { OrgManager } from './org/org-manager';
@@ -98,7 +101,10 @@ async function main(): Promise<void> {
   const notify = (title: string, body: string): void => {
     if (Notification.isSupported() && !(win && win.isFocused())) new Notification({ title, body }).show();
   };
+  // Filled in below: the orgs tell it when the installed Claude Code may have changed.
+  let claudeUpdate: ClaudeUpdater | null = null;
   const orgs = new OrgManager({
+    onPrereq: () => claudeUpdate?.prereqChanged(),
     dataDir,
     settings,
     broker,
@@ -168,6 +174,18 @@ async function main(): Promise<void> {
   void appUpdate.check();
   setInterval(() => void appUpdate.check(), 60 * 60 * 1000).unref();
 
+  // A newer Claude Code (system/claude-updater.ts).
+  const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
+  const updater = new ClaudeUpdater({
+    claude: () => orgs.lastPrereq()?.claude,
+    refresh: () => orgs.refreshPrereqs(orgs.registry.activeId()),
+    policy: () => readUpdatePolicy(),
+    latest: (q) => findLatest(q, { fetcher: (url, init) => net.fetch(url, init), packaged }),
+    emit: (status) => emit({ type: 'claude-update', status }),
+    notice: (text) => emit({ type: 'notice', orgId: null, text }),
+  });
+  claudeUpdate = updater;
+
   // The menu's "Check for Updates…": forced check, the result in a native dialog on the main window.
   const checkForUpdatesDialog = async (): Promise<void> => {
     const show = (opts: Electron.MessageBoxOptions) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
@@ -184,7 +202,9 @@ async function main(): Promise<void> {
   // The window loads at once and shows its own loading placeholders; the renderer's requests wait for the orgs to be ready.
   const orgsReady = orgs.init();
   orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
-  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
+  // The first automatic check, once the first requirements check has ended.
+  void orgsReady.then(() => updater.start(), () => undefined);
+  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,

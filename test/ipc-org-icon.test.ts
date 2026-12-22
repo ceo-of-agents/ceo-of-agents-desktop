@@ -44,7 +44,7 @@ beforeEach(() => {
   fs.mkdirSync(path.join(hq, 'company'), { recursive: true });
   emitOrgs = vi.fn();
   const orgs = { hqPathFor: (id: string) => (id === 'o1' ? hq : null), emitOrgs };
-  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never });
+  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never });
   return () => fs.rmSync(tmp, { recursive: true, force: true });
 });
 

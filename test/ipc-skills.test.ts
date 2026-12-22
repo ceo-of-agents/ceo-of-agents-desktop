@@ -26,7 +26,7 @@ beforeEach(() => {
   handlers.clear();
   e = makeEnv(1);
   const orgs = { summaries: () => e.hqs.map((o) => ({ id: o.id, name: o.name, hqPath: o.hqPath })), lastPrereq: () => null };
-  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, skills: new SkillsService(e.env) });
+  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never, skills: new SkillsService(e.env) });
 });
 afterEach(() => rm(e.tmp));
 
@@ -43,7 +43,7 @@ describe('skills IPC: detail actions', () => {
     try {
       handlers.clear();
       const orgs = { summaries: () => e.hqs.map((o) => ({ id: o.id, name: o.name, path: o.hqPath, available: true })), lastPrereq: () => null };
-      registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, userDataDir: e.dataDir });
+      registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never, userDataDir: e.dataDir });
       expect(await rawCall('revealSkill', 'computer', 'missing')).toMatchObject({ ok: false });
       expect(await rawCall('revealSkill', { sourceId: 'computer' }, 5)).toMatchObject({ ok: false });
       expect(shell.showItemInFolder).not.toHaveBeenCalled();
