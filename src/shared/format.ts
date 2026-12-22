@@ -29,6 +29,11 @@ export function formatDateLongTime(d: Date, locale: string = intlLocale()): stri
   return t('format.dateTime', { date: formatDateLong(d, locale), time: formatTime24(d, locale) });
 }
 
+/** "Monday". */
+export function formatWeekday(d: Date, locale: string = intlLocale()): string {
+  return d.toLocaleDateString(locale, { weekday: 'long' });
+}
+
 /** "Monday, 14 December". */
 export function formatWeekdayDayMonth(d: Date, locale: string = intlLocale()): string {
   return t('format.weekdayDayMonth', { weekday: d.toLocaleDateString(locale, { weekday: 'long' }), day: d.getDate(), month: monthName(d.getMonth(), 'long', locale) });

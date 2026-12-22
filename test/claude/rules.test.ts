@@ -539,3 +539,10 @@ describe('Windows deny-rule bypasses', () => {
     });
   });
 });
+
+describe('RemoteTrigger', () => {
+  it('never gets a rule, proposed or edited', () => {
+    for (const action of ['list', 'get', 'create', 'run']) expect(ruleFor('RemoteTrigger', { action }, HQ), action).toBe('');
+    for (const r of ['RemoteTrigger', 'RemoteTrigger(*)', 'RemoteTrigger(action:list)', ' RemoteTrigger ']) expect(validateRule(r, 'RemoteTrigger', HQ), r).toBe(false);
+  });
+});

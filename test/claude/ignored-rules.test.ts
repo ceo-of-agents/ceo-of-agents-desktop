@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { broadAllowRulesBySource, droppedRulesBySource, isBroadSelfAllowRule, removeDroppedLocalRules } from '../../src/main/claude/rules';
+import { broadAllowRulesBySource, droppedRulesBySource, filterAllowRules, isBroadSelfAllowRule, removeDroppedLocalRules } from '../../src/main/claude/rules';
 
 let hq: string;
 const settings = () => path.join(hq, '.claude', 'settings.json');
@@ -129,5 +129,25 @@ describe('broad Artifact and AskUserQuestion rules that Claude Code reads itself
     expect((readLocal().permissions as { allow: string[] }).allow).toEqual(['Artifact(action:read)']);
     expect(fs.readFileSync(settings(), 'utf8')).toBe(shared);
     expect(broadAllowRulesBySource(hq)).toEqual({ local: [], project: ['Artifact', 'AskUserQuestion(*)'] });
+  });
+});
+
+describe('RemoteTrigger allow rules', () => {
+  const rules = ['RemoteTrigger', 'RemoteTrigger(*)', 'RemoteTrigger(action:list)'];
+
+  it('are all broad, and never passed on to a chat', () => {
+    for (const r of rules) expect(isBroadSelfAllowRule(r), r).toBe(true);
+    expect(filterAllowRules(rules, hq)).toEqual({ kept: [], dropped: rules });
+  });
+
+  it('are reported apart and cleaned up from settings.local.json only, the other rules staying', () => {
+    const shared = JSON.stringify({ permissions: { allow: ['RemoteTrigger'] } });
+    fs.writeFileSync(settings(), shared);
+    fs.writeFileSync(local(), JSON.stringify({ permissions: { allow: ['RemoteTrigger', 'Bash(git log *)', 'RemoteTrigger(action:list)'], deny: ['RemoteTrigger'] }, model: 'opus' }));
+    expect(broadAllowRulesBySource(hq)).toEqual({ local: ['RemoteTrigger', 'RemoteTrigger(action:list)'], project: ['RemoteTrigger'] });
+    expect(droppedRulesBySource(hq)).toEqual({ local: [], project: [] });
+    expect(removeDroppedLocalRules(hq)).toBe(2);
+    expect(readLocal()).toEqual({ permissions: { allow: ['Bash(git log *)'], deny: ['RemoteTrigger'] }, model: 'opus' });
+    expect(fs.readFileSync(settings(), 'utf8')).toBe(shared);
   });
 });

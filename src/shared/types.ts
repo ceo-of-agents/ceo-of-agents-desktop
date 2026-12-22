@@ -605,8 +605,8 @@ export interface HealthStatus {
   droppedRules?: { local: string[]; project: string[] };
   /**
    * Allow rules that Claude Code itself reads from the hq's settings files (the app cannot filter them) and that would let
-   * an Artifact publish/delete or an AskUserQuestion run with no card: a broad `Artifact` rule or any `AskUserQuestion`
-   * rule. Same split as `droppedRules`; `cleanUpIgnoredRules` removes the `local` ones, the committed ones are only shown.
+   * an Artifact publish/delete, an AskUserQuestion or a scheduled-task call run with no card: a broad `Artifact` rule, or
+   * any `AskUserQuestion` or `RemoteTrigger` rule. Same split as `droppedRules`; `cleanUpIgnoredRules` removes the `local` ones, the committed ones are only shown.
    * Not counted in `droppedRules`. Informational: never changes `color`. Absent when both are empty.
    */
   broadRules?: { local: string[]; project: string[] };
