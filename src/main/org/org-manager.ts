@@ -39,6 +39,9 @@ import type { LooksContext } from '../../shared/looks';
 import { endedNotificationText } from './dispatches';
 import { UsageTracker } from '../claude/usage-tracker';
 import { UsageRefresher } from '../claude/usage-refresh';
+import { runModelList } from '../claude/model-list';
+import { ModelLists } from '../claude/model-list-service';
+import type { ModelListState } from '../../shared/model-list';
 import { bundledPlugin, findPluginDirOrBundled, type BundledPlugin } from '../system/bundled-plugin';
 import { PluginTipsSource } from '../tips/plugin-tips';
 import { SKILLS_YAML_PARTS } from '../skills/yaml-store';
@@ -128,6 +131,8 @@ export class OrgManager {
   readonly usage: UsageTracker;
   /** Reads `claude -p /usage` (no model call) while every chat is idle, and on the user's Refresh. */
   readonly usageRefresh: UsageRefresher;
+  /** The models Claude Code reports per org, for the model picker. */
+  private readonly models: ModelLists;
   /** Contextual tips above the composer: the installed plugin's tips file plus the app's own. */
   private readonly tips: TipsService;
   /** The chapter backfill of each org (made when first asked for; its store is read then). */
@@ -147,6 +152,18 @@ export class OrgManager {
       last: () => this.usage.get(),
       update: (info) => this.usage.update(info),
       busy: () => this.runningItems('all').length > 0,
+    });
+    this.models = new ModelLists({
+      // `canStart` covers the sign-in: no reading while signed out.
+      key: () => (this.claudeBinary() === null ? null : JSON.stringify([this.claudePath, this.prereq?.claude.version ?? null, this.prereq?.signedIn ?? null])),
+      read: async (orgId) => {
+        const e = this.registry.get(orgId);
+        const claudePath = this.claudeBinary();
+        if (!e || !claudePath) return { ok: false, reason: 'notReady' };
+        const spawn = d.ledger ? trackedSpawner(d.ledger, spawnProcess, { orgId, hqPath: e.path }) : spawnProcess;
+        return runModelList({ spawn, claudePath, cwd: e.path });
+      },
+      changed: (orgId, models) => d.emit({ type: 'models', orgId, models }),
     });
   }
 
@@ -466,6 +483,7 @@ export class OrgManager {
     this.claudePath = p.claude.path;
     if (p.plugin) p.plugin = DEV.pluginDir ? devPluginStatus(p.plugin, DEV.pluginDir) : bundledPluginStatus(p.plugin, bundled);
     this.prereq = p;
+    this.models.statusChanged();
     if (orgId) {
       const r = this.runtime(orgId);
       r.plugin = p.plugin;
@@ -723,6 +741,17 @@ export class OrgManager {
     }
     await this.refreshPrereqs(orgId, true);
     await this.refreshHealth(orgId, false);
+  }
+
+  // ---------- models ----------
+
+  /** The models of an org as they are now; a reading that is due starts and ends with a `models` event. */
+  getModels(orgId: OrgId): ModelListState {
+    return this.registry.get(orgId) ? this.models.get(orgId) : { models: null, loading: false, reason: 'notReady' };
+  }
+
+  retryModels(orgId: OrgId): ModelListState {
+    return this.registry.get(orgId) ? this.models.retry(orgId) : { models: null, loading: false, reason: 'notReady' };
   }
 
   // ---------- hq health ----------

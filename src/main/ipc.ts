@@ -264,6 +264,8 @@ export function registerIpc(d: IpcDeps): void {
   h('setThreadRun', (orgId: OrgId, threadId: ThreadId, choice: { model?: string | null; effort?: EffortLevel | null }) =>
     d.orgs.session(orgId).setRun(threadId, choice && typeof choice === 'object' ? choice : {}),
   );
+  h('getModels', (orgId: OrgId) => d.orgs.getModels(orgId));
+  h('retryModels', (orgId: OrgId) => d.orgs.retryModels(orgId));
   h('listTabs', (orgId: OrgId) => d.orgs.session(orgId).listTabs());
   h('startTab', (orgId: OrgId, agent: string) => {
     const tab = d.orgs.session(orgId).startTab(agent);

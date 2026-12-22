@@ -1,6 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
+import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
 import type { BackfillCap, BackfillMode, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
@@ -950,6 +951,8 @@ export type AppEvent =
   | { type: 'skills'; orgId: OrgId }
   /** `company/threads/` of the org changed on disk (a card was added, edited or removed): the renderer asks again with `getChapters`. */
   | { type: 'chapters'; orgId: OrgId }
+  /** A reading of the org's model list ended. */
+  | { type: 'models'; orgId: OrgId; models: ModelListState }
   /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
   | { type: 'chapter-backfill'; orgId: OrgId; status: BackfillProgress }
   /** A department's dispatch ended (done, failed or stopped): the renderer shows a toast. Not sent for helpers or for `unknown`. */
@@ -1117,6 +1120,10 @@ export interface CoaApi {
   getUiLanguage(): Promise<UiLanguageInfo>;
   /** Sets the interface language ('system' or a code); a `ui-language` event follows. Null when the value is not available. */
   setUiLanguage(setting: string): Promise<UiLanguageInfo | null>;
+  /** The models Claude Code reports in this org, as they are now (no waiting); a reading that is due starts and ends with a `models` event. */
+  getModels(orgId: OrgId): Promise<ModelListState>;
+  /** "Try again": reads the list now. */
+  retryModels(orgId: OrgId): Promise<ModelListState>;
   getSettings(orgId: OrgId): Promise<Settings>;
   /** The contextual tips of this org; null when the hq could not be read. */
   getTips(orgId: OrgId): Promise<TipsRead | null>;
