@@ -26,7 +26,7 @@ beforeEach(() => {
   userDeny = [];
   manager = new OrgManager({
     dataDir: path.join(root, 'data'),
-    settings: { userDenyRules: () => userDeny, userArtifactSettings: () => ({}), get: () => ({ permissionMode: 'default', effort: 'low', cosModel: null }), seen: () => ({ add: () => undefined, list: () => [] }), newSessionAfterMinutes: () => 0, renewSessionAtTokens: () => 0 } as never,
+    settings: { userDenyRules: () => userDeny, userArtifactSettings: () => ({}), get: () => ({ permissionMode: 'default', effort: 'low', cosModel: null }), newSessionAfterMinutes: () => 0, renewSessionAtTokens: () => 0 } as never,
     broker: { register: () => '{}', unregister: () => undefined } as never,
     serverScript: 's',
     nodePath: 'node',

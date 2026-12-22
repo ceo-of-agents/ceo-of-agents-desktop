@@ -3,12 +3,12 @@ import type {
   AppUpdateStatus,
   ClaudeUpdateStatus,
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
-  EffortLevel, PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
+  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
 } from '../shared/types';
 import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
-import { isSpecificModel, modelLabel, tierOf } from '../shared/model-label';
+import { isSpecificModel, modelLabel } from '../shared/model-label';
 import { formatDate, formatDayMonthTime, formatTime } from '../shared/format';
 import { mergeUsageWindows } from '../shared/usage';
 
@@ -272,34 +272,9 @@ export function settingSourceLabel(source: SettingSource): string {
   return t(`settings.source.${source}`);
 }
 
-/** A tier alias as the picker words it ("Opus (latest)": it follows the newest model of that tier); other names are only capitalised. */
-export function aliasLabel(a: string): string {
-  const tier = tierOf(a);
-  return tier && a.toLowerCase() === tier ? t('model.latest', { name: capitalise(tier) }) : capitalise(a);
-}
-
-/** The model names the pickers offer: the aliases first, then the specific ids (seen ids deduplicated, the current ones always present). */
-function modelNames(i: { tiers?: string[]; seen?: string[]; present?: (string | null | undefined)[] }): { value: string; label: string }[] {
-  const aliases = i.tiers && i.tiers.length ? i.tiers : ['opus', 'sonnet', 'haiku'];
-  const out = aliases.map((n) => ({ value: n, label: aliasLabel(n) }));
-  const have = new Set(aliases);
-  for (const id of [...(i.present ?? []), ...(i.seen ?? [])]) {
-    if (!id || have.has(id)) continue;
-    have.add(id);
-    out.push({ value: id, label: isSpecificModel(id) ? modelLabel(id) : capitalise(id) });
-  }
-  return out;
-}
-
-/** Options of the CoS model select: "as set in org.yaml" (value ''), the aliases, then the specific models (seen ids and the current choice). */
-export function modelOptions(s: Settings): { value: string; label: string }[] {
-  const first = { value: '', label: t('settings.model.orgYaml', { value: nameOf(s.orgYamlModel) }) };
-  return [first, ...modelNames({ tiers: s.modelTiers, seen: s.seenModels, present: [s.model] })];
-}
-
-/** The note under the CoS model select: "Pinned for this org: Opus 5.5" for a specific model, else where the value comes from. */
-export function modelSourceNote(s: Settings): string {
-  return isSpecificModel(s.model) ? t('settings.source.model.pinned', { value: modelLabel(s.model) }) : t(`settings.source.model.${s.cosModelSource}`);
+/** The note under the CoS model setting: "Pinned for this org: <the model's reported name>" for a specific model, else where the value comes from. */
+export function modelSourceNote(s: Settings, name: string): string {
+  return isSpecificModel(s.model) ? t('settings.source.model.pinned', { value: name }) : t(`settings.source.model.${s.cosModelSource}`);
 }
 
 /** Thread header text: the model and effort the chat runs on. Empty when unknown. */
@@ -308,60 +283,11 @@ export function runLabel(model: string | null | undefined, effort: string | unde
   return model ? t('thread.run', { model, effort }) : t('thread.run.default', { effort });
 }
 
-const EFFORT_LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-
-const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** How a model name reads: a specific id as "Opus 5.5", an alias as "Opus", nothing as the Claude Code default. */
-const nameOf = (m: string | null | undefined): string => (m ? (isSpecificModel(m) ? modelLabel(m) : capitalise(m)) : t('settings.model.cliDefault'));
-
-/**
- * The model a chat shows: the resolved id of its running process when it matches what the chat wants (the alias's tier, the pinned id, or
- * anything when the Claude Code default is wanted), else the wanted name. `full` is the id for the tooltip (null when only an alias is known).
- */
-export function chatModelFace(i: { choice: string | null | undefined; defaultModel: string | null; resolved?: string | null }): { name: string; full: string | null } {
-  const wanted = i.choice || i.defaultModel;
-  if (isSpecificModel(wanted)) return { name: modelLabel(wanted), full: wanted };
-  const tier = tierOf(wanted);
-  if (i.resolved && (!wanted || (tier && tierOf(i.resolved) === tier))) return { name: modelLabel(i.resolved), full: i.resolved };
-  return { name: nameOf(wanted), full: null };
-}
-
-/** What the footer shows for the chat's model: "Model: Opus 5.5" once known, else "Model: Opus"; also when the chat follows the org default. */
-export function chatModelShown(choice: string | null | undefined, defaultModel: string | null, resolved?: string | null): string {
-  return t('thread.model.shown', { value: chatModelFace({ choice, defaultModel, resolved }).name });
-}
-
-/** The tooltip of the footer model: the full id, or nothing while only an alias is known. */
-export function chatModelTip(choice: string | null | undefined, defaultModel: string | null, resolved?: string | null): string {
-  return chatModelFace({ choice, defaultModel, resolved }).full ?? '';
-}
-
 /** The tooltip of an assistant name: the model of that turn, "Model: Opus 5.5 (claude-opus-5-5)". Empty when unknown. */
 export function turnModelTip(model: string | undefined): string {
   if (!model) return '';
   const name = modelLabel(model);
   return t('thread.model.turn', { value: name === model ? model : `${name} (${model})` });
-}
-
-/** What the footer shows for the chat's effort: "Effort: High", also when the chat follows the org default. */
-export function chatEffortShown(choice: EffortLevel | null | undefined, defaultEffort: EffortLevel): string {
-  return t('thread.effort.shown', { value: t(`settings.effort.${choice || defaultEffort}`) });
-}
-
-/**
- * Options of a chat's model picker: the org default (value ''; "Org default (Opus)", or "Pinned for this org: Opus 5.5" for a pinned one), the
- * aliases ("Opus (latest)"), then the specific models (the chat's own choice, the ids seen in init messages, the resolved one).
- */
-export function chatModelOptions(i: { defaultModel: string | null; defaultPinned?: boolean; tiers?: string[]; current?: string | null; seen?: string[]; resolved?: string | null }): { value: string; label: string }[] {
-  const dn = nameOf(i.defaultModel);
-  const first = { value: '', label: i.defaultPinned && i.defaultModel ? t('thread.model.pinned', { value: dn }) : t('thread.model.orgDefault', { value: dn }) };
-  return [first, ...modelNames({ tiers: i.tiers, seen: i.seen, present: [i.current, i.resolved] })];
-}
-
-/** Options of a chat's effort picker: "Org default (<level>)", or "Department default, from its agent file (<level>)" (value ''), then every level. */
-export function chatEffortOptions(defaultEffort: EffortLevel, fromAgent = false): { value: string; label: string }[] {
-  return [{ value: '', label: t(fromAgent ? 'thread.effort.agentDefault' : 'thread.effort.orgDefault', { value: t(`settings.effort.${defaultEffort}`) }) }, ...EFFORT_LEVELS.map((l) => ({ value: l as string, label: t(`settings.effort.${l}`) }))];
 }
 
 export const PERMISSION_MODES: PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan'];
@@ -535,7 +461,7 @@ export function reducer(s: AppState, a: Action): AppState {
         reportPending: !!a.state.reportPending,
         ticks: nextTicks(old.ticks, a.state.messageStates),
         commands: a.state.commands ?? [],
-        ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, seenModels: a.state.seenModels, startedMode: a.state.startedMode } : {}),
+        ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, startedMode: a.state.startedMode } : {}),
         modeInEffect: a.state.modeInEffect ?? null,
         autoOffBy: a.state.autoOffBy ?? null,
         ...(a.state.resolvedModel ? { resolvedModel: a.state.resolvedModel } : {}),

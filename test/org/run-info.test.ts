@@ -104,23 +104,19 @@ describe('model and effort of a session', () => {
     expect(org.getThread('cos')).toMatchObject({ model: 'sonnet', effort: 'max', runPending: false });
   });
 
-  it('the CoS default is pinned when the org override is a specific model id; tabs keep their org.yaml model', () => {
-    expect(org.getThread('cos')?.runDefaults).toMatchObject({ model: 'opus', pinned: false });
+  it('the CoS default is the model id when the org override is a specific model id; tabs keep their org.yaml model', () => {
+    expect(org.getThread('cos')?.runDefaults).toMatchObject({ model: 'opus' });
     settings = { ...settings, model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5' };
-    expect(org.getThread('cos')).toMatchObject({ model: 'claude-opus-5-5', runDefaults: { model: 'claude-opus-5-5', pinned: true } });
+    expect(org.getThread('cos')).toMatchObject({ model: 'claude-opus-5-5', runDefaults: { model: 'claude-opus-5-5' } });
     expect(pair(argsOf('cos', null), '--model')).toBe('claude-opus-5-5');
     const tab = org.startTab('max');
-    expect(org.getThread(`tab:${tab.tabId}`)?.runDefaults).toMatchObject({ model: 'haiku', pinned: false });
+    expect(org.getThread(`tab:${tab.tabId}`)?.runDefaults).toMatchObject({ model: 'haiku' });
   });
 
   it('a chat pinned to a specific model id passes it as --model', () => {
     org.setRun('cos', { model: 'claude-sonnet-4-5-20250929' });
     expect(pair(argsOf('cos', null), '--model')).toBe('claude-sonnet-4-5-20250929');
     expect(org.getThread('cos')?.runChoice?.model).toBe('claude-sonnet-4-5-20250929');
-  });
-
-  it('the thread info lists the ids seen so far', () => {
-    expect(org.getThread('cos')?.seenModels).toEqual([]);
   });
 
   it('a department thread info shows the department model', () => {

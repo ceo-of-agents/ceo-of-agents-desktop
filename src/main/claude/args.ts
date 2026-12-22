@@ -14,8 +14,8 @@ export interface ClaudeArgsOptions {
   /** JSON for `--agents`: a user-level agent the chat cannot load itself (see hq/user-agent.ts), only when set. */
   agentsJson?: string | null;
   model?: string | null;
-  /** Reasoning effort, always passed. */
-  effort: EffortLevel;
+  /** Reasoning effort; null when the model has no effort setting (no `--effort`). */
+  effort: EffortLevel | null;
   pluginDir?: string | null;
   allowedTools: string[];
   /** Extra folders Claude Code may read (`--add-dir`), each its own argument. */
@@ -87,10 +87,10 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
   if (o.agentsJson) args.push('--agents', o.agentsJson);
   if (o.agent) args.push('--agent', o.agent);
   if (o.model) args.push('--model', o.model);
-  // Variadic as well: the `--effort` option below always follows it.
+  // Variadic as well: only options or the end of the line follow it.
   if (o.addDirs && o.addDirs.length > 0) args.push('--add-dir', ...o.addDirs);
   // Single-value flag, always pushed after the variadic --allowedTools/--disallowedTools (a `--` option follows them).
-  args.push('--effort', o.effort);
+  if (o.effort) args.push('--effort', o.effort);
   if (o.pluginDir) args.push('--plugin-dir', o.pluginDir);
   return args;
 }

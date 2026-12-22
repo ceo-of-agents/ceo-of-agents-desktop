@@ -41,6 +41,11 @@ export class ModelLists {
     return this.ask(orgId, true);
   }
 
+  /** The last list read well, without starting a reading. */
+  last(orgId: OrgId): ReportedModel[] | null {
+    return this.orgs.get(orgId)?.models ?? null;
+  }
+
   /** The install or the sign-in may have changed: the orgs already asked for are read again when it did. */
   statusChanged(): void {
     for (const orgId of this.orgs.keys()) this.ask(orgId, false);

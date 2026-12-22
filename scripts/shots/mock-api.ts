@@ -1,7 +1,7 @@
 // A full CoaApi backed by a scene (see scenes.ts). Reads return the scene's data; writes are no-ops that resolve.
 // Typed against src/shared/types.ts: a change of the contract shows up here as a type error.
 import type { AboutInfo, AppEvent, CoaApi, ConnectorsInfo, OrgChart, OrgChartLive, OrgView, PermissionRules, ThreadId, ThreadInfo } from '../../src/shared/types';
-import type { Scene } from './scenes';
+import { SAMPLE_MODELS, type Scene } from './scenes';
 import { composeDescription } from '../../src/shared/skills-edit';
 import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
@@ -116,8 +116,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     setClaudeAiConnectorOff: () => Promise.resolve({ ok: true, restart: 'done' }),
     getConnectors: (orgId) => Promise.resolve(s.connectors?.[orgId] ?? emptyConnectors),
     readDecision: () => Promise.resolve(s.decisionRecord ?? null),
-    getModels: () => Promise.resolve({ models: null, loading: false, reason: 'notReady' }),
-    retryModels: () => Promise.resolve({ models: null, loading: false, reason: 'notReady' }),
+    getModels: () => Promise.resolve(s.models ?? { models: SAMPLE_MODELS, loading: false, reason: null }),
+    retryModels: () => Promise.resolve(s.models ?? { models: SAMPLE_MODELS, loading: false, reason: null }),
     getChapters: () => Promise.resolve(s.chapters ?? { cards: [], backfillChapters: [], backfill: { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null }, dismissed: false, periods: { summaries: {}, problems: [] } }),
     estimateChapterBackfill: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
     startChapterBackfill: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),

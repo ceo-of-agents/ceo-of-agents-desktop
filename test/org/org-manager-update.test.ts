@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppEvent, PluginActionState, PluginStatus, PrereqStatus } from '../../src/shared/types';
 import type { TurnResult } from '../../src/main/org/thread';
 
-const mocks = vi.hoisted(() => ({ checkPrereqs: vi.fn(), updatePlugin: vi.fn(), installPlugin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ checkPrereqs: vi.fn(), updatePlugin: vi.fn(), installPlugin: vi.fn(), runModelList: vi.fn() }));
 vi.mock('../../src/main/system/prereqs', () => ({ checkPrereqs: mocks.checkPrereqs }));
+vi.mock('../../src/main/claude/model-list', () => ({ runModelList: mocks.runModelList }));
 vi.mock('../../src/main/system/plugin', async (orig) => ({ ...(await orig<typeof import('../../src/main/system/plugin')>()), updatePlugin: mocks.updatePlugin, installPlugin: mocks.installPlugin, fetchLatestRelease: vi.fn() }));
 
 import { OrgManager } from '../../src/main/org/org-manager';
@@ -61,6 +62,7 @@ beforeEach(async () => {
   mocks.checkPrereqs.mockReset().mockImplementation(async () => prereq(statuses[Math.min(i++, statuses.length - 1)] ?? null));
   mocks.updatePlugin.mockReset().mockResolvedValue({ ok: true, error: null });
   mocks.installPlugin.mockReset().mockResolvedValue({ ok: true, error: null });
+  mocks.runModelList.mockReset().mockResolvedValue({ ok: true, models: [] });
   manager = new OrgManager({ dataDir: path.join(root, 'data'), settings: { set: (_o: string, _h: string, p: unknown) => { setCalls.push(p); return { ...(p as object) } as never; } } as never, broker: {} as never, serverScript: 's', nodePath: 'node', emit: (e) => events.push(e), cosPollMs: 20, updateRecheckMs: 5 });
   orgId = manager.registry.add(hqDir).id;
   const fakeSession = {
@@ -89,6 +91,19 @@ afterEach(() => {
 });
 
 const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+
+describe('OrgManager models after Claude Code is updated', () => {
+  it('reads the model list again as soon as a status read finds another version', async () => {
+    manager.getModels(orgId);
+    await tick();
+    await manager.refreshPrereqs(null); // same install: no new reading
+    expect(mocks.runModelList).toHaveBeenCalledTimes(1);
+    const before = prereq(null);
+    mocks.checkPrereqs.mockResolvedValue({ ...before, claude: { ...before.claude, version: '2.0.1' } });
+    await manager.refreshPrereqs(null); // the read the updater asks for after `claude update`
+    expect(mocks.runModelList).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe('OrgManager.updateOrg', () => {
   it('two concurrent calls run the plugin update once, and a call during the CoS wait is a no-op', async () => {

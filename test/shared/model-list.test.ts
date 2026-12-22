@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isModel } from '../../src/main/settings';
 import { resolveRun } from '../../src/main/org/thread-run';
-import { modelPicker, storedEffort, storedModel, type PickerInput, type ReportedModel } from '../../src/shared/model-list';
+import { effortFor, modelPicker, storedEffort, storedModel, type PickerInput, type ReportedModel } from '../../src/shared/model-list';
 
 const ALL = ['low', 'medium', 'high', 'xhigh', 'max'];
 // Invented data in the reported shape.
@@ -85,11 +85,15 @@ describe('modelPicker rows', () => {
 
   it('falls back to the accepted aliases by plain name when there is no list', () => {
     const v = view({ models: null });
-    expect(v.rows.map((r) => r.name).slice(0, 3)).toEqual(['Opus', 'Sonnet', 'Haiku']);
+    expect(v.rows.map((r) => r.name)).toEqual(['Opus', 'Sonnet', 'Haiku', 'Fable', 'Claude Code default']);
     expect(v.rows.at(-1)).toEqual({ id: 'default', name: 'Claude Code default', isDefault: true });
     const tiers = view({ models: null, tiers: ['big', 'tiny'], orgDefault: { model: 'tiny', effort: 'high' } });
-    expect(tiers.rows).toEqual([{ id: 'big', name: 'Big' }, { id: 'tiny', name: 'Tiny', isDefault: true }]);
+    expect(tiers.rows.map((r) => r.id)).toEqual(['big', 'tiny', 'opus', 'sonnet', 'haiku', 'fable']);
+    expect(tiers.rows.filter((r) => r.isDefault).map((r) => r.id)).toEqual(['tiny']);
     expect(tiers.effort?.levels).toEqual(ALL);
+    // A tier that is also an alias is listed once, in the tiers' place.
+    expect(view({ models: null, tiers: ['sonnet', 'opus', 'sonnet'], orgDefault: { model: 'opus', effort: 'high' } }).rows.map((r) => r.id))
+      .toEqual(['sonnet', 'opus', 'haiku', 'fable']);
   });
 
   it('shows only the current model while loading', () => {
@@ -136,6 +140,21 @@ describe('modelPicker effort', () => {
     const e = effort('large', 'low')!;
     expect(storedEffort('high', e)).toBeNull();
     expect(storedEffort('low', e)).toBe('low');
+  });
+});
+
+describe('effortFor', () => {
+  it('keeps a level the model has, lowers one it has not, and gives none to a model without effort', () => {
+    expect(effortFor(LIST, 'large', 'medium')).toBe('medium');
+    expect(effortFor(LIST, 'large', 'max')).toBe('high');
+    expect(effortFor(LIST, 'claude-large-9', 'max')).toBe('high');
+    expect(effortFor(LIST, null, 'xhigh')).toBe('high');
+    expect(effortFor(LIST, 'mid[1m]', 'low')).toBe('medium');
+    expect(effortFor(LIST, 'small', 'high')).toBeNull();
+  });
+  it('keeps the level with no list or a model the list does not hold', () => {
+    expect(effortFor(null, 'large', 'max')).toBe('max');
+    expect(effortFor(LIST, 'claude-other-1', 'max')).toBe('max');
   });
 });
 

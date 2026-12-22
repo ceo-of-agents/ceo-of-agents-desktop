@@ -146,9 +146,7 @@ export interface ThreadOptions {
   emit: (e: AppEvent) => void;
   now?: () => Date;
   /** Model, effort and choice of the thread, shown in the header (the fields of ThreadState). */
-  runInfo?: () => Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels' | 'startedMode' | 'inbox'>;
-  /** Called with the resolved model id of every init message (the app remembers the ids it has seen). */
-  onModelSeen?: (model: string) => void;
+  runInfo?: () => Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'startedMode' | 'inbox'>;
   /** Every dispatch-related stream event of the live session (see ClaudeSession 'stream'). */
   onStream?: (ev: ClaudeEvent) => void;
   /** The process of this thread's live session exited, or one the thread was stopping did: what ran in it is gone. */
@@ -935,7 +933,6 @@ export class Thread {
       }
       if (model) {
         this.resolvedModel = model;
-        this.o.onModelSeen?.(model);
         this.emitState();
       }
     });
