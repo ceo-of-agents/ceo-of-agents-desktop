@@ -71,7 +71,7 @@ import { jumpToRow } from './jump-scroll';
 import { READING_OFFSET, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
 import { useTimelineShortcut } from './timeline-shortcut';
-import { stripMarkdown } from './markdown-safety';
+import { plainLines, stripMarkdown } from './markdown-safety';
 import { copyTextWithQuotes, placeQuotes, splitQuoteMarkers, type PlacedQuotes } from './quote-markers';
 import {
   activitySummary, bumpSentCount, clockTime, commandOf, commandStatus, errorAction, errorReason, groupRows, isProcessExited, lastUserText, mergeLeaving, normalizeSteps, readSentCount,
@@ -258,6 +258,8 @@ interface EntryProps {
   replyBlocked?: boolean;
   /** The message a sent quote was taken from is still in the chat (the quote jumps to it). */
   quoteSource?: boolean;
+  /** The quote this message sent, as it reads on screen (`shownQuote`); absent: as sent. */
+  quoteText?: string;
 }
 
 /** Copy and Reply of a message with text: the same two, in the same place, for both authors. */
@@ -283,6 +285,17 @@ function messageActions(entry: ThreadEntry, name: string, copyText: string, onRe
 }
 
 const noGo = (): void => undefined;
+
+/** The text of a quote of a whole message: what Reply takes when no passage is selected. */
+const wholeQuote = (e: ThreadEntry, quotes: AnsweredMessage[] | undefined): string => copyTextWithQuotes(quotableText(e.text), quotes);
+
+/**
+ * How a quote reads on screen: a reply quoted whole shows as plain text; a selected passage and the user's own words already
+ * are, and stay as they are. For display only: the message keeps the text it was sent with.
+ */
+export function shownQuote(source: ThreadEntry | undefined, quotes: AnsweredMessage[] | undefined, text: string): string {
+  return source?.kind === 'assistant' && cutQuote(wholeQuote(source, quotes)).text === text ? plainLines(text) : text;
+}
 
 /** The user messages a reply answers, as quote buttons at the top of the reply (up to two listed; more fold into "N messages"). */
 function ReplyQuote({ quotes, onGo }: { quotes: AnsweredMessage[]; onGo(id: string): void }) {
@@ -343,7 +356,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked, onReply, replyBlocked, quoteSource }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked, onReply, replyBlocked, quoteSource, quoteText }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -352,7 +365,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
     case 'user': {
       // A log from before quotes were kept on the entry has only the resume's.
       const quoted = entry.quote ?? (entry.resumeOf?.quoteText ? { entryId: entry.resumeOf.quoteEntryId, text: entry.resumeOf.quoteText } : null);
-      const sentQuote = quoted ? <SentQuote entryId={quoted.entryId} text={quoted.text} onGo={quoteSource === false ? undefined : onGo} /> : null;
+      const sentQuote = quoted ? <SentQuote entryId={quoted.entryId} text={quoteText ?? quoted.text} onGo={quoteSource === false ? undefined : onGo} /> : null;
       const hasAbove = !!sentQuote || (entry.images?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0;
       return (
         <ChatMessage
@@ -484,6 +497,8 @@ interface MessageListProps {
   entryIds: Set<string>;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
+  /** How the quote of a sent message reads (`shownQuote` over the thread). */
+  quoteShown(sourceId: string, text: string): string;
   /** Go to a message a reply quotes (scroll to it and highlight it). */
   onGo(id: string): void;
   /** The entry shown highlighted (a quote led to it), and the last request to scroll to one (a new nonce each click). */
@@ -532,6 +547,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered, p.canContinue) : null;
   const starts = ch?.starts.get(r.entry.id);
   const sourceId = r.entry.quote?.entryId ?? r.entry.resumeOf?.quoteEntryId;
+  const sentText = r.entry.quote?.text ?? r.entry.resumeOf?.quoteText;
   const fresh = p.isFresh(r.entry.id);
   return (
     <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} data-fresh={fresh} tabIndex={-1}>
@@ -551,6 +567,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onReply={p.onReply}
         replyBlocked={p.replyBlocked}
         quoteSource={sourceId ? p.entryIds.has(sourceId) : undefined}
+        quoteText={sourceId && sentText ? p.quoteShown(sourceId, sentText) : undefined}
         tick={r.entry.kind === 'user' ? p.ticks?.[r.entry.id] : undefined}
         canWithdraw={p.canWithdraw}
         onWithdraw={p.onWithdraw}
@@ -1088,7 +1105,7 @@ export function ThreadView(p: Props) {
     if (!e || !canWrite) return;
     // The passage selected in this message, when there is one, else the whole message.
     const passage = sel.selection?.entryId === entryId ? sel.selection.text : '';
-    const { text, cut } = cutQuote(passage || copyTextWithQuotes(quotableText(e.text), quotes.get(e.id)));
+    const { text, cut } = cutQuote(passage || wholeQuote(e, quotes.get(e.id)));
     if (!text) return;
     applyQuote({ entryId, author: e.author || speaker, time: e.time, text, own: e.kind === 'user', ...(cut ? { cut: true } : {}), ...(passage ? { selection: true } : {}) });
   };
@@ -1118,6 +1135,7 @@ export function ThreadView(p: Props) {
     };
   }, [canReplyToSelection]);
   const entryIds = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
+  const quoteShown = useCallback((id: string, text: string) => shownQuote(entries.find((e) => e.id === id), quotes.get(id), text), [entries, quotes]);
   // A requirement fails (the banner is up): typing stays possible, sending waits.
   const sendPaused = !!p.sendPaused;
   const hasAttachments = imgs.length > 0 || fls.length > 0;
@@ -1337,7 +1355,7 @@ export function ThreadView(p: Props) {
   if (quoted) {
     const label = quoted.own ? t('composer.quote.own') : t('composer.quote.from', { name: quoted.author });
     // The chip shows two lines: blank ones between paragraphs would take one of them.
-    const shown = quoted.text.replace(/\n\s*\n/g, '\n');
+    const shown = quoteShown(quoted.entryId, quoted.text).replace(/\n\s*\n/g, '\n');
     resumeChips.push({
       id: 'quote',
       kind: 'quote',
@@ -1446,6 +1464,7 @@ export function ThreadView(p: Props) {
               replyBlocked={!canWrite}
               entryIds={entryIds}
               quotes={quotes}
+              quoteShown={quoteShown}
               onGo={onGo}
               flashId={flashId}
               reveal={reveal}

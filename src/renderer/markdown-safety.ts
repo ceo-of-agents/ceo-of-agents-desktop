@@ -47,3 +47,26 @@ export function stripMarkdown(text: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+/**
+ * A whole Markdown message as plain text, line by line, for showing it quoted: the lines stay, the markers go. Code, in a
+ * fence or between backticks, stays as written.
+ */
+export function plainLines(text: string): string {
+  let fenced = false;
+  const lines = text.split(/\r?\n/).flatMap((line) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return [];
+    }
+    if (fenced) return [line];
+    // The rule under a table's header.
+    if (/^\s*\|[\s:|-]*$/.test(line)) return [];
+    const code: string[] = [];
+    const held = line.replace(/`([^`]+)`/g, (_m, c: string) => `\u0000${code.push(c) - 1}\u0000`);
+    const cells = /^\s*\|/.test(held) ? held.replace(/^\s*\||\|\s*$/g, '') : held;
+    // eslint-disable-next-line no-control-regex
+    return [stripMarkdown(cells).replace(/\u0000(\d+)\u0000/g, (_m, i: string) => code[Number(i)])];
+  });
+  return lines.join('\n').trim();
+}
