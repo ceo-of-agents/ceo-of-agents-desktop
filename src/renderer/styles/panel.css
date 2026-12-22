@@ -1,9 +1,5 @@
 /* Side panel (5.8 to 5.11), waiting cards (5.9), the prerequisite banner (5.14). */
 
-/* ---------- the prerequisite banner's rows (5.14): its command box and buttons ---------- */
-.check-actions { display: flex; gap: var(--sp-3); }
-.req-command { display: block; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-s); font-size: var(--fs-meta); overflow-wrap: anywhere; user-select: all; }
-
 /* ---------- loading an org (7): room around the package's skeleton shapes ---------- */
 .loading-slot { padding: var(--space-24) 0; }
 .loading-side { padding: var(--space-8) var(--space-16) var(--space-24); }
@@ -27,6 +23,9 @@
 
 
 /* A check that passed before fails again: one quiet banner over the org's normal view (PrereqBanner.tsx). */
-.prereq-banner { flex: none; display: flex; flex-direction: column; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-4) var(--sp-6); background: var(--bg); border-bottom: 1px solid var(--status-attention); font-size: var(--fs-ui); line-height: var(--lh-ui); }
-.prereq-banner .pb-title { font-weight: 600; }
-.prereq-banner .pb-row { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; max-width: 640px; }
+.prereq-banner { flex: none; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6); }
+
+/* Claude Code update: spacing around the package's popover body and About row. */
+.claude-manual { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
+.claude-manual-text { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.claude-about { display: flex; flex-direction: column; gap: var(--sp-3); }

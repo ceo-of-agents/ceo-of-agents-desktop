@@ -1,6 +1,7 @@
 // Pure logic of the renderer: helpers and the reducer that folds main-process events into one state.
 import type {
   AppUpdateStatus,
+  ClaudeUpdateStatus,
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
   EffortLevel, PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
 } from '../shared/types';
@@ -444,6 +445,8 @@ export interface AppState {
   usage: PlanUsage | null;
   /** The app's own update status (app-wide), null before it is read. */
   appUpdate: AppUpdateStatus | null;
+  /** The update of Claude Code itself (app-wide), null before it is read. */
+  claudeUpdate: ClaudeUpdateStatus | null;
   notices: Notice[];
   nextNoticeId: number;
 }
@@ -468,6 +471,7 @@ export const initialState: AppState = {
   signIn: { running: false, url: null, error: null },
   usage: null,
   appUpdate: null,
+  claudeUpdate: null,
   notices: [],
   nextNoticeId: 1,
 };
@@ -555,6 +559,8 @@ export function reducer(s: AppState, a: Action): AppState {
     }
     case 'app-update':
       return { ...s, appUpdate: a.status };
+    case 'claude-update':
+      return { ...s, claudeUpdate: a.status };
     case 'plugin-action':
       return patchOrg(s, a.orgId, { pluginAction: a.state });
     case 'health':

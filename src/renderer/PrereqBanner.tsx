@@ -1,18 +1,21 @@
+import { Banner, PrereqBanner as ShellPrereqBanner, type PrereqCheck } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import { api } from './api';
-import { CommandFix } from './CommandFix';
+import { useClaudeUpdateRun } from './claude-update-run';
+import { commandBox, Details, OpenLinks } from './command-box';
 import { gitFixCommand } from './git-fix';
 import { prereqChecks } from './logic';
 import { isWindows } from './platform';
 import { requirementRows } from './requirements-logic';
-import { Button } from './ui/Button';
 
 interface Props {
   orgId: string;
   prereq: PrereqStatus;
   signIn: SignInState;
   pluginAction: PluginActionState | null;
+  /** Claude Code is being updated from somewhere else (the top bar, Settings). */
+  updateRunning?: boolean;
   onRecheck(): void;
 }
 
@@ -20,49 +23,49 @@ interface Props {
  * Shown at the top of an org whose checks passed before and now fail: the org stays in view, sending is paused.
  * Each failing check says the same thing as the Get ready screen (same row builder).
  */
-export function PrereqBanner({ orgId, prereq, signIn, pluginAction, onRecheck }: Props) {
+export function PrereqBanner({ orgId, prereq, signIn, pluginAction, updateRunning, onRecheck }: Props) {
+  const update = useClaudeUpdateRun(onRecheck);
+  const windows = isWindows();
   const failing = new Set<string>(prereqChecks(prereq).filter((c) => c.ok === false).map((c) => c.id));
-  const rows = requirementRows({ prereq, signIn, pluginAction, rechecking: false, windows: isWindows() }).filter((r) => failing.has(r.id));
+  const rows = requirementRows({ prereq, signIn, pluginAction, rechecking: false, windows }).filter((r) => failing.has(r.id));
+  const checks: PrereqCheck[] = rows.map((r) => {
+    const gitCommand = r.id === 'git' ? gitFixCommand(prereq.git) : null;
+    const command = gitCommand ?? (r.id === 'claude' ? r.update?.command ?? null : null);
+    const check: PrereqCheck = {
+      id: r.id,
+      text: t(r.textKey, r.textVars),
+      command: command ? commandBox(command, windows) : undefined,
+      linkLabel: r.link ? t(r.link.labelKey) : undefined,
+      linkHref: r.link?.url,
+    };
+    if (r.canRun) {
+      return { ...check, actionLabel: t('req.claude.updateForMe'), actionLoadingLabel: t('req.claude.updating'), actionLoading: update.updating || updateRunning, onAction: update.run };
+    }
+    if (r.id === 'signin' && !signIn.running) {
+      return { ...check, actionLabel: t(signIn.error ? 'prereq.signIn.again' : 'prereq.signIn'), onAction: () => void api().signIn() };
+    }
+    if (r.id === 'plugin' && prereq.plugin && prereq.plugin.state !== 'ok') {
+      return {
+        ...check,
+        actionLabel: t('prereq.plugin.install'),
+        actionLoadingLabel: t('prereq.plugin.installing'),
+        actionLoading: !!pluginAction?.running && pluginAction.action === 'install',
+        onAction: () => void api().installPlugin(orgId),
+      };
+    }
+    return check;
+  });
   return (
-    <div className="prereq-banner" role="alert">
-      <div className="pb-title">{t('prereq.banner.title')}</div>
-      {rows.map((r) => {
-        const gitCommand = r.id === 'git' ? gitFixCommand(prereq.git) : null;
-        const command = gitCommand ?? (r.id === 'claude' ? r.update?.command ?? null : null);
-        return (
-          <div className="pb-row" key={r.id}>
-            <div>{t(r.textKey, r.textVars)}</div>
-            {command && <CommandFix command={command} />}
-            {r.id === 'signin' && !signIn.running && (
-              <div className="check-actions">
-                <Button variant="primary" small onClick={() => void api().signIn()}>{t(signIn.error ? 'prereq.signIn.again' : 'prereq.signIn')}</Button>
-              </div>
-            )}
-            {r.id === 'plugin' && prereq.plugin && prereq.plugin.state !== 'ok' && (
-              <div className="check-actions">
-                <Button variant="primary" small loading={!!pluginAction?.running && pluginAction.action === 'install'} loadingLabel={t('prereq.plugin.installing')} onClick={() => void api().installPlugin(orgId)}>
-                  {t('prereq.plugin.install')}
-                </Button>
-              </div>
-            )}
-            {r.link && (
-              <a
-                href={r.link.url}
-                className="link"
-                onClick={(e) => {
-                  e.preventDefault();
-                  void api().openExternal(r.link?.url as string);
-                }}
-              >
-                {t(r.link.labelKey)}
-              </a>
-            )}
-          </div>
-        );
-      })}
-      <div className="check-actions">
-        <Button small onClick={onRecheck}>{t('prereq.checkAgain')}</Button>
+    <OpenLinks>
+      <div className="prereq-banner">
+        <ShellPrereqBanner title={t('prereq.banner.title')} checks={checks} checkAgainLabel={t('prereq.checkAgain')} onCheckAgain={onRecheck} />
+        {update.failure && failing.has('claude') && (
+          <>
+            <Banner tone="danger" role="alert">{update.failure.error}</Banner>
+            {update.failure.detail ? <Details detail={update.failure.detail} /> : null}
+          </>
+        )}
       </div>
-    </div>
+    </OpenLinks>
   );
 }

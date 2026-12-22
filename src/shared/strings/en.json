@@ -567,7 +567,7 @@
   "settings.about.hq": "hq folder",
   "settings.about.unknown": "Unknown",
   "settings.tryAgain": "Try again",
-  "settings.about.note": "Read-only. Versions come from the last check, nothing is fetched here.",
+  "settings.about.note": "Versions come from the last check.",
   "settings.about.loading": "Loading…",
   "thread.model.orgDefault": "Org default ({value})",
   "thread.model.pinned": "Pinned for this org: {value}",
@@ -2424,5 +2424,6 @@
   "claudeUpdate.reason.unchanged": "the version did not change (still {current})",
   "claudeUpdate.reason.older": "the installed version went back to {version}",
   "claudeUpdate.reason.unreadable": "the new version could not be read",
-  "claudeUpdate.reason.outOfRange": "the installed version is now {version}, which this app does not support"
+  "claudeUpdate.reason.outOfRange": "the installed version is now {version}, which this app does not support",
+  "claudeUpdate.reason.offline": "the newest version could not be read. Check your connection and try again."
 }

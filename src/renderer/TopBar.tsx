@@ -10,9 +10,11 @@ import {
   type PluginStatus as ShellPluginStatus,
   type UsageTone,
 } from '@ceo-of-agents/design-system';
-import type { AppUpdateStatus, HealthStatus, PlanUsage, PluginActionState, PluginStatus } from '../shared/types';
+import type { AppUpdateStatus, ClaudeUpdateStatus, HealthStatus, PlanUsage, PluginActionState, PluginStatus } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
+import { ClaudeManualUpdate } from './ClaudeManualUpdate';
+import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { usageView } from './usage-view';
@@ -259,6 +261,17 @@ function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
   return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick: () => void api().updateApp() };
 }
 
+/** Claude Code's update in the same slot, for an install the app can update. */
+function claudeUpdateProps(bar: ClaudeUpdateView['bar'], status: ClaudeUpdateStatus | null): AppUpdate | undefined {
+  if (!status) return undefined;
+  const onClick = () => void api().updateClaude().catch(() => undefined);
+  // As for the app's own update: the status text is what shows (and is announced), the busy button draws only its spinner.
+  if (bar === 'running') return { state: 'downloading', label: t('claudeUpdate.running'), text: t('claudeUpdate.running') };
+  if (bar === 'failed') return { state: 'error', text: t('claudeUpdate.failed'), label: t('claudeUpdate.retry'), onClick };
+  if (bar === 'update') return { state: 'available', label: t('claudeUpdate.action'), tooltip: t('claudeUpdate.available', { latest: status.latest ?? '', current: status.current ?? '' }), onClick };
+  return undefined;
+}
+
 interface Props {
   orgId: string;
   name: string;
@@ -266,6 +279,8 @@ interface Props {
   plugin: PluginStatus | null;
   /** The app's own update (app-wide), null until read. */
   appUpdate: AppUpdateStatus | null;
+  /** The update of Claude Code itself; it shows only when the app's own shows nothing. */
+  claudeUpdate?: ClaudeUpdateStatus | null;
   pluginAction: PluginActionState | null;
   /** App-wide plan usage, null when not known yet. */
   usage: PlanUsage | null;
@@ -300,17 +315,25 @@ export function LoadingTopBar({ name }: { name?: string }) {
 }
 
 /** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
-export function TopBar({ orgId, name, health, plugin, appUpdate, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart }: Props) {
+export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart }: Props) {
   const [healthOpen, setHealthOpen] = useState(false);
   const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen);
   const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
+  // One update at a time: the app's own comes first, it can change which Claude Code versions are supported.
+  const ownUpdate = appUpdateProps(appUpdate);
+  const claudeBar = ownUpdate ? null : claudeUpdateView(claudeUpdate).bar;
   return (
     <ShellTopBar
       windowButtonsInset={isMac()}
       orgName={stripMarkdown(name)}
       plugin={pluginProps}
-      appUpdate={appUpdateProps(appUpdate)}
-      usage={<Usage usage={usage} />}
+      appUpdate={ownUpdate ?? claudeUpdateProps(claudeBar, claudeUpdate)}
+      usage={
+        <>
+          {claudeBar === 'manual' && claudeUpdate && <ClaudeManualUpdate status={claudeUpdate} />}
+          <Usage usage={usage} />
+        </>
+      }
       health={healthProps ? <HealthPopover {...healthProps} /> : undefined}
       orgChart={{ label: t('orgchart.open'), icon: <Icon name="org-chart" size={16} />, pressed: chartOpen, onClick: onToggleChart }}
       sidePanel={{

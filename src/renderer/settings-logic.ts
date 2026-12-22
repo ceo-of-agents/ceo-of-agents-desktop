@@ -1,5 +1,5 @@
 // Pure helpers of the Settings window: the About rows and the connector messages (the section list's keys belong to the design system's tabs).
-import type { AboutInfo, AvailableConnector, ConnectorDepartment, OrgIconResult, Settings, SettingsPatch } from '../shared/types';
+import type { AboutInfo, AvailableConnector, ConnectorDepartment, OrgIconResult, Settings, SettingsPatch, ClaudeUpdateStatus } from '../shared/types';
 import { t } from '../shared/strings';
 
 export interface AboutRow {
@@ -23,7 +23,6 @@ export function aboutRows(a: AboutInfo): AboutRow[] {
   const row = (key: string, label: string, v: string | null): AboutRow => ({ key, label: t(label), value: v ?? t('settings.about.unknown'), known: v !== null, mono: true });
   return [
     row('app', 'settings.about.app', a.appVersion),
-    row('claude', 'settings.about.claude', a.claudeVersion),
     row('claudeRange', 'settings.about.claudeRange', a.claudeRange),
     row('pluginInstalled', 'settings.about.pluginInstalled', a.pluginInstalled),
     row('pluginLatest', 'settings.about.pluginLatest', a.pluginLatest),
@@ -110,6 +109,8 @@ export interface SectionProps {
   /** The org's chief of staff, by name (connector requests go to it). */
   cosName: string;
   settings: Settings | null;
+  /** The update of Claude Code itself (app-wide), read by About. */
+  claudeUpdate?: ClaudeUpdateStatus | null;
   /** A change was made that reaches the org's chats only after "Apply now". */
   pending: boolean;
   applying: boolean;
