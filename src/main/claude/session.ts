@@ -4,6 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawnProcess, type Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { StreamParser, type ClaudeEvent } from './stream';
+import { outcomeOf } from './result-outcome';
 import type { DocumentAttachment, ImageAttachment } from '../../shared/types';
 import type { RateLimitInfo } from '../../shared/usage';
 
@@ -31,6 +32,10 @@ export interface TurnEnd {
   uuids: string[];
   /** The turn failed on a usage limit (HTTP 429, or the last `rate_limit_event` said `rejected`). Absent otherwise. */
   limit?: LimitStop;
+  /** The turn failed and there is no error text to show: say this in the app's own words. */
+  stopped?: 'maxTurns' | 'unfinished';
+  /** The turn ended with its answer, but Claude Code marked it because some actions did not run. */
+  actionsNotRun?: true;
 }
 
 /** Which limit stopped a turn and when it resets (each null when Claude Code did not say). */
@@ -125,13 +130,15 @@ export class ClaudeSession extends EventEmitter {
   /** A tool ran since the last text: the next text starts a new paragraph. */
   private needSep = false;
   private blocks: string[] = [];
+  /** `blocks` without the synthetic messages: what the model itself wrote. */
+  private modelBlocks: string[] = [];
   /**
    * The messages written and not answered yet, in write order: each one's uuid (sent with it) and the last
    * `command_lifecycle` state seen for it (`queued`, `started`, `completed`; null before any).
    */
   private pending: Array<{ uuid: string; state: string | null }> = [];
   /** A result not yet known to be the message's own or an aside (see `HOLD_MS`). */
-  private held: { text: string; isError: boolean; resultText: string; limit?: LimitStop; empty: boolean; seq: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private held: (Omit<TurnEnd, 'uuids'> & { empty: boolean; seq: number; timer: ReturnType<typeof setTimeout> }) | null = null;
   /** Counts stream events, so the hold can tell whether anything happened since it began. */
   private seq = 0;
   /** A turn is running on the stream: an init arrived after the last result. */
@@ -342,6 +349,7 @@ export class ClaudeSession extends EventEmitter {
   private resetText(): void {
     this.deltas = [];
     this.blocks = [];
+    this.modelBlocks = [];
     this.needSep = false;
   }
 
@@ -425,7 +433,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}) }, msgs);
+    this.endTurn({ text: h.text, isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -532,6 +540,7 @@ export class ClaudeSession extends EventEmitter {
         case 'assistant-text':
           this.cancelEmptyHeld();
           this.blocks.push(ev.text);
+          if (!ev.synthetic) this.modelBlocks.push(ev.text);
           break;
         case 'sub-activity':
         case 'task-started':
@@ -613,9 +622,13 @@ export class ClaudeSession extends EventEmitter {
           if (ev.contextTokens !== null) this.emit('context', ev.contextTokens);
           if (ev.sessionId) this._sessionId = ev.sessionId;
           const text = this.collected();
+          const outcome = outcomeOf(ev, this.modelBlocks);
           this.resetText();
-          const r: Omit<TurnEnd, 'uuids'> = { text, isError: ev.isError, resultText: ev.text };
-          const limit = ev.isError ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
+          const failed = outcome !== 'ok' && outcome !== 'answered';
+          const r: Omit<TurnEnd, 'uuids'> = { text, isError: failed, resultText: ev.text };
+          if (outcome === 'maxTurns' || outcome === 'unfinished') r.stopped = outcome;
+          if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
+          const limit = failed ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
           if (limit) r.limit = limit;
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
@@ -624,7 +637,7 @@ export class ClaudeSession extends EventEmitter {
             break;
           }
           // An empty result of no model call (a leftover notice on --resume) answers nothing that was only started.
-          const noModelCall = !ev.isError && !text && !ev.text && ev.numTurns === 0;
+          const noModelCall = !failed && !text && !ev.text && ev.numTurns === 0;
           // The messages Claude Code started or finished (an absorbed message completes before the result) are answered.
           const taken = this.takenBy(noModelCall);
           if (taken.length > 0) {
