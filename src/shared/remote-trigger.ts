@@ -71,11 +71,11 @@ function capped(s: string, max: number): Shown {
 }
 
 /** A one-line value: newlines and runs of space collapse to one space. */
-function line(s: string, max: number): Shown {
+export function line(s: string, max: number): Shown {
   return capped(s.replace(/\s+/g, ' ').replace(HIDDEN, '').trim(), max);
 }
 
-function multiline(s: string, max: number): Shown {
+export function multiline(s: string, max: number): Shown {
   const clean = s.replace(/\r\n?|\u2028|\u2029/g, '\n').replace(HIDDEN, (c) => (c === '\n' || c === '\t' ? c : ''));
   return capped(clean, max);
 }
@@ -203,6 +203,9 @@ function repository(r: Reader, url: string): string {
   return parsed.host === 'github.com' && path.split('/').length === 2 ? path : `${parsed.host}/${path}`;
 }
 
+/** The repository of a clone address as the app names it (see `repository`), for readers that report nothing unread. */
+export const repositoryName = (url: string): string => repository(new Reader(), url);
+
 function repositories(r: Reader, context: Obj): ShownList | undefined {
   if (!has(context, 'sources')) return undefined;
   const sources = context.sources;
@@ -258,7 +261,7 @@ function instructions(r: Reader, ccr: Obj): Shown | undefined {
 }
 
 /** A date and time with its zone (RFC 3339), or null. A day that does not exist is not rolled over to the next month. */
-function moment(raw: string): Date | null {
+export function moment(raw: string): Date | null {
   const m = /^(\d{4})-(\d\d)-(\d\d)[Tt ](\d\d):(\d\d)(?::(\d\d)(?:\.\d+)?)?(?:[Zz]|[+-]\d\d:\d\d)$/.exec(raw.trim());
   if (!m) return null;
   const [, y, mo, d, h, mi, s] = m.map(Number);

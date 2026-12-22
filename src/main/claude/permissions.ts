@@ -82,6 +82,11 @@ export interface RegisterOptions {
   cwd: string;
   /** No "Always allow" proposal for this thread's requests (rule ''): the setup wizard must leave no settings.local.json behind. */
   noRule?: boolean;
+  /**
+   * A fixed policy for a process no user watches: it answers every request of this registration at once. Such a request is
+   * never shown, emits nothing and never uses a remembered approval; deny rules still win. A policy that throws denies.
+   */
+  decide?: (toolName: string, input: unknown) => 'allow' | 'deny';
 }
 
 export interface BrokerRequest {
@@ -100,6 +105,7 @@ interface Pending extends BrokerRequest {
 
 const DENY_MESSAGE = 'The user denied this in the app.';
 const QUESTION_DENY_MESSAGE = 'The user chose not to answer the questions.';
+const POLICY_DENY_MESSAGE = 'The app did not ask for this call.';
 const CANCEL_MESSAGE = 'The app cancelled this request to apply new settings. Ask again if it is still needed.';
 
 export interface BrokerOptions {
@@ -110,7 +116,7 @@ export interface BrokerOptions {
 export class PermissionBroker extends EventEmitter {
   private server: net.Server | null = null;
   private socketPath = '';
-  private threads = new Map<string, { token: string; cwd: string; noRule: boolean }>();
+  private threads = new Map<string, { token: string; cwd: string; noRule: boolean; decide?: RegisterOptions['decide'] }>();
   private tokens = new Map<string, string>(); // token -> threadKey
   /** Requests approved with "Always allow" in this run, by cwd. Only an exact repeat (same tool, deep-equal input) skips the prompt. */
   private approved = new Map<string, Array<{ toolName: string; input: unknown; rule: string }>>();
@@ -148,7 +154,7 @@ export class PermissionBroker extends EventEmitter {
     const old = this.threads.get(threadKey);
     if (old) this.tokens.delete(old.token);
     const token = randomBytes(24).toString('hex');
-    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule });
+    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule, decide: opts.decide });
     this.tokens.set(token, threadKey);
     return JSON.stringify({
       mcpServers: {
@@ -328,6 +334,16 @@ export class PermissionBroker extends EventEmitter {
     const denied = isDenied(denyRules, toolName, input, thread.cwd);
     if (denied) {
       reply({ behavior: 'deny', message: `Blocked by the deny rule ${denied}.` });
+      return;
+    }
+    if (thread.decide) {
+      let verdict: 'allow' | 'deny' = 'deny';
+      try {
+        verdict = thread.decide(toolName, input);
+      } catch {
+        // denied
+      }
+      reply(verdict === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: POLICY_DENY_MESSAGE });
       return;
     }
     // Claude Code only asks for what its own rules do not allow. The one thing allowed here without a prompt is an

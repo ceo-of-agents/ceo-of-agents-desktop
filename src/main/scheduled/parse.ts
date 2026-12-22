@@ -1,0 +1,187 @@
+// The raw result text of a `RemoteTrigger` `list` or `get` as typed data. Pure: no I/O.
+// The exact JSON shape is not documented: the plausible forms are accepted, unknown fields are ignored, a missing fact stays
+// undefined, and an answer that cannot be read is a failure, never an empty list.
+import { line, MAX_INSTRUCTIONS, moment, multiline, repositoryName } from '../../shared/remote-trigger';
+import type { ScheduledRun, ScheduledTask } from '../../shared/scheduled';
+
+const MAX_NAME = 200;
+const MAX_ID = 100;
+const MAX_WORD = 100;
+const MAX_ITEM = 200;
+const MAX_ITEMS = 50;
+const MAX_URL = 500;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const obj = (v: unknown): Obj => (isObj(v) ? v : {});
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+const oneLine = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? line(v, max).text || undefined : undefined);
+/** An id as it can be sent back: anything else is not an id. */
+export const isTaskId = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_ID && /^[A-Za-z0-9_.:-]+$/.test(v);
+/** A date and time with its zone, kept as written. */
+const time = (v: unknown): string | undefined => (typeof v === 'string' && moment(v) ? v.trim() : undefined);
+const first = <T>(...values: Array<T | undefined>): T | undefined => values.find((v) => v !== undefined);
+
+function claudeUrl(v: unknown): string | undefined {
+  if (typeof v !== 'string' || v.length > MAX_URL) return undefined;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && u.hostname === 'claude.ai' && !u.username && !u.password ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function lastRun(task: Obj): ScheduledRun | undefined {
+  const run = obj(task.last_run);
+  const out: ScheduledRun = {
+    startedAt: first(time(run.started_at), time(run.start), time(run.fired_at), time(task.last_run_at), time(task.last_fired_at)),
+    finishedAt: first(time(run.finished_at), time(run.finish), time(run.ended_at)),
+    status: first(oneLine(run.status, MAX_WORD), oneLine(task.last_run_status, MAX_WORD)),
+    url: first(claudeUrl(run.url), claudeUrl(run.session_url)),
+  };
+  return Object.values(out).some((v) => v !== undefined) ? out : undefined;
+}
+
+function connectorNames(v: unknown): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.slice(0, MAX_ITEMS).map((entry) => {
+    const c = obj(entry);
+    let host: string | undefined;
+    try {
+      host = typeof c.url === 'string' ? new URL(c.url).host || undefined : undefined;
+    } catch {
+      host = undefined;
+    }
+    // Never dropped: a connector with nothing readable keeps its place, with an empty name.
+    return first(oneLine(entry, MAX_ITEM), oneLine(c.name, MAX_ITEM), oneLine(host, MAX_ITEM), oneLine(c.connector_uuid, MAX_ITEM)) ?? '';
+  });
+}
+
+function repositoriesOf(context: Obj): string[] | undefined {
+  if (!Array.isArray(context.sources)) return undefined;
+  const urls = context.sources.map((s) => obj(obj(s).git_repository).url).filter((u): u is string => typeof u === 'string');
+  return urls.slice(0, MAX_ITEMS).map((u) => line(repositoryName(u), MAX_ITEM).text);
+}
+
+function instructionsOf(task: Obj, ccr: Obj): { text: string; cut: boolean } | undefined {
+  const parts: string[] = [];
+  for (const event of arr(ccr.events)) {
+    const content = obj(obj(obj(event).data).message).content;
+    if (typeof content === 'string') parts.push(content);
+    else for (const block of arr(content)) if (obj(block).type === 'text' && typeof obj(block).text === 'string') parts.push(obj(block).text as string);
+  }
+  const plain = [task.instructions, task.prompt].find((v): v is string => typeof v === 'string');
+  if (parts.length === 0 && plain !== undefined) parts.push(plain);
+  return parts.length > 0 ? multiline(parts.join('\n\n'), MAX_INSTRUCTIONS) : undefined;
+}
+
+/** One task, or null when it has no usable id. */
+function taskOf(v: unknown): ScheduledTask | null {
+  if (!isObj(v)) return null;
+  const id = first(v.id, v.trigger_id);
+  if (!isTaskId(id)) return null;
+  const schedule = obj(v.schedule);
+  const ccr = obj(obj(v.job_config).ccr);
+  const context = obj(ccr.session_context);
+  const instructions = instructionsOf(v, ccr);
+  const enabled = typeof v.enabled === 'boolean' ? v.enabled : undefined;
+  const out: ScheduledTask = {
+    id,
+    name: oneLine(v.name, MAX_NAME),
+    instructions: instructions?.text,
+    instructionsCut: instructions?.cut || undefined,
+    cron: first(oneLine(v.cron_expression, MAX_ITEM), oneLine(schedule.cron_expression, MAX_ITEM)),
+    once: first(time(v.run_once_at), time(schedule.run_once_at)),
+    enabled,
+    // A task that is off can still carry a next time: it will not run then.
+    nextRun: enabled === true ? time(v.next_run_at) : undefined,
+    lastRun: lastRun(v),
+    connectors: first(connectorNames(v.mcp_connections), connectorNames(ccr.mcp_connections)),
+    repositories: repositoriesOf(context),
+    endedReason: oneLine(v.ended_reason, MAX_WORD),
+    kind: oneLine(v.created_kind, MAX_WORD),
+  };
+  for (const k of Object.keys(out) as Array<keyof ScheduledTask>) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+/** The end (exclusive) of the object or array that starts at `from`, or -1 when it never closes. */
+function closing(text: string, from: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+
+/** The HTTP status of a leading status line (`HTTP 200`), or null. */
+export function statusOf(raw: string): number | null {
+  const m = /^\s*HTTP(?:\/[\d.]+)?\s+(\d{3})\b/.exec(raw);
+  return m ? Number(m[1]) : null;
+}
+
+/** The JSON at the start of the answer (after an optional status line) and the text after it; null when there is none. */
+function body(raw: string): { value: unknown; after: string } | null {
+  const status = statusOf(raw);
+  if (status !== null && (status < 200 || status > 299)) return null;
+  const text = (status === null ? raw : raw.replace(/^\s*HTTP[^\n]*\n?/, '')).trim();
+  // Never searched for further in: an inner object of a cut answer must not pass for the answer.
+  if (!text.startsWith('{') && !text.startsWith('[')) return null;
+  const end = closing(text, 0);
+  if (end < 0) return null;
+  try {
+    return { value: JSON.parse(text.slice(0, end)), after: text.slice(end) };
+  } catch {
+    return null;
+  }
+}
+
+export interface Page {
+  tasks: ScheduledTask[];
+  unreadable: number;
+  /** The cursor of the next page, as given. */
+  nextCursor?: string;
+  /** There is a later page, whether or not a cursor for it was given. */
+  more: boolean;
+}
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; reason: 'badOutput' };
+const BAD = { ok: false, reason: 'badOutput' } as const;
+
+export function parseList(raw: string): Parsed<Page> {
+  const read = body(raw);
+  if (!read) return BAD;
+  const o = obj(read.value);
+  const entries = [read.value, o.data, o.triggers].find((v): v is unknown[] => Array.isArray(v));
+  if (!entries) return BAD;
+  const tasks: ScheduledTask[] = [];
+  let unreadable = 0;
+  for (const e of entries) {
+    const task = taskOf(e);
+    if (task) tasks.push(task);
+    else unreadable++;
+  }
+  if (entries.length > 0 && tasks.length === 0) return BAD;
+  const nextCursor = typeof o.next_cursor === 'string' && o.next_cursor ? o.next_cursor : undefined;
+  // Claude Code adds a line after the body when the list continues.
+  const more = nextCursor !== undefined || o.has_more === true || /next_cursor as cursor/.test(read.after);
+  return { ok: true, value: { tasks, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
+}
+
+/** The task of a `get`; an answer about another task is not an answer. */
+export function parseTask(raw: string, id: string): Parsed<ScheduledTask> {
+  const read = body(raw);
+  if (!read || !isObj(read.value)) return BAD;
+  const o = read.value;
+  const task = taskOf([o.trigger, o.data].find(isObj) ?? o);
+  return task && task.id === id ? { ok: true, value: task } : BAD;
+}
