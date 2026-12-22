@@ -305,6 +305,243 @@ export function groupCounts(items: readonly SkillItem[]): Record<string, number>
 
 export const countLine = (n: number): string => tn('skills.count', n);
 
+// ---- One row per skill --------------------------------------------------------------------------------------------
+
+/** What a line under a row says, most urgent first. `draftDiffers` is only on a draft line. */
+export type LineChip = 'problem' | 'needsCheck' | 'pluginFiles' | 'originalChanged' | 'adapted' | 'draftDiffers';
+
+/**
+ * One org under a row: its copy of the skill, its use of the original itself (`direct`: the org's own skill, or a plugin skill assigned
+ * as it is), or a draft that differs from the skill in use there.
+ */
+export interface GroupLine {
+  key: string;
+  kind: 'direct' | 'copy' | 'draft';
+  orgId: string;
+  orgName: string;
+  /** The copy or the draft; for `direct`, the original. */
+  item: SkillItem;
+  /** The roles of this org that use it (always empty for a draft). */
+  connections: Connection[];
+  /** At most two. */
+  chips: LineChip[];
+  /** Set for a copy made from another org's copy. */
+  copiedFrom: { orgId: string; orgName: string } | null;
+}
+
+/**
+ * The top of a row: a skill, or, for two or more copies of an original that is not here, the name they share. `confirmed` is false while
+ * sources are still being read: the original may still arrive, so nothing is to be said about it.
+ */
+export type GroupHead = { kind: 'item'; item: SkillItem } | { kind: 'missing'; originRef: string; name: string; description: string; confirmed: boolean };
+
+export interface SkillGroup {
+  key: string;
+  head: GroupHead;
+  name: string;
+  description: string;
+  lines: GroupLine[];
+  /** Roles drawn on the row itself: only for a lone copy whose original is not here. Everywhere else the roles are on the lines. */
+  rowConnections: Connection[];
+}
+
+/** Every source has answered, with its skills or with an error. */
+export function allSourcesAnswered(sources: readonly SkillSource[] | null, bySource: Readonly<Record<string, SourceSkills | undefined>>): boolean {
+  return sources !== null && sources.every((s) => own(bySource, s.id) !== undefined);
+}
+
+const MAX_LINE_CHIPS = 2;
+
+function copyChips(item: SkillItem): LineChip[] {
+  const fork = item.copy?.fork;
+  const chips: LineChip[] = [];
+  if (item.skill.problems.length > 0) chips.push('problem');
+  if (fork?.needsCheck) chips.push('needsCheck');
+  if (fork?.needsPluginFiles) chips.push('pluginFiles');
+  if (fork?.originalChanged) chips.push('originalChanged');
+  if (fork?.adapted) chips.push('adapted');
+  return chips.slice(0, MAX_LINE_CHIPS);
+}
+
+const itemRef = (i: SkillItem): string => originRefOf(i.source, i.skill, i.folder);
+
+/** The skill a copy record's reference names. Installed sources win over a skill waiting to be added, and that over a draft. */
+function itemsByRef(items: readonly SkillItem[]): Map<string, SkillItem> {
+  const out = new Map<string, SkillItem>();
+  const add = (ref: string | undefined, item: SkillItem): void => {
+    if (ref && !out.has(ref)) out.set(ref, item);
+  };
+  for (const i of items) if (i.source.kind !== 'personal-pending' && i.source.kind !== 'org-draft') add(itemRef(i), i);
+  for (const i of items) {
+    if (i.source.kind !== 'personal-pending') continue;
+    add(i.skill.ref, i);
+    add(i.skill.importRef, i);
+  }
+  for (const i of items) if (i.source.kind === 'org-draft') add(`org/${i.source.orgId ?? ''}/${i.folder}`, i);
+  return out;
+}
+
+type Origin = { original: SkillItem } | { missing: string; loop: boolean };
+
+/** Follows a copy to the first original. Copies that name each other have none: they share the smallest reference of the loop. */
+function firstOriginal(copy: SkillItem, byRef: ReadonlyMap<string, SkillItem>): Origin {
+  const chain = [copy];
+  let at = copy;
+  for (;;) {
+    const ref = at.copy?.origin.ref;
+    if (!ref) return { original: at };
+    const next = byRef.get(ref);
+    if (!next) return { missing: ref, loop: false };
+    const seen = chain.indexOf(next);
+    if (seen >= 0) return { missing: chain.slice(seen).map(itemRef).sort()[0], loop: true };
+    chain.push(next);
+    at = next;
+  }
+}
+
+/**
+ * The items as one group per skill. A copy belongs to the original its record names, never to a skill that only has the same name.
+ * A draft of a skill in use in the same org is left out when its content is the same, and is a line of that group when it is not.
+ * `settled` is `allSourcesAnswered`.
+ */
+export function groupSkills(items: readonly SkillItem[], orgs: readonly OrgData[], settled: boolean): SkillGroup[] {
+  const byRef = itemsByRef(items);
+  const orgName = (orgId: string): string => orgs.find((o) => o.id === orgId)?.name ?? orgId;
+  const liveKey = (i: SkillItem): string => `${i.source.orgId ?? ''}|${i.folder}`;
+  const live = new Map(items.filter((i) => i.source.kind === 'org').map((i) => [liveKey(i), i]));
+
+  const originals: SkillItem[] = [];
+  const drafts: SkillItem[] = [];
+  const copies = new Map<string, { origin: Origin; members: SkillItem[] }>();
+  for (const item of items) {
+    if (item.source.kind === 'org-draft' && live.has(liveKey(item))) drafts.push(item);
+    else if (item.source.kind === 'org' && item.copy) {
+      const origin = firstOriginal(item, byRef);
+      const key = 'original' in origin ? origin.original.key : `missing|${origin.missing}`;
+      const at = copies.get(key);
+      if (at) at.members.push(item);
+      else copies.set(key, { origin, members: [item] });
+    } else originals.push(item);
+  }
+
+  const copyLine = (item: SkillItem, origin: Origin): GroupLine => {
+    const orgId = item.source.orgId ?? '';
+    const from = 'missing' in origin && origin.loop ? undefined : byRef.get(item.copy?.origin.ref ?? '');
+    const fromOrg = from?.copy ? (from.source.orgId ?? '') : null;
+    return {
+      key: item.key,
+      kind: 'copy',
+      orgId,
+      orgName: orgName(orgId),
+      item,
+      connections: item.connections.filter((c) => c.orgId === orgId && c.ref === `org/${item.folder}`),
+      chips: copyChips(item),
+      copiedFrom: fromOrg === null ? null : { orgId: fromOrg, orgName: orgName(fromOrg) },
+    };
+  };
+
+  const directLines = (item: SkillItem): GroupLine[] => {
+    const ownRef = item.source.kind === 'org' ? `org/${item.folder}` : item.source.kind === 'plugin' ? item.skill.ref : null;
+    if (ownRef === null) return [];
+    const used = item.connections.filter((c) => c.ref === ownRef && (item.source.kind !== 'org' || c.orgId === item.source.orgId));
+    return [...new Set(used.map((c) => c.orgId))].map((orgId) => ({
+      key: `direct|${orgId}|${item.key}`,
+      kind: 'direct',
+      orgId,
+      orgName: orgName(orgId),
+      item,
+      connections: used.filter((c) => c.orgId === orgId),
+      chips: [],
+      copiedFrom: null,
+    }));
+  };
+
+  const itemGroup = (item: SkillItem, lines: GroupLine[], rowConnections: Connection[] = []): SkillGroup => ({
+    key: item.key,
+    head: { kind: 'item', item },
+    name: item.skill.name,
+    description: item.skill.description,
+    lines,
+    rowConnections,
+  });
+
+  const groups = originals.map((item) => {
+    const made = copies.get(item.key);
+    return itemGroup(item, [...directLines(item), ...(made ? made.members.map((m) => copyLine(m, made.origin)) : [])]);
+  });
+  for (const [key, { origin, members }] of copies) {
+    if (!('missing' in origin)) continue;
+    if (members.length === 1) {
+      groups.push(itemGroup(members[0], [], copyLine(members[0], origin).connections));
+      continue;
+    }
+    const lines = members.map((m) => copyLine(m, origin));
+    // Named after the skill: a copy that kept the original's name, else the shortest of the names.
+    const folder = folderOf(origin.missing);
+    const named = members.find((m) => m.folder === folder) ?? [...members].sort((a, b) => a.folder.length - b.folder.length || a.folder.localeCompare(b.folder))[0];
+    const { name, description } = named.skill;
+    groups.push({ key, head: { kind: 'missing', originRef: origin.missing, name, description, confirmed: settled }, name, description, lines, rowConnections: [] });
+  }
+
+  for (const draft of drafts) {
+    const inUse = live.get(liveKey(draft));
+    // An unreadable folder has no fingerprint: it is never taken as equal.
+    if (!inUse || (draft.skill.hash !== '' && draft.skill.hash === inUse.skill.hash)) continue;
+    const group = groups.find((g) => (g.head.kind === 'item' && g.head.item === inUse) || g.lines.some((l) => l.item === inUse));
+    const orgId = draft.source.orgId ?? '';
+    const chips: LineChip[] = draft.skill.problems.length > 0 ? ['problem', 'draftDiffers'] : ['draftDiffers'];
+    group?.lines.push({ key: draft.key, kind: 'draft', orgId, orgName: orgName(orgId), item: draft, connections: [], chips, copiedFrom: null });
+  }
+
+  const order: Record<GroupLine['kind'], number> = { direct: 0, copy: 1, draft: 2 };
+  for (const g of groups) g.lines.sort((a, b) => a.orgName.localeCompare(b.orgName) || a.orgId.localeCompare(b.orgId) || order[a.kind] - order[b.kind] || a.item.folder.localeCompare(b.item.folder));
+  return groups;
+}
+
+/** The original (when there is one) and the skills of the lines. */
+const groupMembers = (g: SkillGroup): SkillItem[] => [...(g.head.kind === 'item' ? [g.head.item] : []), ...g.lines.map((l) => l.item)];
+
+/** The roles that use the skill in any org. */
+export const groupConnections = (g: SkillGroup): Connection[] => [...g.rowConnections, ...g.lines.flatMap((l) => l.connections)];
+
+export const groupNeedsYou = (g: SkillGroup): boolean => groupMembers(g).some(needsYou);
+
+/** `matchesFilters` for a group: each choice is met by the original or by any copy, and the group then shows whole. */
+export function groupMatchesFilters(g: SkillGroup, f: SkillFilters, query: string): boolean {
+  const members = groupMembers(g);
+  if (!members.some((m) => matchesQuery(m, query))) return false;
+  if (f.groups.length > 0 && !members.some((m) => f.groups.includes(sourceGroup(m.source)))) return false;
+  const used = groupConnections(g);
+  if (f.connected === 'none') {
+    if (used.length > 0 || !members.some((m) => isConnectable(m.source))) return false;
+  } else {
+    const picked = f.orgs.length > 0 || f.roles.length > 0;
+    if (picked && !used.some((c) => f.orgs.includes(c.orgId) || f.roles.includes(roleKey(c.orgId, c.roleId)))) return false;
+    if (!picked && f.connected === 'some' && used.length === 0) return false;
+  }
+  return !f.needsYou || groupNeedsYou(g);
+}
+
+export function sortGroups(groups: readonly SkillGroup[], sort: SortKey): SkillGroup[] {
+  const byName = (a: SkillGroup, b: SkillGroup): number => a.name.localeCompare(b.name) || a.key.localeCompare(b.key);
+  const list = [...groups];
+  if (sort === 'name') return list.sort(byName);
+  if (sort === 'recent') {
+    const newest = (g: SkillGroup): number => Math.max(...groupMembers(g).map((m) => Date.parse(m.skill.updatedAt ?? '') || -Number.MAX_VALUE));
+    return list.sort((a, b) => newest(b) - newest(a) || byName(a, b));
+  }
+  return list.sort((a, b) => groupConnections(b).length - groupConnections(a).length || byName(a, b));
+}
+
+/** The numbers next to the filters, in groups: per source group (a group counts once in each it has a skill in) and "Needs you". */
+export function groupFilterCounts(groups: readonly SkillGroup[]): { sources: Record<string, number>; needsYou: number } {
+  const sources: Record<string, number> = {};
+  for (const g of groups) {
+    for (const s of new Set(groupMembers(g).map((m) => sourceGroup(m.source)))) sources[s] = (sources[s] ?? 0) + 1;
+  }
+  return { sources, needsYou: groups.filter(groupNeedsYou).length };
+}
+
 // ---- Text builders ------------------------------------------------------------------------------------------------
 
 /** "Used automatically when a request matches: ..." and the other forms of "When it is used". */
