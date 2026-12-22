@@ -686,6 +686,20 @@ export interface Tip {
   phrase: string;
 }
 
+/** One read of an org's tips. */
+export interface TipsRead {
+  /** Tips are off (Settings, or `tips.show` of org.yaml); the lists are then empty. */
+  off: boolean;
+  /** The tips that apply now (not dismissed), in display order. */
+  tips: Tip[];
+  /** Those plus the ones whose items fell below the number they need, with some left: the current wording for a box already on screen. */
+  standing: Tip[];
+  /** Ids of the tips whose suggestion is done entirely. */
+  done: string[];
+  /** Ids dismissed in the app or in org.yaml. */
+  dismissed: string[];
+}
+
 // ---------- dispatches (department liveness) ----------
 
 /**
@@ -1104,8 +1118,8 @@ export interface CoaApi {
   /** Sets the interface language ('system' or a code); a `ui-language` event follows. Null when the value is not available. */
   setUiLanguage(setting: string): Promise<UiLanguageInfo | null>;
   getSettings(orgId: OrgId): Promise<Settings>;
-  /** The contextual tips that apply to this org now (not dismissed), in display order (the first is the current tip); empty when none or tips are off. */
-  getTips(orgId: OrgId): Promise<Tip[]>;
+  /** The contextual tips of this org; null when the hq could not be read. */
+  getTips(orgId: OrgId): Promise<TipsRead | null>;
   /** "Got it" for one tip (hides it for good), saved per org by the app. */
   dismissTip(orgId: OrgId, tipId: string): Promise<void>;
   setSettings(orgId: OrgId, patch: SettingsPatch): Promise<Settings>;

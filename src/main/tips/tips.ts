@@ -201,6 +201,21 @@ export function whenHolds(when: Record<string, unknown>, f: HqFacts): boolean {
   return keys.length > 0 && keys.every((k) => conditionHolds(k, when[k], f));
 }
 
+/** `when` with a count of items lowered to one, so it holds while any is left. */
+function whileAnyLeft(when: Record<string, unknown>): Record<string, unknown> {
+  return isMapping(when.pending) ? { ...when, pending: { ...when.pending, min: 1 } } : when;
+}
+
+/** The tip with its condition lowered that way: what a box already on screen can still be written from. */
+export function standingTip(tip: Tip): Tip {
+  return { ...tip, when: whileAnyLeft(tip.when) };
+}
+
+/** What the tip suggests is done entirely: no item is left to count, or another condition no longer holds. */
+export function tipDone(tip: Tip, f: HqFacts): boolean {
+  return !whenHolds(whileAnyLeft(tip.when), f);
+}
+
 // ---------- placeholders ----------
 
 /** The open items that match the tip's `pending` condition, oldest `since` first (no date last), at most 3. */

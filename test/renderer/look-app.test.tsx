@@ -25,7 +25,7 @@ const known: Record<string, unknown> = {
   getOrgChart: async () => ({ chart, live }),
   listTabs: async () => [],
   getDispatches: async () => [],
-  getTips: async () => [],
+  getTips: async () => null,
   onEvent: () => () => undefined,
   saveLook, resetLook, savePicture, removePicture,
 };

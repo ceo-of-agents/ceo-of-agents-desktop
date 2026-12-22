@@ -91,7 +91,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     stopLeftoverProcess: () => Promise.resolve(true),
     sync: done,
     setThreadRun: (orgId, threadId) => Promise.resolve(s.threads[`${orgId}|${threadId}`] ?? null),
-    getTips: () => Promise.resolve(s.tip ? [s.tip] : []),
+    getTips: () => Promise.resolve({ off: false, tips: s.tip ? [s.tip] : [], standing: [], done: [], dismissed: [] }),
     dismissTip: done,
     getUiLanguage: () => Promise.resolve({ setting: 'system', resolved: 'en', system: 'en', intl: 'en', available: [{ code: 'en', name: 'English' }] }),
     setUiLanguage: () => Promise.resolve(null),
