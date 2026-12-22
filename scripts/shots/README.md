@@ -74,7 +74,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-failed` | A failed turn: step list unfolded with a failed step, error plate with Try again |
 | `thread-empty` | Empty CoS thread: mark, title and three suggestions |
 | `thread-reply` | Reply picked on a waiting item: the chip inside the composer |
-| `composer-mode` | Footer with three pickers (Model, Effort, Mode: Accept edits) |
+| `composer-mode` | Footer with the model and effort picker and Mode: Accept edits |
 | `composer-auto-confirm` | Mode set to Auto mode in the footer: the inline confirm (Cancel focused), the select still on the old mode |
 | `settings-auto-confirm` | The same confirm in the Settings view (Permissions section) after picking the Auto mode radio |
 | `composer-mode-pending` | Mode changed to Plan mode while the chat runs: the "Applies from your next message" note |
@@ -164,8 +164,9 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `settings-connectors` | Settings, Connectors: the three muted lines (requests go to the chief of staff, chats run without connectors, no user or account connectors listed), Max with two chips (one marked "not in agent file") and Lena (advisory, "Read-only tools only", none granted), "Forbidden for this org", "Available in this hq" |
 | `settings-connectors-request` | The same section with Max's "Request a connector" form open: a connector picked, a reason typed, "Send to Ada" enabled |
 | `settings-org-switch` | Settings opened on the second of the three orgs (ACME, BOLT, KITE; the main window's org is BOLT): the switcher shows BOLT and General shows that org's own values |
-| `composer-model-resolved` | Footer under the composer reads "Model: Opus 5.5" (the resolved id from the init message; the full id is in the tooltip). A native menu does not render in shots, so the option list is covered by unit tests |
-| `settings-model-pinned` | Settings, General, with a model pinned as the org default: the note reads "Pinned for this org: Opus 5.5" |
+| `composer-model-resolved` | Footer under the composer: the picker reads "Opus 5.6 High", names and levels from the sample list in `test/renderer/model-picker-sample.ts` |
+| `settings-model-pinned` | Settings, General, with a model pinned as the org default: the picker field shows it and the note reads "Pinned for this org: Opus 5.5" |
+| `picker-open`, `picker-effort`, `picker-more`, `picker-loading`, `picker-failed`, `picker-outside` | The model and effort picker: menu, Effort submenu, More models submenu (current model in it), list being read, list not read (with Try again), a model outside the list. Each also as `-960` (960 x 600) |
 | `toast` | A notice toast (the handoff toast) |
 | `media-dispatch` | Landing page scene, recorded: "redo the pricing page" is typed to Ada and sent; the reply streams and Max shows as running |
 | `media-approve` | Landing page scene, recorded: Approve on ACME-A2, the undo window, the item leaves the list |

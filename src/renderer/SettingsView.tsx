@@ -8,10 +8,11 @@ import { useOrgIconUrls } from './org-icon-cache';
 import { OrgAvatar, orgTileOf } from './OrgIcon';
 import { removeOrgIconNotice, setOrgIcon } from './org-icon-actions';
 import type { OrgIconNotice } from './settings-logic';
-import { modelOptions, modelSourceNote, settingSourceLabel } from './logic';
+import { settingSourceLabel } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { SettingsAbout } from './SettingsAbout';
 import { SettingsConnectors } from './SettingsConnectors';
+import { SettingsModelRow } from './SettingsModelRow';
 import { SettingsPermissions } from './SettingsPermissions';
 import type { SectionProps } from './settings-logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
@@ -192,17 +193,7 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
                 </Select>
               )}
             </SettingsRow>
-            <SettingsRow label={t('settings.model')} note={sourceAndWhen(modelSourceNote(settings), t('settings.when.chats'))}>
-              {(control) => (
-                <Select {...control} width="setting" value={settings.model ?? ''} onChange={(e) => onChange({ model: e.target.value || null })}>
-                  {modelOptions(settings).map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </SettingsRow>
+            <SettingsModelRow orgId={orgId} settings={settings} onChange={onChange} />
             <SettingsRow label={t('settings.newSessionAfter')} note={sourceAndWhen(t('settings.source.autoPush'), t('settings.when.now'))}>
               {(control) => (
                 <Select {...control} width="setting" value={settings.newSessionAfterMinutes} onChange={(e) => onChange({ newSessionAfterMinutes: Number(e.target.value) })}>

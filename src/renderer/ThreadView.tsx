@@ -31,7 +31,7 @@ import {
   TurnActivity,
   type ComposerChipData,
 } from '@ceo-of-agents/design-system';
-import type { EffortLevel, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
+import type { InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { REMOTE_TRIGGER } from '../shared/remote-trigger';
 import { RemoteTriggerSummary } from './RemoteTriggerSummary';
@@ -58,12 +58,13 @@ import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, scr
 import { writeClipboard } from './copy-logic';
 import { useLooksContext } from './look-context';
 import { useDsAvatars } from './ds-avatar';
-import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
+import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatModeShown, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, quotableText, withoutMarker, type Chapter } from '../shared/chapters';
 import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, segmentStarts } from './chapter-logic';
 import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
+import { ChatModelPicker } from './ChatModelPicker';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
 import { Timeline } from './Timeline';
@@ -1617,23 +1618,7 @@ export function ThreadView(p: Props) {
           selects={
             showFootRun && thread?.runDefaults ? (
               <>
-                <QuietSelect
-                  label={t('thread.model.label')}
-                  shown={chatModelShown(thread.runChoice?.model, thread.runDefaults.model, thread.resolvedModel)}
-                  tip={chatModelTip(thread.runChoice?.model, thread.runDefaults.model, thread.resolvedModel)}
-                  disabled={handingOver}
-                  value={thread.runChoice?.model ?? ''}
-                  onChange={(v) => void api().setThreadRun(p.orgId, p.threadId, { model: v || null })}
-                  options={chatModelOptions({ defaultModel: thread.runDefaults.model, defaultPinned: thread.runDefaults.pinned, tiers: thread.modelTiers, current: thread.runChoice?.model, seen: thread.seenModels, resolved: thread.resolvedModel })}
-                />
-                <QuietSelect
-                  label={t('thread.effort.label')}
-                  shown={chatEffortShown(thread.runChoice?.effort, thread.runDefaults.effort)}
-                  disabled={handingOver}
-                  value={thread.runChoice?.effort ?? ''}
-                  onChange={(v) => void api().setThreadRun(p.orgId, p.threadId, { effort: (v || null) as EffortLevel | null })}
-                  options={chatEffortOptions(thread.runDefaults.effort, thread.runDefaults.effortFromAgent)}
-                />
+                <ChatModelPicker orgId={p.orgId} threadId={p.threadId} thread={thread} disabled={handingOver} />
                 <QuietSelect
                   label={t('thread.mode.label')}
                   shown={chatModeShown(thread.permissionMode)}

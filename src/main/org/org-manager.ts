@@ -356,7 +356,7 @@ export class OrgManager {
       settings: () => this.d.settings.get(orgId, e.path),
       userDeny: () => this.d.settings.userDenyRules(),
       userArtifactSettings: () => this.d.settings.userArtifactSettings(),
-      seenModels: this.d.settings.seen(orgId),
+      models: () => this.models.last(orgId),
       broker: this.d.broker,
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,

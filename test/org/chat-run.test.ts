@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { OrgSession } from '../../src/main/org/org-session';
 import { Thread } from '../../src/main/org/thread';
 import { ThreadRunStore, resolveRun } from '../../src/main/org/thread-run';
+import type { ReportedModel } from '../../src/shared/model-list';
 import { agentEffort, effortOfAgentText, parseEffort } from '../../src/main/hq/agent-effort';
 import type { AppEvent, Settings } from '../../src/shared/types';
 import { fakeFactory, waitFor } from './helpers';
@@ -49,9 +50,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-function build(): OrgSession {
+function build(models?: () => ReportedModel[] | null): OrgSession {
   return new OrgSession('o1', hq, path.join(root, 'data'), {
     claudePath: () => 'claude',
+    models,
     settings: () => settings as Settings,
     broker: { register: () => '{}', unregister: () => undefined, denyPending: () => 0 } as never,
     serverScript: 'server.js',
@@ -96,6 +98,34 @@ describe('ThreadRunStore', () => {
     const s = new ThreadRunStore(path.join(root, 'store'));
     s.set('cos', { model: 'bad name; rm', effort: 'huge' as never });
     expect(s.get('cos')).toEqual({ model: null, effort: null });
+  });
+});
+
+describe('OrgSession effort and the model list', () => {
+  const list = [
+    { value: 'opus', displayName: 'Opus', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { value: 'sonnet', displayName: 'Sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
+    { value: 'haiku', displayName: 'Haiku' },
+  ];
+
+  it('passes a level the model has, the nearest lower one, or no --effort', () => {
+    const o = build(() => list);
+    expect(pair(argsOf(o, 'cos', null), '--effort')).toBe('medium');
+    o.setRun('cos', { model: 'sonnet' });
+    expect(pair(argsOf(o, 'cos', null), '--effort')).toBe('low');
+    expect(o.getThread('cos')).toMatchObject({ effort: 'low', runChoice: { effort: null }, runDefaults: { effort: 'medium' } });
+    o.setRun('cos', { model: 'haiku', effort: 'max' });
+    const args = argsOf(o, 'cos', null);
+    expect(args).not.toContain('--effort');
+    expect(pair(args, '--model')).toBe('haiku');
+    expect(o.getThread('cos')?.effort).toBeUndefined();
+    expect(o.getThread('cos')?.runPending).toBe(false);
+  });
+
+  it('a department on a model without effort gets none', () => {
+    const o = build(() => list);
+    const tab = o.startTab('max');
+    expect(argsOf(o, `tab:${tab.tabId}`, 'max')).not.toContain('--effort');
   });
 });
 
@@ -225,7 +255,7 @@ describe('department effort from the agent file', () => {
     expect(agentEffort(hq, 'max')).toBe('medium');
     const tab = org.startTab('max');
     const tid = `tab:${tab.tabId}` as const;
-    expect(org.getThread(tid)).toMatchObject({ effort: 'medium', runDefaults: { effort: 'medium', effortFromAgent: true } });
+    expect(org.getThread(tid)).toMatchObject({ effort: 'medium', runDefaults: { effort: 'medium' } });
     expect(pair(argsOf(org, tid, 'max'), '--effort')).toBe('medium');
   });
 
@@ -237,7 +267,7 @@ describe('department effort from the agent file', () => {
       const o = build();
       const tab = o.startTab('max');
       const tid = `tab:${tab.tabId}` as const;
-      expect(o.getThread(tid)).toMatchObject({ effort: 'high', runDefaults: { effort: 'high', effortFromAgent: false } });
+      expect(o.getThread(tid)).toMatchObject({ effort: 'high', runDefaults: { effort: 'high' } });
       expect(pair(argsOf(o, tid, 'max'), '--effort')).toBe('high');
     }
   });
@@ -262,7 +292,7 @@ describe('department effort from the agent file', () => {
     const tid = `tab:${tab.tabId}` as const;
     org.setRun(tid, { effort: 'max' });
     expect(pair(argsOf(org, tid, 'max'), '--effort')).toBe('max');
-    expect(org.getThread(tid)).toMatchObject({ effort: 'max', runChoice: { effort: 'max' }, runDefaults: { effort: 'medium', effortFromAgent: true } });
+    expect(org.getThread(tid)).toMatchObject({ effort: 'max', runChoice: { effort: 'max' }, runDefaults: { effort: 'medium' } });
     org.setRun(tid, { effort: null });
     expect(org.getThread(tid)).toMatchObject({ effort: 'medium' });
   });
@@ -271,7 +301,7 @@ describe('department effort from the agent file', () => {
     settings.effort = 'high';
     writeAgent(agentFile('effort: low\n'));
     fs.writeFileSync(path.join(hq, '.claude', 'agents', 'cos.md'), agentFile('effort: low\n').replace('max', 'cos'));
-    expect(org.getThread('cos')).toMatchObject({ effort: 'high', runDefaults: { effort: 'high', effortFromAgent: false } });
+    expect(org.getThread('cos')).toMatchObject({ effort: 'high', runDefaults: { effort: 'high' } });
     expect(pair(argsOf(org, 'cos', null), '--effort')).toBe('high');
   });
 });

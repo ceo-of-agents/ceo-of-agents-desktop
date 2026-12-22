@@ -72,12 +72,13 @@ export interface PickerInput {
   running?: string | null;
   /** The model id of the chat's latest init message. */
   resolved?: string | null;
-  /** org.yaml `models.tiers`, for a list that cannot be read. */
+  /** org.yaml `models.tiers`, offered first when the list cannot be read. */
   tiers?: string[];
 }
 
 const LEVELS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-const ALIASES = ['opus', 'sonnet', 'haiku'];
+/** The model aliases Claude Code documents (https://code.claude.com/docs/en/cli-reference, `--model`). */
+const ALIASES = ['opus', 'sonnet', 'haiku', 'fable'];
 const DEFAULT_VALUE = 'default';
 
 const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -139,7 +140,7 @@ export function modelPicker(i: PickerInput): PickerView {
     ? reportedGroups(i.models)
     : i.loading
       ? []
-      : (i.tiers?.length ? i.tiers : ALIASES).map((a): Group => ({ row: { id: a, name: capitalise(a) }, names: new Set([a]) }));
+      : [...new Set([...(i.tiers ?? []), ...ALIASES])].map((a): Group => ({ row: { id: a, name: capitalise(a) }, names: new Set([a]) }));
   const find = (m: string | null | undefined): Group | undefined => (m ? groups.find((g) => g.names.has(m)) : undefined);
   const wanted = i.running || i.choice.model || i.orgDefault.model || null;
   /** The row of a wanted name; an alias with no entry of its own is the model the running chat resolved it to. */
@@ -176,6 +177,17 @@ export function modelPicker(i: PickerInput): PickerView {
         ? null
         : { levels, level: nearest(i.choice.effort ?? i.orgDefault.effort, levels), defaultLevel: nearest(i.orgDefault.effort, levels) },
   };
+}
+
+/**
+ * The effort a run on `model` (null: Claude Code's default model) can be given: `level` when the model has it, else the nearest lower one
+ * (else its lowest); null when it has no effort setting. With no list, or a model the list does not hold, `level` stays.
+ */
+export function effortFor(models: ReportedModel[] | null, model: string | null, level: EffortLevel): EffortLevel | null {
+  if (!models) return level;
+  const entry = reportedGroups(models).find((g) => g.names.has(model ?? DEFAULT_VALUE))?.entry;
+  const levels = levelsOf(entry, models);
+  return levels.length > 0 ? nearest(level, levels) : null;
 }
 
 /** What choosing a model row stores: null (follow the org default) for the default's row, else the row's value. */

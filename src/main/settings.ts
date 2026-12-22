@@ -8,7 +8,6 @@ import path from 'node:path';
 import { parseOrgYaml } from './hq/parse';
 import { anchorPathRule, readDenyRules } from './claude/rules';
 import { asObject, hqLocalSettingsFile, hqSettingsFile, readJsonObject, updateHqLocalSettings, writeFileAtomic, type JsonObject } from './claude/local-settings';
-import { SeenModels } from './claude/seen-models';
 import { MODEL_VALUE_RE } from '../shared/model-list';
 import type { EffortLevel, ModelSource, OrgId, PermissionMode, SettingSource, Settings, SettingsPatch } from '../shared/types';
 
@@ -59,8 +58,6 @@ export interface ResolveInput {
   /** models.cos and models.tiers from the hq's org.yaml. */
   orgYamlModel: string | null;
   modelTiers: string[];
-  /** Model ids the app has seen (default: none). */
-  seenModels?: string[];
 }
 
 /** Pure: the effective settings and where each value came from. Unknown values fall through to the next source. */
@@ -93,7 +90,6 @@ export function resolveSettings(i: ResolveInput): Settings {
     cosModelSource,
     orgYamlModel: i.orgYamlModel,
     modelTiers: i.modelTiers,
-    seenModels: i.seenModels ?? [],
     autoPush: i.autoPush,
     newSessionAfterMinutes: isNewSessionAfter(i.newSessionAfterMinutes) ? i.newSessionAfterMinutes : DEFAULTS.newSessionAfterMinutes,
     renewSessionAtTokens: isRenewAt(i.renewSessionAtTokens) ? i.renewSessionAtTokens : DEFAULTS.renewSessionAtTokens,
@@ -128,21 +124,9 @@ function readJsonStrict(file: string): JsonObject | null {
 
 export class SettingsStore {
   private readonly userFile: string;
-  /** Per org: the model ids seen in that org's init messages (<dataDir>/orgs/<orgId>/models-seen.json). */
-  private readonly seenByOrg = new Map<OrgId, SeenModels>();
 
   constructor(private readonly o: SettingsStoreOptions) {
     this.userFile = o.userFile ?? userSettingsFile();
-  }
-
-  /** The model ids seen in this org's init messages, offered in its pickers. Kept per org: an id seen in one org is not offered in another. */
-  seen(orgId: OrgId): SeenModels {
-    let s = this.seenByOrg.get(orgId);
-    if (!s) {
-      s = new SeenModels(path.join(this.o.dataDir, 'orgs', orgId, 'models-seen.json'));
-      this.seenByOrg.set(orgId, s);
-    }
-    return s;
   }
 
   private orgFile(orgId: OrgId): string {
@@ -252,7 +236,6 @@ export class SettingsStore {
       timelineOpen: this.timelineOpen(orgId),
       orgYamlModel: org.models.cos,
       modelTiers: org.models.tiers,
-      seenModels: this.seen(orgId).list(),
     });
   }
 

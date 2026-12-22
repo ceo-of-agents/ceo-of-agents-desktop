@@ -38,7 +38,7 @@ import { readInboxNotes, type InboxNote } from '../hq/inbox';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { InboxOffer } from './inbox-offer';
-import { isSpecificModel } from '../../shared/model-label';
+import { effortFor, type ReportedModel } from '../../shared/model-list';
 import type { RateLimitInfo } from '../../shared/usage';
 import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
 import { quotedWireText } from '../../shared/chapters';
@@ -78,8 +78,8 @@ export interface OrgSessionDeps {
   onHandoff?: (orgId: OrgId, persona: string) => void;
   /** Called when a chat gets a reply of Claude Code's own while idle (a background task finished; for a notice). */
   onIdleAside?: (orgId: OrgId, speaker: string) => void;
-  /** Remembers the model ids seen in init messages (default: none). */
-  seenModels?: { list(): string[]; add(id: string): void };
+  /** The models Claude Code reports for this org, when read (default: unknown), so that a run gets an effort its model has. */
+  models?: () => ReportedModel[] | null;
   /** How long restartSessions waits for a turn to finish before it stops the chat anyway (default 120 s). */
   restartWaitMs?: number;
   /** The chief of staff's dispatches changed (the whole list). */
@@ -114,7 +114,8 @@ export interface CommandConfirm {
 
 interface RunInfo {
   model: string | null;
-  effort: EffortLevel;
+  /** Null: the model has no effort setting. */
+  effort: EffortLevel | null;
 }
 
 /** The rules passed to a process on the command line. */
@@ -230,7 +231,6 @@ export class OrgSession {
       attachments: (e) => this.storedAttachments(e),
       canStart: deps.canStart,
       runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.inboxHeldCount() }),
-      onModelSeen: (m) => this.deps.seenModels?.add(m),
       onIdleAside: () => this.deps.onIdleAside?.(orgId, cosName),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
       needsRestart: () => this.runPending('cos', null),
@@ -885,7 +885,6 @@ export class OrgSession {
       },
       canStart: this.deps.canStart,
       runInfo: () => this.runInfo(key, rec.agent),
-      onModelSeen: (m) => this.deps.seenModels?.add(m),
       onIdleAside: () => this.deps.onIdleAside?.(this.orgId, rec.persona),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
       needsRestart: () => this.runPending(key, rec.agent),
@@ -1074,13 +1073,12 @@ export class OrgSession {
 
   /**
    * What "org default" means for a chat now: the CoS model and the org effort (settings), or for a department its model (org.yaml) and
-   * the `effort:` of its agent file when it has a valid one, else the org effort; COA_MODEL wins. `effortFromAgent` tells the header which.
+   * the `effort:` of its agent file when it has a valid one, else the org effort; COA_MODEL wins.
    */
-  private orgDefaults(agent: string | null): RunInfo & { effortFromAgent: boolean } {
+  private orgDefaults(agent: string | null): { model: string | null; effort: EffortLevel } {
     const s = this.deps.settings();
     let model = s.cosModel;
     let effort = s.effort;
-    let effortFromAgent = false;
     if (agent) {
       try {
         model = departmentModel(parseOrgYaml(fs.readFileSync(path.join(this.hqPath, 'org.yaml'), 'utf8')), agent);
@@ -1088,18 +1086,19 @@ export class OrgSession {
         model = null;
       }
       const own = agentEffort(this.hqPath, agent);
-      if (own) {
-        effort = own;
-        effortFromAgent = true;
-      }
+      if (own) effort = own;
     }
-    return { model: DEV.model || model, effort, effortFromAgent };
+    return { model: DEV.model || model, effort };
   }
 
-  /** The model and effort the next process of this thread would use: its own choice, else the org default. */
+  /**
+   * The model and effort the next process of this thread would use: its own choice, else the org default. The effort is one the
+   * model has (`effortFor`), or none.
+   */
   private runFor(agent: string | null, threadId: ThreadId): RunInfo {
     const d = this.orgDefaults(agent);
-    return resolveRun({ choice: this.choices.get(threadId), orgModel: d.model, orgEffort: d.effort, devModel: DEV.model });
+    const run = resolveRun({ choice: this.choices.get(threadId), orgModel: d.model, orgEffort: d.effort, devModel: DEV.model });
+    return { model: run.model, effort: effortFor(this.deps.models?.() ?? null, run.model, run.effort) };
   }
 
   /**
@@ -1123,17 +1122,16 @@ export class OrgSession {
   }
 
   /** What the header shows: the values for the next turn, the chat's choice, what "org default" is, and whether a change is waiting. */
-  private runInfo(threadId: ThreadId, agent: string | null): Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'seenModels' | 'startedMode'> {
+  private runInfo(threadId: ThreadId, agent: string | null): Pick<ThreadState, 'model' | 'effort' | 'runChoice' | 'runPending' | 'runDefaults' | 'modelTiers' | 'permissionMode' | 'startedMode'> {
     const next = this.runFor(agent, threadId);
     return {
       model: next.model,
-      effort: next.effort,
+      effort: next.effort ?? undefined,
       runChoice: this.choices.get(threadId),
       runPending: this.runPending(threadId, agent),
-      runDefaults: { ...this.orgDefaults(agent), pinned: !agent && !DEV.model && isSpecificModel(this.deps.settings().model) },
+      runDefaults: this.orgDefaults(agent),
       modelTiers: this.deps.settings().modelTiers,
       permissionMode: this.deps.settings().permissionMode,
-      seenModels: this.deps.seenModels?.list() ?? [],
       startedMode: this.runs.get(threadId)?.permissionMode ?? null,
     };
   }
