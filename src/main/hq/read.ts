@@ -14,6 +14,7 @@ import {
   type ParsedOrg,
 } from './parse';
 import { readCapped } from './org-chart';
+import { parsePendingOrder } from './pending-order';
 
 export interface LoadedHq {
   org: ParsedOrg;
@@ -107,6 +108,16 @@ export function readDecisionRecord(hqPath: string, number: string): DecisionReco
   }
 }
 
+/** The codes of the optional company/pending-order.md; empty on any problem (missing, not a regular file, too large). Never throws. */
+function readPendingOrder(hqPath: string): string[] {
+  const file = path.join(hqPath, 'company', 'pending-order.md');
+  try {
+    return isFile(file) ? parsePendingOrder(readCapped(file) ?? '') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function loadHq(hqPath: string): LoadedHq {
   const orgText = readText(path.join(hqPath, 'org.yaml'));
   const org = orgText ? parseOrgYaml(orgText) : emptyOrg();
@@ -121,11 +132,18 @@ export function loadHq(hqPath: string): LoadedHq {
   // company/todo.md is optional (plugin schema todo/1): its open T items come after the A and D items.
   const todoPath = path.join(hqPath, 'company', 'todo.md');
   if (isFile(todoPath)) waiting.push(...parseTodo(readText(todoPath)));
+  // Only top-level items take a place from company/pending-order.md: a child stays under its parent.
+  const places = new Map(readPendingOrder(hqPath).map((code, i) => [code, i]));
+  const ranked = waiting.map((w) => {
+    if ('unparsed' in w || w.parent) return w;
+    const rank = places.get(w.code);
+    return rank === undefined ? w : { ...w, rank };
+  });
   return {
     org,
     orgReadable: orgYamlReadable(orgText),
     departments: buildDepartments(org, roles),
-    waiting,
+    waiting: ranked,
   };
 }
 
