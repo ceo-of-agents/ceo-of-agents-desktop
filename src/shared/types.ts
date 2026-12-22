@@ -91,6 +91,8 @@ export interface WaitingItem {
   action: WaitingAction | null;
   /** A child item (plugin schemas state/1 and todo/1, "Parent and child items"): the code of its parent, the nearest top-level item above it. Absent on a top-level item, and on an orphan or wrongly indented child (it shows as a top-level item). */
   parent?: string;
+  /** The place of a top-level item named in company/pending-order.md, lower comes first. Absent otherwise. */
+  rank?: number;
   /** Options of the matching decision card (D items, when the card lists at least two lettered options). */
   options?: DecisionOption[];
   /** D items: the matching card of the decision queue (context, options, recommendation, who proposed it); absent when the queue has no card for the code. */

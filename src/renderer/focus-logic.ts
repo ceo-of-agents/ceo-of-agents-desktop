@@ -6,7 +6,7 @@ import { asksTheCeo } from '../shared/waiting';
 import { flattenGroups, groupWaiting } from './panel-logic';
 
 /**
- * The deck: the waiting items in the panel's order (groups by the parent's urgency, then date; high urgency first, then oldest)
+ * The deck: the waiting items in the panel's order (`groupWaiting`: each group at its parent's place in `sortWaiting`)
  * minus those in a pending or sent stage. A child is its own slide right after its parent (and after the siblings before it); a
  * `{wait}` group heading asks nothing and has no slide. An action takes its item out of the deck at once, and only that item: a
  * parent's action never takes its children with it. An undo puts it back at its place.

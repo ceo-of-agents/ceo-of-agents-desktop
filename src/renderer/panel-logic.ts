@@ -58,27 +58,30 @@ export function hasLongOption(item: WaitingItem, max: number = OPTION_LABEL_MAX)
 }
 
 /**
- * Overdue items first, the most overdue (the earliest end of the due period) at the top, above every other item whatever its urgency;
- * then the rest: urgent items first, then the oldest first, an item without a date after the dated ones.
- * An item without a usable due value is not overdue. Stable (ties keep the order of the second rule), does not change the input.
+ * The order of top-level items (plugin schema pending-order/1). Items with a `rank` (named in company/pending-order.md) come
+ * first, by rank. The others follow in the default order, each rule breaking the ties of the one before: overdue first (the
+ * earliest end of the due period at the top, whatever the urgency); `high` before the rest; the closest due date, by the last
+ * day of its period (no valid due: after the dated ones); the oldest `since` (none: last); the input order. Does not change
+ * the input.
  */
 export function sortWaiting(items: WaitingItem[], now: Date = new Date()): WaitingItem[] {
-  const day = (w: WaitingItem) => (w.since && /^\d{4}-\d{2}-\d{2}/.test(w.since) ? w.since.slice(0, 10) : null);
-  const ordered = items
-    .map((w, i) => ({ w, i }))
+  const keyOf = (w: WaitingItem) => {
+    const due = dueEnd(w.due)?.getTime() ?? Infinity;
+    return [
+      w.rank ?? Infinity,
+      overdueDays(w.due, now) > 0 ? due : Infinity,
+      w.urgency === 'high' ? 0 : 1,
+      due,
+      /^\d{4}-\d{2}-\d{2}/.exec(w.since ?? '')?.[0] ?? '9999-99-99',
+    ];
+  };
+  return items
+    .map((w) => ({ w, key: keyOf(w) }))
     .sort((a, b) => {
-      const ua = a.w.urgency === 'high' ? 0 : 1;
-      const ub = b.w.urgency === 'high' ? 0 : 1;
-      if (ua !== ub) return ua - ub;
-      const da = day(a.w);
-      const db = day(b.w);
-      if (da !== db) return da === null ? 1 : db === null ? -1 : da < db ? -1 : 1;
-      return a.i - b.i;
+      const i = a.key.findIndex((v, n) => v !== b.key[n]);
+      return i < 0 ? 0 : a.key[i] < b.key[i] ? -1 : 1;
     })
     .map((x) => x.w);
-  const endOf = (w: WaitingItem): number => dueEnd(w.due)?.getTime() ?? 0;
-  const late = ordered.filter((w) => overdueDays(w.due, now) > 0).sort((a, b) => endOf(a) - endOf(b));
-  return [...late, ...ordered.filter((w) => overdueDays(w.due, now) === 0)];
 }
 
 /** A top-level item with the items listed under it (plugin schemas state/1 and todo/1, "Parent and child items"); `children` is empty for a plain item. */
@@ -88,7 +91,7 @@ export interface WaitingGroup {
 }
 
 /**
- * The panel's groups: the top-level items in `sortWaiting` order (so a group sits where its parent's urgency and date put it),
+ * The panel's groups: the top-level items in `sortWaiting` order (so a group sits where its parent's place, urgency and dates put it),
  * each with its children in the order of the hq file. An item whose `parent` is not in the list is shown as a top-level item.
  */
 export function groupWaiting(items: WaitingItem[], now: Date = new Date()): WaitingGroup[] {
