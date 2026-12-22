@@ -1,19 +1,14 @@
 // Chat chapters in the renderer: pure helpers (no React) for the marker row, the backfill notice and the
 // separator tooltip. The rules of what a chapter is live in `shared/chapters.ts`; this file only shapes them for the screen.
-import { firstLiveMarkerIndex, liveMarkersOf, loneMarkersOf, lastSessionDivider, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
+import { firstLiveMarkerIndex, lastSessionDivider, linkDefinitions, splitAtTopics, topicMarkersOf, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
 import type { ThreadEntry } from '../shared/types';
 import { formatDayMonth } from '../shared/format';
-
-// ---------- marker ----------
-
-export { withoutMarker } from '../shared/chapters';
 
 // ---------- which chapter an entry belongs to ----------
 
 /** Of the topics that start at one entry, the one whose marker comes last in its text: what follows belongs to it. */
 function lastInText(e: ThreadEntry, slugs: readonly string[]): string {
-  const markers = [...liveMarkersOf(e), ...(e.blockStarts === undefined ? loneMarkersOf(e.text) : [])].sort((a, b) => a.at - b.at);
-  return markers.filter((m) => slugs.includes(m.slug)).pop()?.slug ?? slugs[0];
+  return topicMarkersOf(e, new Set(slugs)).filter((m) => slugs.includes(m.slug)).pop()?.slug ?? slugs[0];
 }
 
 /** The chapter each entry belongs to, by entry id: from a chapter's segment start to the next segment start of any chapter. Entries before the first start belong to none. */
@@ -30,11 +25,44 @@ export function entryOwners(entries: readonly ThreadEntry[], chapters: readonly 
   return owners;
 }
 
-/** The chapter that starts at each entry (every segment of every chapter), by entry id. */
-export function segmentStarts(chapters: readonly Chapter[]): Map<string, Chapter> {
-  const m = new Map<string, Chapter>();
-  for (const c of chapters) for (const id of c.segments) if (!m.has(id)) m.set(id, c);
+/** The chapters that start at each entry (every segment of every chapter), by entry id. */
+export function segmentStarts(chapters: readonly Chapter[]): Map<string, Chapter[]> {
+  const m = new Map<string, Chapter[]>();
+  for (const c of chapters) for (const id of c.segments) if (!m.get(id)?.includes(c)) m.set(id, [...(m.get(id) ?? []), c]);
   return m;
+}
+
+// ---------- the dividers of one message ----------
+
+export interface TopicLayout {
+  /** Dividers above the message: a topic with no marker in the text, and those whose marker comes before any text. */
+  above: Chapter[];
+  /** The message in order, each part with the divider drawn right before it. */
+  parts: Array<{ topic: Chapter | null; text: string }>;
+  /** The link definitions of the whole text, when it is drawn in several parts. */
+  definitions: string;
+  /** The slugs of the topics that start here. */
+  started: Set<string>;
+}
+
+/** Where the dividers of an entry go: `starts` are the chapters that start at it. */
+export function topicLayout(entry: ThreadEntry, starts: readonly Chapter[]): TopicLayout {
+  const started = new Set(starts.map((c) => c.slug));
+  const bySlug = new Map(starts.map((c) => [c.slug, c]));
+  const [first, ...rest] = splitAtTopics(entry, started);
+  const marked = new Set(rest.map((p) => p.marker!.slug));
+  const above = starts.filter((c) => !marked.has(c.slug));
+  const parts: TopicLayout['parts'] = first.text.trim() ? [{ topic: null, text: rest.length ? first.text.trimEnd() : first.text }] : [];
+  for (const piece of rest) {
+    const topic = bySlug.get(piece.marker!.slug) ?? null;
+    const text = piece.text.trim() ? piece.text.trimEnd() : '';
+    if (parts.length) parts.push({ topic, text });
+    else {
+      if (topic) above.push(topic);
+      if (text) parts.push({ topic: null, text });
+    }
+  }
+  return { above, parts, definitions: parts.length > 1 ? linkDefinitions(entry.text) : '', started };
 }
 
 /** The slug of the chapter the latest entry belongs to (the current one), or null. */

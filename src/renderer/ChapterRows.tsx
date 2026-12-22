@@ -6,10 +6,10 @@ import { t } from '../shared/strings';
 import type { ResumeOf } from '../shared/types';
 import { shortDate } from './chapter-logic';
 
-/** The divider above the first message of a topic: the title and the date, nothing to click. The design system has no chapter marker yet. */
-export function ChapterMarkerRow({ chapter }: { chapter: Chapter }) {
+/** The divider where a topic starts, above a message or (`inline`) inside its text: the title and the date, nothing to click. The design system has no chapter marker yet. */
+export function ChapterMarkerRow({ chapter, inline }: { chapter: Chapter; inline?: boolean }) {
   return (
-    <div className="ch-marker" data-slug={chapter.slug}>
+    <div className={inline ? 'ch-marker inline' : 'ch-marker'} data-slug={chapter.slug}>
       <span className="ch-marker-title">{chapter.title}</span>
       <time className="ch-date">{shortDate(chapter.firstTime)}</time>
     </div>

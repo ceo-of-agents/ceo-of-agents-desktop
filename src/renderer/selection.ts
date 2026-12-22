@@ -28,6 +28,8 @@ function fragmentText(node: Node): string {
   const el = node as Element;
   if (el.nodeName === 'BR') return '\n';
   if (el.nodeName === 'BUTTON') return '';
+  // A topic divider inside a reply is not part of what was written.
+  if (el.classList?.contains('ch-marker')) return '\n';
   const inner = Array.from(node.childNodes, fragmentText).join('');
   if (el.nodeName === 'TD' || el.nodeName === 'TH') return `${inner}\t`;
   return BLOCKS.has(el.nodeName) ? `\n${inner}\n` : inner;
@@ -52,7 +54,8 @@ export function readMessageSelection(root: HTMLElement): MessageSelection | null
     if (startsInside) part.setStart(range.startContainer, range.startOffset);
     if (endsInside) part.setEnd(range.endContainer, range.endOffset);
     // Wholly inside, the browser's own text of the selection has the line breaks as they are drawn.
-    const raw = (startsInside && endsInside && selection.toString()) || fragmentText(part.cloneContents());
+    const cloned = part.cloneContents();
+    const raw = (startsInside && endsInside && !cloned.querySelector('.ch-marker') && selection.toString()) || fragmentText(cloned);
     const text = raw.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
     if (text) found.push({ body, part, text });
   }

@@ -3,8 +3,9 @@
 
 .ch-date { flex: none; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 
-/* ----- the marker row above a chapter's first message (the design system has no chapter marker yet) ----- */
-.ch-marker { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; margin: 0 0 var(--sp-5); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+/* ----- the marker row where a chapter starts (the design system has no chapter marker yet) ----- */
+.ch-marker { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; margin: 0 0 var(--sp-5); color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); user-select: none; }
+.ch-marker.inline { margin-top: var(--sp-5); }
 .ch-marker::before, .ch-marker::after { content: ''; flex: 1; min-width: var(--sp-5); height: 1px; background: var(--line); }
 /* A quiet divider: the title in the text colour, the date in the secondary one. */
 .ch-marker-title { min-width: 0; color: var(--text); font: 600 var(--fs-ui) / var(--lh-ui) var(--sans); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

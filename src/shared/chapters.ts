@@ -384,19 +384,87 @@ export function localDayOf(time: string | Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// ---------- an entry split at its topic markers ----------
+
+/** The topics that start at each entry, by entry id (every segment of every chapter of `chaptersFromEntries`). */
+export function topicsStartedAt(chapters: readonly Pick<Chapter, 'slug' | 'segments'>[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const c of chapters) for (const id of c.segments) out.set(id, (out.get(id) ?? new Set()).add(c.slug));
+  return out;
+}
+
+type SplitEntry = Pick<ThreadEntry, 'kind' | 'text' | 'blockStarts'>;
+
+/**
+ * The marker paragraphs that opened a topic in an entry, in text order: the live ones and, in an entry saved without `blockStarts`,
+ * a later one whose topic is in `started` (the topics that start at this entry, which only `chaptersFromEntries` knows).
+ * Every other marker link is a reference and stays text.
+ */
+export function topicMarkersOf(entry: SplitEntry, started?: ReadonlySet<string>): PlacedMarker[] {
+  if (entry.kind !== 'assistant') return [];
+  const out = liveMarkersOf(entry);
+  if (entry.blockStarts === undefined && started?.size) {
+    for (const m of loneMarkersOf(entry.text)) if (started.has(m.slug) && !out.some((o) => o.slug === m.slug)) out.push(m);
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+export interface TopicPiece {
+  /** The marker that opens a topic right before this text; null for the text before the first one. */
+  marker: PlacedMarker | null;
+  text: string;
+}
+
+/**
+ * An entry cut at the markers of `topicMarkersOf`. A marker goes with its indent and the blank lines after it; every other byte of
+ * the text is in exactly one piece. The first piece is the text before the first marker (often empty).
+ */
+export function splitAtTopics(entry: SplitEntry, started?: ReadonlySet<string>): TopicPiece[] {
+  const { text } = entry;
+  const pieces: TopicPiece[] = [];
+  let marker: PlacedMarker | null = null;
+  let from = 0;
+  for (const next of topicMarkersOf(entry, started)) {
+    pieces.push({ marker, text: text.slice(from, next.at).replace(/[ \t\uFEFF]+$/, '') });
+    marker = next;
+    from = next.end + (/^(?:[ \t]*(?:\r?\n|$))+/.exec(text.slice(next.end))?.[0].length ?? 0);
+  }
+  pieces.push({ marker, text: text.slice(from) });
+  return pieces;
+}
+
+/** What of a message can be quoted or copied: its text without the marker paragraphs that opened a topic. */
+export function quotableText(entry: SplitEntry, started?: ReadonlySet<string>): string {
+  const pieces = splitAtTopics(entry, started);
+  if (pieces.length === 1) return entry.text;
+  const joined = pieces.map((p) => p.text).join('');
+  return pieces[pieces.length - 1].text.trim() ? joined : joined.replace(/\s+$/, '');
+}
+
+/**
+ * The link reference and footnote definitions of a Markdown text, so that a part of it drawn on its own still resolves them
+ * (they draw nothing by themselves). Empty when there are none.
+ */
+export function linkDefinitions(text: string): string {
+  const out: string[] = [];
+  let fence: Fence | null = null;
+  let mayStart = true;
+  for (const line of text.split(/\r?\n/)) {
+    const found: boolean =
+      !fence && mayStart && /^ {0,3}(?:\[\^[^\]\s]+\]:.*|\[[^\]^][^\]]*\]:[ \t]*(?:<[^<>]*>|\S+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*)$/.test(line);
+    if (found) out.push(line);
+    mayStart = found || !line.trim();
+    fence = fenceAfter(fence, line);
+  }
+  return out.join('\n');
+}
+
+/** `part` with the definitions of its whole message, unless a code fence is still open at its end. */
+export function withDefinitions(part: string, definitions: string): string {
+  return definitions && !fenceLeftOpen(part) ? `${part}\n\n${definitions}` : part;
+}
+
 // ---------- quoting a message ----------
-
-/** The message text without its marker paragraph (the first paragraph, when it is only the chapter link): the marker shows as a row above the message instead. */
-export function withoutMarker(text: string): string {
-  const body = text.replace(/^\uFEFF/, '').replace(/^\s+/, '');
-  const end = body.search(/\r?\n[ \t]*\r?\n/);
-  return end < 0 ? '' : body.slice(end).replace(/^\s+/, '');
-}
-
-/** What of a message can be quoted: its text, without a chapter marker paragraph. */
-export function quotableText(text: string): string {
-  return chapterMarkerOf(text) ? withoutMarker(text) : text;
-}
 
 /** The text of a message for Claude Code when it quotes another one: the quote block, then the user's own text. */
 export function quotedWireText(text: string, quote: ResumeQuote): string {

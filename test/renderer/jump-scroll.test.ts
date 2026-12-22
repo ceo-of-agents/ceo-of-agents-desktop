@@ -40,4 +40,12 @@ describe('jumpToRow', () => {
     expect(remove.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['wheel', 'touchstart', 'keydown']));
     expect(document.activeElement).toBe(row);
   });
+  it('brings the divider of a topic that starts inside the message into view, and focuses the row', () => {
+    row.innerHTML = '<div class="ds-chat-message__body"><div class="ch-marker inline" data-slug="price"></div></div>';
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({ top: 100 } as DOMRect);
+    vi.spyOn(row.querySelector('.ch-marker')!, 'getBoundingClientRect').mockReturnValue({ top: 500 } as DOMRect);
+    jumpToRow({ box, id: 'e1', slug: 'price', lineShown: false });
+    expect(vi.mocked(box.scrollTo).mock.calls[0][0]).toMatchObject({ top: 476 });
+    expect(document.activeElement).toBe(row);
+  });
 });

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import { sendMessage } from '../../src/main/send';
-import { resumeWireText, withoutMarker } from '../../src/shared/chapters';
+import { quotableText, resumeWireText } from '../../src/shared/chapters';
 import { cutQuote, QUOTE_MAX, quoteBlock, readQuote } from '../../src/shared/quote';
 import type { ThreadEntry } from '../../src/shared/types';
 import { fakeFactory, waitFor } from './helpers';
@@ -43,7 +43,7 @@ describe('the quote block', () => {
     expect(readQuote([entry], { entryId: 'a1', text: '   ' })).toBeNull();
     expect(readQuote([entry], { entryId: 3, text: 'x' })).toBeNull();
     expect(readQuote([entry], 'x')).toBeNull();
-    expect(withoutMarker('[T](coa:chapter/t)\n\nBody')).toBe('Body');
+    expect(quotableText({ kind: 'assistant', text: '[T](coa:chapter/t)\n\nBody' })).toBe('Body');
   });
 });
 

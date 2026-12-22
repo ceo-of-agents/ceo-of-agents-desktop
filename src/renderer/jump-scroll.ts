@@ -23,6 +23,8 @@ export function findRow(box: HTMLElement, id: string): HTMLElement | null {
 export interface JumpOptions {
   box: HTMLElement;
   id: string;
+  /** A topic that starts inside the message: its divider is what comes into view. */
+  slug?: string;
   /** The sticky topic line is showing. */
   lineShown: boolean;
   /** The top of the row in scroll-content coordinates when it is not in the DOM (a virtual list knows it from its estimates), else null. */
@@ -31,10 +33,14 @@ export interface JumpOptions {
 
 /** Starts the jump and returns a function that cancels what is still pending. */
 export function jumpToRow(o: JumpOptions): () => void {
-  const { box, id, lineShown } = o;
+  const { box, id, slug, lineShown } = o;
   const reducedMotion = prefersReducedMotion();
+  const target = (): HTMLElement | null => {
+    const row = findRow(box, id);
+    return (slug && row?.querySelector<HTMLElement>(`.ch-marker.inline[data-slug="${slug}"]`)) || row;
+  };
   const offsetNow = (): number | null => {
-    const el = findRow(box, id);
+    const el = target();
     return el ? offsetIn(box, el) : (o.estimate?.() ?? null);
   };
   const start = offsetNow();
@@ -57,7 +63,7 @@ export function jumpToRow(o: JumpOptions): () => void {
 
   const settle = (attempt: number) => {
     if (cancelled) return;
-    const el = findRow(box, id);
+    const el = target();
     if (!el) {
       cancel();
       return;

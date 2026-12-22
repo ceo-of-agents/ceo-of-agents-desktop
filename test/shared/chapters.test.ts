@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHAPTER_LINK_RE,
   RESUME_PREFIX,
-  chapterMarkerOf, firstLiveMarkerIndex, liveMarkersOf,
+  chapterMarkerOf, firstLiveMarkerIndex, liveMarkersOf, quotableText, splitAtTopics,
   chaptersFromEntries,
   currentSessionStart,
   isOldSession,
@@ -210,7 +210,7 @@ describe('markers that open a later text block', () => {
     const cs = chaptersFromEntries([entry, later], [], []);
     expect(cs.map((c) => [c.slug, c.segments])).toEqual([['logo', ['r1']], ['price', ['r1']]]);
     expect(entryOwners([entry, later], cs).get('u9')).toBe('price');
-    expect(segmentStarts(cs).get('r1')?.slug).toBe('logo');
+    expect(segmentStarts(cs).get('r1')?.map((c) => c.slug)).toContain('logo');
     // The order of the text decides, not which topic is older.
     const older = e('assistant', M, DAY, 'a0');
     const again = chaptersFromEntries([older, entry, later], [], []);
@@ -239,5 +239,59 @@ describe('markers that open a later text block', () => {
     const both = chaptersFromEntries([old], [bf('before', 'r1')], [price]);
     expect(both.map((c) => [c.slug, c.startEntryId])).toEqual([['before', 'r1'], ['price', 'r1']]);
     expect(entryOwners([old], both).get('r1')).toBe('price');
+  });
+});
+
+describe('splitAtTopics and quotableText', () => {
+  const T = '[Price](coa:chapter/price)';
+  const U = '[Logo](coa:chapter/logo)';
+  const reply = (blocks: string[], extra: Partial<ThreadEntry> = {}): ThreadEntry => {
+    let text = '';
+    const blockStarts = blocks.map((b) => {
+      text += text ? '\n\n' : '';
+      const start = text.length;
+      text += b;
+      return start;
+    });
+    return { id: 'r', kind: 'assistant', author: 'Ada', text, time: '2026-01-05T10:00:00Z', blockStarts, ...extra };
+  };
+  const pieces = (e: ThreadEntry, started?: Set<string>) => splitAtTopics(e, started).map((p) => [p.marker?.slug ?? null, p.text]);
+
+  it('cuts at a marker written after a tool ran, and quotes neither the link nor a double blank line', () => {
+    const e = reply(['Looking.', `${T}\n\nA flat price.`]);
+    expect(pieces(e)).toEqual([[null, 'Looking.\n\n'], ['price', 'A flat price.']]);
+    expect(quotableText(e)).toBe('Looking.\n\nA flat price.');
+  });
+
+  it('handles two topics, two markers in a row, a marker last and a reply that is only a marker', () => {
+    const two = reply([`${T}\n\nOne.`, `${U}\n\nTwo.`]);
+    expect(pieces(two)).toEqual([[null, ''], ['price', 'One.\n\n'], ['logo', 'Two.']]);
+    expect(quotableText(two)).toBe('One.\n\nTwo.');
+    const row = reply(['Before.', T, U, 'After.']);
+    expect(quotableText(row)).toBe('Before.\n\nAfter.');
+    expect(quotableText(reply(['Before.', T]))).toBe('Before.');
+    expect(quotableText(reply([T]))).toBe('');
+  });
+
+  it('keeps the other bytes: CRLF, indented code after a marker, and references elsewhere', () => {
+    const crlf = reply([], { text: `Before.\r\n\r\n${T}\r\n\r\nAfter.\r\nSame paragraph.`, blockStarts: [0, 'Before.\r\n\r\n'.length] });
+    expect(quotableText(crlf)).toBe('Before.\r\n\r\nAfter.\r\nSame paragraph.');
+    expect(quotableText(reply(['A.', `${T}\n\n    code()`]))).toBe('A.\n\n    code()');
+    const refs = reply(['See [Logo](coa:chapter/logo) here.', '- ' + U, '> ' + U, '```\n' + U + '\n```', T]);
+    expect(quotableText(refs)).toBe(`See [Logo](coa:chapter/logo) here.\n\n- ${U}\n\n> ${U}\n\n\`\`\`\n${U}\n\`\`\``);
+  });
+
+  it('keeps a later marker that opened no topic, and every marker of a user message', () => {
+    const again = reply(['Start.', `${T}\n\nA.`, `${T}\n\nB.`]);
+    expect(quotableText(again)).toBe(`Start.\n\nA.\n\n${T}\n\nB.`);
+    expect(quotableText({ ...reply([`${T}\n\nMine`]), kind: 'user' })).toBe(`${T}\n\nMine`);
+  });
+
+  it('on an entry without blockStarts, cuts a later paragraph only when its topic is known to start there', () => {
+    const e: ThreadEntry = { id: 'o', kind: 'assistant', author: 'Ada', text: `Old.\n\n${T}\n\nRest.`, time: '2026-01-05T10:00:00Z' };
+    expect(quotableText(e)).toBe(e.text);
+    expect(quotableText(e, new Set(['logo']))).toBe(e.text);
+    expect(pieces(e, new Set(['price']))).toEqual([[null, 'Old.\n\n'], ['price', 'Rest.']]);
+    expect(quotableText(e, new Set(['price']))).toBe('Old.\n\nRest.');
   });
 });
