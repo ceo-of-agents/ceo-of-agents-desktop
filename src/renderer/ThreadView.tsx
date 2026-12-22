@@ -22,6 +22,7 @@ import {
   PermissionCard as PermissionCardView,
   ReplyQuotes,
   Select,
+  SelectionAction,
   SystemLine,
   ThreadEmpty,
   ThreadHead,
@@ -49,15 +50,19 @@ import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/image
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
 import { draftBytes, draftFiles, readAttachment, splitFiles, type DraftFile } from './composer-files';
 import { draftText, useDraftText } from './draft-text';
+import { draftContext, quoteInput, useDraftContext, type DraftContext, type DraftQuote } from './draft-context';
+import { useMessageSelection } from './selection';
+import { isMac } from './platform';
+import { cutQuote } from '../shared/quote';
 import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, screenCandidates, type DraftImage } from './composer-images';
 import { writeClipboard } from './copy-logic';
 import { useLooksContext } from './look-context';
 import { useDsAvatars } from './ds-avatar';
 import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
-import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
-import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
-import { ChapterMarkerRow, OldActions, ResumedFromRow, ResumeQuoteLine } from './ChapterRows';
+import { chaptersFromEntries, chapterMarkerOf, localDayOf, quotableText, withoutMarker, type Chapter } from '../shared/chapters';
+import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, segmentStarts } from './chapter-logic';
+import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
@@ -247,6 +252,34 @@ interface EntryProps {
   avatars?: ChatAvatars;
   /** The first paragraph of this message is a chapter marker: it shows as a row above the message, not as text. */
   marked?: boolean;
+  /** Reply on this message (the chats; absent elsewhere, then there is no Reply). */
+  onReply?(id: string): void;
+  /** Reply shows but cannot be used (the chat is handing over). */
+  replyBlocked?: boolean;
+  /** The message a sent quote was taken from is still in the chat (the quote jumps to it). */
+  quoteSource?: boolean;
+}
+
+/** Copy and Reply of a message with text: the same two, in the same place, for both authors. */
+function messageActions(entry: ThreadEntry, name: string, copyText: string, onReply: ((id: string) => void) | undefined, blocked: boolean | undefined) {
+  if (!quotableText(entry.text).trim()) return {};
+  const time = clockTime(entry.time);
+  const own = entry.kind === 'user';
+  return {
+    onCopy: () => writeClipboard(copyText),
+    copyLabel: own ? t('message.copyOwn', { time }) : t('message.copyFrom', { name, time }),
+    copyTooltip: t('message.copy'),
+    copiedLabel: t('copy.copied'),
+    copyFailedLabel: t('copy.failed'),
+    ...(onReply
+      ? {
+          onReply: () => onReply(entry.id),
+          replyLabel: own ? t('message.replyOwn', { time }) : t('message.replyFrom', { name, time }),
+          replyTooltip: t('message.reply'),
+          replyDisabledReason: blocked ? t('message.replyBlocked') : undefined,
+        }
+      : {}),
+  };
 }
 
 const noGo = (): void => undefined;
@@ -310,15 +343,17 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked, onReply, replyBlocked, quoteSource }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
   const selfAction = useAvatarAction(avatars?.self);
   switch (entry.kind) {
     case 'user': {
-      const resumeQuote = entry.resumeOf?.quoteText ? <ResumeQuoteLine resumeOf={entry.resumeOf} onGo={onGo} /> : null;
-      const hasAbove = !!resumeQuote || (entry.images?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0;
+      // A log from before quotes were kept on the entry has only the resume's.
+      const quoted = entry.quote ?? (entry.resumeOf?.quoteText ? { entryId: entry.resumeOf.quoteEntryId, text: entry.resumeOf.quoteText } : null);
+      const sentQuote = quoted ? <SentQuote entryId={quoted.entryId} text={quoted.text} onGo={quoteSource === false ? undefined : onGo} /> : null;
+      const hasAbove = !!sentQuote || (entry.images?.length ?? 0) > 0 || (entry.files?.length ?? 0) > 0;
       return (
         <ChatMessage
           author="you"
@@ -330,10 +365,11 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           delivery={tick ? deliveryOf(tick) : undefined}
           onStopAndReplace={tick === 'queued' && canWithdraw ? onWithdraw : undefined}
           stopAndReplaceLabel={t('thread.withdraw.button')}
+          {...messageActions(entry, entry.author || speaker, entry.text, onReply, replyBlocked)}
           above={
             hasAbove ? (
               <>
-                {resumeQuote}
+                {sentQuote}
                 {entry.images && entry.images.length > 0 && <MessageImages orgId={orgId} images={entry.images} />}
                 {entry.files && entry.files.length > 0 && <MessageFiles orgId={orgId} files={entry.files} />}
               </>
@@ -358,8 +394,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
           avatar={selfAvatar}
           {...selfAction}
           continuation={!first}
-          onCopy={entry.text ? () => void writeClipboard(copyTextWithQuotes(entry.text, quotes)) : undefined}
-          copyLabel={t('copy.message')}
+          {...messageActions(entry, entry.author || speaker, copyTextWithQuotes(entry.text, quotes), onReply, replyBlocked)}
           above={
             <>
               {topQuotes && topQuotes.length > 0 && <ReplyQuote quotes={topQuotes} onGo={onGo} />}
@@ -438,14 +473,15 @@ export interface ChapterRowsInfo {
   starts: Map<string, Chapter>;
   /** The chapter each entry belongs to, by entry id. */
   owners: Map<string, string>;
-  /** The entries from before the current session: Copy and Reply show on them. */
-  oldIds: Set<string>;
-  onReply(entryId: string): void;
 }
 
 interface MessageListProps {
   rows: GroupedRow[];
   chapters?: ChapterRowsInfo;
+  onReply(entryId: string): void;
+  replyBlocked: boolean;
+  /** The ids of every entry of the thread: a sent quote jumps only to one of them. */
+  entryIds: Set<string>;
   /** The messages each reply answers, by reply entry id (`answeredMessages`). */
   quotes: Map<string, AnsweredMessage[]>;
   /** Go to a message a reply quotes (scroll to it and highlight it). */
@@ -495,7 +531,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
     );
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered, p.canContinue) : null;
   const starts = ch?.starts.get(r.entry.id);
-  const old = !!ch && ch.oldIds.has(r.entry.id) && (r.entry.kind === 'user' || r.entry.kind === 'assistant');
+  const sourceId = r.entry.quote?.entryId ?? r.entry.resumeOf?.quoteEntryId;
   const fresh = p.isFresh(r.entry.id);
   return (
     <div className={`row-wrap ${r.gap}${r.entry.id === p.flashId ? ' flash' : ''}`} data-kind={r.entry.kind} data-entry-id={r.entry.id} data-fresh={fresh} tabIndex={-1}>
@@ -503,7 +539,6 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         <ChapterMarkerRow chapter={starts} />
       )}
       {r.entry.kind === 'user' && r.entry.resumeOf && <ResumedFromRow resumeOf={r.entry.resumeOf} />}
-      {old && <OldActions entry={r.entry} canReply={!!ch?.owners.has(r.entry.id)} onReply={ch?.onReply ?? noGo} />}
       <Entry
         entry={r.entry}
         orgId={p.orgId}
@@ -513,6 +548,9 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         activity={r.activity}
         quotes={p.quotes.get(r.entry.id)}
         onGo={p.onGo}
+        onReply={p.onReply}
+        replyBlocked={p.replyBlocked}
+        quoteSource={sourceId ? p.entryIds.has(sourceId) : undefined}
         tick={r.entry.kind === 'user' ? p.ticks?.[r.entry.id] : undefined}
         canWithdraw={p.canWithdraw}
         onWithdraw={p.onWithdraw}
@@ -722,14 +760,6 @@ interface Props {
   timelineSaved?: boolean;
 }
 
-/** A chapter being continued from the composer: the next message goes through `resumeChapter`. `quote` is the old message it replies to. */
-interface ResumeDraft {
-  slug: string;
-  title: string;
-  quote?: { entryId: string; author: string; time: string; text: string };
-  nonce: number;
-}
-
 function storage(): Storage | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
@@ -782,7 +812,6 @@ export function ThreadView(p: Props) {
   // The pass the dialog is on (redo the topics, write the missing lines), or null for the first-run offer.
   const [dialogPass, setDialogPass] = useState<BackfillPass | null>(null);
   const passes = useMemo(() => (p.isCos ? backfillPasses(chInfo) : []), [p.isCos, chInfo]);
-  const [resume, setResume] = useState<ResumeDraft | null>(null);
   const notice = useMemo(() => (p.isCos ? backfillNotice(chInfo, entries, finishedNow) : null), [p.isCos, chInfo, entries, finishedNow]);
   const handingOver = p.tabStatus === 'handing-over';
   const speaker = stripMarkdown(thread?.speaker || p.speakerFallback);
@@ -826,6 +855,15 @@ export function ThreadView(p: Props) {
   const permissions = useLeaving(p.permissions, (r) => r.requestId);
   // Images waiting in the composer: kept per chat while another tab is shown (the view is remounted per chat), like the text draft.
   const draftKey = `${p.orgId}|${p.threadId}`;
+  // What the message replies to (a quote, or a topic being continued), kept per chat like the draft text.
+  const context = useDraftContext(draftKey);
+  const resume = context?.kind === 'resume' ? context : null;
+  const quoted = context?.quote;
+  // Read politely when the quote is set, replaced or removed.
+  const [announcement, setAnnouncement] = useState('');
+  const announce = (text: string) => setAnnouncement((prev) => (prev === text ? `${text}\u00a0` : text));
+  // Bumped when something is put in the composer: it takes focus.
+  const [focusTick, setFocusTick] = useState(0);
   const [imgs, setImgs] = useState<DraftImage[]>(() => draftImages.get(draftKey));
   const [viewImg, setViewImg] = useState<number | null>(null);
   const imgsRef = useRef(imgs);
@@ -970,16 +1008,26 @@ export function ThreadView(p: Props) {
 
   // Chapters: handlers for the rows, the index, the card and the composer. The list is memoized, so the handlers are stable and read the latest values.
   const bySlug = useMemo(() => new Map(chapters.map((c) => [c.slug, c])), [chapters]);
-  const startResume = (c: { slug: string; title: string }, quote?: ResumeDraft['quote']) => {
-    setResume((r) => ({ slug: c.slug, title: c.title, quote, nonce: (r?.nonce ?? 0) + 1 }));
+  const setContext = (next: DraftContext) => {
+    draftContext.set(draftKey, next);
+    if (p.reply) p.onClearReply();
+    setFocusTick((n) => n + 1);
     act((m) => stick.onSend(m));
+  };
+  const startResume = (c: { slug: string; title: string }) => setContext({ kind: 'resume', slug: c.slug, title: c.title });
+  // An older message with a topic continues that topic; every other one is quoted in a normal message.
+  const applyQuote = (quote: DraftQuote) => {
+    const slug = p.isCos && oldEntryIds(entries).has(quote.entryId) ? owners.get(quote.entryId) : undefined;
+    const topic = slug ? bySlug.get(slug) : undefined;
+    const name = quote.own ? t('composer.quote.setOwn') : t('composer.quote.set', { name: quote.author });
+    announce(draftContext.get(draftKey)?.quote ? t('composer.quote.replaced') : name);
+    setContext(topic ? { kind: 'resume', slug: topic.slug, title: topic.title, quote } : { kind: 'quote', quote });
   };
   const chLatest = useRef({
     owners,
     openCard: (_slug: string, _title: string): void => undefined,
     jump: (_topic: { id: string; title: string; startEntryId: string | null }): void => undefined,
     openChapter: (_slug: string, _title: string): void => undefined,
-    reply: (_id: string): void => undefined,
   });
   chLatest.current = {
     owners,
@@ -1003,13 +1051,7 @@ export function ThreadView(p: Props) {
       if (c) chLatest.current.jump({ id: c.slug, title: c.title, startEntryId: c.startEntryId });
       else chLatest.current.openCard(slug, title);
     },
-    reply: (id) => {
-      const e = entries.find((x) => x.id === id);
-      const c = bySlug.get(owners.get(id) ?? '');
-      if (e && c) startResume(c, { entryId: id, author: e.author || speaker, time: e.time, text: e.text });
-    },
   };
-  const onReply = useCallback((id: string) => chLatest.current.reply(id), []);
   const onPass = useCallback((pass: BackfillPass) => {
     setDialogPass(pass);
     setDialogOpen(true);
@@ -1017,8 +1059,8 @@ export function ThreadView(p: Props) {
   const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
-      p.isCos ? { starts: segmentStarts(chapters), owners, oldIds: oldEntryIds(entries), onReply } : undefined,
-    [p.isCos, chapters, owners, entries, onReply],
+      p.isCos ? { starts: segmentStarts(chapters), owners } : undefined,
+    [p.isCos, chapters, owners],
   );
   const chapterCtx = useMemo(
     () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openChapter(slug, title) } : itemCtx),
@@ -1026,11 +1068,10 @@ export function ThreadView(p: Props) {
   );
   const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
   const closeCard = () => setCardSlug(null);
-  // Resume from the card, or Reply on an old message: the composer takes focus.
-  const resumeNonce = resume?.nonce;
+  // Resume from the card, or Reply on a message: the composer takes focus.
   useEffect(() => {
-    if (resumeNonce) inputRef.current?.focus();
-  }, [resumeNonce]);
+    if (focusTick) inputRef.current?.focus();
+  }, [focusTick]);
   const intentDown = () => act((m) => { stick.onUserIntentDown(m); return null; });
   const intent = (i: Intent | null) => {
     if (i === 'up') intentUp();
@@ -1040,6 +1081,43 @@ export function ThreadView(p: Props) {
   const touchY = useRef(0);
 
   const canWrite = !handingOver;
+  // ----- replying to a message or to a passage of it -----
+  const sel = useMessageSelection(bodyEl, entries);
+  const replyTo = (entryId: string) => {
+    const e = entries.find((x) => x.id === entryId);
+    if (!e || !canWrite) return;
+    // The passage selected in this message, when there is one, else the whole message.
+    const passage = sel.selection?.entryId === entryId ? sel.selection.text : '';
+    const { text, cut } = cutQuote(passage || copyTextWithQuotes(quotableText(e.text), quotes.get(e.id)));
+    if (!text) return;
+    applyQuote({ entryId, author: e.author || speaker, time: e.time, text, own: e.kind === 'user', ...(cut ? { cut: true } : {}), ...(passage ? { selection: true } : {}) });
+  };
+  const replyRef = useRef(replyTo);
+  replyRef.current = replyTo;
+  const onReply = useCallback((id: string) => replyRef.current(id), []);
+  const selectedId = canWrite ? sel.selection?.entryId ?? null : null;
+  const replyToSelection = () => {
+    if (!selectedId) return;
+    replyTo(selectedId);
+    window.getSelection()?.removeAllRanges();
+  };
+  const selectionRef = useRef(replyToSelection);
+  selectionRef.current = replyToSelection;
+  // Edit > Reply to selection (and its shortcut) is on only while one message has selected text.
+  const canReplyToSelection = !!selectedId;
+  useEffect(() => {
+    if (!canReplyToSelection) return;
+    const menu = (available: boolean) => void api().setReplySelectionAvailable?.(available)?.catch(() => undefined);
+    menu(true);
+    const off = api().onEvent?.((e) => {
+      if (e.type === 'menu' && e.command === 'reply-to-selection') selectionRef.current();
+    });
+    return () => {
+      menu(false);
+      off?.();
+    };
+  }, [canReplyToSelection]);
+  const entryIds = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
   // A requirement fails (the banner is up): typing stays possible, sending waits.
   const sendPaused = !!p.sendPaused;
   const hasAttachments = imgs.length > 0 || fls.length > 0;
@@ -1104,22 +1182,25 @@ export function ThreadView(p: Props) {
         return;
       }
       const going = resume;
+      // Given back only when nothing newer is in the composer.
+      const giveBack = () => {
+        if (!draftText.get(draftKey)) draftText.set(draftKey, typed);
+        if (!draftContext.get(draftKey)) draftContext.set(draftKey, going);
+      };
       void api()
-        .resumeChapter(p.orgId, going.slug, message, going.quote)
+        .resumeChapter(p.orgId, going.slug, message, going.quote && quoteInput(going.quote))
         .then((res) => {
           if (res.ok) return;
           setImgError(t(`chapters.resume.err.${res.reason}`));
-          if (!draftText.get(draftKey)) draftText.set(draftKey, typed);
-          setResume((cur) => cur ?? going);
+          giveBack();
         })
         .catch((e: unknown) => {
           setImgError(ipcErrorText(e));
-          if (!draftText.get(draftKey)) draftText.set(draftKey, typed);
-          setResume((cur) => cur ?? going);
+          giveBack();
         });
       setImgError('');
       draftText.set(draftKey, '');
-      setResume(null);
+      draftContext.delete(draftKey);
       if (p.reply) p.onClearReply();
       setSent(bumpSentCount(storage()));
       act((m) => stick.onSend(m));
@@ -1127,9 +1208,10 @@ export function ThreadView(p: Props) {
     }
     const sending = imgs.map((i) => i.attachment);
     const sendingFiles = fls;
+    const going = context?.kind === 'quote' ? context : null;
     // A refused send (the main process checks the images and files again) shows its reason and gives back the text, images, files and reply chip.
     void api()
-      .send(p.orgId, p.threadId, message, sending.length > 0 ? sending : undefined, sendingFiles.length > 0 ? sendingFiles.map((f) => f.attachment) : undefined)
+      .send(p.orgId, p.threadId, message, sending.length > 0 ? sending : undefined, sendingFiles.length > 0 ? sendingFiles.map((f) => f.attachment) : undefined, ...(going ? [quoteInput(going.quote)] : []))
       .catch((e: unknown) => {
         if (sending.length === 0 && sendingFiles.length === 0) throw e;
         // Give back what was sent (text, images, reply chip), each part only if that part is empty now.
@@ -1142,11 +1224,13 @@ export function ThreadView(p: Props) {
         if (flsRef.current.length === 0) setFls(sendingFiles);
         if (back.text !== draftText.get(draftKey)) draftText.set(draftKey, back.text);
         if (back.reply && back.reply !== nowRef.current.reply) p.onRestoreReply(back.reply);
+        if (going && !nowRef.current.reply && !draftContext.get(draftKey)) draftContext.set(draftKey, going);
       });
     setImgs([]);
     setFls([]);
     setImgError('');
     draftText.set(draftKey, '');
+    draftContext.delete(draftKey);
     if (p.reply) p.onClearReply();
     setSent(bumpSentCount(storage()));
     act((m) => stick.onSend(m));
@@ -1159,7 +1243,13 @@ export function ThreadView(p: Props) {
       act((m) => stick.onSend(m));
       // "Read the inbox" again goes the same checked way as the banner's button.
       if (sendsInboxRequest(p.isCos, retryText)) void api().askInbox(p.orgId);
-      else void api().send(p.orgId, p.threadId, retryText);
+      else {
+        // A message that quoted another one keeps its quote (and its topic).
+        const last = [...entries].reverse().find((e) => e.kind === 'user');
+        if (!last?.quote) void api().send(p.orgId, p.threadId, retryText);
+        else if (last.resumeOf) void api().resumeChapter(p.orgId, last.resumeOf.slug, retryText, { ...last.quote, selection: true });
+        else void api().send(p.orgId, p.threadId, retryText, undefined, undefined, last.quote);
+      }
     }
   };
   // "Ask {persona} to write it" (under a hand-over that found no note): only in an open, idle chat that can be written to.
@@ -1197,7 +1287,19 @@ export function ThreadView(p: Props) {
           return;
         }
         // The withdrawn messages' text goes back into the box, in order, before whatever is typed there.
-        const back = res.withdrawn.map((w) => w.text).filter(Boolean).join('\n\n');
+        // The composer holds one quote: the newest comes back as the quote when nothing else is there; any other goes back
+        // into the text as quoted lines, so none is lost.
+        const free = !draftContext.get(draftKey) && !nowRef.current.reply;
+        const kept = free ? [...res.withdrawn].reverse().find((w) => w.quote) : undefined;
+        const back = res.withdrawn
+          .map((w) => (w.quote && w !== kept ? `${w.quote.text.replace(/^/gm, '> ')}\n\n${w.text}` : w.text))
+          .filter(Boolean)
+          .join('\n\n');
+        if (kept?.quote) {
+          const source = entries.find((e) => e.id === kept.quote!.entryId);
+          // As a passage: the text is exactly what was quoted.
+          applyQuote({ ...kept.quote, selection: true, own: source?.kind === 'user' });
+        }
         const typed = draftText.get(draftKey);
         draftText.set(draftKey, typed.trim() ? `${back}\n\n${typed}` : back);
         inputRef.current?.focus();
@@ -1230,19 +1332,28 @@ export function ThreadView(p: Props) {
 
   const resumeChips: ComposerChipData[] = [];
   if (resume) {
-    resumeChips.push({ id: 'resume', kind: 'resume', label: t('chapters.resumingLabel'), text: resume.title, removeLabel: t('chapters.resume.remove'), onRemove: () => { setResume(null); inputRef.current?.focus(); } });
-    if (resume.quote) {
-      const quote = resume.quote;
-      resumeChips.push({
-        id: 'quote',
-        kind: 'quote',
-        text: quoteLine(quote.text),
-        openLabel: t('chapters.quote.jump', { text: quoteLine(quote.text) }),
-        onOpen: () => onGo(quote.entryId),
-        removeLabel: t('chapters.quote.remove'),
-        onRemove: () => { setResume((r) => (r ? { ...r, quote: undefined } : r)); inputRef.current?.focus(); },
-      });
-    }
+    resumeChips.push({ id: 'resume', kind: 'resume', label: t('chapters.resumingLabel'), text: resume.title, removeLabel: t('chapters.resume.remove'), onRemove: () => { draftContext.delete(draftKey); inputRef.current?.focus(); } });
+  }
+  if (quoted) {
+    const label = quoted.own ? t('composer.quote.own') : t('composer.quote.from', { name: quoted.author });
+    // The chip shows two lines: blank ones between paragraphs would take one of them.
+    const shown = quoted.text.replace(/\n\s*\n/g, '\n');
+    resumeChips.push({
+      id: 'quote',
+      kind: 'quote',
+      label: quoted.cut ? `${label}, ${t('composer.quote.cut')}` : label,
+      text: shown,
+      openLabel: t('chapters.quote.jump', { text: shown }),
+      onOpen: entryIds.has(quoted.entryId) ? () => onGo(quoted.entryId) : undefined,
+      removeLabel: t('chapters.quote.remove'),
+      onRemove: () => {
+        // A topic being continued stays; only its quote goes.
+        if (resume) draftContext.set(draftKey, { ...resume, quote: undefined });
+        else draftContext.delete(draftKey);
+        announce(t('composer.quote.removed'));
+        inputRef.current?.focus();
+      },
+    });
   }
   if (p.reply) {
     resumeChips.push({
@@ -1331,6 +1442,9 @@ export function ThreadView(p: Props) {
             <MessageList
               rows={rows}
               chapters={chRows}
+              onReply={onReply}
+              replyBlocked={!canWrite}
+              entryIds={entryIds}
               quotes={quotes}
               onGo={onGo}
               flashId={flashId}
@@ -1417,6 +1531,17 @@ export function ThreadView(p: Props) {
         )}
       </div>
 
+      <SelectionAction
+        open={sel.open && canWrite}
+        anchor={sel.selection?.first ?? null}
+        endAnchor={sel.selection?.last}
+        container={bodyEl}
+        onDismiss={sel.dismiss}
+        {...(sel.selection && !sel.selection.entryId
+          ? { message: t('selection.oneMessage') }
+          : { label: t('message.reply'), shortcut: isMac() ? '⇧⌘R' : 'Ctrl+Shift+R', onReply: replyToSelection })}
+      />
+
       <DraftComposer
         notice={<InboxBanner key={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />}
           draftKey={draftKey}
@@ -1429,6 +1554,7 @@ export function ThreadView(p: Props) {
           disabled={!canWrite}
           sendBlocked={sendPaused}
           chips={resumeChips}
+          announcement={announcement}
           hasAttachments={hasAttachments}
           attachments={
             hasAttachments ? (

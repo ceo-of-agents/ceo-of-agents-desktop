@@ -281,30 +281,30 @@ describe('old messages', () => {
     await flush();
   };
 
-  it('shows Copy and Reply on a message from an earlier session, and none on this session', async () => {
+  const action = (id: string, name: RegExp) => Array.from(host.querySelectorAll<HTMLElement>(`.row-wrap[data-entry-id="${id}"] button`)).find((b) => name.test(b.getAttribute('aria-label') ?? '')) ?? null;
+
+  it('shows Copy and Reply on every message, of earlier sessions and of this one, with a topic or without', async () => {
     await expandAlpha();
-    const old = $('.row-wrap[data-entry-id="e3"]')!;
-    const actions = old.querySelector('.old-actions')!;
-    expect(actions.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
-    expect(actions.querySelector('button[aria-label="Reply"]')).not.toBeNull();
-    expect($('.row-wrap[data-entry-id="e5"] .old-actions')).toBeNull();
-    expect($('.row-wrap[data-entry-id="e6"] .old-actions')).toBeNull();
-    expect($('.row-wrap[data-entry-id="e6"] .ds-chat-message__tools')).not.toBeNull();
+    for (const id of ['e1', 'e2', 'e3', 'e5', 'e6']) {
+      expect(action(id, /^Copy (your )?message/), id).not.toBeNull();
+      expect(action(id, /^Reply to /), id).not.toBeNull();
+    }
+    expect($('.old-actions')).toBeNull();
   });
 
-  it('hides Reply on an old message that belongs to no chapter', async () => {
+  it('quotes an old message that belongs to no chapter in a normal message', async () => {
     await expandAlpha();
-    const none = $('.row-wrap[data-entry-id="e1"]')!;
-    expect(none.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
-    expect(none.querySelector('button[aria-label="Reply"]')).toBeNull();
+    await click(action('e1', /^Reply to /));
+    expect($('.ds-composer__chip--resume')).toBeNull();
+    expect(text($('.ds-composer__chip--quote'))).toContain('An older question');
   });
 
   it('Reply resumes the chapter and attaches the message as a one-line quote that can jump or be removed', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
+    await click(action('e3', /^Reply to /));
     expect(text($('.ds-composer__chip--resume'))).toContain('Resuming: Alpha topic');
     const quote = $<HTMLButtonElement>('.ds-composer__chip--quote .ds-composer__chip-button')!;
-    expect(quote.textContent).toBe('More about alpha');
+    expect(quote.textContent).toBe('More about alpha\nsecond line');
     await click(quote);
     expect($('.row-wrap.flash[data-entry-id="e3"]')).not.toBeNull();
     await type('Reply text');
@@ -314,8 +314,8 @@ describe('old messages', () => {
 
   it('removing the quote keeps the chapter chip', async () => {
     await expandAlpha();
-    await click($('.row-wrap[data-entry-id="e3"] button[aria-label="Reply"]'));
-    await click($('.ds-composer__chip--quote .ds-icon-button'));
+    await click(action('e3', /^Reply to /));
+    await click($('.ds-composer__chip--quote .ds-icon-button[aria-label="Remove the quote"]'));
     expect($('.ds-composer__chip--quote')).toBeNull();
     expect($('.ds-composer__chip--resume')).not.toBeNull();
   });
@@ -438,6 +438,6 @@ describe('department chats', () => {
     await act(async () => root!.render(createElement(ThreadView, { ...props(chat), isCos: false, threadId: 'tab:x' as const })));
     expect(coa.getChapters).not.toHaveBeenCalled();
     expect($('.ch-marker')).toBeNull();
-    expect($('.old-actions')).toBeNull();
+    expect($('.row-wrap[data-entry-id="e3"] .ds-chat-message__tools')).not.toBeNull();
   });
 });

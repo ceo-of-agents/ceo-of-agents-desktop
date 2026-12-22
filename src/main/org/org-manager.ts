@@ -1021,7 +1021,7 @@ export class OrgManager {
     const session = this.session(orgId);
     const r = buildResume(session.cosEntries(), readThreadCards(e.path), b.chapters(), slug, text, quote && typeof quote === 'object' ? quote : null);
     if (!r.ok) return r;
-    session.sendResume(r.wire, r.shown, r.resumeOf);
+    session.sendResume(r.wire, r.shown, r.resumeOf, r.quote);
     return { ok: true };
   }
 

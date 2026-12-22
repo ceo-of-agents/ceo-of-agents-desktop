@@ -6,12 +6,7 @@ import { formatDayMonth } from '../shared/format';
 
 // ---------- marker ----------
 
-/** The message text without its marker paragraph (the first paragraph, when it is only the chapter link): the marker shows as a row above the message instead. */
-export function withoutMarker(text: string): string {
-  const body = text.replace(/^\uFEFF/, '').replace(/^\s+/, '');
-  const end = body.search(/\r?\n[ \t]*\r?\n/);
-  return end < 0 ? '' : body.slice(end).replace(/^\s+/, '');
-}
+export { withoutMarker } from '../shared/chapters';
 
 // ---------- which chapter an entry belongs to ----------
 

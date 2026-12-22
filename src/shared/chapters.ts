@@ -6,6 +6,7 @@
 import { dict, own } from './own';
 import type { PeriodSummaries } from './periods';
 import type { ThreadEntry } from './types';
+import { cutQuote, quoteBlock } from './quote';
 
 export type ChapterState = 'open' | 'waiting' | 'closed';
 export const CHAPTER_STATES: readonly ChapterState[] = ['open', 'waiting', 'closed'];
@@ -292,13 +293,29 @@ export function localDayOf(time: string | Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// ---------- quoting a message ----------
+
+/** The message text without its marker paragraph (the first paragraph, when it is only the chapter link): the marker shows as a row above the message instead. */
+export function withoutMarker(text: string): string {
+  const body = text.replace(/^\uFEFF/, '').replace(/^\s+/, '');
+  const end = body.search(/\r?\n[ \t]*\r?\n/);
+  return end < 0 ? '' : body.slice(end).replace(/^\s+/, '');
+}
+
+/** What of a message can be quoted: its text, without a chapter marker paragraph. */
+export function quotableText(text: string): string {
+  return chapterMarkerOf(text) ? withoutMarker(text) : text;
+}
+
+/** The text of a message for Claude Code when it quotes another one: the quote block, then the user's own text. */
+export function quotedWireText(text: string, quote: ResumeQuote): string {
+  return [...quoteBlock(quote.author, localDayOf(quote.time), quote.text), '--- New message ---', text].join('\n');
+}
+
 // ---------- resume message ----------
 
 /** The first line of a resume message (app to chief of staff). The plugin recognises this exact prefix, so it changes only together with the plugin. */
 export const RESUME_PREFIX = '[ceo-of-agents] Resume chapter: ';
-/** A quoted message is cut to this many characters. */
-export const RESUME_QUOTE_MAX = 600;
-
 export interface ResumeQuote {
   author: string;
   /** ISO time of the quoted entry. */
@@ -306,15 +323,13 @@ export interface ResumeQuote {
   text: string;
 }
 
-const cutText = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
 /**
  * The text Claude Code gets when the user continues a chapter: the prefix line with the slug, the instruction to read only the card, the quoted
- * old message when the user replies to one (author, local date, at most 600 characters), then the user's own text. The thread shows only the user's text.
+ * old message when the user replies to one (author, local date, at most `QUOTE_MAX` characters), then the user's own text. The thread shows only the user's text.
  */
 export function resumeWireText(slug: string, text: string, quote?: ResumeQuote | null): string {
   const lines = [`${RESUME_PREFIX}${slug}`, `Read only company/threads/${slug}.md and its theme line, never the old transcript.`];
-  if (quote) lines.push(`--- Quoted message (${quote.author}, ${localDayOf(quote.time)}) ---`, cutText(quote.text, RESUME_QUOTE_MAX));
+  if (quote) lines.push(...quoteBlock(quote.author, localDayOf(quote.time), cutQuote(quote.text).text));
   lines.push('--- New message ---', text);
   return lines.join('\n');
 }

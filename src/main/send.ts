@@ -11,7 +11,7 @@ import type { FileAttachment, ImageAttachment, OrgId, ThreadId } from '../shared
  * (type, bytes that do not match the type, size, count) or file (size per kind, count, total) fails the whole send is
  * dropped and an error is thrown. Text may be empty when an image or a file is attached; with none, empty text is ignored.
  */
-export function sendMessage(d: { orgs: Pick<OrgManager, 'session'> }, orgId: OrgId, threadId: ThreadId, text: string, images?: unknown, files?: unknown): void {
+export function sendMessage(d: { orgs: Pick<OrgManager, 'session'> }, orgId: OrgId, threadId: ThreadId, text: string, images?: unknown, files?: unknown, quote?: unknown): void {
   if (typeof text !== 'string') return;
   const list = images === undefined || images === null ? [] : images;
   if (!Array.isArray(list)) throw new Error(imageProblemText('format'));
@@ -21,7 +21,7 @@ export function sendMessage(d: { orgs: Pick<OrgManager, 'session'> }, orgId: Org
   const fileProblem = Array.isArray(fileList) && fileList.length === 0 ? null : checkFiles(fileList);
   if (fileProblem) throw new Error(fileProblemText(fileProblem));
   if (!text.trim() && list.length === 0 && (fileList as unknown[]).length === 0) return;
-  d.orgs.session(orgId).send(threadId, text, undefined, list as ImageAttachment[], fileList as FileAttachment[]);
+  d.orgs.session(orgId).send(threadId, text, undefined, list as ImageAttachment[], fileList as FileAttachment[], ...(quote ? [quote] : []));
 }
 
 /**

@@ -153,14 +153,14 @@ describe('resumeWireText', () => {
     );
     expect(RESUME_PREFIX).toBe('[ceo-of-agents] Resume chapter: ');
   });
-  it('adds the quoted message with its author and date, capped at 600 characters', () => {
+  it('adds the quoted message with its author and date, capped at 2,000 characters', () => {
     const time = new Date(2026, 10, 20, 12).toISOString();
-    const long = 'x'.repeat(900);
+    const long = 'x'.repeat(2900);
     const t = resumeWireText('beta', 'Also this', { author: 'Ada', time, text: long });
     const lines = t.split('\n');
     expect(lines[0]).toBe('[ceo-of-agents] Resume chapter: beta');
     expect(lines[2]).toBe('--- Quoted message (Ada, 2026-11-20) ---');
-    expect(lines[3]).toHaveLength(600);
+    expect(lines[3]).toHaveLength(2000);
     expect(lines[4]).toBe('--- New message ---');
     expect(lines[5]).toBe('Also this');
     expect(resumeWireText('beta', 'a', { author: 'Ada', time, text: 'short' }).split('\n')[3]).toBe('short');

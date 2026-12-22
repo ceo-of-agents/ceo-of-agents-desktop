@@ -1,14 +1,17 @@
 // The application menu. Cmd+W closes the selected department tab (the renderer decides), so the window's own
-// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
+// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { t } from '../shared/strings';
 import type { AppEvent } from '../shared/types';
+
+const REPLY_ITEM = 'reply-to-selection';
 
 export function buildMenuTemplate(
   emit: (e: AppEvent) => void,
   isMac = process.platform === 'darwin',
   focusAvailable = false,
   onCheckForUpdates: () => void = () => undefined,
+  replyAvailable = false,
 ): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = [];
   const checkItem: MenuItemConstructorOptions = { label: t('menu.checkForUpdates'), click: () => onCheckForUpdates() };
@@ -34,7 +37,30 @@ export function buildMenuTemplate(
       label: t('menu.chat'),
       submenu: [{ label: t('menu.newSession'), accelerator: 'CmdOrCtrl+Shift+N', click: () => emit({ type: 'menu', command: 'new-session' }) }],
     },
-    { role: 'editMenu' },
+    // The Edit menu is spelled out (Electron's own items) to add "Reply to selection".
+    {
+      role: 'editMenu',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        ...((isMac
+          ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }]
+          : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]) as MenuItemConstructorOptions[]),
+        { type: 'separator' },
+        { id: REPLY_ITEM, label: t('selection.menu'), accelerator: 'CmdOrCtrl+Shift+R', enabled: replyAvailable, click: () => emit({ type: 'menu', command: 'reply-to-selection' }) },
+        ...((isMac
+          ? [
+              { type: 'separator' },
+              { label: t('menu.substitutions'), submenu: [{ role: 'showSubstitutions' }, { type: 'separator' }, { role: 'toggleSmartQuotes' }, { role: 'toggleSmartDashes' }, { role: 'toggleTextReplacement' }] },
+              { label: t('menu.speech'), submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+            ]
+          : []) as MenuItemConstructorOptions[]),
+      ],
+    },
     {
       label: t('menu.view'),
       submenu: [
@@ -43,7 +69,8 @@ export function buildMenuTemplate(
         { label: t('timeline.menu'), accelerator: 'CmdOrCtrl+J', click: () => emit({ type: 'menu', command: 'toggle-timeline' }) },
         { type: 'separator' },
         { role: 'reload' },
-        { role: 'forceReload' },
+        // Moved off its default Shift+CmdOrCtrl+R, which is "Reply to selection".
+        { role: 'forceReload', accelerator: 'Shift+F5' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
         { role: 'resetZoom' },
@@ -63,10 +90,11 @@ export function buildMenuTemplate(
 
 let emitter: ((e: AppEvent) => void) | null = null;
 let focusAvailable = false;
+let replyAvailable = false;
 let checkHandler: () => void = () => undefined;
 
 const rebuild = () => {
-  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler)));
+  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler, replyAvailable)));
 };
 
 export function setAppMenu(emit: (e: AppEvent) => void, onCheckForUpdates: () => void = () => undefined): void {
@@ -83,4 +111,11 @@ export function setWaitingFocusAvailable(available: boolean): void {
   if (available === focusAvailable) return;
   focusAvailable = available;
   rebuild();
+}
+
+/** Enables or disables Edit > Reply to selection. The item changes in place: a selection changes too often to rebuild the menu. */
+export function setReplySelectionAvailable(available: boolean): void {
+  replyAvailable = available;
+  const item = Menu.getApplicationMenu()?.getMenuItemById(REPLY_ITEM);
+  if (item) item.enabled = available;
 }

@@ -21,7 +21,7 @@ import { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
 import { registerIpc } from './ipc';
-import { rebuildMenu, setAppMenu, setWaitingFocusAvailable } from './menu';
+import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
 import { t } from '../shared/strings';
@@ -184,7 +184,7 @@ async function main(): Promise<void> {
   // The window loads at once and shows its own loading placeholders; the renderer's requests wait for the orgs to be ready.
   const orgsReady = orgs.init();
   orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
-  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
+  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, uiLanguage, userDataDir: dataDir });
 
   win = new BrowserWindow({
     width: 1280,

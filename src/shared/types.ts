@@ -290,13 +290,22 @@ export interface ThreadFileRef {
   kind: AttachmentKind;
 }
 
-/** The old message a resume replies to. */
-export interface ResumeQuoteInput {
+/** A quoted message or passage, as the log keeps it on the user entry that quoted it. */
+export interface MessageQuote {
+  /** The entry it was taken from. */
   entryId: string;
   author: string;
   /** ISO time of the quoted entry. */
   time: string;
   text: string;
+  /** The text was cut at the length limit. */
+  cut?: boolean;
+}
+
+/** The old message a resume replies to. */
+export interface ResumeQuoteInput extends MessageQuote {
+  /** `text` is a passage the user selected: it is quoted instead of the whole message as the log has it. */
+  selection?: boolean;
 }
 
 export interface ThreadEntry {
@@ -338,6 +347,8 @@ export interface ThreadEntry {
   departmentId?: string;
   /** User entries sent with `resumeChapter`: the chapter the message continues. The entry's text is only what the user typed; the chief of staff got the resume message (`resumeWireText`). */
   resumeOf?: ResumeOf;
+  /** User entries that quote another message: the quote shows above the text; Claude Code got both (`quotedWireText`, `resumeWireText`). Absent on older logs. */
+  quote?: MessageQuote;
 }
 
 /** What a resumed chapter message shows: "Resumed from <date>" and the quoted message, if the user replied to an old one. */
@@ -939,7 +950,7 @@ export type AppEvent =
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
-  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' }
+  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' | 'reply-to-selection' }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }
@@ -989,7 +1000,7 @@ export interface CoaApi {
   getOrgChart(orgId: OrgId): Promise<{ chart: OrgChart; live: OrgChartLive }>;
   getThread(orgId: OrgId, threadId: ThreadId): Promise<ThreadInfo | null>;
   /** Sends a message. Text may be empty when at least one image or file is attached (`files`: any other file, see `src/shared/attachments.ts`); the main process validates the attachments again and drops the whole send when one fails. */
-  send(orgId: OrgId, threadId: ThreadId, text: string, images?: ImageAttachment[], files?: FileAttachment[]): Promise<void>;
+  send(orgId: OrgId, threadId: ThreadId, text: string, images?: ImageAttachment[], files?: FileAttachment[], quote?: MessageQuote): Promise<void>;
   /**
    * Runs `command` (the text after "!") as the user in the org's hq folder, after a native confirmation that shows it.
    * Resolves true once it started, false when the user declined; throws when it is refused (empty, too long, hidden
@@ -1004,7 +1015,7 @@ export interface CoaApi {
    */
   continueAfterFull(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<string | null>;
   /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in. The messages it lists are marked withdrawn; their text is returned for the composer. Null: not offered, or no answer (nothing changed). */
-  withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null>;
+  withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string; quote?: MessageQuote }> } | null>;
   /**
    * Asks the chief of staff to read the handoff notes that wait in inbox/. The main process reads them again before sending:
    * with none left (or other work going) nothing is sent and nothing appears in the chat.
@@ -1211,6 +1222,8 @@ export interface CoaApi {
   getSetupState(runId: string): Promise<SetupState | null>;
   /** Tells the main process whether the focus view of "Waiting on you" can open (an org is open and something waits): enables or disables View > Waiting on you: focus view. */
   setWaitingFocusAvailable(available: boolean): Promise<void>;
+  /** Enables Edit > Reply to selection while the chat has a selection that can be quoted. */
+  setReplySelectionAvailable(available: boolean): Promise<void>;
   /** The number of orgs, other than the one in focus, that need the user: the dock or taskbar badge (0 clears it). */
   setNeedsInputCount(count: number): Promise<void>;
   /** The chief of staff's dispatches of this org: running ones, and ended ones the user has not seen yet. */

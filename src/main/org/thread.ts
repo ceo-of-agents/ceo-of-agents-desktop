@@ -5,7 +5,7 @@ import type { Aside, ClaudeSession, LimitStop, TurnEnd } from '../claude/session
 import type { ClaudeEvent, McpServerInfo } from '../claude/stream';
 import { ThreadLog, newEntryId } from '../claude/thread-log';
 import { localDay } from '../claude/session-store';
-import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, ResumeOf, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState, MessageState } from '../../shared/types';
+import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, MessageQuote, ResumeOf, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState, MessageState } from '../../shared/types';
 import { commandContext, type RunningUserCommand } from '../system/user-command';
 import { t } from '../../shared/strings';
 import { HANDOFF_TAG } from '../../shared/org-chart-live';
@@ -402,7 +402,7 @@ export class Thread {
    * queue; the process keeps running). Only a message that Claude Code's answer lists as cancelled is marked withdrawn;
    * its text is returned so the composer can take it back. Null when it is not offered or got no answer: nothing changed.
    */
-  async withdrawQueued(): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null> {
+  async withdrawQueued(): Promise<{ withdrawn: Array<{ id: string; text: string; quote?: MessageQuote }> } | null> {
     const s = this.session;
     if (!s || !this.canWithdraw()) return null;
     const queued = this.unanswered
@@ -419,7 +419,13 @@ export class Thread {
     }
     if (withdrawn.length > 0) this.append('system', '', t(withdrawn.length === 1 ? 'thread.withdrawn.one' : 'thread.withdrawn.many', { count: withdrawn.length }));
     this.emitState();
-    return { withdrawn: withdrawn.map(({ id, text }) => ({ id, text })) };
+    const log = this.log.readAll();
+    return {
+      withdrawn: withdrawn.map(({ id, text }) => {
+        const quote = log.find((e) => e.id === id)?.quote;
+        return { id, text, ...(quote ? { quote } : {}) };
+      }),
+    };
   }
 
   state(): ThreadState {
@@ -436,7 +442,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -449,11 +455,11 @@ export class Thread {
    * Sends a message at once (written to Claude Code as soon as the process is there). `display` is the entry shown in the thread (null to show nothing); `images` are the attachments
    * sent to Claude Code and `refs` the same images as stored (the log holds only the refs).
    */
-  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
+  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf; quote?: MessageQuote } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
     const renewal = this.decideFresh();
     const recent = renewal.recent ?? this.takeCarried();
-    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}) }) : null;
+    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}), ...(display.quote ? { quote: display.quote } : {}) }) : null;
     this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();

@@ -12,7 +12,7 @@ const methods = [
   'getChapters', 'estimateChapterBackfill', 'startChapterBackfill', 'pauseChapterBackfill', 'dismissChapterBackfill', 'resumeChapter',
   'setupData', 'installSetupPlugin', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
-  'getUsage', 'refreshUsage', 'setWaitingFocusAvailable', 'setNeedsInputCount',
+  'getUsage', 'refreshUsage', 'setWaitingFocusAvailable', 'setReplySelectionAvailable', 'setNeedsInputCount',
   'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'readSkillFileForEdit', 'saveSkillFile', 'writeNewSkill', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'revealSkill', 'getRequiredPlugins', 'setPluginEnabled', 'deletePendingSkill', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
   'runSkillCheck', 'allowSkillAnyway', 'importSkillsFromFolder', 'importSkillsFromLink', 'commitSkillImport', 'cancelSkillImport', 'getDiscover', 'addDiscoveredSkill',
 ] as const;

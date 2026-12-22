@@ -40,7 +40,9 @@ import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { InboxOffer } from './inbox-offer';
 import { isSpecificModel } from '../../shared/model-label';
 import type { RateLimitInfo } from '../../shared/usage';
-import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
+import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
+import { quotedWireText } from '../../shared/chapters';
+import { readQuote } from '../../shared/quote';
 
 export interface OrgSessionDeps {
   claudePath: () => string | null;
@@ -404,15 +406,18 @@ export class OrgSession {
    * `checkFiles`) are stored once each too; Claude Code gets the text with a note that gives the path of each copy
    * (`messageWithFiles`), the thread entry shows the text as typed plus the file chips.
    */
-  send(threadId: ThreadId, text: string, tag?: string, images: ImageAttachment[] = [], files: FileAttachment[] = []): void {
+  send(threadId: ThreadId, text: string, tag?: string, images: ImageAttachment[] = [], files: FileAttachment[] = [], quoted?: unknown): void {
     const th = this.thread(threadId);
     if (!th) throw new Error('Unknown conversation.');
+    // A quoted message: Claude Code gets the quote block and the text, the thread shows the text with the quote above it.
+    const quote = quoted ? readQuote(th.info().entries, quoted) : null;
+    const wire = quote ? quotedWireText(text, quote) : text;
     const refs = images.map((img) => this.images.put(img));
     const placed = files.map((f) => this.files.put(f));
     // Eligible PDFs also go inline as document blocks; the stored copy and its path stay in the note either way.
     const inline = inlinePdfIndexes(files);
     const documents: DocumentAttachment[] = files.flatMap((f, i) => (inline.has(i) ? [{ title: placed[i].ref.name, data: Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength).toString('base64') }] : []));
-    th.enqueue(text, 'user', { kind: 'user', author: t('you'), text }, tag, images.length ? { send: images, refs } : undefined, placed.length ? { refs: placed.map((p) => p.ref), wire: messageWithFiles(text, placed.map((p, i) => ({ ref: p.ref, path: p.path, inline: inline.has(i) }))), documents } : undefined);
+    th.enqueue(wire, 'user', { kind: 'user', author: t('you'), text, ...(quote ? { quote } : {}) }, tag, images.length ? { send: images, refs } : undefined, placed.length ? { refs: placed.map((p) => p.ref), wire: messageWithFiles(wire, placed.map((p, i) => ({ ref: p.ref, path: p.path, inline: inline.has(i) }))), documents } : undefined);
   }
 
   /** The button under a "context full" error of a chat (see `Thread.continueAfterFull`). */
@@ -452,8 +457,8 @@ export class OrgSession {
    * Sends a "Resume chapter" message to the chief of staff: Claude Code gets `wire` (see `resumeWireText`), the thread shows only `shown`, with
    * `resumeOf` for "Resumed from <date>" and the quote. The chief of staff thread only.
    */
-  sendResume(wire: string, shown: string, resumeOf: ResumeOf): void {
-    this.cos.enqueue(wire, 'user', { kind: 'user', author: t('you'), text: shown, resumeOf });
+  sendResume(wire: string, shown: string, resumeOf: ResumeOf, quote?: MessageQuote): void {
+    this.cos.enqueue(wire, 'user', { kind: 'user', author: t('you'), text: shown, resumeOf, ...(quote ? { quote } : {}) });
   }
 
   /**
@@ -488,7 +493,7 @@ export class OrgSession {
   }
 
   /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in (see `Thread.withdrawQueued`). */
-  withdrawQueued(threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null> {
+  withdrawQueued(threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string; quote?: MessageQuote }> } | null> {
     return this.thread(threadId)?.withdrawQueued() ?? Promise.resolve(null);
   }
 

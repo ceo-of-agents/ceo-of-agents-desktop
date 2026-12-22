@@ -118,4 +118,23 @@ describe('application menu', () => {
       expect(accelerators.filter((a) => a === 'CmdOrCtrl+J' || a === 'Ctrl+J' || a === 'Cmd+J')).toHaveLength(1);
     }
   });
+
+  it('Edit > Reply to selection is Cmd+Shift+R, off until there is a selection; Force Reload no longer takes that key', () => {
+    const emit = vi.fn();
+    type Item = { label?: string; role?: string; accelerator?: string; enabled?: boolean; click?: () => void };
+    const find = (tpl: ReturnType<typeof buildMenuTemplate>) => (tpl.find((m) => m.role === 'editMenu')!.submenu as Item[]).find((i) => i.label === 'Reply to selection')!;
+    for (const mac of [true, false]) {
+      const tpl = buildMenuTemplate(emit, mac);
+      expect(find(tpl)).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+R', enabled: false });
+      const roles = (tpl.find((m) => m.role === 'editMenu')!.submenu as Item[]).map((i) => i.role);
+      expect(roles).toEqual(expect.arrayContaining(['undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll']));
+      // Electron's forceReload role is on Shift+CmdOrCtrl+R unless told otherwise.
+      const view = tpl.find((m) => m.label === 'View')!.submenu as Item[];
+      expect(view.find((i) => i.role === 'forceReload')?.accelerator).toBe('Shift+F5');
+    }
+    const on = find(buildMenuTemplate(emit, true, false, () => undefined, true));
+    expect(on.enabled).toBe(true);
+    on.click!();
+    expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'reply-to-selection' });
+  });
 });
