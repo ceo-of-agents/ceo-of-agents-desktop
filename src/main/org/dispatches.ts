@@ -1,10 +1,10 @@
 // Tracks the Agent calls the chief of staff and the department chats make (foreground and background), from their
-// sessions' streams. State and times only: never a prompt, a summary or any tool output. One tracker per org; every
+// sessions' streams, and the sub-agents those agents run themselves ("helpers", one level down). State and times only: never a prompt, a summary or any tool output. One tracker per org; every
 // item belongs to a thread (the chief of staff's, or `tab:<tabId>`), and an event only touches the items of its own thread.
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ClaudeEvent } from '../claude/stream';
-import type { Dispatch, DispatchBy, DispatchState } from '../../shared/types';
+import type { Dispatch, DispatchBy, DispatchHelper, DispatchState } from '../../shared/types';
 import { t } from '../../shared/strings';
 import { describeTool, isAppTool } from '../claude/activity';
 
@@ -13,6 +13,8 @@ export interface DispatchTrackerDeps {
   file: string;
   /** The org's departments, read when a dispatch starts. */
   departments: () => Array<{ id: string; agent: string; persona: string }>;
+  /** The model the agent file of an agent asks for; asked once when a helper starts with no model on its call. */
+  agentModel?: (agent: string) => string | null;
   now?: () => Date;
   /** The whole list, after any state change (activity alone at most once a second). */
   onChange: (list: Dispatch[]) => void;
@@ -29,6 +31,14 @@ const STATES: readonly string[] = ['running', 'done', 'failed', 'stopped', 'unkn
 const COS = 'cos';
 /** SendMessage calls remembered per thread (the oldest go first). */
 const MAX_SENDS = 200;
+/** Entries kept in each of the per-task and per-call lookups (the oldest go first). */
+const MAX_TRACKED = 500;
+
+/** The current run of an agent task: what tells a late end of an earlier run apart. */
+interface Run {
+  runId?: string;
+  toolUseId: string;
+}
 
 /** A background dispatch silent for this long no longer holds back a chief of staff restart (ms). */
 export const HOLD_STALE_MS = 15 * 60_000;
@@ -47,6 +57,16 @@ export class DispatchTracker {
   private readonly byTask = new Map<string, string>();
   /** Per thread: the SendMessage tool call ids seen (a `task_started` that carries one is a resume of an agent). */
   private readonly sends = new Map<string, Set<string>>();
+  /** By `taskKey`, for dispatches and helpers. */
+  private readonly runs = new Map<string, Run>();
+  /** By `taskKey` of a helper: the call ids its lines and progress carry (a resumed one keeps the first on its lines). */
+  private readonly helperCalls = new Map<string, Set<string>>();
+  /** `<thread>\u0000<call id>` -> task id of the dispatch, for lines that name a call id that is not the dispatch's own. */
+  private readonly aliases = new Map<string, string>();
+  /** `<thread>\u0000<call id>` -> the model a sub-agent's Agent call asks for. */
+  private readonly callModels = new Map<string, string>();
+  /** By `taskKey` of a third level agent: the task id of the helper that started it. */
+  private readonly deeper = new Map<string, string>();
   private lastEmitAt = 0;
 
   constructor(private readonly d: DispatchTrackerDeps) {
@@ -54,7 +74,7 @@ export class DispatchTracker {
   }
 
   list(): Dispatch[] {
-    return this.items.map((x) => ({ ...x }));
+    return this.items.map(copyOf);
   }
 
   /**
@@ -71,16 +91,49 @@ export class DispatchTracker {
       case 'task-started':
         this.taskStarted(thread, owner, ev);
         break;
+      case 'nested-started':
+        this.nestedStarted(thread, ev);
+        break;
+      case 'nested-activity': {
+        const h = this.helperOfTask(thread, ev.taskId);
+        const above = h ? undefined : this.helperAbove(thread, ev.taskId);
+        if (h) this.touch(h, ev.description);
+        else if (above) this.touch(above);
+        else this.activity(this.findByAgent(ev.taskId, thread));
+        break;
+      }
       case 'sub-activity':
-        this.activity(this.find(ev.parentToolUseId, thread) ?? this.findByAgent(ev.agentId, thread));
+        this.subActivity(thread, ev);
         break;
-      case 'task-progress':
-        this.activity(this.find(ev.toolUseId, thread), ev.description);
+      case 'task-progress': {
+        const h = this.helperOfTask(thread, ev.taskId) ?? this.helperOfCall(thread, ev.toolUseId);
+        const above = h ? undefined : this.helperAbove(thread, ev.taskId);
+        // A resumed agent's progress names the SendMessage call: the task id finds the dispatch.
+        if (h) this.touch(h, ev.description);
+        else if (above) this.touch(above);
+        else this.activity(this.find(ev.toolUseId, thread) ?? this.findByTask(ev.taskId, thread), ev.description);
         break;
+      }
       case 'sub-tool-use':
-        // The app's own plain line for the call (never the call's input).
-        if (!isAppTool(ev.name)) this.activity(this.find(ev.parentToolUseId, thread), describeTool(ev.name, ev.input));
+        this.subToolUse(thread, ev);
         break;
+      case 'sub-tool-result': {
+        // A sub-agent's SendMessage answer says nothing about the run it started.
+        const h = this.sends.get(thread)?.has(ev.id) ? undefined : this.helperOfCall(thread, ev.id);
+        if (!h || this.runs.get(taskKey(thread, h.helper.id))?.toolUseId !== ev.id) break;
+        if (!ev.async) this.removeHelpers(h.parent, (x) => x.id === h.helper.id);
+        else if (h.helper.background) break;
+        else h.helper.background = true;
+        this.commit();
+        break;
+      }
+      case 'background-tasks': {
+        const alive = new Set(ev.taskIds);
+        let changed = false;
+        for (const x of this.items) if (threadOf(x) === thread) changed = this.removeHelpers(x, (h) => h.background && !alive.has(h.id)) || changed;
+        if (changed) this.commit();
+        break;
+      }
       case 'tool-result': {
         // The answer to a SendMessage says nothing about the agent's run: that has its own task events.
         if (this.sends.get(thread)?.has(ev.id)) break;
@@ -94,6 +147,14 @@ export class DispatchTracker {
         break;
       }
       case 'task-ended': {
+        if (this.isEarlierRun(thread, ev)) break;
+        const h = this.helperOfTask(thread, ev.taskId);
+        if (h) {
+          h.parent.lastActivityAt = this.now().toISOString();
+          this.removeHelpers(h.parent, (x) => x.id === h.helper.id);
+          this.commit();
+          break;
+        }
         // A resumed agent's notification carries the SendMessage id: the task id finds the dispatch.
         const x = (ev.toolUseId ? this.find(ev.toolUseId, thread) : undefined) ?? this.find(this.byTask.get(taskKey(thread, ev.taskId)) ?? '', thread);
         // A final notification is authoritative also for one marked unknown: the app lost sight of it, the task did not.
@@ -109,6 +170,7 @@ export class DispatchTracker {
           if (threadOf(x) === thread && x.state === 'running' && !x.background) {
             x.state = 'unknown';
             delete x.latest;
+            this.removeHelpers(x, (h) => !h.background);
             changed = true;
           }
         }
@@ -124,7 +186,9 @@ export class DispatchTracker {
   sessionExited(threadId: string = COS): void {
     let changed = false;
     for (const x of this.items) {
-      if (threadOf(x) === threadId && x.state === 'running') {
+      if (threadOf(x) !== threadId) continue;
+      changed = this.removeHelpers(x, () => true) || changed;
+      if (x.state === 'running') {
         x.state = 'unknown';
         delete x.latest;
         changed = true;
@@ -136,16 +200,20 @@ export class DispatchTracker {
   /**
    * A background dispatch is running (of one thread when `threadId` is given, else of any) and showed a sign of work in
    * the last `staleMs` (default HOLD_STALE_MS): its process must not be replaced by a restart. One silent for longer does
-   * not count: its notification may have been lost, and a held restart must not wait for ever.
+   * not count: its notification may have been lost, and a held restart must not wait for ever. A background helper
+   * counts the same way, also when its agent has ended.
    */
   hasRunningBackground(threadId?: string, staleMs: number = HOLD_STALE_MS): boolean {
     const now = this.now().getTime();
-    return this.items.some((x) => (threadId === undefined || threadOf(x) === threadId) && x.state === 'running' && x.background && now - new Date(x.lastActivityAt).getTime() < staleMs);
+    const fresh = (at: string): boolean => now - new Date(at).getTime() < staleMs;
+    return this.items.some(
+      (x) => (threadId === undefined || threadOf(x) === threadId) && ((x.state === 'running' && x.background && fresh(x.lastActivityAt)) || (x.helpers?.some((h) => h.background && fresh(h.lastActivityAt)) ?? false)),
+    );
   }
 
   /** The running dispatches (copies). */
   running(): Dispatch[] {
-    return this.items.filter((x) => x.state === 'running').map((x) => ({ ...x }));
+    return this.items.filter((x) => x.state === 'running').map(copyOf);
   }
 
   /**
@@ -155,13 +223,15 @@ export class DispatchTracker {
   stopRunning(): Dispatch[] {
     const stopped: Dispatch[] = [];
     const at = this.now().toISOString();
+    let changed = false;
     for (const x of this.items) {
+      changed = this.removeHelpers(x, () => true) || changed;
       if (x.state !== 'running') continue;
       x.state = 'stopped';
       x.endedAt = at;
-      stopped.push({ ...x });
+      stopped.push(copyOf(x));
     }
-    if (stopped.length) this.commit();
+    if (changed || stopped.length) this.commit();
     return stopped;
   }
 
@@ -173,10 +243,12 @@ export class DispatchTracker {
     const stopped: Dispatch[] = [];
     const at = this.now().toISOString();
     for (const x of this.items) {
-      if (threadOf(x) !== threadId || x.state !== 'running') continue;
+      if (threadOf(x) !== threadId) continue;
+      this.removeHelpers(x, () => true);
+      if (x.state !== 'running') continue;
       x.state = 'stopped';
       x.endedAt = at;
-      stopped.push({ ...x });
+      stopped.push(copyOf(x));
     }
     const before = this.items.length;
     this.items = this.items.filter((x) => threadOf(x) !== threadId);
@@ -186,11 +258,11 @@ export class DispatchTracker {
     return stopped;
   }
 
-  /** The user has seen these: ended and unknown ones leave the list, running ones stay. */
+  /** The user has seen these: ended and unknown ones leave the list, running ones and those with a helper still running stay. */
   ack(ids: string[]): void {
     const drop = new Set(ids);
     const before = this.items.length;
-    this.items = this.items.filter((x) => x.state === 'running' || !drop.has(x.id));
+    this.items = this.items.filter((x) => x.state === 'running' || x.helpers !== undefined || !drop.has(x.id));
     if (this.items.length === before) return;
     this.pruneTasks();
     this.commit();
@@ -259,6 +331,7 @@ export class DispatchTracker {
     const x = this.find(ev.toolUseId, thread);
     if (x) {
       this.byTask.set(taskKey(thread, ev.taskId), x.id);
+      this.noteRun(thread, ev);
       let changed = false;
       if (ev.taskId && !x.agentId) {
         x.agentId = ev.taskId;
@@ -277,42 +350,178 @@ export class DispatchTracker {
     if (old) {
       // The agent runs again: the same dispatch is running again.
       old.state = 'running';
-      old.background = ev.background;
+      // A resumed agent runs detached from the turn.
+      old.background = true;
       old.endedAt = null;
       delete old.latest;
       old.startedAt = old.lastActivityAt = this.now().toISOString();
       if (!old.description) old.description = cleanDescription(ev.description);
       this.byTask.set(taskKey(thread, ev.taskId), old.id);
+      this.noteRun(thread, ev);
       this.commit();
       return;
     }
     // An agent the app has no record of (acked, or lost with an older list): the SendMessage call is its dispatch.
     const agent = ev.agent.trim();
     if (!agent || !this.sends.get(thread)?.has(ev.toolUseId)) return;
-    this.newDispatch(owner, ev.toolUseId, agent, ev.description, ev.background, ev.taskId);
+    this.newDispatch(owner, ev.toolUseId, agent, ev.description, true, ev.taskId);
     this.byTask.set(taskKey(thread, ev.taskId), ev.toolUseId);
+    this.noteRun(thread, ev);
   }
 
   private activity(x: Dispatch | undefined, latest?: string): void {
     if (!x || x.state !== 'running') return;
     x.lastActivityAt = this.now().toISOString();
     const line = latest ? cleanLatest(latest) : '';
-    if (line) x.latest = line;
-    this.commit(true);
+    const step = !!line && line !== x.latest;
+    if (step) x.latest = line;
+    // A new step is told at once: a throttled one would be lost until the next event.
+    this.commit(!step);
+  }
+
+  /** A sign of work of a helper: it counts for its agent too, whose `latest` stays its own. */
+  private touch({ parent, helper }: HelperRef, latest?: string, model?: string): void {
+    helper.lastActivityAt = parent.lastActivityAt = this.now().toISOString();
+    const line = latest ? cleanLatest(latest) : '';
+    const changed = (!!line && line !== helper.latest) || (!!model && model !== helper.model);
+    if (line) helper.latest = line;
+    if (model) helper.model = model;
+    this.commit(!changed);
+  }
+
+  /** The dispatch of this thread that runs this task. */
+  private findByTask(taskId: string | undefined, thread: string): Dispatch | undefined {
+    if (!taskId) return undefined;
+    return this.find(this.byTask.get(taskKey(thread, taskId)) ?? '', thread) ?? this.findByAgent(taskId, thread);
+  }
+
+  /** The helper that started this third level agent. */
+  private helperAbove(thread: string, taskId: string | undefined): HelperRef | undefined {
+    return taskId ? this.helperOfTask(thread, this.deeper.get(taskKey(thread, taskId))) : undefined;
+  }
+
+  /** The listed helper with this task id. */
+  private helperOfTask(thread: string, id: string | undefined): HelperRef | undefined {
+    if (!id) return undefined;
+    for (const parent of this.items) {
+      if (threadOf(parent) !== thread) continue;
+      const helper = parent.helpers?.find((h) => h.id === id);
+      if (helper) return { parent, helper };
+    }
+    return undefined;
+  }
+
+  /** The listed helper whose lines or progress carry this call id. */
+  private helperOfCall(thread: string, callId: string): HelperRef | undefined {
+    for (const parent of this.items) {
+      if (threadOf(parent) !== thread) continue;
+      const helper = parent.helpers?.find((h) => this.helperCalls.get(taskKey(thread, h.id))?.has(callId));
+      if (helper) return { parent, helper };
+    }
+    return undefined;
+  }
+
+  private subActivity(thread: string, ev: Extract<ClaudeEvent, { kind: 'sub-activity' }>): void {
+    const model = cleanModel(ev.model);
+    const key = taskKey(thread, ev.parentToolUseId);
+    const x = this.find(ev.parentToolUseId, thread) ?? this.findByAgent(ev.agentId, thread);
+    if (x) {
+      // A dispatch made from a SendMessage: its lines still name the original call.
+      if (x.id !== ev.parentToolUseId && x.agentId) remember(this.aliases, key, x.agentId);
+      if (model && model !== x.model) {
+        x.model = model;
+        this.commit();
+      }
+      this.activity(x);
+      return;
+    }
+    const h = this.helperOfTask(thread, ev.agentId) ?? this.helperOfCall(thread, ev.parentToolUseId);
+    if (!h) {
+      const above = this.helperAbove(thread, ev.agentId);
+      if (above) this.touch(above);
+      return;
+    }
+    this.helperCalls.get(taskKey(thread, h.helper.id))?.add(ev.parentToolUseId);
+    this.touch(h, undefined, model);
+  }
+
+  private subToolUse(thread: string, ev: Extract<ClaudeEvent, { kind: 'sub-tool-use' }>): void {
+    if (ev.id && ev.name === 'SendMessage') this.noteSend(thread, ev.id);
+    if (ev.id && (ev.name === 'Agent' || ev.name === 'Task')) {
+      const model = cleanModel((ev.input as { model?: unknown } | null)?.model);
+      if (model) remember(this.callModels, taskKey(thread, ev.id), model);
+    }
+    // The app's own plain line for the call (never the call's input).
+    const line = isAppTool(ev.name) ? undefined : describeTool(ev.name, ev.input);
+    const x = this.find(ev.parentToolUseId, thread) ?? this.findByTask(this.aliases.get(taskKey(thread, ev.parentToolUseId)), thread);
+    if (x) {
+      if (line) this.activity(x, line);
+      return;
+    }
+    const h = this.helperOfCall(thread, ev.parentToolUseId);
+    if (h) this.touch(h, line);
+  }
+
+  private nestedStarted(thread: string, ev: Extract<ClaudeEvent, { kind: 'nested-started' }>): void {
+    const key = taskKey(thread, ev.taskId);
+    const above = this.helperOfTask(thread, ev.parentTaskId) ?? this.helperAbove(thread, ev.parentTaskId);
+    if (above) {
+      // A third level is not listed: it only shows its helper at work.
+      remember(this.deeper, key, above.helper.id);
+      this.touch(above);
+      return;
+    }
+    const parent = this.findByAgent(ev.parentTaskId, thread);
+    const agent = ev.agent.trim();
+    if (!parent || !agent || (!ev.background && parent.state !== 'running')) return;
+    // The same id again: a resumed helper.
+    for (const x of this.items) if (threadOf(x) === thread) this.removeHelpers(x, (h) => h.id === ev.taskId);
+    this.noteRun(thread, ev);
+    remember(this.helperCalls, key, (this.helperCalls.get(key) ?? new Set<string>()).add(ev.toolUseId));
+    const model = this.callModels.get(taskKey(thread, ev.toolUseId)) ?? cleanModel(this.d.agentModel?.(agent));
+    const at = this.now().toISOString();
+    (parent.helpers ??= []).push({ id: ev.taskId, agent, ...(model ? { model } : {}), description: cleanDescription(ev.description), background: ev.background, startedAt: at, lastActivityAt: at });
+    parent.lastActivityAt = at;
+    this.commit();
+  }
+
+  /** Takes the matching helpers off a dispatch; true when some left. */
+  private removeHelpers(x: Dispatch, gone: (h: DispatchHelper) => boolean): boolean {
+    if (!x.helpers) return false;
+    const kept = x.helpers.filter((h) => !gone(h));
+    if (kept.length === x.helpers.length) return false;
+    if (kept.length) x.helpers = kept;
+    else delete x.helpers;
+    return true;
+  }
+
+  private noteRun(thread: string, ev: { taskId: string; toolUseId: string; runId?: string }): void {
+    if (ev.taskId) remember(this.runs, taskKey(thread, ev.taskId), { toolUseId: ev.toolUseId, ...(ev.runId ? { runId: ev.runId } : {}) });
+  }
+
+  /** The end names another run of the task than the current one: it arrived late. */
+  private isEarlierRun(thread: string, ev: Extract<ClaudeEvent, { kind: 'task-ended' }>): boolean {
+    const run = this.runs.get(taskKey(thread, ev.taskId));
+    if (!run) return false;
+    if (run.runId && ev.runId) return run.runId !== ev.runId;
+    return ev.toolUseId !== null && ev.toolUseId !== run.toolUseId;
   }
 
   private end(x: Dispatch, state: Exclude<DispatchState, 'running' | 'unknown'>): void {
     x.state = state;
     delete x.latest;
+    // Its foreground helpers ended with it; background ones go on.
+    this.removeHelpers(x, (h) => !h.background);
     x.endedAt = this.now().toISOString();
     this.commit();
-    if (x.departmentId !== null && !x.by) this.d.onEnded({ ...x });
+    if (x.departmentId !== null && !x.by) this.d.onEnded(copyOf(x));
   }
 
-  /** At most MAX_ENTRIES: the oldest ended ones go first. */
+  /** At most MAX_ENTRIES: the oldest ended ones go first, those with no helper left before the others. */
   private trim(): void {
     while (this.items.length > MAX_ENTRIES) {
-      const i = this.items.findIndex((x) => x.state !== 'running');
+      let i = this.items.findIndex((x) => x.state !== 'running' && !x.helpers);
+      if (i < 0) i = this.items.findIndex((x) => x.state !== 'running');
       this.items.splice(i >= 0 ? i : 0, 1);
     }
     this.pruneTasks();
@@ -337,7 +546,8 @@ export class DispatchTracker {
     try {
       fs.mkdirSync(path.dirname(this.d.file), { recursive: true });
       const tmp = `${this.d.file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.items, null, 2) + '\n');
+      // Helpers are live state only: not kept in the file.
+      fs.writeFileSync(tmp, JSON.stringify(this.items.map((x) => ({ ...x, helpers: undefined })), null, 2) + '\n');
       fs.renameSync(tmp, this.d.file);
     } catch (e) {
       console.error('could not save dispatches', e);
@@ -372,6 +582,7 @@ export class DispatchTracker {
         endedAt: r.state !== 'running' && typeof r.endedAt === 'string' ? r.endedAt : null,
         // `latest` is not read back: a saved running item becomes `unknown` and its progress line is stale.
         ...(typeof r.agentId === 'string' && r.agentId ? { agentId: r.agentId } : {}),
+        ...(cleanModel(r.model) ? { model: cleanModel(r.model) } : {}),
         ...(by ? { by } : {}),
       });
     }
@@ -384,6 +595,25 @@ export class DispatchTracker {
   }
 }
 
+/** A helper with the dispatch that lists it. */
+interface HelperRef {
+  parent: Dispatch;
+  helper: DispatchHelper;
+}
+
+/** A copy that shares no object with the tracker's own state. */
+const copyOf = (x: Dispatch): Dispatch => ({ ...x, ...(x.by ? { by: { ...x.by } } : {}), ...(x.helpers ? { helpers: x.helpers.map((h) => ({ ...h })) } : {}) });
+/** A usable model name; undefined for none, `inherit` or a synthetic one (`<synthetic>`). */
+const cleanModel = (v: unknown): string | undefined => {
+  const m = typeof v === 'string' ? v.trim() : '';
+  return m && m !== 'inherit' && !m.startsWith('<') ? m : undefined;
+};
+/** Sets a key of a lookup, dropping its oldest entries over MAX_TRACKED. */
+const remember = <V>(map: Map<string, V>, key: string, value: V): void => {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_TRACKED) map.delete(map.keys().next().value as string);
+};
 const cleanDescription = (v: string): string => v.replace(/\s+/g, ' ').trim().slice(0, MAX_DESCRIPTION);
 const cleanLatest = (v: string): string => {
   const one = v.replace(/\s+/g, ' ').trim();

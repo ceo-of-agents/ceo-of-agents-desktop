@@ -1,12 +1,13 @@
 // Department liveness in the side panel: what the chief of staff has dispatched, under the department's row and (helpers) in a
 // block of its own, drawn by the design system's `DispatchList` and `HelpersBlock`. A line opens the running work sheet
 // (`DispatchFocus`). The org chart node shows the same state in its status line (`OrgChart.tsx`).
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { DispatchList, HelpersBlock as DsHelpersBlock, type DispatchItem, type DispatchState } from '@ceo-of-agents/design-system';
 import type { Dispatch } from '../shared/types';
 import { formatDuration } from '../shared/duration';
 import { t } from '../shared/strings';
-import { dispatchElapsedMs, dispatchSummary, dispatchTip, helpersPanelHeader, isRunning, runningHelpers, scheduleHide, shownHelpers } from './dispatch-logic';
+import { dispatchElapsedMs, dispatchQuietText, dispatchSummary, dispatchTip, helpersPanelHeader, isLive, runningHelpers, scheduleHide, shownHelpers } from './dispatch-logic';
+import { HelperList, QuietNote } from './HelperList';
 import { useNow } from './useDispatchAck';
 
 const STATE: Record<Dispatch['state'], DispatchState> = { running: 'working', done: 'done', failed: 'failed', stopped: 'stopped', unknown: 'unknown' };
@@ -25,12 +26,36 @@ export function dispatchItemOf(d: Dispatch, now: number, cosName: string): Dispa
   };
 }
 
-/** The dispatches of one department in the side panel (nothing when there are none). Ticks once per second while one runs. */
+/**
+ * The dispatches of one department in the side panel (nothing when there are none). Ticks once per second while one is live.
+ * The package's list has no nesting slot, so it is cut after a dispatch that has something under it (its helpers, or the
+ * possibly-stuck hint of a department chat's own sub-agent).
+ */
 export function DepartmentDispatches({ dispatches, name, cosName, onOpen }: { dispatches: Dispatch[]; name: string; cosName: string; onOpen?(d: Dispatch): void }) {
-  const now = useNow(dispatches.some(isRunning));
+  const now = useNow(dispatches.some(isLive));
   if (dispatches.length === 0) return null;
   const sorted = [...dispatches].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-  return <DispatchList label={t('dispatch.list.label', { name })} items={sorted.map((d) => dispatchItemOf(d, now, cosName))} onOpen={(item) => onOpen?.(sorted.find((d) => d.id === item.id) as Dispatch)} />;
+  const chunks: Dispatch[][] = [];
+  let cut = true;
+  for (const d of sorted) {
+    if (cut) chunks.push([d]);
+    else chunks[chunks.length - 1].push(d);
+    cut = !!d.helpers?.length || dispatchQuietText(d, now) !== null;
+  }
+  return (
+    <>
+      {chunks.map((chunk) => {
+        const last = chunk[chunk.length - 1];
+        return (
+          <Fragment key={chunk[0].id}>
+            <DispatchList label={t('dispatch.list.label', { name })} items={chunk.map((d) => dispatchItemOf(d, now, cosName))} onOpen={(item) => onOpen?.(sorted.find((d) => d.id === item.id) as Dispatch)} />
+            <QuietNote text={dispatchQuietText(last, now)} />
+            <HelperList dispatch={last} now={now} />
+          </Fragment>
+        );
+      })}
+    </>
+  );
 }
 
 /**

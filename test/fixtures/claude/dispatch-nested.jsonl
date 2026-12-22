@@ -1,0 +1,72 @@
+{"type": "system", "subtype": "init", "session_id": "00000000-0000-4000-8000-000000000001", "model": "claude-haiku-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n01", "name": "Agent", "input": {"subagent_type": "builder", "description": "Demo build", "run_in_background": true}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": null}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "agent01", "run_id": "run01", "task_type": "local_agent", "subagent_type": "builder"}]}
+{"type": "system", "subtype": "task_started", "task_id": "agent01", "run_id": "run01", "tool_use_id": "toolu_n01", "description": "Demo build", "subagent_type": "builder", "is_backgrounded": true, "task_type": "local_agent"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n01", "content": "Async agent launched successfully."}]}, "parent_tool_use_id": null}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Done.", "session_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n02", "name": "Agent", "input": {"subagent_type": "builder-reader", "description": "Read job", "run_in_background": false}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent01", "run_id": "run01", "tool_use_id": "toolu_n01", "description": "Read job", "subagent_type": "builder"}
+{"type": "system", "subtype": "task_started", "task_id": "agent02", "run_id": "run02", "tool_use_id": "toolu_n02", "parent_task_id": "agent01", "description": "Read job", "subagent_type": "builder-reader", "is_backgrounded": false, "task_type": "local_agent"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n03", "name": "Agent", "input": {"subagent_type": "builder-worker", "description": "Work job", "run_in_background": false}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent01", "run_id": "run01", "tool_use_id": "toolu_n01", "description": "Work job", "subagent_type": "builder"}
+{"type": "system", "subtype": "task_started", "task_id": "agent03", "run_id": "run03", "tool_use_id": "toolu_n03", "parent_task_id": "agent01", "description": "Work job", "subagent_type": "builder-worker", "is_backgrounded": false, "task_type": "local_agent"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent02", "run_id": "run02", "tool_use_id": "toolu_n02", "description": "Running Sleep 4 seconds then echo r1", "subagent_type": "builder-reader"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent03", "run_id": "run03", "tool_use_id": "toolu_n03", "description": "Running Sleep 4 seconds then echo w1", "subagent_type": "builder-worker"}
+{"type": "system", "subtype": "task_started", "task_id": "shell01", "run_id": "run04", "tool_use_id": "toolu_n04", "parent_task_id": "agent02", "description": "Sleep 4 seconds then echo r1", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_started", "task_id": "shell02", "run_id": "run05", "tool_use_id": "toolu_n05", "parent_task_id": "agent03", "description": "Sleep 4 seconds then echo w1", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_notification", "task_id": "shell01", "run_id": "run04", "tool_use_id": "toolu_n04", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_notification", "task_id": "shell02", "run_id": "run05", "tool_use_id": "toolu_n05", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent02", "run_id": "run02", "tool_use_id": "toolu_n02", "description": "Running Sleep 4 seconds then echo r2", "subagent_type": "builder-reader"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent03", "run_id": "run03", "tool_use_id": "toolu_n03", "description": "Running Sleep 4 seconds then echo w2", "subagent_type": "builder-worker"}
+{"type": "system", "subtype": "task_started", "task_id": "shell03", "run_id": "run06", "tool_use_id": "toolu_n06", "parent_task_id": "agent02", "description": "Sleep 4 seconds then echo r2", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_started", "task_id": "shell04", "run_id": "run07", "tool_use_id": "toolu_n07", "parent_task_id": "agent03", "description": "Sleep 4 seconds then echo w2", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_notification", "task_id": "shell03", "run_id": "run06", "tool_use_id": "toolu_n06", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_notification", "task_id": "shell04", "run_id": "run07", "tool_use_id": "toolu_n07", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent02", "run_id": "run02", "tool_use_id": "toolu_n02", "description": "Running Sleep 4 seconds then echo r3", "subagent_type": "builder-reader"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent03", "run_id": "run03", "tool_use_id": "toolu_n03", "description": "Running Sleep 4 seconds then echo w3", "subagent_type": "builder-worker"}
+{"type": "system", "subtype": "task_started", "task_id": "shell05", "run_id": "run08", "tool_use_id": "toolu_n08", "parent_task_id": "agent02", "description": "Sleep 4 seconds then echo r3", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_started", "task_id": "shell06", "run_id": "run09", "tool_use_id": "toolu_n09", "parent_task_id": "agent03", "description": "Sleep 4 seconds then echo w3", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_notification", "task_id": "shell05", "run_id": "run08", "tool_use_id": "toolu_n08", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_notification", "task_id": "shell06", "run_id": "run09", "tool_use_id": "toolu_n09", "owned_by_subagent": true, "status": "completed"}
+{"type": "system", "subtype": "task_updated", "task_id": "agent02", "run_id": "run02", "patch": {"status": "completed"}}
+{"type": "system", "subtype": "task_notification", "task_id": "agent02", "run_id": "run02", "tool_use_id": "toolu_n02", "status": "completed"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n02", "content": "ok"}]}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_updated", "task_id": "agent03", "run_id": "run03", "patch": {"status": "completed"}}
+{"type": "system", "subtype": "task_notification", "task_id": "agent03", "run_id": "run03", "tool_use_id": "toolu_n03", "status": "completed"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n03", "content": "ok"}]}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_updated", "task_id": "agent01", "run_id": "run01", "patch": {"status": "completed"}}
+{"type": "system", "subtype": "task_notification", "task_id": "agent01", "run_id": "run01", "tool_use_id": "toolu_n01", "status": "completed"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": []}
+{"type": "system", "subtype": "init", "session_id": "00000000-0000-4000-8000-000000000001", "model": "claude-haiku-5-5"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "Done.", "session_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "system", "subtype": "init", "session_id": "00000000-0000-4000-8000-000000000001", "model": "claude-haiku-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n10", "name": "SendMessage", "input": {"to": "agent01"}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": null}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "agent01", "run_id": "run10", "task_type": "local_agent", "subagent_type": "builder"}]}
+{"type": "system", "subtype": "task_started", "task_id": "agent01", "run_id": "run10", "tool_use_id": "toolu_n10", "description": "Demo build", "subagent_type": "builder", "is_backgrounded": true, "task_type": "local_agent"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n10", "content": "ok"}]}, "parent_tool_use_id": null}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 2, "result": "Done.", "session_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n11", "name": "Agent", "input": {"subagent_type": "builder-worker", "description": "Extra job", "run_in_background": true}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent01", "run_id": "run10", "tool_use_id": "toolu_n10", "description": "Extra job", "subagent_type": "builder"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "agent01", "run_id": "run10", "task_type": "local_agent", "subagent_type": "builder"}, {"task_id": "agent04", "run_id": "run11", "parent_task_id": "agent01", "task_type": "local_agent", "subagent_type": "builder-worker"}]}
+{"type": "system", "subtype": "task_started", "task_id": "agent04", "run_id": "run11", "tool_use_id": "toolu_n11", "parent_task_id": "agent01", "description": "Extra job", "subagent_type": "builder-worker", "is_backgrounded": true, "task_type": "local_agent"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n11", "content": "Async agent launched successfully."}]}, "parent_tool_use_id": "toolu_n01", "agent_id": "agent01"}
+{"type": "system", "subtype": "task_updated", "task_id": "agent01", "run_id": "run10", "patch": {"status": "completed"}}
+{"type": "system", "subtype": "task_notification", "task_id": "agent01", "run_id": "run10", "tool_use_id": "toolu_n10", "status": "completed"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": [{"task_id": "agent04", "run_id": "run11", "parent_task_id": "agent01", "task_type": "local_agent", "subagent_type": "builder-worker"}]}
+{"type": "system", "subtype": "init", "session_id": "00000000-0000-4000-8000-000000000001", "model": "claude-haiku-5-5"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n12", "name": "Bash", "input": {"command": "sleep 4 && echo x1", "description": "Sleep 4 seconds then echo x1"}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": "toolu_n11", "agent_id": "agent04"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent04", "run_id": "run11", "tool_use_id": "toolu_n11", "description": "Running Sleep 4 seconds then echo x1", "subagent_type": "builder-worker"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "Done.", "session_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "system", "subtype": "task_started", "task_id": "shell07", "run_id": "run12", "tool_use_id": "toolu_n12", "parent_task_id": "agent04", "description": "Sleep 4 seconds then echo x1", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_notification", "task_id": "shell07", "run_id": "run12", "tool_use_id": "toolu_n12", "owned_by_subagent": true, "status": "completed"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n12", "content": "ok"}]}, "parent_tool_use_id": "toolu_n11", "agent_id": "agent04"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_n13", "name": "Bash", "input": {"command": "sleep 4 && echo x2", "description": "Sleep 4 seconds then echo x2"}}], "model": "claude-haiku-5-5"}, "parent_tool_use_id": "toolu_n11", "agent_id": "agent04"}
+{"type": "system", "subtype": "task_progress", "task_id": "agent04", "run_id": "run11", "tool_use_id": "toolu_n11", "description": "Running Sleep 4 seconds then echo x2", "subagent_type": "builder-worker"}
+{"type": "system", "subtype": "task_started", "task_id": "shell08", "run_id": "run13", "tool_use_id": "toolu_n13", "parent_task_id": "agent04", "description": "Sleep 4 seconds then echo x2", "is_backgrounded": false, "task_type": "local_bash", "owned_by_subagent": true}
+{"type": "system", "subtype": "task_notification", "task_id": "shell08", "run_id": "run13", "tool_use_id": "toolu_n13", "owned_by_subagent": true, "status": "completed"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_n13", "content": "ok"}]}, "parent_tool_use_id": "toolu_n11", "agent_id": "agent04"}
+{"type": "system", "subtype": "task_updated", "task_id": "agent04", "run_id": "run11", "patch": {"status": "completed"}}
+{"type": "system", "subtype": "task_notification", "task_id": "agent04", "run_id": "run11", "tool_use_id": "toolu_n11", "status": "completed"}
+{"type": "system", "subtype": "background_tasks_changed", "tasks": []}
+{"type": "system", "subtype": "init", "session_id": "00000000-0000-4000-8000-000000000001", "model": "claude-haiku-5-5"}
+{"type": "result", "subtype": "success", "is_error": false, "num_turns": 1, "result": "Done.", "session_id": "00000000-0000-4000-8000-000000000001"}

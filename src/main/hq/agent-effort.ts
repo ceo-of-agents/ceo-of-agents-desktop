@@ -1,4 +1,4 @@
-// The reasoning effort a department's agent file asks for (`effort:` in the frontmatter of `.claude/agents/<agent>.md`, as Claude Code reads it).
+// What an agent file (`.claude/agents/<agent>.md`) asks for in its frontmatter, as Claude Code reads it: the reasoning effort (`effort:`) and the model (`model:`).
 import { EFFORTS } from '../settings';
 import type { EffortLevel } from '../../shared/types';
 import { readAgentFile } from './connectors';
@@ -21,6 +21,17 @@ export function agentEffort(hqPath: string, agent: string): EffortLevel | null {
   try {
     const text = readAgentFile(hqPath, agent, { plainOnly: true });
     return text === null ? null : effortOfAgentText(text);
+  } catch {
+    return null;
+  }
+}
+
+/** The model of `agent`'s file in the hq (same rules as `agentEffort`), or null. `inherit` is returned as written. Never throws. */
+export function agentModel(hqPath: string, agent: string): string | null {
+  try {
+    const text = readAgentFile(hqPath, agent, { plainOnly: true });
+    const v = text === null ? undefined : parseFrontmatter(text).data.model;
+    return typeof v === 'string' && v.trim() ? v.trim() : null;
   } catch {
     return null;
   }

@@ -2,7 +2,9 @@ import { RunningWorkSheet } from '@ceo-of-agents/design-system';
 import type { Dispatch } from '../shared/types';
 import { t } from '../shared/strings';
 import { formatDuration } from '../shared/duration';
-import { dispatchElapsedMs, isRunning } from './dispatch-logic';
+import { dispatchElapsedMs, dispatchQuietText, isLive } from './dispatch-logic';
+import { HelperList, QuietNote } from './HelperList';
+import { modelName } from './org-chart-logic';
 import { useNow } from './useDispatchAck';
 
 interface Props {
@@ -17,10 +19,12 @@ export const dispatchWho = (d: Dispatch): string => (d.by ? `${d.by.name} ${t('d
 
 /** The full view of one running-work line (a helper or a department task), over the whole window (the design system's `RunningWorkSheet`). Only data the app has. */
 export function DispatchFocus({ open, dispatch: d, onClose }: Props) {
-  const now = useNow(d ? isRunning(d) : false);
+  const now = useNow(d ? isLive(d) : false);
   if (!d) return null;
   const latest = d.state === 'running' ? (d.latest ?? '').replace(/\s+/g, ' ').trim() : '';
   const elapsed = dispatchElapsedMs(d, now);
+  const quiet = dispatchQuietText(d, now);
+  const model = d.by ? modelName(d.model) : '';
   return (
     <RunningWorkSheet
       open={open}
@@ -33,8 +37,10 @@ export function DispatchFocus({ open, dispatch: d, onClose }: Props) {
       now={latest || undefined}
       facts={[
         { term: t('dispatch.focus.who'), value: dispatchWho(d) },
-        { term: t('dispatch.focus.state'), value: t(`dispatch.state.${d.state}`) },
+        ...(model ? [{ term: t('dispatch.focus.model'), value: model }] : []),
+        { term: t('dispatch.focus.state'), value: quiet === null ? t(`dispatch.state.${d.state}`) : <>{t(`dispatch.state.${d.state}`)}<QuietNote text={quiet} /></> },
         ...(elapsed !== null ? [{ term: t('dispatch.focus.elapsed'), value: formatDuration(elapsed) }] : []),
+        ...(d.helpers?.length ? [{ term: t('dispatch.focus.helpers'), value: <HelperList dispatch={d} now={now} /> }] : []),
       ]}
     />
   );

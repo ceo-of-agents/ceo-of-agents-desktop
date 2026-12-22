@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DispatchTracker, endedNotificationText } from '../../src/main/org/dispatches';
+import { DispatchTracker, endedNotificationText, HOLD_STALE_MS } from '../../src/main/org/dispatches';
 import { StreamParser, type ClaudeEvent } from '../../src/main/claude/stream';
 import type { Dispatch, DispatchBy } from '../../src/shared/types';
 
@@ -20,13 +20,13 @@ const DEPTS = [
   { id: 'ghosts', agent: 'ghost', persona: 'Casper' },
 ];
 
-function make(depts = DEPTS) {
+function make(depts = DEPTS, agentModel?: (agent: string) => string | null) {
   let ms = Date.UTC(2026, 10, 18, 9, 0, 0);
   const clock = { advance: (by: number) => (ms += by) };
   const changes: Dispatch[][] = [];
   const ended: Dispatch[] = [];
   const file = path.join(dir, 'dispatches.json');
-  const tr = new DispatchTracker({ file, departments: () => depts, now: () => new Date(ms), onChange: (l) => changes.push(l), onEnded: (d) => ended.push(d) });
+  const tr = new DispatchTracker({ file, departments: () => depts, agentModel, now: () => new Date(ms), onChange: (l) => changes.push(l), onEnded: (d) => ended.push(d) });
   /** Feeds events one by one, two seconds apart. */
   const feed = (evs: ClaudeEvent[], owner?: DispatchBy) => {
     for (const e of evs) {
@@ -639,5 +639,244 @@ describe('endedNotificationText', () => {
     expect(endedNotificationText({ name: 'Max', state: 'done' })).toBe('Max finished');
     expect(endedNotificationText({ name: 'Max', state: 'failed' })).toBe('Max failed');
     expect(endedNotificationText({ name: 'Max', state: 'stopped' })).toBe('Max stopped');
+  });
+});
+
+describe('helpers (sub-agents of a dispatched agent)', () => {
+  const nested = (taskId: string, toolUseId: string, over: Partial<Extract<ClaudeEvent, { kind: 'nested-started' }>> = {}): ClaudeEvent => ({ kind: 'nested-started', taskId, parentTaskId: 'P', toolUseId, agent: 'builder-reader', description: 'Read', background: false, runId: `run-${toolUseId}`, ...over });
+  const ends = (taskId: string, toolUseId: string | null, runId?: string): ClaudeEvent => ({ kind: 'task-ended', toolUseId, taskId, status: 'completed', notification: toolUseId !== null, topLevel: false, background: false, ...(runId ? { runId } : {}) });
+  const subUse = (parentToolUseId: string, id: string, name: string, input: unknown): ClaudeEvent => ({ kind: 'sub-tool-use', parentToolUseId, id, name, input });
+  /** A running background dispatch `a` of task `P`, in a tracker with no saved list. */
+  const launched = (depts = DEPTS, agentModel?: (agent: string) => string | null) => {
+    fs.rmSync(path.join(dir, 'dispatches.json'), { force: true });
+    const m = make(depts, agentModel);
+    m.feed([start('a', { run_in_background: true }), taskStarted('a', 'P', true)]);
+    return m;
+  };
+  const helpers = (tr: DispatchTracker) => tr.list()[0].helpers ?? [];
+  const until = (evs: ClaudeEvent[], test: (e: ClaudeEvent) => boolean, nth = 1) => {
+    let seen = 0;
+    return evs.findIndex((e) => test(e) && ++seen === nth) + 1;
+  };
+
+  it('recorded: two parallel helpers, told apart by their own step, gone when they end', () => {
+    const { tr, feed, ended } = make([{ id: 'engineering', agent: 'builder', persona: 'Max' }]);
+    const evs = events('dispatch-nested.jsonl');
+    const stepped = until(evs, (e) => e.kind === 'task-progress' && e.taskId === 'agent03' && /w1/.test(e.description ?? ''));
+    feed(evs.slice(0, stepped));
+    expect(helpers(tr)).toMatchObject([
+      { id: 'agent02', agent: 'builder-reader', description: 'Read job', background: false, latest: 'Running Sleep 4 seconds then echo r1' },
+      { id: 'agent03', agent: 'builder-worker', description: 'Work job', background: false, latest: 'Running Sleep 4 seconds then echo w1' },
+    ]);
+    expect(tr.list()[0].model).toBe('claude-haiku-5-5');
+    expect(tr.list()).toHaveLength(1);
+    const firstEnd = until(evs, (e) => e.kind === 'task-ended' && e.taskId === 'agent02');
+    feed(evs.slice(stepped, firstEnd));
+    expect(helpers(tr).map((h) => h.id)).toEqual(['agent03']);
+    const firstDone = until(evs, (e) => e.kind === 'background-tasks' && e.taskIds.length === 0);
+    feed(evs.slice(firstEnd, firstDone));
+    expect(tr.list()[0]).toMatchObject({ state: 'done' });
+    expect(tr.list()[0]).not.toHaveProperty('helpers');
+    expect(ended).toHaveLength(1);
+  });
+
+  it('recorded: a resumed agent runs again, and its background helper outlives it until its own end', () => {
+    const { tr, feed, ended } = make([{ id: 'engineering', agent: 'builder', persona: 'Max' }]);
+    const evs = events('dispatch-nested.jsonl');
+    const resumed = until(evs, (e) => e.kind === 'task-started', 2);
+    feed(evs.slice(0, resumed));
+    expect(tr.list()).toMatchObject([{ id: 'toolu_n01', state: 'running', background: true }]);
+    const parentEnd = until(evs, (e) => e.kind === 'task-ended' && e.taskId === 'agent01' && e.runId === 'run10' && e.notification);
+    feed(evs.slice(resumed, parentEnd));
+    expect(tr.list()).toMatchObject([{ state: 'done', helpers: [{ id: 'agent04', agent: 'builder-worker', background: true }] }]);
+    expect(ended).toHaveLength(2);
+    expect(ended[1].helpers).toHaveLength(1);
+    expect(tr.hasRunningBackground()).toBe(true);
+    tr.ack(['toolu_n01']);
+    expect(tr.list()).toHaveLength(1);
+    const first = until(evs, (e) => e.kind === 'task-progress' && /x1/.test(e.description ?? ''));
+    feed(evs.slice(parentEnd, first));
+    expect(helpers(tr)[0].latest).toBe('Running Sleep 4 seconds then echo x1');
+    const step = until(evs, (e) => e.kind === 'task-progress' && /x2/.test(e.description ?? ''));
+    feed(evs.slice(first, step));
+    expect(helpers(tr)[0].latest).toBe('Running Sleep 4 seconds then echo x2');
+    expect(helpers(tr)[0].model).toBe('claude-haiku-5-5');
+    feed(evs.slice(step));
+    expect(tr.list()[0]).not.toHaveProperty('helpers');
+    expect(tr.hasRunningBackground()).toBe(false);
+    tr.ack(['toolu_n01']);
+    expect(tr.list()).toEqual([]);
+  });
+
+  it('recorded: a foreground agent resumed, resuming its own finished helper, which outlives it', () => {
+    const { tr, feed } = make([{ id: 'engineering', agent: 'builder', persona: 'Max' }]);
+    const evs = events('dispatch-nested-resume.jsonl');
+    const firstDone = until(evs, (e) => e.kind === 'result');
+    feed(evs.slice(0, firstDone));
+    expect(tr.list()).toMatchObject([{ state: 'done', background: false }]);
+    expect(tr.list()[0]).not.toHaveProperty('helpers');
+    const turnDone = until(evs, (e) => e.kind === 'result', 2);
+    feed(evs.slice(firstDone, turnDone));
+    expect(tr.list()).toMatchObject([{ state: 'running', background: true }]);
+    // the sub-agent's SendMessage answer does not remove the helper it just resumed
+    const answered = until(evs, (e) => e.kind === 'sub-tool-result' && e.id === 'toolu_n04');
+    feed(evs.slice(turnDone, answered));
+    expect(helpers(tr)).toMatchObject([{ id: 'agent02', background: true }]);
+    const parentEnd = until(evs, (e) => e.kind === 'task-ended' && e.runId === 'run03' && e.notification);
+    feed(evs.slice(answered, parentEnd));
+    expect(tr.list()).toMatchObject([{ state: 'done', helpers: [{ id: 'agent02', latest: 'Running Sleep 6 seconds then echo z1' }] }]);
+    feed(evs.slice(parentEnd));
+    expect(tr.list()[0]).not.toHaveProperty('helpers');
+  });
+
+  it('model: the one seen on messages, else the call input, else the agent file; inherit and synthetic give none', () => {
+    const { tr, feed } = launched(DEPTS, (agent) => (agent === 'filed' ? 'opus' : agent === 'same' ? 'inherit' : null));
+    feed([subUse('a', 'c1', 'Agent', { subagent_type: 'filed', model: 'haiku' })]);
+    feed([nested('h1', 'c1', { agent: 'filed' }), nested('h2', 'c2', { agent: 'filed' }), nested('h3', 'c3', { agent: 'same' }), nested('h4', 'c4', { agent: 'none' })]);
+    expect(helpers(tr).map((h) => h.model)).toEqual(['haiku', 'opus', undefined, undefined]);
+    feed([{ kind: 'sub-activity', parentToolUseId: 'c1', agentId: 'h1', model: 'claude-full-1' }, { kind: 'sub-activity', parentToolUseId: 'c2', agentId: 'h2', model: '<synthetic>' }]);
+    expect(helpers(tr).map((h) => h.model)).toEqual(['claude-full-1', 'opus', undefined, undefined]);
+    expect(tr.list()[0].model).toBeUndefined();
+    feed([{ kind: 'sub-activity', parentToolUseId: 'a', agentId: 'P', model: 'claude-own-1' }, { kind: 'sub-activity', parentToolUseId: 'a', model: '<synthetic>' }]);
+    expect(tr.list()[0].model).toBe('claude-own-1');
+  });
+
+  it('a helper with no end event leaves by its call result, the background list, its agent ending or the process ending', () => {
+    const byResult = launched();
+    byResult.feed([nested('h1', 'c1'), nested('h2', 'c2', { background: true })]);
+    byResult.feed([{ kind: 'sub-tool-result', parentToolUseId: 'a', id: 'c2', isError: false, async: true }]);
+    expect(helpers(byResult.tr)).toHaveLength(2);
+    byResult.feed([{ kind: 'sub-tool-result', parentToolUseId: 'a', id: 'c1', isError: false, async: false }]);
+    expect(helpers(byResult.tr).map((h) => h.id)).toEqual(['h2']);
+
+    const byList = launched();
+    byList.feed([nested('h1', 'c1'), nested('h2', 'c2', { background: true })]);
+    byList.feed([{ kind: 'background-tasks', taskIds: ['P'] }]);
+    expect(helpers(byList.tr).map((h) => h.id)).toEqual(['h1']);
+
+    const byParent = launched();
+    byParent.feed([nested('h1', 'c1'), nested('h2', 'c2', { background: true }), { kind: 'task-ended', toolUseId: 'a', taskId: 'P', status: 'completed', notification: true, topLevel: true, background: true }]);
+    expect(helpers(byParent.tr).map((h) => h.id)).toEqual(['h2']);
+
+    for (const stop of [(t: DispatchTracker) => t.sessionExited(), (t: DispatchTracker) => void t.stopRunning()]) {
+      const m = launched();
+      m.feed([nested('h2', 'c2', { background: true }), { kind: 'task-ended', toolUseId: 'a', taskId: 'P', status: 'completed', notification: true, topLevel: true, background: true }]);
+      stop(m.tr);
+      expect(m.tr.list()[0]).toMatchObject({ state: 'done' });
+      expect(m.tr.list()[0]).not.toHaveProperty('helpers');
+    }
+  });
+
+  it('a result that turns a foreground agent unknown drops its foreground helpers; dropThread drops everything', () => {
+    const { tr, feed } = make();
+    feed([start('a'), taskStarted('a', 'P'), nested('h1', 'c1'), resultEv]);
+    expect(tr.list()[0].state).toBe('unknown');
+    expect(tr.list()[0]).not.toHaveProperty('helpers');
+    const owner = { threadId: 'tab:t1', departmentId: 'engineering', name: 'Max' };
+    feed([start('b', { run_in_background: true }), taskStarted('b', 'Q', true), nested('h2', 'c2', { parentTaskId: 'Q' })], owner);
+    expect(tr.dropThread('tab:t1')[0]).not.toHaveProperty('helpers');
+  });
+
+  it('a resumed helper replaces its entry, keeps matching its first call id, and ignores the end of its earlier run', () => {
+    const { tr, feed } = launched();
+    feed([nested('h1', 'c1'), ends('h1', 'c1', 'run-c1')]);
+    expect(helpers(tr)).toEqual([]);
+    feed([subUse('a', 's1', 'SendMessage', { to: 'h1' }), nested('h1', 's1', { background: true }), nested('h1', 's1', { background: true })]);
+    expect(helpers(tr)).toHaveLength(1);
+    feed([ends('h1', 'c1', 'run-c1'), ends('h1', null, 'run-c1')]);
+    expect(helpers(tr)).toHaveLength(1);
+    feed([subUse('c1', 'b1', 'Read', { file_path: 'a.md' })]);
+    expect(helpers(tr)[0].latest).toBeTruthy();
+    feed([ends('h1', null, 'run-s1')]);
+    expect(helpers(tr)).toEqual([]);
+  });
+
+  it('a third level is not listed, it only shows its helper at work; an unknown parent is ignored', () => {
+    const { tr, feed } = launched();
+    feed([nested('h1', 'c1'), nested('x', 'cx', { parentTaskId: 'nobody' })]);
+    const at = helpers(tr)[0].lastActivityAt;
+    feed([nested('h9', 'c9', { parentTaskId: 'h1' }), { kind: 'nested-activity', taskId: 'h9', description: 'Listing files' }]);
+    feed([{ kind: 'task-progress', toolUseId: 'c9', taskId: 'h9', description: 'Deep work' }, ends('h9', 'c9', 'run-c9')]);
+    expect(helpers(tr).map((h) => h.id)).toEqual(['h1']);
+    expect(helpers(tr)[0].lastActivityAt > at).toBe(true);
+    expect(helpers(tr)[0]).not.toHaveProperty('latest');
+  });
+
+  it('any helper event refreshes its agent, never the agent latest line; a silent background helper stops holding', () => {
+    const { tr, feed, clock } = launched();
+    feed([nested('h1', 'c1', { background: true })]);
+    clock.advance(HOLD_STALE_MS - 1000);
+    feed([{ kind: 'nested-activity', taskId: 'h1', description: 'Running the tests' }]);
+    expect(tr.list()[0].lastActivityAt).toBe(helpers(tr)[0].lastActivityAt);
+    expect(tr.list()[0]).not.toHaveProperty('latest');
+    expect(helpers(tr)[0].latest).toBe('Running the tests');
+    feed([{ kind: 'task-ended', toolUseId: 'a', taskId: 'P', status: 'completed', notification: true, topLevel: true, background: true }]);
+    expect(tr.hasRunningBackground()).toBe(true);
+    clock.advance(HOLD_STALE_MS);
+    expect(tr.hasRunningBackground()).toBe(false);
+  });
+
+  it('a new step is told within the same second, a sign of life alone is not; copies share no helper array', () => {
+    const { tr, changes, clock } = launched();
+    tr.handle(nested('h1', 'c1'));
+    const n = changes.length;
+    clock.advance(100);
+    tr.handle({ kind: 'task-progress', toolUseId: 'a', description: 'Planning' });
+    tr.handle({ kind: 'task-progress', toolUseId: 'c1', taskId: 'h1', description: 'Reading' });
+    expect(changes).toHaveLength(n + 2);
+    tr.handle({ kind: 'task-progress', toolUseId: 'c1', taskId: 'h1', description: 'Reading' });
+    expect(changes).toHaveLength(n + 2);
+    const copy = tr.list()[0].helpers!;
+    copy[0].latest = 'changed';
+    copy.pop();
+    tr.running()[0].helpers!.pop();
+    expect(helpers(tr)).toMatchObject([{ latest: 'Reading' }]);
+    expect(changes[changes.length - 1][0].helpers).toHaveLength(1);
+  });
+
+  it('helpers are not read back from the file; the agent model is', () => {
+    const { tr, feed, file } = launched();
+    feed([{ kind: 'sub-activity', parentToolUseId: 'a', model: 'claude-own-1' }, nested('h1', 'c1', { background: true })]);
+    expect(tr.list()[0].helpers).toHaveLength(1);
+    expect(fs.readFileSync(file, 'utf8')).not.toContain('helpers');
+    const again = make().tr.list()[0];
+    expect(again).not.toHaveProperty('helpers');
+    expect(again.model).toBe('claude-own-1');
+  });
+});
+
+describe('a resumed agent stays running', () => {
+  const end = (toolUseId: string | null, runId?: string): ClaudeEvent => ({ kind: 'task-ended', toolUseId, taskId: 'P', status: 'completed', notification: toolUseId !== null, topLevel: true, background: true, ...(runId ? { runId } : {}) });
+  const run = (toolUseId: string, runId?: string): ClaudeEvent => ({ kind: 'task-started', toolUseId, taskId: 'P', agent: 'max', description: 'Do it', background: false, ...(runId ? { runId } : {}) });
+  const resumed = (withRunIds: boolean, ack = false) => {
+    fs.rmSync(path.join(dir, 'dispatches.json'), { force: true });
+    const m = make();
+    m.feed([start('a'), run('a', withRunIds ? 'r1' : undefined), end('a', withRunIds ? 'r1' : undefined)]);
+    if (ack) m.tr.ack(['a']);
+    m.feed([sendMessage('S', 'P'), run('S', withRunIds ? 'r2' : undefined), resultEv]);
+    return m;
+  };
+
+  it('as a background one, acked or not, whatever is_backgrounded says', () => {
+    expect(resumed(true).tr.list()).toMatchObject([{ id: 'a', state: 'running', background: true }]);
+    expect(resumed(true, true).tr.list()).toMatchObject([{ id: 'S', state: 'running', background: true }]);
+  });
+
+  it('a late end of the earlier run is ignored, with run ids and without (older Claude Code)', () => {
+    for (const ids of [true, false]) {
+      for (const ack of [false, true]) {
+        const { tr, feed } = resumed(ids, ack);
+        feed([end('a', ids ? 'r1' : undefined), ...(ids ? [end(null, 'r1')] : [])]);
+        expect(tr.list()[0].state).toBe('running');
+        feed([end('S', ids ? 'r2' : undefined)]);
+        expect(tr.list()[0].state).toBe('done');
+      }
+    }
+  });
+
+  it('a progress line that names the SendMessage call finds it by task id', () => {
+    const { tr, feed } = resumed(true);
+    feed([{ kind: 'task-progress', toolUseId: 'S', taskId: 'P', description: 'Back at work' }]);
+    expect(tr.list()[0].latest).toBe('Back at work');
   });
 });

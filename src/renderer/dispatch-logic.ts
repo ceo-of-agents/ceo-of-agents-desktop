@@ -1,8 +1,16 @@
 // Pure logic of the department liveness feature: what a dispatch says in a line, in a node, in a tooltip, and when an
 // ended dispatch counts as seen. No DOM, no clock of its own (the caller passes `nowMs`).
-import type { Department, Dispatch, DispatchState } from '../shared/types';
+import type { Department, Dispatch, DispatchHelper, DispatchState } from '../shared/types';
 import { formatDuration } from '../shared/duration';
 import { t, tn } from '../shared/strings';
+import { modelName } from './org-chart-logic';
+
+/**
+ * A running helper with no event for this long is POSSIBLY stuck: a hint, not a verdict. A foreground shell command in
+ * Claude Code can run at most 10 minutes and a helper sends no event while one runs, so only a longer silence, plus a
+ * margin, is unusual.
+ */
+export const HELPER_QUIET_MS = 12 * 60_000;
 
 /** A stable empty list (props and effects compare by reference). */
 export const NO_DISPATCHES: Dispatch[] = [];
@@ -12,6 +20,8 @@ export const ACK_AFTER_MS = 5000;
 
 export const isRunning = (d: Dispatch): boolean => d.state === 'running';
 export const isEnded = (d: Dispatch): boolean => d.state === 'done' || d.state === 'failed' || d.state === 'stopped';
+/** Running, or ended with helpers still running (a background helper can outlive its agent): it ticks and is not seen yet. */
+export const isLive = (d: Dispatch): boolean => isRunning(d) || !!d.helpers?.length;
 
 const ms = (iso: string | null | undefined): number | null => {
   const n = iso ? Date.parse(iso) : NaN;
@@ -52,10 +62,13 @@ export const runningHelpers = (list: Dispatch[]): Dispatch[] => list.filter((d) 
 /** A department chat has sub-agents running: closing it asks first, like a chat with a turn in flight. */
 export const tabHasRunningDispatches = (list: Dispatch[], tabId: string): boolean => list.some((d) => d.by?.threadId === `tab:${tabId}` && isRunning(d));
 
-/** What a dispatch shows as its description: a sub-agent of a department chat says which agent runs ("→ worker Fix the CI"). */
-const shownDescription = (d: Dispatch): string => {
+/** What a dispatch shows as its description: a sub-agent of a department chat says which agent runs ("→ worker (Haiku 4.5) Fix the CI"). */
+const shownDescription = (d: Dispatch, withModel = true): string => {
   const description = d.description.trim();
-  return d.by ? [t('dispatch.subAgent', { agent: d.agent }), description].filter(Boolean).join(' ') : description;
+  if (!d.by) return description;
+  const model = withModel ? modelName(d.model) : '';
+  const who = model ? t('dispatch.subAgentModel', { agent: d.agent, model }) : t('dispatch.subAgent', { agent: d.agent });
+  return [who, description].filter(Boolean).join(' ');
 };
 
 /** Elapsed time of a dispatch in ms: running ones until now, ended ones until they ended; null for `unknown`. */
@@ -80,7 +93,8 @@ export interface LineParts {
 /** "Working: Fix the CI · 2 min 5 s" as parts (description empty: the whole line is `before`). `unknown` has no time. */
 export function dispatchLineParts(d: Dispatch, nowMs: number, compact = false): LineParts {
   const state = t(`dispatch.state.${d.state}`);
-  const description = shownDescription(d);
+  // The org chart node has no room for the model.
+  const description = shownDescription(d, !compact);
   if (d.state === 'unknown') {
     if (!description) return { before: t('dispatch.lineUnknownBare', { state }), description: '', after: '' };
     return split(t('dispatch.lineUnknown', { state, description: MARK }), description);
@@ -152,12 +166,14 @@ export function helpersNodeDispatch(list: Dispatch[], nowMs: number): NodeDispat
   return { state: 'running', parts: countParts(words, tn('dispatch.helpers', running.length, { time })), words };
 }
 
-/** Every dispatch as a tooltip line, oldest first; helpers are named (a department's tooltip is already its own). */
-export function dispatchTipLines(list: Dispatch[], nowMs: number, named: boolean): string[] {
+/** Every dispatch with its tooltip line, oldest first; helpers are named (a department's tooltip is already its own). */
+export function dispatchTipEntries(list: Dispatch[], nowMs: number, named: boolean): Array<{ dispatch: Dispatch; line: string }> {
   return [...list]
     .sort((a, b) => (ms(a.startedAt) ?? 0) - (ms(b.startedAt) ?? 0))
-    .map((d) => (named ? `${d.name}: ${dispatchText(d, nowMs)}` : dispatchText(d, nowMs)));
+    .map((d) => ({ dispatch: d, line: named ? `${d.name}: ${dispatchText(d, nowMs)}` : dispatchText(d, nowMs) }));
 }
+
+export const dispatchTipLines = (list: Dispatch[], nowMs: number, named: boolean): string[] => dispatchTipEntries(list, nowMs, named).map((e) => e.line);
 
 /** The tooltip of one dispatch's line: `unknown` explains itself, a running one says when it last showed a sign of work. */
 export function dispatchTip(d: Dispatch, nowMs: number, cosName: string): string {
@@ -165,6 +181,45 @@ export function dispatchTip(d: Dispatch, nowMs: number, cosName: string): string
   if (d.state !== 'running') return '';
   const last = ms(d.lastActivityAt);
   return last === null ? '' : t('dispatch.lastActivity', { time: formatDuration(nowMs - last) });
+}
+
+// ---------- helpers of a dispatched agent ----------
+
+/** The possibly-stuck text after HELPER_QUIET_MS without a sign of work, else null. Whole minutes: it does not change every second. */
+export function quietText(lastActivityAt: string, nowMs: number): string | null {
+  const last = ms(lastActivityAt);
+  if (last === null || nowMs - last < HELPER_QUIET_MS) return null;
+  return t('dispatch.helper.quiet', { n: Math.floor((nowMs - last) / 60_000) });
+}
+
+/** The same for a row of a department chat (that chat's own helper). A helper of its own that shows work counts as a sign. */
+export function dispatchQuietText(d: Dispatch, nowMs: number): string | null {
+  if (!d.by || !isRunning(d)) return null;
+  const last = [d.lastActivityAt, ...(d.helpers ?? []).map((h) => h.lastActivityAt)].reduce((a, b) => ((ms(b) ?? 0) > (ms(a) ?? 0) ? b : a));
+  return quietText(last, nowMs);
+}
+
+export interface HelperLine {
+  type: string;
+  /** Empty when unknown. */
+  model: string;
+  /** What it does now, else its task; empty when neither is known. */
+  step: string;
+  time: string;
+  quiet: string | null;
+}
+
+/** What one helper of `dispatchAgent` says: "mira-reader" under "mira" reads "reader". */
+export function helperLine(h: DispatchHelper, dispatchAgent: string, nowMs: number): HelperLine {
+  const prefix = `${dispatchAgent}-`;
+  const oneLine = (v: string | undefined): string => (v ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    type: h.agent.startsWith(prefix) && h.agent.length > prefix.length ? h.agent.slice(prefix.length) : h.agent,
+    model: modelName(h.model),
+    step: oneLine(h.latest) || oneLine(h.description),
+    time: formatDuration(nowMs - (ms(h.startedAt) ?? nowMs)),
+    quiet: quietText(h.lastActivityAt, nowMs),
+  };
 }
 
 // ---------- the "seen" rule ----------
@@ -191,7 +246,7 @@ export interface AckContext {
 export const REPORT_WAIT_MS = 120_000;
 
 function ackAt(d: Dispatch, ctx: AckContext): number | null {
-  if (isRunning(d)) return null;
+  if (isLive(d)) return null;
   const from = d.state === 'unknown' ? (ctx.firstSeen?.get(d.id) ?? ctx.nowMs) : (ms(d.endedAt) ?? ms(d.lastActivityAt) ?? ctx.nowMs);
   return from + (ctx.reportPending ? REPORT_WAIT_MS : ACK_AFTER_MS);
 }
@@ -234,7 +289,7 @@ export function syncAckMemory(list: Dispatch[], firstSeen: Map<string, number>, 
   for (const id of [...acked]) if (!ids.has(id)) acked.delete(id);
   for (const id of [...firstSeen.keys()]) if (!ids.has(id)) firstSeen.delete(id);
   for (const d of list) {
-    if (isRunning(d)) {
+    if (isLive(d)) {
       acked.delete(d.id);
       firstSeen.delete(d.id);
     } else if (!firstSeen.has(d.id)) firstSeen.set(d.id, nowMs);

@@ -705,6 +705,22 @@ export interface DispatchBy {
   name: string;
 }
 
+/** A sub-agent that a dispatched agent runs itself (one level down). Only running ones are listed. State only, never content. */
+export interface DispatchHelper {
+  /** Claude Code's task id of the helper. */
+  id: string;
+  /** The agent name (`subagent_type`). */
+  agent: string;
+  /** The model: a full id seen on its messages, else the one the call or its agent file asks for; absent when unknown. */
+  model?: string;
+  description: string;
+  background: boolean;
+  startedAt: string;
+  lastActivityAt: string;
+  /** What it is doing now, one short plain line. */
+  latest?: string;
+}
+
 /**
  * One Agent tool call made by the chief of staff or by a department chat (read from that thread's stream). State only,
  * never content.
@@ -736,6 +752,10 @@ export interface Dispatch {
   endedAt: string | null;
   /** Claude Code's agent id (`task_id` of `task_started`): what a SendMessage resume of this agent is matched by. */
   agentId?: string;
+  /** The model id seen on the agent's own messages; absent when unknown. */
+  model?: string;
+  /** The sub-agents it runs that are still running; absent when none. A background helper can outlive its agent, so an ended dispatch can still have some. */
+  helpers?: DispatchHelper[];
   /** Set for a dispatch made in a department chat; absent for the chief of staff's own. */
   by?: DispatchBy;
 }
