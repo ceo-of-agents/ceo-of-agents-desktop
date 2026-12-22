@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CHAPTER_LINK_RE,
   RESUME_PREFIX,
-  chapterMarkerOf,
+  chapterMarkerOf, firstLiveMarkerIndex, liveMarkersOf,
   chaptersFromEntries,
   currentSessionStart,
   isOldSession,
@@ -13,6 +13,7 @@ import {
   type ThreadCard,
 } from '../../src/shared/chapters';
 import type { ThreadEntry } from '../../src/shared/types';
+import { entryOwners, segmentStarts } from '../../src/renderer/chapter-logic';
 
 const marker = (title: string, slug: string, rest = 'Hello.') => `[${title}](coa:chapter/${slug})\n\n${rest}`;
 
@@ -164,5 +165,79 @@ describe('resumeWireText', () => {
     expect(lines[4]).toBe('--- New message ---');
     expect(lines[5]).toBe('Also this');
     expect(resumeWireText('beta', 'a', { author: 'Ada', time, text: 'short' }).split('\n')[3]).toBe('short');
+  });
+});
+
+describe('markers that open a later text block', () => {
+  const M = '[Price](coa:chapter/price)';
+  const DAY = '2026-12-10T12:00:00';
+  const reply = (blocks: string[] | string, over: Partial<ThreadEntry> = {}): ThreadEntry => {
+    if (typeof blocks === 'string') return { ...e('assistant', blocks, DAY, 'r1'), ...over };
+    const blockStarts = blocks.map((_, i) => blocks.slice(0, i).map((b) => `${b}\n\n`).join('').length);
+    return { ...e('assistant', blocks.join('\n\n'), DAY, 'r1'), blockStarts, ...over };
+  };
+  const slugs = (entry: ThreadEntry) => liveMarkersOf(entry).map((m) => m.slug);
+  const price = card({ slug: 'price', title: 'Price', opened: '2026-12-10' });
+  const startOf = (entries: ThreadEntry[], cards: ThreadCard[] = [price]) => chaptersFromEntries(entries, [], cards).find((c) => c.slug === 'price')?.startEntryId;
+
+  it('counts the first paragraph of a block, also with leading blank lines and CRLF', () => {
+    expect(liveMarkersOf(reply(['Look.', `${M}\n\nFlat.`]))).toEqual([{ slug: 'price', title: 'Price', at: 7, end: 7 + M.length }]);
+    expect(slugs(reply(['Look.', `\n\n${M}`]))).toEqual(['price']);
+    expect(slugs(reply(['Look.', `${M}\r\n\r\nFlat.`]))).toEqual(['price']);
+    expect(slugs(reply(['```\ncode\n```', M]))).toEqual(['price']);
+    expect(slugs(reply(['- ```\n  code\n  ```', M]))).toEqual(['price']);
+  });
+
+  it.each([
+    ['quoted in a sentence', ['Look.', `As in ${M}, flat.`]],
+    ['not alone in its paragraph', ['Look.', `${M}\nand more`]],
+    ['a second paragraph of the block', ['Look.', `So:\n\n${M}`]],
+    ['inside a fence', ['Look.', `\`\`\`\n${M}\n\`\`\``]],
+    ['inside a fence left open', ['```\ncode', M]],
+    ['inside a longer fence not closed by a shorter one', ['````\n```', M]],
+    ['in a blockquote', ['Look.', `> ${M}`]],
+    ['in a list', ['Look.', `- ${M}`]],
+    ['indented under a list item', ['- item', `  ${M}`]],
+    ['in inline code', ['Look.', `\`${M}\``]],
+  ])('does not count one %s', (_name, blocks) => {
+    expect(slugs(reply(blocks))).toEqual([]);
+    expect(startOf([reply(blocks)], [])).toBeUndefined();
+  });
+
+  it('gives both topics of one entry that entry, in text order, and one segment for a slug twice', () => {
+    const entry = reply(['[Logo](coa:chapter/logo)', M, M]);
+    const later = e('user', 'ok', DAY, 'u9');
+    const cs = chaptersFromEntries([entry, later], [], []);
+    expect(cs.map((c) => [c.slug, c.segments])).toEqual([['logo', ['r1']], ['price', ['r1']]]);
+    expect(entryOwners([entry, later], cs).get('u9')).toBe('price');
+    expect(segmentStarts(cs).get('r1')?.slug).toBe('logo');
+    // The order of the text decides, not which topic is older.
+    const older = e('assistant', M, DAY, 'a0');
+    const again = chaptersFromEntries([older, entry, later], [], []);
+    expect(entryOwners([older, entry, later], again).get('u9')).toBe('price');
+  });
+
+  it('does not recover a mid-answer paragraph of an entry that has blockStarts', () => {
+    expect(startOf([reply([`So:\n\n${M}\n\nDone.`])])).toBeNull();
+  });
+
+  it('recovers an old entry only on the card day, unfenced, unquoted and alone, taking the first one', () => {
+    const old = reply(`Let me look.\n\n${M}\n\nFlat.`);
+    expect(startOf([old, { ...old, id: 'r2' }])).toBe('r1');
+    expect(startOf([{ ...old, time: '2026-12-11T12:00:00' }])).toBeNull();
+    expect(startOf([old], [])).toBeUndefined();
+    for (const text of [`a\n\n\`\`\`\n\n${M}\n\n\`\`\``, `a\n\n> ${M}`, `- a\n\n  ${M}`, `a\n\n${M}\nb`, `a ${M}`]) expect(startOf([reply(text)]), text).toBeNull();
+    expect(firstLiveMarkerIndex([old])).toBe(-1);
+  });
+
+  it('leaves a topic that already has a start, and a backfill chapter on the same entry', () => {
+    const old = reply(`Let me look.\n\n${M}`);
+    const marked = e('assistant', M, DAY, 'a9');
+    expect(chaptersFromEntries([old, marked], [], [price])[0].segments).toEqual(['a9']);
+    expect(startOf([e('user', 'q', DAY, 'u1'), old])).toBe('r1');
+    expect(chaptersFromEntries([old, { ...old, id: 'r2' }], [bf('price', 'r2')], [price])[0].segments).toEqual(['r2']);
+    const both = chaptersFromEntries([old], [bf('before', 'r1')], [price]);
+    expect(both.map((c) => [c.slug, c.startEntryId])).toEqual([['before', 'r1'], ['price', 'r1']]);
+    expect(entryOwners([old], both).get('r1')).toBe('price');
   });
 });

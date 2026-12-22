@@ -76,7 +76,7 @@ describe('ClaudeSession report pending (dispatch-race.jsonl replayed with the se
     // reportPending is already true when the notification reaches the stream listeners
     expect(seenOnNotification).toEqual([true]);
     expect(ends[0]).toMatchObject({ text: 'dispatched.', isError: false, resultText: 'dispatched.' });
-    expect(asides).toEqual([{ text: REPORT }]);
+    expect(asides).toEqual([{ text: REPORT, blockStarts: [0] }]);
     expect(ends[1]).toMatchObject({ text: 'B', isError: false, resultText: 'B' });
     // the report is not the turn of B: an aside, then B's own turn-end
     expect(log.filter((l) => !l.startsWith('pending'))).toEqual(['end:dispatched.', `aside:${REPORT}`, 'end:B']);
@@ -207,7 +207,7 @@ describe('ClaudeSession pending reports, one per notification', () => {
       await until(() => ends.length === 1);
       s.send('M');
       await until(() => ends.length === 2);
-      expect(asides).toEqual([{ text: 'report' }]);
+      expect(asides).toEqual([{ text: 'report', blockStarts: [0] }]);
       expect(ends[1].text).toBe('M');
       expect(pending).toEqual([true, false]);
       // cleared by the report turn (right after its aside), not left for the end of our turn
@@ -225,7 +225,7 @@ describe('ClaudeSession pending reports, one per notification', () => {
       expect(turnEnds).toEqual([false, true]); // our turn did not clear a report that was still to come
       expect(s.reportPending).toBe(true);
       await until(() => asides.length === 1);
-      expect(asides).toEqual([{ text: 'report' }]);
+      expect(asides).toEqual([{ text: 'report', blockStarts: [0] }]);
       expect(s.reportPending).toBe(false);
       expect(pending).toEqual([true, false]);
       expect(log).toEqual(['end:dispatched.', 'pending:true', 'end:M', 'pending:false', 'aside:report']);

@@ -322,6 +322,11 @@ export interface ThreadEntry {
   steps?: Array<string | ActivityStep>;
   /** Activity entries: how long the turn ran. */
   durationMs?: number;
+  /**
+   * Assistant entries whose text contains `coa:chapter/`: where in `text` a text block starts, 0 and then each first block after
+   * a tool ran. A topic marker that opens such a block counts (`liveMarkersOf`). Absent on other entries and on older logs.
+   */
+  blockStarts?: number[];
   /** Assistant and activity entries: the resolved model id the turn ran on (from the init message). */
   model?: string;
   /** User entries: the images sent with the message (stored once in the app's image store, never in the log). */

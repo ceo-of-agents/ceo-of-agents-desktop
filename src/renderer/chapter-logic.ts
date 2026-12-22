@@ -1,6 +1,6 @@
 // Chat chapters in the renderer: pure helpers (no React) for the marker row, the backfill notice and the
 // separator tooltip. The rules of what a chapter is live in `shared/chapters.ts`; this file only shapes them for the screen.
-import { firstLiveMarkerIndex, lastSessionDivider, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
+import { firstLiveMarkerIndex, liveMarkersOf, loneMarkersOf, lastSessionDivider, localDayOf, type BackfillMode, type Chapter, type ChaptersInfo } from '../shared/chapters';
 import type { ThreadEntry } from '../shared/types';
 import { formatDayMonth } from '../shared/format';
 
@@ -10,15 +10,21 @@ export { withoutMarker } from '../shared/chapters';
 
 // ---------- which chapter an entry belongs to ----------
 
+/** Of the topics that start at one entry, the one whose marker comes last in its text: what follows belongs to it. */
+function lastInText(e: ThreadEntry, slugs: readonly string[]): string {
+  const markers = [...liveMarkersOf(e), ...(e.blockStarts === undefined ? loneMarkersOf(e.text) : [])].sort((a, b) => a.at - b.at);
+  return markers.filter((m) => slugs.includes(m.slug)).pop()?.slug ?? slugs[0];
+}
+
 /** The chapter each entry belongs to, by entry id: from a chapter's segment start to the next segment start of any chapter. Entries before the first start belong to none. */
 export function entryOwners(entries: readonly ThreadEntry[], chapters: readonly Chapter[]): Map<string, string> {
-  const starts = new Map<string, string>();
-  for (const c of chapters) for (const id of c.segments) starts.set(id, c.slug);
+  const starts = new Map<string, string[]>();
+  for (const c of chapters) for (const id of c.segments) starts.set(id, [...(starts.get(id) ?? []), c.slug]);
   const owners = new Map<string, string>();
   let current: string | null = null;
   for (const e of entries) {
     const s = starts.get(e.id);
-    if (s) current = s;
+    if (s) current = s.length > 1 ? lastInText(e, s) : s[0];
     if (current) owners.set(e.id, current);
   }
   return owners;
@@ -27,7 +33,7 @@ export function entryOwners(entries: readonly ThreadEntry[], chapters: readonly 
 /** The chapter that starts at each entry (every segment of every chapter), by entry id. */
 export function segmentStarts(chapters: readonly Chapter[]): Map<string, Chapter> {
   const m = new Map<string, Chapter>();
-  for (const c of chapters) for (const id of c.segments) m.set(id, c);
+  for (const c of chapters) for (const id of c.segments) if (!m.has(id)) m.set(id, c);
   return m;
 }
 

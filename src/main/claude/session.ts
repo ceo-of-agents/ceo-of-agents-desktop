@@ -26,6 +26,8 @@ export interface ClaudeSessionOptions {
 
 export interface TurnEnd {
   text: string;
+  /** Where in `text` a text block starts: 0, then each first block after a tool ran (ascending). Absent when `text` is empty. */
+  blockStarts?: number[];
   isError: boolean;
   resultText: string;
   /** The turn stopped because the context was full: Claude Code's own text about it (it is not part of `text`). */
@@ -62,6 +64,8 @@ export function limitStop(apiErrorStatus: number | null, info: RateLimitInfo | n
  */
 export interface Aside {
   text: string;
+  /** See `TurnEnd.blockStarts`. */
+  blockStarts?: number[];
   /** See `TurnEnd.contextFull`. */
   contextFull?: string;
 }
@@ -133,7 +137,14 @@ export class ClaudeSession extends EventEmitter {
   private deltas: string[] = [];
   /** A tool ran since the last text: the next text starts a new paragraph. */
   private needSep = false;
+  /** `TurnEnd.blockStarts` of the joined `deltas`, and their length so far. */
+  private deltaStarts: number[] = [];
+  private deltaLength = 0;
   private blocks: string[] = [];
+  /** A tool ran since the last block (like `needSep`, which the deltas clear before their block arrives). */
+  private blockSep = false;
+  /** `TurnEnd.blockStarts` of the joined `blocks`. */
+  private blockStarts: number[] = [];
   /** `blocks` without the synthetic messages: what the model itself wrote. */
   private modelBlocks: string[] = [];
   /** Claude Code's "context full" text of the turn, when it came as a synthetic message (kept out of `blocks`). */
@@ -362,10 +373,22 @@ export class ClaudeSession extends EventEmitter {
     this.modelBlocks = [];
     this.fullBlock = null;
     this.needSep = false;
+    this.deltaStarts = [];
+    this.deltaLength = 0;
+    this.blockSep = false;
+    this.blockStarts = [];
   }
 
-  private collected(): string {
-    return this.deltas.length > 0 ? this.deltas.join('') : this.blocks.join('\n\n');
+  private pushDelta(text: string): void {
+    this.deltas.push(text);
+    this.deltaLength += text.length;
+  }
+
+  /** The text of the turn so far, with where its blocks start. */
+  private collected(): { text: string; blockStarts?: number[] } {
+    const streamed = this.deltas.length > 0;
+    const text = streamed ? this.deltas.join('') : this.blocks.join('\n\n');
+    return text ? { text, blockStarts: [...(streamed ? this.deltaStarts : this.blockStarts)] } : { text };
   }
 
   /** Ends the turn for these messages with this result: they leave `pending` (the others stay). */
@@ -435,7 +458,7 @@ export class ClaudeSession extends EventEmitter {
     // Tells the thread that the tool calls seen since the message was written were that turn's, text or not.
     this.emit('own-turn-end');
     this.ownTurnEnded();
-    if (h.text || h.contextFull) this.emit('aside', { text: h.text, ...(h.contextFull ? { contextFull: h.contextFull } : {}) } satisfies Aside);
+    if (h.text || h.contextFull) this.emit('aside', { text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) } satisfies Aside);
   }
 
   /** The held result was the messages' own: the turn ends with it, for the started or finished ones, or the oldest when none is (`onlyOldest`: the oldest only, after the hold). */
@@ -444,7 +467,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) }, msgs);
+    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -542,12 +565,14 @@ export class ClaudeSession extends EventEmitter {
           this.cancelEmptyHeld();
           // Between turns the text is kept too (not streamed): a turn Claude Code starts on its own ends as an aside.
           // While the message waits in Claude Code's queue the text is another turn's: kept, not streamed as this reply.
-          if (this.needSep && this.deltas.length > 0) {
-            this.deltas.push('\n\n');
+          if (this.deltas.length === 0) this.deltaStarts.push(0);
+          else if (this.needSep) {
+            this.pushDelta('\n\n');
+            this.deltaStarts.push(this.deltaLength);
             if (this.busy && !this.waitingInQueue) this.emit('delta', '\n\n');
           }
           this.needSep = false;
-          this.deltas.push(ev.text);
+          this.pushDelta(ev.text);
           if (this.busy && !this.waitingInQueue) this.emit('delta', ev.text);
           break;
         case 'assistant-text':
@@ -556,6 +581,9 @@ export class ClaudeSession extends EventEmitter {
             this.fullBlock = ev.text;
             break;
           }
+          if (this.blocks.length === 0) this.blockStarts.push(0);
+          else if (this.blockSep) this.blockStarts.push(this.blocks.join('\n\n').length + 2);
+          this.blockSep = false;
           this.blocks.push(ev.text);
           if (!ev.synthetic) this.modelBlocks.push(ev.text);
           break;
@@ -584,6 +612,7 @@ export class ClaudeSession extends EventEmitter {
           this.cancelEmptyHeld();
           this.emit('stream', ev);
           this.needSep = true;
+          this.blockSep = true;
           if (!this.busy) break;
           this.emit('tool', ev.name, ev.input, ev.id);
           break;
@@ -638,13 +667,14 @@ export class ClaudeSession extends EventEmitter {
           // The context size after the last model call of this result (a turn's end or an aside), no turn accounting.
           if (ev.contextTokens !== null) this.emit('context', ev.contextTokens);
           if (ev.sessionId) this._sessionId = ev.sessionId;
-          const text = this.collected();
+          const collected = this.collected();
+          const { text } = collected;
           const outcome = outcomeOf(ev, this.modelBlocks);
           // A result that ends with the model's own words is a reply that quotes the text, not the failure.
           const contextFull = this.fullBlock ?? (isContextFullText(ev.text) && !this.modelBlocks.join('').trim().endsWith(ev.text.trim()) ? ev.text : null);
           this.resetText();
           const failed = contextFull !== null || (outcome !== 'ok' && outcome !== 'answered');
-          const r: Omit<TurnEnd, 'uuids'> = { text, isError: failed, resultText: contextFull ?? ev.text };
+          const r: Omit<TurnEnd, 'uuids'> = { ...collected, isError: failed, resultText: contextFull ?? ev.text };
           if (contextFull !== null) r.contextFull = contextFull;
           if (outcome === 'maxTurns' || outcome === 'unfinished') r.stopped = outcome;
           if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
@@ -653,7 +683,7 @@ export class ClaudeSession extends EventEmitter {
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
             this.ownTurnEnded();
-            if (text || r.contextFull) this.emit('aside', { text, ...(r.contextFull ? { contextFull: r.contextFull } : {}) } satisfies Aside);
+            if (text || r.contextFull) this.emit('aside', { ...collected, ...(r.contextFull ? { contextFull: r.contextFull } : {}) } satisfies Aside);
             this.emitState();
             break;
           }
@@ -696,10 +726,10 @@ export class ClaudeSession extends EventEmitter {
     if (duringTurn) {
       // A held result is still shown (as an aside), then the turn ends as one error for every message written.
       this.releaseHeldAsAside();
-      const text = this.collected();
+      const collected = this.collected();
       const uuids = this.pending.map((p) => p.uuid);
       this.pending = [];
-      this.emit('turn-end', { text, isError: true, resultText: this._lastStderr, uuids } satisfies TurnEnd);
+      this.emit('turn-end', { ...collected, isError: true, resultText: this._lastStderr, uuids } satisfies TurnEnd);
     }
     // No timer outlives the process.
     this.dropHeld();
