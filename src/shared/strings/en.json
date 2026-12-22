@@ -579,6 +579,7 @@
   "dept.handoffAlreadyDone": "A handoff note was written during this turn ({name}): this work counts as handed over.",
   "dept.handOverNoWork": "Hand over is available after {persona} has done some work (a turn that used tools) since this chat started or since the last handoff.",
   "cos.msg.processInbox": "Process the inbox: read the handoff notes in inbox/ and handle them.",
+  "cos.msg.processInboxNotes": "The notes that wait: {paths}. Leave any other file in inbox/ as it is.",
   "cos.inbox.waiting.one": "1 handoff note waiting: {names}",
   "cos.inbox.waiting.many": "{count} handoff notes waiting: {names}",
   "cos.inbox.unknown": "unknown sender",

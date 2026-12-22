@@ -53,6 +53,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getOrgChart: (orgId) => Promise.resolve(s.charts?.[orgId] ?? never<{ chart: OrgChart; live: OrgChartLive }>()),
     getThread: (orgId, threadId) => Promise.resolve(s.threads[`${orgId}|${threadId}`] ?? stub(orgId, threadId)),
     send: done,
+    askInbox: done,
     runCommand: () => Promise.resolve(false),
     cancelCommand: done,
     withdrawQueued: () => Promise.resolve(null),

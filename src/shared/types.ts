@@ -401,7 +401,10 @@ export interface ThreadState {
   seenModels?: string[];
   /** Commands the user runs with "!" in this chat that have not ended yet. */
   commands?: RunningCommand[];
-  /** Handoff notes in inbox/ that wait for the chief of staff (CoS thread only): not the notes of open or handing-over chats, nor those already queued. */
+  /**
+   * The handoff notes to offer to have read (CoS thread only; the banner shows them, and none means no banner): notes in inbox/
+   * not owned by an open or handing-over chat, while the chief of staff is idle (see `main/org/inbox-offer.ts`).
+   */
   inbox?: InboxPendingNote[];
   /** How many notes in inbox/ are on hold (`hold: true`): they are not in `inbox` and do not call for the chief of staff. */
   inboxHeld?: number;
@@ -990,6 +993,11 @@ export interface CoaApi {
   cancelCommand(orgId: OrgId, threadId: ThreadId, id: string): Promise<void>;
   /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in. The messages it lists are marked withdrawn; their text is returned for the composer. Null: not offered, or no answer (nothing changed). */
   withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null>;
+  /**
+   * Asks the chief of staff to read the handoff notes that wait in inbox/. The main process reads them again before sending:
+   * with none left (or other work going) nothing is sent and nothing appears in the chat.
+   */
+  askInbox(orgId: OrgId): Promise<void>;
   /** An image of a thread entry as a `data:` URL, or null when the id is not valid or the file is gone. */
   getImage(orgId: OrgId, id: string): Promise<string | null>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */

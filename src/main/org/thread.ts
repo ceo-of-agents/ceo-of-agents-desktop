@@ -30,6 +30,14 @@ interface QueueItem {
   saveAsked?: boolean;
   /** The id of the thread entry shown for this message (absent when it shows nothing): a reply records it in `answers`. */
   entryId?: string;
+  /** See `enqueueChecked`: asked right before the message is written. */
+  prepare?: () => CheckedMessage | null;
+}
+
+/** What a checked message says and shows, decided when it is about to be written. */
+export interface CheckedMessage {
+  display: { kind: ThreadEntryKind; author: string; text: string };
+  wire: string;
 }
 
 export interface ToolUse {
@@ -207,6 +215,8 @@ export class Thread {
   private sessionTurns = 0;
   /** A new session was held back for background work and the thread has said so (reset when it starts). */
   private newSessionHeldNoted = false;
+  /** The recent messages of a continued session whose first message was dropped unsent: the next one carries them. */
+  private carriedRecent: RecentMessage[] | undefined;
   /** The save turn before a renewal is running: its text, tools and steps are not shown and not counted for the message. */
   private savingBeforeRenew = false;
   private readonly turnListeners: ((r: TurnResult) => void)[] = [];
@@ -309,6 +319,11 @@ export class Thread {
   /** A background agent ended and the chief of staff's report on it has not ended yet (`ClaudeSession.reportPending`). */
   get awaitingReport(): boolean {
     return !!this.session?.reportPending;
+  }
+
+  /** A turn runs in the live process, one Claude Code started on its own included. */
+  get turnRunning(): boolean {
+    return !!this.session?.turnRunning;
   }
 
   /** When the turn in flight started (ISO), or null. */
@@ -419,11 +434,53 @@ export class Thread {
    */
   enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
-    const recent = this.decideFresh();
+    const recent = this.decideFresh() ?? this.takeCarried();
     const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}) }) : null;
     this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();
+  }
+
+  /**
+   * A message that is only worth sending if something still holds when it goes out: `prepare` is asked right before it is
+   * written to Claude Code (the process may have had to start first) and gives its text and entry, or null to drop it.
+   * Its entry is added only then, so a dropped message leaves nothing in the chat.
+   */
+  enqueueChecked(tag: string, prepare: () => CheckedMessage | null): void {
+    if (this.disposed) return;
+    const recent = this.decideFresh() ?? this.takeCarried();
+    this.unanswered.push({ item: { text: '', kind: 'user', tag, prepare, ...(recent ? { recent } : {}) }, uuid: null });
+    this.emitState();
+    void this.flush();
+  }
+
+  private takeCarried(): RecentMessage[] | undefined {
+    const recent = this.carriedRecent;
+    this.carriedRecent = undefined;
+    return recent;
+  }
+
+  /** Asks a checked message what it says now and adds its entry; false when it is not to be sent any more. True for any other message. */
+  private show(entry: { item: QueueItem; entryId?: string; shownText?: string }): boolean {
+    const item = entry.item;
+    if (!item.prepare) return true;
+    const now = item.prepare();
+    if (!now) return false;
+    item.prepare = undefined;
+    const shown = this.append(now.display.kind, now.display.author, now.display.text);
+    item.text = now.display.text;
+    item.wire = now.wire;
+    item.entryId = shown.id;
+    entry.entryId = shown.id;
+    entry.shownText = now.display.text;
+    return true;
+  }
+
+  /** Drops a checked message that is not to be sent; what it carried for a new session goes to the next one. */
+  private discard(entry: { item: QueueItem }): void {
+    if (entry.item.recent) this.carriedRecent = entry.item.recent;
+    this.dropUnsent(entry);
+    this.emitState();
   }
 
   /** Fresh threads: a new session is due (app open, requested, idle too long, or the last activity was on an earlier day). */
@@ -581,14 +638,25 @@ export class Thread {
     if (reason) {
       const dropped = this.unanswered.filter((u) => u.uuid === null);
       for (const d of dropped) this.dropUnsent(d);
+      for (const d of dropped) this.show(d);
       this.append('error', '', reason);
       if (dropped.length) this.emitState();
       for (const d of dropped) if (d.item.tag) this.notifyNotStarted(d.item, reason);
       return true;
     }
     // Output of "!" commands that ended since the last message goes first, as Claude Code does for its own bash mode.
-    const context = this.context.splice(0);
-    if (context.length) next.wire = `${context.join('\n\n')}\n\n${next.wire ?? next.text}`;
+    let context: string[] = [];
+    const addContext = () => {
+      context = this.context.splice(0);
+      if (context.length) next.wire = `${context.join('\n\n')}\n\n${next.wire ?? next.text}`;
+    };
+    // The first message of a continued session: the marker and the last messages of the chat go before it (and before the "!" output).
+    const addRecent = () => {
+      if (next.recent) next.wire = continuationText(next.recent, next.wire ?? next.text);
+    };
+    // A checked message gets its text only right before it is written.
+    const checked = !!next.prepare;
+    if (!checked) addContext();
     // Before a continued session replaces the live one: one short turn in the old session to save unsaved work (once per renewal; the renewal goes on whatever its outcome).
     if (next.recent && !next.saveAsked) {
       next.saveAsked = true;
@@ -596,8 +664,7 @@ export class Thread {
       if (this.disposed) return false;
       if (!this.unanswered.includes(entry)) return true;
     }
-    // The first message of a continued session: the marker and the last messages of the chat go before it (and before the "!" output).
-    if (next.recent) next.wire = continuationText(next.recent, next.wire ?? next.text);
+    if (!checked) addRecent();
     if (!this.turn) {
       this.tools = [];
       this.subTools = [];
@@ -619,6 +686,7 @@ export class Thread {
       if (this.disposed) return false;
       this.context.unshift(...context);
       this.dropUnsent(entry);
+      this.show(entry);
       const msg = String((e as Error).message || e);
       this.append('error', '', msg);
       this.emitState();
@@ -635,9 +703,18 @@ export class Thread {
     if (!live) {
       this.context.unshift(...context);
       this.dropUnsent(entry);
+      this.show(entry);
       this.append('error', '', t('thread.processExited'));
       this.emitState();
       return true;
+    }
+    if (checked) {
+      if (!this.show(entry)) {
+        this.discard(entry);
+        return true;
+      }
+      addContext();
+      addRecent();
     }
     this.writing = true;
     try {

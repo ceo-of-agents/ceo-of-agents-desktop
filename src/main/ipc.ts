@@ -130,6 +130,7 @@ export function registerIpc(d: IpcDeps): void {
   h('cancelCommand', (orgId: OrgId, threadId: ThreadId, id: string) => {
     if (typeof id === 'string') d.orgs.session(orgId).cancelCommand(threadId, id);
   });
+  h('askInbox', (orgId: OrgId) => d.orgs.session(orgId).askInbox());
   h('withdrawQueued', (orgId: OrgId, threadId: ThreadId) => d.orgs.session(orgId).withdrawQueued(threadId));
   h('getOrgIcon', (orgId: OrgId) => {
     const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;

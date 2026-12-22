@@ -11,6 +11,10 @@
 // parent_tool_use_id and none is a tool call of the thread itself (a top-level Agent tool_use is emitted first).
 // FAKE_BG_WRITE (JSON {path, content, delayMs}): a background agent is launched during the turn (task_started, is_backgrounded);
 // delayMs after the result it writes `content` to `path`, ends (task_notification) and Claude Code reports with a turn of its own.
+// FAKE_GATE (path: each turn's result waits until this file exists), FAKE_RM (comma list of paths removed just before the result),
+// FAKE_BG_AGENTS (JSON array of {id, agent, path, content, gate, reportGate}): background agents launched by the first turn; each waits for
+// its `gate` file, writes `content` to `path`, ends (task_notification) and Claude Code reports with a turn of its own, whose result waits for `reportGate`.
+// FAKE_OWN_TURN (JSON {gate, endGate}): after the first result Claude Code starts a turn of its own when `gate` exists and ends it when `endGate` exists.
 // FAKE_COMPACT=1 (a compact_boundary line, trigger auto, after the tools and before the text: Claude Code compacted mid-turn),
 // FAKE_ERROR_ON (text: a message whose line holds it gets an error result), FAKE_MODEL (resolved model id in the init message), FAKE_LOG (file: append "ARGS <json>" at start and each stdin line).
 import fs from 'node:fs';
@@ -27,6 +31,22 @@ const textDelay = Number(process.env.FAKE_TEXT_DELAY_MS || 0);
 const stale = process.env.FAKE_STALE_RESUME === '1' && process.argv.includes('--resume');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const gate = async (file) => {
+  while (file && !fs.existsSync(file)) await sleep(15);
+};
+let bgAgents = JSON.parse(process.env.FAKE_BG_AGENTS || '[]');
+let ownTurn = process.env.FAKE_OWN_TURN ? JSON.parse(process.env.FAKE_OWN_TURN) : null;
+// Turns of Claude Code's own run one at a time.
+let own = Promise.resolve();
+const ownTurnOf = (text, endGate, before) => {
+  own = own.then(async () => {
+    before?.();
+    out({ type: 'system', subtype: 'init', session_id: sid });
+    await gate(endGate);
+    out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+    out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid, num_turns: 1 });
+  });
+};
 if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, 'ARGS ' + JSON.stringify(process.argv.slice(2)) + '\n');
 
 let chain = Promise.resolve();
@@ -61,12 +81,33 @@ rl.on('line', (line) => {
     if (bg) out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'bg1', name: 'Agent', input: { subagent_type: 'worker', description: 'w', run_in_background: true } }] }, parent_tool_use_id: null });
     if (bg) out({ type: 'system', subtype: 'task_started', task_type: 'local_agent', tool_use_id: 'bg1', task_id: 'bgtask1', subagent_type: 'worker', description: 'w', is_backgrounded: true });
     if (process.env.FAKE_COMPACT === '1') out({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 133000 } });
+    const launched = bgAgents;
+    bgAgents = [];
+    for (const a of launched) {
+      out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: a.id, name: 'Agent', input: { subagent_type: a.agent, description: 'w', run_in_background: true } }] }, parent_tool_use_id: null });
+      out({ type: 'system', subtype: 'task_started', task_type: 'local_agent', tool_use_id: a.id, task_id: 'task-' + a.id, subagent_type: a.agent, description: 'w', is_backgrounded: true });
+      out({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: a.id, content: 'Async agent launched successfully' }] }, parent_tool_use_id: null, tool_use_result: { isAsync: true, status: 'async_launched' } });
+    }
     if (textDelay) await sleep(textDelay);
+    await gate(process.env.FAKE_GATE);
+    for (const f of (process.env.FAKE_RM || '').split(',').filter(Boolean)) fs.rmSync(f, { force: true });
     if (reply) {
       out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: reply } } });
       out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: reply }] } });
     }
     out({ type: 'result', subtype: 'success', is_error: false, result: reply, session_id: sid });
+    for (const a of launched) {
+      void gate(a.gate).then(() => {
+        fs.writeFileSync(a.path, a.content);
+        out({ type: 'system', subtype: 'task_notification', status: 'completed', task_id: 'task-' + a.id, tool_use_id: a.id });
+        ownTurnOf(a.agent + ' is done', a.reportGate);
+      });
+    }
+    if (ownTurn) {
+      const o = ownTurn;
+      ownTurn = null;
+      void gate(o.gate).then(() => ownTurnOf('A shell command finished', o.endGate));
+    }
     if (bg) {
       const b = bg;
       bg = null;
