@@ -29,7 +29,6 @@ on:
         options:
           - macos-26
           - macos-15
-          - macos-14
 
 permissions:
   contents: read
