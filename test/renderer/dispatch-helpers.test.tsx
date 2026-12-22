@@ -109,15 +109,19 @@ describe('the side panel', () => {
   const panel = (list: Dispatch[]) => <DepartmentDispatches dispatches={list} name="Max" cosName="Ada" />;
   it('lists parallel helpers right under their dispatch, each with its own step, and drops a finished one', () => {
     render(panel([d('a', { helpers: two }), d('c', { description: 'Later', startedAt: at(10) })]));
-    const order = Array.from(host.children).map((x) => x.className);
-    expect(order).toEqual(['ds-dispatch-list', 'helper-list', 'ds-dispatch-list']);
+    expect(host.querySelectorAll('.ds-dispatch-list')).toHaveLength(1);
+    const lines = Array.from(host.querySelectorAll('.ds-dispatch-row'));
+    expect(lines.map((x) => !!x.querySelector('.helper-list'))).toEqual([true, false]);
     expect(host.querySelector('.helper-list')?.getAttribute('aria-label')).toBe('Helpers of Max');
     expect(stepsOf()).toEqual(['Reading ci.yml', 'Running the tests']);
     expect(items()[0].textContent).toBe('reader Haiku 1 min 10 sReading ci.yml');
     expect(items()[0].querySelector('button, a, [tabindex]')).toBeNull();
+    // A line that goes closes its space first, then leaves the page.
     render(panel([d('a', { helpers: [two[1]] })]));
+    act(() => void vi.advanceTimersByTime(1000));
     expect(stepsOf()).toEqual(['Running the tests']);
     render(panel([d('a')]));
+    act(() => void vi.advanceTimersByTime(1000));
     expect(host.querySelector('.helper-list')).toBeNull();
   });
   it('ticks for an ended dispatch with helpers and flags one that turns silent', () => {
@@ -129,7 +133,7 @@ describe('the side panel', () => {
   });
   it('flags a silent sub-agent of a department chat under its row', () => {
     render(panel([byRow({ lastActivityAt: at(13 * 60) })]));
-    expect(host.querySelector('.ds-dispatch-list + .quiet-note')?.textContent).toBe('May be stuck: 13 min quiet');
+    expect(host.querySelector('.ds-dispatch-row .quiet-note')?.textContent).toBe('May be stuck: 13 min quiet');
   });
   it('without helpers is the one package list, as before', () => {
     const out = renderToStaticMarkup(panel([d('a'), d('c', { startedAt: at(10) })]));

@@ -1,5 +1,5 @@
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from 'react';
+import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, useCalmRemoval, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
 import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
@@ -7,7 +7,7 @@ import { own } from '../shared/own';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import type { DepartmentsShown } from './side-departments';
 import type { ItemOwnerView } from './item-owner';
-import { DepartmentDispatches, HelpersBlock } from './DispatchIndicator';
+import { DepartmentDispatches, HelpersBlock, keyOfDispatch } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
 import { useLooksContext } from './look-context';
 import { stripMarkdown } from './markdown-safety';
@@ -102,13 +102,13 @@ function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): [LeavingRow<T>[
 }
 
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
-function WaitingChildren({ kids, orgId, cosName, onAnswer }: { kids: WaitingItem[]; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
+function WaitingChildren({ kids, gone, orgId, cosName, onAnswer }: { kids: WaitingItem[]; gone: ReadonlySet<string>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
   const { onOpenItem, ownerOf } = useContext(PanelContext);
   const [rows, done] = useLeavingRows(kids, keyOfItem);
   return (
     <>
       {rows.map((r) => (
-        <WaitingItemCard key={r.key} item={r.item} orgId={orgId} cosName={cosName} leaving={r.leaving} onLeft={() => done(r.key)} onAnswer={onAnswer} onOpen={onOpenItem} owner={ownerOf?.(r.item)} />
+        <WaitingItemCard key={r.key} item={r.item} gone={gone.has(r.key)} orgId={orgId} cosName={cosName} leaving={r.leaving} onLeft={() => done(r.key)} onAnswer={onAnswer} onOpen={onOpenItem} owner={ownerOf?.(r.item)} />
       ))}
     </>
   );
@@ -133,7 +133,19 @@ function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: stri
 function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
   const { open, toggle, onOpenItem, ownerOf } = useContext(PanelContext);
   const items = useMemo(() => waiting.filter(isWaitingItem), [waiting]);
-  const groups = useMemo(() => groupWaiting(items), [items]);
+  // A card that stops waiting by itself stays while the pointer or the focus is on the section, and goes in a group; one the
+  // person just answered goes at once. `gone` are the cards still shown that no longer wait: they send nothing.
+  const answered = useCallback((w: WaitingItem) => pendingStore.get(orgId, w.code) !== undefined, [orgId]);
+  const { items: held, ref: holdRef } = useCalmRemoval(items, keyOfItem, { resetKey: orgId, removedByUser: answered });
+  const gone = useMemo(() => {
+    const waitingNow = new Set(items.map(keyOfItem));
+    return new Set(held.map(keyOfItem).filter((code) => !waitingNow.has(code)));
+  }, [items, held]);
+  const setSection = useCallback((el: HTMLElement | null) => {
+    (sectionRef as MutableRefObject<HTMLElement | null>).current = el;
+    holdRef(el);
+  }, [sectionRef, holdRef]);
+  const groups = useMemo(() => groupWaiting(held), [held]);
   const asking = useMemo(() => items.filter(asksTheCeo).length, [items]);
   const unparsed = waiting.filter((w) => !isWaitingItem(w));
   const [merged, done] = useLeavingRows(groups, keyOfGroup);
@@ -148,7 +160,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
   const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
   return (
     <WaitingList
-      ref={sectionRef}
+      ref={setSection}
       title={t('waiting.title')}
       count={asking}
       countLabel={t('orgchart.waiting', { count: asking })}
@@ -167,6 +179,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
             <WaitingItemCard
               key={r.key}
               item={item}
+              gone={gone.has(r.key)}
               orgId={orgId}
               cosName={cosName}
               leaving={r.leaving}
@@ -174,7 +187,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
               onAnswer={onAnswer}
               onOpen={onOpenItem}
               owner={ownerOf?.(item)}
-              group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
+              group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} gone={gone} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
             />
           );
         }),
@@ -268,6 +281,10 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
   const working = workingDepartments(departments, tabs, busyTabIds);
   const keptWorking = useRef(working);
   if (!sameList(keptWorking.current, working)) keptWorking.current = working;
+  // Ended lines wait while the pointer or the focus is on the rows, and go in groups. Only the departments' own lines: the
+  // chief of staff's helpers have their block and must not take a turn here.
+  const tasks = useMemo(() => dispatches.filter((d) => (d.by ? d.by.departmentId : d.departmentId) !== null), [dispatches]);
+  const calm = useCalmRemoval(tasks, keyOfDispatch, { resetKey: shown?.orgId });
   // One child only: the package shows its empty text when it has none.
   const body = !shown ? (
     // One placeholder per department the org has (at least one), as tall as a row, so the rows take their place without moving what is below.
@@ -275,20 +292,22 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
       {Array.from({ length: Math.min(Math.max(current.length, 1), 8) }, (_, i) => <div className="dept-placeholder__row" key={i}><Skeleton variant="line" /></div>)}
     </div>
   ) : departments.length > 0 ? (
-    <DepartmentRows
-      key={shown.orgId}
-      departments={departments}
-      avatars={avatars}
-      working={keptWorking.current}
-      dispatches={dispatches}
-      cosName={cosName}
-      canOpenSkills={!!onOpenSkills}
-      canOpenLook={!!openLook}
-      onChat={stable.chat}
-      onOpenSkills={stable.skills}
-      onOpenLook={stable.look}
-      onOpenDispatch={stable.dispatch}
-    />
+    <div ref={calm.ref}>
+      <DepartmentRows
+        key={shown.orgId}
+        departments={departments}
+        avatars={avatars}
+        working={keptWorking.current}
+        dispatches={calm.items}
+        cosName={cosName}
+        canOpenSkills={!!onOpenSkills}
+        canOpenLook={!!openLook}
+        onChat={stable.chat}
+        onOpenSkills={stable.skills}
+        onOpenLook={stable.look}
+        onOpenDispatch={stable.dispatch}
+      />
+    </div>
   ) : undefined;
   return (
     <DepartmentsSection

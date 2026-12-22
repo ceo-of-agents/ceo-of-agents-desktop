@@ -56,6 +56,8 @@ interface Props {
   leaving: boolean;
   onLeft?(): void;
   onAnswer(code: string | null, text?: string): void;
+  /** Still shown (held under the pointer) but no longer waiting: nothing is sent, and any action says so. */
+  gone?: boolean;
   /** Opens the item on its own (a click on the card outside its buttons, or its title). */
   onOpen?(code: string): void;
   /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: the chief of staff, who holds the list. */
@@ -68,7 +70,7 @@ interface Props {
  * One waiting item as the design system's card. The 4 s undo window and the send belong to the app's pending store, so they
  * outlive the card (another org selected, the panel hidden): the card's own window only draws it.
  */
-export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswer, onOpen, owner, group }: Props) {
+export function WaitingItemCard({ item, orgId, cosName, leaving, gone, onLeft, onAnswer, onOpen, owner, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
   // The card shows "Sent to ..." until its item leaves; when the store gives up on it (the chief of staff's turn ended and the item is still there), the card starts over.
   const [epoch, setEpoch] = useState(0);
@@ -119,9 +121,12 @@ export function WaitingItemCard({ item, orgId, cosName, leaving, onLeft, onAnswe
       longOptions={hasLongOption(item)}
       labels={waitingLabels(cosName)}
       onOpen={onOpen ? () => onOpen(item.code) : undefined}
-      onAnswer={() => onAnswer(item.code)}
-      onReply={() => onAnswer(item.code, item.text || item.title)}
+      // A held card that stopped waiting: opening it is how the app says so, and the card runs no undo window of its own.
+      pending={gone ? null : undefined}
+      onAnswer={() => (gone ? onOpen?.(item.code) : onAnswer(item.code))}
+      onReply={() => (gone ? onOpen?.(item.code) : onAnswer(item.code, item.text || item.title))}
       onAction={(a) => {
+        if (gone) return onOpen?.(item.code);
         const s = sequenceOf(a);
         startWaitingAction(orgId, item.code, s.kind, s.key);
       }}
