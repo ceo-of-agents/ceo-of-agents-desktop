@@ -16,6 +16,8 @@
 // its `gate` file, writes `content` to `path`, ends (task_notification) and Claude Code reports with a turn of its own, whose result waits for `reportGate`.
 // FAKE_OWN_TURN (JSON {gate, endGate}): after the first result Claude Code starts a turn of its own when `gate` exists and ends it when `endGate` exists.
 // FAKE_COMPACT=1 (a compact_boundary line, trigger auto, after the tools and before the text: Claude Code compacted mid-turn),
+// FAKE_FULL (JSON {on, once?, form}: a message whose line holds `on` stops with Claude Code's "Autocompact is thrashing" text; `once`: a flag
+// file, so only the first such turn stops; `form`: "result" (result text), "synthetic" (a synthetic assistant message) or "both"),
 // FAKE_ERROR_ON (text: a message whose line holds it gets an error result), FAKE_MODEL (resolved model id in the init message), FAKE_LOG (file: append "ARGS <json>" at start and each stdin line).
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -56,6 +58,15 @@ rl.on('line', (line) => {
   chain = chain.then(async () => {
     out({ type: 'system', subtype: 'init', session_id: sid, ...(process.env.FAKE_MODEL ? { model: process.env.FAKE_MODEL } : {}), ...(process.env.FAKE_MCP_FAILED ? { mcp_servers: [{ name: 'coa', status: 'connected' }, ...process.env.FAKE_MCP_FAILED.split(',').map((name) => ({ name, status: 'failed' }))] } : {}) });
     if (delay) await sleep(delay);
+    const full = process.env.FAKE_FULL ? JSON.parse(process.env.FAKE_FULL) : null;
+    if (full && line.includes(full.on) && !(full.once && fs.existsSync(full.once))) {
+      if (full.once) fs.writeFileSync(full.once, '1');
+      const text = 'Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or a tool output is likely too large for the context window. Try reading in smaller chunks, or use /clear to start fresh.';
+      if (full.form !== 'result') out({ type: 'assistant', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text }] }, parent_tool_use_id: null, is_api_error_message: true });
+      const inResult = full.form !== 'synthetic';
+      out({ type: 'result', subtype: 'success', is_error: inResult, result: inResult ? text : '', session_id: sid, num_turns: 2 });
+      return;
+    }
     if (process.env.FAKE_ERROR_ON && line.includes(process.env.FAKE_ERROR_ON)) {
       out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'save failed', session_id: sid });
       return;

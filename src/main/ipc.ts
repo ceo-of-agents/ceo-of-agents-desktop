@@ -19,7 +19,7 @@ import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
 import { updateClaude } from './system/claude-update';
 import { openTerminal } from './system/terminal';
-import { runCommand, sendMessage } from './send';
+import { runCommand, sendMessage, continueAfterFull } from './send';
 import type { UiLanguageStore } from './ui-language';
 import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest } from '../shared/skills-api';
 import type { RoleMode } from '../shared/skills-yaml';
@@ -130,6 +130,7 @@ export function registerIpc(d: IpcDeps): void {
   h('cancelCommand', (orgId: OrgId, threadId: ThreadId, id: string) => {
     if (typeof id === 'string') d.orgs.session(orgId).cancelCommand(threadId, id);
   });
+  h('continueAfterFull', (orgId: OrgId, threadId: ThreadId, entryId: string) => continueAfterFull(d, orgId, threadId, entryId));
   h('askInbox', (orgId: OrgId) => d.orgs.session(orgId).askInbox());
   h('withdrawQueued', (orgId: OrgId, threadId: ThreadId) => d.orgs.session(orgId).withdrawQueued(threadId));
   h('getOrgIcon', (orgId: OrgId) => {

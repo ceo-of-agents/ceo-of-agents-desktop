@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawnProcess, type Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { StreamParser, type ClaudeEvent } from './stream';
-import { outcomeOf } from './result-outcome';
+import { isContextFullText, outcomeOf } from './result-outcome';
 import type { DocumentAttachment, ImageAttachment } from '../../shared/types';
 import type { RateLimitInfo } from '../../shared/usage';
 
@@ -28,6 +28,8 @@ export interface TurnEnd {
   text: string;
   isError: boolean;
   resultText: string;
+  /** The turn stopped because the context was full: Claude Code's own text about it (it is not part of `text`). */
+  contextFull?: string;
   /** The messages (their uuids, in write order) this turn end answers: one, or several when Claude Code absorbed them into one turn. */
   uuids: string[];
   /** The turn failed on a usage limit (HTTP 429, or the last `rate_limit_event` said `rejected`). Absent otherwise. */
@@ -60,6 +62,8 @@ export function limitStop(apiErrorStatus: number | null, info: RateLimitInfo | n
  */
 export interface Aside {
   text: string;
+  /** See `TurnEnd.contextFull`. */
+  contextFull?: string;
 }
 
 /**
@@ -132,6 +136,8 @@ export class ClaudeSession extends EventEmitter {
   private blocks: string[] = [];
   /** `blocks` without the synthetic messages: what the model itself wrote. */
   private modelBlocks: string[] = [];
+  /** Claude Code's "context full" text of the turn, when it came as a synthetic message (kept out of `blocks`). */
+  private fullBlock: string | null = null;
   /**
    * The messages written and not answered yet, in write order: each one's uuid (sent with it) and the last
    * `command_lifecycle` state seen for it (`queued`, `started`, `completed`; null before any).
@@ -354,6 +360,7 @@ export class ClaudeSession extends EventEmitter {
     this.deltas = [];
     this.blocks = [];
     this.modelBlocks = [];
+    this.fullBlock = null;
     this.needSep = false;
   }
 
@@ -428,7 +435,7 @@ export class ClaudeSession extends EventEmitter {
     // Tells the thread that the tool calls seen since the message was written were that turn's, text or not.
     this.emit('own-turn-end');
     this.ownTurnEnded();
-    if (h.text) this.emit('aside', { text: h.text } satisfies Aside);
+    if (h.text || h.contextFull) this.emit('aside', { text: h.text, ...(h.contextFull ? { contextFull: h.contextFull } : {}) } satisfies Aside);
   }
 
   /** The held result was the messages' own: the turn ends with it, for the started or finished ones, or the oldest when none is (`onlyOldest`: the oldest only, after the hold). */
@@ -437,7 +444,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}) }, msgs);
+    this.endTurn({ text: h.text, isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -545,6 +552,10 @@ export class ClaudeSession extends EventEmitter {
           break;
         case 'assistant-text':
           this.cancelEmptyHeld();
+          if (ev.synthetic && isContextFullText(ev.text)) {
+            this.fullBlock = ev.text;
+            break;
+          }
           this.blocks.push(ev.text);
           if (!ev.synthetic) this.modelBlocks.push(ev.text);
           break;
@@ -629,9 +640,12 @@ export class ClaudeSession extends EventEmitter {
           if (ev.sessionId) this._sessionId = ev.sessionId;
           const text = this.collected();
           const outcome = outcomeOf(ev, this.modelBlocks);
+          // A result that ends with the model's own words is a reply that quotes the text, not the failure.
+          const contextFull = this.fullBlock ?? (isContextFullText(ev.text) && !this.modelBlocks.join('').trim().endsWith(ev.text.trim()) ? ev.text : null);
           this.resetText();
-          const failed = outcome !== 'ok' && outcome !== 'answered';
-          const r: Omit<TurnEnd, 'uuids'> = { text, isError: failed, resultText: ev.text };
+          const failed = contextFull !== null || (outcome !== 'ok' && outcome !== 'answered');
+          const r: Omit<TurnEnd, 'uuids'> = { text, isError: failed, resultText: contextFull ?? ev.text };
+          if (contextFull !== null) r.contextFull = contextFull;
           if (outcome === 'maxTurns' || outcome === 'unfinished') r.stopped = outcome;
           if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
           const limit = failed ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
@@ -639,7 +653,7 @@ export class ClaudeSession extends EventEmitter {
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
             this.ownTurnEnded();
-            if (text) this.emit('aside', { text } satisfies Aside);
+            if (text || r.contextFull) this.emit('aside', { text, ...(r.contextFull ? { contextFull: r.contextFull } : {}) } satisfies Aside);
             this.emitState();
             break;
           }

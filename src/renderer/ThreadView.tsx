@@ -12,6 +12,8 @@ import {
   DayDivider,
   Dot,
   ErrorPlate,
+  CommandBox,
+  Disclosure,
   HandoffCard,
   Icon,
   IconButton,
@@ -183,14 +185,23 @@ export function InboxBanner({ notes, held = 0, cosName, disabled, busy, onAsk }:
   );
 }
 
-function ErrorLine({ text, action, persona, onRetry, onStart, onAskNote }: { text: string; action: 'retry' | 'start' | 'askNote' | null; persona: string; onRetry(): void; onStart(): void; onAskNote(): void }) {
+type ErrorAction = ReturnType<typeof errorAction>;
+
+function ErrorLine({ text, detail, action, persona, onRetry, onStart, onAskNote, onContinue }: { text: string; /** The raw technical text, behind "Show details". */ detail?: string; action: ErrorAction; persona: string; onRetry(): void; onStart(): void; onAskNote(): void; onContinue?(): void }) {
+  const button =
+    action === 'retry' ? { label: t('activity.retry'), run: onRetry }
+    : action === 'askNote' ? { label: t('dept.askNote', { persona }), run: onAskNote }
+    : action === 'continue' ? { label: t('thread.contextFull.continue'), run: onContinue }
+    : action ? { label: t('error.startAgain'), run: onStart }
+    : null;
   return (
-    <ErrorPlate
-      groupLabel={t('thread.errorLabel')}
-      actionLabel={action === 'retry' ? t('activity.retry') : action === 'askNote' ? t('dept.askNote', { persona }) : action ? t('error.startAgain') : undefined}
-      onAction={action === 'retry' ? onRetry : action === 'askNote' ? onAskNote : action ? onStart : undefined}
-    >
+    <ErrorPlate groupLabel={t('thread.errorLabel')} actionLabel={button?.label} onAction={button?.run}>
       {errorReason(text)}
+      {detail !== undefined && (
+        <Disclosure label={t('thread.contextFull.details')}>
+          <CommandBox command={detail} copyLabel={t('thread.contextFull.copy')} copiedLabel={t('thread.contextFull.copied')} copyFailedLabel={t('copy.failed')} onCopy={writeClipboard} />
+        </Disclosure>
+      )}
     </ErrorPlate>
   );
 }
@@ -219,7 +230,7 @@ interface EntryProps {
   /** The summary of the turn that wrote this message: shown above the text. */
   activity?: ThreadEntry;
   /** The action of an error line, when it has one. */
-  action: 'retry' | 'start' | 'askNote' | null;
+  action: ErrorAction;
   /** The user messages this reply answers (left out when the reply follows its only message). */
   quotes?: AnsweredMessage[];
   onGo(id: string): void;
@@ -231,6 +242,8 @@ interface EntryProps {
   onRetry(): void;
   onStart(): void;
   onAskNote(): void;
+  /** "Continue here" under a "context full" error. */
+  onContinue?(): void;
   avatars?: ChatAvatars;
   /** The first paragraph of this message is a chapter marker: it shows as a row above the message, not as text. */
   marked?: boolean;
@@ -297,7 +310,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, avatars, marked }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, marked }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -366,12 +379,12 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
         </ChatMessage>
       );
     case 'system':
-      if (isProcessExited(entry)) return <ErrorLine text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
+      if (isProcessExited(entry)) return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
       return <SystemLine>{entry.text}</SystemLine>;
     case 'session':
       return <DayDivider label={t('chapters.session.label', { date: sessionDate(entry) })} tabStop tooltip={sessionDividerLabel(entry)} />;
     case 'error':
-      return <ErrorLine text={entry.text} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} />;
+      return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
     case 'handoff':
       return <HandoffRow entry={entry} dep={entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined} />;
     case 'permission':
@@ -449,6 +462,9 @@ interface MessageListProps {
   /** "Try again" is offered (the last message is the user's and the chat is idle). */
   retryOffered: boolean;
   canAskNote: boolean;
+  /** "Continue here" is offered (the chat can be written to and is idle). */
+  canContinue: boolean;
+  onContinue(entryId: string): void;
   /** The ticks of the messages sent in this run, by entry id. */
   ticks: Record<string, MessageState> | undefined;
   /** "Stop and replace" is offered (the thread says so); the click asks first. */
@@ -477,7 +493,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         <SystemLine>{stepsLabel(r.count)}</SystemLine>
       </div>
     );
-  const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered) : null;
+  const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered, p.canContinue) : null;
   const starts = ch?.starts.get(r.entry.id);
   const old = !!ch && ch.oldIds.has(r.entry.id) && (r.entry.kind === 'user' || r.entry.kind === 'assistant');
   const fresh = p.isFresh(r.entry.id);
@@ -505,6 +521,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onRetry={p.onRetry}
         onStart={p.onStart}
         onAskNote={p.onAskNote}
+        onContinue={() => p.onContinue(r.entry.id)}
         avatars={p.avatars}
         marked={!!starts && r.entry.kind === 'assistant' && chapterMarkerOf(r.entry.text) !== null}
       />
@@ -1152,6 +1169,17 @@ export function ThreadView(p: Props) {
     act((m) => stick.onSend(m));
     void api().send(p.orgId, p.threadId, t('dept.msg.askNote', { cosName: p.cosName }));
   };
+  // "Continue here" under a "context full" error: the main process renews the session and sends the request again, once.
+  const canContinue = canWrite && !sendPaused && !thread?.busy;
+  const continueHere = (entryId: string) => {
+    act((m) => stick.onSend(m));
+    void api()
+      .continueAfterFull(p.orgId, p.threadId, entryId)
+      .then((problem) => {
+        if (problem) setImgError(problem);
+      })
+      .catch((e: unknown) => setImgError(ipcErrorText(e)));
+  };
   // The message list is memoized: it gets these callbacks as stable functions that call the latest closures.
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const withdrawOffered = !!thread?.canWithdraw;
@@ -1176,11 +1204,12 @@ export function ThreadView(p: Props) {
       })
       .catch((e: unknown) => setImgError(ipcErrorText(e)));
   };
-  const latest = useRef({ retry, askNote, withdraw: () => setConfirmWithdraw(true) });
-  latest.current = { retry, askNote, withdraw: () => setConfirmWithdraw(true) };
+  const latest = useRef({ retry, askNote, continueHere, withdraw: () => setConfirmWithdraw(true) });
+  latest.current = { retry, askNote, continueHere, withdraw: () => setConfirmWithdraw(true) };
   const onWithdraw = useCallback(() => latest.current.withdraw(), []);
   const onRetry = useCallback(() => latest.current.retry(), []);
   const onAskNote = useCallback(() => latest.current.askNote(), []);
+  const onContinue = useCallback((entryId: string) => latest.current.continueHere(entryId), []);
   const onStart = useCallback(() => inputRef.current?.focus(), []);
   const isFresh = useCallback((id: string) => baseline.current !== null && !baseline.current.has(id), []);
   const fillDraft = (text: string) => {
@@ -1312,6 +1341,8 @@ export function ThreadView(p: Props) {
               lastId={lastEntry?.id}
               retryOffered={retryText !== null}
               canAskNote={canAskNote}
+              canContinue={canContinue}
+              onContinue={onContinue}
               ticks={thread?.ticks}
               canWithdraw={withdrawOffered}
               onWithdraw={onWithdraw}

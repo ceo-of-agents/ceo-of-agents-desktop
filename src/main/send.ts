@@ -32,3 +32,8 @@ export function runCommand(d: { orgs: Pick<OrgManager, 'session'> }, orgId: OrgI
   if (typeof command !== 'string') return Promise.reject(new Error(t('command.problem.empty')));
   return d.orgs.session(orgId).runCommand(threadId, command, confirm);
 }
+
+/** The `continueAfterFull` handler: only a string entry id reaches the session. */
+export function continueAfterFull(d: { orgs: Pick<OrgManager, 'session'> }, orgId: OrgId, threadId: ThreadId, entryId: unknown): string | null {
+  return typeof entryId === 'string' ? d.orgs.session(orgId).continueAfterFull(threadId, entryId) : null;
+}
