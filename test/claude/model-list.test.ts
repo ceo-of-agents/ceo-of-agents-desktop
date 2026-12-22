@@ -1,7 +1,9 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { modelListArgs, parseModels, runModelList, type ModelListRunOptions } from '../../src/main/claude/model-list';
 
@@ -80,6 +82,32 @@ describe('runModelList', { timeout: TEST_TIMEOUT_MS }, () => {
     const turn = JSON.stringify({ type });
     expect(await run([turn, answer({ models: MODELS })])).toEqual({ ok: false, reason: 'unexpectedMessage' });
     expect(await run([answer({ models: MODELS }), turn])).toEqual({ ok: false, reason: 'unexpectedMessage' });
+  });
+
+  // The case above gets both lines in one write. Here the turn is output after the process was told to stop, in a chunk of
+  // its own: a scripted child, so that no timing or platform signal decides the order.
+  it.each(['user', 'assistant', 'result'])('reads a %s message that arrives after the stop, before the process closes', async (type) => {
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const signals: string[] = [];
+    const child = Object.assign(new EventEmitter(), {
+      stdin,
+      stdout,
+      stderr: new PassThrough(),
+      kill: (signal: string) => {
+        signals.push(signal);
+        stdout.once('end', () => child.emit('close', null));
+        stdout.end(JSON.stringify({ type }) + '\n');
+        return true;
+      },
+    });
+    stdin.once('data', (line) => {
+      const { request_id } = JSON.parse(String(line)) as { request_id: string };
+      stdout.write(answer({ models: MODELS }, 'success', request_id) + '\n');
+    });
+    const r = await runModelList({ spawn: () => child as unknown as ChildProcess, claudePath: 'claude', cwd: tmp });
+    expect(r).toEqual({ ok: false, reason: 'unexpectedMessage' });
+    expect(signals).toEqual(['SIGTERM']);
   });
 
   it('gives a reason code for every failure', async () => {
