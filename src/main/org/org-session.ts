@@ -37,6 +37,7 @@ import { changedSince, findInboxNote, inboxSnapshot, noteTitle, ownInboxNote, ow
 import { readInboxNotes, type InboxNote } from '../hq/inbox';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
+import { InboxOffer } from './inbox-offer';
 import { isSpecificModel } from '../../shared/model-label';
 import type { RateLimitInfo } from '../../shared/usage';
 import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
@@ -95,6 +96,8 @@ export interface OrgSessionDeps {
   handoverWaitMs?: number;
   /** How often a hand-over that waits for background work looks for the note again, in ms (default 1 s; tests). */
   handoverPollMs?: number;
+  /** How long the chief of staff must be idle before inbox/ notes are offered again, in ms (default `INBOX_SETTLE_MS`; tests). */
+  inboxSettleMs?: number;
 }
 
 /** What the confirmation of a "!" command shows: the exact command, the folder and the deny rule that covers it, if any. */
@@ -124,6 +127,9 @@ interface McpState {
 
 const RESTART_WAIT_MS = 120_000;
 
+/** The queue tag of the "read the inbox" request (`askInbox`). */
+const INBOX_TAG = 'inbox';
+
 /** What of the assigned skills a process was started with: a hash of the appended text and the `--agents` JSON (the skill rules are in the allow list). A change makes the next message restart the process, like any rule change. */
 const skillsKey = (skills: RoleSessionSkills, agentsJson: string | null): string => crypto.createHash('sha256').update(JSON.stringify([skills.text, agentsJson])).digest('hex');
 
@@ -141,6 +147,10 @@ export class OrgSession {
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
   private readonly tracker: DispatchTracker;
+  /** Whether the chief of staff's chat offers to read the waiting inbox/ notes. */
+  private readonly inboxOffer: InboxOffer;
+  /** `cosWorking` as the chief of staff's state was last told after a dispatch change. */
+  private toldWorking = false;
   /** The images sent with messages, kept once each under <dataDir>/images (the thread log holds only their ids). */
   private readonly images: ImageStore;
   /** The other files sent with messages, kept once each under <dataDir>/files (the agent opens the copies by path; the thread log holds only their ids). */
@@ -174,12 +184,28 @@ export class OrgSession {
       onChange: (list) => {
         deps.onDispatches?.(list);
         deps.onRunningChange?.();
+        // A background department starting or ending changes what the chief of staff's chat offers.
+        const working = this.cosWorking();
+        if (working !== this.toldWorking) {
+          this.toldWorking = working;
+          this.cos.refreshState();
+        }
       },
       onEnded: (d) => deps.onDispatchEnded?.(d),
     });
     // A chat the user closed under the old "hide" behaviour is over: closed for good. Open chats a crash left stay open: they continue on the next message.
     if (this.migrateHidden()) this.trySaveTabs();
     const cosName = this.cosName();
+    this.inboxOffer = new InboxOffer({
+      file: path.join(dataDir, 'inbox-asked.json'),
+      working: () => this.cosWorking(),
+      waiting: (fresh) => {
+        if (fresh) this.inboxCache = null;
+        return this.inboxWaiting();
+      },
+      changed: () => this.cos.refreshState(),
+      settleMs: deps.inboxSettleMs,
+    });
     this.cos = new Thread({
       orgId,
       threadId: 'cos',
@@ -198,7 +224,7 @@ export class OrgSession {
       fresh: { idleMs: () => this.deps.newSessionAfterMs?.() ?? 30 * 60_000, sizeTokens: () => this.deps.renewSessionAtTokens?.() ?? 100_000 },
       beforeRenew: () => saveTurnFor(this.hqPath),
       canStart: deps.canStart,
-      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxPending(), inboxHeld: this.inboxHeldCount() }),
+      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.inboxHeldCount() }),
       onModelSeen: (m) => this.deps.seenModels?.add(m),
       onIdleAside: () => this.deps.onIdleAside?.(orgId, cosName),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
@@ -212,7 +238,38 @@ export class OrgSession {
       onConnectors: () => deps.emit({ type: 'connectors', orgId }),
       emit: deps.emit,
     });
+    this.cos.onTurnEnd((r) => {
+      if (r.sent.some((m) => m.tag === INBOX_TAG)) this.inboxOffer.turnEnded(!r.isError && !r.notStarted);
+    });
     void this.cleanImages();
+  }
+
+  /** The chief of staff has work going: a turn (its own ones too), queued messages, or background work it will report on. */
+  private cosWorking(): boolean {
+    return !!this.cos && (this.cos.busy || this.cos.awaitingReport || this.cos.turnRunning || this.tracker.hasRunningBackground('cos'));
+  }
+
+  /**
+   * The banner's "read them": asks the chief of staff to handle the notes that wait. inbox/ is read from disk now and once
+   * more right before the request goes to Claude Code (it can wait for the process to start). Nothing is sent, and nothing
+   * appears in the chat, when no note waits or the chief of staff has other work going by then.
+   */
+  askInbox(): void {
+    this.inboxCache = null;
+    if (this.cosWorking() || this.inboxWaiting().length === 0) {
+      this.cos.refreshState();
+      return;
+    }
+    this.cos.enqueueChecked(INBOX_TAG, () => {
+      // Its own message makes the thread busy; anything else running means the request would wait behind it.
+      if (this.cos.turnRunning || this.cos.awaitingReport || this.tracker.hasRunningBackground('cos')) return null;
+      this.inboxCache = null;
+      const notes = this.inboxWaiting();
+      if (notes.length === 0) return null;
+      this.inboxOffer.sending(notes);
+      const text = t('cos.msg.processInbox');
+      return { display: { kind: 'user', author: t('you'), text }, wire: `${text} ${t('cos.msg.processInboxNotes', { paths: notes.map((n) => n.path).join(', ') })}` };
+    });
   }
 
   /**
@@ -657,11 +714,12 @@ export class OrgSession {
   }
 
   /**
-   * The notes that wait for the chief of staff: those in inbox/ except the ones on hold (`hold: true`) and except the notes that an open or handing-over chat owns
-   * (it may still be writing one, or hand over) and of handoffs queued in the CoS thread. A chat owns the notes of its
-   * department (ownsNote), not only the one it has already found. The name is the persona of the department that owns the note.
+   * The notes that wait for the chief of staff: those in inbox/ except the ones on hold (`hold: true`) and except the notes that an
+   * open or handing-over chat owns (it may still be writing one, or hand over). A chat owns the notes of its department (ownsNote),
+   * not only the one it has already found. The name is the persona of the department that owns the note. Whether they are
+   * offered now is `InboxOffer`'s decision.
    */
-  private inboxPending(): InboxPendingNote[] {
+  private inboxWaiting(): InboxPendingNote[] {
     this.inboxCache ??= readInboxNotes(this.hqPath, ['cos', this.cosName()]);
     this.inboxDepartments ??= this.departments();
     const deps = this.inboxDepartments;
@@ -669,8 +727,6 @@ export class OrgSession {
     const owners = live.map((r) => this.noteOwnerIn(r, deps));
     const skip = new Set<string>();
     for (const r of live) if (r.notePath) skip.add(r.notePath);
-    const queued = new Set(this.cos.handoffTabs);
-    for (const r of this.records) if (r.notePath && queued.has(r.tabId)) skip.add(r.notePath);
     const out: InboxPendingNote[] = [];
     for (const n of this.inboxCache) {
       if (n.hold || skip.has(n.path)) continue;
@@ -1093,6 +1149,7 @@ export class OrgSession {
     this.handoverTimers.clear();
     for (const th of [this.cos, ...this.tabs.values()]) th.stopCommands();
     await Promise.all([this.cos.stop(), ...[...this.tabs.values()].map((th) => th.stop()), ...this.ending, this.sweeping]);
+    this.inboxOffer.dispose();
   }
 }
 

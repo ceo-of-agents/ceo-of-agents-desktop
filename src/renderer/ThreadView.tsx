@@ -51,7 +51,7 @@ import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, scr
 import { writeClipboard } from './copy-logic';
 import { useLooksContext } from './look-context';
 import { useDsAvatars } from './ds-avatar';
-import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, inboxFingerprint, loadInboxAsked, saveInboxAsked, type KeyValueStorage } from './logic';
+import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatEffortOptions, chatEffortShown, chatModelOptions, chatModeShown, chatModelShown, chatModelTip, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, chapterMarkerOf, localDayOf, type Chapter } from '../shared/chapters';
 import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, quoteLine, segmentStarts, withoutMarker } from './chapter-logic';
@@ -149,36 +149,26 @@ function useAvatarAction(who: ChatAvatar | undefined): { onAvatarClick?: () => v
 }
 
 /**
- * The banner above the chief of staff's composer: handoff notes wait in inbox/. The button sends one "process the inbox"
- * message: it stays disabled from the first click until the thread turns busy (or the send fails), so a double click sends once.
- * A click records a fingerprint of the notes for this org (in `store`, so a restart keeps it); the banner stays hidden while
- * the notes have that fingerprint and comes back when one is added, edited or removed. Notes on hold (`held`) are not in
- * `notes`: when only those exist, a quiet label says how many, with no button.
+ * The banner above the chief of staff's composer: handoff notes wait in inbox/. It shows the notes it is given and nothing
+ * when there are none (whether to offer them is decided in the main process). The button stays disabled from the first
+ * click until the request is taken, so a double click asks once. Notes on hold (`held`) are not in `notes`: when only
+ * those exist, a quiet label says how many, with no button.
  */
-export function InboxBanner({ orgId, notes, held = 0, cosName, disabled, busy, onAsk, store = storage() }: { orgId: string; notes: InboxPendingNote[]; held?: number; cosName: string; disabled: boolean; busy: boolean; onAsk(): Promise<unknown> | void; store?: KeyValueStorage | null }) {
+export function InboxBanner({ notes, held = 0, cosName, disabled, busy, onAsk }: { notes: InboxPendingNote[]; held?: number; cosName: string; disabled: boolean; busy: boolean; onAsk(): Promise<unknown> | void }) {
   const [asked, setAsked] = useState(false);
   // The ref guards two clicks that arrive before the next render; the state disables the button.
   const sent = useRef(false);
-  useEffect(() => {
-    if (busy) {
-      sent.current = false;
-      setAsked(false);
-    }
-  }, [busy]);
+  const release = () => {
+    sent.current = false;
+    setAsked(false);
+  };
   const heldLabel = held > 0 ? <InboxBannerView held text={t(held === 1 ? 'cos.inbox.held.one' : 'cos.inbox.held.many', { count: held })} /> : null;
-  const fingerprint = inboxFingerprint(notes);
-  if (notes.length === 0 || loadInboxAsked(store, orgId) === fingerprint) return heldLabel;
+  if (notes.length === 0) return heldLabel;
   const click = () => {
     if (sent.current || disabled || busy) return;
     sent.current = true;
     setAsked(true);
-    const before = loadInboxAsked(store, orgId);
-    saveInboxAsked(store, orgId, fingerprint);
-    Promise.resolve(onAsk()).catch(() => {
-      sent.current = false;
-      saveInboxAsked(store, orgId, before);
-      setAsked(false);
-    });
+    Promise.resolve(onAsk()).then(release, release);
   };
   return (
     <InboxBannerView
@@ -1150,7 +1140,9 @@ export function ThreadView(p: Props) {
   const retry = () => {
     if (retryText) {
       act((m) => stick.onSend(m));
-      void api().send(p.orgId, p.threadId, retryText);
+      // "Read the inbox" again goes the same checked way as the banner's button.
+      if (sendsInboxRequest(p.isCos, retryText)) void api().askInbox(p.orgId);
+      else void api().send(p.orgId, p.threadId, retryText);
     }
   };
   // "Ask {persona} to write it" (under a hand-over that found no note): only in an open, idle chat that can be written to.
@@ -1202,7 +1194,7 @@ export function ThreadView(p: Props) {
   const inbox = p.isCos ? thread?.inbox ?? [] : [];
   const askInbox = () => {
     act((m) => stick.onSend(m));
-    return api().send(p.orgId, p.threadId, t('cos.msg.processInbox'));
+    return api().askInbox(p.orgId);
   };
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
@@ -1395,7 +1387,7 @@ export function ThreadView(p: Props) {
       </div>
 
       <DraftComposer
-        notice={<InboxBanner orgId={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />}
+        notice={<InboxBanner key={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />}
           draftKey={draftKey}
           inputRef={inputRef}
           onTyped={() => setImgError('')}

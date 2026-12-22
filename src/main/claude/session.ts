@@ -169,6 +169,10 @@ export class ClaudeSession extends EventEmitter {
   get busy(): boolean {
     return this.pending.length > 0;
   }
+  /** A turn runs on the stream, a message's or one Claude Code started on its own (an init arrived and no result yet). */
+  get turnRunning(): boolean {
+    return this.turnOpen;
+  }
   /** The last lifecycle state of a pending message (null: none seen yet); undefined when the message is not pending. */
   stateOf(uuid: string): string | null | undefined {
     return this.pending.find((p) => p.uuid === uuid)?.state;
@@ -521,6 +525,8 @@ export class ClaudeSession extends EventEmitter {
           if (ev.model) this._model = ev.model;
           this.cancelQueuedOk = ev.capabilities.includes('interrupt_cancel_queued_v1');
           this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers);
+          // A turn of Claude Code's own starts (no message waits): the state says it runs.
+          if (!this.busy) this.emitState();
           break;
         case 'permission-mode':
           this.emit('permission-mode', ev.mode, ev.offBy);
@@ -634,6 +640,7 @@ export class ClaudeSession extends EventEmitter {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
             this.ownTurnEnded();
             if (text) this.emit('aside', { text } satisfies Aside);
+            this.emitState();
             break;
           }
           // An empty result of no model call (a leftover notice on --resume) answers nothing that was only started.

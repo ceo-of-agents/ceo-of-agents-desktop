@@ -525,6 +525,8 @@ export function reducer(s: AppState, a: Action): AppState {
         busy: a.state.busy,
         handoffsWaiting: a.state.handoffsWaiting,
         handoffTabs: a.state.handoffTabs,
+        // Only the chief of staff's state carries them.
+        ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? 0 } : {}),
         activity: a.state.activity ?? null,
         reportPending: !!a.state.reportPending,
         ticks: nextTicks(old.ticks, a.state.messageStates),
@@ -674,32 +676,9 @@ export function savePanelState(storage: KeyValueStorage, orgId: OrgId, state: Pa
   }
 }
 
-// ---------- handoff banner: hidden after the ask until the notes change ----------
-
-/** A fingerprint of the notes that wait (path and file stamp, sorted): equal while no note is added, edited or removed. */
-export function inboxFingerprint(notes: readonly { path: string; stamp: string }[]): string {
-  return notes.map((n) => `${n.path}@${n.stamp}`).sort().join('|');
-}
-
-export const inboxAskedKey = (orgId: OrgId): string => `coa.inboxAsked.${orgId}`;
-
-/** The fingerprint recorded when the chief of staff was last asked to read the notes of this org, null when there is none. */
-export function loadInboxAsked(storage: KeyValueStorage | null, orgId: OrgId): string | null {
-  try {
-    return storage?.getItem(inboxAskedKey(orgId)) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Records (or with null forgets) the fingerprint of the notes the chief of staff was asked to read. */
-export function saveInboxAsked(storage: KeyValueStorage | null, orgId: OrgId, fingerprint: string | null): void {
-  try {
-    if (fingerprint === null) storage?.removeItem?.(inboxAskedKey(orgId));
-    else storage?.setItem(inboxAskedKey(orgId), fingerprint);
-  } catch {
-    // storage full or blocked: the banner just shows again after a restart
-  }
+/** Whether a message sent again (Retry) is the banner's "read the inbox" request. */
+export function sendsInboxRequest(isCos: boolean, text: string): boolean {
+  return isCos && text === t('cos.msg.processInbox');
 }
 
 // ---------- "Ask the chief of staff to fix it" (health popover) ----------
