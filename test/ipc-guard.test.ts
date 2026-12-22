@@ -44,7 +44,7 @@ beforeEach(() => {
     notePending: () => undefined,
     settleMs: 0,
   });
-  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard, setup: {} as never, appUpdate: {} as never });
+  registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never });
 });
 
 const PATHS: Array<[string, keyof typeof orgs, string]> = [

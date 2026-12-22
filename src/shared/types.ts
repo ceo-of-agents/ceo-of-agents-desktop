@@ -576,6 +576,26 @@ export interface SignInState {
   error: string | null;
 }
 
+/** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
+export type ClaudeUpdateState = 'unknown' | 'upToDate' | 'available' | 'updating' | 'failed' | 'unsupported' | 'limited' | 'disabled' | 'checkFailed';
+/** The update of Claude Code itself (app-wide). */
+export interface ClaudeUpdateStatus {
+  state: ClaudeUpdateState;
+  /** The installed version, null when Claude Code is missing or its version unreadable. */
+  current: string | null;
+  /** The newest version of this install method and channel, null when not read. */
+  latest: string | null;
+  /** True when the app can run the update itself. */
+  native: boolean;
+  /** The command that updates this install. */
+  command: string;
+  checking: boolean;
+  /** Plain reason (state `failed`), else null. */
+  error: string | null;
+  /** Output of the update command (state `failed`). */
+  detail?: string;
+}
+
 /** The app's own update (app-wide), from the latest GitHub release of the app's repo. */
 export type AppUpdateState = 'idle' | 'dev' | 'available' | 'downloading' | 'ready' | 'error';
 export interface AppUpdateStatus {
@@ -956,6 +976,8 @@ export type AppEvent =
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }
   | { type: 'sign-in'; state: SignInState }
   | { type: 'plugin-action'; orgId: OrgId; state: PluginActionState }
+  /** The status of the Claude Code update changed (app-wide). */
+  | { type: 'claude-update'; status: ClaudeUpdateStatus }
   /** The app's own update status changed (app-wide). */
   | { type: 'app-update'; status: AppUpdateStatus }
   | { type: 'health'; orgId: OrgId; status: HealthStatus }
@@ -1121,6 +1143,8 @@ export interface CoaApi {
   installPlugin(orgId: OrgId): Promise<void>;
   /** "Update for me": runs `claude update` (native installs only; main decides, not the caller). The caller checks the prerequisites again afterwards. */
   updateClaude(): Promise<ClaudeUpdateResult>;
+  /** Whether a newer Claude Code is available (cached for 6 h; `force` reads everything again). Changes arrive as `claude-update` events. */
+  getClaudeUpdate(force?: boolean): Promise<ClaudeUpdateStatus>;
   /** The app's own update status (checks GitHub at most once an hour; `force` skips that cache). Changes arrive as `app-update` events. */
   getAppUpdate(force?: boolean): Promise<AppUpdateStatus>;
   /** "Update app": downloads and stages the newest release, then asks the app to quit through the usual quit path (handover check, run guard). The new version is installed when the app exits. While one is staged, calling it again only asks to quit again. */

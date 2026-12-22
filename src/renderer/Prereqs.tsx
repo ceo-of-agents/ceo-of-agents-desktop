@@ -1,9 +1,10 @@
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import { Banner, CommandBox, Disclosure, GetReadyScreen, type CommandBoxProps, type ReadyAction, type ReadyRow, type ReadyTone } from '@ceo-of-agents/design-system';
-import type { ClaudeUpdateResult, PluginActionState, PrereqStatus, SignInState } from '../shared/types';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Banner, GetReadyScreen, type ReadyAction, type ReadyRow, type ReadyTone } from '@ceo-of-agents/design-system';
+import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
-import { writeClipboard } from './copy-logic';
+import { useClaudeUpdateRun } from './claude-update-run';
+import { commandBox, Details, OpenLinks } from './command-box';
 import { isWindows } from './platform';
 import { APP_DOWNLOAD_URL, requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
 import { gitFixCommand } from './git-fix';
@@ -27,36 +28,6 @@ interface Props {
 
 /** Longest wait for a recheck before the rows stop saying "Checking…" (a failed check never changes the status). */
 const RECHECK_MAX_MS = 8000;
-
-/** The app's windows deny new windows, so a link of the screen is opened in the browser through the app instead. */
-function OpenLinks({ children }: { children: ReactNode }) {
-  const open = (e: MouseEvent<HTMLElement>) => {
-    const href = (e.target as HTMLElement).closest('a[href]')?.getAttribute('href');
-    if (!href) return;
-    e.preventDefault();
-    void api().openExternal(href);
-  };
-  return <div onClick={open}>{children}</div>;
-}
-
-const commandBox = (command: string, windows: boolean): CommandBoxProps => ({
-  command,
-  copyLabel: t('req.claude.copyCommand'),
-  copiedLabel: t('prereq.plugin.copied'),
-  copyFailedLabel: t('copy.failed'),
-  terminalLabel: t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal'),
-  onOpenTerminal: () => void api().openTerminal(),
-  onCopy: writeClipboard,
-});
-
-/** The raw reason behind "Show details": a code block with its own copy button. */
-function Details({ detail }: { detail: string }) {
-  return (
-    <Disclosure label={t('req.plugin.showDetails')}>
-      <CommandBox command={detail} copyLabel={t('prereq.plugin.copyDetails')} copiedLabel={t('prereq.plugin.copied')} copyFailedLabel={t('copy.failed')} onCopy={writeClipboard} />
-    </Disclosure>
-  );
-}
 
 /** The actions of a failed add-on row without an org: "Try again", and "Download the app" when the download is the fix. */
 function pluginFailureActions(download: boolean | undefined, onRetry: (() => void) | undefined): ReadyAction[] {
@@ -94,8 +65,6 @@ export function GetReadyLoading({ title, subtitle, embedded }: { title: string; 
 
 export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetry, pluginReady, title, subtitle, embedded }: Props) {
   const [rechecking, setRechecking] = useState(false);
-  const [updating, setUpdating] = useState(false);
-  const [updateFailure, setUpdateFailure] = useState<Extract<ClaudeUpdateResult, { ok: false }> | null>(null);
   const windows = isWindows();
   // A recheck shows "Checking…" on the rows that are not done until the new status arrives.
   useEffect(() => setRechecking(false), [prereq.checkedAt]);
@@ -108,19 +77,8 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
     setRechecking(true);
     onRecheck();
   };
-  // "Update for me": main runs the update; on success the whole list is checked again.
-  const updateForMe = () => {
-    setUpdating(true);
-    setUpdateFailure(null);
-    api()
-      .updateClaude()
-      .then((r) => {
-        if (r.ok) recheck();
-        else setUpdateFailure(r);
-      })
-      .catch((e: unknown) => setUpdateFailure({ ok: false, error: e instanceof Error ? e.message : String(e) }))
-      .finally(() => setUpdating(false));
-  };
+  // "Update for me": on success the whole list is checked again.
+  const update = useClaudeUpdateRun(recheck);
   const installing = pluginAction?.running && pluginAction.action === 'install';
   const reqs = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, pluginReady });
   const left = requirementsLeft(reqs).length;
@@ -144,9 +102,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
         text: text(r),
         hints: [t('req.claude.updateStep')],
         command: commandBox(r.update.command, windows),
-        actions: r.update.native ? [{ id: 'update', label: t('req.claude.updateForMe'), loadingLabel: t('req.claude.updating'), loading: updating, onClick: updateForMe }] : undefined,
+        actions: r.canRun ? [{ id: 'update', label: t('req.claude.updateForMe'), loadingLabel: t('req.claude.updating'), loading: update.updating, onClick: update.run }] : undefined,
         link: linkOf(r),
-        children: updateFailure ? failure(updateFailure.error, updateFailure.detail) : undefined,
+        children: update.failure ? failure(update.failure.error, update.failure.detail) : undefined,
       };
     }
     if (r.id === 'signin') {

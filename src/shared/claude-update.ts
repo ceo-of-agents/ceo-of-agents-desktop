@@ -43,28 +43,45 @@ export function claudeUnsupportedText(c: Pick<ClaudeStatus, 'found' | 'version' 
   return t('claude.unsupported', { version: c.version ?? '?', minimum: rangeMinimum(c.range) ?? '?' });
 }
 
+/** How Claude Code was installed. */
+export type ClaudeInstallMethod = 'native' | 'brew' | 'winget' | 'npm';
+export type ClaudeUpdateChannel = 'latest' | 'stable';
+
 export interface UpdateCommand {
   command: string;
   /** True for `claude update` (the native install): the only kind the app runs for the person. */
   native: boolean;
+  method: ClaudeInstallMethod;
+  /** Homebrew only: the installed cask. */
+  cask?: 'claude-code' | 'claude-code@latest';
 }
 
-const BREW = ['/caskroom/', '/cellar/', '/homebrew/', 'linuxbrew'];
+const BREW_KEG = ['/caskroom/', '/cellar/'];
+const BREW = ['/homebrew/', 'linuxbrew'];
 const NPM = ['node_modules', '/.npm-global/', '/.nvm/', '/.volta/', '/.fnm/', '/.asdf/', '/.local/share/pnpm/', '/.bun/', '\\npm\\'];
+
+const brew = (p: string): UpdateCommand => {
+  const cask = p.includes('/caskroom/claude-code@latest/') ? 'claude-code@latest' : 'claude-code';
+  return { command: `brew upgrade ${cask}`, native: false, method: 'brew', cask };
+};
 
 /**
  * A guess at how Claude Code was installed, from where its binary is (the update command is documented at
  * https://code.claude.com/docs/en/setup). `realPath` is the path with links resolved (Homebrew links /usr/local/bin/claude into
- * its Caskroom); both paths are checked. Anything else counts as the native install.
+ * its Caskroom); both paths are checked. Anything else counts as the native install. `channel` only changes the npm command.
  */
-export function updateCommandFor(claudePath: string | null | undefined, realPath?: string | null): UpdateCommand {
+export function updateCommandFor(claudePath: string | null | undefined, realPath?: string | null, channel: ClaudeUpdateChannel = 'latest'): UpdateCommand {
   for (const raw of [realPath, claudePath]) {
     if (!raw) continue;
     const p = raw.replace(/\\/g, '/').toLowerCase();
     const orig = raw.toLowerCase();
-    if (BREW.some((m) => p.includes(m))) return { command: 'brew upgrade claude-code', native: false };
-    if (p.includes('/winget/')) return { command: 'winget upgrade Anthropic.ClaudeCode', native: false };
-    if (NPM.some((m) => orig.includes(m) || p.includes(m))) return { command: 'npm install -g @anthropic-ai/claude-code@latest', native: false };
+    const npm: UpdateCommand = { command: `npm install -g @anthropic-ai/claude-code@${channel}`, native: false, method: 'npm' };
+    // An npm package under Homebrew's own Node lives in Homebrew's folders too: it is updated with npm.
+    if (p.includes('/caskroom/')) return brew(p);
+    if (p.includes('/node_modules/')) return npm;
+    if ([...BREW_KEG, ...BREW].some((m) => p.includes(m))) return brew(p);
+    if (p.includes('/winget/')) return { command: 'winget upgrade Anthropic.ClaudeCode', native: false, method: 'winget' };
+    if (NPM.some((m) => orig.includes(m) || p.includes(m))) return npm;
   }
-  return { command: 'claude update', native: true };
+  return { command: 'claude update', native: true, method: 'native' };
 }

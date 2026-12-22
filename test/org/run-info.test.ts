@@ -40,6 +40,7 @@ let userDeny: string[];
 let userArtifact: unknown;
 let denyPending: ReturnType<typeof vi.fn>;
 let pluginDirNow: string | null;
+let claudeKeyNow: string | null;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-run-'));
@@ -52,9 +53,11 @@ beforeEach(() => {
   userArtifact = {};
   denyPending = vi.fn(() => 0);
   pluginDirNow = null;
+  claudeKeyNow = null;
   org = new OrgSession('o1', hq, path.join(root, 'data'), {
     claudePath: () => 'claude',
     pluginDir: () => pluginDirNow,
+    claudeKey: () => claudeKeyNow,
     settings: () => settings as Settings,
     userDeny: () => userDeny,
     userArtifactSettings: () => userArtifact,
@@ -508,5 +511,24 @@ describe('loaded connectors', () => {
     expect(events.filter((e: any) => e.type === 'connectors')).toHaveLength(1); // eslint-disable-line @typescript-eslint/no-explicit-any
     (o2.cos as any).session.emit('init', 's', 'm', [], [{ name: 'example-project', status: 'failed', source: 'project' }]); // eslint-disable-line @typescript-eslint/no-explicit-any
     expect(events.filter((e: any) => e.type === 'connectors')).toHaveLength(2); // eslint-disable-line @typescript-eslint/no-explicit-any
+  });
+});
+
+describe('another Claude Code', () => {
+  const pending = () => (org as any).runPending('cos', null) as boolean; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  it('is pending after the version changed; an unknown version never counts', () => {
+    claudeKeyNow = null;
+    argsOf('cos', null);
+    claudeKeyNow = '2.1.356';
+    expect(pending()).toBe(false);
+    argsOf('cos', null);
+    claudeKeyNow = null;
+    expect(pending()).toBe(false);
+    claudeKeyNow = '2.1.356';
+    expect(pending()).toBe(false);
+    claudeKeyNow = '2.1.357';
+    expect(pending()).toBe(true);
+    expect(denyPending).not.toHaveBeenCalled();
   });
 });

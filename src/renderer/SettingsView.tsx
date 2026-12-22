@@ -40,6 +40,7 @@ interface Props {
   /** The main window's active org, which can differ from `orgId`. */
   activeOrgId: OrgId | null;
   settings: SectionProps['settings'];
+  claudeUpdate?: SectionProps['claudeUpdate'];
   pending: boolean;
   applying: boolean;
   onOrg(orgId: OrgId): void;
@@ -63,7 +64,7 @@ export function SettingsView({ open, ...rest }: Props) {
   );
 }
 
-function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, settings, pending, applying, onOrg, onChange, onApply, onSessionChange, onError, onClose }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, settings, claudeUpdate, pending, applying, onOrg, onChange, onApply, onSessionChange, onError, onClose }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const open = state === 'open';
   const [section, setSection] = useState(initialSection && SECTION_IDS.includes(initialSection) ? initialSection : SECTION_IDS[0]);
@@ -96,7 +97,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         tab={current.id}
         onTabChange={setSection}
       >
-        <Panel key={orgId} orgId={orgId} iconStamp={org?.iconStamp ?? null} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} settings={settings} pending={pending} applying={applying} onChange={onChange} onApply={onApply} onSessionChange={onSessionChange} onError={onError} />
+        <Panel key={orgId} orgId={orgId} iconStamp={org?.iconStamp ?? null} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} settings={settings} claudeUpdate={claudeUpdate} pending={pending} applying={applying} onChange={onChange} onApply={onApply} onSessionChange={onSessionChange} onError={onError} />
       </SettingsPanel>
     </div>
   );

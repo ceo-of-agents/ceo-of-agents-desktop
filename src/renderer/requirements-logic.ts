@@ -48,6 +48,8 @@ export interface Requirement {
   link: { url: string; labelKey: string } | null;
   /** Claude Code only, when it is installed but too old (or its version is unreadable): the command that updates it. */
   update?: UpdateCommand;
+  /** "Update for me": a version that is too old on an install the app can update (it refuses one it cannot read). */
+  canRun?: boolean;
   /** Replaces the status words of the mark (for example "Waits for Claude Code"). */
   statusKey?: string;
   /** The row is waiting only because Claude Code is not ready: it is not a fix of its own and does not count as a thing left. */
@@ -72,7 +74,7 @@ export const CLAUDE_UPDATE_URL = 'https://code.claude.com/docs/en/setup#update-c
 export const APP_DOWNLOAD_URL = 'https://ceo-of-agents.github.io';
 export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
 
-function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update'> {
+function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update' | 'canRun'> {
   const { claude } = p;
   const link = { url: CLAUDE_INSTALL_URL, labelKey: 'req.claude.link' };
   const fit = claudeFit(claude);
@@ -82,7 +84,7 @@ function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKe
   const updateLink = { url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' };
   const update = updateCommandFor(claude.path, claude.realPath);
   if (fit === 'unreadable') return { textKey: 'claude.unreadable', textVars: {}, link: updateLink, update };
-  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' }, link: updateLink, update };
+  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' }, link: updateLink, update, canRun: update.native };
   return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' }, link: null };
 }
 

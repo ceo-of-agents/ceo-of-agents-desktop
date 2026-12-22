@@ -9,12 +9,15 @@ import { run, type Runner } from './exec';
 export const CLAUDE_UPDATE_TIMEOUT_MS = 5 * 60_000;
 const DETAIL_MAX = 2000;
 
-export async function updateClaude(claude: Pick<ClaudeStatus, 'found' | 'path' | 'realPath'> | null | undefined, runner: Runner = run, timeoutMs = CLAUDE_UPDATE_TIMEOUT_MS): Promise<ClaudeUpdateResult> {
+/** `reason` is the failure without the "could not be updated" prefix. */
+export type ClaudeRunResult = { ok: true } | (Extract<ClaudeUpdateResult, { ok: false }> & { reason?: string });
+
+export async function updateClaude(claude: Pick<ClaudeStatus, 'found' | 'path' | 'realPath'> | null | undefined, runner: Runner = run, timeoutMs = CLAUDE_UPDATE_TIMEOUT_MS): Promise<ClaudeRunResult> {
   if (!claude?.found || !claude.path) return { ok: false, error: t('claude.missing') };
   if (!updateCommandFor(claude.path, claude.realPath).native) return { ok: false, error: t('claude.update.notNative') };
   const r = await runner(claude.path, ['update'], { timeoutMs, input: '' });
   if (r.code === 0 && !r.error) return { ok: true };
   const detail = [r.error === 'timeout' ? '' : r.error ?? '', r.stderr.trim(), r.stdout.trim()].filter(Boolean).join('\n').slice(0, DETAIL_MAX);
   const reason = r.error === 'timeout' ? t('claude.update.timeout') : (detail.split('\n').find((l) => l.trim()) ?? '').slice(0, 200) || t('claude.update.unknown');
-  return { ok: false, error: t('claude.update.failed', { reason }), ...(detail ? { detail } : {}) };
+  return { ok: false, error: t('claude.update.failed', { reason }), reason, ...(detail ? { detail } : {}) };
 }
