@@ -46,6 +46,16 @@ function make(env: Record<string, string> = {}, extra: Partial<ConstructorParame
 }
 
 describe('Thread.withdrawQueued', () => {
+  it('gives a withdrawn message back with its quote', async () => {
+    const { th, say, userIds } = make();
+    say('first');
+    await waitFor(() => th.state().busy);
+    const quote = { entryId: 'e1', author: 'Ada', time: '2026-01-05T10:00:00Z', text: 'the passage' };
+    th.enqueue('wire', 'user', { kind: 'user', author: 'You', text: 'second', quote });
+    await waitFor(() => th.state().canWithdraw === true);
+    expect(await th.withdrawQueued()).toEqual({ withdrawn: [{ id: userIds()[1], text: 'second', quote }] });
+  });
+
   it('withdraws the queued messages Claude Code lists, returns their text, keeps the process and shows no error', async () => {
     const { th, say, userIds, sessions } = make();
     say('long step');

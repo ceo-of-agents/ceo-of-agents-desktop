@@ -1,4 +1,4 @@
-/* Chat chapters: the marker row above a topic's first message, and the Copy and Reply actions of an old message.
+/* Chat chapters: the marker row above a topic's first message.
    The detail card, the backfill dialog and banner, the "Resumed from" line and the session divider are the design system's own. */
 
 .ch-date { flex: none; color: var(--text-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
@@ -12,12 +12,3 @@
 /* ----- a pending item that is no longer pending ----- */
 .md .item-done, .ds-markdown .item-done { color: var(--text-2); cursor: default; }
 .item-done-mark { display: inline-block; margin-right: var(--sp-2); vertical-align: -1px; }
-
-/* ----- Copy and Reply on a message from an earlier session: shown on hover and on keyboard focus, at the top of the row (the start edge for your own messages). ----- */
-.old-actions { position: absolute; top: calc(var(--space-4) * -1); inset-inline-end: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-4); width: max-content; white-space: nowrap; opacity: 0; transition: opacity var(--motion-duration-fast) var(--motion-easing-appear); }
-.row-wrap[data-kind='user'] > .old-actions { inset-inline-end: auto; inset-inline-start: 0; }
-.row-wrap:hover > .old-actions, .old-actions:focus-within { opacity: 1; }
-
-@media (prefers-reduced-motion: reduce) {
-  .old-actions { transition: none; }
-}

@@ -27,7 +27,7 @@ import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, L
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
-import type { AppEvent, EffortLevel, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
+import type { AppEvent, EffortLevel, MessageQuote, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 /** What a request gets when the app could not finish loading its orgs. */
 export const START_FAILED = 'The app could not finish starting.';
@@ -45,6 +45,7 @@ export interface IpcDeps {
   setup: SetupManager;
   /** Enables or disables the View menu item of the waiting focus view. */
   setWaitingFocusAvailable?: (available: boolean) => void;
+  setReplySelectionAvailable?: (available: boolean) => void;
   /** Sets the dock or taskbar badge. */
   setNeedsInputCount?: (count: number) => void;
   /** The app's own update. */
@@ -114,7 +115,7 @@ export function registerIpc(d: IpcDeps): void {
     });
     return info;
   });
-  h('send', (orgId: OrgId, threadId: ThreadId, text: string, images?: ImageAttachment[], files?: FileAttachment[]) => sendMessage(d, orgId, threadId, text, images, files));
+  h('send', (orgId: OrgId, threadId: ThreadId, text: string, images?: ImageAttachment[], files?: FileAttachment[], quote?: MessageQuote) => sendMessage(d, orgId, threadId, text, images, files, quote));
   h('runCommand', (orgId: OrgId, threadId: ThreadId, command: string) =>
     runCommand(d, orgId, threadId, command, async (c) => {
       const detail = [t('command.confirm.detail', { command: c.command, folder: c.folder, speaker: c.speaker }), c.deniedBy ? t('command.confirm.denied', { rule: c.deniedBy }) : '']
@@ -378,6 +379,7 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('getSetupState', (runId: string) => (typeof runId === 'string' ? d.setup.status(runId) : null));
   h('setWaitingFocusAvailable', (available: boolean) => d.setWaitingFocusAvailable?.(available === true));
+  h('setReplySelectionAvailable', (available: boolean) => d.setReplySelectionAvailable?.(available === true));
   h('setNeedsInputCount', (count: number) => d.setNeedsInputCount?.(count));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));
   // ---- Chat chapters. The renderer is not trusted: the org, the cap, the slug and the quote are checked again in main. The backfill never starts by itself, only from `startChapterBackfill`.

@@ -12,6 +12,7 @@ import { NO_DISPATCHES, resolveDispatches, runningCount, tabHasRunningDispatches
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
 import { draftText } from './draft-text';
+import { draftContext } from './draft-context';
 import { CreateOrgView } from './CreateOrgView';
 import { AppShell, ConfirmBar, TabStrip, type TabStripItem } from '@ceo-of-agents/design-system';
 import { Loading, LoadingSide } from './Loading';
@@ -337,6 +338,7 @@ export function App() {
         draftImages.deleteOrg(id);
         draftFiles.deleteOrg(id);
         draftText.deleteOrg(id);
+        draftContext.deleteOrg(id);
       }
     knownOrgs.current = ids;
   }, [state.orgs]);
@@ -346,6 +348,7 @@ export function App() {
           draftImages.delete(threadKey(id, tabThread(tab.tabId)));
           draftFiles.delete(threadKey(id, tabThread(tab.tabId)));
           draftText.delete(threadKey(id, tabThread(tab.tabId)));
+          draftContext.delete(threadKey(id, tabThread(tab.tabId)));
         }
     }
   }, [state.orgData]);
@@ -626,6 +629,8 @@ export function App() {
   const answer = (code: string | null, text?: string) => {
     if (!orgId) return;
     select(orgId, 'cos');
+    // The composer holds one reply context: the item takes the place of a quote or a topic being continued.
+    draftContext.delete(threadKey(orgId, 'cos'));
     setReplyTargets((r) => ({ ...r, [orgId]: { code, text: text ?? '' } }));
     setFocusNonce((n) => n + 1);
   };

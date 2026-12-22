@@ -34,7 +34,8 @@ describe('buildResume', () => {
     expect(r.ok && r.wire).toContain('A flat price then.');
     expect(r.ok && r.wire).not.toContain('forged');
     expect(r.ok && r.resumeOf).toMatchObject({ quoteEntryId: 'a1' });
-    expect(r.ok && r.resumeOf.quoteText).toContain('[Beta pricing]');
+    // The chapter marker paragraph is not part of what is quoted.
+    expect(r.ok && r.resumeOf.quoteText).toBe('A flat price then.');
   });
   it('ignores a quote that is not an entry of the log or not a message', () => {
     for (const q of [{ entryId: 'nope', author: 'x', time: '', text: 'x' }, { entryId: 's1', author: 'x', time: '', text: 'x' }, null, { entryId: 5 }]) {
