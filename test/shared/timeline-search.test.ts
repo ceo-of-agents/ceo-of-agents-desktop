@@ -110,6 +110,20 @@ describe('searchChat', () => {
     const r = searchChat(input, 'risposta');
     expect(r?.total).toBe(1);
   });
+  it('does not show a marker paragraph that opened a topic later in the reply', () => {
+    const text = 'Risposta.\n\n[Prezzo](coa:chapter/t0)\n\nAncora risposta';
+    const snippet = (edit: (e: ThreadEntry) => void, start = 'e0-1') => {
+      const input = setup(1, 2, (es) => { es[1].text = text; edit(es[1]); });
+      input.topics[0].startEntryId = start;
+      const s = searchChat(input, 'risposta')?.hits[0].snippet;
+      return s?.kind === 'message' ? s.text : '';
+    };
+    expect(snippet((e) => { e.blockStarts = [0, 11]; })).toBe('Risposta. Ancora risposta');
+    // An entry saved without block starts: only when the topic starts there.
+    expect(snippet(() => {})).toBe('Risposta. Ancora risposta');
+    expect(snippet(() => {}, 'e0-0')).toContain('coa:chapter');
+    expect(snippet((e) => { e.blockStarts = [0]; })).toContain('coa:chapter');
+  });
 });
 
 describe('paging and copy', () => {

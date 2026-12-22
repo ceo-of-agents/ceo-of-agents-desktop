@@ -52,6 +52,82 @@ export function chapterMarkerOf(text: unknown): ChapterMarker | null {
   return title ? { slug: m[2], title } : null;
 }
 
+/** A marker and the place of its link in the message text (`end` is exclusive). */
+export interface PlacedMarker extends ChapterMarker {
+  at: number;
+  end: number;
+}
+
+function placed(marker: ChapterMarker, text: string, at: number): PlacedMarker {
+  return { ...marker, at, end: text.indexOf(')', text.indexOf('](coa:chapter/', at)) + 1 };
+}
+
+interface Fence {
+  run: string;
+  /** Where the run starts on its line (a fence may open after a list marker). */
+  column: number;
+}
+
+/** The code fence still open after `line`, given the one open before it. */
+function fenceAfter(fence: Fence | null, line: string): Fence | null {
+  if (!fence) {
+    const m = /^( {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4})?)(`{3,}|~{3,})(.*)$/.exec(line);
+    return !m || (m[2][0] === '`' && m[3].includes('`')) ? null : { run: m[2], column: m[1].length };
+  }
+  const m = /^( *)(`{3,}|~{3,})[ \t]*$/.exec(line);
+  return m && m[1].length <= fence.column + 3 && m[2].startsWith(fence.run) ? null : fence;
+}
+
+/** True when a code fence opened in `before` is not closed in it. */
+function fenceLeftOpen(before: string): boolean {
+  return before.replace(/^\uFEFF/, '').split(/\r?\n/).reduce(fenceAfter, null) !== null;
+}
+
+/**
+ * The markers that open a topic in an assistant entry, in text order, one per slug: the first paragraph of the message
+ * (`chapterMarkerOf`), and the first paragraph of any later text block (`blockStarts`) when its link starts its line and no code
+ * fence is open there. The same link anywhere else is a reference. Never throws.
+ */
+export function liveMarkersOf(entry: Pick<ThreadEntry, 'text' | 'blockStarts'>): PlacedMarker[] {
+  const { text, blockStarts } = entry;
+  if (typeof text !== 'string' || !text.includes('coa:chapter/')) return [];
+  const out: PlacedMarker[] = [];
+  const first = chapterMarkerOf(text);
+  if (first) out.push(placed(first, text, text.indexOf('[')));
+  for (const start of Array.isArray(blockStarts) ? blockStarts : []) {
+    if (!Number.isInteger(start) || start <= 0 || start >= text.length) continue;
+    const rest = text.slice(start);
+    const marker = chapterMarkerOf(rest);
+    if (!marker || out.some((o) => o.slug === marker.slug)) continue;
+    const at = start + rest.indexOf('[');
+    // A blank line before and no indent: not the continuation of a list item, not indented code.
+    if (!/\n[ \t\r]*\n$/.test(text.slice(0, at)) || fenceLeftOpen(text.slice(0, start))) continue;
+    out.push(placed(marker, text, at));
+  }
+  return out;
+}
+
+/**
+ * For entries saved without `blockStarts`: every paragraph that is only a marker link, unindented and outside code fences. Too
+ * loose to open a topic by itself (`chaptersFromEntries` also asks the hq's card).
+ */
+export function loneMarkersOf(text: string): PlacedMarker[] {
+  if (typeof text !== 'string' || !text.includes('coa:chapter/')) return [];
+  const lines = text.split('\n').map((l) => l.replace(/\r$/, '').replace(/^\uFEFF/, ''));
+  const blank = (l: string | undefined): boolean => l === undefined || !l.trim();
+  const out: PlacedMarker[] = [];
+  let fence: Fence | null = null;
+  let offset = 0;
+  text.split('\n').forEach((raw, i) => {
+    const m = !fence && blank(lines[i - 1]) && blank(lines[i + 1]) ? CHAPTER_LINK_RE.exec(lines[i].trimEnd()) : null;
+    const title = m?.[1].trim();
+    if (m && title) out.push(placed({ slug: m[2], title }, text, offset + raw.indexOf('[')));
+    fence = fenceAfter(fence, lines[i]);
+    offset += raw.length + 1;
+  });
+  return out;
+}
+
 // ---------- thread card (company/threads/<slug>.md) ----------
 
 export const THREAD_SCHEMA = 'thread/1';
@@ -182,6 +258,8 @@ interface Boundary {
   slug: string;
   title: string;
   fromBackfill: boolean;
+  /** Where the marker is in the entry's text (-1 for a backfill chapter, which starts with the entry). */
+  at: number;
 }
 
 /** The index of the last `session` divider (the start of the current session), or -1 with none. */
@@ -201,13 +279,15 @@ export function isOldSession(entry: Pick<ThreadEntry, 'id'>, entries: readonly T
 
 /** The index of the first live chapter marker in the entries (the backfill reads only before it), or -1. Only assistant messages carry one. */
 export function firstLiveMarkerIndex(entries: readonly ThreadEntry[]): number {
-  return entries.findIndex((e) => e.kind === 'assistant' && chapterMarkerOf(e.text) !== null);
+  return entries.findIndex((e) => e.kind === 'assistant' && liveMarkersOf(e).length > 0);
 }
 
 /**
- * The chapters of the chief of staff thread, in the order they start in the log. Live markers (assistant entries whose first paragraph is only a chapter link) and
+ * The chapters of the chief of staff thread, in the order they start in the log. Live markers (`liveMarkersOf` of the assistant entries) and
  * backfill chapters (only those before the first live marker, and whose start entry is in `entries`) are merged by slug; a slug seen again is one more segment of the
- * same chapter. Cards add the title; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first).
+ * same chapter. Cards add the title; a card whose slug has no entry in the log is a chapter too (it comes first, oldest first). Before
+ * that, a card with no start takes the first entry saved without `blockStarts`, on the card's `opened` day, that holds its marker alone
+ * in a paragraph.
  */
 export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: readonly BackfillChapter[], cards: readonly ThreadCard[]): Chapter[] {
   const indexOf = dict<number>();
@@ -220,16 +300,27 @@ export function chaptersFromEntries(entries: readonly ThreadEntry[], backfill: r
     const at = own(indexOf, b.startEntryId);
     if (at === undefined || !isChapterSlug(b.slug)) continue;
     if (firstLive >= 0 && at >= firstLive) continue;
-    bounds.push({ index: at, slug: b.slug, title: b.title, fromBackfill: true });
+    bounds.push({ index: at, slug: b.slug, title: b.title, fromBackfill: true, at: -1 });
   }
   entries.forEach((e, i) => {
     if (e.kind !== 'assistant') return;
-    const m = chapterMarkerOf(e.text);
-    if (m) bounds.push({ index: i, slug: m.slug, title: m.title, fromBackfill: false });
+    for (const m of liveMarkersOf(e)) bounds.push({ index: i, slug: m.slug, title: m.title, fromBackfill: false, at: m.at });
   });
-  // Two boundaries on one entry cannot really happen; if they do, the live marker wins.
-  bounds.sort((a, b) => a.index - b.index || Number(a.fromBackfill) - Number(b.fromBackfill));
-  const dedup = bounds.filter((b, i, all) => !(b.fromBackfill && all.some((o, j) => j !== i && !o.fromBackfill && o.index === b.index)));
+  // A backfill chapter and a live marker on one entry: the live marker wins.
+  const dedup = bounds.filter((b) => !(b.fromBackfill && bounds.some((o) => !o.fromBackfill && o.index === b.index)));
+  // Old entries, for cards that found no start: added after the rule above, so no found topic is dropped or moved.
+  const lost = new Map(cards.filter((c) => !dedup.some((b) => b.slug === c.slug)).map((c) => [c.slug, c]));
+  entries.forEach((e, i) => {
+    if (!lost.size || e.kind !== 'assistant' || e.blockStarts !== undefined) return;
+    for (const m of loneMarkersOf(e.text)) {
+      const day = localDayOf(e.time);
+      if (!day || lost.get(m.slug)?.opened !== day) continue;
+      lost.delete(m.slug);
+      dedup.push({ index: i, slug: m.slug, title: m.title, fromBackfill: false, at: m.at });
+    }
+  });
+  // Two topics on one entry: in the order of the text.
+  dedup.sort((a, b) => a.index - b.index || a.at - b.at);
 
   const bySlug = dict<Chapter>();
   const backfillBySlug = dict<BackfillChapter>();

@@ -97,6 +97,13 @@ describe('range and chunks', () => {
     const ref = [entry('assistant', 'see [Topic](coa:chapter/topic)', day(3)), entry('user', 'q', day(2))];
     expect(backfillRange(ref, 'all', NOW)).toHaveLength(2);
   });
+  it('stops before a marker that opens a later text block', () => {
+    const text = 'Let me look.\n\n[Topic](coa:chapter/topic)';
+    const later: ThreadEntry = { ...entry('assistant', text, day(2)), blockStarts: [0, 14] };
+    expect(backfillRange([entry('user', 'q', day(3)), later, entry('user', 'later', day(1))], 'all', NOW).map((x) => x.text)).toEqual(['q']);
+    // The same text saved without block starts is not a marker.
+    expect(backfillRange([entry('assistant', text, day(2))], 'all', NOW)).toHaveLength(1);
+  });
   it('cuts chunks at about 12k tokens (characters / 4) and never splits an entry', () => {
     const range = backfillRange(conversation(30, ENTRY_MAX_CHARS, 1), 'all', NOW);
     const chunks = chunkEntries(range);

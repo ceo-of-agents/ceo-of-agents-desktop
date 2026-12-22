@@ -149,6 +149,26 @@ describe('the composer quote', () => {
     expect(announced()).toBe('Quote removed');
   });
 
+  it('a whole reply quoted shows as plain text in the composer and above the sent message; what is sent keeps the source', async () => {
+    const source = 'A **flat** price.\n\n- one `__init__` plan';
+    await mount({}, [bot('md', source, 1)]);
+    await click(button('md', /^Reply to/));
+    expect(quoteChip()!.textContent).toContain('A flat price.\none __init__ plan');
+    expect(quoteChip()!.textContent).not.toContain('**');
+    await type('ok');
+    await click($('button[aria-label="Send"]'));
+    expect((coa.send.mock.calls[0][5] as { text: string }).text).toBe(source);
+    const quote = { entryId: 'md', author: 'Ada', time: at(1), text: source };
+    await mount({}, [bot('md', source, 1), user('mine', 'ok', 2, { quote })]);
+    expect($('[data-entry-id="mine"] .ds-reply-quotes')!.textContent).not.toContain('**');
+    // A passage, or the user's own words, show as they are.
+    const passage = { entryId: 'md', author: 'Ada', time: at(1), text: 'a ** b ** c' };
+    const own = { entryId: 'u', author: 'You', time: at(1), text: 'keep **this**' };
+    await mount({}, [bot('md', source, 1), user('u', own.text, 2), user('p', 'ok', 3, { quote: passage }), user('o', 'ok', 4, { quote: own })]);
+    expect($('[data-entry-id="p"] .ds-reply-quotes')!.textContent).toBe('a ** b ** c');
+    expect($('[data-entry-id="o"] .ds-reply-quotes')!.textContent).toBe('keep **this**');
+  });
+
   it('cuts a long message at 2,000 characters and says so', async () => {
     await mount({}, [bot('long', 'word '.repeat(600), 1)]);
     await click(button('long', /^Reply to/));

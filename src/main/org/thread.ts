@@ -439,8 +439,14 @@ export class Thread {
     return { ...this.state(), title: this.title, speaker: this.speaker, entries: this.log.readAll(), streaming: this.streaming };
   }
 
+  /** An assistant entry. Its block starts are kept only when the text holds a topic link. */
+  private appendReply(r: Pick<TurnEnd, 'text' | 'blockStarts'>, extra?: Pick<ThreadEntry, 'answers'>): void {
+    const blockStarts = r.text.includes('coa:chapter/') ? r.blockStarts : undefined;
+    this.append('assistant', this.speaker, r.text, blockStarts ? { ...extra, blockStarts } : extra);
+  }
+
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -992,7 +998,7 @@ export class Thread {
       if (this.session !== s || this.disposed) return;
       this.lastActive = this.now();
       this.streaming = '';
-      if (a.text) this.append('assistant', this.speaker, a.text);
+      if (a.text) this.appendReply(a);
       // A turn of Claude Code's own that filled the context: nothing of the user's to send again, so no button.
       if (a.contextFull) this.appendContextFull(a.contextFull);
       else if (!this.busy) this.o.onIdleAside?.();
@@ -1111,7 +1117,7 @@ export class Thread {
       this.append('activity', '', t(count === 1 ? 'activity.summaryOne' : 'activity.summary', { count, time: formatDuration(durationMs) }), { steps, durationMs });
     }
     const answers = answered.map((u) => u.item.entryId).filter((id): id is string => id !== undefined);
-    if (r.text) this.append('assistant', this.speaker, r.text, answers.length > 0 ? { answers } : undefined);
+    if (r.text) this.appendReply(r, answers.length > 0 ? { answers } : undefined);
     // A turn that worked shows the session still has room.
     if (!r.isError) this.sessionFull = false;
     const stderrLine = r.isError ? (s.lastStderr.trim().split('\n').find(isContextFullText) ?? null) : null;

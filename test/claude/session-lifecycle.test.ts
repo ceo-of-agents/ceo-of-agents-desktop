@@ -70,7 +70,7 @@ describe('ClaudeSession and turns Claude Code starts on its own', () => {
     const { s, ends, asides, deltas } = make('queued-behind');
     s.send('question');
     await until(() => ends.length > 0);
-    expect(asides).toEqual([{ text: 'A background agent finished.' }]);
+    expect(asides).toEqual([{ text: 'A background agent finished.', blockStarts: [0] }]);
     expect(ends.map((e) => e.text)).toEqual(['answer']);
     expect(deltas).toEqual(['answer']);
   });
@@ -120,7 +120,7 @@ describe('ClaudeSession and turns Claude Code starts on its own', () => {
     const { s, ends, asides } = make('queued-behind-long', 80); // the second own turn is silent for 300 ms
     s.send('question');
     await until(() => ends.length > 0);
-    expect(asides).toEqual([{ text: 'First.' }, { text: 'Second.' }]);
+    expect(asides).toEqual([{ text: 'First.', blockStarts: [0] }, { text: 'Second.', blockStarts: [0] }]);
     expect(ends.map((e) => e.text)).toEqual(['answer']);
   });
 
@@ -131,7 +131,7 @@ describe('ClaudeSession and turns Claude Code starts on its own', () => {
     await until(() => !s.running);
     // No hold timer is left to fire later.
     expect((s as unknown as { held: unknown }).held).toBeNull();
-    expect(asides).toEqual([{ text: 'Own turn.' }]);
+    expect(asides).toEqual([{ text: 'Own turn.', blockStarts: [0] }]);
     expect(ends).toHaveLength(1);
     expect(ends[0]).toMatchObject({ isError: true, text: '' });
     expect(s.busy).toBe(false);
@@ -160,7 +160,7 @@ describe('ClaudeSession and turns Claude Code starts on its own', () => {
     await until(() => ends.length > 0);
     expect(ends.map((e) => e.text)).toEqual(['started']);
     await until(() => asides.length > 0);
-    expect(asides).toEqual([{ text: 'Max is done.' }]);
+    expect(asides).toEqual([{ text: 'Max is done.', blockStarts: [0] }]);
     expect(deltas).toEqual(['started']);
     // The next message is not affected.
     s.send('next one');

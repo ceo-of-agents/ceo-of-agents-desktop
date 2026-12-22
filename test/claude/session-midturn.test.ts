@@ -128,7 +128,7 @@ describe('ClaudeSession without lifecycle events, and partial lifecycle states',
     const lines = [life('A', 'queued'), init(), ...text('own'), result('own'), life('A', 'started'), init(), ...text('a'), result('a')];
     const { s, ends, asides, uuids } = await replayLines(lines, [-1, 3], { holdMs: 60_000, absorbedMs: 60_000 });
     await until(() => ends.length > 0);
-    expect(asides).toEqual([{ text: 'own' }]);
+    expect(asides).toEqual([{ text: 'own', blockStarts: [0] }]);
     expect(ends[0]).toMatchObject({ uuids: [uuids[0]], text: 'a' });
     expect(s.busy).toBe(true); // B is still waiting
   });
