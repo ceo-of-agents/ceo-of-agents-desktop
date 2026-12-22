@@ -85,30 +85,6 @@ describe('SettingsStore', () => {
     expect(back).toMatchObject({ cosModel: 'opus', cosModelSource: 'org-yaml' });
   });
 
-  it('reports the model ids seen in this org (orgs/<id>/models-seen.json, a corrupt file counts as none)', () => {
-    const hq = mkHq('a');
-    const st = store();
-    expect(st.get('a', hq).seenModels).toEqual([]);
-    st.seen('a').add('claude-opus-5-5');
-    expect(st.get('a', hq).seenModels).toEqual(['claude-opus-5-5']);
-    const file = path.join(data, 'orgs', 'a', 'models-seen.json');
-    expect(readJson(file)).toEqual({ models: ['claude-opus-5-5'] });
-    fs.writeFileSync(file, 'garbage');
-    expect(store().get('a', hq).seenModels).toEqual([]);
-  });
-
-  it('keeps seen model ids per org: an id seen in one org is not offered in another', () => {
-    const hqA = mkHq('a');
-    const hqB = mkHq('b');
-    const st = store();
-    st.seen('a').add('claude-opus-5-5');
-    st.seen('b').add('claude-sonnet-4-5');
-    expect(st.get('a', hqA).seenModels).toEqual(['claude-opus-5-5']);
-    expect(st.get('b', hqB).seenModels).toEqual(['claude-sonnet-4-5']);
-    expect(store().get('b', hqB).seenModels).toEqual(['claude-sonnet-4-5']); // read back from disk
-    expect(fs.existsSync(path.join(data, 'models-seen.json'))).toBe(false);
-  });
-
   it('writes a specific model id as the org pin and reads it back', () => {
     const hq = mkHq('a', 'models:\n  cos: opus\n');
     const s = store().set('a', hq, { model: 'claude-opus-5-5' });

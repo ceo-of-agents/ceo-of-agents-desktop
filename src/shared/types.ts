@@ -402,8 +402,8 @@ export interface ThreadState {
   /** The chat's live process still runs on older values: the change applies from the next message. */
   runPending?: boolean;
   /** What "org default" means for this chat now. */
-  runDefaults?: { model: string | null; effort: EffortLevel; /** The default is a model id the user pinned for this org (not a tier alias). */ pinned?: boolean; /** The default effort comes from the department's agent file, not from the org settings. */ effortFromAgent?: boolean };
-  /** Model names offered in the picker (org.yaml models.tiers; empty: the app's own list). */
+  runDefaults?: { model: string | null; effort: EffortLevel };
+  /** org.yaml models.tiers: offered first, before Claude Code's other model aliases, when the model list cannot be read. */
   modelTiers?: string[];
   /** The org's permission mode (the same for every chat of the org). */
   permissionMode?: PermissionMode;
@@ -415,8 +415,6 @@ export interface ThreadState {
   autoOffBy?: string | null;
   /** The permission mode the live process was started with (null when none runs). */
   startedMode?: PermissionMode | null;
-  /** Model ids the app has seen in init messages (any chat, any org), newest first. */
-  seenModels?: string[];
   /** Commands the user runs with "!" in this chat that have not ended yet. */
   commands?: RunningCommand[];
   /**
@@ -692,8 +690,6 @@ export interface Settings {
   orgYamlModel: string | null;
   /** Model tiers from org.yaml (models.tiers); empty when the hq does not list any. */
   modelTiers: string[];
-  /** Model ids the app has seen in init messages, newest first (offered as pins). */
-  seenModels: string[];
   autoPush: boolean;
   /** Minutes of inactivity after which the chief of staff starts a new session: 15, 30, 60, 120, 240, or 0 for never. */
   newSessionAfterMinutes: number;

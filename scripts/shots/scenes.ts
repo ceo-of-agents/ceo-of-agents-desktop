@@ -1,3 +1,5 @@
+import type { ModelListState } from '../../src/shared/model-list';
+export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
@@ -61,6 +63,7 @@ export const sel = {
   jumpDot: '.jump-dot',
   focusOpen: 'button[aria-label="Open focus view"]',
   focusSheet: '.ds-focus-view',
+  picker: '.ds-model-picker__trigger',
 };
 
 /** A DOM step. `click` waits for the element (matching `selector`, whose text or aria-label contains `text`) and clicks it. */
@@ -104,6 +107,8 @@ export interface SceneState {
   claudeUpdate?: ClaudeUpdateStatus;
   health: HealthStatus;
   settings: Settings;
+  /** The model list (`getModels`); none: `SAMPLE_MODELS`. */
+  models?: ModelListState;
   /** Settings of an org that differ from `settings` (`getSettings(orgId)`). */
   settingsByOrg?: Record<OrgId, Settings>;
   /** Permission rules (`getPermissionRules`), per org; none: empty lists. */
@@ -324,7 +329,7 @@ const healthGreen: HealthStatus = {
 
 const settingsBase: Settings = {
   permissionMode: 'default', permissionModeSource: 'hq-local', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false,
 };
 
 const sampleRules: PermissionRules = {
@@ -737,7 +742,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'composer-auto-confirm',
     state: thread(cosThread({ entries: finishedTurn, permissionMode: 'acceptEdits' })),
-    steps: [{ select: { selector: '.composer-foot select', value: 'auto', index: 2 } }, { waitFor: '.auto-confirm' }, { wait: 200 }],
+    steps: [{ select: { selector: '.ds-composer__selects select', value: 'auto' } }, { waitFor: '.ds-confirm-bar' }, { wait: 200 }],
   });
 
   scenes.push({
@@ -1553,28 +1558,41 @@ export function buildScenes(): Scene[] {
     ],
   });
 
-  // The init message told the app the resolved model: the footer reads "Model: Opus 5.5" (full id in the tooltip), the turn's name line carries the id too.
+  // The footer's picker names the model as the list does ("Opus 5.6", with the effort); the turn's name line carries the init's id.
   scenes.push({
     name: 'composer-model-resolved',
     state: thread(cosThread({
-      entries: finishedTurn.map((e) => (e.kind === 'user' ? e : { ...e, model: 'claude-opus-5-5' })),
-      resolvedModel: 'claude-opus-5-5', seenModels: ['claude-opus-5-5', 'claude-sonnet-4-5-20250929', 'claude-haiku-4-5'],
+      entries: finishedTurn.map((e) => (e.kind === 'user' ? e : { ...e, model: 'claude-opus-5-6' })),
+      resolvedModel: 'claude-opus-5-6',
     })),
-    steps: [{ waitFor: sel.composer }],
+    steps: [{ waitFor: sel.picker }],
   });
 
-  // A model pinned as the org default: the CoS model select lists the seen ids and the note says "Pinned for this org: Opus 5.5".
+  // A model pinned as the org default: the field shows its name and the note says "Pinned for this org: Opus 5.5".
   scenes.push({
     name: 'settings-model-pinned',
     state: {
-      ...thread(cosThread({ entries: finishedTurn, resolvedModel: 'claude-opus-5-5' })),
-      settings: {
-        ...settingsBase, model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override',
-        seenModels: ['claude-opus-5-5', 'claude-sonnet-4-5-20250929', 'claude-haiku-4-5'],
-      },
+      ...thread(cosThread({ entries: finishedTurn, resolvedModel: 'claude-opus-5-6' })),
+      settings: { ...settingsBase, model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override' },
     },
     steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { wait: 300 }],
   });
+
+  // The model and effort picker: the menu, its two submenus and the states of the list, at both widths.
+  const pickerSteps: Step[] = [{ click: { selector: sel.picker } }, { waitFor: '[role="menu"]' }, { wait: 300 }];
+  const openSub = (text: string): Step[] => [...pickerSteps, { click: { selector: '[role="menuitem"]', text } }, { wait: 300 }];
+  const picker: Array<{ name: string; info?: Partial<ThreadInfo>; models?: ModelListState; steps: Step[] }> = [
+    { name: 'picker-open', steps: pickerSteps },
+    { name: 'picker-effort', steps: openSub('Effort') },
+    { name: 'picker-more', info: { model: 'claude-opus-4-6', runChoice: { model: 'claude-opus-4-6', effort: null } }, steps: openSub('More models') },
+    { name: 'picker-loading', models: { models: null, loading: true, reason: null }, steps: pickerSteps },
+    { name: 'picker-failed', models: { models: null, loading: false, reason: 'timeout' }, steps: pickerSteps },
+    { name: 'picker-outside', info: { model: 'claude-opus-4-1', runChoice: { model: 'claude-opus-4-1', effort: null } }, steps: pickerSteps },
+  ];
+  for (const p of picker) {
+    const one = { name: p.name, state: { ...thread(cosThread({ entries: finishedTurn, ...p.info })), ...(p.models ? { models: p.models } : {}) }, steps: p.steps };
+    scenes.push(one, { ...one, name: `${p.name}-960`, width: 960, height: 600 });
+  }
 
   scenes.push({
     name: 'toast',

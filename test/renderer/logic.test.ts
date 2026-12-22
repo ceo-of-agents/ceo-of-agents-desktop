@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthColor, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
-import { autoModeFallback, autoModeFallbackReason, chatEffortOptions, chatModelOptions, chatModelShown, chatModelTip, modelSourceNote, turnModelTip, chatEffortShown, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, modelOptions, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
+import { autoModeFallback, autoModeFallbackReason, modelSourceNote, turnModelTip, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
 
 const entry = (id: string, d: Date, kind: ThreadEntry['kind'] = 'user'): ThreadEntry => ({ id, kind, author: 'x', text: id, time: d.toISOString() });
 
@@ -236,7 +236,7 @@ describe('shorten and tabActivity', () => {
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
   permissionMode: 'default', permissionModeSource: 'default', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: [], seenModels: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, ...over,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, ...over,
 });
 
 describe('settings helpers', () => {
@@ -246,18 +246,10 @@ describe('settings helpers', () => {
     expect(affectsSessions({ model: null })).toBe(true);
     expect(affectsSessions({ autoPush: false })).toBe(false);
   });
-  it('model options: org.yaml first, the aliases that follow the latest, then the specific models', () => {
-    expect(modelOptions(settings()).map((o) => o.label)).toEqual(['Org default (Opus)', 'Opus (latest)', 'Sonnet (latest)', 'Haiku (latest)']);
-    expect(modelOptions(settings({ modelTiers: ['big', 'small'], orgYamlModel: null })).map((o) => o.label)).toEqual(['Org default (Claude Code default)', 'Big', 'Small']);
-    expect(modelOptions(settings({ model: 'custom-1' })).map((o) => o.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'custom-1']);
-    const o = modelOptions(settings({ model: 'claude-opus-5-5', seenModels: ['claude-sonnet-4-5-20250929', 'claude-opus-5-5'] }));
-    expect(o.map((x) => x.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'claude-opus-5-5', 'claude-sonnet-4-5-20250929']);
-    expect(o.slice(4).map((x) => x.label)).toEqual(['Opus 5.5', 'Sonnet 4.5']);
-  });
   it('the note under the model says "Pinned for this org" for a specific model', () => {
-    expect(modelSourceNote(settings({ model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override' }))).toBe('Pinned for this org: Opus 5.5');
-    expect(modelSourceNote(settings({ model: 'sonnet', cosModelSource: 'override' }))).toBe('Your choice for this org');
-    expect(modelSourceNote(settings())).toBe("The org's default");
+    expect(modelSourceNote(settings({ model: 'claude-opus-5-5', cosModel: 'claude-opus-5-5', cosModelSource: 'override' }), 'Opus 5.5')).toBe('Pinned for this org: Opus 5.5');
+    expect(modelSourceNote(settings({ model: 'sonnet', cosModelSource: 'override' }), 'Sonnet')).toBe('Your choice for this org');
+    expect(modelSourceNote(settings(), 'Opus')).toBe("The org's default");
   });
   it('run label', () => {
     expect(runLabel('opus', 'medium')).toBe('opus · effort medium');
@@ -267,52 +259,10 @@ describe('settings helpers', () => {
 });
 
 describe('chat picker helpers', () => {
-  it('model options: org default first, tiers, then the chat own custom value', () => {
-    expect(chatModelOptions({ defaultModel: 'opus' }).map((o) => o.label)).toEqual(['Org default (Opus)', 'Opus (latest)', 'Sonnet (latest)', 'Haiku (latest)']);
-    expect(chatModelOptions({ defaultModel: null, tiers: ['big'] }).map((o) => o.label)).toEqual(['Org default (Claude Code default)', 'Big']);
-    expect(chatModelOptions({ defaultModel: 'opus', current: 'custom-1' }).map((o) => o.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'custom-1']);
-  });
-  it('model options: aliases first, seen ids deduplicated, the current choice and the resolved id always present', () => {
-    const seen = ['claude-opus-5-5', 'claude-haiku-4-5', 'claude-opus-5-5'];
-    const o = chatModelOptions({ defaultModel: 'opus', seen, current: 'claude-sonnet-4-5-20250929', resolved: 'claude-opus-5-5' });
-    expect(o.map((x) => x.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'claude-sonnet-4-5-20250929', 'claude-opus-5-5', 'claude-haiku-4-5']);
-    expect(o.map((x) => x.label).slice(4)).toEqual(['Sonnet 4.5', 'Opus 5.5', 'Haiku 4.5']);
-    // a current choice that is already seen is not listed twice
-    expect(chatModelOptions({ defaultModel: 'opus', seen, current: 'claude-haiku-4-5' }).map((x) => x.value)).toEqual(['', 'opus', 'sonnet', 'haiku', 'claude-haiku-4-5', 'claude-opus-5-5']);
-  });
-  it('the org default option: "Org default (Opus)" for a tier, "Pinned for this org: Opus 5.5" for a pinned model', () => {
-    expect(chatModelOptions({ defaultModel: 'opus' })[0].label).toBe('Org default (Opus)');
-    expect(chatModelOptions({ defaultModel: 'claude-opus-5-5', defaultPinned: true })[0].label).toBe('Pinned for this org: Opus 5.5');
-    expect(chatModelOptions({ defaultModel: 'claude-opus-5-5' })[0].label).toBe('Org default (Opus 5.5)');
-  });
-  it('effort options: org default first, then every level', () => {
-    const o = chatEffortOptions('high');
-    expect(o[0]).toEqual({ value: '', label: 'Org default (High)' });
-    expect(o.map((x) => x.value)).toEqual(['', 'low', 'medium', 'high', 'xhigh', 'max']);
-    expect(chatEffortOptions('medium', true)[0]).toEqual({ value: '', label: 'Department default, from its agent file (Medium)' });
-  });
-  it('the footer reads "Model: Opus" and "Effort: High", also on the org default', () => {
-    expect(chatModelShown(null, 'opus')).toBe('Model: Opus');
-    expect(chatModelShown(undefined, 'opus')).toBe('Model: Opus');
-    expect(chatModelShown('haiku', 'opus')).toBe('Model: Haiku');
-    expect(chatModelShown(null, null)).toBe('Model: Claude Code default');
-  });
-  it('the footer shows the resolved model once the init is known, and only while it matches what the chat wants', () => {
-    expect(chatModelShown(null, 'opus', 'claude-opus-5-5')).toBe('Model: Opus 5.5');
-    expect(chatModelShown('opus', 'sonnet', 'claude-opus-5-5')).toBe('Model: Opus 5.5');
-    // the chat picked another tier: the running process is older, the pick shows
-    expect(chatModelShown('haiku', 'opus', 'claude-opus-5-5')).toBe('Model: Haiku');
-    expect(chatModelShown(null, null, 'claude-sonnet-4-5-20250929')).toBe('Model: Sonnet 4.5');
-    expect(chatModelShown('claude-opus-4-1', 'opus', 'claude-opus-5-5')).toBe('Model: Opus 4.1');
-    expect(chatModelShown(null, 'claude-opus-5-5')).toBe('Model: Opus 5.5');
-    expect(chatModelTip(null, 'opus', 'claude-opus-5-5')).toBe('claude-opus-5-5');
-    expect(chatModelTip(null, 'opus')).toBe('');
-    expect(chatModelTip('claude-opus-4-1', 'opus', 'claude-opus-5-5')).toBe('claude-opus-4-1');
+  it('the tooltip of a turn names its model', () => {
     expect(turnModelTip('claude-opus-5-5')).toBe('Model: Opus 5.5 (claude-opus-5-5)');
     expect(turnModelTip('weird-id')).toBe('Model: weird-id');
     expect(turnModelTip(undefined)).toBe('');
-    expect(chatEffortShown(null, 'high')).toBe('Effort: High');
-    expect(chatEffortShown('xhigh', 'high')).toBe('Effort: Extra high');
   });
   it('pending note only when a change waits', () => {
     expect(runPendingNote(undefined)).toBe('');

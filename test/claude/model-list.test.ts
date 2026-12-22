@@ -16,7 +16,8 @@ process.stdin.on('data', (c) => {
   const req = JSON.parse(buf.slice(0, buf.indexOf('\\n')));
   fs.writeFileSync(log, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), req, stdin: buf }));
   const s = JSON.parse(fs.readFileSync(script, 'utf8'));
-  for (const line of s.lines) process.stdout.write(line.replaceAll('$ID', req.request_id) + '\\n');
+  // One write: the reader stops this process at the response, so a line written after it could be lost.
+  process.stdout.write(s.lines.map((line) => line.replaceAll('$ID', req.request_id) + '\\n').join(''));
   if (s.exit !== undefined) process.exit(s.exit);
 });
 setInterval(() => {}, 1000);
@@ -27,6 +28,11 @@ const MODELS = [
   { value: 'large', displayName: 'Large 9', description: 'For hard work', resolvedModel: 'claude-large-9', supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
   { value: 'small', displayName: 'Small 9', overflow: true },
 ];
+// Each run starts a real Node process (some tests several), which takes seconds on a loaded computer. These are only the
+// limits of a hang: no passing test waits for them.
+const RUN_TIMEOUT_MS = 30_000;
+const TEST_TIMEOUT_MS = 120_000;
+
 const answer = (response: unknown, subtype = 'success', id = '$ID') => JSON.stringify({ type: 'control_response', response: { subtype, request_id: id, response } });
 
 let tmp: string;
@@ -42,12 +48,12 @@ function run(lines: string[], extra: { exit?: number } = {}, over: Partial<Model
     spawn: (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_SCRIPT: path.join(tmp, 'script.json'), FAKE_LOG: path.join(tmp, 'log.json') } }),
     claudePath: path.join(tmp, 'fake.js'),
     cwd: tmp,
-    timeoutMs: 10_000,
+    timeoutMs: RUN_TIMEOUT_MS,
     ...over,
   });
 }
 
-describe('runModelList', () => {
+describe('runModelList', { timeout: TEST_TIMEOUT_MS }, () => {
   it('sends only initialize, takes the matching response and stops the process', async () => {
     const system = JSON.stringify({ type: 'system', subtype: 'status' });
     const r = await run([system, 'not json', answer({ models: [] }, 'success', 'other'), answer({ models: MODELS, account: { email: 'x@example.com' } })]);

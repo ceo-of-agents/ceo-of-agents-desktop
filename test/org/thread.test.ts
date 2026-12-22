@@ -51,7 +51,6 @@ function setup(opts: { env?: Parameters<typeof fakeFactory>[1]; stored?: { sessi
     canStart: opts.canStart,
     emit: (e) => events.push(e),
     now: opts.now,
-    onModelSeen: opts.onModelSeen,
   };
   const th = new Thread(o);
   threads.push(th);
@@ -62,13 +61,11 @@ const user = (text: string) => ({ kind: 'user' as const, author: 'You', text });
 
 describe('Thread resolved model', () => {
   it('takes the model of the init message into the state and the assistant entries, and keeps it across restarts', async () => {
-    const seen: string[] = [];
-    const { th, events } = setup({ env: (n): Record<string, string> => (n === 0 ? { FAKE_MODEL: 'claude-opus-5-5' } : {}), onModelSeen: (m) => seen.push(m) });
+    const { th, events } = setup({ env: (n): Record<string, string> => (n === 0 ? { FAKE_MODEL: 'claude-opus-5-5' } : {}) });
     expect(th.state().resolvedModel).toBeNull();
     th.enqueue('one', 'user', user('one'));
     await idle(th);
     expect(th.state().resolvedModel).toBe('claude-opus-5-5');
-    expect(seen).toEqual(['claude-opus-5-5']);
     expect(events.some((e) => e.type === 'thread-state' && e.state.resolvedModel === 'claude-opus-5-5')).toBe(true);
     const a = th.info().entries.filter((e) => e.kind === 'assistant');
     expect(a.map((e) => e.model)).toEqual(['claude-opus-5-5']);
@@ -78,7 +75,6 @@ describe('Thread resolved model', () => {
     th.enqueue('two', 'user', user('two'));
     await idle(th);
     expect(th.state().resolvedModel).toBe('claude-opus-5-5');
-    expect(seen).toEqual(['claude-opus-5-5']);
   });
 
   it('a new init with another model replaces it', async () => {
@@ -962,8 +958,8 @@ describe('Thread activity', () => {
   });
 
   it('onTurnStart fires when a turn starts from idle, before its end', async () => {
-    const { th } = setup();
     const seen: string[] = [];
+    const { th } = setup();
     th.onTurnStart(() => seen.push('start'));
     th.onTurnEnd(() => seen.push('end'));
     th.enqueue('go', 'user', null);
