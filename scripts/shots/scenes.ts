@@ -3156,11 +3156,12 @@ export function buildScenes(): Scene[] {
   const claudeUpdate = (patch: Partial<ClaudeUpdateStatus> = {}): ClaudeUpdateStatus => ({ state: 'available', current: '2.1.354', latest: '2.1.356', native: true, command: 'claude update', checking: false, error: null, ...patch });
   const failedUpdate = claudeUpdate({ state: 'failed', error: 'the download did not finish', detail: 'Checking for updates to latest version...\nError: Failed to download the new version: network timeout' });
   const bySource = claudeUpdate({ native: false, command: 'brew upgrade claude-code' });
-  const manualTrigger = 'button[aria-label^="Update Claude Code."]';
+  const manualTrigger = '.ds-topbar__plugin button[aria-haspopup="dialog"]';
   const barScene = (name: string, status: ClaudeUpdateStatus, steps: Step[] = [{ wait: 800 }]) => scenes.push({ name, state: { ...base(cosThread({ entries: finishedTurn })), claudeUpdate: status }, steps });
   barScene('claude-update-available', claudeUpdate());
   barScene('claude-update-updating', claudeUpdate({ state: 'updating' }));
   barScene('claude-update-failed', failedUpdate);
+  barScene('claude-update-failed-tooltip', failedUpdate, [{ waitFor: '.ds-topbar__plugin button' }, { wait: 800 }, { focus: { selector: '.ds-topbar__plugin button' } }, { wait: 800 }]);
   barScene('claude-update-manual', bySource, [{ waitFor: manualTrigger }, { click: { selector: manualTrigger } }, { waitFor: '.ds-popover' }, { wait: 500 }]);
   barScene('claude-update-manual-npm', claudeUpdate({ native: false, command: 'npm install -g @anthropic-ai/claude-code@latest' }), [{ waitFor: manualTrigger }, { click: { selector: manualTrigger } }, { waitFor: '.ds-popover' }, { wait: 500 }]);
   const aboutScene = (name: string, status: ClaudeUpdateStatus, steps: Step[] = []) =>
