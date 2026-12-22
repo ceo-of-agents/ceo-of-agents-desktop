@@ -87,6 +87,12 @@ const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => 
 };
 const checkboxOf = (label: string) => Array.from(host.querySelectorAll<HTMLLabelElement>('label.ds-checkbox')).find((l) => l.textContent?.includes(label))!.querySelector<HTMLInputElement>('input')!;
 const sectionOf = (heading: string): HTMLElement | null => Array.from(host.querySelectorAll<HTMLElement>('section.ds-skill__section')).find((s) => s.querySelector('h2')?.textContent === heading) ?? null;
+/** The line "Copy in <org>" under a skill's row. */
+const lineOf = (name: string, title: string) => Array.from(rowOf(name).querySelectorAll<HTMLElement>('.ds-skills-copy')).find((l) => l.querySelector('.ds-skills-copy__title')?.textContent === title)!;
+const openCopy = async (name: string, org: string) => {
+  click(lineOf(name, `Copy in ${org}`).querySelector('.ds-skills-copy__main'));
+  await flush();
+};
 const openDetail = async (name: string, source?: string) => {
   click(rowOf(name, source).querySelector('.ds-skills-row__main'));
   await flush();
@@ -127,18 +133,17 @@ afterEach(() => {
 describe('the list', () => {
   it('shows every skill of every source with its source chip, check chip, fork markers and connections', async () => {
     await mount();
-    expect(rowNames()).toHaveLength(7);
-    expect(text()).toContain('7 skills');
+    expect(rowNames()).toHaveLength(6);
+    expect(text()).toContain('6 skills');
     const personal = rowOf('brand-review', 'Personal area');
     expect(personal.textContent).toContain('Personal area (your account)');
     expect(personal.textContent).toContain('Yours');
-    // connected to Lena in ACME: avatar stack with the accessible text, no colour-only cue
-    expect(personal.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Connected to Lena in ACME');
-    expect(personal.querySelector('.skills-stack-item')).toBeTruthy(); // the role avatars, not the org's tile
+    // the department is on the line of the copy it uses, not on the skill's row
+    expect(personal.querySelector('.ds-skills-row__head .ds-avatar, .skills-stack')).toBeNull();
     expect(personal.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Connect');
-    const copy = rowOf('brand-review', 'Org: ACME');
-    expect(copy.textContent).toContain('Adapted by this org');
-    expect(copy.textContent).toContain('The original changed');
+    const copy = lineOf('brand-review', 'Copy in ACME');
+    expect(copy.querySelector('button')?.getAttribute('aria-label')).toBe('Copy in ACME, The original changed, Adapted by this org, used by Lena');
+    expect(copy.querySelectorAll('.ds-skills-copy__user')).toHaveLength(1);
     const pdf = rowOf('pdf-tools');
     expect(pdf.textContent).toContain('Needs a check');
     expect(pdf.textContent).toContain('Not connected');
@@ -165,7 +170,7 @@ describe('the list', () => {
   it('rows are in a list, the name is the way in, and Enter or a click opens the detail', async () => {
     await mount();
     expect(host.querySelector('ul.ds-skills-list[aria-label="Skills"]')).toBeTruthy();
-    expect(host.querySelectorAll('.ds-skills-row:not([inert])').length).toBe(7);
+    expect(host.querySelectorAll('.ds-skills-row:not([inert])').length).toBe(6);
     click(rowOf('release-notes').querySelector('.ds-skills-row__main'));
     await flush();
     expect(host.querySelector('.ds-skill__title')?.textContent).toBe('release-notes');
@@ -182,13 +187,13 @@ describe('the list', () => {
     click(host.querySelector<HTMLInputElement>('input[name="connected"][type="radio"]:nth-of-type(1)') ?? null);
     const radios = Array.from(host.querySelectorAll<HTMLInputElement>('input[name="connected"]'));
     click(radios[1]); // connected somewhere
-    expect(rowNames().sort()).toEqual(['brand-review', 'brand-review']);
+    expect(rowNames()).toEqual(['brand-review']);
     click(radios[2]); // not connected yet
     expect(rowNames()).not.toContain('onboarding-guide');
     expect(rowNames()).toContain('release-notes');
     click(radios[0]);
     click(checkboxOf('Needs a check, the original changed or has a problem'));
-    expect(rowNames().sort()).toEqual(['brand-review', 'pdf-tools']); // the copy whose original changed, and the skill that needs a check
+    expect(rowNames().sort()).toEqual(['brand-review', 'pdf-tools']); // the skill whose copy's original changed, and the skill that needs a check
     const select = host.querySelector<HTMLSelectElement>('.ds-skills-area__toolbar select')!;
     act(() => {
       select.value = 'connected';
@@ -203,20 +208,20 @@ describe('the list', () => {
     click(checkboxOf('This computer'));
     expect(rowNames()).toHaveLength(1);
     click(buttonByText('Clear filters'));
-    expect(rowNames()).toHaveLength(7);
+    expect(rowNames()).toHaveLength(6);
     // the "Connected in" group lists each org with its roles as child checkboxes
     const group = Array.from(host.querySelectorAll('fieldset.ds-skills-area__group')).find((g) => g.querySelector('legend')?.textContent === 'Connected in')!;
     expect(group.textContent).toContain('Lena');
     expect(group.querySelectorAll('.ds-skills-area__option.is-child').length).toBeGreaterThan(0);
     click(Array.from(group.querySelectorAll<HTMLInputElement>('input')).find((i) => i.closest('label')?.textContent === 'Lena'));
-    expect(rowNames().sort()).toEqual(['brand-review', 'brand-review']);
+    expect(rowNames()).toEqual(['brand-review']);
   });
   it('empty states: no match, every skill connected, empty personal area, a source that could not be read', async () => {
     await mount();
     typeInto(host.querySelector<HTMLInputElement>('input[type="search"]')!, 'zzz');
     expect(text()).toContain('No skill matches. Try other words or clear the filters.');
     click(buttonByText('Clear filters'));
-    expect(rowNames()).toHaveLength(7);
+    expect(rowNames()).toHaveLength(6);
 
     act(() => root.unmount());
     root = createRoot(host);
@@ -332,7 +337,7 @@ describe('the detail', () => {
   });
   it('an org copy shows its origin and fork state', async () => {
     await mount();
-    await openDetail('brand-review', 'Org: ACME');
+    await openCopy('brand-review', 'ACME');
     expect(text()).toContain('Copied from Personal area on 1 December 2026');
     expect(text()).toContain('The original changed');
     expect(text()).toContain('Adapted by this org');
@@ -431,7 +436,7 @@ describe('the detail', () => {
   });
   it('Disconnect is one click with no confirm and an Undo; the last disconnect says the copy was kept as a draft; Undo puts it back', async () => {
     await mount();
-    await openDetail('brand-review', 'Org: ACME');
+    await openCopy('brand-review', 'ACME');
     click(host.querySelector('button[aria-label="Disconnect from Lena in ACME"]'));
     await flush();
     expect(document.querySelector('.ds-dialog')).toBeNull(); // no confirm
@@ -448,7 +453,7 @@ describe('the detail', () => {
   it('when other roles still use the copy, the toast names the role and Undo only connects again', async () => {
     coa.disconnectSkill.mockResolvedValueOnce({ ok: true, ref: 'org/brand-review', removed: true, movedToDraft: null, draftExists: false, agentFile: 'updated' });
     await mount();
-    await openDetail('brand-review', 'Org: ACME');
+    await openCopy('brand-review', 'ACME');
     click(host.querySelector('button[aria-label="Disconnect from Lena in ACME"]'));
     await flush();
     expect(notify.mock.calls[0][0]).toBe('Disconnected brand-review from Lena in ACME.');
@@ -486,7 +491,7 @@ describe('the detail', () => {
   });
   it('the actions of an org skill keep their order: Edit first, then Connect as the one filled button', async () => {
     await mount();
-    await openDetail('brand-review', 'Org: ACME');
+    await openCopy('brand-review', 'ACME');
     const labels = Array.from(host.querySelectorAll('.ds-skill__actions button')).map((b) => b.textContent);
     expect(labels.slice(0, 2)).toEqual(['Edit', 'Connect']);
     expect(host.querySelector('.ds-skill__actions .ds-button--primary')?.textContent).toBe('Connect');

@@ -110,20 +110,32 @@ function originRefOf(source: SkillSource, skill: SkillView, folder: string): str
   return source.kind === 'org' ? `org/${source.orgId ?? ''}/${folder}` : skill.ref;
 }
 
+/** `ref` and the references of the org copies made from it, copies of copies too: what an origin record of any of its copies can name. */
+function copyRefs(ref: string, orgs: readonly OrgData[]): Set<string> {
+  const refs = new Set([ref]);
+  // A Set hands out what is added while it is read, so copies that name each other end the walk.
+  for (const at of refs) {
+    for (const org of orgs) for (const c of org.skills?.copies ?? []) if (c.origin.ref === at) refs.add(`org/${org.id}/${c.name}`);
+  }
+  return refs;
+}
+
 function connectionsOf(source: SkillSource, skill: SkillView, folder: string, orgs: readonly OrgData[]): { connections: Connection[]; madeCopies: SkillItem['madeCopies'] } {
   const connections: Connection[] = [];
   const madeCopies: SkillItem['madeCopies'] = [];
   if (source.kind === 'system' || source.kind === 'org-draft') return { connections, madeCopies };
   const origin = originRefOf(source, skill, folder);
+  const origins = copyRefs(origin, orgs);
   for (const org of orgs) {
     const info = org.skills;
     if (!info) continue;
-    for (const c of info.copies) if (c.origin.ref === origin) madeCopies.push({ orgId: org.id, copy: c });
+    // A skill in a loop of copies is not a copy of itself.
+    for (const c of info.copies) if (origins.has(c.origin.ref) && `org/${org.id}/${c.name}` !== origin) madeCopies.push({ orgId: org.id, copy: c });
     for (const role of info.roles) {
       for (const a of role.skills) {
         const own_ = source.kind === 'org' && source.orgId === org.id && a.ref === `org/${folder}`;
         const plugin = source.kind === 'plugin' && a.ref === skill.ref;
-        const fromHere = a.origin?.ref === origin;
+        const fromHere = !!a.origin && origins.has(a.origin.ref);
         if (own_ || plugin || fromHere) connections.push({ orgId: org.id, roleId: role.roleId, ref: a.ref, copyName: a.kind === 'org' ? a.name : null, fork: a.fork, needsTools: a.needsTools });
       }
     }
@@ -260,47 +272,6 @@ export function matchesQuery(item: Pick<SkillItem, 'skill'>, query: string): boo
   if (words.length === 0) return true;
   const hay = `${item.skill.name} ${item.skill.description} ${item.skill.whenToUse ?? ''}`.toLowerCase();
   return words.every((w) => hay.includes(w));
-}
-
-/** Connected in some org or role: any ticked org or role holds a connection (a role ticked implies its org is not needed). */
-function connectedInSelection(item: SkillItem, f: SkillFilters): boolean {
-  if (f.orgs.length === 0 && f.roles.length === 0) return item.connections.length > 0;
-  return item.connections.some((c) => f.orgs.includes(c.orgId) || f.roles.includes(roleKey(c.orgId, c.roleId)));
-}
-
-export function matchesFilters(item: SkillItem, f: SkillFilters, query: string): boolean {
-  if (!matchesQuery(item, query)) return false;
-  if (f.groups.length > 0 && !f.groups.includes(sourceGroup(item.source))) return false;
-  if (f.connected === 'none' && item.connections.length > 0) return false;
-  if (f.connected === 'none' && !isConnectable(item.source)) return false;
-  if (f.connected === 'some' && !connectedInSelection(item, f)) return false;
-  if (f.connected === 'any' && (f.orgs.length > 0 || f.roles.length > 0) && !connectedInSelection(item, f)) return false;
-  if (f.needsYou && !needsYou(item)) return false;
-  return true;
-}
-
-export function sortItems(items: readonly SkillItem[], sort: SortKey): SkillItem[] {
-  const byName = (a: SkillItem, b: SkillItem): number => a.skill.name.localeCompare(b.skill.name) || a.source.id.localeCompare(b.source.id);
-  const list = [...items];
-  if (sort === 'name') return list.sort(byName);
-  if (sort === 'recent') {
-    const time = (i: SkillItem): number => {
-      const n = Date.parse(i.skill.updatedAt ?? '');
-      return Number.isFinite(n) ? n : -Infinity;
-    };
-    return list.sort((a, b) => (time(b) === time(a) ? byName(a, b) : time(b) > time(a) ? 1 : -1));
-  }
-  return list.sort((a, b) => b.connections.length - a.connections.length || byName(a, b));
-}
-
-/** How many skills each source group holds (the numbers next to the Source checkboxes). */
-export function groupCounts(items: readonly SkillItem[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const i of items) {
-    const g = sourceGroup(i.source);
-    out[g] = (out[g] ?? 0) + 1;
-  }
-  return out;
 }
 
 export const countLine = (n: number): string => tn('skills.count', n);
@@ -506,14 +477,16 @@ export const groupConnections = (g: SkillGroup): Connection[] => [...g.rowConnec
 
 export const groupNeedsYou = (g: SkillGroup): boolean => groupMembers(g).some(needsYou);
 
-/** `matchesFilters` for a group: each choice is met by the original or by any copy, and the group then shows whole. */
+/** Search and filters: each choice is met by the original or by any copy, and the group then shows whole. */
 export function groupMatchesFilters(g: SkillGroup, f: SkillFilters, query: string): boolean {
   const members = groupMembers(g);
   if (!members.some((m) => matchesQuery(m, query))) return false;
   if (f.groups.length > 0 && !members.some((m) => f.groups.includes(sourceGroup(m.source)))) return false;
   const used = groupConnections(g);
   if (f.connected === 'none') {
-    if (used.length > 0 || !members.some((m) => isConnectable(m.source))) return false;
+    // A role can point at a copy that could not be read: there is no line for it, and the skill is still not "not connected".
+    const unread = g.head.kind === 'item' && g.head.item.connections.length > 0;
+    if (used.length > 0 || unread || !members.some((m) => isConnectable(m.source))) return false;
   } else {
     const picked = f.orgs.length > 0 || f.roles.length > 0;
     if (picked && !used.some((c) => f.orgs.includes(c.orgId) || f.roles.includes(roleKey(c.orgId, c.roleId)))) return false;
