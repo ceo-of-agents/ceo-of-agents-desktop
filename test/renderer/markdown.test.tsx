@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from '../../src/renderer/Markdown';
-import { MAX_STRIP, imageText, linkTitle, safeHref, stripMarkdown } from '../../src/renderer/markdown-safety';
+import { MAX_STRIP, imageText, linkTitle, plainLines, safeHref, stripMarkdown } from '../../src/renderer/markdown-safety';
 
 describe('safeHref', () => {
   it('accepts https only', () => {
@@ -81,5 +81,18 @@ describe('stripMarkdown cap', () => {
     for (const bad of ['*'.repeat(100000), '['.repeat(100000), '_*'.repeat(50000), '**a '.repeat(25000)]) {
       expect(stripMarkdown(bad).length).toBeLessThanOrEqual(MAX_STRIP);
     }
+  });
+});
+
+describe('plainLines (a whole message quoted)', () => {
+  it('keeps the lines and takes the markers off lists, links, headings and tables', () => {
+    expect(plainLines('## Plan\n\n1. **one** step\n- see [the page](https://example.com)\n\n| Plan | Price |\n|---|---|\n| Beta | flat |')).toBe(
+      'Plan\n\none step\nsee the page\n\nPlan | Price\nBeta | flat',
+    );
+  });
+  it('leaves code as written, fenced or between backticks, and does not damage plain words', () => {
+    expect(plainLines('Run `__init__`:\n```\n# not a **heading**\n  indented\n```\na * b * c and snake_case_name')).toBe(
+      'Run __init__:\n# not a **heading**\n  indented\na * b * c and snake_case_name',
+    );
   });
 });
