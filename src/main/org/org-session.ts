@@ -32,7 +32,7 @@ import { DispatchTracker } from './dispatches';
 import { saveTurnFor } from './unsaved-records';
 import type { RunningItem } from './run-guard';
 import { ThreadRunStore, resolveRun } from './thread-run';
-import { EFFORTS, isModel } from '../settings';
+import { DEFAULTS, EFFORTS, isModel } from '../settings';
 import { changedSince, findInboxNote, inboxSnapshot, noteTitle, ownInboxNote, ownsNote, turnWrittenNotes, writtenSince, type NoteOwner } from './handoff';
 import { readInboxNotes, type InboxNote } from '../hq/inbox';
 import { t } from '../../shared/strings';
@@ -90,7 +90,7 @@ export interface OrgSessionDeps {
   onRateLimit?: (info: RateLimitInfo) => void;
   /** Inactivity in ms after which the chief of staff starts a new session (0: never; default 30 minutes). */
   newSessionAfterMs?: () => number;
-  /** Context size (tokens) at which the chief of staff continues in a new session (0: never; default 100000). */
+  /** Context size (tokens) at which the chief of staff continues in a new session (0: never; default `DEFAULTS.renewSessionAtTokens`). */
   renewSessionAtTokens?: () => number;
   /** How long a hand-over waits for a department's background work to write its note before it gives up, in ms (default 5 minutes; tests). */
   handoverWaitMs?: number;
@@ -221,8 +221,9 @@ export class OrgSession {
         clear: () => this.sessions.set('cos', '', ''),
       },
       // The thread stays one thread, the Claude Code session behind it is not resumed across runs.
-      fresh: { idleMs: () => this.deps.newSessionAfterMs?.() ?? 30 * 60_000, sizeTokens: () => this.deps.renewSessionAtTokens?.() ?? 100_000 },
+      fresh: { idleMs: () => this.deps.newSessionAfterMs?.() ?? 30 * 60_000, sizeTokens: () => this.deps.renewSessionAtTokens?.() ?? DEFAULTS.renewSessionAtTokens },
       beforeRenew: () => saveTurnFor(this.hqPath),
+      attachments: (e) => this.storedAttachments(e),
       canStart: deps.canStart,
       runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.inboxHeldCount() }),
       onModelSeen: (m) => this.deps.seenModels?.add(m),
@@ -412,6 +413,34 @@ export class OrgSession {
     const inline = inlinePdfIndexes(files);
     const documents: DocumentAttachment[] = files.flatMap((f, i) => (inline.has(i) ? [{ title: placed[i].ref.name, data: Buffer.from(f.data.buffer, f.data.byteOffset, f.data.byteLength).toString('base64') }] : []));
     th.enqueue(text, 'user', { kind: 'user', author: t('you'), text }, tag, images.length ? { send: images, refs } : undefined, placed.length ? { refs: placed.map((p) => p.ref), wire: messageWithFiles(text, placed.map((p, i) => ({ ref: p.ref, path: p.path, inline: inline.has(i) }))), documents } : undefined);
+  }
+
+  /** The button under a "context full" error of a chat (see `Thread.continueAfterFull`). */
+  continueAfterFull(threadId: ThreadId, entryId: string): string | null {
+    return this.thread(threadId)?.continueAfterFull(entryId) ?? null;
+  }
+
+  /** What `send` gave Claude Code besides the text, read back from the stores; null when a copy is gone. */
+  private storedAttachments(entry: ThreadEntry): { images?: ImageAttachment[]; documents?: DocumentAttachment[] } | null {
+    const images: ImageAttachment[] = [];
+    for (const ref of entry.images ?? []) {
+      const url = this.images.get(ref.id);
+      if (!url) return null;
+      images.push({ mediaType: ref.mediaType as ImageAttachment['mediaType'], data: url.slice(url.indexOf(',') + 1) });
+    }
+    const files: FileAttachment[] = [];
+    for (const ref of entry.files ?? []) {
+      const target = this.attachedFilePath(ref);
+      if (!target) return null;
+      try {
+        files.push({ name: ref.name, mediaType: ref.kind === 'pdf' ? 'application/pdf' : '', data: fs.readFileSync(target) });
+      } catch {
+        return null;
+      }
+    }
+    const inline = inlinePdfIndexes(files);
+    const documents = files.flatMap((f, i) => (inline.has(i) ? [{ title: f.name, data: Buffer.from(f.data).toString('base64') }] : []));
+    return { ...(images.length ? { images } : {}), ...(documents.length ? { documents } : {}) };
   }
 
   /** The chief of staff thread's entries (the whole log, read only). */
@@ -840,6 +869,7 @@ export class OrgSession {
       cwd: this.hqPath,
       logFile: path.join(this.dataDir, 'tabs', `${tabId}.jsonl`),
       makeSession: (resumeId) => this.makeSession(key, resumeId, rec.agent),
+      attachments: (e) => this.storedAttachments(e),
       beforeStart: this.deps.pluginReady,
       sessions: {
         get: () => this.sessions.get(key),
@@ -959,7 +989,7 @@ export class OrgSession {
 
   /** The mid-turn compaction env for the org's current `renewSessionAtTokens` (see `compactWindowEnv`). */
   private compactEnv(): Record<string, string> {
-    return compactWindowEnv(this.deps.renewSessionAtTokens?.() ?? 100_000, process.env);
+    return compactWindowEnv(this.deps.renewSessionAtTokens?.() ?? DEFAULTS.renewSessionAtTokens, process.env);
   }
 
   /** `--agents` JSON for a user-level agent: its definition plus the role's assigned skills (and `Skill` disallowed in "Only assigned"). Null for the chief of staff and for an agent that has an hq file. */

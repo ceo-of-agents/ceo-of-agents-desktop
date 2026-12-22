@@ -11,7 +11,8 @@ import { t } from '../../shared/strings';
 import { HANDOFF_TAG } from '../../shared/org-chart-live';
 import { formatDuration } from '../../shared/duration';
 import { limitReachedText, type RateLimitInfo } from '../../shared/usage';
-import { continuationText, recentMessages, type RecentMessage } from './continuation';
+import { continuationText, cutRecent, recentMessages, type RecentMessage } from './continuation';
+import { isContextFullText } from '../claude/result-outcome';
 import { describeDetail, describeTool, isAppTool } from '../claude/activity';
 
 export type QueueKind = 'user' | 'handoff';
@@ -26,7 +27,7 @@ interface QueueItem {
   wire?: string;
   /** First message of a continued new session: the last messages of the chat, put before it in `wire` (see `continuation.ts`). */
   recent?: RecentMessage[];
-  /** The save turn before the renewal was already asked for (it runs at most once per renewal). */
+  /** The save turn before the renewal was already asked for (it runs at most once per renewal), or must not run. */
   saveAsked?: boolean;
   /** The id of the thread entry shown for this message (absent when it shows nothing): a reply records it in `answers`. */
   entryId?: string;
@@ -53,6 +54,8 @@ export interface TurnResult {
   text: string;
   isError: boolean;
   resultText: string;
+  /** See ClaudeSession `TurnEnd.contextFull`. */
+  contextFull?: string;
   /** The turn stopped on a usage limit (see ClaudeSession `TurnEnd.limit`). */
   limit?: LimitStop;
   /** See ClaudeSession `TurnEnd.stopped`. */
@@ -92,6 +95,16 @@ export function finishSteps(steps: TurnStep[], endMs: number, failed: boolean): 
   });
 }
 
+/** True when the latest talk of the chat is a "context full" error: no message, reply or new session came after it. */
+function openFullStop(entries: ThreadEntry[]): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e.kind === 'error' && e.action === 'continue') return true;
+    if (e.kind === 'user' || e.kind === 'assistant' || e.kind === 'handoff' || e.kind === 'session') return false;
+  }
+  return false;
+}
+
 /** The longest the save turn before a renewal may take (ms); then the renewal goes on without it. */
 export const SAVE_TURN_TIMEOUT_MS = 180_000;
 
@@ -126,6 +139,8 @@ export interface ThreadOptions {
    * run first in the session that is about to end (to save unsaved work), or null for none. It must not throw; a rejection counts as null.
    */
   beforeRenew?: () => Promise<string | null>;
+  /** The stored images and PDF documents of an entry, to send it again; null when a stored copy of an attachment is gone. */
+  attachments?: (entry: ThreadEntry) => { images?: ImageAttachment[]; documents?: DocumentAttachment[] } | null;
   /** Returns a reason when sessions may not start (for example an unsupported Claude Code). */
   canStart?: () => string | null;
   emit: (e: AppEvent) => void;
@@ -166,7 +181,7 @@ export class Thread {
   speaker: string;
   private readonly log: ThreadLog;
   /** The messages sent (or about to be) and not answered yet, in order; `uuid` is null until the session has them. */
-  private readonly unanswered: Array<{ item: QueueItem; uuid: string | null; entryId?: string; shownText?: string }> = [];
+  private readonly unanswered: Array<{ item: QueueItem; uuid: string | null; entryId?: string; shownText?: string; /** What was written, without the recent messages of a continued session: sent again if the context fills up. */ base?: string }> = [];
   /** Entry ids of the messages withdrawn in this run (shown as withdrawn, never as waiting). */
   private readonly withdrawn = new Set<string>();
   /** When the user stopped the step to withdraw queued messages (ms): the error result that ends that turn is not shown as a failure. */
@@ -215,6 +230,8 @@ export class Thread {
   private sessionTurns = 0;
   /** A new session was held back for background work and the thread has said so (reset when it starts). */
   private newSessionHeldNoted = false;
+  /** The live session stopped on a full context: the next message renews it, with no save turn (it would stop the same way). */
+  private sessionFull = false;
   /** The recent messages of a continued session whose first message was dropped unsent: the next one carries them. */
   private carriedRecent: RecentMessage[] | undefined;
   /** The save turn before a renewal is running: its text, tools and steps are not shown and not counted for the message. */
@@ -419,7 +436,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -434,9 +451,10 @@ export class Thread {
    */
   enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
-    const recent = this.decideFresh() ?? this.takeCarried();
+    const renewal = this.decideFresh();
+    const recent = renewal.recent ?? this.takeCarried();
     const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}) }) : null;
-    this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
+    this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();
   }
@@ -448,8 +466,9 @@ export class Thread {
    */
   enqueueChecked(tag: string, prepare: () => CheckedMessage | null): void {
     if (this.disposed) return;
-    const recent = this.decideFresh() ?? this.takeCarried();
-    this.unanswered.push({ item: { text: '', kind: 'user', tag, prepare, ...(recent ? { recent } : {}) }, uuid: null });
+    const renewal = this.decideFresh();
+    const recent = renewal.recent ?? this.takeCarried();
+    this.unanswered.push({ item: { text: '', kind: 'user', tag, prepare, ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null });
     this.emitState();
     void this.flush();
   }
@@ -497,28 +516,72 @@ export class Thread {
    * Decides, for a message about to be sent from idle (nothing unanswered, sessions may start), whether it starts
    * a new session. A message sent while others are unanswered continues the session they run in. Background work in the live
    * process holds the new session back: it starts with the first message from idle after that work has ended.
-   * The reasons of `freshDue` give a normal new session; only when none is due, a context that reached the size limit
-   * gives a continued one. Returns the recent messages to put before the message (continued session), else undefined.
+   * The reasons of `freshDue` give a normal new session; only when none is due, a context that reached the size limit, or
+   * a session that stopped on a full context (`full`, any chat), gives a continued one. `recent`: the messages to put
+   * before the message (continued session).
    */
-  private decideFresh(): RecentMessage[] | undefined {
-    if (!this.o.fresh || this.unanswered.length > 0 || (this.o.canStart?.() ?? null) !== null) return undefined;
-    const normal = this.freshDue();
-    if (!normal && !this.renewForSize) return undefined;
+  private decideFresh(): { recent?: RecentMessage[]; full?: boolean } {
+    if (this.unanswered.length > 0 || (this.o.canStart?.() ?? null) !== null) return {};
+    const entries = this.log.readAll();
+    const full = this.sessionFull || openFullStop(entries);
+    if (!this.o.fresh && !full) return {};
+    const normal = !!this.o.fresh && this.freshDue();
+    if (!normal && !this.renewForSize && !full) return {};
     if (this.session && this.o.holdRestart?.(normal ? 'normal' : 'continued')) {
       if (normal) this.newSessionRequested = true;
       if (!this.newSessionHeldNoted) {
         this.newSessionHeldNoted = true;
         this.append('system', '', t('thread.newSessionHeld'));
       }
-      return undefined;
+      return {};
     }
-    const recent = normal ? undefined : recentMessages(this.log.readAll());
+    const recent = normal ? undefined : recentMessages(entries);
+    this.renew(!normal);
+    return { recent: recent && full ? cutRecent(recent) : recent, full };
+  }
+
+  /** The next message goes to a new Claude Code session: the divider shows it in the chat, which stays the same chat. */
+  private renew(continued: boolean): void {
     this.freshNext = true;
     this.newSessionRequested = false;
     this.renewForSize = false;
+    this.sessionFull = false;
     this.newSessionHeldNoted = false;
-    this.appendDivider(!normal);
-    return recent;
+    // A chat that resumes its stored session (a department) forgets it.
+    if (!this.o.fresh) this.o.sessions?.clear();
+    this.appendDivider(continued);
+  }
+
+  /**
+   * The button under a "context full" error: a renewed session behind the same chat gets the request that stopped, once.
+   * The entry must still be the last of the log, so a second click (or one after a restart) finds nothing to do. No save
+   * turn: it would run in the full session. Null: sent, or nothing to do. A string: why nothing was sent.
+   */
+  continueAfterFull(entryId: string): string | null {
+    if (this.disposed || this.busy) return null;
+    const entries = this.log.readAll();
+    const last = entries[entries.length - 1];
+    if (!last || last.id !== entryId || last.action !== 'continue' || !last.retry) return null;
+    const { of, wire, tag } = last.retry;
+    const at = entries.findIndex((e) => e.id === of);
+    const request = entries[at];
+    if (!request) return null;
+    const reason = this.o.canStart?.() ?? null;
+    if (reason) return reason;
+    if (this.session && this.o.holdRestart?.('continued')) return t('thread.contextFull.held');
+    const attached = request.images?.length || request.files?.length ? (this.o.attachments?.(request) ?? null) : {};
+    if (!attached) return t('thread.contextFull.attachmentGone');
+    const recent = cutRecent(recentMessages(entries.slice(0, at)));
+    this.renew(true);
+    this.unanswered.push({
+      item: { text: request.text, kind: request.kind === 'handoff' ? 'handoff' : 'user', tag, wire, ...attached, recent, saveAsked: true, entryId: request.id },
+      uuid: null,
+      entryId: request.id,
+      ...(request.kind === 'user' ? { shownText: request.text } : {}),
+    });
+    this.emitState();
+    void this.flush();
+    return null;
   }
 
   /** The divider "New session" (or "New session (continued)"): its label is built by the renderer from the entry's time. It belongs to no session. */
@@ -632,7 +695,7 @@ export class Thread {
   }
 
   /** Sends one message. Returns false when the loop must stop (disposed, or the thread was stopped meanwhile). */
-  private async writeOne(entry: { item: QueueItem; uuid: string | null; entryId?: string; shownText?: string }): Promise<boolean> {
+  private async writeOne(entry: { item: QueueItem; uuid: string | null; entryId?: string; shownText?: string; base?: string }): Promise<boolean> {
     const next = entry.item;
     const reason = this.o.canStart?.() ?? null;
     if (reason) {
@@ -652,6 +715,7 @@ export class Thread {
     };
     // The first message of a continued session: the marker and the last messages of the chat go before it (and before the "!" output).
     const addRecent = () => {
+      entry.base = next.wire ?? next.text;
       if (next.recent) next.wire = continuationText(next.recent, next.wire ?? next.text);
     };
     // A checked message gets its text only right before it is written.
@@ -813,6 +877,7 @@ export class Thread {
       this.freshNext = false;
       this.currentSessionId = null;
       this.renewForSize = false;
+      this.sessionFull = false;
       this.sessionTurns = 0;
       if (this.session) await this.stopSession();
       if (this.disposed) return;
@@ -924,8 +989,10 @@ export class Thread {
       if (this.session !== s || this.disposed) return;
       this.lastActive = this.now();
       this.streaming = '';
-      this.append('assistant', this.speaker, a.text);
-      if (!this.busy) this.o.onIdleAside?.();
+      if (a.text) this.append('assistant', this.speaker, a.text);
+      // A turn of Claude Code's own that filled the context: nothing of the user's to send again, so no button.
+      if (a.contextFull) this.appendContextFull(a.contextFull);
+      else if (!this.busy) this.o.onIdleAside?.();
     });
     // The context size after a result (a turn's end or an aside). The first result of a session never counts as a trigger.
     s.on('context', (tokens: number) => {
@@ -973,6 +1040,12 @@ export class Thread {
       if (this.session === s || this.stopping === s) this.o.onSessionExit?.();
       if (this.session === s) this.session = null;
     });
+  }
+
+  /** The context is full: plain words, Claude Code's text behind a detail, and the button when there is a request to send again. */
+  private appendContextFull(detail: string, retry?: ThreadEntry['retry']): void {
+    this.sessionFull = true;
+    this.append('error', '', t('thread.contextFull'), { detail, ...(retry ? { action: 'continue' as const, retry } : {}) });
   }
 
   /** The first text after the last step ends it, when no tool result said so before. */
@@ -1036,7 +1109,15 @@ export class Thread {
     }
     const answers = answered.map((u) => u.item.entryId).filter((id): id is string => id !== undefined);
     if (r.text) this.append('assistant', this.speaker, r.text, answers.length > 0 ? { answers } : undefined);
-    if (r.isError && r.limit) {
+    // A turn that worked shows the session still has room.
+    if (!r.isError) this.sessionFull = false;
+    const stderrLine = r.isError ? (s.lastStderr.trim().split('\n').find(isContextFullText) ?? null) : null;
+    const contextFull = r.contextFull ?? (r.isError && isContextFullText(r.resultText) ? r.resultText : stderrLine);
+    if (contextFull) {
+      // The request to send again: the last shown message of this turn. A hand-over has its own way back.
+      const last = [...answered].reverse().find((u) => u.item.entryId && u.item.tag !== 'handover');
+      this.appendContextFull(contextFull, last ? { of: last.item.entryId as string, wire: last.base ?? last.item.wire ?? last.item.text, ...(last.item.tag ? { tag: last.item.tag } : {}) } : undefined);
+    } else if (r.isError && r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()));
     } else if (r.isError && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000) {

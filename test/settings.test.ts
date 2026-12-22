@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveSettings, SettingsStore, userSettingsFile, type ResolveInput } from '../src/main/settings';
 import { toRulePath } from '../src/main/claude/rules';
 
-const input = (over: Partial<ResolveInput> = {}): ResolveInput => ({ hqLocal: {}, hq: {}, user: {}, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 100000, orgYamlModel: null, modelTiers: [], ...over });
+const input = (over: Partial<ResolveInput> = {}): ResolveInput => ({ hqLocal: {}, hq: {}, user: {}, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, orgYamlModel: null, modelTiers: [], ...over });
 
 describe('resolveSettings', () => {
   it('an explicit default mode in the hq local settings still wins (the off switch for auto mode)', () => {
@@ -162,15 +162,15 @@ describe('SettingsStore', () => {
     expect(fs.existsSync(localFile(a))).toBe(false);
   });
 
-  it('keeps the renew-at-tokens limit per org in the app file: default 100000, written and read back, 0 accepted, invalid values ignored', () => {
+  it('keeps the renew-at-tokens limit per org in the app file: default 150000, written and read back, 0 accepted, invalid values ignored', () => {
     const a = mkHq('a');
     const b = mkHq('b');
     const st = store();
-    expect(st.renewSessionAtTokens('a')).toBe(100000);
-    expect(st.get('a', a).renewSessionAtTokens).toBe(100000);
+    expect(st.renewSessionAtTokens('a')).toBe(150000);
+    expect(st.get('a', a).renewSessionAtTokens).toBe(150000);
     expect(st.set('a', a, { renewSessionAtTokens: 200000 }).renewSessionAtTokens).toBe(200000);
     expect(store().renewSessionAtTokens('a')).toBe(200000);
-    expect(st.renewSessionAtTokens('b')).toBe(100000);
+    expect(st.renewSessionAtTokens('b')).toBe(150000);
     expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ renewSessionAtTokens: 200000 });
     for (const bad of [7, -1, 60000, 1.5, '100000', null, NaN]) st.set('a', a, { renewSessionAtTokens: bad as never });
     expect(st.renewSessionAtTokens('a')).toBe(200000);
@@ -181,9 +181,16 @@ describe('SettingsStore', () => {
     expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ renewSessionAtTokens: 0, newSessionAfterMinutes: 60 });
     fs.mkdirSync(path.join(data, 'orgs', 'b'), { recursive: true });
     fs.writeFileSync(path.join(data, 'orgs', 'b', 'settings.json'), JSON.stringify({ renewSessionAtTokens: 99 }));
-    expect(st.get('b', b).renewSessionAtTokens).toBe(100000);
-    expect(resolveSettings(input({ renewSessionAtTokens: 12 }))).toMatchObject({ renewSessionAtTokens: 100000 });
+    expect(st.get('b', b).renewSessionAtTokens).toBe(150000);
+    expect(resolveSettings(input({ renewSessionAtTokens: 12 }))).toMatchObject({ renewSessionAtTokens: 150000 });
     expect(fs.existsSync(localFile(a))).toBe(false);
+    // A value the user saved stays, also the old default.
+    st.set('a', a, { renewSessionAtTokens: 100000 });
+    expect(store().renewSessionAtTokens('a')).toBe(100000);
+    expect(store().get('a', a).renewSessionAtTokens).toBe(100000);
+    // Saving another setting does not write the limit: an org that never chose keeps following the default.
+    st.set('c', b, { newSessionAfterMinutes: 60 });
+    expect(readJson(path.join(data, 'orgs', 'c', 'settings.json'))).toEqual({ newSessionAfterMinutes: 60 });
   });
 
   it('keeps the dismissed chapter backfill offer per org in the app file, next to the other app settings', () => {

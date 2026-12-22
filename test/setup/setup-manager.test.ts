@@ -15,6 +15,7 @@ import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState }
 import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
 import { FAKE_ORG, waitFor } from '../org/helpers';
+import { t } from '../../src/shared/strings';
 
 vi.mock('electron', () => ({ dialog: {}, app: {} }));
 
@@ -539,5 +540,19 @@ describe('sweepAnswersDirs', () => {
   });
   it('never throws for a missing temp folder', () => {
     expect(sweepAnswersDirs(path.join(root, 'nope'), Date.now())).toBe(0);
+  });
+});
+
+describe('a setup that stops on a full context', () => {
+  it('says so in plain words and keeps the raw text apart', async () => {
+    process.env.FAKE_FULL = JSON.stringify({ on: 'init-fleet', form: 'both' });
+    try {
+      await manager.start(answers(), folder);
+      await vi.waitFor(() => expect(states().at(-1)?.error).toBeTruthy(), { timeout: 10_000 });
+      expect(states().at(-1)?.error).toBe(t('setup.contextFull'));
+      expect(states().at(-1)?.errorDetail).toContain('Autocompact is thrashing');
+    } finally {
+      delete process.env.FAKE_FULL;
+    }
   });
 });

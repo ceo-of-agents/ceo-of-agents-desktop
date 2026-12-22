@@ -440,7 +440,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     if (phase === 'done') {
       main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg, orgId: newOrgId } : undefined} />;
     } else if (phase === 'failed') {
-      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={setupState?.answersFile ?? ''} folder={stepFolder} steps={runSteps(thread)} canRetry={folderUntouched(facts)} onRetry={() => void retry()} onBack={() => void backToSummary()} />;
+      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={setupState?.answersFile ?? ''} folder={stepFolder} steps={[...runSteps(thread), ...(setupState?.errorDetail ? [setupState.errorDetail] : [])]} canRetry={!setupState?.errorDetail && folderUntouched(facts)} onRetry={() => void retry()} onBack={() => void backToSummary()} />;
     } else {
       main = <RunView name={name} phase={phase} startedAt={run.startedAt} facts={facts} thread={thread} message={last} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />;
     }

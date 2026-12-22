@@ -65,6 +65,8 @@ interface Run {
   sessionId: string | null;
   exited: boolean;
   error: string | null;
+  /** Claude Code's own text when the setup stopped on a full context. */
+  errorDetail?: string;
   lastEmitted: string;
 }
 
@@ -323,7 +325,8 @@ export class SetupManager {
     run.thread.onTurnEnd((r) => {
       if (this.current !== run) return;
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
-      run.error = !r.isError ? null : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : lastLine(r.resultText) || t('thread.processExited');
+      run.errorDetail = r.contextFull;
+      run.error = !r.isError ? null : r.contextFull ? t('setup.contextFull') : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : lastLine(r.resultText) || t('thread.processExited');
       void this.refresh(run);
     });
     this.current = run;
@@ -365,7 +368,7 @@ export class SetupManager {
   }
 
   private stateOf(run: Run): SetupState {
-    return { runId: run.runId, busy: run.thread.busy, exited: run.exited, hqReady: isHq(run.folder), facts: run.facts, answersFile: run.answersFile, error: run.error };
+    return { runId: run.runId, busy: run.thread.busy, exited: run.exited, hqReady: isHq(run.folder), facts: run.facts, answersFile: run.answersFile, error: run.error, ...(run.error && run.errorDetail ? { errorDetail: run.errorDetail } : {}) };
   }
 
   private get(runId: string): Run | null {

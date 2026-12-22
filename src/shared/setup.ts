@@ -193,6 +193,8 @@ export interface SetupState {
   answersFile: string;
   /** The last turn failed: its message. */
   error: string | null;
+  /** The raw text behind `error`, set only when the setup stopped on a full context: no "Try again" then. */
+  errorDetail?: string;
 }
 
 /** The notes folder the person picked ("I already have a system"): `ok` is false when the app could not read it (access declined, or not a folder). */

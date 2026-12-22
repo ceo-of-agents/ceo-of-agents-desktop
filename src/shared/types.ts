@@ -325,8 +325,15 @@ export interface ThreadEntry {
   earlierNote?: boolean;
   /** Assistant entries: the ids of the entries (user messages) this reply answers, in send order; absent on logs from before and on asides. */
   answers?: string[];
-  /** Error entries: a button the thread offers next to the error. `askNote`: ask the department to write its handoff note (a hand-over found none). */
-  action?: 'askNote';
+  /**
+   * Error entries: a button the thread offers next to the error. `askNote`: ask the department to write its handoff note
+   * (a hand-over found none). `continue`: the context was full; renew the session and send `retry` again.
+   */
+  action?: 'askNote' | 'continue';
+  /** Error entries: the raw technical text behind the plain words, shown only when the user opens it. Such an error never offers "Try again". */
+  detail?: string;
+  /** With `action: 'continue'`: the entry of the request that stopped, what Claude Code got for it and its queue tag. */
+  retry?: { of: string; wire: string; tag?: string };
   /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
   departmentId?: string;
   /** User entries sent with `resumeChapter`: the chapter the message continues. The entry's text is only what the user typed; the chief of staff got the resume message (`resumeWireText`). */
@@ -659,7 +666,7 @@ export interface Settings {
   autoPush: boolean;
   /** Minutes of inactivity after which the chief of staff starts a new session: 15, 30, 60, 120, 240, or 0 for never. */
   newSessionAfterMinutes: number;
-  /** Context size (tokens) at which the chief of staff continues in a new session: 50000, 100000, 150000, 200000, 400000, or 0 for never. */
+  /** Context size (tokens) at which the chief of staff continues in a new session: 50000, 100000, 150000 (default), 200000, 400000, or 0 for never. */
   renewSessionAtTokens: number;
   /** Contextual tips on for this org (a switch in Settings > General; saved by the app, not in the hq). */
   tips: boolean;
@@ -991,6 +998,11 @@ export interface CoaApi {
   runCommand(orgId: OrgId, threadId: ThreadId, command: string): Promise<boolean>;
   /** Stops a running command (id from `ThreadState.commands`). */
   cancelCommand(orgId: OrgId, threadId: ThreadId, id: string): Promise<void>;
+  /**
+   * The button under a "context full" error (`entryId`): renews the Claude Code session behind the chat and sends the
+   * request that stopped again, once. Null: sent, or nothing left to do. A string: why nothing was sent.
+   */
+  continueAfterFull(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<string | null>;
   /** "Stop and replace": stops the current step and withdraws the messages Claude Code has not taken in. The messages it lists are marked withdrawn; their text is returned for the composer. Null: not offered, or no answer (nothing changed). */
   withdrawQueued(orgId: OrgId, threadId: ThreadId): Promise<{ withdrawn: Array<{ id: string; text: string }> } | null>;
   /**

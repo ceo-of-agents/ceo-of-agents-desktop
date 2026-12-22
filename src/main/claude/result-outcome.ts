@@ -31,3 +31,9 @@ export function outcomeOf(r: MarkedResult, modelText: readonly string[]): Outcom
   if (!fromModel) return 'error';
   return r.apiErrorStatus === undefined && r.terminalReason === undefined ? 'answered' : 'unfinished';
 }
+
+/**
+ * Claude Code's own words when it gives up because the context refills right after each compaction. The text can come as
+ * the result, as a synthetic assistant message, or both (never as the model's own words: see the callers).
+ */
+export const isContextFullText = (text: string): boolean => /^\s*Autocompact is thrashing\b/i.test(text);

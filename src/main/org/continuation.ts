@@ -42,3 +42,11 @@ export function recentMessages(entries: ThreadEntry[], n = CONTINUATION_MESSAGES
   }
   return out.reverse();
 }
+
+/** The longest one recent message may be when the session before it stopped on a full context, in characters. */
+export const CONTINUATION_CUT = 2000;
+
+/** The recent messages, each cut short: after a full context they must not fill the new session again. */
+export function cutRecent(recent: RecentMessage[], max = CONTINUATION_CUT): RecentMessage[] {
+  return recent.map((m) => (m.text.length > max ? { ...m, text: `${m.text.slice(0, max)} [...]` } : m));
+}

@@ -172,10 +172,12 @@ export function lastUserText(entries: ThreadEntry[]): string | null {
 
 /**
  * An error row with a way forward: "Ask {persona} to write it" when the entry says so (`action: 'askNote'`: a hand-over found
- * no note), "Try again" (resend) for a failed turn, "Start again" when the process stopped.
+ * no note), "Try again" (resend) for a failed turn, "Start again" when the process stopped. An error with a raw detail (the
+ * context was full) offers only to continue: the same request in the same session would stop at the same point.
  */
-export function errorAction(entry: ThreadEntry, canRetry: boolean): 'retry' | 'start' | 'askNote' | null {
+export function errorAction(entry: ThreadEntry, canRetry: boolean, canContinue = false): 'retry' | 'start' | 'askNote' | 'continue' | null {
   if (entry.action === 'askNote') return 'askNote';
+  if (entry.detail !== undefined) return entry.action === 'continue' && canContinue ? 'continue' : null;
   if (entry.text === t('thread.processExited')) return 'start';
   return canRetry ? 'retry' : null;
 }
