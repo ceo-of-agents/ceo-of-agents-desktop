@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Button,
+  CommandBox,
   Icon,
   HealthPopover,
   TopBar as ShellTopBar,
@@ -13,12 +15,12 @@ import {
 import type { AppUpdateStatus, ClaudeUpdateStatus, HealthStatus, PlanUsage, PluginActionState, PluginStatus } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
-import { ClaudeManualUpdate } from './ClaudeManualUpdate';
+import { commandBox } from './command-box';
 import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { usageView } from './usage-view';
-import { isMac } from './platform';
+import { isMac, isWindows } from './platform';
 
 const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
@@ -261,14 +263,65 @@ function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
   return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick: () => void api().updateApp() };
 }
 
-/** Claude Code's update in the same slot, for an install the app can update. */
-function claudeUpdateProps(bar: ClaudeUpdateView['bar'], status: ClaudeUpdateStatus | null): AppUpdate | undefined {
+/** The popover of an install the app cannot update: the command to run and "Check again". Its state starts over each time the update comes back. */
+function useClaudeManualPopover(manual: boolean, status: ClaudeUpdateStatus | null): AppUpdate['popover'] {
+  const [checking, setChecking] = useState(false);
+  const [still, setStill] = useState<string | null>(null);
+  // A check that answers after the update went away is dropped.
+  const episode = useRef(0);
+  useEffect(
+    () => () => {
+      episode.current++;
+      setChecking(false);
+      setStill(null);
+    },
+    [manual],
+  );
+  if (!manual || !status) return undefined;
+  const check = () => {
+    const asked = episode.current;
+    setChecking(true);
+    api()
+      .getClaudeUpdate(true)
+      .then((s) => {
+        if (asked === episode.current) setStill(s.state === 'available' ? s.current : null);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (asked === episode.current) setChecking(false);
+      });
+  };
+  return {
+    title: t('claudeUpdate.action'),
+    onOpenChange: (open) => {
+      if (!open) setStill(null);
+    },
+    actions: (
+      <Button size="sm" variant="quiet" loading={checking} onClick={check}>
+        {t('claudeUpdate.checkAgain')}
+      </Button>
+    ),
+    children: (
+      <div className="claude-manual">
+        <p className="claude-manual-text" aria-live="polite">
+          {still ? t('claudeUpdate.still', { current: still }) : t('claudeUpdate.manual')}
+        </p>
+        <CommandBox {...commandBox(status.command, isWindows())} />
+      </div>
+    ),
+  };
+}
+
+/** Claude Code's update in the same slot. `popover` is there only for an install the app cannot update. */
+function claudeUpdateProps(bar: ClaudeUpdateView['bar'], status: ClaudeUpdateStatus | null, popover: AppUpdate['popover']): AppUpdate | undefined {
   if (!status) return undefined;
   const onClick = () => void api().updateClaude().catch(() => undefined);
   // As for the app's own update: the status text is what shows (and is announced), the busy button draws only its spinner.
   if (bar === 'running') return { state: 'downloading', label: t('claudeUpdate.running'), text: t('claudeUpdate.running') };
-  if (bar === 'failed') return { state: 'error', text: t('claudeUpdate.failed'), label: t('claudeUpdate.retry'), onClick };
-  if (bar === 'update') return { state: 'available', label: t('claudeUpdate.action'), tooltip: t('claudeUpdate.available', { latest: status.latest ?? '', current: status.current ?? '' }), onClick };
+  if (bar === 'failed') return { state: 'error', text: t('claudeUpdate.failed'), label: t('claudeUpdate.retry'), tooltip: status.error ? t('claudeUpdate.failedReason', { reason: status.error }) : undefined, onClick };
+  const available = () => t('claudeUpdate.available', { latest: status.latest ?? '', current: status.current ?? '' });
+  if (bar === 'update') return { state: 'available', label: t('claudeUpdate.action'), tooltip: available(), onClick };
+  if (bar === 'manual') return { state: 'available', label: t('claudeUpdate.action'), tooltip: available(), popover };
   return undefined;
 }
 
@@ -322,18 +375,14 @@ export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = 
   // One update at a time: the app's own comes first, it can change which Claude Code versions are supported.
   const ownUpdate = appUpdateProps(appUpdate);
   const claudeBar = ownUpdate ? null : claudeUpdateView(claudeUpdate).bar;
+  const manualPopover = useClaudeManualPopover(claudeBar === 'manual', claudeUpdate);
   return (
     <ShellTopBar
       windowButtonsInset={isMac()}
       orgName={stripMarkdown(name)}
       plugin={pluginProps}
-      appUpdate={ownUpdate ?? claudeUpdateProps(claudeBar, claudeUpdate)}
-      usage={
-        <>
-          {claudeBar === 'manual' && claudeUpdate && <ClaudeManualUpdate status={claudeUpdate} />}
-          <Usage usage={usage} />
-        </>
-      }
+      appUpdate={ownUpdate ?? claudeUpdateProps(claudeBar, claudeUpdate, manualPopover)}
+      usage={<Usage usage={usage} />}
       health={healthProps ? <HealthPopover {...healthProps} /> : undefined}
       orgChart={{ label: t('orgchart.open'), icon: <Icon name="org-chart" size={16} />, pressed: chartOpen, onClick: onToggleChart }}
       sidePanel={{

@@ -57,6 +57,7 @@ const click = async (el: Element | undefined) => {
   await act(async () => (el as HTMLElement).click());
 };
 const noClaudeButton = () => expect(buttons().filter((b) => `${b.textContent} ${b.getAttribute('aria-label')}`.includes('Claude Code'))).toHaveLength(0);
+const description = (el: Element) => (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join('');
 const statusText = () => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join('');
 const text = () => document.body.textContent ?? '';
 
@@ -78,7 +79,8 @@ describe('top bar', () => {
   it('while running the button is disabled and the sentence is the status', async () => {
     await render(bar(status({ state: 'updating' })));
     const b = buttons().find((x) => x.textContent?.includes(t('claudeUpdate.running')));
-    expect(b?.disabled).toBe(true);
+    expect(b?.getAttribute('aria-disabled')).toBe('true');
+    expect(b?.disabled).toBe(false);
     expect(b?.getAttribute('aria-busy')).toBe('true');
     expect(statusText()).toBe(t('claudeUpdate.running'));
   });
@@ -88,6 +90,33 @@ describe('top bar', () => {
     await click(button(t('claudeUpdate.retry')));
     expect(updateClaude).toHaveBeenCalledTimes(1);
   });
+  it('a failure shows the reason on the button, and describes it', async () => {
+    await render(bar(status({ state: 'failed', error: 'no network' })));
+    const b = button(t('claudeUpdate.retry'))!;
+    expect(description(b)).toBe(t('claudeUpdate.failedReason', { reason: 'no network' }));
+    await act(async () => b.focus());
+    await vi.waitFor(() => expect(document.getElementById(b.getAttribute('aria-describedby')!)!.hidden).toBe(false));
+  });
+  it('a failure without a reason has no tooltip', async () => {
+    await render(bar(status({ state: 'failed', error: '' })));
+    expect(button(t('claudeUpdate.retry'))!.getAttribute('aria-describedby')).toBeNull();
+  });
+  it('the button is the same from the click to Try again, and keeps the focus', async () => {
+    await render(bar(status()));
+    const b = button(t('claudeUpdate.action'))!;
+    b.focus();
+    await click(b);
+    await render(bar(status({ state: 'updating' })));
+    expect(document.activeElement).toBe(b);
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    expect(b.getAttribute('aria-busy')).toBe('true');
+    await click(b);
+    expect(updateClaude).toHaveBeenCalledTimes(1);
+    await render(bar(status({ state: 'failed', error: 'no network' })));
+    expect(button(t('claudeUpdate.retry'))).toBe(b);
+    expect(document.activeElement).toBe(b);
+  });
   it.each(['unknown', 'upToDate', 'unsupported', 'limited', 'disabled', 'checkFailed'] as const)('%s shows nothing', async (state) => {
     await render(bar(status({ state })));
     noClaudeButton();
@@ -95,12 +124,12 @@ describe('top bar', () => {
 });
 
 describe('top bar, an install the app cannot update', () => {
-  const trigger = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"][aria-label^="Update Claude Code."]')!;
+  const trigger = () => [...document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find((b) => b.textContent === t('claudeUpdate.action'))!;
   const dialog = () => document.querySelector('[role="dialog"]');
 
   it('opens the command with the focus on Copy, Esc returns, and nothing is run', async () => {
     await render(bar(status(brew)));
-    expect(trigger().getAttribute('aria-label')).toBe(`${t('claudeUpdate.action')}. ${t('claudeUpdate.available', { latest: '2.1.356', current: '2.1.354' })}`);
+    expect(description(trigger())).toBe(t('claudeUpdate.available', { latest: '2.1.356', current: '2.1.354' }));
     await click(trigger());
     expect(dialog()?.textContent).toContain(t('claudeUpdate.manual'));
     expect(dialog()?.textContent).toContain('brew upgrade claude-code');
@@ -120,6 +149,30 @@ describe('top bar, an install the app cannot update', () => {
     const sentence = dialog()!.querySelector('[aria-live="polite"]');
     expect(sentence?.textContent).toBe(t('claudeUpdate.still', { current: '2.1.354' }));
     expect(updateClaude).not.toHaveBeenCalled();
+  });
+  it('starts clean when the update goes away and comes back', async () => {
+    await render(bar(status(brew)));
+    await click(trigger());
+    await click(button(t('claudeUpdate.checkAgain')));
+    expect(dialog()!.textContent).toContain(t('claudeUpdate.still', { current: '2.1.354' }));
+    await render(bar(status({ ...brew, state: 'upToDate' })));
+    await render(bar(status(brew)));
+    expect(dialog()).toBeNull();
+    await click(trigger());
+    expect(dialog()!.textContent).toContain(t('claudeUpdate.manual'));
+  });
+  it('a check that answers after the app’s own update took the slot leaves nothing behind', async () => {
+    let answer!: (s: ClaudeUpdateStatus) => void;
+    getClaudeUpdate.mockReturnValue(new Promise<ClaudeUpdateStatus>((r) => (answer = r)));
+    await render(bar(status(brew)));
+    await click(trigger());
+    await click(button(t('claudeUpdate.checkAgain')));
+    await render(bar(status(brew), appUpdate));
+    await render(bar(status(brew)));
+    await act(async () => answer(status(brew)));
+    await click(trigger());
+    expect(dialog()!.textContent).toContain(t('claudeUpdate.manual'));
+    expect(button(t('claudeUpdate.checkAgain'))!.getAttribute('aria-busy')).toBeNull();
   });
   it('closes when the update is gone and keeps the focus in the bar', async () => {
     await render(bar(status(brew)));

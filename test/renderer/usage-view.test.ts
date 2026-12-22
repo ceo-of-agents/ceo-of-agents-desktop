@@ -110,7 +110,7 @@ describe('usageView', () => {
     expect(app).toContain('{!topBarShown && <UsageSlot usage={state.usage} />}');
     // The top bar itself always renders the indicator, without a condition (the design system keeps its right side when the window is narrow).
     const bar = readFileSync('src/renderer/TopBar.tsx', 'utf8');
-    expect(bar).toMatch(/usage=\{\s*<>[\s\S]*?\n\s*<Usage usage=\{usage\} \/>\s*<\/>\s*\}/);
+    expect(bar).toMatch(/\n\s*usage=\{<Usage usage=\{usage\} \/>\}/);
     expect(bar).not.toMatch(/usage &&|usage \?|if \(!usage\) return null/);
   });
 });
