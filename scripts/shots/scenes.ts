@@ -3,6 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
+import type { ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -119,6 +120,8 @@ export interface SceneState {
   usageRefresh?: 'ok' | 'failed';
   /** About (`getAbout`), per org; none: a plain default. */
   about?: Record<OrgId, AboutInfo>;
+  /** The Scheduled section (`getScheduled`), per org; an org listed here has the section on. */
+  scheduled?: Record<OrgId, ScheduledViewData>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
@@ -1550,7 +1553,7 @@ export function buildScenes(): Scene[] {
     name: 'settings-about',
     state: {
       ...thread(cosThread({ entries: finishedTurn })),
-      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq' } },
+      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
@@ -3170,7 +3173,7 @@ export function buildScenes(): Scene[] {
       state: {
         ...base(cosThread({ entries: finishedTurn })),
         claudeUpdate: status,
-        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq' } },
+        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
       },
       steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, ...steps, { wait: 500 }],
     });

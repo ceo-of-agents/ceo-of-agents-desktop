@@ -25,7 +25,7 @@ import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/pro
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { AutoPusher } from '../git/autopush';
-import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION } from '../config';
+import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
 import { OrgSession, threadKey } from './org-session';
 import type { GuardScope, RunningItem } from './run-guard';
@@ -58,6 +58,9 @@ import { dict } from '../../shared/own';
 import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
+import { ScheduledTasks } from '../scheduled/service';
+import { getClaudeAccount } from '../skills/account';
+import type { ScheduledViewData } from '../../shared/scheduled';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -139,6 +142,8 @@ export class OrgManager {
   private readonly tips: TipsService;
   /** The chapter backfill of each org (made when first asked for; its store is read then). */
   private readonly backfills = new Map<OrgId, ChapterBackfill>();
+  /** The user's cloud scheduled tasks; starts no process while the section is off. */
+  private readonly scheduled: ScheduledTasks;
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -166,6 +171,23 @@ export class OrgManager {
         return runModelList({ spawn, claudePath, cwd: e.path });
       },
       changed: (orgId, models) => d.emit({ type: 'models', orgId, models }),
+    });
+    this.scheduled = new ScheduledTasks({
+      dataDir: d.dataDir,
+      broker: d.broker,
+      serverScript: d.serverScript,
+      nodePath: d.nodePath,
+      claudePath: () => this.claudeBinary(),
+      model: () => DEV.model,
+      hqPaths: () => this.registry.list().map((e) => e.path),
+      spawn: (orgId) => (d.ledger ? trackedSpawner(d.ledger, spawnProcess, { orgId, hqPath: this.hqPathOf(orgId) }) : spawnProcess),
+      account: async () => {
+        const claudePath = this.claudeBinary();
+        if (claudePath) return getClaudeAccount({ claudePath });
+        return { signedOut: this.prereq?.signedIn === false, email: null };
+      },
+      // No org keeps a record of its scheduled tasks yet: until one does, no task belongs to an org.
+      orgTasks: () => [],
     });
   }
 
@@ -332,6 +354,7 @@ export class OrgManager {
       const pulled = await pullOnOpen(e.path);
       if (pulled.ok) r.lastSyncAt = new Date().toISOString();
       await this.refreshPrereqs(orgId);
+      if (SCHEDULED_SECTION) void this.scheduled.openOrg(orgId).catch(() => undefined);
       await this.refreshHealth(orgId, true);
       this.emitView(orgId);
     })();
@@ -925,6 +948,12 @@ export class OrgManager {
       // no readable org.yaml: unknown
     }
     return buildAbout({ appVersion, prereq: this.prereq, plugin: this.rt.get(orgId)?.plugin ?? null, frameworkVersion, hqPath });
+  }
+
+  /** What the Scheduled section shows for the org (see `scheduled/service.ts`). */
+  getScheduled(orgId: OrgId, force: boolean): Promise<ScheduledViewData> {
+    if (!this.registry.get(orgId)) throw new Error('Unknown org.');
+    return this.scheduled.openSection(orgId, { force });
   }
 
   getDispatches(orgId: OrgId): Dispatch[] {

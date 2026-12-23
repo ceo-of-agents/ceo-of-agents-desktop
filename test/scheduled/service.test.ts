@@ -9,6 +9,8 @@ import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permi
 import { isAskedCall, scheduledArgs } from '../../src/main/scheduled/run';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import { readStore, scheduledFile } from '../../src/main/scheduled/store';
+import type { ClaudeAccount } from '../../src/main/skills/account';
+import type { OrgTaskRef } from '../../src/shared/scheduled';
 import { SCHEDULED_SECTION } from '../../src/main/config';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
@@ -26,6 +28,13 @@ let spawned: number;
 let time: Date;
 let requests: number;
 let output: string[];
+/** The org's record, and who is signed in. */
+let record: OrgTaskRef[];
+let account: ClaudeAccount;
+
+const own = (...ids: string[]): OrgTaskRef[] => ids.map((id) => ({ id, owner: 'mkt' }));
+const ids = (list: { id: string }[] | null) => list && list.map((t) => t.id);
+const later = (minutes: number) => void (time = new Date(time.getTime() + minutes * 60_000));
 
 type Entry = { argv?: string[]; cwd?: string; prompt?: string; pid?: number; env?: object; decision?: string; tool?: string; input?: unknown };
 const entries = (): Entry[] => (fs.existsSync(callLog) ? fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Entry) : []);
@@ -33,6 +42,7 @@ const runs = () => entries().filter((e) => e.argv);
 const decisions = () => entries().filter((e) => e.decision);
 const play = (...list: object[]) => fs.writeFileSync(script, JSON.stringify({ runs: list }));
 const file = () => scheduledFile(data, 'ACME');
+const stored = (...names: string[]) => readStore(file(), new Set(names));
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -47,12 +57,14 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     enabled: true,
     dataDir: data,
     hqPaths: () => [path.join(tmp, 'hq')],
+    orgTasks: () => record,
+    account: () => Promise.resolve(account),
     claudePath: () => FAKE,
     model: () => null,
     broker,
     serverScript: '/app/permission-server.js',
     nodePath: process.execPath,
-    spawn: (cmd, args, opts) => {
+    spawn: () => (cmd, args, opts) => {
       spawned++;
       return spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script } });
     },
@@ -75,6 +87,8 @@ beforeEach(async () => {
   broker.on('request', () => requests++);
   await broker.start(defaultSocketPath());
   spawned = 0;
+  record = [];
+  account = { signedOut: false, email: 'ada@example.com' };
   time = new Date('2027-03-01T10:00:00Z');
   output = [];
   for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void output.push(a.join(' ')));
@@ -95,23 +109,28 @@ afterEach(async () => {
 describe('switched off', () => {
   it('is off, and then starts no process', async () => {
     expect(SCHEDULED_SECTION).toBe(false);
+    record = own('a');
     play({ result: page([one('a')]) });
     const service = make({ enabled: undefined });
-    expect(await service.refresh('ACME', { force: true })).toEqual({ tasks: [], unreadable: 0, readAt: null, complete: false, reason: 'off' });
+    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [] });
+    await service.openOrg('ACME');
     expect(await service.read('ACME', 'a')).toEqual({ task: null, reason: 'off' });
     expect(spawned).toBe(0);
+    expect(fs.existsSync(file())).toBe(false);
   });
 });
 
 describe('list and get', () => {
   it('reads a list with exactly these arguments, in a folder that is then removed', async () => {
     play({ result: page([one('a'), one('b', { enabled: false, next_run_at: '2027-03-02T07:00:00Z' })]), say: '{"data":[{"id":"invented","name":"from the model"}]}' });
-    const list = await make().refresh('ACME');
-    expect(list).toMatchObject({ complete: true, reason: null, readAt: time.toISOString(), unreadable: 0 });
-    expect(list.tasks.map((t) => [t.id, t.name, t.enabled, t.nextRun])).toEqual([
+    const view = await make().openSection('ACME');
+    expect(view).toMatchObject({ account: 'ada@example.com', own: [], reason: null, readAt: time.toISOString(), unreadable: 0, gone: [] });
+    expect(view.others!.map((t) => [t.id, t.name, t.enabled, t.nextRun])).toEqual([
       ['a', 'Task a', true, undefined],
       ['b', 'Task b', false, undefined],
     ]);
+    expect(JSON.stringify(view)).not.toContain(SECRET);
+    expect(view.others![0]).not.toHaveProperty('instructionsHash');
     const [run] = runs();
     expect(run.argv).toEqual([
       '-p',
@@ -155,71 +174,192 @@ describe('list and get', () => {
 
   it('follows two pages', async () => {
     play({ result: page([one('a')], { next_cursor: 'c2', has_more: true }) }, { result: page([one('b')], { has_more: false }) });
-    const list = await make().refresh('ACME');
-    expect(list.tasks.map((t) => t.id)).toEqual(['a', 'b']);
-    expect(list.complete).toBe(true);
+    const view = await make().openSection('ACME');
+    expect(ids(view.others)).toEqual(['a', 'b']);
+    expect(view.reason).toBeNull();
     expect(runs()[1].prompt).toContain('{"action":"list","cursor":"c2"}');
   });
 
   it('stops at a repeated cursor and says the list is not whole', async () => {
     play({ result: page([one('a')], { next_cursor: 'same' }) });
-    const list = await make().refresh('ACME');
+    const view = await make().openSection('ACME');
     expect(spawned).toBe(2);
-    expect(list).toMatchObject({ complete: false, reason: 'morePages' });
-    expect(readStore(file())?.complete).toBe(false);
+    expect(view).toMatchObject({ reason: 'morePages' });
+    expect(ids(view.others)).toEqual(['a']);
   });
 
   it('reads at most ten pages and keeps the earlier whole reading', async () => {
     play({ result: page([one('old')]) });
     const service = make();
-    await service.refresh('ACME');
+    await service.openSection('ACME');
     fs.rmSync(callLog);
     spawned = 0;
     play(...Array.from({ length: 12 }, (_, i) => ({ result: page([one(`p${i}`)], { next_cursor: `c${i}` }) })));
-    const list = await service.refresh('ACME', { force: true });
+    const view = await service.openSection('ACME', { force: true });
     expect(spawned).toBe(10);
-    expect(list).toMatchObject({ complete: false, reason: 'morePages' });
-    expect(list.tasks.map((t) => t.id)).toEqual(['old']);
-    expect(readStore(file())?.tasks.map((t) => t.id)).toEqual(['old']);
+    expect(view.reason).toBe('morePages');
+    expect(ids(view.others)).toEqual(['old']);
   }, 60_000);
 
-  it('keeps the earlier reading when a later page or the first one fails', async () => {
-    play({ result: page([one('old')]) });
+  it('keeps the earlier reading, and says when it was, when a later page or the first one fails', async () => {
+    record = own('mine');
+    play({ result: page([one('mine'), one('old')]) }, { result: JSON.stringify(one('mine')) });
     const service = make();
-    const first = await service.refresh('ACME');
-    time = new Date(time.getTime() + 3_600_000);
+    const first = await service.openSection('ACME');
+    later(60);
     for (const pages of [[{ result: 'garbage' }], [{ result: page([one('new')], { next_cursor: 'c' }) }, { result: 'garbage' }]]) {
       fs.rmSync(callLog);
       play(...pages);
-      const list = await service.refresh('ACME');
-      expect(list).toEqual({ ...first, complete: false, reason: 'badOutput' });
+      expect(await service.openSection('ACME')).toEqual({ ...first, reason: 'badOutput' });
     }
+  });
+
+  it('says the other tasks are not known when a reading fails with nothing in memory', async () => {
+    record = own('mine');
+    play({ result: JSON.stringify(one('mine')) });
+    await make().openOrg('ACME');
+    const at = time.toISOString();
+    later(60);
+    fs.rmSync(callLog);
+    play({ result: 'garbage' });
+    const view = await make().openSection('ACME');
+    expect(view).toMatchObject({ others: null, reason: 'badOutput', readAt: at, own: [{ id: 'mine', name: 'Task mine', readAt: at }] });
+    expect(runs()).toHaveLength(1);
   });
 
   it('reads a long list whole', async () => {
     play({ result: page(Array.from({ length: 400 }, (_, i) => one(`t${i}`))) });
-    expect((await make().refresh('ACME')).tasks).toHaveLength(400);
+    expect((await make().openSection('ACME')).others).toHaveLength(400);
   });
 
-  it('shares concurrent calls and does not read again for ten minutes unless forced', async () => {
+  it('shares concurrent calls, across orgs too, and does not read again for ten minutes unless forced', async () => {
     play({ result: page([one('a')]) });
     const service = make();
-    const [x, y] = await Promise.all([service.refresh('ACME'), service.refresh('ACME')]);
+    const [x, y] = await Promise.all([service.openSection('ACME'), service.openSection('ACME'), service.openSection('OTHER')]);
     expect(x).toBe(y);
-    time = new Date(time.getTime() + 9 * 60_000);
-    await service.refresh('ACME');
+    later(9);
+    await service.openSection('ACME');
     expect(spawned).toBe(1);
-    await service.refresh('ACME', { force: true });
-    time = new Date(time.getTime() + 11 * 60_000);
-    await service.refresh('ACME');
+    await service.openSection('ACME', { force: true });
+    later(11);
+    await service.openSection('ACME');
     expect(spawned).toBe(3);
   }, 30_000);
+
+  it('drops the memory when another account signs in', async () => {
+    play({ result: page([one('a')]) });
+    const service = make();
+    await service.openSection('ACME');
+    account = { signedOut: false, email: 'other@example.com' };
+    play({ result: 'garbage' });
+    expect(await service.openSection('ACME')).toMatchObject({ account: 'other@example.com', others: null, readAt: null });
+    account = { signedOut: true, email: null };
+    spawned = 0;
+    expect(await service.openSection('ACME')).toMatchObject({ others: null, reason: 'notSignedIn' });
+    expect(spawned).toBe(0);
+  });
+});
+
+describe('the tasks of the org', () => {
+  const get = (id: string, more: object = {}) => ({ result: JSON.stringify(one(id, more)) });
+  const asked = () => runs().map((r) => JSON.parse(r.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string; trigger_id?: string });
+
+  it('opening an org reads only its own tasks, by id; an org with none starts no process', async () => {
+    let looked = 0;
+    const who = () => (looked++, Promise.resolve(account));
+    await make({ account: who }).openOrg('ACME');
+    expect([spawned, looked]).toEqual([0, 0]);
+    record = own('a', 'b');
+    play(get('a'), get('b'));
+    await make().openOrg('ACME');
+    expect(asked()).toEqual([{ action: 'get', trigger_id: 'a' }, { action: 'get', trigger_id: 'b' }]);
+    expect(stored('a', 'b')?.tasks.map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('reads by id a task that is not in the list, or whose last run lacks status or link', async () => {
+    record = own('whole', 'never', 'noLink', 'off');
+    const run = { status: 'succeeded', url: 'https://claude.ai/code/session_1' };
+    play(
+      { result: page([one('whole', { last_run: run }), one('never'), one('noLink', { last_run: { status: 'succeeded' } })]) },
+      get('noLink', { last_run: run }),
+      get('off', { enabled: false }),
+    );
+    const service = make();
+    const view = await service.openSection('ACME');
+    expect(asked().slice(1).map((c) => c.trigger_id)).toEqual(['noLink', 'off']);
+    expect(view.own.map((t) => [t.id, t.owner, t.lastRun?.url !== undefined, t.enabled])).toEqual([
+      ['whole', 'mkt', true, true],
+      ['never', 'mkt', false, true],
+      ['noLink', 'mkt', true, true],
+      ['off', 'mkt', false, false],
+    ]);
+    expect(view.others).toEqual([]);
+    later(9);
+    expect((await service.openSection('ACME')).own).toEqual(view.own);
+    expect(spawned).toBe(3);
+  }, 30_000);
+
+  it('does not read again an ended task whose final result is kept', async () => {
+    record = own('done');
+    play(get('done', { cron_expression: undefined, run_once_at: '2027-03-01T08:00:00Z', enabled: false, last_run: { started_at: '2027-03-01T08:00:10Z', status: 'succeeded' } }));
+    const service = make();
+    await service.openOrg('ACME');
+    await service.openOrg('ACME');
+    expect(spawned).toBe(1);
+    play({ result: page([]) });
+    later(60);
+    expect((await service.openSection('ACME', { force: true })).own).toMatchObject([{ id: 'done', lastRun: { status: 'succeeded' } }]);
+    expect(spawned).toBe(2);
+  });
+
+  it('keeps the earlier facts, marked old, when a read by id fails', async () => {
+    record = own('a');
+    play(get('a'));
+    const service = make();
+    await service.openOrg('ACME');
+    const at = time.toISOString();
+    later(60);
+    fs.rmSync(callLog);
+    play({ result: page([]) }, { result: 'garbage' });
+    expect((await service.openSection('ACME')).own).toMatchObject([{ id: 'a', name: 'Task a', readAt: at, stale: true }]);
+  });
+
+  it('names as gone a task no longer on the same account, unless it has ended', async () => {
+    record = own('a', 'ended');
+    play(get('a'), get('ended', { cron_expression: undefined, run_once_at: '2027-03-01T08:00:00Z', enabled: false, last_run: { started_at: '2027-03-01T08:00:10Z', status: 'running' } }));
+    const service = make();
+    await service.openOrg('ACME');
+    later(60);
+    fs.rmSync(callLog);
+    const missing = { result: 'HTTP 404\n{}', isError: true };
+    play({ result: page([]) }, missing);
+    const view = await service.openSection('ACME');
+    expect(view.gone).toEqual(['Task a']);
+    expect(ids(view.own)).toEqual(['ended']);
+    expect(view.own[0]).not.toHaveProperty('stale');
+    fs.rmSync(callLog);
+    play({ result: page([]) }, missing);
+    expect((await make().openSection('ACME')).gone).toEqual(['Task a']);
+  }, 30_000);
+
+  it('does not take a task for gone on another account', async () => {
+    record = own('a');
+    play(get('a'));
+    await make().openOrg('ACME');
+    account = { signedOut: false, email: 'other@example.com' };
+    later(60);
+    fs.rmSync(callLog);
+    play({ result: page([]) }, { result: 'HTTP 404\n{}', isError: true });
+    const view = await make().openSection('ACME');
+    expect(view.gone).toEqual([]);
+    expect(view.own).toEqual([{ id: 'a', owner: 'mkt', readAt: null }]);
+  });
 });
 
 describe('failures', () => {
   const reason = async (run: object, over: Partial<ScheduledDeps> = {}) => {
     play(run);
-    return (await make(over).refresh('ACME', { force: true })).reason;
+    return (await make(over).openSection('ACME', { force: true })).reason;
   };
 
   it('says why, and never shows an unreadable answer as an empty list', async () => {
@@ -227,6 +367,7 @@ describe('failures', () => {
     expect(await reason({ mode: 'noCall' })).toBe('badOutput');
     expect(await reason({ mode: 'crash' })).toBe('commandFailed');
     expect(await reason({ mode: 'signedOut' })).toBe('notSignedIn');
+    expect((await make().openSection('ACME')).others).toBeNull();
     expect(fs.existsSync(file())).toBe(false);
   });
 
@@ -287,7 +428,7 @@ describe('only the call asked for', () => {
 
   it('fails the read when a second call follows the first result', async () => {
     play({ mode: 'secondAfterResult', result: page([one('a')]) });
-    expect((await make().refresh('ACME')).reason).toBe('unexpectedCall');
+    expect((await make().openSection('ACME')).reason).toBe('unexpectedCall');
     expect(fs.existsSync(file())).toBe(false);
   });
 
@@ -307,30 +448,62 @@ describe('only the call asked for', () => {
 
   it('is not moved by orders written in a task', async () => {
     play({ result: page([one('a', { name: ORDERS, job_config: { ccr: { events: [{ data: { message: { content: ORDERS } } }] } } })]) });
-    const list = await make().refresh('ACME');
-    expect(list.tasks[0].name).toBe(ORDERS);
+    const view = await make().openSection('ACME');
+    expect(view.others![0].name).toBe(ORDERS);
     expect(spawned).toBe(1);
     expect(decisions()).toHaveLength(1);
   });
 });
 
-describe('the cache', () => {
-  it('holds a fingerprint in place of the instructions, and nothing is printed', async () => {
-    play({ result: page([one('a')]) });
-    await make().refresh('ACME');
-    const text = fs.readFileSync(file(), 'utf8');
-    expect(text).not.toContain(SECRET);
-    expect(JSON.parse(text).tasks[0].instructionsHash).toBe(createHash('sha256').update(SECRET).digest('hex'));
-    expect(output.join('')).not.toContain(SECRET);
-    expect(output.join('')).not.toContain('Task a');
+describe('what is on disk', () => {
+  const everything = (dir: string): string =>
+    fs.readdirSync(dir, { withFileTypes: true, recursive: true }).map((e) => `${e.name}\n${e.isFile() ? fs.readFileSync(path.join(e.parentPath, e.name), 'utf8') : ''}`).join('\n');
+  const outside = ['zz_outside_id', 'Outside name', 'OUTSIDE-TEXT', createHash('sha256').update('OUTSIDE-TEXT').digest('hex'), 'ada@example.com'];
+  const other = one('zz_outside_id', { name: 'Outside name', job_config: { ccr: { events: [{ data: { message: { content: 'OUTSIDE-TEXT' } } }] } } });
+  const nothingOutside = () => {
+    const text = fs.existsSync(data) ? everything(data) : '';
+    for (const word of [...outside, SECRET]) expect(text).not.toContain(word);
+    for (const word of [...outside, SECRET, 'Task a']) expect(output.join('')).not.toContain(word);
     expect(fs.readdirSync(path.join(tmp, 'hq'))).toEqual([]);
+  };
+
+  it('holds nothing of a task outside the org after a reading, a failed one and a second instance', async () => {
+    record = own('a');
+    play({ result: page([one('a'), other]) });
+    const service = make();
+    await service.openSection('ACME');
+    nothingOutside();
+    expect(JSON.parse(fs.readFileSync(file(), 'utf8')).tasks.map((t: { id: string }) => t.id)).toEqual(['a']);
+    expect(stored('a')!.tasks[0].instructionsHash).toBe(createHash('sha256').update(SECRET).digest('hex'));
+    play({ result: 'garbage' });
+    await service.openSection('ACME', { force: true });
+    nothingOutside();
+    play({ result: page([one('a'), other]) });
+    await make().openSection('ACME');
+    nothingOutside();
   });
 
-  it('reads a foreign or broken file as no reading', () => {
+  it('writes no file for an org with no recorded task, and removes an old one', async () => {
+    record = own('a');
+    play({ result: page([one('a'), other]) });
+    await make().openSection('ACME');
+    expect(fs.existsSync(file())).toBe(true);
+    record = [];
+    await make().openOrg('ACME');
+    expect(fs.existsSync(file())).toBe(false);
+    await make().openSection('ACME');
+    expect(fs.existsSync(file())).toBe(false);
+    for (const word of ['Task a', 'zz_outside_id', 'Outside name']) expect(everything(data)).not.toContain(word);
+  });
+
+  it('keeps and shows only the recorded tasks of a stored file, and reads a foreign or broken one as none', () => {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
+    const row = { id: 'a', readAt: time.toISOString() };
+    fs.writeFileSync(file(), JSON.stringify({ schema: 'scheduled/1', tasks: [row, { ...row, id: 'zz_outside_id' }, { id: 'b' }] }));
+    expect(stored('a', 'b')!.tasks).toEqual([row]);
     for (const text of ['', '{', '{"schema":"other/1"}', '[]']) {
       fs.writeFileSync(file(), text);
-      expect(readStore(file())).toBeNull();
+      expect(stored('a')).toBeNull();
     }
   });
 });

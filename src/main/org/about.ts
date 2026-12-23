@@ -1,5 +1,6 @@
 // The About section: versions of the app, Claude Code, the plugin and the org, from what the app already knows.
 import type { AboutInfo, PluginStatus, PrereqStatus } from '../../shared/types';
+import { SCHEDULED_SECTION } from '../config';
 
 export interface AboutInput {
   appVersion: string;
@@ -25,5 +26,6 @@ export function buildAbout(i: AboutInput): AboutInfo {
     pluginBundled: i.plugin?.bundledVersion ?? null,
     frameworkVersion: i.frameworkVersion,
     hqPath: i.hqPath,
+    scheduledSection: SCHEDULED_SECTION,
   };
 }

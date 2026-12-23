@@ -1,6 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
+import type { ScheduledViewData } from './scheduled';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -861,6 +862,8 @@ export interface AboutInfo {
   /** framework_version in the org's org.yaml. */
   frameworkVersion: string | null;
   hqPath: string;
+  /** Whether the app has the Scheduled section (`SCHEDULED_SECTION`). */
+  scheduledSection: boolean;
 }
 
 /** Why a department's chats run under the MCP lock, from its agent file's `tools:` line. */
@@ -1200,6 +1203,8 @@ export interface CoaApi {
   removeSavedRule(orgId: OrgId, rule: string): Promise<PermissionRules>;
   /** App, Claude Code, plugin and org versions of the org, for the About section. */
   getAbout(orgId: OrgId): Promise<AboutInfo>;
+  /** The Scheduled section's data. Reads the account's list when the last reading is old or `force` is set; never changes a task. */
+  getScheduled(orgId: OrgId, force?: boolean): Promise<ScheduledViewData>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */
