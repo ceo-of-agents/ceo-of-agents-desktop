@@ -194,3 +194,25 @@ describe('a model that needs a newer Claude Code', () => {
     expect(labels()).toEqual([]);
   });
 });
+
+describe('an error of a turn Claude Code started by itself', () => {
+  const reply: ThreadEntry = { id: 'a1', kind: 'assistant', author: 'Ada', time: at(1), text: 'Done' };
+  const own = (over: Partial<ThreadEntry> = {}): ThreadEntry => ({ id: 'x1', kind: 'error', author: '', time: at(2), text: 'API Error: 500', ownTurn: true, ...over });
+
+  it('shows the error with no "Try again": the message before it was answered', async () => {
+    await show(status(), [ask, reply, own()]);
+    expect(words()).toBe('API Error: 500.');
+    expect(labels()).toEqual([]);
+  });
+
+  it('keeps the update button for a too old Claude Code', async () => {
+    await show(status(), [ask, reply, { ...need(), noRetry: undefined, ownTurn: true }]);
+    expect(labels()).toEqual([t('claudeUpdate.action')]);
+  });
+
+  it('after the update, offers no "Try again"', async () => {
+    await show(status({ state: 'upToDate', current: '2.1.400' }), [ask, reply, { ...need(), noRetry: undefined, ownTurn: true }]);
+    expect(words()).toBe(t('model.needsUpdate.updated', { version: '2.1.400' }));
+    expect(labels()).toEqual([]);
+  });
+});

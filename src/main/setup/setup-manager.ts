@@ -17,7 +17,7 @@ import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
 import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
-import { claudeUnsupportedText, modelNeedsUpdateText } from '../../shared/claude-update';
+import { claudeUnsupportedText } from '../../shared/claude-update';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
@@ -329,6 +329,7 @@ export class SetupManager {
         },
       },
       canStart: this.d.canStart,
+      noErrorBar: true,
       emit: (e) => this.d.emit(e),
       onSessionExit: () => {
         if (this.current !== run) return;
@@ -349,7 +350,7 @@ export class SetupManager {
       if (this.current !== run) return;
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
       run.errorDetail = r.contextFull;
-      run.error = !r.isError ? null : r.contextFull ? t('setup.contextFull') : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : r.needsUpdate ? modelNeedsUpdateText(null, r.needsUpdate.required) : lastLine(r.resultText) || t('thread.processExited');
+      run.error = !r.isError ? null : r.contextFull ? t('setup.contextFull') : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : r.needsUpdate ? (r.needsUpdate.required ? t('setup.needsUpdate.version', { required: r.needsUpdate.required }) : t('setup.needsUpdate')) : lastLine(r.resultText) || t('thread.processExited');
       void this.refresh(run);
     });
     this.current = run;

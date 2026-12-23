@@ -75,7 +75,49 @@ describe('the turn end of a failed turn', () => {
   it('a held result released as an aside keeps the text once', async () => {
     const t = run([life('queued'), init, synthetic(ERR), failure(ERR, 500), life('started'), init, said('answer'), result('answer'), life('completed')]);
     await t.end();
-    expect(t.asides).toEqual([{ text: ERR, blockStarts: [0] }]);
+    expect(t.asides).toEqual([{ text: ERR, blockStarts: [0], failure: { resultText: ERR, withoutError: { text: '' } } }]);
     expect(t.ends[0].text).toBe('answer');
+  });
+});
+
+describe('a failed turn Claude Code started by itself (#229)', () => {
+  const answered = [init, said('answer'), result('answer'), init];
+
+  async function own(steps: unknown[]) {
+    const r = run([...answered, ...steps]);
+    await waitFor(() => r.asides.length > 0);
+    return r.asides[0];
+  }
+
+  it('carries the failure with the text written before it, and that text without the error', async () => {
+    expect(await own([said('Report.'), synthetic(ERR), failure(ERR, 500)])).toEqual({
+      text: `Report.\n\n${ERR}`,
+      blockStarts: [0],
+      failure: { resultText: ERR, withoutError: { text: 'Report.', blockStarts: [0] } },
+    });
+  });
+
+  it('carries it when only the error came', async () => {
+    expect((await own([synthetic(ERR), failure(ERR, 500)])).failure).toEqual({ resultText: ERR, withoutError: { text: '' } });
+  });
+
+  it('is emitted with no text and no synthetic message', async () => {
+    expect(await own([failure(ERR, 500)])).toEqual({ text: '', failure: { resultText: ERR } });
+  });
+
+  it('has no failure when it succeeded', async () => {
+    expect(await own([said('Report.'), result('Report.')])).toEqual({ text: 'Report.', blockStarts: [0] });
+  });
+
+  it('a held failed result before the process exits stays text only: the turn end says the error', async () => {
+    const r = run([life('queued'), init, synthetic(ERR), failure(ERR, 500), { exit: 3 }]);
+    expect(await r.end()).toMatchObject({ isError: true, fromStderr: true });
+    expect(r.asides).toEqual([{ text: ERR, blockStarts: [0] }]);
+  });
+
+  it('a held failed result with no text stays silent when the process exits', async () => {
+    const r = run([life('queued'), init, failure('No conversation found with session ID: x'), { exit: 1 }]);
+    await r.end();
+    expect(r.asides).toEqual([]);
   });
 });

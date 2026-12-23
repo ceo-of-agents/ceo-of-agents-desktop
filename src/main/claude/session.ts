@@ -103,6 +103,17 @@ export interface Aside {
   blockStarts?: number[];
   /** See `TurnEnd.contextFull`. */
   contextFull?: string;
+  /** The turn failed (other than on a full context): what the thread needs to say so, as for a turn end. */
+  failure?: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'withoutError' | 'needsUpdate'>;
+}
+
+/** The aside of a result that was no message's, or null when there is nothing to show. `sayFailure`: carry its failure. */
+function asideOf(r: Omit<TurnEnd, 'uuids'>, sayFailure: boolean): Aside | null {
+  const failure: Aside['failure'] = sayFailure && r.isError && !r.contextFull
+    ? { resultText: r.resultText, ...(r.limit ? { limit: r.limit } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), ...(r.withoutError ? { withoutError: r.withoutError } : {}), ...(r.needsUpdate ? { needsUpdate: r.needsUpdate } : {}) }
+    : undefined;
+  if (!r.text && !r.contextFull && !failure) return null;
+  return { text: r.text, ...(r.blockStarts ? { blockStarts: r.blockStarts } : {}), ...(r.contextFull ? { contextFull: r.contextFull } : {}), ...(failure ? { failure } : {}) };
 }
 
 /**
@@ -488,15 +499,19 @@ export class ClaudeSession extends EventEmitter {
     this.held = null;
   }
 
-  /** The held result was a turn of Claude Code's own: shown as an aside (when it has text); the message's turn goes on. */
-  private releaseHeldAsAside(): void {
+  /**
+   * The held result was a turn of Claude Code's own: shown as an aside (when it has something to show); the message's
+   * turn goes on. `sayFailure` false (the process exited): text only, the turn end that follows says the error.
+   */
+  private releaseHeldAsAside(sayFailure = true): void {
     const h = this.held;
     if (!h) return;
     this.dropHeld();
     // Tells the thread that the tool calls seen since the message was written were that turn's, text or not.
     this.emit('own-turn-end');
     this.ownTurnEnded();
-    if (h.text || h.contextFull) this.emit('aside', { text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) } satisfies Aside);
+    const aside = asideOf(h, sayFailure);
+    if (aside) this.emit('aside', aside);
   }
 
   /** The held result was the messages' own: the turn ends with it, for the started or finished ones, or the oldest when none is (`onlyOldest`: the oldest only, after the hold). */
@@ -727,7 +742,8 @@ export class ClaudeSession extends EventEmitter {
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
             this.ownTurnEnded();
-            if (text || r.contextFull) this.emit('aside', { ...collected, ...(r.contextFull ? { contextFull: r.contextFull } : {}) } satisfies Aside);
+            const aside = asideOf(r, true);
+            if (aside) this.emit('aside', aside);
             this.emitState();
             break;
           }
@@ -769,7 +785,7 @@ export class ClaudeSession extends EventEmitter {
     const duringTurn = this.busy;
     if (duringTurn) {
       // A held result is still shown (as an aside), then the turn ends as one error for every message written.
-      this.releaseHeldAsAside();
+      this.releaseHeldAsAside(false);
       const collected = this.collected();
       const uuids = this.pending.map((p) => p.uuid);
       this.pending = [];

@@ -99,6 +99,8 @@ export function finishSteps(steps: TurnStep[], endMs: number, failed: boolean): 
   });
 }
 
+const lastLine = (text: string): string => text.trim().split('\n').filter(Boolean).pop() ?? '';
+
 /** True when the latest talk of the chat is a "context full" error: no message, reply or new session came after it. */
 function openFullStop(entries: ThreadEntry[]): boolean {
   for (let i = entries.length - 1; i >= 0; i--) {
@@ -157,6 +159,8 @@ export interface ThreadOptions {
   onSessionExit?: () => void;
   /** Called when a reply of Claude Code's own arrives while the chat is idle (nobody is waiting on it: for a notice). */
   onIdleAside?: () => void;
+  /** This chat's view shows no error entries: the text of a failed turn of Claude Code's own keeps the error message. */
+  noErrorBar?: true;
   /** Plan usage reported by the live session (each `rate_limit_event`). */
   onRateLimit?: (info: RateLimitInfo) => void;
   /**
@@ -450,7 +454,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -1002,10 +1006,17 @@ export class Thread {
       if (this.session !== s || this.disposed) return;
       this.lastActive = this.now();
       this.streaming = '';
-      if (a.text) this.appendReply(a);
+      const failure = a.failure && !this.justInterrupted(a.failure.limit) ? a.failure : undefined;
+      // What the error bar shows is not repeated as a message (as for a turn end).
+      const reply = (this.o.noErrorBar ? undefined : failure?.withoutError) ?? a;
+      if (reply.text) this.appendReply(reply);
       // A turn of Claude Code's own that filled the context: nothing of the user's to send again, so no button.
       if (a.contextFull) this.appendContextFull(a.contextFull);
-      else if (!this.busy) this.o.onIdleAside?.();
+      else {
+        // The process is alive: with no error text it is an unfinished step, never a stopped process.
+        if (failure) this.appendFailure(failure, t('thread.unfinished'), true);
+        if (!this.busy) this.o.onIdleAside?.();
+      }
     });
     // The context size after a result (a turn's end or an aside). The first result of a session never counts as a trigger.
     s.on('context', (tokens: number) => {
@@ -1059,6 +1070,31 @@ export class Thread {
   private appendContextFull(detail: string, retry?: ThreadEntry['retry']): void {
     this.sessionFull = true;
     this.append('error', '', t('thread.contextFull'), { detail, ...(retry ? { action: 'continue' as const, retry } : {}) });
+  }
+
+  /** The user stopped the step moments ago: its error result is not shown as a failure (a usage limit still is). */
+  private justInterrupted(limit: TurnEnd['limit']): boolean {
+    return !limit && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000;
+  }
+
+  /**
+   * The error entry of a failed turn (not a full context). `fallback`: the words when the failure has none.
+   * `ownTurn`: see `ThreadEntry.ownTurn`.
+   */
+  private appendFailure(r: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'needsUpdate' | 'noRetry' | 'fromStderr'>, fallback: string, ownTurn?: true): void {
+    const own = ownTurn ? { ownTurn } : {};
+    if (r.limit) {
+      // A usage limit, not a crash: say which limit and when it resets.
+      this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()), own);
+      return;
+    }
+    // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
+    // An error text is shown whole; of stderr, only the last line.
+    const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
+    const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || fallback;
+    const model = this.resolvedModel ? modelLabel(this.resolvedModel) : null;
+    const update = r.needsUpdate && { model: model ?? t('model.thisModel'), ...r.needsUpdate };
+    this.append('error', '', update ? modelNeedsUpdateText(model, update.required) : msg, { ...(r.noRetry ? { noRetry: true } : {}), ...(update ? { modelUpdate: update } : {}), ...own });
   }
 
   /** The first text after the last step ends it, when no tool result said so before. */
@@ -1124,7 +1160,7 @@ export class Thread {
     const stderrLine = r.isError ? (s.lastStderr.trim().split('\n').find(isContextFullText) ?? null) : null;
     const contextFull = r.contextFull ?? (r.isError && isContextFullText(r.resultText) ? r.resultText : stderrLine);
     // The step the user stopped to withdraw messages (not a full context or a limit, which still have their bar).
-    const interrupted = r.isError && !contextFull && !r.limit && this.interruptedAt !== null && this.now().getTime() - this.interruptedAt < 10_000;
+    const interrupted = r.isError && !contextFull && this.justInterrupted(r.limit);
     // What the error bar shows is not repeated as a message; with no such bar, everything stays.
     const reply = contextFull || interrupted ? r : (r.withoutError ?? r);
     if (reply.text) this.appendReply(reply, answers.length > 0 ? { answers } : undefined);
@@ -1134,21 +1170,11 @@ export class Thread {
       // The request to send again: the last shown message of this turn. A hand-over has its own way back.
       const last = [...answered].reverse().find((u) => u.item.entryId && u.item.tag !== 'handover');
       this.appendContextFull(contextFull, last ? { of: last.item.entryId as string, wire: last.base ?? last.item.wire ?? last.item.text, ...(last.item.tag ? { tag: last.item.tag } : {}) } : undefined);
-    } else if (r.isError && r.limit) {
-      // A usage limit, not a crash: say which limit and when it resets.
-      this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()));
     } else if (interrupted) {
       // The system line says it, no error plate.
       this.interruptedAt = null;
     } else if (r.isError) {
-      const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
-      // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
-      // An error text is shown whole; of stderr, only the last line.
-      const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
-      const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || lastLine(s.lastStderr) || t('thread.processExited');
-      const model = this.resolvedModel ? modelLabel(this.resolvedModel) : null;
-      const update = r.needsUpdate && { model: model ?? t('model.thisModel'), ...r.needsUpdate };
-      this.append('error', '', update ? modelNeedsUpdateText(model, update.required) : msg, { ...(r.noRetry ? { noRetry: true } : {}), ...(update ? { modelUpdate: update } : {}) });
+      this.appendFailure(r, lastLine(s.lastStderr) || t('thread.processExited'));
     } else if (!r.text) {
       this.append('system', '', t('thread.noReply'));
     } else if (r.actionsNotRun) {

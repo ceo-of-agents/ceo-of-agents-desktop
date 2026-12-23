@@ -16,6 +16,8 @@ import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
 import { FAKE_ORG, waitFor } from '../org/helpers';
 import { t } from '../../src/shared/strings';
+import { folderUntouched, problemStep } from '../../src/renderer/create-org-run';
+import { STEP_IDS } from '../../src/renderer/create-org-logic';
 
 vi.mock('electron', () => ({ dialog: {}, app: {} }));
 
@@ -583,6 +585,27 @@ describe('a setup that stops on a full context', () => {
       expect(states().at(-1)?.errorDetail).toContain('Autocompact is thrashing');
     } finally {
       delete process.env.FAKE_FULL;
+    }
+  });
+});
+
+describe('a setup that needs a newer Claude Code', () => {
+  it.each([
+    ['with the version', 'API Error: 400 Claude Code 2.1.354 does not support this model; version 2.1.400 or newer is required', () => t('setup.needsUpdate.version', { required: '2.1.400' })],
+    ['with the error code alone', 'API Error: 400 {"type":"error","error":{"details":{"error_code":"claude_code_version_too_old"}}}', () => t('setup.needsUpdate')],
+  ])('%s: the wizard\'s own words, with a retry open', async (_form, text, expected) => {
+    process.env.FAKE_TOO_OLD = text;
+    try {
+      await manager.start(answers(), folder);
+      await vi.waitFor(() => expect(states().at(-1)?.error).toBeTruthy(), { timeout: 10_000 });
+      const state = states().at(-1)!;
+      expect(state.error).toBe(expected());
+      expect(state.error).not.toContain('choose another model');
+      expect(state.errorDetail).toBeUndefined();
+      expect(folderUntouched(state.facts)).toBe(true);
+      expect(problemStep(state.error!, STEP_IDS)).toBeNull();
+    } finally {
+      delete process.env.FAKE_TOO_OLD;
     }
   });
 });
