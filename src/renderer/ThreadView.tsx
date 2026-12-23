@@ -603,7 +603,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onRetry={p.onRetry}
         onStart={p.onStart}
         onAskNote={p.onAskNote}
-        modelLive={r.entry.id === p.lastId ? { claudeUpdate: p.claudeUpdate, canRetry: p.retryOffered } : undefined}
+        modelLive={r.entry.id === p.lastId ? { claudeUpdate: p.claudeUpdate, canRetry: p.retryOffered && !r.entry.ownTurn } : undefined}
         onContinue={() => p.onContinue(r.entry.id)}
         avatars={p.avatars}
         topics={topics}

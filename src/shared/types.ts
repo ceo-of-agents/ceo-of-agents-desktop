@@ -348,6 +348,8 @@ export interface ThreadEntry {
   detail?: string;
   /** Error entries: the same request would fail the same way (API status 400, 413 or 422), so no "Try again". Absent on older logs. */
   noRetry?: true;
+  /** Error entries: the failed turn was one Claude Code started by itself, so there is no message to send again. */
+  ownTurn?: true;
   /** Error entries: this Claude Code was too old for the model. `model` as people know it, `had` the version that failed. */
   modelUpdate?: { model: string; required?: string; had?: string };
   /** With `action: 'continue'`: the entry of the request that stopped, what Claude Code got for it and its queue tag. */

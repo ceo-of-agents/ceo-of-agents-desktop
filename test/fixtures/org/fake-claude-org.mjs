@@ -18,6 +18,7 @@
 // FAKE_COMPACT=1 (a compact_boundary line, trigger auto, after the tools and before the text: Claude Code compacted mid-turn),
 // FAKE_FULL (JSON {on, once?, form}: a message whose line holds `on` stops with Claude Code's "Autocompact is thrashing" text; `once`: a flag
 // file, so only the first such turn stops; `form`: "result" (result text), "synthetic" (a synthetic assistant message) or "both"),
+// FAKE_TOO_OLD (text: every turn fails with it as a 400 API error, e.g. the "newer version is required" one),
 // FAKE_ERROR_ON (text: a message whose line holds it gets an error result), FAKE_MODEL (resolved model id in the init message), FAKE_LOG (file: append "ARGS <json>" at start and each stdin line).
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -65,6 +66,10 @@ rl.on('line', (line) => {
       if (full.form !== 'result') out({ type: 'assistant', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text }] }, parent_tool_use_id: null, is_api_error_message: true });
       const inResult = full.form !== 'synthetic';
       out({ type: 'result', subtype: 'success', is_error: inResult, result: inResult ? text : '', session_id: sid, num_turns: 2 });
+      return;
+    }
+    if (process.env.FAKE_TOO_OLD) {
+      out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: 400, result: process.env.FAKE_TOO_OLD, session_id: sid });
       return;
     }
     if (process.env.FAKE_ERROR_ON && line.includes(process.env.FAKE_ERROR_ON)) {
