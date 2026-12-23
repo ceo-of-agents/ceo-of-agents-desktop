@@ -1076,7 +1076,7 @@ export function ThreadView(p: Props) {
     owners,
     openCard: (_slug: string, _title: string): void => undefined,
     jump: (_topic: { id: string; title: string; startEntryId: string | null }): void => undefined,
-    openChapter: (_slug: string, _title: string): void => undefined,
+    goToSlug: (_slug: string): void => undefined,
   });
   chLatest.current = {
     owners,
@@ -1087,18 +1087,18 @@ export function ThreadView(p: Props) {
       }
       setCardSlug(slug);
     },
-    // A topic with messages in this chat: scroll to its first message (a floating timeline closes). A topic with none: its card.
+    // Scroll to the topic's first message (a floating timeline closes). A topic with no message cannot be pressed anywhere but in a search
+    // hit; its card opens then, as a safety net.
     jump: (topic) => {
       if (topic.startEntryId) {
         onGo(topic.startEntryId, topic.id);
         timeline.afterJump();
       } else chLatest.current.openCard(topic.id, topic.title);
     },
-    // A `coa:chapter` link in a message: the topic's first message, or the card when it has none here (or is unknown: the card path reports it).
-    openChapter: (slug, title) => {
+    // A `coa:chapter` link in a message: the topic's first message.
+    goToSlug: (slug) => {
       const c = bySlug.get(slug);
       if (c) chLatest.current.jump({ id: c.slug, title: c.title, startEntryId: c.startEntryId });
-      else chLatest.current.openCard(slug, title);
     },
   };
   const onPass = useCallback((pass: BackfillPass) => {
@@ -1106,14 +1106,25 @@ export function ThreadView(p: Props) {
     setDialogOpen(true);
   }, []);
   const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
+  const onDetailsTopic = useCallback((topic: TimelineTopic) => chLatest.current.openCard(topic.id, topic.title), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(
     () =>
       p.isCos ? { starts: segmentStarts(chapters), owners } : undefined,
     [p.isCos, chapters, owners],
   );
+  // Which topics have messages here, for the links in messages. Chapters are rebuilt at each new entry: the map keeps its identity while
+  // its content does, so no message renders again for nothing. (A slug holds no space.)
+  const inChatKey = chapters.map((c) => `${c.slug}${c.startEntryId === null ? '-' : '+'}`).join(' ');
+  const inChat = useMemo(() => new Map(inChatKey.split(' ').map((s) => [s.slice(0, -1), s.endsWith('+')])), [inChatKey]);
   const chapterCtx = useMemo(
-    () => (p.isCos ? { ...(itemCtx ?? { prefix: '', onOpen: () => undefined }), onOpenChapter: (slug: string, title: string) => chLatest.current.openChapter(slug, title) } : itemCtx),
-    [p.isCos, itemCtx],
+    () =>
+      p.isCos
+        ? {
+            ...(itemCtx ?? { prefix: '', onOpen: () => undefined }),
+            topics: { inChat, onGo: (slug: string) => chLatest.current.goToSlug(slug), onDetails: (slug: string, title: string) => chLatest.current.openCard(slug, title) },
+          }
+        : itemCtx,
+    [p.isCos, itemCtx, inChat],
   );
   const cardChapter = cardSlug ? bySlug.get(cardSlug) ?? null : null;
   const closeCard = () => setCardSlug(null);
@@ -1702,7 +1713,7 @@ export function ThreadView(p: Props) {
       />
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} passes={passes} onPass={onPass} />,
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} onDetails={onDetailsTopic} passes={passes} onPass={onPass} />,
           p.timelineSlot,
         )}
       {p.isCos && (
@@ -1716,7 +1727,7 @@ export function ThreadView(p: Props) {
             }}
             onShow={(c) => {
               setCardSlug(null);
-              if (c.startEntryId) onGo(c.startEntryId);
+              chLatest.current.jump({ id: c.slug, title: c.title, startEntryId: c.startEntryId });
             }}
           />
           <ImageLightbox items={imgs.map((img, i) => ({ src: `data:${img.attachment.mediaType};base64,${img.attachment.data}`, label: t('images.attached', { n: i + 1 }) }))} index={viewImg ?? 0} open={viewImg !== null && viewImg < imgs.length} onIndex={setViewImg} onClose={() => setViewImg(null)} />

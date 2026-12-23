@@ -27,7 +27,8 @@ function fragmentText(node: Node): string {
   if (node.nodeType === 3) return node.textContent ?? '';
   const el = node as Element;
   if (el.nodeName === 'BR') return '\n';
-  if (el.nodeName === 'BUTTON') return '';
+  // Controls and hidden notes (a topic link's details button and reason) are not part of what was written.
+  if (el.nodeName === 'BUTTON' || el.hasAttribute?.('hidden')) return '';
   // A topic divider inside a reply is not part of what was written.
   if (el.classList?.contains('ch-marker')) return '\n';
   const inner = Array.from(node.childNodes, fragmentText).join('');

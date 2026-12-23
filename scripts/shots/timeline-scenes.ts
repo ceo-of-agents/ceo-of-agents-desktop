@@ -2,7 +2,7 @@
 // the period names ("This week", "Nov") and the rows never change from one run to the next.
 import type { Scene, SceneState, Step } from './scenes';
 import type { OrgId, Settings, ThreadInfo, TabInfo } from '../../src/shared/types';
-import { TIMELINE_NOW, timelineSample } from './timeline-data';
+import { TIMELINE_NOW, noTopicsSample, timelineSample, topicActionsSample, topicLinksSample, type TimelineSample } from './timeline-data';
 
 /** What the scene builders of scenes.ts hand over (kept out of this file's imports to avoid a cycle). */
 export interface TimelineHelpers {
@@ -23,6 +23,9 @@ export const tlSel = {
   search: '.ds-tl-panel__search input',
   hit: '.ds-tl-hit',
   tab: '[role="tab"]',
+  details: (title: string) => `.ds-timeline-topic-actions button[aria-label="Read the details: ${title}"]`,
+  topicLink: '.ds-topic-link',
+  dialog: '.ds-dialog',
 };
 
 export function timelineScenes(h: TimelineHelpers): Scene[] {
@@ -95,5 +98,19 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
     },
   });
   scenes.push(scene('timeline-department', dept, [{ click: { selector: tlSel.tab, text: 'Max' } }, { waitFor: '.thread-body' }, { wait: 600 }]));
+  // The two actions of a topic ("Read the details", "Go to chat") in the panel, the details dialog and the links inside messages.
+  const from = (sample: TimelineSample, open: boolean) => h.base(h.cosThread({ entries: sample.entries }), { chapters: sample.chapters, settings: { ...h.settings, timelineOpen: open } });
+  const floating: Step[] = [{ waitFor: tlSel.railButton }, { click: { selector: tlSel.railButton, index: 0 } }, { waitFor: tlSel.dockOpen }, { wait: 900 }];
+  const narrow = { width: 960, height: 760, storage: sidePanelHidden };
+  const actions = topicActionsSample();
+  scenes.push(
+    scene('timeline-topic-actions-1280', from(actions, true), docked, { width: 1280, height: 820, storage: sidePanelHidden }),
+    // This week first (snap), then a week nested in a month, where the title is narrowest.
+    scene('timeline-topic-actions-960', from(actions, false), [...floating, { snap: 'thisweek' }, ...monthAsWeeks('November', '9-15 Nov')], narrow),
+    scene('timeline-topic-details-960', from(actions, false), [...floating, { click: { selector: tlSel.details('Free trial: 14 or 30 days') } }, { waitFor: tlSel.dialog }, { wait: 700 }], narrow),
+    scene('timeline-topic-details-unavailable', from(actions, false), [...floating, { click: { selector: tlSel.details('Office move') } }, { waitFor: tlSel.dialog }, { wait: 700 }], narrow),
+    ...[1280, 960].map((w) => scene(`chat-topic-links-${w}`, from(topicLinksSample(), false), [{ waitFor: tlSel.topicLink }, { wait: 900 }], { width: w, height: w === 1280 ? 820 : 760 })),
+    scene('timeline-empty', from(noTopicsSample(), true), docked, { width: 1280, height: 820, storage: sidePanelHidden }),
+  );
   return scenes;
 }

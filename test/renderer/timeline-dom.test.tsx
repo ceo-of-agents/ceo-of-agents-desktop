@@ -268,11 +268,13 @@ describe('topics', () => {
     expect($('.row-wrap.flash')!.getAttribute('data-entry-id')).toBe('e2');
     expect(isOpen()).toBe(true);
   });
-  it('opens the card of a topic with no messages in this chat', async () => {
+  it('opens the card of a topic with no messages in this chat from its details button only', async () => {
     await mount();
     await click(expand());
     await click(periodBtn('December'));
     await click(topicBtn('gamma'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await click($('button[aria-label="Read the details: Gamma topic"]'));
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('Gamma topic');
     expect($('.row-wrap.flash')).toBeNull();
@@ -303,7 +305,7 @@ describe('topics', () => {
   it('follows a topic link in a message to its first message', async () => {
     const entries = [...chat, bot('e7', 'See [Alpha topic](coa:chapter/alpha).', 7)];
     await mount({ thread: { entries, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo });
-    await click($('.chapter-ref'));
+    await click($('.ds-topic-link__link'));
     expect($('.row-wrap.flash')!.getAttribute('data-entry-id')).toBe('e2');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });

@@ -120,7 +120,7 @@ describe('a topic that starts inside a reply', () => {
     expect(above('r')).toEqual([]);
     expect(drawn('r')).toEqual(['Looking.', '# Price', 'A flat price.']);
     expect(all('[data-entry-id="r"] .ds-chat-message')).toHaveLength(1);
-    expect($('[data-entry-id="r"] .chapter-ref')).toBeNull();
+    expect($('[data-entry-id="r"] .ds-topic-link')).toBeNull();
   });
 
   it('keeps a marker at the start above the message and places a second topic in the text', async () => {
