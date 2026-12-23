@@ -13,7 +13,7 @@ import type { OrgChartLive, OrgSummary, OrgView } from '../../src/shared/types';
 const chart = readOrgChart(path.join(__dirname, '..', 'fixtures', 'org-chart', 'coa'), new Date('2026-11-18T10:42:00'));
 const live: OrgChartLive = { cos: { busy: false, handoffsWaiting: 0 }, departments: {} };
 const org: OrgSummary = { id: 'o1', path: '/hq', name: 'Acme', cosName: 'Ada', waitingCount: 0, lastOpened: null, available: true, iconStamp: null };
-const view: OrgView = { org, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM' };
+const view: OrgView = { org, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM', scheduledProblems: [] };
 
 const saveLook = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ ok: true }));
 const resetLook = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ ok: true }));

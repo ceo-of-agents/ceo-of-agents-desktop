@@ -35,6 +35,12 @@ describe('OrgChart', () => {
     expect((h.match(/role="treeitem"/g) ?? []).length).toBe(4);
   });
 
+  it('the accessible name carries the scheduled line a node shows, with no description beside it', () => {
+    const h = html({ scheduled: { counts: { engineering: 2 }, onOpen: noop } });
+    expect(h).toContain('aria-label="Max, Engineering, Opus, Working, 2 scheduled. Helpers: reader, worker, Sonnet."');
+    expect(h).not.toMatch(/role="treeitem"[^>]*aria-description/);
+  });
+
   it('roving tabindex: only the chief of staff is a tab stop at first', () => {
     const h = html();
     expect((h.match(/role="treeitem"[^>]*tabindex="0"/g) ?? []).length).toBe(1);

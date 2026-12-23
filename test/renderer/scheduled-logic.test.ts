@@ -13,7 +13,7 @@ const iso = (d: Date) => d.toISOString();
 const utc = (day: number, h = 0, m = 0) => new Date(Date.UTC(2027, 2, day, h, m));
 const task = (id: string, more: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({ id, name: id, owner: 'mkt', readAt: iso(NOW), ...more });
 const ran = (when: Date, status?: string) => ({ lastRun: { startedAt: iso(when), ...(status ? { status } : {}) } });
-const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], ...more });
+const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: true, ...more });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
 describe('when-texts', () => {
@@ -195,7 +195,7 @@ describe('the state to show', () => {
 
   it('with no reading shows the rows of the record, with no next run and no mark', () => {
     const s = state({ own: [task('r', { cron: '0 9 * * *', readAt: null })], reason: 'commandFailed', others: null, readAt: null });
-    expect(s).toMatchObject({ kind: 'failed', groups: { on: [], paused: [], ended: [] }, unread: [{ id: 'r', result: null, frequency: 'Every day' }] });
+    expect(s).toMatchObject({ kind: 'failed', groups: { on: [], paused: [], ended: [] }, unread: [{ id: 'r', result: null, frequency: 'Every day, As written on Claude: 0 9 * * *' }] });
     expect(s).not.toHaveProperty('checked');
     expect(s.kind === 'failed' && s.unread[0].next).toBeUndefined();
   });

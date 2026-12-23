@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon' | 'skills' | 'threads';
+export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon' | 'skills' | 'threads' | 'scheduled';
 
 export function classify(relPath: string): HqChange | null {
   const p = relPath.split('\\').join('/');
@@ -13,6 +13,7 @@ export function classify(relPath: string): HqChange | null {
   if (p === 'company/looks.yaml' || p === 'company/avatars' || p.startsWith('company/avatars/')) return 'look';
   if (p === 'company/skills.yaml' || ['.claude/skills', 'company/skill-drafts', 'company/skill-origins'].some((d) => p === d || p.startsWith(`${d}/`))) return 'skills';
   if (p === 'company/threads' || p.startsWith('company/threads/')) return 'threads';
+  if (p === 'company/scheduled' || p.startsWith('company/scheduled/')) return 'scheduled';
   if (p === '.claude/settings.json' || p === '.claude/settings.local.json') return 'settings';
   if (p === 'inbox' || p.startsWith('inbox/')) return 'inbox';
   return null;

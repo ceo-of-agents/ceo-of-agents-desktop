@@ -11,7 +11,7 @@ import type { OrgSummary, OrgView } from '../../src/shared/types';
 
 const summary = (id: string, name: string): OrgSummary => ({ id, path: `/${id}`, name, cosName: 'Ada', waitingCount: 0, lastOpened: null, available: true, iconStamp: null });
 const orgs = [summary('o1', 'Acme'), summary('o2', 'Bolt')];
-const viewOf = (id: string): OrgView => ({ org: orgs.find((o) => o.id === id)!, departments: [], waiting: [], frameworkVersion: null, codePrefix: 'ACM' });
+const viewOf = (id: string): OrgView => ({ org: orgs.find((o) => o.id === id)!, departments: [], waiting: [], scheduledProblems: [], frameworkVersion: null, codePrefix: 'ACM' });
 
 let activate: (id: string) => Promise<OrgView>;
 let timelineSaved = false;

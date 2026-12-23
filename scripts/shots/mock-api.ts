@@ -41,6 +41,9 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     scheduledSection: s.scheduled?.[orgId] !== undefined,
   });
 
+  const scheduledOf = (orgId: string) =>
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false };
+
   const api: MockApi = {
     emit: (event) => {
       for (const l of [...listeners]) l(event);
@@ -109,7 +112,25 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
     getScheduled: (orgId) =>
-      s.hang?.getScheduled ? never() : Promise.resolve(s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [] }),
+      s.hang?.getScheduled ? never() : Promise.resolve(scheduledOf(orgId)),
+    getScheduledStored: (orgId) => Promise.resolve(scheduledOf(orgId)),
+    getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
+    getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
+    readScheduledForAdd: (orgId) => Promise.resolve(s.scheduledAdd?.[orgId] ?? { kind: 'notLink' as const }),
+    addScheduledTask: () => Promise.resolve({ ok: true as const }),
+    keepScheduledChange: () => Promise.resolve({ ok: true as const }),
+    pauseScheduledTask: () => Promise.resolve(s.scheduledActions?.pause ?? { ok: true as const, running: false, recordSaved: true }),
+    resumeScheduledTask: () => Promise.resolve(s.scheduledActions?.resume ?? { ok: true as const, running: false, recordSaved: true }),
+    setScheduledTime: () => Promise.resolve(s.scheduledActions?.time ?? { ok: true as const, running: false, recordSaved: true }),
+    // A delete that worked takes the task out of what the app holds.
+    deleteScheduledTask: (orgId, { id }) => {
+      const answer = s.scheduledActions?.delete ?? { ok: true as const, running: false, recordSaved: true };
+      const held = s.scheduled?.[orgId];
+      if (answer.ok && held) s.scheduled![orgId] = { ...held, own: held.own.filter((x) => x.id !== id) };
+      return Promise.resolve(answer);
+    },
+    dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
+    dismissScheduledProblem: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

@@ -49,6 +49,13 @@ export async function remotes(hq: string, runner: Runner = run): Promise<string[
   return r.stdout.split('\n').map((s) => s.trim()).filter(Boolean);
 }
 
+/** The addresses of the remotes, for fetch and push. */
+export async function remoteUrls(hq: string, runner: Runner = run): Promise<string[]> {
+  const r = await git(hq, ['remote', '-v'], runner);
+  if (r.code !== 0) return [];
+  return [...new Set(r.stdout.split('\n').flatMap((l) => /^\S+\t(.+) \((?:fetch|push)\)\s*$/.exec(l)?.[1] ?? []))];
+}
+
 export async function upstream(hq: string, runner: Runner = run): Promise<string | null> {
   const r = await git(hq, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], runner);
   const u = r.stdout.trim();

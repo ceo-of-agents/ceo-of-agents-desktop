@@ -7,6 +7,12 @@
 //            decision is logged to FAKE_CLAUDE_LOG as {decision}), then shows in the stream
 //   mode: "normal" (default) | "hang" (no output) | "noCall" | "huge" | "secondAfterResult" | "signedOut" | "crash"
 //   say: the model's final words
+// With FAKE_DATA (a JSON file {"tasks": {id: task}}) a run with no `result` answers from it: `list` and `get` read it, `update`
+// applies to it exactly the input the permission gate allowed. The script may hold {"on": {"<action>": run}}, merged into the
+// run of that action:
+//   alter: "id" | "enabled" | "name" | "connectors" | "time" | "string" (one thing changed) | "sameString" (the body as text)
+//   second: a second update after the first; fail: an error, nothing applied; applyThenFail: applied, then an error
+//   next: the next_run_at of a task given a new time; fail / failAfterUpdate on `get`: the reading fails (always / after an update)
 import fs from 'node:fs';
 import net from 'node:net';
 
@@ -33,6 +39,58 @@ const ask = (tool_name, input) =>
     sock.on('error', reject);
   });
 
+const readData = () => JSON.parse(fs.readFileSync(process.env.FAKE_DATA, 'utf8'));
+
+function apply(input, next) {
+  const data = readData();
+  const task = data.tasks[input.trigger_id];
+  if (!task) return;
+  const body = typeof input.body === 'string' ? JSON.parse(input.body) : input.body;
+  Object.assign(task, body);
+  if (input.name !== undefined) task.name = input.name;
+  if (input.mcp_connections !== undefined) task.mcp_connections = input.mcp_connections;
+  if (body.cron_expression !== undefined || body.run_once_at !== undefined) task.next_run_at = next ?? body.run_once_at;
+  fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));
+}
+
+function altered(input, how) {
+  const out = structuredClone(input);
+  if (how === 'id') out.trigger_id = 'other';
+  if (how === 'enabled') out.body.enabled = !out.body.enabled;
+  if (how === 'name') out.body.name = 'Renamed';
+  if (how === 'connectors') out.body.mcp_connections = [{ name: 'mail' }];
+  if (how === 'time') out.body = { cron_expression: '* * * * *' };
+  if (how === 'string') out.body = JSON.stringify({ ...out.body, name: 'Renamed' });
+  if (how === 'sameString') out.body = JSON.stringify(out.body);
+  return out;
+}
+
+const failed = (id) => answer(id, 'HTTP 500\n{}', true);
+const text = (id, value) => answer(id, [{ type: 'text', text: `HTTP 200\n${JSON.stringify(value)}` }]);
+
+async function fromData(asked, run) {
+  if (asked.action === 'update') {
+    let i = 0;
+    for (const input of [altered(asked, run.alter), ...(run.second ? [altered(asked, 'time')] : [])]) {
+      const decision = await ask('RemoteTrigger', input);
+      note({ decision: decision.behavior, tool: 'RemoteTrigger', input });
+      if (decision.behavior === 'allow' && !run.fail) apply(input, run.next);
+      emit(use(`t${i++}`, 'RemoteTrigger', input));
+    }
+    emit(run.fail || run.applyThenFail ? failed('t0') : text('t0', { ok: true }));
+    return;
+  }
+  const decision = await ask('RemoteTrigger', asked);
+  note({ decision: decision.behavior, tool: 'RemoteTrigger', input: asked });
+  emit(use('t0', 'RemoteTrigger', asked));
+  const { tasks } = readData();
+  const updated = fs.readFileSync(log, 'utf8').includes('"action":"update"');
+  if (run.fail || (run.failAfterUpdate && updated)) emit(failed('t0'));
+  else if (asked.action === 'list') emit(text('t0', { data: Object.values(tasks) }));
+  else if (tasks[asked.trigger_id]) emit(text('t0', tasks[asked.trigger_id]));
+  else emit(answer('t0', 'HTTP 404\n{}', true));
+}
+
 const use = (id, name, input) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
 const answer = (id, content, isError) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
 
@@ -47,9 +105,9 @@ process.stdin.on('end', async () => {
     n = 0;
   }
   note({ argv, cwd: process.cwd(), prompt, pid: process.pid, env: { mds: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS, memory: process.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY } });
-  const { runs } = JSON.parse(fs.readFileSync(process.env.FAKE_SCRIPT, 'utf8'));
-  const run = runs[Math.min(n, runs.length - 1)];
+  const { runs, on } = JSON.parse(fs.readFileSync(process.env.FAKE_SCRIPT, 'utf8'));
   const asked = JSON.parse(prompt.split('\n').find((l) => l.startsWith('{')));
+  const run = { ...runs[Math.min(n, runs.length - 1)], ...on?.[asked.action] };
   const mode = run.mode || 'normal';
   emit({ type: 'system', subtype: 'init', session_id: 's' });
   if (mode === 'hang') return void (await wait(30_000));
@@ -72,6 +130,7 @@ process.stdin.on('end', async () => {
     }
     return void (await wait(30_000));
   }
+  if (process.env.FAKE_DATA && run.result === undefined && mode === 'normal') return void (await fromData(asked, run));
   const decision = await ask('RemoteTrigger', asked);
   note({ decision: decision.behavior, tool: 'RemoteTrigger', input: asked });
   emit(use('t0', 'RemoteTrigger', asked));

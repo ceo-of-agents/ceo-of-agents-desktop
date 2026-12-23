@@ -1,4 +1,12 @@
 /* The Scheduled view (`ScheduledView.tsx`). The package draws it; these are the two things it has no part for: the rows
-   known from the org's record only, which have no group heading, and the line of a search with no match. */
+   known from the org's record only, which have no group heading, the line of a search with no match and of the tasks of other orgs. */
 .scheduled-unread { display: flex; flex-direction: column; isolation: isolate; margin: 0; padding: 0; list-style: none; }
-.scheduled-none { margin: 0; color: var(--color-text-secondary); font: var(--font-small); letter-spacing: var(--tracking-small); }
+.scheduled-none, .scheduled-line { margin: 0; color: var(--color-text-secondary); font: var(--font-small); letter-spacing: var(--tracking-small); }
+/* The instructions before and after a change, as written. */
+.scheduled-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The detail fills the column the package gives it. */
+.scheduled-detail { min-width: 0; }
+/* The fields of the time dialog, one under the other. */
+.scheduled-time { display: flex; flex-direction: column; gap: var(--space-4); }
+.scheduled-time p { margin: 0; }
+.scheduled-time [role="status"]:empty { position: absolute; }

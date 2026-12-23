@@ -9,11 +9,18 @@ import { readJsonFile, writeFileAtomic } from '../skills/safe-fs';
 
 export const STORE_SCHEMA = 'scheduled/1';
 
+/** How many runs of a task are kept. */
+export const MAX_RUNS = 50;
+
 export type StoredTask = ScheduledTaskSummary & {
   /** When this task was read (ISO). */
   readAt: string;
+  /** The runs seen, newest first. */
+  runs?: ScheduledRun[];
   /** No longer found on the account that had it. */
   gone?: true;
+  /** It was on and a reading found it off, not by the app (the time of that reading); kept while it stays off. */
+  pausedOutside?: string;
 };
 
 export interface ScheduledStore {
@@ -29,22 +36,27 @@ export const fingerprint = (text: string): string => createHash('sha256').update
 
 /** The task without its instructions, their fingerprint in their place. */
 export function summaryOf({ instructions, instructionsCut: _cut, ...task }: ScheduledTask): ScheduledTaskSummary {
-  return { ...task, ...(instructions === undefined ? {} : { instructionsHash: fingerprint(instructions) }) };
+  return { ...task, ...(instructions === undefined ? {} : { textHash: fingerprint(instructions.trim()) }) };
 }
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v.slice(0, 500) : undefined);
-const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 500)) : undefined);
-const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v.slice(0, 500) : undefined);
+export const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 500)) : undefined);
+export const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
 function runOf(v: unknown): ScheduledRun | undefined {
   if (!isObj(v)) return undefined;
   return defined({ startedAt: str(v.startedAt), finishedAt: str(v.finishedAt), status: str(v.status), url: str(v.url) });
 }
 
-const isHash = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
-const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
+export const isHash = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+export const isTime = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
+
+function runsOf(v: unknown): ScheduledRun[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.slice(0, MAX_RUNS).map(runOf).filter((r): r is ScheduledRun => r?.startedAt !== undefined);
+}
 
 /** Field by field: whatever else a file holds is left behind. */
 function taskOf(v: unknown): StoredTask | null {
@@ -54,6 +66,7 @@ function taskOf(v: unknown): StoredTask | null {
   return defined({
     id,
     readAt: v.readAt,
+    pausedOutside: isTime(v.pausedOutside) ? v.pausedOutside : undefined,
     gone: v.gone === true ? (true as const) : undefined,
     name: str(v.name),
     cron: str(v.cron),
@@ -62,11 +75,20 @@ function taskOf(v: unknown): StoredTask | null {
     nextRun: str(v.nextRun),
     lastRun: runOf(v.lastRun),
     connectors: strs(v.connectors),
+    connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined,
     repositories: strs(v.repositories),
     endedReason: str(v.endedReason),
     kind: str(v.kind),
     instructionsHash: isHash(v.instructionsHash) ? v.instructionsHash : undefined,
+    textHash: isHash(v.textHash) ? v.textHash : undefined,
+    runs: runsOf(v.runs),
   });
+}
+
+/** The entries of a stored file as written; empty for a missing, unreadable or foreign file. */
+export function storedEntries(file: string): unknown[] {
+  const raw = readJsonFile<unknown>(file, null);
+  return isObj(raw) && raw.schema === STORE_SCHEMA && Array.isArray(raw.tasks) ? raw.tasks : [];
 }
 
 /** The stored tasks among `ids`; null for a missing, unreadable or foreign file. Never throws. */
@@ -77,9 +99,12 @@ export function readStore(file: string, ids: ReadonlySet<string>): ScheduledStor
   return { schema: STORE_SCHEMA, ...(isHash(raw.account) ? { account: raw.account } : {}), tasks };
 }
 
-/** Atomic write (temporary file, then rename) of the tasks among `ids`. With no id there is no file: an old one is removed. */
-export function writeStore(file: string, store: ScheduledStore, ids: ReadonlySet<string>): void {
-  if (ids.size === 0) {
+/**
+ * Atomic write (temporary file, then rename) of the tasks among `ids`, after the entries in `keep`, which go back as they were.
+ * With no id and nothing to keep there is no file: an old one is removed.
+ */
+export function writeStore(file: string, store: ScheduledStore, ids: ReadonlySet<string>, keep: readonly unknown[] = []): void {
+  if (ids.size === 0 && keep.length === 0) {
     try {
       fs.rmSync(file, { force: true });
     } catch {
@@ -88,5 +113,5 @@ export function writeStore(file: string, store: ScheduledStore, ids: ReadonlySet
     return;
   }
   const tasks = store.tasks.filter((t) => ids.has(t.id));
-  if (tasks.length > 0) writeFileAtomic(file, JSON.stringify({ ...store, tasks }, null, 2) + '\n');
+  if (tasks.length > 0) writeFileAtomic(file, JSON.stringify({ ...store, tasks: [...keep, ...tasks] }, null, 2) + '\n');
 }

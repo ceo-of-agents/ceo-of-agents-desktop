@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
+import type { ScheduledAddCard } from '../shared/scheduled';
 import { t } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
 import { requestTimelineToggle } from './timeline-shortcut';
 import { byId } from '../shared/own';
-import { countAsks } from '../shared/waiting';
+import { countAsks, countOnYou } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
 import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
@@ -38,7 +39,7 @@ import { DispatchFocus } from './DispatchFocus';
 import { WaitingFocus } from './WaitingFocus';
 import { ItemCodeContext } from './Markdown';
 import { ThreadView, type ChatAvatars } from './ThreadView';
-import { itemOwnerView } from './item-owner';
+import { itemOwnerView, roleOwnerView } from './item-owner';
 import { LooksContext } from './look-context';
 import { lookIconNames, preloadIcons } from './look-icon';
 import { LookModal } from './looks/LookModal';
@@ -53,7 +54,8 @@ import type { Notify } from './skills/skills-logic';
 import { useSkillsData } from './skills/useSkillsData';
 import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
 import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
-import { ScheduledView } from './ScheduledView';
+import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
+import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { CloseChatDialog } from './CloseChatDialog';
@@ -81,6 +83,11 @@ export function App() {
   const [scheduledOn, setScheduledOn] = useState(false);
   // What had focus when the Scheduled view was opened.
   const scheduledOpener = useRef<HTMLElement | null>(null);
+  // What the Scheduled view opens with (from the org chart or an added task), and the card of a task being added.
+  const [scheduledStart, setScheduledStart] = useState<Record<OrgId, { owner?: string; task?: string; at?: number }>>({});
+  // Grows at each jump into Scheduled: the view starts again on what was asked for, also when it is already open.
+  const scheduledJump = useRef(0);
+  const scheduledAdd = useScheduledAdd();
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
@@ -294,6 +301,8 @@ export function App() {
     [codePrefix, openItem, openDecision, pendingCodes, itemTitles],
   );
   const askCount = useMemo(() => countAsks(data?.view?.waiting ?? []), [data?.view?.waiting]);
+  // The badges count the problem cards too; the focus view holds only the items above.
+  const waitingCount = useMemo(() => countOnYou(data?.view?.waiting ?? [], data?.view?.scheduledProblems), [data?.view?.waiting, data?.view?.scheduledProblems]);
   const needsInput = useMemo(() => needsInputByOrg(state.orgs.map((o) => o.id), state.permissions), [state.orgs, state.permissions]);
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
   useEffect(() => {
@@ -344,8 +353,17 @@ export function App() {
   // A view's button or menu item: opens it, or closes it when it is the one shown.
   const switchView = (id: OrgId, view: 'chart' | 'scheduled') => {
     if (mainView === view) return leaveView(id);
-    if (view === 'scheduled') scheduledOpener.current = document.activeElement as HTMLElement | null;
+    if (view === 'scheduled') {
+      scheduledOpener.current = document.activeElement as HTMLElement | null;
+      setScheduledStart(({ [id]: _old, ...rest }) => rest);
+    }
     setMainViews((v) => toggleView(v, id, view));
+  };
+  const openScheduled = (id: OrgId, start: { owner?: string; task?: string }) => {
+    scheduledOpener.current = null;
+    const at = ++scheduledJump.current;
+    setScheduledStart((s) => ({ ...s, [id]: { ...start, at } }));
+    setMainViews((v) => showView(v, id, 'scheduled'));
   };
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
   // The chart's "Show skills" switch and the timeline panel's open state are remembered in the org's settings: read them as soon as the org is active,
@@ -473,6 +491,7 @@ export function App() {
   const chatTab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
   // Avatar of a waiting item: only from structured attribution on its decision card; no chart or no owner: none.
   const ownerOf = useCallback((item: WaitingItem) => itemOwnerView(item, chart, cosName), [chart, cosName]);
+  const ownerOfRole = useCallback((role: string) => roleOwnerView(role, chart, cosName), [chart, cosName]);
   const chatAvatars: ChatAvatars | undefined = useMemo(() => {
     if (!chart) return undefined;
     const dept = chatTab ? chart.departments.find((d) => d.agent === chatTab.agent) : undefined;
@@ -571,8 +590,8 @@ export function App() {
     if (orgId) {
       if (!settingsOpen && !skillsOpen) switchView(orgId, view);
       else {
-        if (view === 'scheduled') scheduledOpener.current = null;
-        setMainViews((v) => showView(v, orgId, view));
+        if (view === 'scheduled') openScheduled(orgId, {});
+        else setMainViews((v) => showView(v, orgId, view));
       }
     }
     setSettingsOpen(false);
@@ -624,6 +643,23 @@ export function App() {
     const tab = await api().startTab(orgId, agent);
     dispatch({ type: 'tab-upsert', tab });
     select(orgId, tabThread(tab.tabId));
+  };
+
+  // The card of a task read to be added goes to the chat of the department picked in the list, else the chief of staff's.
+  const showAddCard = async (id: OrgId, card: ScheduledAddCard, inCharge: string) => {
+    const department = chart?.departments.find((d) => d.id === inCharge);
+    let thread: ThreadId = 'cos';
+    if (department) {
+      try {
+        const tab = await api().startTab(id, department.agent);
+        dispatch({ type: 'tab-upsert', tab });
+        thread = tabThread(tab.tabId);
+      } catch (e) {
+        dispatch({ type: 'notice', orgId: id, text: t('orgChart.chatFailed', { name: department.displayName, reason: ipcReason(e) }) });
+      }
+    }
+    scheduledAdd.show(id, thread, card);
+    select(id, thread);
   };
 
   const runChartAction = (a: ChartAction, name: string) => {
@@ -758,6 +794,7 @@ export function App() {
     const threadId = current as ThreadId;
     const tab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
     const key = threadKey(orgId, threadId);
+    const addEntry = scheduledOn ? scheduledAdd.entryFor(orgId, threadId) : undefined;
     topBar = (
       <>
         <TopBar
@@ -772,7 +809,7 @@ export function App() {
           cosName={cosName}
           onRetryPlugin={() => refreshPrereqs(orgId, true)}
           panelHidden={panelHidden}
-          waitingCount={askCount}
+          waitingCount={waitingCount}
           onTogglePanel={togglePanel}
           askFixPending={!!askFix[orgId]}
           onAskFix={() => {
@@ -828,6 +865,9 @@ export function App() {
         cosBusy={!!state.threads[threadKey(orgId, 'cos')]?.busy}
         cosTurnStartedAt={timeOf(state.threads[threadKey(orgId, 'cos')]?.activity?.startedAt)}
         onAnswer={answer}
+        scheduledProblems={view?.scheduledProblems}
+        ownerOfRole={ownerOfRole}
+        onOpenScheduled={(task) => openScheduled(orgId, { task })}
         onChat={(agent) => void chat(agent)}
         onOpenChart={() => setMainViews((v) => showView(v, orgId, 'chart'))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
@@ -864,9 +904,19 @@ export function App() {
           />
         )}
         {mainView === 'scheduled' ? (
-          <ScheduledView key={orgId} orgId={orgId} cosName={cosName} chart={chart} onBack={() => leaveView(orgId)} />
+          <ScheduledView
+            key={`${orgId}:${scheduledStart[orgId]?.at ?? 0}`}
+            orgId={orgId}
+            cosName={cosName}
+            chart={chart}
+            onBack={() => leaveView(orgId)}
+            initialOwner={scheduledStart[orgId]?.owner}
+            initialTask={scheduledStart[orgId]?.task}
+            onAddCard={(card, inCharge) => void showAddCard(orgId, card, inCharge)}
+          />
         ) : mainView === 'chart' ? (
           <OrgChartView
+            scheduledFor={scheduledOn ? { orgId, onOpen: (owner) => openScheduled(orgId, { owner }) } : undefined}
             onBack={() => {
               setMainViews((v) => closeView(v, orgId));
               focusStrip();
@@ -875,7 +925,7 @@ export function App() {
             live={chartLive}
             cosName={cosName}
             orgPath={orgSummary.path}
-            waitingCount={askCount}
+            waitingCount={waitingCount}
             roles={byId((view?.departments ?? []).map((d) => [d.id, d.role]))}
             tabs={tabs}
             askFixPending={!!askFix[orgId]}
@@ -912,6 +962,25 @@ export function App() {
           tabStatus={tab?.status ?? null}
           persona={tab?.persona ?? ''}
           permissions={permissionsFor(state, orgId, threadId)}
+          appCard={addEntry && (
+            <ScheduledAddView
+              orgId={orgId}
+              orgName={stripMarkdown(orgSummary.name)}
+              cosName={cosName}
+              chart={chart}
+              entry={addEntry}
+              last={permissionsFor(state, orgId, threadId).length === 0}
+              onConfirm={() => scheduledAdd.confirm(orgId)}
+              onDismiss={() => {
+                scheduledAdd.discard(orgId);
+                setFocusNonce((n) => n + 1);
+              }}
+              onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
+              onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
+              onOpen={(task) => openScheduled(orgId, { task })}
+              onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
+            />
+          )}
           reply={tab ? null : replyTargets[orgId] ?? null}
           onClearReply={() => setReplyTargets((r) => ({ ...r, [orgId]: null }))}
           onRestoreReply={(target) => setReplyTargets((r) => ({ ...r, [orgId]: target }))}

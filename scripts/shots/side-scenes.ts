@@ -1,5 +1,6 @@
 // Scenes of the resizable side panel (the `side-*` shots): its widths, its handle, and the reading position of a long chat
 // while the width changes, sampled frame by frame with real mouse and key input. All data is made up.
+import type { ScheduledProblem, ScheduledProblemKind, ScheduledViewData } from '../../src/shared/scheduled';
 import type { AppEvent, ThreadEntry, WaitingEntry } from '../../src/shared/types';
 import type { Scene, SceneState, Step } from './scenes';
 import type { TimelineHelpers } from './timeline-scenes';
@@ -119,6 +120,18 @@ export function sideScenes(h: TimelineHelpers): Scene[] {
 
   const full = state();
   const view = full.views[h.org];
+  // The problem cards of scheduled tasks after one item of the org, with the section on: long names, an unbroken one, no name,
+  // and every button a card can have.
+  const problem = (taskId: string, kind: ScheduledProblemKind, patch: Partial<ScheduledProblem>): ScheduledProblem => ({ taskId, kind, key: `key-${taskId}`, owner: 'cos', ...patch });
+  const problems: ScheduledProblem[] = [
+    problem('a', 'failed', { name: 'Weekly summary of the decisions taken in the leadership channel, with the questions still open', runUrl: 'https://claude.ai/code/session_sample', action: 'pause' }),
+    problem('b', 'paused', { name: 'Late payments', action: 'resume' }),
+    problem('c', 'changed', { name: 'Check_of_the_reports_still_without_an_answer_from_the_operations_group' }),
+    problem('d', 'switchedOn', { action: 'delete' }),
+  ];
+  const nothingRead: ScheduledViewData = { account: 'sam@example.com', own: [], others: null, readAt: null, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true };
+  const withProblems = state({ scheduled: { [h.org]: nothingRead } });
+  withProblems.views = { [h.org]: { ...view, waiting: (view.waiting as WaitingEntry[]).slice(0, 1), scheduledProblems: problems } };
   const oneLess: AppEvent = { type: 'org-view', orgId: h.org, view: { ...view, waiting: (view.waiting as WaitingEntry[]).slice(1) } };
   const streaming = (n: number): AppEvent => ({ type: 'thread-delta', orgId: h.org, threadId: 'cos', text: ` ${paragraph(n, 1)}` });
   const busy = state({}, chat.entries, { busy: true, streaming: paragraph(0, 3), activity: { startedAt: new Date(TIMELINE_NOW).toISOString(), current: null, steps: [] } });
@@ -129,6 +142,8 @@ export function sideScenes(h: TimelineHelpers): Scene[] {
     scene('side-default-1280', state(), ready),
     scene('side-min-1280', state(), ready, width(256)),
     scene('side-max-1280', state(), ready, width(480)),
+    scene('side-problems-min', withProblems, [{ waitFor: '.ds-waiting-problem' }, ...ready], { ...width(256), height: 1100 }),
+    scene('side-problems-max', withProblems, [{ waitFor: '.ds-waiting-problem' }, ...ready], { ...width(480), height: 1100 }),
     scene('side-limit-960', state(), ready, { ...width(480), width: 960, height: 760 }),
     scene('side-docked-1440', state({ settings: { ...h.settings, timelineOpen: true } }), [{ waitFor: '.tl-dock[data-open="true"]' }, ...ready, { measure: { as: 'handle', script: `(() => { const e = document.querySelector('${HANDLE}'); return { min: e.getAttribute('aria-valuemin'), max: e.getAttribute('aria-valuemax'), now: e.getAttribute('aria-valuenow') }; })()` } }], { ...width(480), width: 1440, height: 900 }),
     scene('side-handle-hover', state(), [...ready, { hover: { selector: HANDLE } }, { wait: 1200 }]),
