@@ -2673,5 +2673,11 @@
   "claudeUpdate.reason.older": "the installed version went back to {version}",
   "claudeUpdate.reason.unreadable": "the new version could not be read",
   "claudeUpdate.reason.outOfRange": "the installed version is now {version}, which this app does not support",
-  "claudeUpdate.reason.offline": "the newest version could not be read. Check your connection and try again."
+  "claudeUpdate.reason.offline": "the newest version could not be read. Check your connection and try again.",
+  "unexpected.startFailed": "Something went wrong and the app cannot start. Try opening it again.",
+  "unexpected.notice": "Something unexpected went wrong. The app is still running. If something looks stuck, restart it.",
+  "unexpected.repeated": "Things keep going wrong",
+  "unexpected.repeatedDetail": "The app is still running, but it may not work as it should. You can quit it and open it again, or keep going.",
+  "unexpected.quit": "Quit",
+  "unexpected.keepGoing": "Keep going"
 }

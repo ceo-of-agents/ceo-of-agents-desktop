@@ -5,6 +5,7 @@ import type { Aside, ClaudeSession, LimitStop, TurnEnd } from '../claude/session
 import type { ClaudeEvent, McpServerInfo } from '../claude/stream';
 import { ThreadLog, newEntryId } from '../claude/thread-log';
 import { localDay } from '../claude/session-store';
+import { reportError } from '../system/unexpected-errors';
 import { modelNeedsUpdateText } from '../../shared/claude-update';
 import { modelLabel } from '../../shared/model-label';
 import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, MessageQuote, ResumeOf, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState, MessageState } from '../../shared/types';
@@ -312,7 +313,7 @@ export class Thread {
       this.commands.delete(id);
       if (!this.disposed) {
         const entry: ThreadEntry = { id: newEntryId(), kind: 'command', author: t('you'), text: command, time: startedAt, command: r };
-        this.log.append(entry);
+        this.save(entry);
         this.o.emit({ type: 'thread-entry', orgId: this.orgId, threadId: this.threadId, entry });
         this.context.push(commandContext(command, r));
       }
@@ -453,12 +454,21 @@ export class Thread {
     this.append('assistant', this.speaker, r.text, blockStarts ? { ...extra, blockStarts } : extra);
   }
 
+  /** Writes an entry to the log. A write that fails (full disk, permissions) is reported and the chat goes on. */
+  private save(entry: ThreadEntry): void {
+    try {
+      this.log.append(entry);
+    } catch (e) {
+      reportError('chat-log', e);
+    }
+  }
+
   /** Adds an entry to the log and tells the renderer. */
   append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
-    this.log.append(entry);
+    this.save(entry);
     this.o.emit({ type: 'thread-entry', orgId: this.orgId, threadId: this.threadId, entry });
     return entry;
   }
@@ -605,7 +615,7 @@ export class Thread {
   /** The divider "New session" (or "New session (continued)"): its label is built by the renderer from the entry's time. It belongs to no session. */
   private appendDivider(continued = false): void {
     const entry: ThreadEntry = { id: newEntryId(), kind: 'session', author: '', text: '', time: this.now().toISOString(), ...(continued ? { continued: true as const } : {}) };
-    this.log.append(entry);
+    this.save(entry);
     this.o.emit({ type: 'thread-entry', orgId: this.orgId, threadId: this.threadId, entry });
   }
 
@@ -938,7 +948,11 @@ export class Thread {
       this.mcpJson = json;
       if (changed) this.o.onConnectors?.();
       this.currentSessionId = id;
-      this.o.sessions?.set(id, day);
+      try {
+        this.o.sessions?.set(id, day);
+      } catch (e) {
+        reportError('session-store', e);
+      }
       // A connector that could not start: one line per server and process (every turn of a long process sends an init). The app's own server is not the user's connector.
       for (const name of mcpFailed ?? []) {
         if (name === 'coa' || mcpReported.has(name)) continue;

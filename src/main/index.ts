@@ -1,10 +1,11 @@
 // App entry. The main process is the supervisor: it owns every child process; the renderer only calls window.coa.
+// Keep this import first: it sets the data folder and catches the errors nothing else handles, before any other module runs.
+import { safetyNet } from './system/install-safety-net';
 import { app, BrowserWindow, dialog, net, Notification, powerMonitor } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tokens } from '@ceo-of-agents/design-system/tokens';
-import { DEV } from './config';
-import { armShowFallback, settleStartup } from './startup';
+import { armShowFallback, hasFocus, settleStartup } from './startup';
 import { PermissionBroker, defaultSocketPath } from './claude/permissions';
 import { runSmokeIfRequested } from './system/smoke';
 import { questionNotice } from './claude/question-notice';
@@ -30,19 +31,28 @@ import { applyBadgeCount } from './badge';
 import { t } from '../shared/strings';
 import type { AppEvent, PermissionRequest } from '../shared/types';
 
-if (DEV.userData) app.setPath('userData', DEV.userData);
-// The same name package.json productName gives: the data folder (derived from the app name) must not move.
-app.setName('CEO of Agents');
-
 // One app per data folder: a second instance would show the first one's live chats as leftovers. Quit at once, and bring the first window forward.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) app.quit();
 
 // Every `claude -p` this app starts is recorded here: stopped when the app ends by any way it can see, found at the next start when it cannot.
 const ledger = new ProcessLedger({ file: path.join(app.getPath('userData'), 'claude-processes.json') });
-installSignalHandlers(ledger, (code) => app.exit(code));
+installSignalHandlers(ledger, (code) => {
+  safetyNet.quitting();
+  app.exit(code);
+});
+// What a failed start does with the processes already running.
+safetyNet.connect({
+  stopChildren: () => {
+    ledger.close();
+    ledger.killAllSync('SIGTERM');
+  },
+});
 // Last safety net: nothing is left behind when the app goes down (no-op when every child already exited).
-app.on('will-quit', () => ledger.killAllSync('SIGTERM'));
+app.on('will-quit', () => {
+  safetyNet.quitting();
+  ledger.killAllSync('SIGTERM');
+});
 
 let win: BrowserWindow | null = null;
 app.on('second-instance', () => {
@@ -99,7 +109,7 @@ async function main(): Promise<void> {
   let guard: RunGuard | null = null;
   const serverScript = path.join(__dirname, 'permission-server.js');
   const notify = (title: string, body: string): void => {
-    if (Notification.isSupported() && !(win && win.isFocused())) new Notification({ title, body }).show();
+    if (Notification.isSupported() && !hasFocus(win)) new Notification({ title, body }).show();
   };
   // Filled in below: the orgs tell it when the installed Claude Code may have changed.
   let claudeUpdate: ClaudeUpdater | null = null;
@@ -221,6 +231,14 @@ async function main(): Promise<void> {
       : { icon: path.join(__dirname, 'icon-1024.png'), autoHideMenuBar: false }),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
+  safetyNet.connect({
+    notice: (text) => emit({ type: 'notice', orgId: null, text }),
+    askQuit: async (d) => {
+      const options = { type: 'warning' as const, message: d.message, detail: d.detail, buttons: [d.quit, d.keepGoing], defaultId: 1, cancelId: 1, noLink: true };
+      const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+      return r.response === 0;
+    },
+  });
   // All state lives in the main process: if the renderer dies, note why and reload it.
   win.webContents.on('render-process-gone', (_e, details) => {
     const line = `${new Date().toISOString()} renderer gone: ${details.reason} (exit ${details.exitCode})\n`;
@@ -239,7 +257,11 @@ async function main(): Promise<void> {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   setAppMenu(emit, () => void checkForUpdatesDialog());
   // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.
-  win.once('ready-to-show', () => win?.show());
+  win.once('ready-to-show', () => {
+    win?.show();
+    safetyNet.windowUp();
+  });
+  win.once('show', () => safetyNet.windowUp());
   // ...and also when the first frame never comes (a page that fails to load).
   const stopFallback = armShowFallback(win);
   const loaded = win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -251,7 +273,7 @@ async function main(): Promise<void> {
       } catch {
         // logging is best effort
       }
-      dialog.showErrorBox('CEO of Agents', text);
+      safetyNet.startFailed(reason, text);
     });
   } finally {
     stopFallback();
@@ -296,16 +318,21 @@ async function main(): Promise<void> {
       for (const id of new Set(orgs.runningItems('all').map((i) => i.orgId))) await orgs.forceStop(id, label);
       await setup.shutdown();
     },
-    shutdown: () => Promise.all([orgs.shutdown(), setup.shutdown(), broker.stop()]).then(() => undefined),
+    shutdown: () => {
+      safetyNet.quitting();
+      return Promise.all([orgs.shutdown(), setup.shutdown(), broker.stop()]).then(() => undefined);
+    },
     exit: () => {
       appUpdate.installAtExit(systemShutdown);
       app.quit();
     },
   });
   quitRequest = () => quit.request();
+  safetyNet.connect({ quit: () => void quit.request() });
   let systemShutdown = false;
   powerMonitor.on('shutdown', () => {
     systemShutdown = true;
+    safetyNet.quitting();
     quit.systemShutdown();
   });
   app.on('before-quit', (e) => {
@@ -325,8 +352,6 @@ app.on('window-all-closed', () => app.quit());
 if (gotSingleInstanceLock) {
   main().catch((e) => {
     console.error(e);
-    ledger.close();
-    ledger.killAllSync('SIGTERM');
-    app.exit(1);
+    safetyNet.startFailed(e);
   });
 }
