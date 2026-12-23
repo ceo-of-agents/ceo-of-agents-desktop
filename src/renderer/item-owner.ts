@@ -29,7 +29,16 @@ export interface ItemOwnerView {
 export function itemOwnerView(item: WaitingItem, chart: Pick<OrgChart, 'departments' | 'looks'> | null | undefined, cosName: string): ItemOwnerView | null {
   if (!chart) return null;
   // An item with no reliable attribution belongs to the chief of staff, who holds the list: it is drawn with the chief of staff's look.
-  const target = itemOwner(item, chart.departments) ?? { kind: 'cos' as const };
+  return ownerView(itemOwner(item, chart.departments) ?? { kind: 'cos' }, chart, cosName);
+}
+
+/** The same for a role id: a department of the chart, else the chief of staff; null when there is no chart. */
+export function roleOwnerView(role: string, chart: Pick<OrgChart, 'departments' | 'looks'> | null | undefined, cosName: string): ItemOwnerView | null {
+  if (!chart) return null;
+  return ownerView(chart.departments.some((d) => d.id === role) ? { kind: 'department', id: role } : { kind: 'cos' }, chart, cosName);
+}
+
+function ownerView(target: LookTarget, chart: Pick<OrgChart, 'departments' | 'looks'>, cosName: string): ItemOwnerView | null {
   if (target.kind === 'cos') return { name: cosName, look: chart.looks?.cos.resolved, target };
   if (target.kind !== 'department') return null;
   const dep = chart.departments.find((d) => d.id === target.id);

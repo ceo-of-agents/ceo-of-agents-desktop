@@ -1,7 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
-import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -148,6 +148,8 @@ export interface OrgView {
   codePrefix: string;
   /** org.yaml cannot be read and no earlier good read is known (the panel says so; the chart shows the error plate). While an earlier good read is known, `departments` is that one, as in the chart. */
   orgUnreadable?: boolean;
+  /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
+  scheduledProblems: ScheduledProblem[];
 }
 
 // ---------- org chart ----------
@@ -1219,6 +1221,8 @@ export interface CoaApi {
   addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult>;
   /** Approves the task as it is now (`ScheduledChange.token`) and updates the record. Changes nothing on Claude. */
   keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult>;
+  /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
+  dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */

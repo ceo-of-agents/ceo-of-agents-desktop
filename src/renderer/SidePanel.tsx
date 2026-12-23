@@ -15,8 +15,11 @@ import {
   defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
-import { groupWaiting, mergeLeaving, type LeavingRow, type WaitingGroup } from './panel-logic';
-import { asksTheCeo } from '../shared/waiting';
+import { groupWaiting, type WaitingGroup } from './panel-logic';
+import { useLeavingRows } from './leaving-rows';
+import { useProblemCards } from './ScheduledProblemCards';
+import type { ScheduledProblem } from '../shared/scheduled';
+import { countAsks, countOnYou } from '../shared/waiting';
 import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
 import { waitingLabels, WaitingItemCard } from './WaitingCard';
@@ -26,6 +29,12 @@ interface Props {
   orgId: string;
   cosName: string;
   waiting: WaitingEntry[];
+  /** The problem cards of the org's scheduled tasks, after its own items. */
+  scheduledProblems?: ScheduledProblem[];
+  /** Who is in charge of a role's task, for the avatar of a problem card. */
+  ownerOfRole?(role: string): ItemOwnerView | null;
+  /** Opens a task in the Scheduled view. */
+  onOpenScheduled?(taskId: string): void;
   departments: Department[];
   /** org.yaml cannot be read and there is no earlier good read: the list is empty for that reason (the chart shows the error). */
   orgUnreadable?: boolean;
@@ -84,23 +93,6 @@ const PanelContext = createContext<PanelCtx>({ orgId: '', open: defaultPanelStat
 const keyOfItem = (w: WaitingItem) => w.code;
 const keyOfGroup = (g: WaitingGroup) => g.item.code;
 
-/** The longest a card that left stays if it never reports that its slot closed (the card normally says so itself). */
-const LEAVE_FALLBACK_MS = 1000;
-
-/** Rows of a list whose removed items stay while their card collapses out (marked `leaving`); `done(key)` drops one once its slot has closed. */
-function useLeavingRows<T>(items: T[], keyOf: (x: T) => string): [LeavingRow<T>[], (key: string) => void] {
-  const [rows, setRows] = useState<LeavingRow<T>[]>(() => mergeLeaving([], items, keyOf));
-  const merged = useMemo(() => mergeLeaving(rows, items, keyOf), [rows, items, keyOf]);
-  useLayoutEffect(() => {
-    if (merged.length !== rows.length || merged.some((r, i) => r.key !== rows[i].key || r.leaving !== rows[i].leaving || r.item !== rows[i].item)) setRows(merged);
-    if (!merged.some((r) => r.leaving)) return;
-    const id = setTimeout(() => setRows((cur) => cur.filter((r) => !r.leaving)), LEAVE_FALLBACK_MS);
-    return () => clearTimeout(id);
-  }, [merged, rows]);
-  const done = useCallback((key: string) => setRows((cur) => cur.filter((r) => r.key !== key || !r.leaving)), []);
-  return [merged, done];
-}
-
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
 function WaitingChildren({ kids, gone, orgId, cosName, onAnswer }: { kids: WaitingItem[]; gone: ReadonlySet<string>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
   const { onOpenItem, ownerOf } = useContext(PanelContext);
@@ -130,7 +122,9 @@ function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: stri
   );
 }
 
-function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
+const NO_PROBLEMS: ScheduledProblem[] = [];
+
+function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduledProblems = NO_PROBLEMS, ownerOfRole, onOpenScheduled, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'scheduledProblems' | 'ownerOfRole' | 'onOpenScheduled' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
   const { open, toggle, onOpenItem, ownerOf } = useContext(PanelContext);
   const items = useMemo(() => waiting.filter(isWaitingItem), [waiting]);
   // A card that stops waiting by itself stays while the pointer or the focus is on the section, and goes in a group; one the
@@ -141,12 +135,15 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
     const waitingNow = new Set(items.map(keyOfItem));
     return new Set(held.map(keyOfItem).filter((code) => !waitingNow.has(code)));
   }, [items, held]);
+  const problems = useProblemCards({ orgId, problems: scheduledProblems, cosName, ownerOfRole, onOpenTask: onOpenScheduled });
+  const holdProblemsRef = problems.ref;
   const setSection = useCallback((el: HTMLElement | null) => {
     (sectionRef as MutableRefObject<HTMLElement | null>).current = el;
     holdRef(el);
-  }, [sectionRef, holdRef]);
+    holdProblemsRef(el);
+  }, [sectionRef, holdRef, holdProblemsRef]);
   const groups = useMemo(() => groupWaiting(held), [held]);
-  const asking = useMemo(() => items.filter(asksTheCeo).length, [items]);
+  const count = countOnYou(waiting, scheduledProblems);
   const unparsed = waiting.filter((w) => !isWaitingItem(w));
   const [merged, done] = useLeavingRows(groups, keyOfGroup);
 
@@ -162,11 +159,12 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
     <WaitingList
       ref={setSection}
       title={t('waiting.title')}
-      count={asking}
-      countLabel={t('orgchart.waiting', { count: asking })}
+      count={count}
+      countLabel={t('orgchart.waiting', { count })}
       focusViewLabel={t('waiting.focus.open')}
       focusViewShortcut={t('waiting.focus.openShortcut')}
-      onOpenFocusView={onOpenFocus}
+      // The focus view holds the org's own items only.
+      onOpenFocusView={countAsks(waiting) > 0 ? onOpenFocus : undefined}
       emptyLabel={t('waiting.empty')}
       oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
       open={open.waiting}
@@ -192,6 +190,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, onAnswer,
           );
         }),
         ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
+        ...problems.cards,
       ]}
     </WaitingList>
   );
@@ -389,7 +388,7 @@ export function SidePanel(p: Props) {
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
-        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
+        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
           held={p.held}
           departments={p.departments}

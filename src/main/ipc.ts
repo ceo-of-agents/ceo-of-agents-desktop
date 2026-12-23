@@ -353,6 +353,7 @@ export function registerIpc(d: IpcDeps): void {
   h('readScheduledForAdd', (orgId: unknown, source: unknown) => d.orgs.readScheduledForAdd(text(orgId), field(source, 'link') ? { link: field(source, 'link') } : { id: field(source, 'id') }));
   h('addScheduledTask', (orgId: unknown, input: unknown) => d.orgs.addScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token'), owner: field(input, 'owner') }));
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
+  h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {
     if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) d.orgs.ackDispatches(orgId, ids);

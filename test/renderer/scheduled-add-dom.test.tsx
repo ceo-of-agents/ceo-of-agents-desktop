@@ -54,7 +54,7 @@ const card = (patch: Partial<ScheduledAddCard> = {}): ScheduledAddCard => ({
 
 const org: OrgSummary = { id: 'o1', path: '/hq', name: 'Acme', cosName: 'Ada', waitingCount: 0, lastOpened: null, available: true, iconStamp: null };
 const org2: OrgSummary = { ...org, id: 'o2', path: '/hq2', name: 'Bolt' };
-const viewOf = (o: OrgSummary): OrgView => ({ org: o, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM' });
+const viewOf = (o: OrgSummary): OrgView => ({ org: o, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM', scheduledProblems: [] });
 const thread = (orgId: string, threadId: string): ThreadInfo => ({ orgId, threadId: threadId as ThreadInfo['threadId'], busy: false, handoffsWaiting: 0, title: '', speaker: 'Ada', entries: [], streaming: '' });
 
 const getScheduled = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();

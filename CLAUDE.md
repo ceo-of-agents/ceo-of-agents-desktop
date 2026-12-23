@@ -110,7 +110,7 @@ The models and effort levels of the picker come from Claude Code itself, never f
 
 ## Reading scheduled tasks
 
-`src/main/scheduled/`. `SCHEDULED_SECTION` (`config.ts`) is `false`: the service starts no process. IPC `getScheduled(orgId, force?)` gives `ScheduledViewData` (no instructions, no hash); the renderer learns the section is on from `AboutInfo.scheduledSection`. The callers are the Scheduled view and, for the counts, the org chart.
+`src/main/scheduled/`. `SCHEDULED_SECTION` (`config.ts`) is `false`: the service starts no process. Problem cards: see "Scheduled problem cards". IPC `getScheduled(orgId, force?)` gives `ScheduledViewData` (no instructions, no hash); the renderer learns the section is on from `AboutInfo.scheduledSection`. The callers are the Scheduled view and, for the counts, the org chart.
 
 - A task is the org's only when the org's record names its id: `company/scheduled/<slug>.md` in the hq (`record.ts`). The app reads and writes the record and never commits it. A record that cannot be read or is half written never counts as empty: nothing is added and the list says so (`recordUnread`, `canAdd`).
 - Adding and keeping a change (`readForAdd`, `add`, `keepChange`): the approval is kept in the app's own data (`approved.ts`, fingerprints only), and the token stands for exactly what was shown (`compare.ts`). The account is checked again after a single reading; nothing is saved when it changed or is unknown.
@@ -135,6 +135,16 @@ The models and effort levels of the picker come from Claude Code itself, never f
 - Who is in charge is drawn with `useDsAvatars`; an owner that is not a department of the chart is the chief of staff. A filter shows from two owners, a search from 10 tasks of the org.
 - The note on what is read has its first sentence only: that nothing of other tasks is kept is not proved (see above), so it is not said.
 - `unreadable` entries of a reading are counted in one line of the note under the list (`scheduled.unread`), with "Open on Claude".
+
+## Scheduled problem cards
+
+The problems of the org's tasks are cards in "Waiting on you" that the app makes from its last reading; the hq does not hold them. Off with the section.
+
+- Rules in `main/scheduled/problems.ts` (pure): at most one per task, the first of `changed`, `paused`, `failed` not dismissed. Failed: the newest run that finished or failed did fail. Paused: on at the reading before and off now (`pausedOutside` in `scheduled.json`, set in `ScheduledTasks.put`, cleared when on), never a one-time task whose time has passed. **An app action that pauses a task must clear `pausedOutside` itself.** Changed: `compare` says it no longer matches. Nothing for a gone task or another account; before the account is known, the file's account mark counts. No process.
+- Not detected: a disconnected connector, a run waiting for an OK, access to the repository, a task switched on again after a delete, reports.
+- Dismiss hides that exact failure, pause or change (`scheduled-dismissed.json`, ids and keys only).
+- `OrgView.scheduledProblems` and `countOnYou` (`shared/waiting.ts`) feed the panel, the top bar, the rail and the CEO node; the focus view holds the hq's items only. `onProblems` emits when the list changes.
+- `renderer/ScheduledProblemCards.tsx`: the package's `WaitingProblemCard`; no item code, nothing goes to the chief of staff.
 
 ## Skills backend
 Main side; the renderer is in "Skills view" below. Pure rules are in `src/shared/skills*.ts` (`skills.ts` types, refs, names, check rules R1 to R3, status, fork state; `skills-yaml.ts` the `company/skills.yaml` reader; `skills-suggest.ts`; `skills-api.ts` IPC result types). Modules are in `src/main/skills/` (one per concern: fingerprint, safe-fs, frontmatter, yaml-store, scan, sources, plugin-rewrite, account, records, org-facts, org-ops, org-read, session-prompt, service, check-run, import, download, archive, discover, pending-origin).

@@ -24,7 +24,8 @@ export const isTaskId = (v: unknown): v is string => typeof v === 'string' && v.
 const time = (v: unknown): string | undefined => (typeof v === 'string' && moment(v) ? v.trim() : undefined);
 const first = <T>(...values: Array<T | undefined>): T | undefined => values.find((v) => v !== undefined);
 
-function claudeUrl(v: unknown): string | undefined {
+/** Only an https address on claude.ai. */
+export function claudeUrl(v: unknown): string | undefined {
   if (typeof v !== 'string' || v.length > MAX_URL) return undefined;
   try {
     const u = new URL(v);
