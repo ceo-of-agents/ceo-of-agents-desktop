@@ -540,7 +540,8 @@ const real = (over: Partial<ScheduledDeps> = {}) => make({ orgTasks: () => orgTa
 const got = (id: string, more: object = {}) => ({ result: JSON.stringify(one(id, more)) });
 const said = (text: string, more: object = {}) => ({ job_config: { ccr: { events: [{ data: { message: { content: text } } }] } }, ...more });
 const actions = () => runs().map((r) => (JSON.parse(r.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string }).action);
-const hqFiles = () => fs.readdirSync(hq(), { recursive: true }).map(String).filter((f) => f.endsWith('.md')).sort();
+// Forward slashes on every system, as the expected paths are written.
+const hqFiles = () => fs.readdirSync(hq(), { recursive: true }).map((f) => String(f).split(path.sep).join('/')).filter((f) => f.endsWith('.md')).sort();
 const who = (email: string | null, signedOut = false): ClaudeAccount => ({ email, signedOut });
 /** `first` for that many lookups, then `then`. */
 const changing = (times: number, then: ClaudeAccount, first = who('ada@example.com')) => {
