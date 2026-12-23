@@ -899,3 +899,127 @@ describe('without a process', () => {
     expect([ids(view.others), view.otherOrgs]).toEqual([['a'], [{ org: 'Org B', count: 2 }]]);
   });
 });
+
+describe('problem cards', () => {
+  const get = (id: string, more: object = {}) => ({ result: JSON.stringify(one(id, more)) });
+  const bad = { last_run: { status: 'failed', started_at: '2027-03-01T07:00:00Z', url: 'https://claude.ai/code/session_1' } };
+  const good = { last_run: { status: 'succeeded', started_at: '2027-03-02T07:00:00Z', url: 'https://claude.ai/code/session_2' } };
+  const dismissed = () => path.join(data, 'orgs', 'ACME', 'scheduled-dismissed.json');
+  let told: string[];
+  const tracked = (over: Partial<ScheduledDeps> = {}) => make({ onProblems: (id) => told.push(id), ...over });
+  const kinds = (s: ScheduledTasks) => s.problems('ACME').map((p) => `${p.taskId} ${p.kind}`);
+  const open = async (s: ScheduledTasks, ...list: object[]) => {
+    later(60);
+    fs.rmSync(callLog, { force: true });
+    play(...list);
+    await s.openOrg('ACME');
+  };
+
+  beforeEach(() => {
+    told = [];
+    record = own('a');
+  });
+
+  it('tells of a change only when the cards change, and starts no process to make them', async () => {
+    const service = tracked();
+    expect(kinds(service)).toEqual([]);
+    await open(service, get('a', bad));
+    expect(told).toEqual(['ACME']);
+    await open(service, get('a', bad));
+    expect(told).toEqual(['ACME']);
+    const before = spawned;
+    expect(kinds(service)).toEqual(['a failed']);
+    service.recordChanged('ACME');
+    expect([spawned, told.length]).toEqual([before, 1]);
+    await open(service, get('a', good));
+    expect(kinds(service)).toEqual([]);
+    expect(told).toHaveLength(2);
+  });
+
+  it('keeps the cards after a restart, and hides them for another account', async () => {
+    await open(tracked(), get('a', bad));
+    const before = spawned;
+    const restarted = tracked();
+    expect(kinds(restarted)).toEqual(['a failed']);
+    expect(spawned).toBe(before);
+    account = { signedOut: false, email: 'other@example.com' };
+    later(60);
+    play({ result: 'garbage' });
+    await restarted.openSection('ACME', { force: true });
+    expect(kinds(restarted)).toEqual([]);
+    expect(told).toEqual(['ACME', 'ACME']);
+  });
+
+  it('a task found off after it was on was paused on Claude, for as long as it stays off', async () => {
+    const service = tracked();
+    await open(service, get('a'));
+    await open(service, get('a', { enabled: false }));
+    const [first] = service.problems('ACME');
+    expect(first).toMatchObject({ kind: 'paused', key: time.toISOString() });
+    await open(service, get('a', { enabled: false }));
+    expect(service.problems('ACME')).toEqual([first]);
+    expect(service.stored('ACME').own[0]).not.toHaveProperty('pausedOutside');
+    await open(service, get('a'));
+    expect(kinds(service)).toEqual([]);
+    expect(stored('a')!.tasks[0]).not.toHaveProperty('pausedOutside');
+  });
+
+  it('a one-time task that ran is not paused', async () => {
+    const once = { cron_expression: undefined, run_once_at: '2027-03-01T12:30:00Z' };
+    const service = tracked();
+    await open(service, get('a', once));
+    later(120);
+    await open(service, get('a', { ...once, enabled: false, ended_reason: 'run_once_fired' }));
+    expect(kinds(service)).toEqual([]);
+  });
+
+  it('dismisses only a problem that is there, and the next one shows', async () => {
+    const service = tracked();
+    await open(service, get('a', bad));
+    const [p] = service.problems('ACME');
+    for (const wrong of [{ ...p, key: 'x' }, { ...p, kind: 'paused' }, { ...p, taskId: 'b' }, { ...p, taskId: '' }]) expect(service.dismiss('ACME', wrong)).toBe(false);
+    expect(fs.existsSync(dismissed())).toBe(false);
+    expect(service.dismiss('ACME', p)).toBe(true);
+    expect(service.dismiss('ACME', p)).toBe(false);
+    expect([kinds(service), told.length]).toEqual([[], 2]);
+    expect(kinds(tracked())).toEqual([]);
+    await open(service, get('a', { last_run: { status: 'failed', started_at: '2027-03-03T07:00:00Z' } }));
+    expect(kinds(service)).toEqual(['a failed']);
+  });
+
+  it('keeps only ids and keys, and drops those of tasks no longer in a whole record', async () => {
+    const service = tracked();
+    await open(service, get('a', { last_run: { status: 'failed', url: 'https://claude.ai/code/session_1' } }));
+    service.dismiss('ACME', service.problems('ACME')[0]);
+    const text = fs.readFileSync(dismissed(), 'utf8');
+    expect(JSON.parse(text)).toEqual({ schema: 'scheduled-dismissed/1', tasks: { a: { failed: expect.stringMatching(/^[0-9a-f]{64}$/) } } });
+    for (const no of ['claude.ai', 'Task a', SECRET, 'ada@example.com']) expect(text).not.toContain(no);
+    record = [];
+    whole = false;
+    service.recordChanged('ACME');
+    expect(fs.existsSync(dismissed())).toBe(true);
+    whole = true;
+    service.recordChanged('ACME');
+    expect(fs.existsSync(dismissed())).toBe(false);
+  });
+
+  it('makes no card for a task outside the org, and writes no name of it', async () => {
+    play({ result: page([one('a', bad), one('b', { name: 'Outside name', ...bad })]) });
+    const service = tracked();
+    await service.openSection('ACME');
+    expect(kinds(service)).toEqual(['a failed']);
+    service.dismiss('ACME', service.problems('ACME')[0]);
+    const dir = path.join(data, 'orgs', 'ACME');
+    for (const f of fs.readdirSync(dir)) expect(fs.readFileSync(path.join(dir, f), 'utf8'), f).not.toContain('Outside name');
+  });
+
+  it('has none with the section off', async () => {
+    await open(tracked(), get('a', bad));
+    const off = tracked({ enabled: undefined });
+    told = [];
+    expect(off.problems('ACME')).toEqual([]);
+    off.recordChanged('ACME');
+    expect(off.dismiss('ACME', { taskId: 'a', kind: 'failed', key: '2027-03-01T07:00:00Z' })).toBe(false);
+    expect([told, fs.existsSync(dismissed())]).toEqual([[], false]);
+  });
+});
