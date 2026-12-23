@@ -304,6 +304,7 @@ describe('Reply on a selection', () => {
     await select(n, 0, n, 7);
     await act(async () => events.forEach((cb) => cb({ type: 'menu', command: 'reply-to-selection' })));
     expect(quoteChip()!.textContent).toContain('Another');
+    await tick();
     expect(coa.setReplySelectionAvailable).toHaveBeenLastCalledWith(false);
   });
 
