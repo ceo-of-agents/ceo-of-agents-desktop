@@ -24,6 +24,7 @@ import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addo
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
+import { remoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
@@ -59,8 +60,10 @@ import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
+import { orgTasksOf } from '../scheduled/record';
+import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
-import type { ScheduledViewData } from '../../shared/scheduled';
+import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -186,8 +189,19 @@ export class OrgManager {
         if (claudePath) return getClaudeAccount({ claudePath });
         return { signedOut: this.prereq?.signedIn === false, email: null };
       },
-      // No org keeps a record of its scheduled tasks yet: until one does, no task belongs to an org.
-      orgTasks: () => [],
+      orgTasks: (orgId) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        return hq === null ? { whole: false, refs: [] } : orgTasksOf(hq, facts?.ok ? facts.facts.departments : []);
+      },
+      org: (orgId) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, departments: facts.facts.departments } : null;
+      },
+      orgs: () => this.registry.list().map((e) => e.id),
+      orgName: (orgId) => this.orgName(orgId),
+      remoteUrls: (hq) => remoteUrls(hq),
     });
   }
 
@@ -437,6 +451,7 @@ export class OrgManager {
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
+      if (what === 'scheduled') this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
       if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
       if (what === 'org') void this.refreshPrereqs(orgId);
       if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
@@ -952,8 +967,36 @@ export class OrgManager {
 
   /** What the Scheduled section shows for the org (see `scheduled/service.ts`). */
   getScheduled(orgId: OrgId, force: boolean): Promise<ScheduledViewData> {
+    return this.scheduledFor(orgId).openSection(orgId, { force });
+  }
+
+  getScheduledStored(orgId: OrgId): ScheduledViewData {
+    return this.scheduledFor(orgId).stored(orgId);
+  }
+
+  getScheduledCounts(orgId: OrgId): Record<string, number> {
+    return this.scheduledFor(orgId).counts(orgId);
+  }
+
+  getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult> {
+    return this.scheduledFor(orgId).detail(orgId, id);
+  }
+
+  readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead> {
+    return this.scheduledFor(orgId).readForAdd(orgId, source);
+  }
+
+  addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult> {
+    return this.scheduledFor(orgId).add(orgId, input);
+  }
+
+  keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult> {
+    return this.scheduledFor(orgId).keepChange(orgId, input);
+  }
+
+  private scheduledFor(orgId: OrgId): ScheduledTasks {
     if (!this.registry.get(orgId)) throw new Error('Unknown org.');
-    return this.scheduled.openSection(orgId, { force });
+    return this.scheduled;
   }
 
   getDispatches(orgId: OrgId): Dispatch[] {

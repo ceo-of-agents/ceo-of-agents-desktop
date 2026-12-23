@@ -41,6 +41,9 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     scheduledSection: s.scheduled?.[orgId] !== undefined,
   });
 
+  const scheduledOf = (orgId: string) =>
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false };
+
   const api: MockApi = {
     emit: (event) => {
       for (const l of [...listeners]) l(event);
@@ -109,7 +112,13 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
     getScheduled: (orgId) =>
-      s.hang?.getScheduled ? never() : Promise.resolve(s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [] }),
+      s.hang?.getScheduled ? never() : Promise.resolve(scheduledOf(orgId)),
+    getScheduledStored: (orgId) => Promise.resolve(scheduledOf(orgId)),
+    getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
+    getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
+    readScheduledForAdd: (orgId) => Promise.resolve(s.scheduledAdd?.[orgId] ?? { kind: 'notLink' as const }),
+    addScheduledTask: () => Promise.resolve({ ok: true as const }),
+    keepScheduledChange: () => Promise.resolve({ ok: true as const }),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

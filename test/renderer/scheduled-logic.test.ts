@@ -13,7 +13,7 @@ const iso = (d: Date) => d.toISOString();
 const utc = (day: number, h = 0, m = 0) => new Date(Date.UTC(2027, 2, day, h, m));
 const task = (id: string, more: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({ id, name: id, owner: 'mkt', readAt: iso(NOW), ...more });
 const ran = (when: Date, status?: string) => ({ lastRun: { startedAt: iso(when), ...(status ? { status } : {}) } });
-const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], ...more });
+const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, ...more });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
 describe('when-texts', () => {

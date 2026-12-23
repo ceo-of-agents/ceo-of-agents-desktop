@@ -1,7 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
-import type { ScheduledViewData } from './scheduled';
+import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -1004,6 +1004,8 @@ export type AppEvent =
   | { type: 'skills'; orgId: OrgId }
   /** `company/threads/` of the org changed on disk (a card was added, edited or removed): the renderer asks again with `getChapters`. */
   | { type: 'chapters'; orgId: OrgId }
+  /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
+  | { type: 'scheduled'; orgId: OrgId }
   /** A reading of the org's model list ended. */
   | { type: 'models'; orgId: OrgId; models: ModelListState }
   /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
@@ -1205,6 +1207,18 @@ export interface CoaApi {
   getAbout(orgId: OrgId): Promise<AboutInfo>;
   /** The Scheduled section's data. Reads the account's list when the last reading is old or `force` is set; never changes a task. */
   getScheduled(orgId: OrgId, force?: boolean): Promise<ScheduledViewData>;
+  /** The same data from what the app already holds and the org's record: starts no process. */
+  getScheduledStored(orgId: OrgId): Promise<ScheduledViewData>;
+  /** Tasks that are on or paused per role id, from the org's record only. */
+  getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
+  /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
+  getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
+  /** Reads a task of the account before adding it to the org. Writes nothing. */
+  readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
+  /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */
+  addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult>;
+  /** Approves the task as it is now (`ScheduledChange.token`) and updates the record. Changes nothing on Claude. */
+  keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */

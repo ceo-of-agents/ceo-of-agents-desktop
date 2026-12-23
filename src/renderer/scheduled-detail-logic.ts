@@ -1,0 +1,203 @@
+// What one opened task says: its runs, what it does and what changed since it was approved. Pure.
+// What is set on Claude is said only when it was read back; what the task is asked to do comes from the org's record.
+import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
+import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
+import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
+import { frequencyOf, parseCron, planned, recordWhen, sameDay, time } from '../shared/scheduled-when';
+import { intlLocale, t } from '../shared/strings';
+
+export interface RunLine {
+  id: string;
+  when: string;
+  tone: 'failed' | 'stopped' | 'unknown';
+  label: string;
+  /** Set for a run that is not confirmed: it says so and sends to Claude. */
+  note?: string;
+  /** Claude's page of the run. */
+  url?: string;
+}
+
+/** Day and time, with the year when it is not this one. */
+function dayTime(at: Date, now: Date, locale: string): string {
+  if (at.getFullYear() === now.getFullYear()) return formatDayMonthTime(at, locale);
+  return t('format.dateTime', { date: formatDate(at, locale), time: formatTime(at, locale) });
+}
+
+/** Only an https address on claude.ai is a link. */
+function claudeLink(url: string | undefined): string | undefined {
+  try {
+    const u = new URL(url ?? '');
+    return u.protocol === 'https:' && u.hostname === 'claude.ai' ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const unconfirmed = (id: string, at: Date, now: Date, locale: string): RunLine => ({
+  id,
+  when: dayTime(at, now, locale),
+  tone: 'unknown',
+  label: t('scheduled.result.unconfirmed'),
+  // The time alone only for today: another day would read as today's.
+  note: t('scheduled.runs.unconfirmed', { time: sameDay(at, now) ? formatTime(at, locale) : dayTime(at, now, locale) }),
+});
+
+function runLine(run: ScheduledRun, readAt: string | null, now: Date, locale: string): RunLine {
+  const at = new Date(time(run.startedAt));
+  const id = run.startedAt!;
+  const line = (tone: RunLine['tone'], label: string): RunLine => {
+    const url = claudeLink(run.url);
+    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}) };
+  };
+  switch (outcomeOf(run.status)) {
+    case 'finished':
+      return line('unknown', t('scheduled.result.finished'));
+    case 'failed':
+      return line('failed', t('scheduled.result.failed'));
+    case 'stopped':
+      return line('stopped', t('scheduled.result.stopped'));
+    case 'running': {
+      if (readAt === null) return unconfirmed(id, at, now, locale);
+      const read = new Date(readAt);
+      return line('unknown', t('scheduled.result.wasRunning', { time: sameDay(read, now) ? formatTime(read, locale) : dayTime(read, now, locale) }));
+    }
+    default:
+      return unconfirmed(id, at, now, locale);
+  }
+}
+
+/** Newest first. With no run at all, a planned time that has passed is one line that is not confirmed. */
+export function runLines({ task, runs }: ScheduledTaskView, now: Date, locale: string = intlLocale()): RunLine[] {
+  const seen = runs.filter((r) => !Number.isNaN(time(r.startedAt)));
+  if (seen.length > 0 || task.lastRun) return seen.map((r) => runLine(r, task.readAt, now, locale));
+  const passed = (v: string | undefined): boolean => now.getTime() - time(v) > LATE_MS;
+  const fired = task.enabled === true || task.endedReason === 'run_once_fired';
+  const missed = fired && passed(task.once) ? task.once : task.enabled === true && passed(task.nextRun) ? task.nextRun : undefined;
+  return missed === undefined ? [] : [unconfirmed(missed, new Date(time(missed)), now, locale)];
+}
+
+// ---------- what it does ----------
+
+export interface Row {
+  id: string;
+  label: string;
+  value?: string | string[];
+  detail?: string;
+  lines?: { id: string; text: string; state: string }[];
+}
+export interface Group {
+  id: 'set' | 'asked';
+  title: string;
+  items: Row[];
+  notes: string[];
+}
+
+/** "Rome" of "Europe/Rome". */
+const city = (): string => (localTimeZone().split('/').pop() ?? '').replace(/_/g, ' ');
+
+/** Never absent: what is approved says its schedule, as written when the words cannot say it or carry no time. */
+function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Row {
+  const row = { id: 'when', label: t('scheduled.plan.when') };
+  const late = t('scheduled.plan.late');
+  const words = frequencyOf(task, now, locale);
+  const written = task.cron === undefined ? undefined : t('scheduled.diff.expression', { expression: task.cron });
+  if (words === undefined) return written === undefined ? { ...row, value: t('scheduled.connector.unknown') } : { ...row, value: written, detail: late };
+  // Words with no time take no time zone.
+  const timeless = (['daily', 'weekdays', 'weekly', 'monthly'] as const).some((s) => words === t(`scheduled.form.${s}`));
+  if (timeless && written !== undefined) return { ...row, value: [words, written], detail: late };
+  return { ...row, value: `${words}, ${t('scheduled.zone', { city: city() })}`, detail: late };
+}
+
+export function whatGroups(detail: ScheduledTaskView, account: string | null, now: Date, locale: string = intlLocale()): Group[] {
+  const { task, matches, stated, approvedAccount } = detail;
+  const read = task.readAt !== null;
+  const connectors = read ? task.connectors : undefined;
+  // The read did not say: it may have some.
+  const connectorsUnsaid = read && task.connectors === undefined;
+  const mayUseConnectors = connectorsUnsaid || !!connectors?.length;
+  const unknown = t('scheduled.connector.unknown');
+  const set: Row[] = [];
+  const setNotes: string[] = [];
+  if (read) {
+    set.push({ id: 'runsOn', label: t('scheduled.plan.runsOn'), value: t('scheduled.plan.runsOnClaude') });
+    if (matches === true && task.repositories?.length === 0) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsInstructions') });
+    if (task.repositories?.length) set.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: task.repositories.map((name) => name || unknown) });
+    set.push(whenRow(task, now, locale));
+    // Only "none" is proved to hold on Claude; a list of connectors goes with what it is asked.
+    if (matches === true && connectors?.length === 0) set.push({ id: 'uses', label: t('scheduled.plan.uses'), value: t('scheduled.plan.usesNone') });
+    const email = approvedAccount === 'other' ? t('scheduled.anotherAccount') : account;
+    if (email) set.push({ id: 'account', label: t('scheduled.plan.account'), value: email });
+    if (mayUseConnectors) setNotes.push(t('scheduled.plan.actsAsYou'), t('scheduled.plan.othersData'));
+  }
+
+  const asked: Row[] = [];
+  if (connectors?.length) {
+    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), lines: connectors.map((name, i) => ({ id: String(i), text: name || unknown, state: unknown })) });
+  } else if (connectorsUnsaid) {
+    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), value: unknown });
+  }
+  if (read && task.repositories === undefined) asked.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: unknown });
+  for (const [key, label] of [['reads', 'scheduled.plan.reads'], ['updates', 'scheduled.plan.updates'], ['never', 'scheduled.plan.never'], ['ifUnsure', 'scheduled.plan.unsure']] as const) {
+    const value = stated[key];
+    if (value !== undefined) asked.push({ id: key, label: t(label), value });
+  }
+  const askedNotes = [t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), t('scheduled.plan.onlyThese')];
+
+  return [
+    ...(set.length > 0 ? [{ id: 'set' as const, title: t('scheduled.plan.onClaude'), items: set, notes: setNotes }] : []),
+    { id: 'asked', title: t('scheduled.plan.asked'), items: asked, notes: askedNotes },
+  ];
+}
+
+/** "Approved on 14 Dec 2026"; undefined when the day is not a day. */
+export function approvedText(day: string | undefined, locale: string = intlLocale()): string | undefined {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(day ?? '');
+  return m ? t('scheduled.approvedOn', { date: formatDate(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), locale) }) : undefined;
+}
+
+// ---------- what changed ----------
+
+export interface ChangeRow {
+  id: 'instructions' | 'when' | 'connectors' | 'repositories';
+  label: string;
+  now: string | string[];
+  approved: string | string[];
+  detail?: string;
+}
+
+type Schedule = { cron?: string; once?: string; nextRun?: string };
+
+/** The next run of `approved` as Claude would count it, taken from the zone in which `now.nextRun` falls. */
+function nextOf(approved: string, now: Schedule): string | undefined {
+  const next = time(now.nextRun);
+  const [was, is] = [parseCron(approved), parseCron(now.cron ?? '')];
+  if (!was || !is || Number.isNaN(next)) return undefined;
+  const zone = (['utc', 'local'] as const).find((z) => planned(is, z, next - LATE_MS / 2 - 1, next, 60).length > 0);
+  return zone && planned(was, zone, next - 1, next + 400 * 24 * LATE_MS, 1)[0]?.toISOString();
+}
+
+function scheduleText(s: Schedule, now: Date, locale: string): string {
+  if (s.cron === undefined) return frequencyOf(s, now, locale) ?? t('scheduled.diff.notShown');
+  const words = recordWhen(s, now);
+  return words === undefined || words.startsWith('cron ') ? t('scheduled.diff.expression', { expression: s.cron }) : words;
+}
+
+export function changeRows(change: ScheduledChange, now: Date, locale: string = intlLocale()): ChangeRow[] {
+  const rows: ChangeRow[] = [];
+  const text = (v: string | null): string => v ?? t('scheduled.diff.notShown');
+  if (change.instructions) rows.push({ id: 'instructions', label: t('scheduled.plan.asked'), now: text(change.instructions.now), approved: text(change.instructions.approved) });
+  if (change.when) {
+    const { now: is, approved } = change.when;
+    const nextRun = approved.cron === undefined ? undefined : nextOf(approved.cron, is);
+    rows.push({ id: 'when', label: t('scheduled.plan.when'), now: scheduleText(is, now, locale), approved: scheduleText({ ...approved, ...(nextRun ? { nextRun } : {}) }, now, locale) });
+  }
+  if (change.connectors) {
+    const list = (names: string[]) => (names.length > 0 ? names.map((n) => n || t('scheduled.connector.unknown')) : t('scheduled.plan.usesNone'));
+    rows.push({ id: 'connectors', label: t('scheduled.plan.uses'), now: list(change.connectors.now), approved: list(change.connectors.approved), ...(change.connectors.address ? { detail: t('scheduled.diff.address') } : {}) });
+  }
+  if (change.repositories) {
+    const list = (names: string[]) => (names.length > 0 ? names : t('scheduled.diff.none'));
+    rows.push({ id: 'repositories', label: t('scheduled.diff.repositories'), now: list(change.repositories.now), approved: list(change.repositories.approved) });
+  }
+  return rows;
+}

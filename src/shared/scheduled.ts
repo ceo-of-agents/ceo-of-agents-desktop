@@ -17,6 +17,8 @@ export interface ScheduledTask {
   instructions?: string;
   /** The instructions were longer than the cap. */
   instructionsCut?: boolean;
+  /** SHA-256 of the whole instructions as they came, before cleaning and capping. Never sent to the renderer. */
+  instructionsHash?: string;
   /** A repeating run: the expression as written. */
   cron?: string;
   /** A single run: RFC 3339. */
@@ -28,13 +30,15 @@ export interface ScheduledTask {
   lastRun?: ScheduledRun;
   /** Undefined when the answer does not say; empty when it says there are none. */
   connectors?: string[];
+  /** SHA-256 of the connectors' names with their addresses; undefined when an address is not given. Never sent to the renderer. */
+  connectorsHash?: string;
   repositories?: string[];
   endedReason?: string;
   kind?: string;
 }
 
-/** A task as a list keeps it: a SHA-256 fingerprint stands for the instructions. */
-export type ScheduledTaskSummary = Omit<ScheduledTask, 'instructions' | 'instructionsCut'> & { instructionsHash?: string };
+/** A task as a list keeps it: SHA-256 fingerprints stand for the instructions (`textHash`: of the text as shown, trimmed). */
+export type ScheduledTaskSummary = Omit<ScheduledTask, 'instructions' | 'instructionsCut'> & { textHash?: string };
 
 export type ScheduledFailure =
   /** The section is switched off: no process was started. */
@@ -61,10 +65,12 @@ export interface OrgTaskRef {
   name?: string;
   cron?: string;
   once?: string;
+  /** When it runs, in the record's words. */
+  when?: string;
 }
 
 /** A task as the renderer gets it in a list: no instructions, no fingerprint. */
-export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut'>;
+export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash'>;
 
 export type ScheduledOwnTask = ScheduledTaskFacts & {
   owner: string;
@@ -72,6 +78,8 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   readAt: string | null;
   /** The last attempt to read this task failed: the facts are older ones. */
   stale?: true;
+  /** The record's words for when it runs; only when `cron` and `once` are not known. */
+  when?: string;
 };
 
 export interface ScheduledViewData {
@@ -87,8 +95,81 @@ export interface ScheduledViewData {
   reason: ScheduledFailure | null;
   /** Entries of the list that could not be read as a task. */
   unreadable: number;
-  /** Names of the org's tasks that are no longer on the account. */
-  gone: string[];
+  /** Names of the org's tasks that are no longer on the account; null for one with no name. */
+  gone: (string | null)[];
+  /** Listed tasks of other orgs of the app, which `others` leaves out. */
+  otherOrgs: { org: string; count: number }[];
+  /** Some of the org's tasks were approved on another account: they are not read. */
+  otherAccount: boolean;
+  /** A task can be added: the record is whole, the org is open and the section is on. */
+  canAdd: boolean;
+  /** The org's record could not be read whole. */
+  recordUnread: boolean;
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
+
+/** What differs from what the user approved. A field is there only when both sides are known and differ. */
+export interface ScheduledChange {
+  /** What `keepScheduledChange` takes; null when there is nothing whole to approve. */
+  token: string | null;
+  instructions?: { now: string | null; approved: string | null };
+  when?: { now: { cron?: string; once?: string; nextRun?: string }; approved: { cron?: string; once?: string } };
+  /** `address`: the same names, another address behind one of them. */
+  connectors?: { now: string[]; approved: string[]; address?: true };
+  repositories?: { now: string[]; approved: string[] };
+}
+
+/** One of the org's tasks, with what was approved. */
+export interface ScheduledTaskView {
+  task: ScheduledOwnTask;
+  runs: ScheduledRun[];
+  approvedOn?: string;
+  approvedAccount: 'same' | 'other' | 'unknown';
+  /** What the record states; a value it does not know is left out. */
+  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
+  /** The record's text, only when it is the approved one (or the app never approved this task). */
+  instructions?: string;
+  /** Null: cannot be compared. */
+  matches: boolean | null;
+  change?: ScheduledChange;
+}
+
+export type ScheduledTaskViewResult = { ok: true; detail: ScheduledTaskView } | { ok: false; reason: ScheduledFailure };
+
+export type AddError =
+  | 'changed'
+  | 'closedOrg'
+  | 'recordUnread'
+  | 'exists'
+  | 'otherOrg'
+  | 'orgRepo'
+  | 'builtIn'
+  | 'cut'
+  | 'noInstructions'
+  | 'readFailed'
+  | 'badOwner'
+  | 'writeFailed';
+
+/** A task read before adding it: what the user sees and approves. */
+export interface ScheduledAddCard {
+  token: string;
+  task: ScheduledTaskFacts;
+  instructions: string;
+  account: string | null;
+  /** It works on the org's own repository. */
+  orgRepo: boolean;
+}
+
+export type ScheduledAddSource = { id: string } | { link: string };
+
+export type ScheduledAddRead =
+  | { kind: 'card'; card: ScheduledAddCard }
+  | { kind: 'own'; id: string }
+  | { kind: 'notLink' }
+  | { kind: 'notFound'; account: string | null }
+  | { kind: 'otherOrg'; org: string }
+  | { kind: 'failed'; reason: ScheduledFailure }
+  | { kind: 'refused'; error: AddError };
+
+export type ScheduledWriteResult = { ok: true } | { ok: false; error: AddError };

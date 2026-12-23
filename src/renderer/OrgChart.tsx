@@ -11,7 +11,7 @@ import { own } from '../shared/own';
 import { lookFileProblemText, lookProblemText } from '../shared/look-texts';
 import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { formatTime24 } from '../shared/format';
-import { t } from '../shared/strings';
+import { t, tn } from '../shared/strings';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { useLooksContext } from './look-context';
 import { departmentNodeDispatch, dispatchesOfDepartment, dispatchQuietText, dispatchTipEntries, dispatchTipLines, helpersNodeDispatch, isLive, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
@@ -50,6 +50,8 @@ export interface OrgChartProps {
   onChat(agent: string): void;
   /** The skills layer (spec 11): the count label under every role, the role Skills panel and, with `show`, the skill pills. Missing: no skills in the chart. */
   skills?: ChartSkillsProps;
+  /** The org's scheduled tasks by who is in charge; missing while the Scheduled section is off. */
+  scheduled?: { counts: Record<string, number>; onOpen(owner: string): void };
 }
 
 export interface ChartSkillsProps {
@@ -200,10 +202,15 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     };
   };
 
+  const scheduledCount = (id: string) => (p.scheduled && own(p.scheduled.counts, id)) || 0;
+  const scheduledLine = (id: string) => (scheduledCount(id) > 0 ? tn('scheduled.node', scheduledCount(id)) : undefined);
+
   // The node menu: the chat (or the fix for a broken department), Skills and Change look, with the look's problems and their fix.
   const menuOf = (target: LookTarget, name: string, look: ResolvedLook | null | undefined, first: MenuEntry[], roleId?: string): MenuEntry[] => {
     const problems = (look?.problems ?? []).map(lookProblemText);
     const items: MenuEntry[] = [...first];
+    const tasks = roleId ? scheduledLine(roleId) : undefined;
+    if (tasks) items.push({ id: 'scheduled', label: tasks, onSelect: () => p.scheduled!.onOpen(roleId!) });
     if (roleId && sk && skOrg) items.push({ id: 'skills', label: t('sidebar.skills'), onSelect: () => sk.onOpenRole(roleId) });
     if (openLook) items.push({ id: 'look', label: t('looks.menu.change'), onSelect: () => openLook(target) });
     if (problems.length > 0) items.push({ id: 'look-fix', label: t('looks.menu.askFix'), description: problems.join('; '), disabled: p.askFixPending, onSelect: () => p.onAskFix(fixLookMessage(name, problems)) });
@@ -241,7 +248,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     status: cosNodeStatus,
     workers: workersOf(cosWorkers),
     skills: skillsOf('cos', cosName),
-    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), ...dispatchTipLines(runningHelpers(dispatches), now, true)], 'CLAUDE.md'),
+    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), scheduledLine('cos'), ...dispatchTipLines(runningHelpers(dispatches), now, true)], 'CLAUDE.md'),
     menu: menuOf({ kind: 'cos' }, cosName, chart.looks?.cos.resolved, [], 'cos'),
   };
   const deptNodes: OrgNodeData[] = departments.map((d) => {
@@ -270,7 +277,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       inert: broken,
       workers: workersOf(helpers),
       skills: skillsOf(d.id, name),
-      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
+      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), scheduledLine(d.id), ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
         const quiet = dispatchQuietText(dispatch, now);
         if (!dispatch.helpers?.length && quiet === null) return line;
         return <>{line}<QuietNote text={quiet} /><HelperList dispatch={dispatch} now={now} /></>;

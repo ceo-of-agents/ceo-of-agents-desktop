@@ -1,4 +1,4 @@
-import { Fragment, memo, type ComponentProps, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type ComponentProps, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -775,6 +775,8 @@ interface Props {
   tabStatus: TabStatus | null;
   persona: string;
   permissions: PermissionRequest[];
+  /** A card of the app's own at the end of this chat, never part of the transcript. */
+  appCard?: ReactNode;
   /** The waiting item being replied to (chief of staff only); shown as a chip in the composer. */
   reply: ReplyTarget | null;
   focusNonce: number;
@@ -1481,7 +1483,7 @@ export function ThreadView(p: Props) {
           }}
         >
           <div className={stickyShown ? 'thread-content has-topic' : 'thread-content'} ref={contentRef}>
-            {empty && (
+            {empty && !p.appCard && (
               <ThreadEmpty
                 title={t('thread.empty', { name: speaker })}
                 suggestionsLabel={t('thread.suggestionsLabel')}
@@ -1564,6 +1566,7 @@ export function ThreadView(p: Props) {
                 </Fold>
               </div>
             ))}
+            {p.appCard && <div className="row-wrap new">{p.appCard}</div>}
             {handingOver && (
               <div className="row-wrap new" data-kind="system">
                 <SystemLine>{t('thread.handingOver', { persona: stripMarkdown(p.persona) })}</SystemLine>

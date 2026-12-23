@@ -63,3 +63,8 @@ export function formatWeekdayTime(d: Date, locale: string = intlLocale()): strin
 export function formatNumber(n: number, locale: string = intlLocale()): string {
   return n.toLocaleString(locale);
 }
+
+/** The computer's time zone ("Europe/Rome"). */
+export function localTimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}

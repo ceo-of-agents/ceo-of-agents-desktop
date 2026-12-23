@@ -75,10 +75,18 @@ export function line(s: string, max: number): Shown {
   return capped(s.replace(/\s+/g, ' ').replace(HIDDEN, '').trim(), max);
 }
 
+const newlines = (s: string): string => s.replace(/\r\n?|\u2028|\u2029/g, '\n');
+
+/** Hidden characters written out as `\u{..}` escapes, so that nothing passes unseen; the ones in `keep` stay. */
+const escaped = (s: string, keep: string): string => s.replace(HIDDEN, (c) => (keep.includes(c) ? c : `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`));
+
 export function multiline(s: string, max: number): Shown {
-  const clean = s.replace(/\r\n?|\u2028|\u2029/g, '\n').replace(HIDDEN, (c) => (c === '\n' || c === '\t' ? c : ''));
+  const clean = newlines(s).replace(HIDDEN, (c) => (c === '\n' || c === '\t' ? c : ''));
   return capped(clean, max);
 }
+
+/** As `multiline`, with the hidden characters shown instead of dropped. */
+export const multilineShown = (s: string, max: number): Shown => capped(escaped(newlines(s), '\n\t'), max);
 
 function rawJson(input: unknown): Shown {
   let json = '';
@@ -87,8 +95,7 @@ function rawJson(input: unknown): Shown {
   } catch {
     json = '';
   }
-  const visible = json.replace(HIDDEN, (c) => (c === '\n' ? c : `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`));
-  return capped(visible, MAX_RAW);
+  return capped(escaped(json, '\n'), MAX_RAW);
 }
 
 type Obj = Record<string, unknown>;
