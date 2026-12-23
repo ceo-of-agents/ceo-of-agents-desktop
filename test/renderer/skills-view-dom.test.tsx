@@ -285,6 +285,13 @@ describe('the list', () => {
     expect(coa.send.mock.calls[0][2]).toContain('How we review a pull request');
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('Sent to Ada in ACME'));
   });
+
+  it('the search input and its icon are both inside the search field box', async () => {
+    await mount();
+    const field = host.querySelector('input[type="search"]')!.closest('.ds-search');
+    expect(field?.querySelector('.ds-search__icon')).toBeTruthy();
+  });
+
   it('Back leaves the view; Escape leaves it; "/" focuses the search field', async () => {
     await mount();
     click(buttonByText('Back to app'));
