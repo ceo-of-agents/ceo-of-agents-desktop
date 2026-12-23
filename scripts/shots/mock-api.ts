@@ -38,6 +38,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
   const defaultAbout = (orgId: string): AboutInfo => ({
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
     pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
+    scheduledSection: s.scheduled?.[orgId] !== undefined,
   });
 
   const api: MockApi = {
@@ -107,6 +108,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
       return Promise.resolve({ ...r, savedAllow: r.savedAllow.filter((x) => x.rule !== rule) });
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
+    getScheduled: (orgId) =>
+      s.hang?.getScheduled ? never() : Promise.resolve(s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [] }),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

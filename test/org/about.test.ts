@@ -17,6 +17,7 @@ describe('buildAbout', () => {
       pluginBundled: '1.3.0',
       frameworkVersion: '1.3.0',
       hqPath: '/tmp/hq',
+      scheduledSection: false,
     });
   });
 
@@ -31,6 +32,7 @@ describe('buildAbout', () => {
       pluginBundled: null,
       frameworkVersion: null,
       hqPath: '/tmp/hq',
+      scheduledSection: false,
     });
   });
 

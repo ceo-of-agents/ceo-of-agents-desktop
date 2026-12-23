@@ -1,4 +1,4 @@
-// The user's cloud scheduled tasks as the app reads them (`src/main/scheduled/`). Types only: what the renderer will need.
+// The user's cloud scheduled tasks as the app reads them (`src/main/scheduled/`). Types only: what the renderer needs.
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
 
@@ -53,16 +53,42 @@ export type ScheduledFailure =
   | 'unsafeFolder'
   | 'other';
 
-export interface ScheduledList {
-  tasks: ScheduledTaskSummary[];
-  /** Entries of the answer that could not be read as a task. */
-  unreadable: number;
+/** A task an org's record names as its own. */
+export interface OrgTaskRef {
+  id: string;
+  /** A department id, or the chief of staff's. */
+  owner: string;
+  name?: string;
+  cron?: string;
+  once?: string;
+}
+
+/** A task as the renderer gets it in a list: no instructions, no fingerprint. */
+export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut'>;
+
+export type ScheduledOwnTask = ScheduledTaskFacts & {
+  owner: string;
+  /** When these facts were read (ISO); null when they come from the org's record only. */
+  readAt: string | null;
+  /** The last attempt to read this task failed: the facts are older ones. */
+  stale?: true;
+};
+
+export interface ScheduledViewData {
+  /** The signed-in account's email, read at this call; null when not known. */
+  account: string | null;
+  /** The tasks the org's record names, without the ones in `gone`. */
+  own: ScheduledOwnTask[];
+  /** The account's other tasks; null when they are not known (never an empty list). */
+  others: ScheduledTaskFacts[] | null;
   /** When the tasks were read (ISO); null when there is no reading. */
   readAt: string | null;
-  /** False when the list may not be whole, or the last attempt to read it failed. */
-  complete: boolean;
   /** Why the last attempt did not give a whole list; null when it did. */
   reason: ScheduledFailure | null;
+  /** Entries of the list that could not be read as a task. */
+  unreadable: number;
+  /** Names of the org's tasks that are no longer on the account. */
+  gone: string[];
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };

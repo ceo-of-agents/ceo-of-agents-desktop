@@ -48,7 +48,8 @@ export const APP_SESSION_PROMPT =
 
 /**
  * The Scheduled section (the user's cloud scheduled tasks) as a whole. Off: its reader (`scheduled/service.ts`) starts no
- * process. It stays off until the reader has been checked against the real service.
+ * process, and the renderer learns it is off from `AboutInfo.scheduledSection`. It stays off until the reader has been
+ * checked against the real service.
  */
 export const SCHEDULED_SECTION: boolean = false;
 

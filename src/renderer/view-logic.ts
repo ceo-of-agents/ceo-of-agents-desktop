@@ -1,13 +1,15 @@
-// What the main column shows: a chat (the chief of staff or a department) or the Org chart. The chart is a view, not a
-// tab: the tab strip holds chats only, and `chartOpen` (per org) says whether the chart replaces the thread. The last chat
-// stays remembered meanwhile, so closing the chart goes back to it. Pure helpers, no React.
+// What the main column shows: a chat (the chief of staff or a department), the Org chart or the Scheduled view. The last
+// two are views, not tabs: the tab strip holds chats only, and one value per org says what replaces the thread, so they
+// exclude each other. The last chat stays remembered meanwhile, so closing a view goes back to it. Pure helpers, no React.
 import type { OrgId } from '../shared/types';
 
 /** The id of the Org chart view (never a tab id). */
 export const CHART_VIEW = 'org-chart';
 
-/** Per org: is the Org chart shown instead of the thread. A missing org is closed. */
-export type ChartOpen = Record<OrgId, boolean>;
+export type MainView = 'chat' | 'chart' | 'scheduled';
+
+/** Per org: what the main column shows. A missing org shows the chat. */
+export type MainViews = Record<OrgId, MainView>;
 
 /** The thread id of a department chat's tab. */
 export const tabThreadId = (tabId: string): string => `tab:${tabId}`;
@@ -17,29 +19,22 @@ export function tabOrder(visibleTabs: ReadonlyArray<{ tabId: string }>): string[
   return ['cos', ...visibleTabs.map((x) => tabThreadId(x.tabId))];
 }
 
-export const isChartOpen = (open: ChartOpen, orgId: OrgId): boolean => open[orgId] === true;
+/** What the main column shows for an org. */
+export const viewFor = (views: MainViews, orgId: OrgId): MainView => views[orgId] ?? 'chat';
 
-/** Open the chart for an org. Returns the same object when it already is open. */
-export function openChart(open: ChartOpen, orgId: OrgId): ChartOpen {
-  return isChartOpen(open, orgId) ? open : { ...open, [orgId]: true };
+/** Show a view for an org. Returns the same object when it already is shown. */
+export function showView(views: MainViews, orgId: OrgId, view: MainView): MainViews {
+  return viewFor(views, orgId) === view ? views : { ...views, [orgId]: view };
 }
 
-/** Close the chart for an org. Returns the same object when it already is closed. */
-export function closeChart(open: ChartOpen, orgId: OrgId): ChartOpen {
-  return isChartOpen(open, orgId) ? { ...open, [orgId]: false } : open;
-}
+/** Back to the chat for an org. Returns the same object when it already shows it. */
+export const closeView = (views: MainViews, orgId: OrgId): MainViews => showView(views, orgId, 'chat');
 
-export function toggleChart(open: ChartOpen, orgId: OrgId): ChartOpen {
-  return isChartOpen(open, orgId) ? closeChart(open, orgId) : openChart(open, orgId);
-}
+/** Open a view, or go back to the chat when it is the one shown. */
+export const toggleView = (views: MainViews, orgId: OrgId, view: MainView): MainViews => showView(views, orgId, viewFor(views, orgId) === view ? 'chat' : view);
 
 /** The chat the thread shows (or would show again when the chart closes): the remembered one, 'cos' when it is gone. */
 export function currentChat(remembered: string | undefined, visibleTabs: ReadonlyArray<{ tabId: string }>): string {
   const wanted = remembered ?? 'cos';
   return tabOrder(visibleTabs).includes(wanted) ? wanted : 'cos';
-}
-
-/** What the main column shows for an org. */
-export function viewFor(open: ChartOpen, orgId: OrgId): 'chart' | 'chat' {
-  return isChartOpen(open, orgId) ? 'chart' : 'chat';
 }

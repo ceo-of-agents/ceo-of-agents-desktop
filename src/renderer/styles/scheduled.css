@@ -1,0 +1,4 @@
+/* The Scheduled view (`ScheduledView.tsx`). The package draws it; these are the two things it has no part for: the rows
+   known from the org's record only, which have no group heading, and the line of a search with no match. */
+.scheduled-unread { display: flex; flex-direction: column; isolation: isolate; margin: 0; padding: 0; list-style: none; }
+.scheduled-none { margin: 0; color: var(--color-text-secondary); font: var(--font-small); letter-spacing: var(--tracking-small); }

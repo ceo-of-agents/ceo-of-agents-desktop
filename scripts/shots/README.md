@@ -150,6 +150,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `org-chart-stale` | `org.yaml` unreadable after a good read: the plate pinned above the last good chart ("Showing the org as of hh:mm") |
 | `org-chart-live` | Every status: Max working, Lena handing over, Nora handoff waiting, Otto chat open, Pia agent file missing; Ada's node shows her waiting handoff |
 | `org-chart-focus` | Keyboard focus on Max's node (real Tab, then ArrowDown): the focus ring, the tooltip, the `···` button |
+| `scheduled-list`, `-outside`, `-empty`, `-loading`, `-failed`, `-unavailable`, `-italian` | The Scheduled view (opened from the top bar's clock button, side panel open, page clock fixed, invented tasks): every group with the other tasks open; only tasks outside the org; nothing at all; the first reading; a failed reading with old rows and a task that left the account; not available on the account; long Italian names, long frequencies and the search field. Run with `SHOTS_WIDTH=960` for the narrow window |
 | `tabs` | CoS tab plus Max running, Lena handing over; running tab selected |
 | `tab-close-dialog`, `tab-close-dialog-busy` | The x on Max's tab (not handed over): the close dialog with "Hand over to Ada" (focused), "Close without handover" and "Cancel"; the busy variant adds "Its current reply will be stopped." |
 | `dispatch-running` | Department liveness: Max has one task running in the background (pulsing dot, short description, elapsed time) and a helper (`reader`) runs under Ada's node; the panel row lists the task |

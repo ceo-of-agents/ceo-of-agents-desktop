@@ -343,6 +343,7 @@ export function registerIpc(d: IpcDeps): void {
   h('getPermissionRules', (orgId: OrgId) => d.orgs.getPermissionRules(orgId));
   h('removeSavedRule', (orgId: OrgId, rule: string) => d.orgs.removeSavedRule(orgId, rule));
   h('getAbout', (orgId: OrgId) => d.orgs.getAbout(orgId, app.getVersion()));
+  h('getScheduled', (orgId: OrgId, force: boolean) => d.orgs.getScheduled(typeof orgId === 'string' ? orgId : '', force === true));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {
     if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) d.orgs.ackDispatches(orgId, ids);
