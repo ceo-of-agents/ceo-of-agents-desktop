@@ -3,8 +3,9 @@
 import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
-import { frequencyOf, parseCron, planned, recordWhen, sameDay, time } from '../shared/scheduled-when';
+import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
+import { wordsOf } from './scheduled-logic';
 
 export interface RunLine {
   id: string;
@@ -83,6 +84,8 @@ export interface Row {
   label: string;
   value?: string | string[];
   detail?: string;
+  /** A line with the warning mark. */
+  warning?: string;
   lines?: { id: string; text: string; state: string }[];
 }
 export interface Group {
@@ -99,12 +102,15 @@ const city = (): string => (localTimeZone().split('/').pop() ?? '').replace(/_/g
 function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Row {
   const row = { id: 'when', label: t('scheduled.plan.when') };
   const late = t('scheduled.plan.late');
-  const words = frequencyOf(task, now, locale);
+  const words = wordsOf(task, now, locale);
   const written = task.cron === undefined ? undefined : t('scheduled.diff.expression', { expression: task.cron });
-  if (words === undefined) return written === undefined ? { ...row, value: t('scheduled.connector.unknown') } : { ...row, value: written, detail: late };
+  const noWords = t('scheduled.plan.whenNoWords');
+  if (words === undefined) {
+    if (written === undefined) return { ...row, value: t('scheduled.connector.unknown'), warning: t('scheduled.plan.unsaid') };
+    return { ...row, value: written, detail: late, warning: noWords };
+  }
   // Words with no time take no time zone.
-  const timeless = (['daily', 'weekdays', 'weekly', 'monthly'] as const).some((s) => words === t(`scheduled.form.${s}`));
-  if (timeless && written !== undefined) return { ...row, value: [words, written], detail: late };
+  if (timeless(words) && written !== undefined) return { ...row, value: [words, written], detail: late, warning: noWords };
   return { ...row, value: `${words}, ${t('scheduled.zone', { city: city() })}`, detail: late };
 }
 
@@ -132,16 +138,17 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
 
   const asked: Row[] = [];
   if (connectors?.length) {
-    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), lines: connectors.map((name, i) => ({ id: String(i), text: name || unknown, state: unknown })) });
+    // The app does not check a connector's state: one line says so for all of them.
+    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), lines: connectors.map((name, i) => ({ id: String(i), text: name || unknown, state: unknown })), warning: t('scheduled.connector.unknownWarn') });
   } else if (connectorsUnsaid) {
-    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), value: unknown });
+    asked.push({ id: 'uses', label: t('scheduled.plan.uses'), value: unknown, warning: t('scheduled.plan.unsaid') });
   }
-  if (read && task.repositories === undefined) asked.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: unknown });
+  if (read && task.repositories === undefined) asked.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: unknown, warning: t('scheduled.plan.unsaid') });
   for (const [key, label] of [['reads', 'scheduled.plan.reads'], ['updates', 'scheduled.plan.updates'], ['never', 'scheduled.plan.never'], ['ifUnsure', 'scheduled.plan.unsure']] as const) {
     const value = stated[key];
     if (value !== undefined) asked.push({ id: key, label: t(label), value });
   }
-  const askedNotes = [t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), t('scheduled.plan.onlyThese')];
+  const askedNotes = [t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), t(task.repositories?.length ? 'scheduled.plan.repoRules' : 'scheduled.plan.onlyThese')];
 
   return [
     ...(set.length > 0 ? [{ id: 'set' as const, title: t('scheduled.plan.onClaude'), items: set, notes: setNotes }] : []),
@@ -178,8 +185,7 @@ function nextOf(approved: string, now: Schedule): string | undefined {
 
 function scheduleText(s: Schedule, now: Date, locale: string): string {
   if (s.cron === undefined) return frequencyOf(s, now, locale) ?? t('scheduled.diff.notShown');
-  const words = recordWhen(s, now);
-  return words === undefined || words.startsWith('cron ') ? t('scheduled.diff.expression', { expression: s.cron }) : words;
+  return recordWhen(s, now) ?? t('scheduled.diff.expression', { expression: s.cron });
 }
 
 export function changeRows(change: ScheduledChange, now: Date, locale: string = intlLocale()): ChangeRow[] {

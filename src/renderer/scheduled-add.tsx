@@ -169,7 +169,7 @@ function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, on
   const avatars = useDsAvatars(orgId, chart ? [ownerSubject(owner, chart, cosName)] : []);
   // The same rows as an opened task, from what was just read. Nothing the read did not give is filled in.
   const groups = whatGroups(
-    { task: { ...card.task, owner, readAt: new Date().toISOString() }, runs: [], approvedAccount: 'same', stated: {}, matches: true },
+    { task: { ...card.task, owner, readAt: new Date().toISOString() }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: false },
     card.account,
     new Date(),
   );

@@ -156,43 +156,46 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
   // The older-format hint goes under the cards, and only when an item has no kind tag.
   const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
   return (
-    <WaitingList
-      ref={setSection}
-      title={t('waiting.title')}
-      count={count}
-      countLabel={t('orgchart.waiting', { count })}
-      focusViewLabel={t('waiting.focus.open')}
-      focusViewShortcut={t('waiting.focus.openShortcut')}
-      // The focus view holds the org's own items only.
-      onOpenFocusView={countAsks(waiting) > 0 ? onOpenFocus : undefined}
-      emptyLabel={t('waiting.empty')}
-      oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
-      open={open.waiting}
-      onOpenChange={() => toggle('waiting')}
-    >
-      {[
-        ...merged.map((r) => {
-          const { item, children: kids } = r.item;
-          return (
-            <WaitingItemCard
-              key={r.key}
-              item={item}
-              gone={gone.has(r.key)}
-              orgId={orgId}
-              cosName={cosName}
-              leaving={r.leaving}
-              onLeft={() => done(r.key)}
-              onAnswer={onAnswer}
-              onOpen={onOpenItem}
-              owner={ownerOf?.(item)}
-              group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} gone={gone} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
-            />
-          );
-        }),
-        ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
-        ...problems.cards,
-      ]}
-    </WaitingList>
+    <>
+      {problems.extra}
+      <WaitingList
+        ref={setSection}
+        title={t('waiting.title')}
+        count={count}
+        countLabel={t('orgchart.waiting', { count })}
+        focusViewLabel={t('waiting.focus.open')}
+        focusViewShortcut={t('waiting.focus.openShortcut')}
+        // The focus view holds the org's own items only.
+        onOpenFocusView={countAsks(waiting) > 0 ? onOpenFocus : undefined}
+        emptyLabel={t('waiting.empty')}
+        oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
+        open={open.waiting}
+        onOpenChange={() => toggle('waiting')}
+      >
+        {[
+          ...merged.map((r) => {
+            const { item, children: kids } = r.item;
+            return (
+              <WaitingItemCard
+                key={r.key}
+                item={item}
+                gone={gone.has(r.key)}
+                orgId={orgId}
+                cosName={cosName}
+                leaving={r.leaving}
+                onLeft={() => done(r.key)}
+                onAnswer={onAnswer}
+                onOpen={onOpenItem}
+                owner={ownerOf?.(item)}
+                group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} gone={gone} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
+              />
+            );
+          }),
+          ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
+          ...problems.cards,
+        ]}
+      </WaitingList>
+    </>
   );
 }
 

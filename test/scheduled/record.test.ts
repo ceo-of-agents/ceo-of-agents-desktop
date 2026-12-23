@@ -150,7 +150,7 @@ describe('writing a record', () => {
 
   it('says when a task runs, or that the zone is not known', () => {
     const now = new Date('2027-03-01T10:00:00Z');
-    expect(recordWhen({ cron: '0 8 * * 1' }, now)).toBe('cron 0 8 * * 1 (time zone not known)');
+    expect(recordWhen({ cron: '0 8 * * 1' }, now)).toBe('As written on Claude: 0 8 * * 1');
     expect(recordWhen({ cron: '0 8 * * 1', nextRun: '2027-03-08T08:00:00Z' }, now)).toMatch(/Monday.*\d/);
     expect(recordWhen({ once: new Date(2027, 2, 4, 9, 5).toISOString() }, now)).toBe('2027-03-04 09:05');
     expect(recordWhen({}, now)).toBeUndefined();

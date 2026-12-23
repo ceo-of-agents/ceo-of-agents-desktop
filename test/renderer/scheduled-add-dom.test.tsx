@@ -40,6 +40,7 @@ const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
   otherAccount: false,
   canAdd: true,
   recordUnread: false,
+  canChange: true,
   ...patch,
 });
 
@@ -343,8 +344,8 @@ describe('the add card', () => {
   });
 
   it.each([
-    ['no words can say it', { cron: '*/5 * * * *' }, ['Schedule as written: */5 * * * *'], true],
-    ['the words carry no time', { cron: '0 9 * * 1-5', nextRun: undefined }, ['Every weekday', 'Schedule as written: 0 9 * * 1-5'], true],
+    ['no words can say it', { cron: '*/5 * * * *' }, ['As written on Claude: */5 * * * *'], true],
+    ['the words carry no time', { cron: '0 9 * * 1-5', nextRun: undefined }, ['Every weekday', 'As written on Claude: 0 9 * * 1-5'], true],
     ['there is no schedule', { cron: undefined, once: undefined }, ['Not known'], false],
     ['the one time cannot be read', { cron: undefined, once: 'soon' }, ['Not known'], false],
   ])('always says when: %s', async (_name, facts, texts, late) => {
@@ -380,7 +381,8 @@ describe('the add card', () => {
     await assign({ kind: 'card', card: card({ task: { id: 'o', name: NAME, cron: '30 7 * * *', enabled: true } }) });
     expect(all('.ds-schedule-plan .ds-fact-list__row > dt').map((d) => d.textContent)).toEqual(['Runs on', 'When', 'Claude account', 'Can use', 'Repositories']);
     const values = all('.ds-schedule-plan .ds-fact-list__row').filter((r) => ['Can use', 'Repositories'].includes(r.querySelector('dt')!.textContent!)).map((r) => r.querySelector('dd')!.textContent);
-    expect(values).toEqual(['Not known', 'Not known']);
+    // Each says, on its own line, that Claude did not tell us.
+    expect(values).toEqual(Array(2).fill('Not knownClaude did not tell us this. Check it on Claude.'));
     for (const s of ['It uses your accounts', 'If it reads what other people wrote', 'it could also reach the other connectors']) expect(planText()).toContain(s);
     expect(planText()).not.toContain("No connector, only Claude's own tools");
   });
@@ -562,6 +564,16 @@ describe('the org chart', () => {
     expect((await items('cos')).map((m) => m.textContent)).toContain('1 scheduled');
   });
 
+  it('shows the count as a link under the node, once, and no line at zero', async () => {
+    await mount();
+    await click(button('Open org chart'));
+    const link = (id: string) => Array.from(node(id).querySelectorAll('button')).find((b) => b.textContent === '2 scheduled' || b.textContent === '1 scheduled');
+    expect(link(dep.id)!.textContent).toBe('2 scheduled');
+    expect(link('cos')!.textContent).toBe('1 scheduled');
+    expect(link(dep2.id)).toBeUndefined();
+    await click(link(dep.id)!);
+    expect(view()).not.toBeNull();
+  });
   it('counts again when the record changes', async () => {
     await mount();
     await openChart();

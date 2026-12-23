@@ -49,7 +49,7 @@ export function parseCron(expression: string): Cron | null {
   return { minutes, hours, days: new Set(days), months: new Set(months), weekdays: new Set(weekdays.map((d) => d % 7)), eitherDay: !f[2].startsWith('*') && !f[4].startsWith('*') };
 }
 
-type Zone = 'utc' | 'local';
+export type Zone = 'utc' | 'local';
 /** The most days looked at: enough for a few yearly times, and an end for an expression that has none. */
 const MAX_DAYS = 1500;
 
@@ -87,6 +87,20 @@ function stepOf(values: number[]): number | null {
   return values.length > 1 && values.every((v, i) => i === 0 || v - values[i - 1] === step) ? step : null;
 }
 
+/** The step of rising hours that may run over midnight: every gap but one is the same. */
+function wrappedStep(hours: number[]): number | null {
+  if (hours.length < 2) return null;
+  const gaps = hours.map((h, i) => (hours[(i + 1) % hours.length] - h + 24) % 24);
+  const step = Math.min(...gaps);
+  return gaps.filter((g) => g !== step).length <= 1 ? step : null;
+}
+
+const MON_FRI = '12345';
+const movedDays = (days: Iterable<number>, shift: number): string => [...days].map((d) => (d + shift + 7) % 7).sort().join('');
+/** The days from the zone's date of `at` to its local date. */
+const dayShift = (at: Date, zone: Zone): number =>
+  zone === 'local' ? 0 : Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate())) / (24 * LATE_MS));
+
 /**
  * The schedule in words, in the user's local time; undefined when it cannot be said exactly. The zone of the expression is
  * not established: it is the one (UTC or local) in which a planned time falls at, or at most 30 minutes before, the next
@@ -103,14 +117,16 @@ export function frequencyOf(task: { cron?: string; once?: string; nextRun?: stri
   if (monthText !== '*' || cron.minutes.length !== 1) return undefined;
   const weekdays = [...cron.weekdays].sort().join('');
   const everyDay = weekdays === '0123456';
-  const monFri = weekdays === '12345';
+  const monFri = weekdays === MON_FRI;
+  // Monday to Friday as written in a zone a day away: it can only be said from a next run that shows it.
+  const moved = weekdays === '01234' || weekdays === '23456';
   let shape: 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'hourly';
   if (domText === '*') {
     if (cron.hours.length > 1) {
-      if (stepOf(cron.hours) === null || (!everyDay && !monFri)) return undefined;
+      if ((stepOf(cron.hours) ?? wrappedStep(cron.hours)) === null || (!everyDay && !monFri && !moved)) return undefined;
       shape = 'hourly';
     } else if (everyDay) shape = 'daily';
-    else if (monFri) shape = 'weekdays';
+    else if (monFri || moved) shape = 'weekdays';
     else if (cron.weekdays.size === 1) shape = 'weekly';
     else return undefined;
   } else if (dowText === '*' && cron.days.size === 1 && cron.hours.length === 1) shape = 'monthly';
@@ -124,7 +140,7 @@ export function frequencyOf(task: { cron?: string; once?: string; nextRun?: stri
   };
   const fits = Number.isNaN(next) ? [] : [words('utc'), words('local')].filter((w) => w !== undefined);
   if (fits.length > 0 && fits.every((w) => w === fits[0])) return fits[0] ?? undefined;
-  return shape === 'hourly' ? undefined : t(`scheduled.form.${shape}`);
+  return shape === 'hourly' || moved ? undefined : t(`scheduled.form.${shape}`);
 }
 
 /** The words with times, for a planned time `at` of the expression read in `zone`. Null when they cannot be said exactly. */
@@ -137,7 +153,8 @@ function timedWords(shape: 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'hourly
     case 'weekly':
       return t('scheduled.freq.weekly', { day: formatWeekday(at, locale), time: clock });
     case 'weekdays':
-      return at.getDate() === zoneDate ? t('scheduled.freq.weekdays', { time: clock }) : t('scheduled.form.weekly');
+      if (movedDays(cron.weekdays, dayShift(at, zone)) === MON_FRI) return t('scheduled.freq.weekdays', { time: clock });
+      return movedDays(cron.weekdays, 0) === MON_FRI ? t('scheduled.form.weekly') : null;
     case 'monthly': {
       // A move to another day is the same day every month only away from the ends of the month.
       const day = [...cron.days][0];
@@ -147,16 +164,20 @@ function timedWords(shape: 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'hourly
     }
     case 'hourly': {
       const times = cron.hours.map((h) => new Date(at.getTime() + (h - zoneHour) * 60 * 60_000));
-      // Monday to Friday holds only when no time moves to another day.
-      if (!everyDay && times.some((d) => d.getDate() !== (zone === 'utc' ? d.getUTCDate() : d.getDate()))) return null;
+      // Monday to Friday holds only when every time moves by the same days and lands on them.
+      const shift = dayShift(times[0], zone);
+      if (!everyDay && (times.some((d) => dayShift(d, zone) !== shift) || movedDays(cron.weekdays, shift) !== MON_FRI)) return null;
       times.sort((a, b) => a.getHours() * 60 + a.getMinutes() - (b.getHours() * 60 + b.getMinutes()));
       const step = stepOf(times.map((d) => d.getHours()));
-      if (step === null || step !== stepOf(cron.hours)) return null;
+      if (step === null || (step !== stepOf(cron.hours) && step !== wrappedStep(cron.hours))) return null;
       const key = `scheduled.freq.${step === 1 ? 'hour' : 'hours'}.${everyDay ? 'daily' : 'weekdays'}`;
       return t(key, { count: step, from: formatTime(times[0], locale), to: formatTime(times[times.length - 1], locale) });
     }
   }
 }
+
+/** Words that name the rhythm but carry no time: what is written on Claude goes with them. */
+export const timeless = (words: string): boolean => (['daily', 'weekdays', 'weekly', 'monthly'] as const).some((s) => words === t(`scheduled.form.${s}`));
 
 // ---------- the record ----------
 
@@ -171,6 +192,5 @@ export function recordWhen(task: { cron?: string; once?: string; nextRun?: strin
     return Number.isNaN(once.getTime()) ? undefined : `${localDay(once)} ${two(once.getHours())}:${two(once.getMinutes())}`;
   }
   const words = frequencyOf(task, now);
-  const timeless = (['daily', 'weekdays', 'weekly', 'monthly'] as const).some((s) => words === t(`scheduled.form.${s}`));
-  return words === undefined || timeless ? `cron ${task.cron} (time zone not known)` : words;
+  return words === undefined || timeless(words) ? t('scheduled.diff.expression', { expression: task.cron }) : words;
 }

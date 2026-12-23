@@ -1,5 +1,6 @@
 // IPC handlers: one ipcMain.handle per CoaApi method (see src/preload.ts and src/shared/types.ts).
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { scheduleFormOf } from '../shared/scheduled-form';
 import type { PermissionBroker } from './claude/permissions';
 import type { OrgManager } from './org/org-manager';
 import type { RunGuard } from './org/run-guard';
@@ -353,6 +354,19 @@ export function registerIpc(d: IpcDeps): void {
   h('readScheduledForAdd', (orgId: unknown, source: unknown) => d.orgs.readScheduledForAdd(text(orgId), field(source, 'link') ? { link: field(source, 'link') } : { id: field(source, 'id') }));
   h('addScheduledTask', (orgId: unknown, input: unknown) => d.orgs.addScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token'), owner: field(input, 'owner') }));
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
+  h('pauseScheduledTask', (orgId: unknown, input: unknown) => d.orgs.pauseScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('resumeScheduledTask', (orgId: unknown, input: unknown) => d.orgs.resumeScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('setScheduledTime', (orgId: unknown, input: unknown) => {
+    const object = (v: unknown, key: string): unknown => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
+    const seen = object(input, 'seen');
+    return d.orgs.setScheduledTime(text(orgId), {
+      id: field(input, 'id'),
+      schedule: scheduleFormOf(object(input, 'schedule')),
+      seen: { ...(field(seen, 'cron') ? { cron: field(seen, 'cron') } : {}), ...(field(seen, 'once') ? { once: field(seen, 'once') } : {}) },
+    });
+  });
+  h('deleteScheduledTask', (orgId: unknown, input: unknown) => d.orgs.deleteScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('dismissScheduledTask', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {

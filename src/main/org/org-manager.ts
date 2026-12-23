@@ -63,7 +63,7 @@ import { ScheduledTasks } from '../scheduled/service';
 import { orgTasksOf } from '../scheduled/record';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
-import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -999,6 +999,31 @@ export class OrgManager {
 
   keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult> {
     return this.scheduledFor(orgId).keepChange(orgId, input);
+  }
+
+  /** The action may come from a problem card: an open Scheduled view reads again. */
+  private acted<T>(orgId: OrgId, work: Promise<T>): Promise<T> {
+    return work.finally(() => this.d.emit({ type: 'scheduled', orgId }));
+  }
+
+  pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).pause(orgId, input));
+  }
+
+  resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).resume(orgId, input));
+  }
+
+  setScheduledTime(orgId: OrgId, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).setTime(orgId, input));
+  }
+
+  deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).remove(orgId, input));
+  }
+
+  dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
   }
 
   dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {

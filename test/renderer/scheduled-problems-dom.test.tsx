@@ -3,10 +3,11 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SWITCH_GUARD_MS } from '../../src/renderer/ScheduledProblemCards';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { pendingStore } from '../../src/renderer/pending-send';
 import { countOnYou } from '../../src/shared/waiting';
-import type { ScheduledProblem, ScheduledProblemKind } from '../../src/shared/scheduled';
+import type { ScheduledActionResult, ScheduledProblem, ScheduledProblemKind } from '../../src/shared/scheduled';
 import type { CoaApi, WaitingEntry, WaitingItem } from '../../src/shared/types';
 import { heldOf } from './held';
 
@@ -26,11 +27,16 @@ const dismiss = vi.fn().mockResolvedValue(true);
 const onAnswer = vi.fn();
 const onOpen = vi.fn();
 const onFocusView = vi.fn();
+type One = (orgId: string, input: { id: string }) => Promise<ScheduledActionResult>;
+const pause = vi.fn<One>();
+const resume = vi.fn<One>();
+const remove = vi.fn<One>();
+const OK: ScheduledActionResult = { ok: true, running: false, recordSaved: true };
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: noop, removeItem: noop });
-  (window as unknown as { coa: Partial<CoaApi> }).coa = { send, openExternal, dismissScheduledProblem: dismiss } as unknown as Partial<CoaApi>;
+  (window as unknown as { coa: Partial<CoaApi> }).coa = { send, openExternal, dismissScheduledProblem: dismiss, pauseScheduledTask: pause, resumeScheduledTask: resume, deleteScheduledTask: remove } as unknown as Partial<CoaApi>;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -148,6 +154,117 @@ describe('problem cards', () => {
     panel([], [item]);
     expect(host.innerHTML.replace(/:r[0-9a-z]+:/g, '')).toBe(before);
     expect(badge()).toBe('1');
+  });
+});
+
+const click = (el: HTMLElement) => act(async () => el.click());
+const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+const body = (start: string) => cardOf(start).querySelector('.ds-waiting-card__body')?.textContent;
+const confirm = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')).find((b) => b.textContent === 'Delete')!;
+/** A call that answers when the test says so. */
+const later = (mock: typeof pause) => {
+  let answer!: (r: ScheduledActionResult) => void;
+  mock.mockReturnValueOnce(new Promise((r) => (answer = r)));
+  return (r: ScheduledActionResult = OK) => act(async () => answer(r));
+};
+
+describe('the buttons that act on the task', () => {
+  const CARDS = [problem('a', 'paused', { action: 'resume' }), problem('b', 'failed', { action: 'pause', runUrl: URL }), problem('c', 'switchedOn', { action: 'delete' }), problem('d', 'changed')];
+
+  it('are what main offers, with Open, and the words for a repeated failure', () => {
+    panel(CARDS);
+    expect(buttons(cardOf('Task a'))).toEqual(['Resume', 'Open', 'Dismiss']);
+    expect(buttons(cardOf('Task b'))).toEqual([expect.stringContaining('Open the full run'), 'Pause', 'Dismiss']);
+    expect(buttons(cardOf('Task c'))).toEqual(['Delete', 'Open', 'Dismiss']);
+    expect(buttons(cardOf('Task d'))).toEqual(['Open', 'Dismiss']);
+    expect(titles()[2]).toBe('Task c: switched on again on Claude');
+    expect(body('Task b')).toBe('It failed three times in a row. You can pause it while you look into it.');
+    expect(body('Task a')).toBeUndefined();
+  });
+
+  it('one press is one call; the card waits for the answer, then leaves and the next card gets the focus', async () => {
+    resume.mockReset();
+    panel(CARDS);
+    const answer = later(resume);
+    act(() => button(cardOf('Task a'), 'Resume').focus());
+    await click(button(cardOf('Task a'), 'Resume'));
+    await click(button(cardOf('Task a'), 'Resume'));
+    await click(button(cardOf('Task a'), 'Dismiss'));
+    expect(resume.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    expect(dismiss).not.toHaveBeenCalled();
+    // The new list can come before the answer.
+    panel(CARDS.slice(1));
+    settle();
+    expect(cards()).toHaveLength(4);
+    await answer();
+    expect(document.activeElement).toBe(cardOf('Task b'));
+    settle();
+    expect(cards()).toHaveLength(3);
+  });
+
+  it('a failure is said on the card, which stays', async () => {
+    resume.mockResolvedValueOnce({ ok: false, reason: 'changed', running: false });
+    pause.mockResolvedValueOnce({ ok: false, reason: 'notChanged', running: false });
+    panel(CARDS);
+    await click(button(cardOf('Task a'), 'Resume'));
+    await click(button(cardOf('Task b'), 'Pause'));
+    expect(body('Task a')).toBe('This task is not as you approved it, so it was not resumed.');
+    expect(body('Task b')).toBe('Not confirmed');
+    expect(cards()).toHaveLength(4);
+  });
+
+  it('Delete asks first, as the view does, and the focus goes to the next card', async () => {
+    remove.mockReset();
+    panel([CARDS[2], CARDS[3]]);
+    act(() => button(cardOf('Task c'), 'Delete').focus());
+    await click(button(cardOf('Task c'), 'Delete'));
+    expect(document.body.textContent).toContain('Delete Task c?');
+    expect(remove).not.toHaveBeenCalled();
+    const answer = later(remove);
+    await click(confirm());
+    panel([CARDS[3]]);
+    await answer();
+    expect(remove.mock.calls).toEqual([['o1', { id: 'c' }]]);
+    expect(document.body.textContent).not.toContain('Delete Task c?');
+    expect(document.activeElement).toBe(cardOf('Task d'));
+    settle();
+    expect(cards()).toHaveLength(1);
+  });
+
+  it('a delete that left it on says so on the card', async () => {
+    remove.mockResolvedValueOnce({ ok: false, reason: 'stillOn', running: false });
+    panel([CARDS[2]]);
+    await click(button(cardOf('Task c'), 'Delete'));
+    await click(confirm());
+    expect(body('Task c')).toBe('We could not delete Task c: it is still on.');
+  });
+});
+
+describe('a card that turns to the next problem of its task', () => {
+  it('ignores a double press on Dismiss, and every button for half a second', async () => {
+    panel([problem('a', 'changed')]);
+    // The first problem a card shows is not blocked.
+    await click(button(cards()[0], 'Dismiss'));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    panel([problem('a', 'paused', { action: 'resume' })]);
+    for (const label of ['Dismiss', 'Resume', 'Open']) await click(button(cards()[0], label));
+    wait(SWITCH_GUARD_MS - 1);
+    await click(button(cards()[0], 'Dismiss'));
+    expect([dismiss.mock.calls.length, resume.mock.calls.length, onOpen.mock.calls.length]).toEqual([1, 0, 0]);
+    wait(1);
+    await click(button(cards()[0], 'Dismiss'));
+    expect(dismiss).toHaveBeenCalledTimes(2);
+    expect(dismiss.mock.calls[1][1]).toMatchObject({ kind: 'paused' });
+  });
+
+  it('also when a reading changes it', async () => {
+    panel([problem('a', 'failed')]);
+    panel([problem('a', 'failed', { key: 'failed-2' })]);
+    await click(button(cards()[0], 'Open'));
+    expect(onOpen).not.toHaveBeenCalled();
+    wait(SWITCH_GUARD_MS);
+    await click(button(cards()[0], 'Open'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -204,6 +204,11 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
 
   const scheduledCount = (id: string) => (p.scheduled && own(p.scheduled.counts, id)) || 0;
   const scheduledLine = (id: string) => (scheduledCount(id) > 0 ? tn('scheduled.node', scheduledCount(id)) : undefined);
+  /** The quiet link under a node's status. */
+  const scheduledOf = (id: string): OrgNodeData['scheduled'] => {
+    const label = scheduledLine(id);
+    return label ? { label, onClick: () => p.scheduled!.onOpen(id) } : undefined;
+  };
 
   // The node menu: the chat (or the fix for a broken department), Skills and Change look, with the look's problems and their fix.
   const menuOf = (target: LookTarget, name: string, look: ResolvedLook | null | undefined, first: MenuEntry[], roleId?: string): MenuEntry[] => {
@@ -248,7 +253,8 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     status: cosNodeStatus,
     workers: workersOf(cosWorkers),
     skills: skillsOf('cos', cosName),
-    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), scheduledLine('cos'), ...dispatchTipLines(runningHelpers(dispatches), now, true)], 'CLAUDE.md'),
+    scheduled: scheduledOf('cos'),
+    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), ...dispatchTipLines(runningHelpers(dispatches), now, true)], 'CLAUDE.md'),
     menu: menuOf({ kind: 'cos' }, cosName, chart.looks?.cos.resolved, [], 'cos'),
   };
   const deptNodes: OrgNodeData[] = departments.map((d) => {
@@ -277,7 +283,8 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       inert: broken,
       workers: workersOf(helpers),
       skills: skillsOf(d.id, name),
-      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), scheduledLine(d.id), ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
+      scheduled: scheduledOf(d.id),
+      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
         const quiet = dispatchQuietText(dispatch, now);
         if (!dispatch.helpers?.length && quiet === null) return line;
         return <>{line}<QuietNote text={quiet} /><HelperList dispatch={dispatch} now={now} /></>;

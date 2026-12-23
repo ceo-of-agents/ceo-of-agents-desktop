@@ -6,3 +6,7 @@
 .scheduled-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The detail fills the column the package gives it. */
 .scheduled-detail { min-width: 0; }
+/* The fields of the time dialog, one under the other. */
+.scheduled-time { display: flex; flex-direction: column; gap: var(--space-4); }
+.scheduled-time p { margin: 0; }
+.scheduled-time [role="status"]:empty { position: absolute; }
