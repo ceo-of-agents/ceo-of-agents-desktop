@@ -93,7 +93,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-departments` | Departments: Max with a running chat (teal dot), Lena handing over; a closed chat shows nowhere |
 | `panel-showmore` | A long waiting text expanded by "Show more" |
 | `panel-unparsed-reply` | Reply on the unparsed waiting line: the chip "Replying to:" with the raw line |
-| `panel-long-options` | A decide item with option labels over 32 characters: listed as text, each with an "Option a" button |
+| `panel-long-options` | A decide item with option labels over 32 characters: listed as text, each with an "Option a" button named "Option a: {label}" for assistive tech |
 | `waiting-focus-ok` | The focus view of "Waiting on you" opened from the header button: the first item ({ok}, high), position "1 of 5", Approve, Decline, Reply, the hint |
 | `waiting-focus-child` | The focus view on a child item: "Under ACME-A4" above its text, its own Approve and Decline; the parent's slide before it said "3 items under this one" |
 | `waiting-focus-decide` | The focus view on a decide item with a long card: Context (list), all three options in full with RECOMMENDED on b, Recommendation, "Proposed by Max" with the HOLDING chip, link chips (issue, host); the body scrolls under the fixed header and footer |
@@ -151,6 +151,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `org-chart-live` | Every status: Max working, Lena handing over, Nora handoff waiting, Otto chat open, Pia agent file missing; Ada's node shows her waiting handoff |
 | `org-chart-focus` | Keyboard focus on Max's node (real Tab, then ArrowDown): the focus ring, the tooltip, the `···` button |
 | `scheduled-list`, `-outside`, `-empty`, `-loading`, `-failed`, `-unavailable`, `-italian` | The Scheduled view (opened from the top bar's clock button, side panel open, page clock fixed, invented tasks): every group with the other tasks open; only tasks outside the org; nothing at all; the first reading; a failed reading with old rows and a task that left the account; not available on the account; long Italian names, long frequencies and the search field. Run with `SHOTS_WIDTH=960` for the narrow window |
+| `scheduled-assign`, `scheduled-add-dialog`, `-add-error`, `scheduled-add-card`, `-card-end`, `-card-blocked`, `scheduled-added`, `scheduled-org-chart` | Adding a task of the account: the list's "Assign" and last line, the add-by-link dialog (empty, wrong link), the card in the chief of staff's chat (top, buttons, blocked), the line after adding, and the count in a node menu of the org chart |
 | `tabs` | CoS tab plus Max running, Lena handing over; running tab selected |
 | `tab-close-dialog`, `tab-close-dialog-busy` | The x on Max's tab (not handed over): the close dialog with "Hand over to Ada" (focused), "Close without handover" and "Cancel"; the busy variant adds "Its current reply will be stopped." |
 | `dispatch-running` | Department liveness: Max has one task running in the background (pulsing dot, short description, elapsed time) and a helper (`reader`) runs under Ada's node; the panel row lists the task |

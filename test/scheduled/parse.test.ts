@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { parseList, parseTask } from '../../src/main/scheduled/parse';
 import { MAX_INSTRUCTIONS } from '../../src/shared/remote-trigger';
@@ -54,6 +55,22 @@ describe('parseList', () => {
   });
 });
 
+describe('the instructions', () => {
+  const read = (instructions: string) => list(JSON.stringify([{ id: 'a', instructions }])).tasks[0];
+  const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+
+  it('shows hidden characters as escapes, keeping newlines and tabs', () => {
+    expect(read('a\u202eb\r\nc\td\u200b').instructions).toBe('a\\u{202e}b\nc\td\\u{200b}');
+  });
+
+  it('fingerprints the raw text, past the cap too', () => {
+    const long = 'i'.repeat(MAX_INSTRUCTIONS);
+    expect(read(`${long}one`).instructions).toBe(read(`${long}two`).instructions);
+    expect(read(`${long}one`).instructionsHash).toBe(sha(`${long}one`));
+    expect(read('a\r\nb').instructionsHash).not.toBe(read('a\nb').instructionsHash);
+  });
+});
+
 describe('parseTask', () => {
   const whole = {
     id: 'trig_once',
@@ -76,10 +93,12 @@ describe('parseTask', () => {
           id: 'trig_once',
           name: 'One-off report',
           instructions: 'Write the report.',
+          instructionsHash: createHash('sha256').update('Write the report.').digest('hex'),
           once: '2027-03-04T09:00:00Z',
           enabled: false,
           lastRun: { startedAt: '2027-03-04T09:00:02Z', finishedAt: '2027-03-04T09:03:00Z', status: 'succeeded', url: 'https://claude.ai/code/session_example' },
           connectors: ['Calendar'],
+          connectorsHash: expect.stringMatching(/^[0-9a-f]{64}$/),
           repositories: ['example/notes'],
           endedReason: 'run_once_fired',
           kind: 'manual',

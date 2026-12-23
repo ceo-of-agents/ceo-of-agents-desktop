@@ -1,19 +1,46 @@
-// The reader of the user's cloud scheduled tasks. It runs only when asked (the section is opened, or an org is): no timer,
-// no polling. While `SCHEDULED_SECTION` is off it starts no process.
+// The reader of the user's cloud scheduled tasks. It runs only when asked (the section or a task is opened, an org is, a task is
+// added): no timer, no polling. While `SCHEDULED_SECTION` is off it starts no process. Nothing is ever changed on Claude.
 // A task belongs to an org only when the org's record names its id (`orgTasks`): only those are kept on disk (`store.ts`).
-// The account's list is one in-memory object for the whole app, gone when the signed-in account changes.
-import type { OrgTaskRef, ScheduledDetail, ScheduledFailure, ScheduledOwnTask, ScheduledTask, ScheduledTaskFacts, ScheduledTaskSummary, ScheduledViewData } from '../../shared/scheduled';
-import { hasEnded, outcomeOf } from '../../shared/scheduled-rules';
+// A record that could not be read whole (`whole: false`) never counts as empty: nothing kept is deleted for it.
+// The account's list is one in-memory object for the whole app, gone when the signed-in account changes. The account is looked
+// up again after every reading: what one account answered is never saved or shown under another.
+import type {
+  AddError,
+  OrgTaskRef,
+  ScheduledAddRead,
+  ScheduledAddSource,
+  ScheduledDetail,
+  ScheduledFailure,
+  ScheduledOwnTask,
+  ScheduledRun,
+  ScheduledTask,
+  ScheduledTaskFacts,
+  ScheduledTaskSummary,
+  ScheduledTaskViewResult,
+  ScheduledViewData,
+  ScheduledWriteResult,
+} from '../../shared/scheduled';
+import { localTimeZone } from '../../shared/format';
+import { dict } from '../../shared/own';
+import { repositoryName } from '../../shared/remote-trigger';
+import { byClaude, hasEnded, outcomeOf, taskIdOfLink } from '../../shared/scheduled-rules';
+import { localDay, recordWhen } from '../../shared/scheduled-when';
+import { COS_ROLE } from '../../shared/skills';
 import { SCHEDULED_SECTION } from '../config';
 import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
+import { approvedFile, putApproval, readApprovals, type Approval } from './approved';
+import { compare, tokenOf } from './compare';
 import { isTaskId, parseList, parseTask } from './parse';
+import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord } from './record';
 import { isCursor, runScheduledCall, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
-import { fingerprint, readStore, scheduledFile, STORE_SCHEMA, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
+import { fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
 export const MAX_PAGES = 10;
 /** A reading younger than this is not read again unless forced. */
 export const FRESH_MS = 10 * 60_000;
+/** `approval` of a record whose change was kept. */
+const APPROVAL_KEPT = 'approved in the app';
 /** An ended task whose final result was never found is read for this long. */
 const UNCONFIRMED_MS = 3 * 24 * 60 * 60_000;
 
@@ -21,8 +48,15 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   /** `SCHEDULED_SECTION` unless a test says otherwise. */
   enabled?: boolean;
   dataDir: string;
-  /** The tasks the org's record names as its own. */
-  orgTasks: (orgId: string) => readonly OrgTaskRef[];
+  /** The tasks the org's record names as its own, and whether the record was read whole. */
+  orgTasks: (orgId: string) => { whole: boolean; refs: readonly OrgTaskRef[] };
+  /** The org's folder and roles; null when they cannot be read. */
+  org: (orgId: string) => ScheduledOrg | null;
+  /** The orgs registered in the app. */
+  orgs: () => readonly string[];
+  orgName: (orgId: string) => string;
+  /** The addresses of the hq's git remotes. */
+  remoteUrls: (hq: string) => Promise<readonly string[]>;
   account: () => Promise<ClaudeAccount>;
   spawn: (orgId: string) => Spawner;
   hqPaths: () => readonly string[];
@@ -32,7 +66,20 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   now?: () => Date;
 }
 
-/** The account's list: no instructions, and a fingerprint only for the tasks of the org it was read for. */
+export interface ScheduledOrg {
+  hq: string;
+  closed: boolean;
+  departments: readonly { id: string; agent: string }[];
+}
+
+/** An org's tasks: what the record names and, while it is not whole, what the app had approved. */
+interface Context {
+  whole: boolean;
+  refs: Map<string, OrgTaskRef>;
+  approvals: Map<string, Approval>;
+}
+
+/** The account's list: fingerprints in place of the instructions. */
 interface Listing {
   tasks: Map<string, ScheduledTaskSummary>;
   readAt: string;
@@ -42,11 +89,26 @@ interface Listing {
 interface ListResult {
   listing: Listing | null;
   reason: ScheduledFailure | null;
+  /** Answered from memory: no process ran. */
+  cached?: true;
 }
 
 const refsById = (refs: readonly OrgTaskRef[]): Map<string, OrgTaskRef> => new Map(refs.filter((r) => isTaskId(r.id)).map((r) => [r.id, r]));
 
-const factsOf = ({ instructionsHash: _hash, ...task }: ScheduledTaskSummary): ScheduledTaskFacts => task;
+const factsOf = ({ instructionsHash: _hash, textHash: _text, connectorsHash: _addresses, ...task }: ScheduledTaskSummary): ScheduledTaskFacts => task;
+
+/** The account's mark on what is kept; undefined when its email is not known. */
+const markOf = (email: string | null): string | undefined => (email === null ? undefined : fingerprint(email.toLowerCase()));
+
+/** Approved under another account than the one signed in. */
+const elsewhere = (approval: Approval | undefined, mark: string | undefined): boolean => approval !== undefined && mark !== undefined && approval.account !== mark;
+
+/** `run` among `runs`, which are kept newest first; the newer facts of the same run win. A run with no start is not one to keep. */
+function withRun(runs: ScheduledRun[], run: ScheduledRun | undefined): ScheduledRun[] {
+  if (run?.startedAt === undefined) return runs;
+  const same = runs.find((r) => r.startedAt === run.startedAt);
+  return [{ ...same, ...run }, ...runs.filter((r) => r !== same)].sort((a, b) => Date.parse(b.startedAt!) - Date.parse(a.startedAt!)).slice(0, MAX_RUNS);
+}
 
 const isFinal = (task: ScheduledTaskSummary): boolean => {
   const outcome = outcomeOf(task.lastRun?.status);
@@ -60,9 +122,26 @@ function settled(task: StoredTask, now: Date): boolean {
 
 /** The newer facts; an ended task keeps its final result when they do not give one for the same or no run. */
 function merge(old: StoredTask | undefined, next: StoredTask, now: Date): StoredTask {
+  const runs = withRun(old?.runs ?? withRun([], old?.lastRun), next.lastRun);
+  const merged = keepResult(old, next, now);
+  return runs.length > 0 ? { ...merged, runs } : merged;
+}
+
+function keepResult(old: StoredTask | undefined, next: StoredTask, now: Date): StoredTask {
   if (!old?.lastRun || !hasEnded(old, now) || !isFinal(old) || isFinal(next)) return next;
   const started = next.lastRun?.startedAt;
   return started === undefined || started === old.lastRun.startedAt ? { ...next, lastRun: old.lastRun } : next;
+}
+
+const failure = (error: AddError): { ok: false; error: AddError } => ({ ok: false, error });
+
+const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+
+/** Why a task cannot be approved whatever the org, or null. */
+function refusal(task: ScheduledTask): AddError | null {
+  if (byClaude(task)) return 'builtIn';
+  if (task.instructionsCut) return 'cut';
+  return task.instructions?.trim() ? null : 'noInstructions';
 }
 
 export class ScheduledTasks {
@@ -75,6 +154,10 @@ export class ScheduledTasks {
   /** Per org: the list reading its missing facts were already read for, and the tasks whose last read by id failed. */
   private readonly followed = new Map<string, string>();
   private readonly failed = new Map<string, Set<string>>();
+  /** Why each org's last reading of the list did not give a whole one. */
+  private readonly reasons = new Map<string, ScheduledFailure | null>();
+  /** One addition at a time for the whole app: two orgs never take the same task. */
+  private adding: Promise<unknown> = Promise.resolve();
   private readonly sections = new Map<string, Promise<ScheduledViewData>>();
   private readonly openings = new Map<string, Promise<void>>();
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -106,13 +189,14 @@ export class ScheduledTasks {
     this.email = null;
     this.followed.clear();
     this.failed.clear();
+    this.reasons.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
   private async account(): Promise<ClaudeAccount> {
     const account = await this.deps.account();
     if (account.signedOut) this.drop();
-    else if (account.email !== null && account.email !== this.email) {
+    else if (account.email !== this.email) {
       this.drop();
       this.email = account.email;
     }
@@ -126,6 +210,39 @@ export class ScheduledTasks {
     return next;
   }
 
+  /**
+   * Looks the account up again after a reading. Another one, signed out, or an email that is no longer known: the memory is
+   * dropped, and what was just read must not be applied nor saved.
+   */
+  private async stillSame(start: ClaudeAccount): Promise<boolean> {
+    const now = await this.deps.account();
+    const same = !now.signedOut && now.email?.toLowerCase() === start.email?.toLowerCase();
+    if (!same) this.drop();
+    return same;
+  }
+
+  private context(orgId: string): Context {
+    const { whole, refs: named } = this.deps.orgTasks(orgId);
+    const refs = refsById(named);
+    const approvals = readApprovals(approvedFile(this.deps.dataDir, orgId));
+    if (!whole) {
+      for (const a of approvals.values()) {
+        if (isTaskId(a.id) && !refs.has(a.id)) refs.set(a.id, { id: a.id, owner: a.owner, ...(a.name === undefined ? {} : { name: a.name }) });
+      }
+    }
+    return { whole, refs, approvals };
+  }
+
+  /** The tasks that other orgs of the app name as theirs, with the org's name. */
+  private claimed(orgId: string): Map<string, string> {
+    const out = new Map<string, string>();
+    for (const other of this.deps.orgs()) {
+      if (other === orgId) continue;
+      for (const id of this.context(other).refs.keys()) if (!out.has(id)) out.set(id, this.deps.orgName(other));
+    }
+    return out;
+  }
+
   /** What the section shows. The list is read again when the last whole one is old or `force` is set. */
   openSection(orgId: string, opts: { force?: boolean } = {}): Promise<ScheduledViewData> {
     const running = this.sections.get(orgId);
@@ -133,6 +250,34 @@ export class ScheduledTasks {
     const next = this.queued(orgId, () => this.section(orgId, opts.force === true)).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
     return next;
+  }
+
+  /** The same from memory, disk and the record only: no process. */
+  stored(orgId: string): ScheduledViewData {
+    if (!this.enabled) return this.view(orgId, { whole: true, refs: new Map(), approvals: new Map() }, new Map(), { listing: null, reason: 'off' }, null);
+    const context = this.context(orgId);
+    const { rows } = this.load(orgId, context, this.email, true);
+    if (this.listing) this.applyListing(orgId, context, rows, this.listing, markOf(this.email));
+    return this.view(orgId, context, rows, { listing: this.listing, reason: this.reasons.get(orgId) ?? null }, this.email);
+  }
+
+  /** Tasks that are on or paused per role, from the record. No process. */
+  counts(orgId: string): Record<string, number> {
+    const out = dict<number>();
+    if (!this.enabled) return out;
+    const org = this.deps.org(orgId);
+    if (!org) return out;
+    const now = this.now();
+    const tasks = readRecords(org.hq).tasks.filter((t) => t.status === 'on' || t.status === 'paused');
+    // A one-time task that has run since its record was written is not one any more.
+    const kept = new Map(readStore(scheduledFile(this.deps.dataDir, orgId), new Set(tasks.map((t) => t.id)))?.tasks.map((t) => [t.id, t]));
+    for (const task of tasks) {
+      const row = kept.get(task.id);
+      if (row && hasEnded(row, now)) continue;
+      const role = roleOfOwner(task.owner, org.departments);
+      out[role] = (out[role] ?? 0) + 1;
+    }
+    return out;
   }
 
   /** The org was opened: only its own tasks, by id, never the list. No recorded task, no process at all. */
@@ -145,134 +290,425 @@ export class ScheduledTasks {
     return next;
   }
 
-  /** The org's stored tasks, without those read from another account. An org with no recorded task has no file. */
-  private load(orgId: string, refs: Map<string, OrgTaskRef>, email: string | null) {
+  /**
+   * The org's stored tasks, without those read from another account. A whole record with no task has no file (unless
+   * `readOnly`, nothing is removed). While the record is not whole, the other entries of the file stay as written.
+   */
+  private load(orgId: string, { whole, refs }: Context, email: string | null, readOnly = false) {
     const file = scheduledFile(this.deps.dataDir, orgId);
     const ids = new Set(refs.keys());
-    if (ids.size === 0) writeStore(file, { schema: STORE_SCHEMA, tasks: [] }, ids);
+    if (ids.size === 0 && whole && !readOnly) writeStore(file, { schema: STORE_SCHEMA, tasks: [] }, ids);
     const store = readStore(file, ids);
-    const mark = email === null ? undefined : fingerprint(email.toLowerCase());
+    const mark = markOf(email);
     const foreign = mark !== undefined && store?.account !== undefined && store.account !== mark;
     const rows = new Map((foreign ? [] : (store?.tasks ?? [])).map((t) => [t.id, t]));
     const sameAccount = mark !== undefined && store?.account === mark;
     const save = (): void => {
-      const account = mark ?? store?.account;
-      const next: ScheduledStore = { schema: STORE_SCHEMA, ...(account ? { account } : {}), tasks: [...rows.values()] };
-      writeStore(file, next, ids);
+      // With no account to mark it with, nothing is written; entries of another account are never marked as this one's.
+      if (mark === undefined || (!whole && foreign)) return;
+      const keep = whole ? [] : storedEntries(file).filter((e) => !ids.has((e as { id?: string } | null)?.id ?? ''));
+      const next: ScheduledStore = { schema: STORE_SCHEMA, account: mark, tasks: [...rows.values()] };
+      if (ids.size > 0) writeStore(file, next, ids, keep);
     };
     return { rows, sameAccount, save };
   }
 
-  /** Reads one of the org's tasks into `rows`. */
-  private async readRow(orgId: string, id: string, rows: Map<string, StoredTask>, sameAccount: boolean): Promise<void> {
+  /** A task's facts as read just now. */
+  private put(orgId: string, rows: Map<string, StoredTask>, task: ScheduledTaskSummary, readAt: string): StoredTask {
+    const row = merge(rows.get(task.id), { ...task, readAt }, this.now());
+    rows.set(task.id, row);
+    this.failed.get(orgId)?.delete(task.id);
+    return row;
+  }
+
+  /** Reads one of the org's tasks into `rows`. False when the account changed meanwhile: nothing was applied. */
+  private async readRow(orgId: string, id: string, rows: Map<string, StoredTask>, sameAccount: boolean, account: ClaudeAccount): Promise<boolean> {
+    const detail = await this.read(orgId, id);
+    if (!(await this.stillSame(account))) return false;
     const failed = this.failed.get(orgId) ?? new Set<string>();
     this.failed.set(orgId, failed);
-    const detail = await this.read(orgId, id);
     const now = this.now();
     const old = rows.get(id);
     failed.delete(id);
-    if (detail.task) rows.set(id, merge(old, { ...summaryOf(detail.task), readAt: now.toISOString() }, now));
-    else if (detail.reason === 'notFound' && old && hasEnded(old, now)) return;
+    if (detail.task) this.put(orgId, rows, summaryOf(detail.task), now.toISOString());
+    else if (detail.reason === 'notFound' && old && hasEnded(old, now)) return true;
     else if (detail.reason === 'notFound' && old && sameAccount) rows.set(id, { ...old, gone: true });
     else failed.add(id);
+    return true;
   }
 
   private async readOwn(orgId: string): Promise<void> {
-    const refs = refsById(this.deps.orgTasks(orgId));
-    if (refs.size === 0) return void this.load(orgId, refs, null);
+    const context = this.context(orgId);
+    if (context.refs.size === 0) return void this.load(orgId, context, null);
     const account = await this.account();
     if (account.signedOut) return;
-    const { rows, sameAccount, save } = this.load(orgId, refs, account.email);
-    for (const id of refs.keys()) {
+    const { rows, sameAccount, save } = this.load(orgId, context, account.email);
+    for (const id of context.refs.keys()) {
+      if (elsewhere(context.approvals.get(id), markOf(account.email))) continue;
       const row = rows.get(id);
-      if (!row?.gone && !(row && settled(row, this.now()))) await this.readRow(orgId, id, rows, sameAccount);
+      if (row?.gone || (row && settled(row, this.now()))) continue;
+      if (!(await this.readRow(orgId, id, rows, sameAccount, account))) return;
     }
     save();
   }
 
+  private applyListing(orgId: string, { refs, approvals }: Context, rows: Map<string, StoredTask>, listing: Listing, mark: string | undefined): void {
+    for (const id of refs.keys()) {
+      const listed = listing.tasks.get(id);
+      const old = rows.get(id);
+      if (!listed || elsewhere(approvals.get(id), mark) || (old && old.readAt >= listing.readAt)) continue;
+      this.put(orgId, rows, listed, listing.readAt);
+    }
+  }
+
   private async section(orgId: string, force: boolean): Promise<ScheduledViewData> {
-    const refs = refsById(this.deps.orgTasks(orgId));
-    if (!this.enabled) return this.view(orgId, refs, new Map(), { listing: null, reason: 'off' }, null);
+    const context = this.context(orgId);
+    if (!this.enabled) return this.view(orgId, context, new Map(), { listing: null, reason: 'off' }, null);
     const account = await this.account();
-    const { rows, sameAccount, save } = this.load(orgId, refs, account.email);
-    if (account.signedOut) return this.view(orgId, refs, rows, { listing: null, reason: 'notSignedIn' }, null);
+    const { rows, sameAccount, save } = this.load(orgId, context, account.email);
+    if (account.signedOut) return this.view(orgId, context, rows, { listing: null, reason: 'notSignedIn' }, null);
+    /** The account changed while it was being read. */
+    const switched = () => this.view(orgId, context, new Map(), { listing: null, reason: 'other' }, null);
     const epoch = this.epoch;
-    let result = await this.readList(orgId, refs, force);
-    // The account changed while it was being read.
+    let result = await this.readList(orgId, force);
+    if (!result.cached && !(await this.stillSame(account))) return switched();
     if (epoch !== this.epoch) result = { listing: null, reason: 'other' };
     const { listing, reason } = result;
+    const mark = markOf(account.email);
     if (listing) {
-      const now = this.now();
-      for (const id of refs.keys()) {
-        const listed = listing.tasks.get(id);
-        const old = rows.get(id);
-        if (!listed || (old && old.readAt >= listing.readAt)) continue;
-        rows.set(id, merge(old, { ...listed, readAt: listing.readAt }, now));
-        this.failed.get(orgId)?.delete(id);
-      }
+      this.applyListing(orgId, context, rows, listing, mark);
       const whole = reason === null || reason === 'morePages';
       if (whole && (force || this.followed.get(orgId) !== listing.readAt)) {
-        for (const id of refs.keys()) {
+        for (const id of context.refs.keys()) {
           const row = rows.get(id);
           const listed = listing.tasks.get(id);
-          if (row && settled(row, this.now())) continue;
+          if (elsewhere(context.approvals.get(id), mark) || (row && settled(row, this.now()))) continue;
           if (listed ? !listed.lastRun || (listed.lastRun.status && listed.lastRun.url) : row?.gone) continue;
-          await this.readRow(orgId, id, rows, sameAccount);
+          if (!(await this.readRow(orgId, id, rows, sameAccount, account))) return switched();
         }
         this.followed.set(orgId, listing.readAt);
       }
     }
     save();
-    return this.view(orgId, refs, rows, result, account.email);
+    this.reasons.set(orgId, reason);
+    return this.view(orgId, context, rows, result, account.email);
   }
 
-  private view(orgId: string, refs: Map<string, OrgTaskRef>, rows: Map<string, StoredTask>, { listing, reason }: ListResult, email: string | null): ScheduledViewData {
+  /** One of the org's tasks as shown: the stored facts, else what the record and the approval say. */
+  private ownTask(orgId: string, ref: OrgTaskRef, row: StoredTask | undefined, approval: Approval | undefined): ScheduledOwnTask {
+    // The record's name wins.
+    const name = ref.name ?? row?.name ?? approval?.name;
+    let task: ScheduledOwnTask;
+    if (row) {
+      const { gone: _gone, runs: _runs, readAt, ...facts } = row;
+      task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
+    } else {
+      const cron = ref.cron ?? approval?.cron;
+      const once = ref.once ?? approval?.once;
+      task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), readAt: null };
+    }
+    if (name !== undefined) task.name = name;
+    if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
+    return task;
+  }
+
+  private view(orgId: string, context: Context, rows: Map<string, StoredTask>, { listing, reason }: ListResult, email: string | null): ScheduledViewData {
+    const { whole, refs, approvals } = context;
     const own: ScheduledOwnTask[] = [];
-    const gone: string[] = [];
+    const gone: (string | null)[] = [];
+    const mark = markOf(email);
+    let otherAccount = false;
     let latest: string | null = null;
     for (const ref of refs.values()) {
-      const row = rows.get(ref.id);
-      if (!row) {
-        const { id, owner, name, cron, once } = ref;
-        own.push({ id, owner, ...(name === undefined ? {} : { name }), ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), readAt: null });
-        continue;
-      }
-      if (latest === null || row.readAt > latest) latest = row.readAt;
-      const name = row.name ?? ref.name;
-      if (row.gone) {
-        gone.push(name ?? row.id);
-        continue;
-      }
-      const { gone: _gone, ...task } = row;
-      own.push({ ...factsOf(task), readAt: row.readAt, ...(name === undefined ? {} : { name }), owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) });
+      const approval = approvals.get(ref.id);
+      const other = elsewhere(approval, mark);
+      if (other) otherAccount = true;
+      const row = other ? undefined : rows.get(ref.id);
+      if (row && (latest === null || row.readAt > latest)) latest = row.readAt;
+      if (row?.gone) gone.push(ref.name ?? row.name ?? null);
+      else own.push(this.ownTask(orgId, ref, row, approval));
     }
+    let others: ScheduledTaskFacts[] | null = null;
+    const otherOrgs = new Map<string, number>();
+    if (listing) {
+      const claimed = this.claimed(orgId);
+      others = [];
+      for (const task of listing.tasks.values()) {
+        if (refs.has(task.id)) continue;
+        const org = claimed.get(task.id);
+        if (org === undefined) others.push(factsOf(task));
+        else otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
+      }
+    }
+    const org = this.enabled ? this.deps.org(orgId) : null;
     return {
       account: email,
       own,
-      others: listing ? [...listing.tasks.values()].filter((t) => !refs.has(t.id)).map(factsOf) : null,
+      others,
       readAt: listing?.readAt ?? latest,
       reason,
       unreadable: listing?.unreadable ?? 0,
       gone,
+      otherOrgs: [...otherOrgs].map(([org, count]) => ({ org, count })),
+      otherAccount,
+      canAdd: whole && org !== null && !org.closed,
+      recordUnread: !whole,
     };
   }
 
+  /** One of the org's tasks against what was approved. A process runs only when the instructions read last differ from it. */
+  detail(orgId: string, id: string): Promise<ScheduledTaskViewResult> {
+    if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off' });
+    return this.queued(orgId, () => this.taskView(orgId, id));
+  }
+
+  private async taskView(orgId: string, id: string): Promise<ScheduledTaskViewResult> {
+    const context = this.context(orgId);
+    const ref = context.refs.get(id);
+    if (!ref) return { ok: false, reason: 'notFound' };
+    const org = this.deps.org(orgId);
+    const record = org ? readRecords(org.hq).tasks.find((t) => t.id === id) : undefined;
+    const approval = context.approvals.get(id);
+    const account = await this.account();
+    const mark = markOf(account.email);
+    const other = elsewhere(approval, mark);
+    const { rows, sameAccount, save } = this.load(orgId, context, account.email);
+    let row = other ? undefined : rows.get(id);
+    const recordHash = record && fingerprint(record.instructions);
+    const approvedText = record && (!approval || approval.textHash === recordHash) ? record.instructions : undefined;
+    const comparable = !!(row && !row.gone && sameAccount && (approval || record));
+    let shown: string | null = null;
+    if (comparable && row && (approval ? row.instructionsHash !== approval.instructionsHash : row.textHash !== recordHash)) {
+      const read = await this.read(orgId, id);
+      if (!(await this.stillSame(account))) return { ok: false, reason: 'other' };
+      if (read.task) {
+        row = this.put(orgId, rows, summaryOf(read.task), this.now().toISOString());
+        shown = read.task.instructions ?? null;
+        save();
+      }
+    }
+    const { matches, change } = comparable && row ? compare(approval, record, row, { now: shown, approved: approvedText ?? null }) : { matches: null, change: undefined };
+    // Only what was shown whole can be approved.
+    const token = change && row && mark && row.instructionsHash && !(change.instructions && change.instructions.now === null) ? tokenOf(mark, row) : null;
+    const approvedOn = approval?.approvedOn ?? record?.approved;
+    const stated = Object.fromEntries(
+      (['reads', 'updates', 'never', 'ifUnsure'] as const).flatMap((k) => (record?.[k] === undefined || record[k] === NOT_STATED ? [] : [[k, record[k]]])),
+    );
+    return {
+      ok: true,
+      detail: {
+        task: this.ownTask(orgId, ref, row?.gone ? undefined : row, approval),
+        runs: row?.runs ?? (row?.lastRun ? [row.lastRun] : []),
+        ...(approvedOn === undefined ? {} : { approvedOn }),
+        approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
+        stated,
+        ...(approvedText === undefined ? {} : { instructions: approvedText }),
+        matches,
+        ...(change ? { change: { token, ...change } } : {}),
+      },
+    };
+  }
+
+  /** One `get` with the account looked up before and after. */
+  private async readChecked(orgId: string, id: string): Promise<{ task: ScheduledTask; account: ClaudeAccount } | { task: null; reason: ScheduledFailure; account: ClaudeAccount }> {
+    const account = await this.account();
+    if (account.signedOut) return { task: null, reason: 'notSignedIn', account };
+    const read = await this.read(orgId, id);
+    if (!(await this.stillSame(account))) return { task: null, reason: 'other', account };
+    return read.task ? { task: read.task, account } : { task: null, reason: read.reason, account };
+  }
+
+  private async onOrgRepo(hq: string, task: ScheduledTask): Promise<boolean> {
+    if (!task.repositories?.length) return false;
+    const mine = new Set((await this.deps.remoteUrls(hq)).map((u) => repositoryName(u).toLowerCase()));
+    return task.repositories.some((r) => mine.has(r.toLowerCase()));
+  }
+
+  /** A task of the account as it would be added: what the user sees and approves. Writes nothing. */
+  async readForAdd(orgId: string, source: ScheduledAddSource): Promise<ScheduledAddRead> {
+    if (!this.enabled) return { kind: 'failed', reason: 'off' };
+    const id = 'link' in source ? taskIdOfLink(source.link) : source.id;
+    if (id === null) return { kind: 'notLink' };
+    if (!isTaskId(id)) return { kind: 'notFound', account: null };
+    const context = this.context(orgId);
+    if (context.refs.has(id)) return { kind: 'own', id };
+    const claimed = this.claimed(orgId).get(id);
+    if (claimed !== undefined) return { kind: 'otherOrg', org: claimed };
+    const org = this.deps.org(orgId);
+    if (org?.closed) return { kind: 'refused', error: 'closedOrg' };
+    if (!org || !context.whole) return { kind: 'refused', error: 'recordUnread' };
+    const read = await this.readChecked(orgId, id);
+    const { email } = read.account;
+    if (!read.task) return read.reason === 'notFound' ? { kind: 'notFound', account: email } : { kind: 'failed', reason: read.reason };
+    const { task } = read;
+    const error = refusal(task);
+    if (error) return { kind: 'refused', error };
+    const summary = summaryOf(task);
+    const { textHash: _text, ...facts } = summary;
+    return {
+      kind: 'card',
+      card: { token: tokenOf(markOf(email) ?? '', summary), task: factsOf(facts), instructions: task.instructions!, account: email, orgRepo: await this.onOrgRepo(org.hq, task) },
+    };
+  }
+
+  /** The task as it is now, if it is what `token` stands for and can be approved. */
+  private async approvable(orgId: string, id: string, token: string, hq: string) {
+    const read = await this.readChecked(orgId, id);
+    const mark = markOf(read.account.email);
+    // Without an email there is no account to record the approval under.
+    if (!read.task || mark === undefined) return { error: 'readFailed' as AddError };
+    const { task, account } = read;
+    const summary = summaryOf(task);
+    const error: AddError | null = refusal(task) ?? (tokenOf(mark, summary) !== token ? 'changed' : (await this.onOrgRepo(hq, task)) ? 'orgRepo' : null);
+    return { error, task, summary, account, mark };
+  }
+
+  /** Keeps a task just read in the org's file. */
+  private keep(orgId: string, id: string, owner: string, account: ClaudeAccount, summary: ScheduledTaskSummary): void {
+    const context = this.context(orgId);
+    if (!context.refs.has(id)) context.refs.set(id, { id, owner });
+    const { rows, save } = this.load(orgId, context, account.email);
+    this.put(orgId, rows, summary, this.now().toISOString());
+    save();
+  }
+
+  private approvalFor(id: string, slug: string, owner: string, mark: string, task: ScheduledTask, summary: ScheduledTaskSummary): Approval {
+    const { name, cron, once, connectors, connectorsHash, repositories } = task;
+    return {
+      id,
+      slug,
+      owner,
+      ...(name === undefined ? {} : { name }),
+      approvedOn: localDay(this.now()),
+      account: mark,
+      instructionsHash: summary.instructionsHash!,
+      textHash: summary.textHash!,
+      ...(cron === undefined ? {} : { cron }),
+      ...(once === undefined ? {} : { once }),
+      ...(connectors === undefined ? {} : { connectors }),
+      ...(connectorsHash === undefined ? {} : { connectorsHash }),
+      ...(repositories === undefined ? {} : { repositories }),
+    };
+  }
+
+  /** Records a task of the account as the org's, exactly as it was on the card. */
+  add(orgId: string, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult> {
+    if (!this.enabled) return Promise.resolve(failure('readFailed'));
+    const work = () => this.queued(orgId, () => this.addNow(orgId, input));
+    const next = this.adding.then(work, work);
+    this.adding = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Why the org cannot take this task as new, or null. */
+  private cannotAdd(orgId: string, id: string, owner: string): AddError | null {
+    const org = this.deps.org(orgId);
+    if (org?.closed) return 'closedOrg';
+    const context = this.context(orgId);
+    if (!org || !context.whole) return 'recordUnread';
+    if (owner !== COS_ROLE && !org.departments.some((d) => d.id === owner)) return 'badOwner';
+    if (context.refs.has(id)) return 'exists';
+    return this.claimed(orgId).has(id) ? 'otherOrg' : null;
+  }
+
+  private async addNow(orgId: string, { id, token, owner }: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult> {
+    if (!isTaskId(id)) return failure('readFailed');
+    const before = this.cannotAdd(orgId, id, owner);
+    if (before) return failure(before);
+    const read = await this.approvable(orgId, id, token, this.deps.org(orgId)!.hq);
+    if (read.error !== null) return failure(read.error);
+    const { task, summary, account, mark } = read;
+    // The record may have changed while the task was read.
+    const after = this.cannotAdd(orgId, id, owner);
+    if (after) return failure(after);
+    const org = this.deps.org(orgId)!;
+    const now = this.now();
+    const when = recordWhen(task, now);
+    const record: NewRecord = {
+      id,
+      ...(task.name === undefined ? {} : { name: task.name }),
+      owner: owner === COS_ROLE ? COS_ROLE : org.departments.find((d) => d.id === owner)!.agent,
+      status: hasEnded(task, now) ? 'ended' : task.enabled === false ? 'paused' : 'on',
+      ...(when === undefined ? {} : { when }),
+      timezone: localTimeZone(),
+      ...(task.connectors === undefined ? {} : { connectors: task.connectors }),
+      approved: localDay(now),
+      instructions: task.instructions!,
+    };
+    if (!fitsRecord(recordText(record))) return failure('cut');
+    const slug = freeSlug(org.hq, task.name);
+    if (slug === null) return failure('writeFailed');
+    const file = approvedFile(this.deps.dataDir, orgId);
+    const previous = readApprovals(file).get(id);
+    if (!putApproval(file, id, this.approvalFor(id, slug, owner, mark, task, summary))) return failure('writeFailed');
+    if (writeNewRecord(org.hq, record) === null) {
+      putApproval(file, id, previous);
+      return failure('writeFailed');
+    }
+    this.keep(orgId, id, owner, account, summary);
+    return { ok: true };
+  }
+
+  /** Approves a task of the org as it is now and brings its record up to date. */
+  keepChange(orgId: string, input: { id: string; token: string }): Promise<ScheduledWriteResult> {
+    if (!this.enabled) return Promise.resolve(failure('readFailed'));
+    return this.queued(orgId, () => this.keepNow(orgId, input));
+  }
+
+  private async keepNow(orgId: string, { id, token }: { id: string; token: string }): Promise<ScheduledWriteResult> {
+    const org = this.deps.org(orgId);
+    if (org?.closed) return failure('closedOrg');
+    const ref = this.context(orgId).refs.get(id);
+    const record = org ? readRecords(org.hq).tasks.find((t) => t.id === id) : undefined;
+    if (!org || !ref || !record) return failure('recordUnread');
+    const read = await this.approvable(orgId, id, token, org.hq);
+    if (read.error !== null) {
+      // The facts just read are the ones the next look is compared with.
+      if (read.error === 'changed') this.keep(orgId, id, ref.owner, read.account!, read.summary!);
+      return failure(read.error);
+    }
+    const { task, summary, account, mark } = read;
+    const file = approvedFile(this.deps.dataDir, orgId);
+    const previous = readApprovals(file).get(id);
+    if (elsewhere(previous, mark)) return failure('changed');
+    const approval = this.approvalFor(id, record.slug, ref.owner, mark, task, summary);
+    if (!putApproval(file, id, approval)) return failure('writeFailed');
+    // The record's own words for the time stay unless the time is known to have changed.
+    const moved = previous !== undefined && (previous.cron !== task.cron || previous.once !== task.once);
+    const when = moved ? recordWhen(task, this.now()) : undefined;
+    const connectors = task.connectors && !(record.connectors && sameList(record.connectors, task.connectors)) ? task.connectors : undefined;
+    const written = updateRecord(org.hq, record.slug, {
+      id,
+      ...(when === undefined ? {} : { when, timezone: localTimeZone() }),
+      ...(connectors ? { connectors } : {}),
+      approved: approval.approvedOn,
+      approval: APPROVAL_KEPT,
+      instructions: task.instructions!,
+    });
+    if (!written) {
+      putApproval(file, id, previous);
+      return failure('writeFailed');
+    }
+    this.keep(orgId, id, ref.owner, account, summary);
+    return { ok: true };
+  }
+
   /** The account's list: the one in memory while it is fresh, else read. Concurrent calls share one reading. */
-  private readList(orgId: string, refs: Map<string, OrgTaskRef>, force: boolean): Promise<ListResult> {
+  private readList(orgId: string, force: boolean): Promise<ListResult> {
     if (this.listingRead) return this.listingRead;
     const previous = this.listing;
     if (!force && previous?.complete) {
       const age = this.now().getTime() - Date.parse(previous.readAt);
-      if (age >= 0 && age < FRESH_MS) return Promise.resolve({ listing: previous, reason: null });
+      if (age >= 0 && age < FRESH_MS) return Promise.resolve({ listing: previous, reason: null, cached: true });
     }
-    const next: Promise<ListResult> = this.readAll(orgId, refs).finally(() => {
+    const next: Promise<ListResult> = this.readAll(orgId).finally(() => {
       if (this.listingRead === next) this.listingRead = null;
     });
     this.listingRead = next;
     return next;
   }
 
-  private async readAll(orgId: string, refs: Map<string, OrgTaskRef>): Promise<ListResult> {
+  private async readAll(orgId: string): Promise<ListResult> {
     const epoch = this.epoch;
     const previous = this.listing;
     const tasks = new Map<string, ScheduledTaskSummary>();
@@ -281,7 +717,6 @@ export class ScheduledTasks {
     let pages = 0;
     let cursor: string | undefined;
     let reason: ScheduledFailure | null = null;
-    const kept = (t: ScheduledTask): ScheduledTaskSummary => (refs.has(t.id) ? summaryOf(t) : factsOf(summaryOf(t)));
     for (;;) {
       const r = await this.call(orgId, { action: 'list', ...(cursor === undefined ? {} : { cursor }) });
       if (!r.ok) {
@@ -294,7 +729,7 @@ export class ScheduledTasks {
         break;
       }
       pages++;
-      for (const t of page.value.tasks) tasks.set(t.id, kept(t));
+      for (const t of page.value.tasks) tasks.set(t.id, summaryOf(t));
       unreadable += page.value.unreadable;
       if (!page.value.more) break;
       const next = page.value.nextCursor;

@@ -3,7 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
-import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -123,6 +123,12 @@ export interface SceneState {
   about?: Record<OrgId, AboutInfo>;
   /** The Scheduled section (`getScheduled`), per org; an org listed here has the section on. */
   scheduled?: Record<OrgId, ScheduledViewData>;
+  /** One task of the org (`getScheduledTask`), keyed `${orgId}|${taskId}`; none: not found. */
+  scheduledTasks?: Record<string, ScheduledTaskViewResult>;
+  /** `readScheduledForAdd`, per org; none: not a task link. */
+  scheduledAdd?: Record<OrgId, ScheduledAddRead>;
+  /** `getScheduledCounts`, per org; none: no tasks. */
+  scheduledCounts?: Record<OrgId, Record<string, number>>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
@@ -3218,7 +3224,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
     { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
   ];
-  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], ...patch });
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, ...patch });
   const italian = [
     own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
     own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
@@ -3233,8 +3239,50 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     steps: [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled' }, ...steps, { wait: 700 }],
   });
   const openOthers: Step = { click: { selector: '.ds-scheduled-group__toggle', text: 'not part of this org' } };
+  const instructions = 'Read the messages of the channel since the last run.\nAdd what was decided to the page.';
+  const view = (patch: Partial<ScheduledTaskView> = {}, facts: Partial<ScheduledOwnTask> = {}): ScheduledTaskViewResult => ({
+    ok: true,
+    detail: {
+      task: { ...ownTasks[0], lastRun: run(10, 8), connectors: [], repositories: [], ...facts },
+      runs: [{ ...run(10, 8), url: 'https://claude.ai/code/session_sample' }, run(9, 8, 'failed'), run(8, 8, 'cancelled')],
+      approvedOn: '2027-03-01',
+      approvedAccount: 'same',
+      stated: { reads: 'Messages in the channel, since the last run', updates: 'The page "Decisions": adds lines, changes none', never: 'Write to people, delete, edit what others wrote', ifUnsure: 'Leaves it out and tells you' },
+      instructions,
+      matches: true,
+      ...patch,
+    },
+  });
+  const detail = (name: string, result: ScheduledTaskViewResult, steps: Step[] = [], height?: number): Scene =>
+    scene(name, data(), [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }, ...steps], { scheduledTasks: { [`${ORG}|a`]: result } }, height);
+  const addCard = (patch: Partial<ScheduledAddCard> = {}): ScheduledAddRead => ({
+    kind: 'card',
+    card: { token: 'token', task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: ['Chat', 'Pages'], repositories: [] }, instructions, account: 'sam@example.com', orgRepo: false, ...patch },
+  });
+  const assignSteps: Step[] = [openOthers, { click: { selector: '.ds-scheduled-row button[aria-label="Assign Morning press review"]' } }, { waitFor: '.ds-schedule-plan' }];
+  const openAdd: Step[] = [{ click: { selector: '.ds-scheduled button', text: 'Add it with its link.' } }, { waitFor: '.ds-dialog input' }];
+  const added = (name: string, result: ScheduledAddRead, steps: Step[] = []): Scene => scene(name, data(), [...assignSteps, ...steps], { scheduledAdd: { [ORG]: result } });
   return [
+    scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
+    scene('scheduled-add-dialog', data(), openAdd),
+    scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
+    added('scheduled-add-card', addCard()),
+    added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
+    added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
+    added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),
+    scene('scheduled-org-chart', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { click: { selector: '.ds-org-node[data-node-id="engineering"] ~ button, [data-node-id="engineering"] + * button, button[aria-label="More about Max"]' } }, { wait: 300 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
     scene('scheduled-list', data(), [openOthers], {}, 1200),
+    scene('scheduled-unread', data({ unreadable: 2, own: [own('n', 'x', { name: undefined, lastRun: run(10, 8) }), ...ownTasks.slice(0, 3)], otherOrgs: [{ org: 'BOLT', count: 1 }], gone: [null] }), [{ waitFor: '.ds-banner' }], {}, 1000),
+    scene('scheduled-record-unread', data({ recordUnread: true, canAdd: false, own: ownTasks.slice(0, 2) }), [{ waitFor: '.ds-banner' }]),
+    detail('scheduled-detail', view(), [], 1500),
+    detail(
+      'scheduled-detail-changed',
+      view({ matches: false, change: { token: 'token', instructions: { now: 'Read the channel and write to everyone in it.', approved: instructions }, when: { now: { cron: '30 9 * * 1-5', nextRun: at(11, 9, 30) }, approved: { cron: '30 8 * * 1-5' } }, connectors: { now: ['Chat', 'Mail'], approved: ['Chat'] } } }, { connectors: ['Chat', 'Mail'], cron: '30 9 * * 1-5', nextRun: at(11, 9, 30) }),
+      [],
+      1800,
+    ),
+    detail('scheduled-detail-unconfirmed', view({ runs: [] }, { lastRun: undefined, nextRun: at(10, 8, 30) }), [], 1300),
+    detail('scheduled-detail-no-runs', view({ runs: [] }, { lastRun: undefined, connectors: ['Chat'] }), [], 1400),
     scene('scheduled-outside', data({ own: [] }), [{ waitFor: '.ds-scheduled-row' }]),
     scene('scheduled-empty', data({ own: [], others: [] }), [{ waitFor: '.ds-empty' }]),
     scene('scheduled-loading', data(), [{ waitFor: '.ds-scheduled__skeleton' }], { hang: { getScheduled: true } }),
