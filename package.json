@@ -1,7 +1,7 @@
 {
   "name": "ceo-of-agents-app",
   "productName": "CEO of Agents",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "private": true,
   "description": "Desktop app to run a ceo-of-agents micro-org through the user's own Claude Code",
@@ -23,7 +23,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#c2e32d93b42e67bac7a7366a93864c640818289b",
+    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#2e47fa225f06db1fe48f3c99df60c17883de0a9d",
     "@tanstack/react-virtual": "^3.14.28",
     "fflate": "^0.8.3",
     "lucide-react": "^1.74.0",

@@ -142,7 +142,8 @@ describe('the list', () => {
     expect(personal.querySelector('.ds-skills-row__head .ds-avatar, .skills-stack')).toBeNull();
     expect(personal.querySelector('.ds-skills-row__aside button')?.textContent).toBe('Connect');
     const copy = lineOf('brand-review', 'Copy in ACME');
-    expect(copy.querySelector('button')?.getAttribute('aria-label')).toBe('Copy in ACME, The original changed, Adapted by this org, used by Lena');
+    expect(copy.querySelector('button')?.getAttribute('aria-label')).toBeNull();
+    expect(copy.querySelector('button')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Copy in ACME The original changed Adapted by this org used by Lena');
     expect(copy.querySelectorAll('.ds-skills-copy__user')).toHaveLength(1);
     const pdf = rowOf('pdf-tools');
     expect(pdf.textContent).toContain('Needs a check');
