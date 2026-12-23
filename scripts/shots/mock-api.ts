@@ -109,7 +109,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     getAbout: (orgId) => Promise.resolve(s.about?.[orgId] ?? defaultAbout(orgId)),
     getScheduled: (orgId) =>
-      Promise.resolve(s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [] }),
+      s.hang?.getScheduled ? never() : Promise.resolve(s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [] }),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

@@ -3,7 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
-import type { ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -57,6 +57,7 @@ export const sel = {
   orgIcon: '.ds-org-tile',
   headButton: '.ds-thread-head button',
   chartToggle: '.ds-topbar button[aria-label="Open org chart"]',
+  scheduledToggle: '.ds-topbar button[aria-label="Open scheduled tasks"]',
   orgChart: '.ds-org-chart',
   chartNode: '.ds-org-node',
   threadBody: '.thread-body',
@@ -127,7 +128,7 @@ export interface SceneState {
   /** The listed call never resolves. */
   /** The org chart per org (`getOrgChart`); the live part is recomputed by the renderer from tabs and threads. */
   charts?: Record<OrgId, { chart: OrgChart; live: OrgChartLive }>;
-  hang?: { listOrgs?: boolean; activateOrg?: boolean };
+  hang?: { listOrgs?: boolean; activateOrg?: boolean; getScheduled?: boolean };
   /** The chief of staff's dispatches per org (`getDispatches`). */
   dispatches?: Record<OrgId, Dispatch[]>;
   /** Org icons by org, as data: URLs (`getOrgIcon`); the org's `iconStamp` must be set for the app to ask. */
@@ -3188,7 +3189,59 @@ export function buildScenes(): Scene[] {
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
 
+  scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
+
   return scenes;
+}
+
+/** The Scheduled view on invented tasks, at a fixed page clock. The section is on only in these scenes (`state.scheduled`). */
+function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
+  const now = '2027-03-10T12:00:00';
+  const at = (day: number, hour: number, minute = 0): string => new Date(2027, 2, day, hour, minute).toISOString();
+  const read = at(10, 11, 58);
+  const own = (id: string, name: string, facts: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({ id, name, owner: 'engineering', readAt: read, cron: '30 8 * * 1-5', enabled: true, nextRun: at(11, 8, 30), ...facts });
+  const run = (day: number, hour: number, status = 'succeeded') => ({ startedAt: at(day, hour), status });
+  const ended = (n: number, name: string, status?: string): ScheduledOwnTask =>
+    own(`e${n}`, name, { owner: n % 2 ? 'design-brand' : 'cos', cron: undefined, nextRun: undefined, enabled: false, once: at(n, 17), endedReason: 'run_once_fired', lastRun: status ? run(n, 17, status) : undefined });
+  const ownTasks = [
+    own('a', 'Decisions from the channel', { owner: 'cos', lastRun: run(10, 8) }),
+    own('b', 'Weekly numbers', { cron: '0 9 * * 1', nextRun: at(15, 9), lastRun: run(8, 9, 'failed') }),
+    own('c', 'Late items on the board', { owner: 'design-brand', cron: '0 */3 * * *', nextRun: at(10, 15), lastRun: run(10, 12) }),
+    own('d', 'Post ideas', { owner: 'design-brand', cron: '0 10 * * 3', enabled: false, nextRun: undefined, lastRun: run(3, 10, 'cancelled') }),
+    ended(9, 'Trial summary', 'succeeded'),
+    ended(8, 'Room booking reminder'),
+    ended(5, 'Export of the year', 'succeeded'),
+    ended(2, 'Launch checklist', 'succeeded'),
+  ];
+  const others: ScheduledTaskFacts[] = [
+    { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), lastRun: run(2, 7) },
+    { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
+    { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
+  ];
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], ...patch });
+  const italian = [
+    own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
+    own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
+    own('c', 'Aggiornamento della bacheca dei lavori in corso per la riunione del lunedì', { owner: 'design-brand', cron: '30 8 * * 3', nextRun: at(17, 8, 30), lastRun: { startedAt: at(3, 8, 30) } }),
+    ...Array.from({ length: 7 }, (_, i) => own(`m${i}`, `Verifica delle segnalazioni ancora senza risposta, gruppo ${i + 1}`, { lastRun: run(10, 8) })),
+  ];
+  const scene = (name: string, scheduled: ScheduledViewData, steps: Step[] = [], patch: Partial<SceneState> = {}, height?: number): Scene => ({
+    name,
+    now,
+    ...(height ? { height } : {}),
+    state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: scheduled }, ...patch }, { departments, waiting: waitingFull.slice(0, 2) }),
+    steps: [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled' }, ...steps, { wait: 700 }],
+  });
+  const openOthers: Step = { click: { selector: '.ds-scheduled-group__toggle', text: 'not part of this org' } };
+  return [
+    scene('scheduled-list', data(), [openOthers], {}, 1200),
+    scene('scheduled-outside', data({ own: [] }), [{ waitFor: '.ds-scheduled-row' }]),
+    scene('scheduled-empty', data({ own: [], others: [] }), [{ waitFor: '.ds-empty' }]),
+    scene('scheduled-loading', data(), [{ waitFor: '.ds-scheduled__skeleton' }], { hang: { getScheduled: true } }),
+    scene('scheduled-failed', data({ reason: 'timeout', readAt: at(9, 18, 20), others: null, gone: ['Old weekly report'] }), [{ waitFor: '.ds-banner' }]),
+    scene('scheduled-unavailable', data({ reason: 'unavailable', account: null, own: [], others: null, readAt: null }), [{ waitFor: '.ds-empty' }]),
+    scene('scheduled-italian', data({ own: italian }), [{ waitFor: '.ds-scheduled-row' }], {}, 1100),
+  ];
 }
 
 export const sceneNames = (): string[] => buildScenes().map((s) => s.name);

@@ -235,6 +235,8 @@ export interface OtherRow {
   next?: string;
   /** "Last run ...", or that later runs are not confirmed. */
   lastRun?: string;
+  /** `lastRun` says that later runs are not confirmed. */
+  laterMissing?: true;
   byClaude: boolean;
   task: ScheduledTaskFacts;
 }
@@ -289,12 +291,14 @@ export function otherRows(tasks: ScheduledTaskFacts[], current: boolean, now: Da
   return tasks
     .map((task) => {
       const last = time(task.lastRun?.startedAt);
+      const missing = laterRunsMissing(task, now);
       return named<OtherRow>({
         id: task.id,
         name: task.name,
         frequency: frequencyOf(task, now, locale),
         next: current ? nextText(task, now, locale) : undefined,
-        lastRun: laterRunsMissing(task, now) ? staleText(task, now, locale) : Number.isNaN(last) ? undefined : t('scheduled.lastRun', { when: whenText(new Date(last), now, locale) }),
+        lastRun: missing ? staleText(task, now, locale) : Number.isNaN(last) ? undefined : t('scheduled.lastRun', { when: whenText(new Date(last), now, locale) }),
+        laterMissing: missing || undefined,
         byClaude: byClaude(task),
         task,
       });

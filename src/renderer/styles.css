@@ -13,6 +13,7 @@
 @import './styles/panel.css';
 @import './styles/helpers.css';
 @import './styles/org-chart.css';
+@import './styles/scheduled.css';
 @import './styles/overlays.css';
 @import './styles/settings.css';
 @import './styles/create-org.css';

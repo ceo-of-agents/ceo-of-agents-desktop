@@ -1,8 +1,9 @@
 // The application menu. Cmd+W closes the selected department tab (the renderer decides), so the window's own
-// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
+// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), Cmd+Shift+S the Scheduled view (only with the section on), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
 import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { t } from '../shared/strings';
 import type { AppEvent } from '../shared/types';
+import { SCHEDULED_SECTION } from './config';
 
 const REPLY_ITEM = 'reply-to-selection';
 
@@ -12,6 +13,7 @@ export function buildMenuTemplate(
   focusAvailable = false,
   onCheckForUpdates: () => void = () => undefined,
   replyAvailable = false,
+  scheduledSection: boolean = SCHEDULED_SECTION,
 ): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = [];
   const checkItem: MenuItemConstructorOptions = { label: t('menu.checkForUpdates'), click: () => onCheckForUpdates() };
@@ -28,6 +30,7 @@ export function buildMenuTemplate(
       submenu: [
         { label: t('menu.settings'), accelerator: 'CmdOrCtrl+,', click: () => emit({ type: 'menu', command: 'settings' }) },
         { label: t('menu.orgChart'), accelerator: 'CmdOrCtrl+Shift+O', click: () => emit({ type: 'menu', command: 'org-chart' }) },
+        ...((scheduledSection ? [{ label: t('menu.scheduled'), accelerator: 'CmdOrCtrl+Shift+S', click: () => emit({ type: 'menu', command: 'scheduled' }) }] : []) as MenuItemConstructorOptions[]),
         { label: t('menu.closeTab'), accelerator: 'CmdOrCtrl+W', click: () => emit({ type: 'menu', command: 'close-tab' }) },
         // Off macOS there is no app menu to quit from: File > Exit (the quit role is labelled Exit on Windows).
         ...(isMac ? [] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),

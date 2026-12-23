@@ -51,7 +51,8 @@ import type { SkillsTarget } from './skills/role-panel-logic';
 import type { Notify } from './skills/skills-logic';
 import { useSkillsData } from './skills/useSkillsData';
 import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
-import { closeChart, currentChat, isChartOpen, openChart, toggleChart, type ChartOpen } from './view-logic';
+import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
+import { ScheduledView } from './ScheduledView';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { CloseChatDialog } from './CloseChatDialog';
@@ -72,9 +73,13 @@ export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
   const uiLang = useUiLanguage();
   const [state, dispatch] = useReducer(reducer, initialState);
-  // The last chat shown, per org (the tab strip holds chats only). The Org chart is a view over it: chartOpen, per org.
+  // The last chat shown, per org (the tab strip holds chats only). The Org chart and Scheduled are views over it: mainViews, per org.
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
-  const [chartOpen, setChartOpen] = useState<ChartOpen>({});
+  const [mainViews, setMainViews] = useState<MainViews>({});
+  // Whether the app has the Scheduled section: until it says so, nothing of the section exists.
+  const [scheduledOn, setScheduledOn] = useState(false);
+  // What had focus when the Scheduled view was opened.
+  const scheduledOpener = useRef<HTMLElement | null>(null);
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
@@ -313,7 +318,31 @@ export function App() {
   const visibleTabs: TabInfo[] = useMemo(() => visibleTabsOf(tabs), [tabs]);
 
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
-  const showChart = !!orgId && isChartOpen(chartOpen, orgId);
+  const stored = orgId ? viewFor(mainViews, orgId) : 'chat';
+  const mainView = stored === 'scheduled' && !scheduledOn ? 'chat' : stored;
+  useEffect(() => {
+    if (!orgId || scheduledOn) return;
+    api()
+      .getAbout(orgId)
+      .then((about) => about?.scheduledSection && setScheduledOn(true))
+      .catch(() => undefined);
+  }, [orgId, scheduledOn]);
+  // Back to the chat from a view. Leaving Scheduled returns focus to what opened it, or to the composer if that is gone.
+  const leaveView = (id: OrgId) => {
+    setMainViews((v) => closeView(v, id));
+    if (mainView !== 'scheduled') return;
+    const opener = scheduledOpener.current;
+    requestAnimationFrame(() => {
+      if (opener?.isConnected && opener !== document.body) opener.focus();
+      else setFocusNonce((n) => n + 1);
+    });
+  };
+  // A view's button or menu item: opens it, or closes it when it is the one shown.
+  const switchView = (id: OrgId, view: 'chart' | 'scheduled') => {
+    if (mainView === view) return leaveView(id);
+    if (view === 'scheduled') scheduledOpener.current = document.activeElement as HTMLElement | null;
+    setMainViews((v) => toggleView(v, id, view));
+  };
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
   // The chart's "Show skills" switch and the timeline panel's open state are remembered in the org's settings: read them as soon as the org is active,
   // so the timeline can come back open at launch.
@@ -359,7 +388,7 @@ export function App() {
 
   const select = (id: OrgId, threadId: string) => {
     setSelected((s) => ({ ...s, [id]: threadId }));
-    setChartOpen((c) => closeChart(c, id));
+    setMainViews((v) => closeView(v, id));
   };
 
   // Ended dispatches leave the list once the user has seen the chief of staff's report (see dispatch-logic.ts).
@@ -402,9 +431,9 @@ export function App() {
   }, [orgId, prereqBlocking]);
   const mainShowsThread = !!data && !getReady && (!!data.view || !!(orgId && viewFailed[orgId]));
   // A finished dispatch waits for the report on it too (a turn Claude Code starts by itself, shown as an aside), at most
-  // REPORT_WAIT_MS: a report that never comes does not block the ack. It counts as seen in the thread that made it, when that thread is shown (the org chart view shows none).
-  const shownThread = orgId && !showChart && mainShowsThread ? state.threads[threadKey(orgId, current)] : undefined;
-  useDispatchAck(orgId, dispatches, !showChart && mainShowsThread ? current : null, !!shownThread?.busy, !!shownThread?.reportPending);
+  // REPORT_WAIT_MS: a report that never comes does not block the ack. It counts as seen in the thread that made it, when that thread is shown (the org chart and Scheduled views show none).
+  const shownThread = orgId && mainView === 'chat' && mainShowsThread ? state.threads[threadKey(orgId, current)] : undefined;
+  useDispatchAck(orgId, dispatches, mainView === 'chat' && mainShowsThread ? current : null, !!shownThread?.busy, !!shownThread?.reportPending);
 
   // Live status of the chart's nodes comes from the thread states and tabs the renderer already holds.
   const chart = data?.chart ?? null;
@@ -523,30 +552,37 @@ export function App() {
       return;
     }
     if (createOpen) return;
-    // With the Org chart open, Cmd+W closes it and shows the last chat again.
-    if (showChart && orgId) {
-      setChartOpen((c) => closeChart(c, orgId));
+    // With the Org chart or Scheduled open, Cmd+W closes it and shows the last chat again.
+    if (mainView !== 'chat' && orgId) {
+      leaveView(orgId);
       return;
     }
     const tabId = closeTargetFor(current, visibleTabs);
     if (tabId) closeTab(tabId);
   };
-  const menuChart = useRef<() => void>(() => undefined);
-  menuChart.current = () => {
-    // From Settings it opens the chart (it does not close it); otherwise it toggles.
-    if (orgId) setChartOpen((c) => (settingsOpen || skillsOpen ? openChart(c, orgId) : toggleChart(c, orgId)));
+  const menuView = useRef<(view: 'chart' | 'scheduled') => void>(() => undefined);
+  menuView.current = (view) => {
+    if (view === 'scheduled' && !scheduledOn) return;
+    // From Settings it opens the view (it does not close it); otherwise it toggles.
+    if (orgId) {
+      if (!settingsOpen && !skillsOpen) switchView(orgId, view);
+      else {
+        if (view === 'scheduled') scheduledOpener.current = null;
+        setMainViews((v) => showView(v, orgId, view));
+      }
+    }
     setSettingsOpen(false);
     setSkillsOpen(false);
   };
-  // Escape closes the Org chart. A menu or dialog that handles Escape stops it at the document, so it never reaches this
+  // Escape closes the Org chart or Scheduled. A menu or dialog that handles Escape stops it at the document, so it never reaches this
   // window listener; Settings has its own Escape.
-  const escapeChart = useRef<(e: KeyboardEvent) => void>(() => undefined);
-  escapeChart.current = (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen || skillsOpen || !showChart || !orgId) return;
-    setChartOpen((c) => closeChart(c, orgId));
+  const escapeView = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  escapeView.current = (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen || skillsOpen || mainView === 'chat' || !orgId) return;
+    leaveView(orgId);
   };
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => escapeChart.current(e);
+    const onKey = (e: KeyboardEvent) => escapeView.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -569,7 +605,8 @@ export function App() {
       api().onEvent((e) => {
         if (e.type !== 'menu') return;
         if (e.command === 'close-tab') menuClose.current();
-        else if (e.command === 'org-chart') menuChart.current();
+        else if (e.command === 'org-chart') menuView.current('chart');
+        else if (e.command === 'scheduled') menuView.current('scheduled');
         else if (e.command === 'settings') menuSettings.current();
         else if (e.command === 'new-session') menuNewSession.current();
         else if (e.command === 'focus-waiting') menuFocusWaiting.current();
@@ -738,8 +775,9 @@ export function App() {
             const kind = data?.health?.conflict;
             if (kind) sendAskFix(fixHqMessage(kind));
           }}
-          chartOpen={showChart}
-          onToggleChart={() => setChartOpen((c) => toggleChart(c, orgId))}
+          chartOpen={mainView === 'chart'}
+          onToggleChart={() => switchView(orgId, 'chart')}
+          scheduled={scheduledOn ? { open: mainView === 'scheduled', onToggle: () => switchView(orgId, 'scheduled') } : undefined}
         />
         {prereqBanner && data?.prereq && (
           <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />
@@ -787,7 +825,7 @@ export function App() {
         cosTurnStartedAt={timeOf(state.threads[threadKey(orgId, 'cos')]?.activity?.startedAt)}
         onAnswer={answer}
         onChat={(agent) => void chat(agent)}
-        onOpenChart={() => setChartOpen((c) => openChart(c, orgId))}
+        onOpenChart={() => setMainViews((v) => showView(v, orgId, 'chart'))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
         held={heldDepartments}
         dispatches={dispatches}
@@ -821,10 +859,12 @@ export function App() {
             onCancel={() => setConfirmClose(null)}
           />
         )}
-        {showChart ? (
+        {mainView === 'scheduled' ? (
+          <ScheduledView key={orgId} orgId={orgId} cosName={cosName} chart={chart} onBack={() => leaveView(orgId)} />
+        ) : mainView === 'chart' ? (
           <OrgChartView
             onBack={() => {
-              setChartOpen((c) => closeChart(c, orgId));
+              setMainViews((v) => closeView(v, orgId));
               focusStrip();
             }}
             chart={chart}
