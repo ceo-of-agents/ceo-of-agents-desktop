@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { ScheduledView } from '../../src/renderer/ScheduledView';
-import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,6 +50,8 @@ const dismissScheduledTask = vi.fn<One>();
 const setScheduledTime = vi.fn<(orgId: string, input: ScheduledTimeInput) => Promise<ScheduledActionResult>>();
 const getScheduledTask = vi.fn<(orgId: string, id: string) => Promise<ScheduledTaskViewResult>>();
 const getScheduledStored = vi.fn(async () => data());
+type Run = (orgId: string, input: { id: string; seenRunning?: string }) => Promise<ScheduledActionResult>;
+const runScheduledTask = vi.fn<Run>();
 const openExternal = vi.fn(async (_url: string) => undefined);
 
 let host: HTMLDivElement;
@@ -120,6 +122,7 @@ beforeEach(() => {
   deleteScheduledTask.mockImplementation(async (_o, { id }) => (drop(id), ok()));
   dismissScheduledTask.mockImplementation(async (_o, { id }) => (drop(id), ok()));
   setScheduledTime.mockResolvedValue(ok());
+  runScheduledTask.mockResolvedValue(ok(true));
   getScheduledTask.mockImplementation(async (_o, id) => view(id));
   (window as unknown as { coa: unknown }).coa = {
     getScheduled: async () => data(),
@@ -130,6 +133,7 @@ beforeEach(() => {
     deleteScheduledTask,
     dismissScheduledTask,
     setScheduledTime,
+    runScheduledTask,
     openExternal,
     onEvent: () => () => undefined,
   };
@@ -609,3 +613,247 @@ describe('remove from this list', () => {
     expect(banners()).toEqual(['Old oneThis task has not ended, so it was not removed.']);
   });
 });
+
+describe('Run now', () => {
+  const STARTED = at(10, 10);
+  const busyTask = () => void (list = [own('a', 'Numbers', { canRun: true, lastRun: { startedAt: STARTED, status: 'running' } })]);
+  const bar = () => q('.ds-confirm-bar');
+  const inBar = (label: string) => all<HTMLButtonElement>('.ds-confirm-bar button').find((b) => b.textContent === label)!;
+  const WARNING = 'It was running at 11:00 AM. Running again may add the same things twice.';
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+
+  beforeEach(() => void (list = [own('a', 'Numbers', { canRun: true })]));
+
+  it('is in the menu after Edit and in the detail, only where main allows it', async () => {
+    list = [own('a', 'Numbers', { canRun: true }), own('b', 'Review')];
+    await open();
+    expect(await menuOf('Numbers')).toEqual(['Pause', 'Edit', 'Run now', 'Delete', 'Open on Claude']);
+    await press('Escape');
+    expect(await menuOf('Review')).not.toContain('Run now');
+    await press('Escape');
+    await openDetail('Numbers');
+    expect(detailButtons()).toEqual(['Pause', 'Edit', 'Run now', 'More actions']);
+  });
+
+  it('sends one request for two presses, is busy meanwhile, and says it started', async () => {
+    let answer!: (r: ScheduledActionResult) => void;
+    runScheduledTask.mockReturnValue(new Promise((r) => (answer = r)));
+    await open();
+    await openDetail('Numbers');
+    await click(detailButton('Run now'));
+    const button = all<HTMLButtonElement>('.ds-scheduled-detail button').find((b) => b.textContent?.startsWith('Run now'))!;
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    await click(button);
+    expect(runScheduledTask.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    await act(async () => answer(ok(true)));
+    await settle();
+    expect(status()).toBe('Numbers has started.');
+    expect(bar()).toBeNull();
+  });
+
+  it('asks first in the detail when a run was in progress; Cancel and Escape send nothing and return the focus', async () => {
+    busyTask();
+    await open();
+    await openDetail('Numbers');
+    detailButton('Run now').focus();
+    await click(detailButton('Run now'));
+    await wait();
+    expect(q('.ds-confirm-bar__text')!.textContent!.replace(/\s/g, ' ')).toBe(WARNING);
+    expect(document.activeElement).toBe(inBar('Cancel'));
+    await click(inBar('Cancel'));
+    await wait();
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(detailButton('Run now'));
+    await click(detailButton('Run now'));
+    await wait();
+    await press('Escape');
+    await wait();
+    expect(bar()).toBeNull();
+    expect(q('.ds-scheduled-detail')).not.toBeNull();
+    expect(runScheduledTask).not.toHaveBeenCalled();
+  });
+
+  it('from the row menu opens the detail on the bar; Run again carries the run that was seen', async () => {
+    busyTask();
+    await open();
+    await choose('Numbers', 'Run now');
+    await wait();
+    expect(document.activeElement).toBe(inBar('Cancel'));
+    await click(inBar('Run again'));
+    await wait();
+    expect(runScheduledTask.mock.calls).toEqual([['o1', { id: 'a', seenRunning: STARTED }]]);
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(detailButton('Run now'));
+  });
+
+  it('shows the same bar when main is the one to find a run in progress', async () => {
+    runScheduledTask.mockResolvedValue({ ok: false, reason: 'running', running: true, inProgress: { startedAt: STARTED, readAt: at(10, 11) } });
+    await open();
+    await choose('Numbers', 'Run now');
+    await wait();
+    expect(q('.ds-confirm-bar__text')!.textContent!.replace(/\s/g, ' ')).toBe(WARNING);
+    expect(banners()).toEqual([]);
+  });
+
+  it('a run that is not confirmed says so with "Check on Claude", never "Try again"', async () => {
+    runScheduledTask.mockResolvedValue(no('unconfirmed'));
+    await open();
+    await choose('Numbers', 'Run now');
+    expect(banners().join()).toContain('Not confirmed');
+    expect(all('.ds-banner button').map((b) => b.textContent)).toEqual(['Check on Claude']);
+    expect(rowNamed('Numbers').textContent).toContain('Not confirmed');
+  });
+
+  it.each([
+    ['notStarted', 'The task did not start and nothing was changed.'],
+    ['oneTime', 'Only a repeating task can be run from here, so nothing was started.'],
+    ['paused', 'This task is not on, so it was not started.'],
+    ['switchedOn', 'This task was deleted here and then switched on again on Claude, so it was not started.'],
+    ['changed', 'This task is not as you approved it, so it was not started.'],
+    ['notComparable', 'We could not compare this task with what you approved, so it was not started.'],
+    ['writeFailed', 'We could not save this in the app, so the task was not started.'],
+  ] as const)('says why on %s', async (reason, text) => {
+    runScheduledTask.mockResolvedValue(no(reason));
+    await open();
+    await choose('Numbers', 'Run now');
+    expect(banners().join()).toContain(text);
+    expect(status()).toBe(text);
+  });
+});
+
+describe('a change that is not saved in the org', () => {
+  const NOT_SAVED = 'The change was made on Claude, but we could not save it in this org.';
+  const saveScheduledTask = vi.fn(async (_o: string, { id }: { id: string }) => (patch(id, { notSaved: undefined }), true));
+  beforeEach(() => void Object.assign((window as unknown as { coa: object }).coa, { saveScheduledTask }));
+
+  it('is said at the top of the list under the task’s name, and “Try again” only saves', async () => {
+    list = [own('a', 'Numbers', { ...off, notSaved: true })];
+    await open();
+    expect(banners().join()).toMatch(new RegExp(`^Numbers.*${NOT_SAVED}`));
+    await click(all('.ds-banner button').find((b) => b.textContent === 'Try again')!);
+    expect(saveScheduledTask.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    expect(banners().join()).not.toContain(NOT_SAVED);
+    expect(pauseScheduledTask).not.toHaveBeenCalled();
+  });
+
+  it('is in the detail when it is open', async () => {
+    list = [own('a', 'Numbers', { notSaved: true })];
+    await open();
+    await openDetail('Numbers');
+    expect(all('.ds-banner').filter((b) => b.textContent!.includes(NOT_SAVED))).toHaveLength(1);
+    expect(q('.ds-scheduled-detail')!.textContent).toContain(NOT_SAVED);
+  });
+
+  it('is said at once after a pause that could not be saved', async () => {
+    pauseScheduledTask.mockImplementation(async (_o, { id }) => (patch(id, { ...off, notSaved: true }), { ok: true, running: false, recordSaved: false }));
+    await open();
+    await choose('Numbers', 'Pause');
+    expect(status()).toBe(NOT_SAVED);
+    expect(banners().join()).toContain(NOT_SAVED);
+  });
+});
+
+describe('a message that says to check on Claude', () => {
+  it.each(['account', 'writeFailed', 'unconfirmed'] as const)('has the button for it (%s)', async (reason) => {
+    pauseScheduledTask.mockResolvedValue(no(reason));
+    await open();
+    await choose('Numbers', 'Pause');
+    await click(all('.ds-banner button').find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+  });
+
+  it('has it in the time dialog too', async () => {
+    setScheduledTime.mockResolvedValue(no('writeFailed'));
+    await open();
+    await choose('Numbers', 'Edit');
+    await click(inDialog('Save'));
+    expect(inDialog('Check on Claude')).toBeTruthy();
+  });
+});
+
+describe('the problem in the detail', () => {
+  const RUN_URL = 'https://claude.ai/code/session_1';
+  const warn = async (problem: Partial<ScheduledProblem>, facts: Partial<ScheduledOwnTask> = {}) => {
+    getScheduledTask.mockImplementation(async (_o, id) => {
+      const read = view(id);
+      if (read.ok) read.detail.problem = { taskId: id, kind: 'failed', key: 'k', owner: first.id, name: 'Numbers', ...problem };
+      return read;
+    });
+    list = [own('a', 'Numbers', facts)];
+    await open();
+    await openDetail('Numbers');
+  };
+  const inBanner = () => all('.ds-scheduled-detail .ds-banner button').map((b) => b.textContent);
+
+  it('a failed run has the words and actions of its card, with no “Open”', async () => {
+    await warn({ runUrl: RUN_URL, action: 'run' });
+    expect(all('.ds-scheduled-detail .ds-banner')).toHaveLength(1);
+    expect(banners()[0]).toContain('Numbers: the last run failed');
+    expect(inBanner()).toEqual(['Open the full run', 'Run again']);
+    await click(all('.ds-banner button')[0]);
+    expect(openExternal).toHaveBeenCalledWith(RUN_URL);
+    await click(all('.ds-banner button')[1]);
+    expect(runScheduledTask).toHaveBeenCalledWith('o1', { id: 'a' });
+  });
+
+  it('a pause made on Claude offers Resume', async () => {
+    await warn({ kind: 'paused', action: 'resume' }, { ...off, pausedOnClaude: true });
+    expect(banners()[0]).toContain('Numbers: paused on Claude');
+    expect(inBanner()).toEqual(['Resume']);
+  });
+
+  it('leaves a change and a switching on to their own banners', async () => {
+    await warn({ kind: 'switchedOn', action: 'delete' }, { switchedOn: true });
+    expect(all('.ds-scheduled-detail .ds-banner')).toHaveLength(1);
+    expect(banners()[0]).toContain('Switched on again on Claude');
+  });
+});
+
+describe('a task deleted from a problem card', () => {
+  it('has its banner at the top of the list, which takes no focus, and is closed once', async () => {
+    const closed = vi.fn();
+    await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} deletedByCard="Numbers" onDeletedByCardClose={closed} />));
+    await settle();
+    expect(banners().join()).toContain('Numbers is off and no longer in this list.');
+    expect(document.activeElement).toBe(q('.ds-scheduled h1, .ds-scheduled h2'));
+    await click(all('.ds-banner button').find((b) => b.textContent === 'Close')!);
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what Claude did beside what was asked', () => {
+  const UNASKED = 'Claude tried something the app did not ask for. Check your tasks on Claude.';
+  const ALTERED = 'Claude changed more than the app asked. Check the task on Claude.';
+  const alarm = () => all('.ds-banner--danger').map((b) => b.textContent);
+  const mount = async () => {
+    await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+    await settle();
+  };
+
+  it('is told in a danger banner although the pause worked, with Check on Claude, until closed', async () => {
+    pauseScheduledTask.mockImplementation(async (_org, { id }) => (patch(id, off), { ok: true, running: false, recordSaved: true, reason: 'altered' }));
+    await mount();
+    await choose('Numbers', 'Pause');
+    expect(groupOf('Numbers')).toBe('Paused');
+    expect(alarm()).toEqual([expect.stringContaining(ALTERED)]);
+    expect(status()).toContain(ALTERED);
+    expect(status()).not.toContain('is paused');
+    await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Close')!);
+    expect(alarm()).toEqual([]);
+  });
+
+  it('is told beside "deleted", and after the view was closed and opened again', async () => {
+    deleteScheduledTask.mockImplementation(async (_org, { id }) => (drop(id), { ok: true, running: false, recordSaved: true, reason: 'unasked' }));
+    await mount();
+    await choose('Numbers', 'Delete');
+    await click(inDialog('Delete'));
+    expect(alarm()).toEqual([expect.stringContaining(UNASKED)]);
+    expect(banners().join()).toContain('Numbers is off');
+    await act(async () => root.render(<></>));
+    await mount();
+    expect(alarm()).toEqual([expect.stringContaining(UNASKED)]);
+  });
+});
+

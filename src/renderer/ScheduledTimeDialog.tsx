@@ -7,7 +7,7 @@ import type { ScheduledActionResult } from '../shared/scheduled';
 import { onceAt, runsPerDay, scheduleFormOf, type ScheduleForm } from '../shared/scheduled-form';
 import { localDay } from '../shared/scheduled-when';
 import { t, tn } from '../shared/strings';
-import { actionErrorText } from './scheduled-actions';
+import { actionErrorText, checksOnClaude, alarmOf } from './scheduled-actions';
 
 /** The task as it was when the dialog opened: what is sent as seen. */
 export interface TimeTarget {
@@ -80,7 +80,8 @@ interface Props {
 export function ScheduledTimeDialog({ target, onSave, onClose, onOpenClaude }: Props) {
   const [values, setValues] = useState(() => initial(target));
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const [failure, setFailure] = useState<{ text: string; claude: boolean } | null>(null);
+  /** `claude`: the label of the button that opens Claude, when the message has one. */
+  const [failure, setFailure] = useState<{ text: string; claude?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const id = useId();
@@ -97,7 +98,7 @@ export function ScheduledTimeDialog({ target, onSave, onClose, onOpenClaude }: P
     const missing = fieldsOf(values.kind).filter((f) => values[f] === '');
     if (missing.length > 0) return setErrors(Object.fromEntries(missing.map((f) => [f, t('scheduled.form.required')])));
     const form = formFrom(values);
-    if (!form) return setFailure({ text: actionErrorText('badTime'), claude: false });
+    if (!form) return setFailure({ text: actionErrorText('badTime') });
     if (form.kind === 'hours' && runsPerDay(form) < 2) return setErrors({ to: t('scheduled.form.window') });
     if (form.kind === 'once' && !((onceAt(form)?.getTime() ?? 0) > Date.now())) return setErrors({ at: t('scheduled.form.past') });
     sending.current = true;
@@ -106,9 +107,13 @@ export function ScheduledTimeDialog({ target, onSave, onClose, onOpenClaude }: P
     sending.current = false;
     if (!result) return;
     setBusy(false);
-    if (result.ok || result.reason === 'unconfirmed') onClose();
+    if (result.ok || result.reason === 'unconfirmed' || alarmOf(result)) onClose();
     else if (result.reason === 'past' && form.kind === 'once') setErrors({ at: t('scheduled.form.past') });
-    else setFailure({ text: result.reason === 'changed' ? t('scheduled.action.error.timeChanged') : actionErrorText(result.reason), claude: result.reason === 'moreRuns' });
+    else {
+      const text = result.reason === 'changed' ? t('scheduled.action.error.timeChanged') : actionErrorText(result.reason);
+      const claude = result.reason === 'moreRuns' ? 'scheduled.openOnClaude' : checksOnClaude(text) ? 'scheduled.checkOnClaude' : null;
+      setFailure({ text, ...(claude ? { claude: t(claude) } : {}) });
+    }
   };
 
   const field = (name: Field, label: string, options: { value: string; label: string }[]) => (
@@ -149,7 +154,7 @@ export function ScheduledTimeDialog({ target, onSave, onClose, onOpenClaude }: P
       }}
       title={t('scheduled.form.editTitle', { name: target.name })}
       error={failure?.text}
-      errorActionLabel={failure?.claude ? t('scheduled.openOnClaude') : undefined}
+      errorActionLabel={failure?.claude}
       onErrorAction={onOpenClaude}
       actions={
         <>

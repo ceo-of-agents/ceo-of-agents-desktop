@@ -691,11 +691,30 @@ describe('one task opened', () => {
     getScheduledTask.mockResolvedValue(view_({ matches: false, change: { ...change, token: 't2' } }));
     await click(button('Keep the change'));
     await settle();
-    const said = q('.ds-banner--danger')!.textContent!;
+    // The sentence, without the button a refused task also has.
+    const said = q('.ds-banner--danger')!.textContent!.replace(/Check on Claude$/, '');
     expect(said).toMatch(/^[A-Z].+\.$/);
     expect(said).not.toContain('scheduled.');
     expect(keepScheduledChange).toHaveBeenCalledTimes(1);
     expect(getScheduledTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('a task that cannot be approved as it is offers Check on Claude', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'builtIn' });
+    await click(button('Keep the change'));
+    await settle();
+    openExternal.mockClear();
+    await click([...q('.ds-banner--danger')!.querySelectorAll('button')].find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change that could not be written has no button', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'writeFailed' });
+    await click(button('Keep the change'));
+    await settle();
+    expect(q('.ds-banner--danger button')).toBeNull();
   });
 
   it('loading, then a failure with Try again', async () => {

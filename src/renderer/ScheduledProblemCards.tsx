@@ -3,14 +3,15 @@
 // the task as the Scheduled view does (`scheduled-actions.tsx`); which one is offered is main's decision (`action`).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useCalmRemoval, WaitingProblemCard, type WaitingProblemAction } from '@ceo-of-agents/design-system';
-import type { ScheduledActionResult, ScheduledProblem, ScheduledProblemKind } from '../shared/scheduled';
+import type { ScheduledActionResult, ScheduledProblem } from '../shared/scheduled';
 import { t } from '../shared/strings';
 import { api } from './api';
 import { useDsAvatars } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { useLeavingRows } from './leaving-rows';
 import { useLooksContext } from './look-context';
-import { DeleteTaskDialog, noticeText, useScheduledActions } from './scheduled-actions';
+import { actionErrorText, alarmOf, DeleteTaskDialog, noticeText, problemActionLabel, problemNote, problemTitle, saysCheck, useScheduledActions } from './scheduled-actions';
+import { CLAUDE_AI_SCHEDULED_URL } from './ScheduledView';
 import { nameOf } from './scheduled-logic';
 
 /** After a card turns to another problem of its task, its buttons ignore presses for this long: a double press is not a second answer. */
@@ -18,13 +19,6 @@ export const SWITCH_GUARD_MS = 500;
 
 const keyOfProblem = (p: ScheduledProblem) => p.taskId;
 const idOfProblem = (p: ScheduledProblem) => `${p.taskId}\n${p.kind}\n${p.key}`;
-
-const TITLES: Record<ScheduledProblemKind, (name: string) => string> = {
-  switchedOn: (name) => t('scheduled.wait.switchedOn', { name }),
-  changed: (name) => t('scheduled.wait.changed', { name }),
-  paused: (name) => t('scheduled.wait.paused', { name }),
-  failed: (name) => t('scheduled.wait.failed', { name }),
-};
 
 /**
  * Focus was inside a card that is leaving: it goes to the next card, else the one before, else the heading of the section.
@@ -50,6 +44,8 @@ interface Props {
   ownerOfRole?(role: string): ItemOwnerView | null;
   /** Opens the task in the Scheduled view. */
   onOpenTask?(taskId: string): void;
+  /** A task was deleted from a card: the Scheduled view says it. */
+  onDeleted?(name: string): void;
 }
 
 type Acting = ReadonlyMap<string, { problem: ScheduledProblem; at: number }>;
@@ -66,13 +62,15 @@ function held(problems: ScheduledProblem[], acting: Acting): ScheduledProblem[] 
  * The cards, to put after the org's own in the list, the ref for the element whose pointer or focus holds them, and what goes
  * beside the list: the delete dialog and the polite status.
  */
-export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenTask }: Props): { cards: ReactNode[]; ref: (el: HTMLElement | null) => void; extra: ReactNode } {
+export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenTask, onDeleted }: Props): { cards: ReactNode[]; ref: (el: HTMLElement | null) => void; extra: ReactNode } {
   // A card the person dismissed or acted on goes at once; one that goes by itself waits while the pointer or the focus is on the section.
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const removedByUser = useCallback((p: ScheduledProblem) => answered.has(idOfProblem(p)), [answered]);
   const [acting, setActing] = useState<Acting>(() => new Map());
   const [deleting, setDeleting] = useState<ScheduledProblem | null>(null);
   const [outcome, setOutcome] = useState<{ problem: ScheduledProblem; ok: boolean } | null>(null);
+  /** Cards that stay to tell an alarm, after their problem went. */
+  const [kept, setKept] = useState<Acting>(() => new Map());
   const [said, setSaid] = useState('');
   const alive = useRef(true);
   useEffect(() => {
@@ -88,11 +86,17 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     refresh: () => Promise.resolve(),
     say: setSaid,
     onChanged: () => undefined,
-    onDeleted: (_id, name) => setSaid(t('scheduled.delete.done', { name })),
+    onDeleted: (_id, name) => {
+      setSaid(t('scheduled.delete.done', { name }));
+      onDeleted?.(name);
+    },
     onRemoved: () => undefined,
   });
 
-  const items = useMemo(() => held(problems, acting), [problems, acting]);
+  const items = useMemo(() => {
+    const stay = [...kept].filter(([id]) => actions.alarms[id] && !problems.some((p) => p.taskId === id));
+    return held(problems, new Map([...stay, ...acting]));
+  }, [problems, acting, kept, actions.alarms]);
   const { items: calm, ref } = useCalmRemoval(items, keyOfProblem, { resetKey: orgId, removedByUser });
   const [rows, done] = useLeavingRows(calm, keyOfProblem);
 
@@ -105,17 +109,32 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     setOutcome(null);
   }, [outcome]);
 
-  // What was said of an action goes with its card.
+  // What was said of an action goes with its card, also when the card turns to another problem.
   useEffect(() => {
-    for (const id of Object.keys(actions.notices)) if (!items.some((p) => p.taskId === id)) actions.forget(id);
+    for (const id of Object.keys(actions.notices)) {
+      const now = items.find((p) => p.taskId === id);
+      if (!now || idOfProblem(now) !== about.current.get(id)) actions.forget(id);
+    }
   }, [items, actions]);
 
+  /** The problem each task's notice was said on. */
+  const about = useRef(new Map<string, string>());
+  /** The focused button of a card whose action was refused: if it goes, the focus goes to the card. */
+  const refocus = useRef(new Map<string, Element>());
   const run = async (problem: ScheduledProblem, call: () => Promise<ScheduledActionResult | null>) => {
+    about.current.set(problem.taskId, idOfProblem(problem));
     setActing((m) => new Map(m).set(problem.taskId, { problem, at: Math.max(0, items.findIndex((p) => p.taskId === problem.taskId)) }));
     const result = await call();
     if (!result || !alive.current) return;
+    const focused = document.activeElement;
+    if ((!result.ok || !result.recordSaved) && focused && nodes.current.get(problem.taskId)?.contains(focused)) refocus.current.set(problem.taskId, focused);
     setDeleting(null);
-    setOutcome({ problem, ok: result.ok });
+    const alarm = alarmOf(result);
+    if (alarm) {
+      const at = Math.max(0, items.findIndex((p) => p.taskId === problem.taskId));
+      setKept((m) => new Map(m).set(problem.taskId, { problem: { ...problem, action: undefined }, at }));
+    }
+    setOutcome({ problem, ok: result.ok && !alarm });
   };
 
   const owners = new Map(rows.map((r) => [r.key, ownerOfRole?.(r.item.owner) ?? null]));
@@ -145,6 +164,13 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     }
     shown.current = next;
   }, [rows]);
+  useLayoutEffect(() => {
+    for (const [id, button] of refocus.current) {
+      if (button.isConnected && document.activeElement === button) continue;
+      refocus.current.delete(id);
+      if (!button.isConnected && document.activeElement === document.body) nodes.current.get(id)?.focus();
+    }
+  });
 
   /** Nothing while the card has just turned to another problem, or while its action is under way. */
   const pressed = (p: ScheduledProblem, act: () => void) => () => {
@@ -154,30 +180,42 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
   const offered = (p: ScheduledProblem): WaitingProblemAction[] => {
     const task = { id: p.taskId, name: p.name };
     const busy = actions.busy.has(p.taskId);
-    switch (p.action) {
+    if (actions.alarms[p.taskId]) return [];
+    if (p.notSaved) return [{ id: 'save', label: t('scheduled.tryAgain'), busy, onClick: pressed(p, () => void run(p, () => actions.save(p.taskId))) }];
+    const { action } = p;
+    if (!action) return [];
+    const label = problemActionLabel(action);
+    switch (action) {
       case 'resume':
-      case 'pause': {
-        const to = p.action;
-        return [{ id: to, label: t(`scheduled.${to}`), busy, onClick: pressed(p, () => void run(p, () => actions[to](task))) }];
-      }
+      case 'pause':
+        return [{ id: action, label, busy, onClick: pressed(p, () => void run(p, () => actions[action](task))) }];
       case 'delete':
-        return [{ id: 'delete', label: t('scheduled.delete.action'), busy, busyLabel: t('scheduled.delete.busy'), onClick: pressed(p, () => setDeleting(p)) }];
-      default:
-        return [];
+        return [{ id: 'delete', label, busy, busyLabel: t('scheduled.delete.busy'), onClick: pressed(p, () => setDeleting(p)) }];
+      case 'run':
+        return [{ id: 'again', label, busy, onClick: pressed(p, () => void run(p, () => actions.run(task))) }];
     }
   };
   const actionsOf = (p: ScheduledProblem): WaitingProblemAction[] => {
-    const open: WaitingProblemAction = p.runUrl
-      ? { id: 'run', label: t('scheduled.runs.full'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(p.runUrl!)) }
-      : { id: 'open', label: t('scheduled.wait.open'), onClick: pressed(p, () => onOpenTask?.(p.taskId)) };
+    // A message that says to check on Claude: the button for it takes the place of "Open".
+    const open: WaitingProblemAction | null = actions.alarms[p.taskId] || saysCheck(actions.notices[p.taskId])
+      ? { id: 'check', label: t('scheduled.checkOnClaude'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)) }
+      : p.notSaved
+        ? null
+        : p.runUrl
+          ? { id: 'run', label: t('scheduled.runs.full'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(p.runUrl!)) }
+          : { id: 'open', label: t('scheduled.wait.open'), onClick: pressed(p, () => onOpenTask?.(p.taskId)) };
+    if (!open) return offered(p);
     // A failure reads first, then stops; the others act first.
     return p.kind === 'failed' ? [open, ...offered(p)] : [...offered(p), open];
   };
 
   const bodyOf = (p: ScheduledProblem): string | undefined => {
     const notice = actions.notices[p.taskId];
-    if (notice) return noticeText(notice);
-    return p.kind === 'failed' && p.action === 'pause' ? t('scheduled.wait.repeat') : undefined;
+    const alarm = actions.alarms[p.taskId];
+    if (alarm) return actionErrorText(alarm.reason);
+    // A save that failed again is what the card already says.
+    if (p.notSaved) return t('scheduled.action.notSaved');
+    return notice ? noticeText(notice) : problemNote(p);
   };
 
   const cards = rows.map(({ key, item: p, leaving }) => (
@@ -189,7 +227,7 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
       }}
       tabIndex={-1}
       compact
-      title={TITLES[p.kind](p.name ?? t('scheduled.noName'))}
+      title={problemTitle(p.kind, p)}
       body={bodyOf(p)}
       avatar={avatars[key]}
       chipLabel={t('scheduled.title')}
@@ -198,6 +236,7 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
         label: t('scheduled.wait.dismiss'),
         onClick: pressed(p, () => {
           actions.forget(p.taskId);
+          actions.dismissAlarm(p.taskId);
           setAnswered((d) => new Set(d).add(idOfProblem(p)));
           void api()
             .dismissScheduledProblem(orgId, { taskId: p.taskId, kind: p.kind, key: p.key })

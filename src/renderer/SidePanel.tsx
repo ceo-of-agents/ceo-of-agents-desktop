@@ -35,6 +35,8 @@ interface Props {
   ownerOfRole?(role: string): ItemOwnerView | null;
   /** Opens a task in the Scheduled view. */
   onOpenScheduled?(taskId: string): void;
+  /** A task was deleted from a problem card. */
+  onScheduledDeleted?(name: string): void;
   departments: Department[];
   /** org.yaml cannot be read and there is no earlier good read: the list is empty for that reason (the chart shows the error). */
   orgUnreadable?: boolean;
@@ -124,7 +126,7 @@ function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: stri
 
 const NO_PROBLEMS: ScheduledProblem[] = [];
 
-function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduledProblems = NO_PROBLEMS, ownerOfRole, onOpenScheduled, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'scheduledProblems' | 'ownerOfRole' | 'onOpenScheduled' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
+function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduledProblems = NO_PROBLEMS, ownerOfRole, onOpenScheduled, onScheduledDeleted, onAnswer, onOpenFocus, sectionRef }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'scheduledProblems' | 'ownerOfRole' | 'onOpenScheduled' | 'onScheduledDeleted' | 'onAnswer' | 'onOpenFocus'> & { sectionRef: RefObject<HTMLElement> }) {
   const { open, toggle, onOpenItem, ownerOf } = useContext(PanelContext);
   const items = useMemo(() => waiting.filter(isWaitingItem), [waiting]);
   // A card that stops waiting by itself stays while the pointer or the focus is on the section, and goes in a group; one the
@@ -135,7 +137,7 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
     const waitingNow = new Set(items.map(keyOfItem));
     return new Set(held.map(keyOfItem).filter((code) => !waitingNow.has(code)));
   }, [items, held]);
-  const problems = useProblemCards({ orgId, problems: scheduledProblems, cosName, ownerOfRole, onOpenTask: onOpenScheduled });
+  const problems = useProblemCards({ orgId, problems: scheduledProblems, cosName, ownerOfRole, onOpenTask: onOpenScheduled, onDeleted: onScheduledDeleted });
   const holdProblemsRef = problems.ref;
   const setSection = useCallback((el: HTMLElement | null) => {
     (sectionRef as MutableRefObject<HTMLElement | null>).current = el;
@@ -391,7 +393,7 @@ export function SidePanel(p: Props) {
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
-        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
+        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
           held={p.held}
           departments={p.departments}

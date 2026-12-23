@@ -1,15 +1,17 @@
-// Pause, resume, a new time, delete and "Remove from this list". The app decides each call; what Claude answers to an update
+// Pause, resume, a new time, delete, "Run now" and "Remove from this list". The app decides each call; what Claude answers
 // is never trusted: the task is read back, also after an update that failed. Nothing is concluded when the account changes.
-import type { ScheduledActionError, ScheduledActionResult, ScheduledDetail, ScheduledTask, ScheduledTaskSummary, ScheduledTimeInput } from '../../shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledDetail, ScheduledTask, ScheduledTaskSummary, ScheduledTimeInput } from '../../shared/scheduled';
 import { cronOf, moreRuns, onceAt, scheduleFormOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
 import type { ClaudeAccount } from '../skills/account';
-import { runAtText, type UpdateBody } from './act';
-import { actionsFile, putAction, type TaskAction } from './actions-store';
-import { compare, sameTime } from './compare';
-import { atTime, type Context } from './readings';
+import { attemptPending, RUN_READ_WAIT_MS, RUN_READS, runAtText, runRefusal, startedBy, type RunAttempt, type UpdateBody } from './act';
+import { without, type TaskAction, type Unsaved } from './actions-store';
+import { atTime, changedMore, compare, sameTime } from './compare';
+import { timeWords, type Context } from './readings';
 import { readRecords, setRecordState, type OrgRecord, type RecordStatus } from './record';
+import type { RunResult } from './run';
 import { fingerprint, summaryOf, type StoredTask } from './store';
+import { saveUnsaved } from './unsaved';
 
 /** What the actions need of the service. */
 export interface ActionHost {
@@ -23,7 +25,9 @@ export interface ActionHost {
   rows(orgId: string, context: Context, email: string): Map<string, StoredTask>;
   listed(): Iterable<ScheduledTaskSummary>;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
-  update(orgId: string, id: string, body: UpdateBody): Promise<unknown>;
+  update(orgId: string, id: string, body: UpdateBody): Promise<RunResult>;
+  run(orgId: string, id: string): Promise<RunResult>;
+  wait(ms: number): Promise<void>;
   /** Keeps a task just read, in the rows and in memory. */
   apply(orgId: string, context: Context, email: string, task: ScheduledTaskSummary, zone?: Zone): { row: StoredTask; recordSaved: boolean };
   /** The last read of the task failed: what is kept is old. */
@@ -62,16 +66,26 @@ async function target(h: ActionHost, orgId: string, id: string): Promise<Target 
   return { orgId, id, context, account, email, mark, record: readRecords(org.hq).tasks.find((t) => t.id === id), row };
 }
 
-/** Changes the task's entry among the app's own actions. */
-function note(h: ActionHost, t: Target, patch: Partial<TaskAction>): boolean {
+/** The task's entry among the app's own actions, with `patch`. */
+function entry(t: Target, patch: Partial<TaskAction>): TaskAction {
   const old = t.context.actions.get(t.id);
   const slug = t.record?.slug ?? t.context.approvals.get(t.id)?.slug ?? old?.slug ?? t.id;
   const ref = t.context.refs.get(t.id)!;
   const name = ref.name ?? t.row?.name ?? t.context.approvals.get(t.id)?.name;
-  const next: TaskAction = { ...(old?.account === t.mark ? old : {}), id: t.id, slug, owner: ref.owner, ...(name === undefined ? {} : { name }), account: t.mark, ...patch };
-  if (!putAction(actionsFile(h.dataDir, t.orgId), t.id, next)) return false;
-  t.context.actions.set(t.id, next);
-  return true;
+  return { ...(old?.account === t.mark ? old : {}), id: t.id, slug, owner: ref.owner, ...(name === undefined ? {} : { name }), account: t.mark, ...patch };
+}
+
+/** Writes it down before or after a call. False when it could not be: nothing of it is kept. */
+const note = (t: Target, patch: Partial<TaskAction>): boolean => t.context.keep(entry(t, patch), false);
+
+/** Claude confirmed: saves it in the org. What cannot be saved stays with the action, to be saved later. */
+function save(h: ActionHost, t: Target, part: Pick<Unsaved, 'status' | 'time' | 'when'>, patch: Partial<TaskAction> = {}): boolean {
+  const next = entry(t, patch);
+  const at = h.now().toISOString();
+  // The new fact replaces its own part; the other part stays to be saved.
+  const unsaved = { ...without(next.unsaved, part.status ? 'status' : 'time'), ...part, ...(part.status ? { statusAt: at } : { timeAt: at }) };
+  t.context.actions.set(t.id, { ...next, unsaved });
+  return saveUnsaved(h.dataDir, t.orgId, h.org(t.orgId)?.hq ?? null, t.context, t.id);
 }
 
 function setStatus(h: ActionHost, t: Target, status: RecordStatus): boolean {
@@ -94,26 +108,34 @@ async function fresh(h: ActionHost, t: Target, zone?: Zone): Promise<Fresh> {
   return { task: read.task, ...applied };
 }
 
+/** What Claude did beside what was asked is said, whatever else came of it. */
+const alarmed = (result: ScheduledActionResult, alarm: ScheduledAlarm | undefined): ScheduledActionResult => (alarm ? { ...result, reason: alarm } : result);
+const unasked = (sent: RunResult): ScheduledAlarm | undefined => (!sent.ok && sent.reason === 'unexpectedCall' ? 'unasked' : undefined);
+
+/** Sends one change and reads the task back, to compare with the reading before it. */
+async function change(h: ActionHost, t: Target, before: ScheduledTask | null, body: UpdateBody, zone?: Zone): Promise<{ after: Fresh; alarm: ScheduledAlarm | undefined }> {
+  const sent = await h.update(t.orgId, t.id, body);
+  const after = await fresh(h, t, zone);
+  const altered = before && after.task && changedMore(summaryOf(before), summaryOf(after.task), body) ? ('altered' as const) : undefined;
+  return { after, alarm: unasked(sent) ?? altered };
+}
+
 /** Why the task cannot be started again or moved. */
 const refused = (task: ScheduledTask, now: Date): ScheduledActionError | null => (byClaude(task) ? 'builtIn' : hasEnded(task, now) ? 'ended' : null);
 
 export async function pause(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
-  // Nothing kept of it: read first, so that one of Claude's own is never touched.
-  if (!t.row) {
-    const before = await fresh(h, t);
-    if (!before.task) return fail(before.reason);
-    if (byClaude(before.task)) return fail('builtIn', t.row);
-  }
-  if (t.row && hasEnded(t.row, h.now())) return fail('ended', t.row);
-  if (!note(h, t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
-  await h.update(orgId, id, { enabled: false });
-  const after = await fresh(h, t);
-  if (!after.task) return fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row);
-  if (after.task.enabled !== false) return fail(after.task.enabled === true ? 'notChanged' : 'unconfirmed', t.row);
-  note(h, t, { switchedOn: undefined });
-  return done(t.row, setStatus(h, t, 'paused'));
+  // Read first: one of Claude's own is never touched, and the reading after is compared with this one.
+  const before = await fresh(h, t);
+  if (!before.task) return fail(before.reason, t.row);
+  if (byClaude(before.task)) return fail('builtIn', t.row);
+  if (hasEnded(before.task, h.now())) return fail('ended', t.row);
+  if (!note(t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
+  const { after, alarm } = await change(h, t, before.task, { enabled: false });
+  if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
+  if (after.task.enabled !== false) return alarmed(fail(after.task.enabled === true ? 'notChanged' : 'unconfirmed', t.row), alarm);
+  return alarmed(done(t.row, save(h, t, { status: 'paused' }, { switchedOn: undefined })), alarm);
 }
 
 export async function resume(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
@@ -125,14 +147,12 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   const why = refused(before.task, h.now());
   if (why) return fail(why, t.row);
   if (timeIsUp(before.task, h.now())) return fail('past', t.row);
-  const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null });
+  const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null }, t.context.actions.get(id)?.time);
   if (matches !== true) return fail(matches === false ? 'changed' : 'notComparable', t.row);
-  await h.update(orgId, id, { enabled: true });
-  const after = await fresh(h, t);
-  if (!after.task) return fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row);
-  if (after.task.enabled !== true) return fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row);
-  note(h, t, { off: undefined, switchedOn: undefined });
-  return done(t.row, setStatus(h, t, 'on'));
+  const { after, alarm } = await change(h, t, before.task, { enabled: true });
+  if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
+  if (after.task.enabled !== true) return alarmed(fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row), alarm);
+  return alarmed(done(t.row, save(h, t, { status: 'on' }, { off: undefined, switchedOn: undefined })), alarm);
 }
 
 export async function setTime(h: ActionHost, orgId: string, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
@@ -171,12 +191,19 @@ export async function setTime(h: ActionHost, orgId: string, input: Omit<Schedule
     time = { cron };
     body = { cron_expression: cron };
   }
-  if (!note(h, t, { time })) return fail('writeFailed', t.row);
-  await h.update(orgId, id, body);
-  const after = await fresh(h, t, zone);
-  if (!after.task) return fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row);
-  if (atTime(after.row, time, zone)) return done(t.row, after.recordSaved);
-  return fail(after.task.cron === task.cron && sameTime(after.task.once, task.once) ? 'notChanged' : 'unconfirmed', t.row);
+  if (!note(t, { time: { ...time, ...(zone ? { zone } : {}) } })) return fail('writeFailed', t.row);
+  const { after, alarm } = await change(h, t, task, body, zone);
+  if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
+  // The change also switched the task on or off: what the org says follows.
+  const now = after.task.enabled;
+  const flipped = now !== undefined && task.enabled !== undefined && now !== task.enabled;
+  const statusSaved = !flipped || save(h, t, { status: now ? 'on' : 'paused' }, now ? { off: undefined, switchedOn: undefined } : {});
+  if (atTime(after.row, time, zone)) {
+    if (after.recordSaved) return alarmed(done(t.row, statusSaved), alarm);
+    const when = timeWords(after.row, h.now(), zone);
+    return alarmed(done(t.row, save(h, t, { time, ...(when === undefined ? {} : { when }) })), alarm);
+  }
+  return alarmed(fail(after.task.cron === task.cron && sameTime(after.task.once, task.once) ? 'notChanged' : 'unconfirmed', t.row), alarm);
 }
 
 /** Delete: off first, and off the list only once a reading says so. */
@@ -188,18 +215,22 @@ export async function remove(h: ActionHost, orgId: string, id: string): Promise<
   let state = await fresh(h, t);
   if (!state.task && state.reason === 'account') return fail('account', t.row);
   if (state.task && byClaude(state.task)) return fail('builtIn', t.row);
+  // With no reading before it, a change could not be checked.
+  if (!state.task && state.reason === 'readFailed') return fail('readFailed', t.row);
+  let alarm: ScheduledAlarm | undefined;
   const off = (s: Fresh): boolean => (s.task ? s.task.enabled === false : s.reason === 'notFound' && known);
   if (!off(state)) {
-    if (!note(h, t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
-    await h.update(orgId, id, { enabled: false });
-    state = await fresh(h, t);
-    if (!state.task && state.reason === 'account') return fail('account', t.row);
-    if (!off(state)) return fail(state.task?.enabled === true ? 'stillOn' : 'unconfirmed', t.row);
+    if (!note(t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
+    const sent = await change(h, t, state.task, { enabled: false });
+    state = sent.after;
+    alarm = sent.alarm;
+    if (!state.task && state.reason === 'account') return alarmed(fail('account', t.row), alarm);
+    if (!off(state)) return alarmed(fail(state.task?.enabled === true ? 'stillOn' : 'unconfirmed', t.row), alarm);
   }
-  if (!note(h, t, { deletedAt: h.now().toISOString(), off: undefined, time: undefined, switchedOn: undefined, dismissedAt: undefined })) return fail('writeFailed', t.row);
+  if (!note(t, { deletedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined, dismissedAt: undefined })) return alarmed(fail('writeFailed', t.row), alarm);
   const saved = setStatus(h, t, 'removed');
   h.prune(orgId, t.email);
-  return done(t.row, saved);
+  return alarmed(done(t.row, saved), alarm);
 }
 
 /** "Remove from this list", for an ended task: it is off already, so nothing is asked of Claude. */
@@ -208,8 +239,60 @@ export async function dismissEnded(h: ActionHost, orgId: string, id: string): Pr
   if (typeof t === 'string') return fail(t);
   if (!(t.row ? hasEnded(t.row, h.now()) : t.record?.status === 'ended')) return fail('notEnded', t.row);
   if (!(await h.stillSame(t.account))) return fail('account', t.row);
-  if (!note(h, t, { dismissedAt: h.now().toISOString(), off: undefined, time: undefined, switchedOn: undefined })) return fail('writeFailed', t.row);
+  if (!note(t, { dismissedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined })) return fail('writeFailed', t.row);
   const saved = setStatus(h, t, 'removed');
   h.prune(orgId, t.email);
   return done(t.row, saved);
+}
+
+/** One reading after a `run`: what it says of `attempt`, noted; null when it does not show the run. */
+async function seenRun(h: ActionHost, t: Target, attempt: RunAttempt): Promise<ScheduledActionResult | null> {
+  const after = await fresh(h, t);
+  if (!after.task) return after.reason === 'account' ? fail('account', t.row) : null;
+  const started = startedBy(after.task.lastRun, attempt);
+  if (started === undefined) return null;
+  note(t, { run: undefined, ran: started });
+  return done(t.row, true);
+}
+
+/**
+ * "Run now". At most one `run` per press, never sent again by the app: the attempt is written down before the call, and
+ * while it is young and unexplained a new press only reads. The outcome comes from reading back, not from the answer.
+ */
+export async function run(h: ActionHost, orgId: string, id: string, seenRunning?: string): Promise<ScheduledActionResult> {
+  if (h.org(orgId)?.closed) return fail('closedOrg');
+  const t = await target(h, orgId, id);
+  if (typeof t === 'string') return fail(t);
+  const earlier = t.context.actions.get(id)?.run;
+  const pending = !!earlier && attemptPending(earlier, h.now());
+  const before = await fresh(h, t);
+  if (!before.task) return fail(before.reason === 'account' ? 'account' : pending ? 'unconfirmed' : 'readFailed', t.row);
+  // An earlier attempt of any age that this reading explains: that is the run, nothing more is sent.
+  const explained = earlier && startedBy(before.task.lastRun, earlier);
+  if (explained !== undefined) {
+    note(t, { run: undefined, ran: explained });
+    return done(t.row, true);
+  }
+  if (pending) return fail('unconfirmed', t.row);
+  const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null }, t.context.actions.get(id)?.time);
+  const why = runRefusal(before.task, { switchedOn: t.context.actions.get(id)?.switchedOn !== undefined, matches }, h.now());
+  if (why) return fail(why, t.row);
+  const newest = before.task.lastRun;
+  if (outcomeOf(newest?.status) === 'running' && (newest?.startedAt === undefined || newest.startedAt !== seenRunning)) {
+    return { ok: false, reason: 'running', running: true, inProgress: { ...(newest?.startedAt === undefined ? {} : { startedAt: newest.startedAt }), readAt: before.row.readAt } };
+  }
+  const known = before.row.runs?.[0]?.startedAt ?? newest?.startedAt;
+  const attempt: RunAttempt = { at: h.now().toISOString(), ...(known === undefined ? {} : { before: known }) };
+  if (!note(t, { run: attempt })) return fail('writeFailed', t.row);
+  const sent = await h.run(orgId, id);
+  if (!sent.ok && sent.unsent) {
+    note(t, { run: undefined });
+    return fail('notStarted', t.row);
+  }
+  for (let i = 0; i < RUN_READS; i++) {
+    if (i > 0) await h.wait(RUN_READ_WAIT_MS);
+    const outcome = await seenRun(h, t, attempt);
+    if (outcome) return alarmed(outcome, unasked(sent));
+  }
+  return alarmed(fail('unconfirmed', t.row), unasked(sent));
 }

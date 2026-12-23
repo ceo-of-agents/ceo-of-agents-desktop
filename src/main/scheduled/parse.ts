@@ -180,6 +180,8 @@ export function parseList(raw: string): Parsed<Page> {
   const read = body(raw);
   if (!read) return BAD;
   const o = obj(read.value);
+  // An error object is not a list, whatever else it holds.
+  if ((o.error !== undefined && o.error !== null) || o.type === 'error') return BAD;
   const entries = [read.value, o.data, o.triggers].find((v): v is unknown[] => Array.isArray(v));
   if (!entries) return BAD;
   const tasks: ScheduledTask[] = [];
@@ -192,7 +194,8 @@ export function parseList(raw: string): Parsed<Page> {
   if (entries.length > 0 && tasks.length === 0) return BAD;
   const nextCursor = typeof o.next_cursor === 'string' && o.next_cursor ? o.next_cursor : undefined;
   // Claude Code adds a line after the body when the list continues.
-  const more = nextCursor !== undefined || o.has_more === true || /next_cursor as cursor/.test(read.after);
+  // A cursor of a shape that cannot be sent back still says the list goes on.
+  const more = (o.next_cursor !== undefined && o.next_cursor !== null && o.next_cursor !== '') || o.has_more === true || /next_cursor as cursor/.test(read.after);
   return { ok: true, value: { tasks, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
 }
 
