@@ -70,22 +70,45 @@ interface Run {
   lastEmitted: string;
 }
 
-/** `fs.mkdtempSync('coa-setup-')` names: the prefix and six random characters. */
-const ANSWERS_DIR = /^coa-setup-[A-Za-z0-9]{6}$/;
+/**
+ * Answers folder names: `coa-setup-<pid of the app that owns it>-` and the six random characters of `fs.mkdtempSync`. Versions
+ * before the pid left it out (no owner group). The temp folder is shared, so a sweep must know whether a folder is in use.
+ */
+const ANSWERS_DIR = /^coa-setup-(?:(\d+)-)?[A-Za-z0-9]{6}$/;
+/** A folder with no owner in its name may be in use by an older app that is running a setup: a day is far longer than a setup takes. */
+export const OWNERLESS_ANSWERS_DIR_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Deletes answers folders a crashed or killed app left in the temp folder: only folders of this exact name shape, owned by this user,
- * last changed before `before` (this app run's start), holding nothing but `answers.yaml`. Best effort, never throws.
+ * True unless no process has this pid (a process of another user answers EPERM: it is alive). A pid the system has given to
+ * another process only keeps the folder until a later start.
+ */
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
+/**
+ * Deletes answers folders a crashed or killed app left in the temp folder: only folders of these exact name shapes, owned by this
+ * user, last changed before `before` (this app run's start), holding nothing but `answers.yaml`, whose owning process is gone
+ * (with no owner in the name: last changed `OWNERLESS_ANSWERS_DIR_AGE_MS` before `before`). Best effort, never throws.
  */
 export function sweepAnswersDirs(tmp: string, before: number): number {
   let removed = 0;
   try {
     for (const name of fs.readdirSync(tmp)) {
-      if (!ANSWERS_DIR.test(name)) continue;
+      const match = ANSWERS_DIR.exec(name);
+      if (!match) continue;
+      const owner = match[1];
       try {
+        if (owner !== undefined && isAlive(Number(owner))) continue;
+        const limit = owner === undefined ? before - OWNERLESS_ANSWERS_DIR_AGE_MS : before;
         const dir = path.join(tmp, name);
         const st = fs.lstatSync(dir);
-        if (!st.isDirectory() || (typeof process.getuid === 'function' && st.uid !== process.getuid()) || st.mtimeMs >= before) continue;
+        if (!st.isDirectory() || (typeof process.getuid === 'function' && st.uid !== process.getuid()) || st.mtimeMs >= limit) continue;
         if (fs.readdirSync(dir).some((n) => n !== 'answers.yaml')) continue;
         fs.rmSync(dir, { recursive: true, force: true });
         removed++;
@@ -262,7 +285,7 @@ export class SetupManager {
     let answersDir: string;
     let answersFile: string;
     try {
-      answersDir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-setup-'));
+      answersDir = fs.mkdtempSync(path.join(os.tmpdir(), `coa-setup-${process.pid}-`));
       answersFile = path.join(answersDir, 'answers.yaml');
       fs.writeFileSync(answersFile, isExpressAnswers(answers) ? toExpressYaml(answers) : toAnswersYaml(cleanAnswers(answers)), { mode: 0o600 });
     } catch (e) {

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
 import { dialog } from 'electron';
 import { fileUserAddonRecord } from '../../src/main/system/user-addon';
-import { SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
+import { OWNERLESS_ANSWERS_DIR_AGE_MS, SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
@@ -279,6 +279,17 @@ describe('SetupManager', () => {
     expect((await manager.status(runId))?.answersFile).toBe(file);
   });
 
+  it('keeps the answers file of a run in progress when another manager starts on the same temp folder', async () => {
+    const r = await manager.start(answers(), folder);
+    const file = (await manager.status((r as { runId: string }).runId))?.answersFile as string;
+    // Older than the next start, without depending on the clock's resolution.
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.dirname(file), hourAgo, hourAgo);
+    make();
+    expect(fs.existsSync(file)).toBe(true);
+    expect(path.basename(path.dirname(file)).startsWith(`coa-setup-${process.pid}-`)).toBe(true);
+  });
+
   it('writes an express answers file as it is (mode express, only the given keys) and starts the same init-fleet call', async () => {
     const express: ExpressAnswers = {
       schema: 'setup-answers/1',
@@ -530,15 +541,34 @@ describe('sweepAnswersDirs', () => {
     fs.utimesSync(dir, when, when);
     return dir;
   };
+  const HOUR = 3_600_000;
+  /** The pid of a process that has exited. */
+  const deadPid = (): number => spawnSync(process.execPath, ['-e', '']).pid;
+
   it('removes old leftover answers folders only: exact name shape, only answers.yaml, older than the start', () => {
-    const old = mk('coa-setup-aB3dE9', ['answers.yaml'], 3_600_000);
-    const withOther = mk('coa-setup-aB3dE8', ['answers.yaml', 'notes.txt'], 3_600_000);
-    const fresh = mk('coa-setup-aB3dE7', ['answers.yaml'], -60_000);
-    const otherName = mk('coa-setup-mgr-aB3dE9', ['answers.yaml'], 3_600_000);
-    const unrelated = mk('something-else', ['answers.yaml'], 3_600_000);
+    const dead = deadPid();
+    const old = mk(`coa-setup-${dead}-aB3dE9`, ['answers.yaml'], HOUR);
+    const withOther = mk(`coa-setup-${dead}-aB3dE8`, ['answers.yaml', 'notes.txt'], HOUR);
+    const fresh = mk(`coa-setup-${dead}-aB3dE7`, ['answers.yaml'], -60_000);
+    const otherName = mk('coa-setup-mgr-aB3dE9', ['answers.yaml'], 48 * HOUR);
+    const unrelated = mk('something-else', ['answers.yaml'], 48 * HOUR);
     expect(sweepAnswersDirs(root, Date.now())).toBe(1);
     expect(fs.existsSync(old)).toBe(false);
     for (const kept of [withOther, fresh, otherName, unrelated]) expect(fs.existsSync(kept)).toBe(true);
+  });
+  it('keeps the folder of a process that is alive, however old, and removes the one of a process that is gone', () => {
+    const live = mk(`coa-setup-${process.pid}-aB3dE9`, ['answers.yaml'], 48 * HOUR);
+    const dead = mk(`coa-setup-${deadPid()}-aB3dE9`, ['answers.yaml'], 48 * HOUR);
+    expect(sweepAnswersDirs(root, Date.now())).toBe(1);
+    expect(fs.existsSync(live)).toBe(true);
+    expect(fs.existsSync(dead)).toBe(false);
+  });
+  it('removes a folder with no owner in its name only after a day', () => {
+    const recent = mk('coa-setup-aB3dE9', ['answers.yaml'], HOUR);
+    const abandoned = mk('coa-setup-aB3dE8', ['answers.yaml'], OWNERLESS_ANSWERS_DIR_AGE_MS + HOUR);
+    expect(sweepAnswersDirs(root, Date.now())).toBe(1);
+    expect(fs.existsSync(recent)).toBe(true);
+    expect(fs.existsSync(abandoned)).toBe(false);
   });
   it('never throws for a missing temp folder', () => {
     expect(sweepAnswersDirs(path.join(root, 'nope'), Date.now())).toBe(0);
