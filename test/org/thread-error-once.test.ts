@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ClaudeSession } from '../../src/main/claude/session';
-import { Thread, type TurnResult } from '../../src/main/org/thread';
+import { ClaudeSession, type Aside } from '../../src/main/claude/session';
+import { Thread, type ThreadOptions, type TurnResult } from '../../src/main/org/thread';
 import type { Spawner } from '../../src/main/system/exec';
 import { delta, failure, init, life, nextMessage, ran, result, said, scripted, synthetic } from '../claude/scripted-claude';
 import { waitFor } from './helpers';
@@ -22,20 +22,24 @@ afterEach(async () => {
 });
 
 let idleAsides = 0;
+/** What the thread's processes emitted as asides, shown or not. */
+let sessionAsides: Aside[] = [];
 
-function start(spawner: Spawner, noErrorBar?: true) {
+function start(spawner: Spawner, noErrorBar?: true, options?: Partial<ThreadOptions>) {
   idleAsides = 0;
+  sessionAsides = [];
   th = new Thread({
     orgId: 'o1',
     threadId: 'cos',
     title: 'T',
     speaker: 'Ada',
     logFile: path.join(dir, 'log.jsonl'),
-    makeSession: () => new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner }),
+    makeSession: () => new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner }).on('aside', (a: Aside) => sessionAsides.push(a)),
     sessions: { get: () => null, set: () => undefined, clear: () => undefined },
     emit: () => undefined,
     onIdleAside: () => idleAsides++,
     noErrorBar,
+    ...options,
   });
   const results: TurnResult[] = [];
   th.onTurnEnd((r) => results.push(r));
@@ -220,5 +224,119 @@ describe('a failed turn Claude Code started by itself (#229)', () => {
     expect(t.texts('assistant')).toEqual(['answer', 'again']);
     expect(t.texts('error')).toEqual([ERR]);
     expect(t.results[1].isError).toBe(false);
+  });
+});
+
+describe('the process exits during a turn Claude Code started by itself (#232)', () => {
+  const answered = [init, said('answer'), result('answer')];
+  const again = [init, said('again'), result('again')];
+  const send = () => th!.enqueue('more', 'user', { kind: 'user', author: 'You', text: 'more' });
+
+  /** The first process plays `first`, each later one a plain reply. */
+  function spawning(first: unknown[]): Spawner {
+    let n = 0;
+    return (c, a, o) => scripted(dir, n++ === 0 ? first : again)(c, a, o);
+  }
+
+  async function exited(first: unknown[]) {
+    let exits = 0;
+    const t = start(spawning(first), undefined, { onSessionExit: () => exits++ });
+    await waitFor(() => exits === 1);
+    return t;
+  }
+
+  it.each([1, 0])('keeps the text, then says once that Claude Code stopped (code %i)', async (code) => {
+    const t = await exited([...answered, init, said('Report.'), { exit: code }]);
+    expect(t.entries().slice(-2).map((e) => [e.kind, e.text])).toEqual([['assistant', 'Report.'], ['error', tr('thread.processExited')]]);
+    expect(t.of('error')).toHaveLength(1);
+    expect(t.of('error')[0].ownTurn).toBe(true);
+    expect(idleAsides).toBe(1);
+  });
+
+  it('says it with no text written', async () => {
+    const t = await exited([...answered, { stderr: 'an old warning\n' }, init, { exit: 1 }]);
+    expect(t.texts('assistant')).toEqual(['answer']);
+    expect(t.texts('error')).toEqual([tr('thread.processExited')]);
+    expect(t.of('error')[0].ownTurn).toBe(true);
+  });
+
+  it('the next message starts a new process and gets its reply', async () => {
+    const t = await exited([...answered, init, { exit: 1 }]);
+    send();
+    await waitFor(() => t.results.length === 2);
+    expect(t.texts('assistant')).toEqual(['answer', 'again']);
+    expect(t.texts('error')).toEqual([tr('thread.processExited')]);
+    expect(t.results[1].isError).toBe(false);
+  });
+
+  it('an exit while idle says nothing', async () => {
+    const t = await exited([...answered, { exit: 1 }]);
+    expect(sessionAsides).toEqual([]);
+    expect(t.of('error')).toEqual([]);
+    expect(idleAsides).toBe(0);
+  });
+
+  it('an exit during a message\'s turn says it once, not as a turn of its own', async () => {
+    const t = await exited([init, said('Started.'), { exit: 1 }]);
+    await waitFor(() => t.results.length === 1);
+    expect(t.texts('error')).toEqual([tr('thread.processExited')]);
+    expect(t.of('error')[0].ownTurn).toBeUndefined();
+    expect(sessionAsides).toEqual([]);
+  });
+
+  describe('the app stops it: nothing is said', () => {
+    async function running(options?: Partial<ThreadOptions>) {
+      const t = start(spawning([...answered, init, said('Working.')]), undefined, options);
+      await waitFor(() => t.results.length === 1 && th!.turnRunning);
+      return t;
+    }
+
+    /** The stop did cut a turn of its own (the process said so), and the chat shows none of it. */
+    function silent(t: ReturnType<typeof start>) {
+      expect(sessionAsides).toHaveLength(1);
+      expect(sessionAsides[0].failure).toEqual({ resultText: '', fromStderr: true });
+      expect(t.of('error')).toEqual([]);
+      expect(t.texts('assistant')).not.toContain('Working.');
+      expect(idleAsides).toBe(0);
+    }
+
+    it('the chat closes', async () => {
+      const t = await running();
+      await th!.dispose();
+      silent(t);
+    });
+
+    it('the app quits (what `OrgSession.stopAll` does to each chat)', async () => {
+      const t = await running();
+      th!.stopCommands();
+      await th!.stop();
+      silent(t);
+    });
+
+    it('a restart after a plugin update', async () => {
+      const t = await running();
+      await th!.restart();
+      silent(t);
+    });
+
+    it('a settings restart at the next message', async () => {
+      let changed = false;
+      const t = await running({ needsRestart: () => changed });
+      changed = true;
+      send();
+      await waitFor(() => t.results.length === 2);
+      silent(t);
+      expect(t.texts('assistant')).toEqual(['answer', 'again']);
+    });
+
+    it('a new session at the next message', async () => {
+      const t = await running({ fresh: { idleMs: () => 0, sizeTokens: () => 0 } });
+      expect(th!.requestNewSession()).toBe(true);
+      send();
+      await waitFor(() => t.results.length === 2);
+      silent(t);
+      expect(t.of('session').length).toBeGreaterThan(0);
+      expect(t.texts('assistant')).toEqual(['answer', 'again']);
+    });
   });
 });

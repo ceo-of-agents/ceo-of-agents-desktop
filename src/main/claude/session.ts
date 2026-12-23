@@ -104,13 +104,13 @@ export interface Aside {
   /** See `TurnEnd.contextFull`. */
   contextFull?: string;
   /** The turn failed (other than on a full context): what the thread needs to say so, as for a turn end. */
-  failure?: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'withoutError' | 'needsUpdate'>;
+  failure?: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'withoutError' | 'needsUpdate' | 'fromStderr'>;
 }
 
 /** The aside of a result that was no message's, or null when there is nothing to show. `sayFailure`: carry its failure. */
 function asideOf(r: Omit<TurnEnd, 'uuids'>, sayFailure: boolean): Aside | null {
   const failure: Aside['failure'] = sayFailure && r.isError && !r.contextFull
-    ? { resultText: r.resultText, ...(r.limit ? { limit: r.limit } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), ...(r.withoutError ? { withoutError: r.withoutError } : {}), ...(r.needsUpdate ? { needsUpdate: r.needsUpdate } : {}) }
+    ? { resultText: r.resultText, ...(r.limit ? { limit: r.limit } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), ...(r.withoutError ? { withoutError: r.withoutError } : {}), ...(r.needsUpdate ? { needsUpdate: r.needsUpdate } : {}), ...(r.fromStderr ? { fromStderr: r.fromStderr } : {}) }
     : undefined;
   if (!r.text && !r.contextFull && !failure) return null;
   return { text: r.text, ...(r.blockStarts ? { blockStarts: r.blockStarts } : {}), ...(r.contextFull ? { contextFull: r.contextFull } : {}), ...(failure ? { failure } : {}) };
@@ -783,6 +783,8 @@ export class ClaudeSession extends EventEmitter {
     }
     if (this.reports.size > 0 || this.reportTimer) this.updateReports(() => this.reports.clear());
     const duringTurn = this.busy;
+    // A turn of Claude Code's own that the exit cut: its text is read before it is reset below.
+    const cut = !duringTurn && this.turnOpen ? this.collected() : null;
     if (duringTurn) {
       // A held result is still shown (as an aside), then the turn ends as one error for every message written.
       this.releaseHeldAsAside(false);
@@ -796,6 +798,9 @@ export class ClaudeSession extends EventEmitter {
     this.clearAbsorbed();
     this.turnOpen = false;
     this.resetText();
+    // No stderr text: it may be an old warning.
+    const aside = cut && asideOf({ ...cut, isError: true, resultText: '', fromStderr: true }, true);
+    if (aside) this.emit('aside', aside);
     this.emit('exit', { code, duringTurn });
     this.emitState();
     const w = this.exitWaiters;

@@ -89,6 +89,8 @@ describe('errors', () => {
     expect(errorAction(e('x', 'error', { text: 'boom' }), false)).toBeNull();
     // A request Claude Code would refuse the same way again (400, 413, 422).
     expect(errorAction(e('x', 'error', { text: 'boom', noRetry: true }), true)).toBeNull();
+    // Claude Code stopped during a turn it started by itself: no message to start again with.
+    expect(errorAction(e('x', 'error', { text: 'Claude Code stopped unexpectedly. Your next message starts it again.', ownTurn: true }), true)).toBeNull();
   });
   it('"Ask to write it" for an error entry that carries the askNote action, whatever the retry state', () => {
     expect(errorAction(e('x', 'error', { text: 'No handoff note', action: 'askNote' }), false)).toBe('askNote');

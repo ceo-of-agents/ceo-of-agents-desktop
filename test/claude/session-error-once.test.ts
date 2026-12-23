@@ -121,3 +121,47 @@ describe('a failed turn Claude Code started by itself (#229)', () => {
     expect(r.asides).toEqual([]);
   });
 });
+
+describe('the process exits during a turn Claude Code started by itself (#232)', () => {
+  const answered = [init, said('answer'), result('answer')];
+  const stopped = { resultText: '', fromStderr: true };
+
+  async function exited(steps: unknown[]) {
+    const r = run(steps);
+    const seen: Array<Aside | 'exit'> = [];
+    let running: boolean | undefined;
+    s!.on('aside', (a: Aside) => ((running = s!.turnRunning || s!.running), seen.push(a)));
+    s!.on('exit', () => seen.push('exit'));
+    await waitFor(() => seen.includes('exit'));
+    return { ...r, seen, running };
+  }
+
+  it.each([1, 0])('emits the text and the failure before the exit (code %i), never the stderr text', async (code) => {
+    const r = await exited([...answered, { stderr: 'an old warning\n' }, init, said('Report.'), { exit: code }]);
+    expect(r.seen).toEqual([{ text: 'Report.', blockStarts: [0], failure: stopped }, 'exit']);
+    expect(r.running).toBe(false);
+    expect(r.ends).toHaveLength(1);
+  });
+
+  it('keeps streamed text', async () => {
+    const r = await exited([...answered, init, delta('Half'), { exit: 1 }]);
+    expect(r.asides).toEqual([{ text: 'Half', blockStarts: [0], failure: stopped }]);
+  });
+
+  it('emits the failure when nothing was written', async () => {
+    const r = await exited([...answered, init, { exit: 1 }]);
+    expect(r.asides).toEqual([{ text: '', failure: stopped }]);
+  });
+
+  it('emits nothing when the process exits while idle', async () => {
+    const r = await exited([...answered, { exit: 1 }]);
+    expect(r.asides).toEqual([]);
+  });
+
+  it('emits no aside when the message\'s own turn was cut: its turn end says it', async () => {
+    const r = await exited([init, said('Started.'), { exit: 1 }]);
+    expect(r.asides).toEqual([]);
+    expect(r.ends).toHaveLength(1);
+    expect(r.ends[0]).toMatchObject({ isError: true, fromStderr: true, text: 'Started.' });
+  });
+});
