@@ -13,7 +13,7 @@ const MCP_TEXT_MAX = 200;
 const MCP_SERVERS_MAX = 200;
 
 export type ClaudeEvent =
-  | { kind: 'init'; sessionId: string; /** The resolved model id Claude Code runs on (`model` of the init message), null when absent. */ model: string | null; /** Names of the MCP servers that failed to start (`mcp_servers` with status `failed`), empty when none. */ mcpFailed: string[]; /** Every server of the init message's `mcp_servers` (the app's own `coa` included), cleaned and capped. */ mcpServers: McpServerInfo[]; /** The `capabilities` list of the init message (strings only), empty when absent. */ capabilities: string[] }
+  | { kind: 'init'; sessionId: string; /** The resolved model id Claude Code runs on (`model` of the init message), null when absent. */ model: string | null; /** Names of the MCP servers that failed to start (`mcp_servers` with status `failed`), empty when none. */ mcpFailed: string[]; /** Every server of the init message's `mcp_servers` (the app's own `coa` included), cleaned and capped. */ mcpServers: McpServerInfo[]; /** The `capabilities` list of the init message (strings only), empty when absent. */ capabilities: string[]; /** `claude_code_version` of the init message, when it has one. */ claudeVersion?: string }
   /** The answer to a control request this app wrote (`control_response`): `cancelled`: uuids of the queued messages the interrupt withdrew. */
   | { kind: 'control-response'; requestId: string; ok: boolean; cancelled: string[] }
   | { kind: 'text-delta'; text: string }
@@ -268,7 +268,7 @@ function parseSystem(msg: Json, topTasks: Map<string, boolean>): ClaudeEvent[] {
   switch (msg.subtype) {
     case 'init':
       if (typeof msg.session_id !== 'string') return [];
-      return [{ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : null, mcpFailed: failedServers(msg.mcp_servers), mcpServers: mcpServersOf(msg.mcp_servers), capabilities: Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [] }];
+      return [{ kind: 'init', sessionId: msg.session_id, model: typeof msg.model === 'string' && msg.model.trim() ? msg.model.trim() : null, mcpFailed: failedServers(msg.mcp_servers), mcpServers: mcpServersOf(msg.mcp_servers), capabilities: Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [], ...(typeof msg.claude_code_version === 'string' ? { claudeVersion: msg.claude_code_version } : {}) }];
     case 'compact_boundary': {
       const m = isObj(msg.compact_metadata) ? msg.compact_metadata : {};
       return [{ kind: 'compacted', trigger: typeof m.trigger === 'string' ? m.trigger : 'unknown', preTokens: typeof m.pre_tokens === 'number' && Number.isFinite(m.pre_tokens) ? m.pre_tokens : null }];

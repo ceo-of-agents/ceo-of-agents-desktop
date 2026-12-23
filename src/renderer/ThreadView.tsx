@@ -31,7 +31,7 @@ import {
   TurnActivity,
   type ComposerChipData,
 } from '@ceo-of-agents/design-system';
-import type { InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
+import type { ClaudeUpdateStatus, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { REMOTE_TRIGGER } from '../shared/remote-trigger';
 import { RemoteTriggerSummary } from './RemoteTriggerSummary';
@@ -65,6 +65,7 @@ import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, 
 import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { ChatModelPicker } from './ChatModelPicker';
+import { ModelUpdateLine } from './ModelUpdateLine';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
 import { Timeline } from './Timeline';
@@ -248,6 +249,8 @@ interface EntryProps {
   onRetry(): void;
   onStart(): void;
   onAskNote(): void;
+  /** Set on the last entry of the chat when it failed on a too old Claude Code: the live update and whether the message can go again. */
+  modelLive?: { claudeUpdate: ClaudeUpdateStatus | null; canRetry: boolean };
   /** "Continue here" under a "context full" error. */
   onContinue?(): void;
   avatars?: ChatAvatars;
@@ -382,7 +385,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, topics, onReply, replyBlocked, quoteSource, quoteText }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, topics, onReply, replyBlocked, quoteSource, quoteText, modelLive }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -455,6 +458,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
     case 'session':
       return <DayDivider label={t('chapters.session.label', { date: sessionDate(entry) })} tabStop tooltip={sessionDividerLabel(entry)} />;
     case 'error':
+      if (entry.modelUpdate && modelLive) return <ModelUpdateLine text={entry.text} need={entry.modelUpdate} status={modelLive.claudeUpdate} canRetry={modelLive.canRetry} onRetry={onRetry} />;
       return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
     case 'handoff':
       return <HandoffRow entry={entry} dep={entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined} />;
@@ -535,6 +539,7 @@ interface MessageListProps {
   lastId: string | undefined;
   /** "Try again" is offered (the last message is the user's and the chat is idle). */
   retryOffered: boolean;
+  claudeUpdate: ClaudeUpdateStatus | null;
   canAskNote: boolean;
   /** "Continue here" is offered (the chat can be written to and is idle). */
   canContinue: boolean;
@@ -598,6 +603,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onRetry={p.onRetry}
         onStart={p.onStart}
         onAskNote={p.onAskNote}
+        modelLive={r.entry.id === p.lastId ? { claudeUpdate: p.claudeUpdate, canRetry: p.retryOffered } : undefined}
         onContinue={() => p.onContinue(r.entry.id)}
         avatars={p.avatars}
         topics={topics}
@@ -774,6 +780,8 @@ interface Props {
   focusNonce: number;
   /** A tip was clicked (chief of staff only): when `nonce` is new, the box takes focus and selects `selStart`..`selEnd` (the text is already in `draftText`). */
   insertRequest?: { nonce: number; selStart: number; selEnd: number } | null;
+  /** The update of Claude Code (app-wide), for a chat that failed because it is too old. */
+  claudeUpdate?: ClaudeUpdateStatus | null;
   /** The insert request was applied: the app drops it, so a later mount of this chat does not apply it again. */
   onInsertDone?(): void;
   onClearReply(): void;
@@ -1497,6 +1505,7 @@ export function ThreadView(p: Props) {
               speaker={speaker}
               lastId={lastEntry?.id}
               retryOffered={retryText !== null}
+              claudeUpdate={p.claudeUpdate ?? null}
               canAskNote={canAskNote}
               canContinue={canContinue}
               onContinue={onContinue}

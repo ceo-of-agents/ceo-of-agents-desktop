@@ -16,6 +16,7 @@ import type { AppUpdateStatus, ClaudeUpdateStatus, HealthStatus, PlanUsage, Plug
 import { t, tn } from '../shared/strings';
 import { api } from './api';
 import { commandBox } from './command-box';
+import { useClaudeManualCheck } from './claude-manual';
 import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
@@ -265,36 +266,12 @@ function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
 
 /** The popover of an install the app cannot update: the command to run and "Check again". Its state starts over each time the update comes back. */
 function useClaudeManualPopover(manual: boolean, status: ClaudeUpdateStatus | null): AppUpdate['popover'] {
-  const [checking, setChecking] = useState(false);
-  const [still, setStill] = useState<string | null>(null);
-  // A check that answers after the update went away is dropped.
-  const episode = useRef(0);
-  useEffect(
-    () => () => {
-      episode.current++;
-      setChecking(false);
-      setStill(null);
-    },
-    [manual],
-  );
+  const { checking, still, check, forget } = useClaudeManualCheck(manual);
   if (!manual || !status) return undefined;
-  const check = () => {
-    const asked = episode.current;
-    setChecking(true);
-    api()
-      .getClaudeUpdate(true)
-      .then((s) => {
-        if (asked === episode.current) setStill(s.state === 'available' ? s.current : null);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (asked === episode.current) setChecking(false);
-      });
-  };
   return {
     title: t('claudeUpdate.action'),
     onOpenChange: (open) => {
-      if (!open) setStill(null);
+      if (!open) forget();
     },
     actions: (
       <Button size="sm" variant="quiet" loading={checking} onClick={check}>

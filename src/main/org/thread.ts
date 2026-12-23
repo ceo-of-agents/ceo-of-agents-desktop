@@ -5,6 +5,8 @@ import type { Aside, ClaudeSession, LimitStop, TurnEnd } from '../claude/session
 import type { ClaudeEvent, McpServerInfo } from '../claude/stream';
 import { ThreadLog, newEntryId } from '../claude/thread-log';
 import { localDay } from '../claude/session-store';
+import { modelNeedsUpdateText } from '../../shared/claude-update';
+import { modelLabel } from '../../shared/model-label';
 import type { ActivityStep, AppEvent, DocumentAttachment, ImageAttachment, MessageQuote, ResumeOf, ThreadFileRef, ThreadImageRef, OrgId, RunningCommand, ThreadEntry, ThreadEntryKind, ThreadId, ThreadActivity, ThreadInfo, ThreadState, MessageState } from '../../shared/types';
 import { commandContext, type RunningUserCommand } from '../system/user-command';
 import { t } from '../../shared/strings';
@@ -60,6 +62,8 @@ export interface TurnResult {
   limit?: LimitStop;
   /** See ClaudeSession `TurnEnd.stopped`. */
   stopped?: TurnEnd['stopped'];
+  /** See ClaudeSession `TurnEnd.needsUpdate`. */
+  needsUpdate?: TurnEnd['needsUpdate'];
   tools: ToolUse[];
   /** The tool calls of the chat's sub-agents seen in its stream during the turn (name and input only: no result is tracked). */
   subTools: Array<{ name: string; input: unknown }>;
@@ -446,7 +450,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -1142,7 +1146,9 @@ export class Thread {
       // An error text is shown whole; of stderr, only the last line.
       const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
       const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || lastLine(s.lastStderr) || t('thread.processExited');
-      this.append('error', '', msg, r.noRetry ? { noRetry: true } : undefined);
+      const model = this.resolvedModel ? modelLabel(this.resolvedModel) : null;
+      const update = r.needsUpdate && { model: model ?? t('model.thisModel'), ...r.needsUpdate };
+      this.append('error', '', update ? modelNeedsUpdateText(model, update.required) : msg, { ...(r.noRetry ? { noRetry: true } : {}), ...(update ? { modelUpdate: update } : {}) });
     } else if (!r.text) {
       this.append('system', '', t('thread.noReply'));
     } else if (r.actionsNotRun) {

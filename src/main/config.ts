@@ -5,7 +5,7 @@ import pkg from '../../package.json';
 export const APP_VERSION: string = pkg.version;
 
 /** Claude Code versions this app was tested with. Outside this range the app refuses to start sessions. */
-export const SUPPORTED_CLAUDE = { min: '2.1.326', maxExclusive: '2.2.0' } as const;
+export { SUPPORTED_CLAUDE } from '../shared/claude-update';
 
 /** Set to 1 to start sessions with an unsupported Claude Code version (development only). */
 export const ALLOW_UNSUPPORTED_ENV = 'COA_ALLOW_UNSUPPORTED_CLAUDE';
