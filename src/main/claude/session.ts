@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawnProcess, type Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { StreamParser, type ClaudeEvent } from './stream';
-import { isContextFullText, outcomeOf } from './result-outcome';
+import { isContextFullText, modelNeedsNewer, outcomeOf } from './result-outcome';
 import type { DocumentAttachment, ImageAttachment } from '../../shared/types';
 import type { RateLimitInfo } from '../../shared/usage';
 
@@ -47,6 +47,8 @@ export interface TurnEnd {
   withoutError?: { text: string; blockStarts?: number[] };
   /** The turn failed with an HTTP status that the same request would get again (see `SAME_AGAIN_STATUSES`). */
   noRetry?: true;
+  /** The turn failed because this Claude Code is too old for the model (see `modelNeedsNewer`). */
+  needsUpdate?: { had?: string; required?: string };
   /** The turn failed with no result (the process exited or did not start): `resultText` is its stderr. */
   fromStderr?: true;
 }
@@ -174,6 +176,8 @@ export class ClaudeSession extends EventEmitter {
   private deltaStarts: number[] = [];
   private deltaLength = 0;
   private blocks: Block[] = [];
+  /** The version the process said it runs, in its last init message. */
+  private claudeVersion: string | null = null;
   /** A tool ran since the last block (like `needSep`, which the deltas clear before their block arrives). */
   private blockSep = false;
   /** Claude Code's "context full" text of the turn, when it came as a synthetic message (kept out of `blocks`). */
@@ -501,7 +505,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}), ...(h.withoutError ? { withoutError: h.withoutError } : {}), ...(h.noRetry ? { noRetry: h.noRetry } : {}) }, msgs);
+    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}), ...(h.withoutError ? { withoutError: h.withoutError } : {}), ...(h.noRetry ? { noRetry: h.noRetry } : {}), ...(h.needsUpdate ? { needsUpdate: h.needsUpdate } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -587,6 +591,7 @@ export class ClaudeSession extends EventEmitter {
           this.turnOpen = true;
           this._sessionId = ev.sessionId;
           if (ev.model) this._model = ev.model;
+          if (ev.claudeVersion) this.claudeVersion = ev.claudeVersion;
           this.cancelQueuedOk = ev.capabilities.includes('interrupt_cancel_queued_v1');
           this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers);
           // A turn of Claude Code's own starts (no message waits): the state says it runs.
@@ -708,6 +713,8 @@ export class ClaudeSession extends EventEmitter {
           const limit = failed ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
           // The bar shows the result (or, for a limit, says it in the app's words) only for these failures.
           const withoutError = contextFull === null && (outcome === 'error' || limit) ? this.withoutError(ev.text) : undefined;
+          // Only the failure's own text: a model that quotes the sentence did not fail on it.
+          const tooOld = contextFull === null && outcome === 'error' && !limit && !modelBlocks.join('').trim().endsWith(ev.text.trim()) ? modelNeedsNewer(ev.text) : null;
           this.resetText();
           const r: Omit<TurnEnd, 'uuids'> = { ...collected, isError: failed, resultText: contextFull ?? ev.text };
           if (contextFull !== null) r.contextFull = contextFull;
@@ -715,6 +722,7 @@ export class ClaudeSession extends EventEmitter {
           if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
           if (limit) r.limit = limit;
           if (withoutError) r.withoutError = withoutError;
+          if (tooOld) r.needsUpdate = { ...(this.claudeVersion ? { had: this.claudeVersion } : {}), ...tooOld };
           if (failed && SAME_AGAIN_STATUSES.has(ev.apiErrorStatus ?? 0)) r.noRetry = true;
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.

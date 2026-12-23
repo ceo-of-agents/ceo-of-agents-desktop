@@ -37,3 +37,14 @@ export function outcomeOf(r: MarkedResult, modelText: readonly string[]): Outcom
  * the result, as a synthetic assistant message, or both (never as the model's own words: see the callers).
  */
 export const isContextFullText = (text: string): boolean => /^\s*Autocompact is thrashing\b/i.test(text);
+
+/**
+ * A model call refused because this Claude Code is too old for the model, told from the failed result's own text: the
+ * documented sentence or the API error code `claude_code_version_too_old` (never the model's own words: see the callers).
+ * `had` is the version that failed and `required` the one asked for, when the text names them.
+ */
+export function modelNeedsNewer(text: string): { had?: string; required?: string } | null {
+  const said = /\bClaude Code (\d+\.\d+\.\d+)\S* does not support this model; version (\d+\.\d+\.\d+)\S*? or newer is required\b/.exec(text);
+  if (said) return { had: said[1], required: said[2] };
+  return /\bclaude_code_version_too_old\b/.test(text) ? {} : null;
+}

@@ -5,7 +5,10 @@ import type { ClaudeStatus } from './types';
 
 const VERSION = /\d+\.\d+\.\d+/;
 
-function cmp(a: string, b: string): number {
+/** The Claude Code versions this app runs: min <= version < maxExclusive. */
+export const SUPPORTED_CLAUDE = { min: '2.1.326', maxExclusive: '2.2.0' } as const;
+
+export function cmp(a: string, b: string): number {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < 3; i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0) ? -1 : 1;
@@ -41,6 +44,12 @@ export function claudeUnsupportedText(c: Pick<ClaudeStatus, 'found' | 'version' 
   if (fit === 'tooNew') return t('claude.tooNew', { version: c.version ?? '?' });
   if (fit === 'unreadable') return t('claude.unreadable');
   return t('claude.unsupported', { version: c.version ?? '?', minimum: rangeMinimum(c.range) ?? '?' });
+}
+
+/** What a failed turn that needs a newer Claude Code says in the log (the chat's live line is `model-update-view.ts`). */
+export function modelNeedsUpdateText(model: string | null, required?: string): string {
+  const name = model ?? t('model.thisModel');
+  return required ? t('model.needsUpdate.version', { model: name, required }) : t('model.needsUpdate', { model: name });
 }
 
 /** How Claude Code was installed. */

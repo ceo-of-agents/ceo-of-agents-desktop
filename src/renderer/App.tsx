@@ -873,6 +873,7 @@ export function App() {
           onRestoreReply={(target) => setReplyTargets((r) => ({ ...r, [orgId]: target }))}
           focusNonce={focusNonce}
           insertRequest={tab ? null : insertRequest}
+          claudeUpdate={state.claudeUpdate}
           onInsertDone={() => setInsertRequest(null)}
           pendingWork={!!tab?.pendingWork}
           onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
