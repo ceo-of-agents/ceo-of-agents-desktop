@@ -1013,8 +1013,8 @@ export class Thread {
       // A turn of Claude Code's own that filled the context: nothing of the user's to send again, so no button.
       if (a.contextFull) this.appendContextFull(a.contextFull);
       else {
-        // The process is alive: with no error text it is an unfinished step, never a stopped process.
-        if (failure) this.appendFailure(failure, t('thread.unfinished'), true);
+        // With no error text: the process stopped in that turn (`fromStderr`), else it is alive and only the step is unfinished.
+        if (failure) this.appendFailure(failure, t(failure.fromStderr ? 'thread.processExited' : 'thread.unfinished'), true);
         if (!this.busy) this.o.onIdleAside?.();
       }
     });
