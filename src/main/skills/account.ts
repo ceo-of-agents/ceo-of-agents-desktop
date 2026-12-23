@@ -69,3 +69,21 @@ export async function getSkillsAccount(opts: { claudePath: string; run?: Runner;
   }
 }
 
+
+export interface ClaudeAccount {
+  signedOut: boolean;
+  /** Of a claude.ai sign-in; null when not known. */
+  email: string | null;
+}
+
+/** Who is signed in to Claude Code now, read live (`claude auth status --json`). Never throws, never stores anything. */
+export async function getClaudeAccount(opts: { claudePath: string; run?: Runner }): Promise<ClaudeAccount> {
+  try {
+    const r = await (opts.run ?? defaultRun)(opts.claudePath, ['auth', 'status', '--json'], { timeoutMs: 20000 });
+    const account = parseAccountStatus(r.stdout, false);
+    if (account.ok) return { signedOut: false, email: account.email };
+    return { signedOut: account.reason === 'not-signed-in', email: null };
+  } catch {
+    return { signedOut: false, email: null };
+  }
+}

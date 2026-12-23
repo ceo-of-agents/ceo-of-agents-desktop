@@ -328,6 +328,8 @@ interface Props {
   /** The Org chart is shown in place of the thread. */
   chartOpen: boolean;
   onToggleChart(): void;
+  /** The Scheduled view's toggle; absent when the app does not have the section. */
+  scheduled?: { open: boolean; onToggle(): void };
 }
 
 /** The usage indicator alone, at the top right, where a screen has no top bar (welcome, loading, requirements). */
@@ -345,7 +347,7 @@ export function LoadingTopBar({ name }: { name?: string }) {
 }
 
 /** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
-export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart }: Props) {
+export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart, scheduled }: Props) {
   const [healthOpen, setHealthOpen] = useState(false);
   const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen);
   const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
@@ -361,6 +363,7 @@ export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = 
       appUpdate={ownUpdate ?? claudeUpdateProps(claudeBar, claudeUpdate, manualPopover)}
       usage={<Usage usage={usage} />}
       health={healthProps ? <HealthPopover {...healthProps} /> : undefined}
+      scheduled={scheduled && { label: t('scheduled.open'), icon: <Icon name="clock" size={16} />, pressed: scheduled.open, onClick: scheduled.onToggle }}
       orgChart={{ label: t('orgchart.open'), icon: <Icon name="org-chart" size={16} />, pressed: chartOpen, onClick: onToggleChart }}
       sidePanel={{
         label: t(panelHidden ? 'panel.show' : 'panel.hide'),

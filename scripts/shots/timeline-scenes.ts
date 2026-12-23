@@ -77,7 +77,8 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
       scene(`chat-topic-${w}`, tl('en', false), [{ waitFor: tlSel.railButton }, { click: { selector: tlSel.railButton, text: 'November' } }, { wait: 1400 }], { width: w, height: w === 1280 ? 820 : 760, storage: sidePanelHidden, settleMs: 200 }),
     ]),
     scene('timeline-it-content', tl('it', true), monthAsWeeks('November', '9-15 Nov')),
-    scene('timeline-tooltip', tl('en', false), [{ waitFor: tlSel.railButton }, { focus: { selector: tlSel.railButton, text: 'November' } }, { waitFor: '.tl-tip' }, { wait: 400 }], { storage: sidePanelHidden }),
+    // The column is one Tab stop, on the current period: November is two arrow presses below it.
+    scene('timeline-tooltip', tl('en', false), [{ waitFor: tlSel.railButton }, { focus: { selector: tlSel.railButton } }, { press: 'Down' }, { press: 'Down' }, { waitFor: `${tlSel.railButton}[aria-label^="November"]:focus-visible ~ [role="tooltip"]:not([hidden])` }, { wait: 400 }], { storage: sidePanelHidden }),
   ];
 
   // A department chat: no column, no sticky line, nothing of the timeline.

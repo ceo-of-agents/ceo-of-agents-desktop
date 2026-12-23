@@ -14,7 +14,7 @@ describe('aboutRows', () => {
     pluginSource: 'installed',
     pluginBundled: null,
     frameworkVersion: '1.3.0',
-    hqPath: '/tmp/hq',
+    hqPath: '/tmp/hq', scheduledSection: false,
   };
   it('lists the eight rows in order, all known', () => {
     const rows = aboutRows(full);

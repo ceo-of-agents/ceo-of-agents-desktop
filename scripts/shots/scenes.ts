@@ -3,6 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
+import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -56,6 +57,7 @@ export const sel = {
   orgIcon: '.ds-org-tile',
   headButton: '.ds-thread-head button',
   chartToggle: '.ds-topbar button[aria-label="Open org chart"]',
+  scheduledToggle: '.ds-topbar button[aria-label="Open scheduled tasks"]',
   orgChart: '.ds-org-chart',
   chartNode: '.ds-org-node',
   threadBody: '.thread-body',
@@ -119,12 +121,22 @@ export interface SceneState {
   usageRefresh?: 'ok' | 'failed';
   /** About (`getAbout`), per org; none: a plain default. */
   about?: Record<OrgId, AboutInfo>;
+  /** The Scheduled section (`getScheduled`), per org; an org listed here has the section on. */
+  scheduled?: Record<OrgId, ScheduledViewData>;
+  /** One task of the org (`getScheduledTask`), keyed `${orgId}|${taskId}`; none: not found. */
+  scheduledTasks?: Record<string, ScheduledTaskViewResult>;
+  /** `readScheduledForAdd`, per org; none: not a task link. */
+  scheduledAdd?: Record<OrgId, ScheduledAddRead>;
+  /** `getScheduledCounts`, per org; none: no tasks. */
+  /** What the actions on a scheduled task answer; a missing one succeeds. */
+  scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss', ScheduledActionResult>>;
+  scheduledCounts?: Record<OrgId, Record<string, number>>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
   /** The org chart per org (`getOrgChart`); the live part is recomputed by the renderer from tabs and threads. */
   charts?: Record<OrgId, { chart: OrgChart; live: OrgChartLive }>;
-  hang?: { listOrgs?: boolean; activateOrg?: boolean };
+  hang?: { listOrgs?: boolean; activateOrg?: boolean; getScheduled?: boolean };
   /** The chief of staff's dispatches per org (`getDispatches`). */
   dispatches?: Record<OrgId, Dispatch[]>;
   /** Org icons by org, as data: URLs (`getOrgIcon`); the org's `iconStamp` must be set for the app to ask. */
@@ -241,7 +253,7 @@ const departments: Department[] = [
 ];
 
 const emptyView = (org: OrgSummary, patch: Partial<OrgView> = {}): OrgView => ({
-  org, departments: [], waiting: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', ...patch,
+  org, departments: [], waiting: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', scheduledProblems: [], ...patch,
 });
 
 const waitingFull: WaitingEntry[] = [
@@ -1550,7 +1562,7 @@ export function buildScenes(): Scene[] {
     name: 'settings-about',
     state: {
       ...thread(cosThread({ entries: finishedTurn })),
-      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq' } },
+      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
@@ -3170,7 +3182,7 @@ export function buildScenes(): Scene[] {
       state: {
         ...base(cosThread({ entries: finishedTurn })),
         claudeUpdate: status,
-        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq' } },
+        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
       },
       steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, ...steps, { wait: 500 }],
     });
@@ -3185,7 +3197,164 @@ export function buildScenes(): Scene[] {
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
 
+  scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
+
   return scenes;
+}
+
+/** The Scheduled view on invented tasks, at a fixed page clock. The section is on only in these scenes (`state.scheduled`). */
+function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
+  const now = '2027-03-10T12:00:00';
+  const at = (day: number, hour: number, minute = 0): string => new Date(2027, 2, day, hour, minute).toISOString();
+  const read = at(10, 11, 58);
+  const own = (id: string, name: string, facts: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({ id, name, owner: 'engineering', readAt: read, cron: '30 8 * * 1-5', enabled: true, nextRun: at(11, 8, 30), time: { form: { kind: 'weekdays', at: '08:30' }, blocked: null }, ...facts });
+  const run = (day: number, hour: number, status = 'succeeded') => ({ startedAt: at(day, hour), status });
+  const ended = (n: number, name: string, status?: string): ScheduledOwnTask =>
+    own(`e${n}`, name, { owner: n % 2 ? 'design-brand' : 'cos', cron: undefined, nextRun: undefined, enabled: false, once: at(n, 17), time: { form: null, blocked: 'ended' }, endedReason: 'run_once_fired', lastRun: status ? run(n, 17, status) : undefined });
+  const ownTasks = [
+    own('a', 'Decisions from the channel', { owner: 'cos', lastRun: run(10, 8) }),
+    own('b', 'Weekly numbers', { time: { form: { kind: 'weekly', day: 1, at: '09:00' }, blocked: null }, cron: '0 9 * * 1', nextRun: at(15, 9), lastRun: run(8, 9, 'failed') }),
+    own('c', 'Late items on the board', { time: { form: { kind: 'hours', every: 3, from: 9, to: 21, days: 'daily' }, blocked: null }, owner: 'design-brand', cron: '0 */3 * * *', nextRun: at(10, 15), lastRun: run(10, 12) }),
+    own('d', 'Post ideas', { owner: 'design-brand', time: { form: { kind: 'weekly', day: 3, at: '10:00' }, blocked: null }, cron: '0 10 * * 3', enabled: false, nextRun: undefined, lastRun: run(3, 10, 'cancelled') }),
+    ended(9, 'Trial summary', 'succeeded'),
+    ended(8, 'Room booking reminder'),
+    ended(5, 'Export of the year', 'succeeded'),
+    ended(2, 'Launch checklist', 'succeeded'),
+  ];
+  const others: ScheduledTaskFacts[] = [
+    { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), lastRun: run(2, 7) },
+    { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
+    { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
+  ];
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, ...patch });
+  const italian = [
+    own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
+    own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
+    own('c', 'Aggiornamento della bacheca dei lavori in corso per la riunione del lunedì', { owner: 'design-brand', cron: '30 8 * * 3', nextRun: at(17, 8, 30), lastRun: { startedAt: at(3, 8, 30) } }),
+    ...Array.from({ length: 7 }, (_, i) => own(`m${i}`, `Verifica delle segnalazioni ancora senza risposta, gruppo ${i + 1}`, { lastRun: run(10, 8) })),
+  ];
+  const scene = (name: string, scheduled: ScheduledViewData, steps: Step[] = [], patch: Partial<SceneState> = {}, height?: number): Scene => ({
+    name,
+    now,
+    ...(height ? { height } : {}),
+    state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: scheduled }, ...patch }, { departments, waiting: waitingFull.slice(0, 2) }),
+    steps: [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled' }, ...steps, { wait: 700 }],
+  });
+  const openOthers: Step = { click: { selector: '.ds-scheduled-group__toggle', text: 'not part of this org' } };
+  // The problem cards in "Waiting on you", after the org's own items; the rail, the top bar and the section count both.
+  const problemScene = (name: string, problems: ScheduledProblem[], waiting: WaitingEntry[]): Scene => {
+    const state = base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting, scheduledProblems: problems });
+    const org = orgSummary(ORG, 'ACME', { waitingCount: problems.length + waiting.length });
+    return { name, now, state: { ...state, orgs: [org], views: { [ORG]: { ...state.views[ORG], org } } }, steps: [{ waitFor: '.ds-waiting-problem' }, { wait: 900 }] };
+  };
+  const problem = (taskId: string, kind: ScheduledProblem['kind'], name: string | undefined, owner: string, runUrl?: string): ScheduledProblem => ({ taskId, kind, key: `key-${taskId}`, owner, ...(name === undefined ? {} : { name }), ...(runUrl === undefined ? {} : { runUrl }) });
+  const threeKinds = [
+    problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'),
+    problem('b', 'paused', 'Post ideas', 'design-brand'),
+    problem('c', 'changed', 'Decisions from the channel', 'cos'),
+  ];
+  // The cards with a button that acts on the task.
+  const acting: ScheduledProblem[] = [
+    { ...problem('b', 'paused', 'Post ideas', 'design-brand'), action: 'resume' },
+    { ...problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'), action: 'pause' },
+    { ...problem('c', 'switchedOn', 'Decisions from the channel', 'cos'), action: 'delete' },
+  ];
+  const actingScene = (name: string, steps: Step[] = [], patch: Partial<SceneState> = {}): Scene => {
+    const scene = problemScene(name, acting, []);
+    return { ...scene, state: { ...scene.state, ...patch }, steps: [...scene.steps, ...steps, { wait: 700 }] };
+  };
+  const cardButton = (text: string): Step => ({ click: { selector: '.ds-waiting-problem button', text } });
+  const longNames: ScheduledProblem[] = [
+    { ...problem('a', 'failed', italian[0].name, 'cos', 'https://claude.ai/code/session_sample'), action: 'pause' },
+    { ...problem('b', 'paused', italian[2].name, 'design-brand'), action: 'resume' },
+    problem('c', 'changed', 'Verifica_delle_segnalazioni_ancora_senza_risposta_del_gruppo_operativo', 'engineering'),
+    problem('d', 'failed', undefined, 'engineering'),
+  ];
+  const instructions = 'Read the messages of the channel since the last run.\nAdd what was decided to the page.';
+  const view = (patch: Partial<ScheduledTaskView> = {}, facts: Partial<ScheduledOwnTask> = {}): ScheduledTaskViewResult => ({
+    ok: true,
+    detail: {
+      task: { ...ownTasks[0], lastRun: run(10, 8), connectors: [], repositories: [], ...facts },
+      runs: [{ ...run(10, 8), url: 'https://claude.ai/code/session_sample' }, run(9, 8, 'failed'), run(8, 8, 'cancelled')],
+      approvedOn: '2027-03-01',
+      approvedAccount: 'same',
+      stated: { reads: 'Messages in the channel, since the last run', updates: 'The page "Decisions": adds lines, changes none', never: 'Write to people, delete, edit what others wrote', ifUnsure: 'Leaves it out and tells you' },
+      instructions,
+      matches: true,
+      canChange: true,
+      ...patch,
+    },
+  });
+  const detail = (name: string, result: ScheduledTaskViewResult, steps: Step[] = [], height?: number): Scene =>
+    scene(name, data(), [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }, ...steps], { scheduledTasks: { [`${ORG}|a`]: result } }, height);
+  const addCard = (patch: Partial<ScheduledAddCard> = {}): ScheduledAddRead => ({
+    kind: 'card',
+    card: { token: 'token', task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: ['Chat', 'Pages'], repositories: [] }, instructions, account: 'sam@example.com', orgRepo: false, ...patch },
+  });
+  const assignSteps: Step[] = [openOthers, { click: { selector: '.ds-scheduled-row button[aria-label="Assign Morning press review"]' } }, { waitFor: '.ds-schedule-plan' }];
+  const openAdd: Step[] = [{ click: { selector: '.ds-scheduled button', text: 'Add it with its link.' } }, { waitFor: '.ds-dialog input' }];
+  const added = (name: string, result: ScheduledAddRead, steps: Step[] = []): Scene => scene(name, data(), [...assignSteps, ...steps], { scheduledAdd: { [ORG]: result } });
+  const rowMore = (name: string): Step => ({ click: { selector: `.ds-scheduled-row:has(.ds-scheduled-row__main[aria-label^="${name}"]) button[aria-label="More actions"]` } });
+  const choose = (name: string, label: string): Step[] => [rowMore(name), { waitFor: '.ds-menu__item' }, { click: { selector: '.ds-menu__item', text: label } }];
+  const pickIn = (n: number, value: string): Step => ({ select: { selector: `.ds-dialog .ds-field:nth-of-type(${n}) select`, value } });
+  const save: Step = { click: { selector: '.ds-dialog button', text: 'Save' } };
+  const confirmDelete: Step = { click: { selector: '.ds-dialog button', text: 'Delete' } };
+  const edit = (name: string, task: string, steps: Step[] = [], patch: Partial<SceneState> = {}, scheduled = data()): Scene => scene(name, scheduled, [...choose(task, 'Edit'), { waitFor: '.ds-dialog select' }, ...steps], patch);
+  const once = own('f', 'Send the agenda', { cron: undefined, once: at(10, 18), nextRun: at(10, 18), time: { form: { kind: 'once', date: '2027-03-10', at: '18:00' }, blocked: null } });
+  const actionScenes: Scene[] = [
+    scene('scheduled-menu-on', data(), [rowMore('Decisions'), { waitFor: '.ds-menu__item' }]),
+    scene('scheduled-menu-paused', data(), [rowMore('Post ideas'), { waitFor: '.ds-menu__item' }]),
+    scene('scheduled-menu-ended', data(), [{ scroll: { selector: '.ds-scheduled', to: 'bottom' } }, rowMore('Trial summary'), { waitFor: '.ds-menu__item' }]),
+    edit('scheduled-edit-weekly', 'Weekly numbers'),
+    edit('scheduled-edit-hours', 'Late items'),
+    edit('scheduled-edit-once-past', 'Send the agenda', [pickIn(2, '09:00'), save], {}, data({ own: [once, ...ownTasks] })),
+    edit('scheduled-edit-more-runs', 'Weekly numbers', [pickIn(1, 'daily'), save, { waitFor: '.ds-dialog__error' }], { scheduledActions: { time: { ok: false, reason: 'moreRuns', running: false } } }),
+    scene('scheduled-delete-confirm', data({ own: [{ ...ownTasks[0], lastRun: run(10, 11, 'running') }, ...ownTasks.slice(1)] }), [...choose('Decisions', 'Delete'), { waitFor: '.ds-dialog' }]),
+    scene('scheduled-delete-done', data(), [...choose('Decisions', 'Delete'), confirmDelete, { waitFor: '.ds-scheduled__notices .ds-banner' }]),
+    scene('scheduled-delete-failed', data(), [...choose('Decisions', 'Delete'), confirmDelete, { waitFor: '.ds-banner--danger' }], { scheduledActions: { delete: { ok: false, reason: 'stillOn', running: false } } }),
+    scene('scheduled-pause-unconfirmed', data(), [...choose('Decisions', 'Pause'), { waitFor: '.ds-scheduled__notices .ds-banner' }], { scheduledActions: { pause: { ok: false, reason: 'unconfirmed', running: false } } }),
+    scene('scheduled-switched-on', data({ own: [{ ...ownTasks[0], switchedOn: true }, ...ownTasks.slice(1, 3)] }), [{ waitFor: '.ds-scheduled-row' }]),
+    scene('scheduled-switched-on-detail', data({ own: [{ ...ownTasks[0], switchedOn: true }] }), [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }], { scheduledTasks: { [`${ORG}|a`]: view() } }),
+    detail('scheduled-detail-unsaid', view({}, { connectors: undefined, repositories: undefined, cron: undefined, once: undefined }), [], 1500),
+    detail('scheduled-detail-words', view({}, { time: { form: null, blocked: null }, cron: '*/20 * * * *', connectors: ['Chat', 'Pages'], repositories: ['acme/handbook'] }), [], 1600),
+  ];
+  return [
+    ...actionScenes,
+    scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
+    problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
+    problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),
+    problemScene('waiting-problems-only', threeKinds, []),
+    actingScene('waiting-problems-actions'),
+    actingScene('waiting-problems-delete', [cardButton('Delete'), { waitFor: '.ds-dialog' }]),
+    actingScene('waiting-problems-error', [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], { scheduledActions: { resume: { ok: false, reason: 'changed', running: false } } }),
+    scene('scheduled-org-chart-nodes', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: '.ds-org-node' }, { wait: 500 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
+    scene('scheduled-paused-words', data(), [{ click: { selector: '.ds-scheduled-row__main', text: 'Post ideas' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }], { scheduledTasks: { [`${ORG}|d`]: view({}, ownTasks[3]) } }, 1300),
+    scene('scheduled-add-dialog', data(), openAdd),
+    scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
+    added('scheduled-add-card', addCard()),
+    added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
+    added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
+    added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),
+    scene('scheduled-org-chart', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { click: { selector: '.ds-org-node[data-node-id="engineering"] ~ button, [data-node-id="engineering"] + * button, button[aria-label="More about Max"]' } }, { wait: 300 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
+    scene('scheduled-list', data(), [openOthers], {}, 1200),
+    scene('scheduled-unread', data({ unreadable: 2, own: [own('n', 'x', { name: undefined, lastRun: run(10, 8) }), ...ownTasks.slice(0, 3)], otherOrgs: [{ org: 'BOLT', count: 1 }], gone: [null] }), [{ waitFor: '.ds-banner' }], {}, 1000),
+    scene('scheduled-record-unread', data({ recordUnread: true, canAdd: false, own: ownTasks.slice(0, 2) }), [{ waitFor: '.ds-banner' }]),
+    detail('scheduled-detail', view(), [], 1500),
+    detail(
+      'scheduled-detail-changed',
+      view({ matches: false, change: { token: 'token', instructions: { now: 'Read the channel and write to everyone in it.', approved: instructions }, when: { now: { cron: '30 9 * * 1-5', nextRun: at(11, 9, 30) }, approved: { cron: '30 8 * * 1-5' } }, connectors: { now: ['Chat', 'Mail'], approved: ['Chat'] } } }, { connectors: ['Chat', 'Mail'], cron: '30 9 * * 1-5', nextRun: at(11, 9, 30) }),
+      [],
+      1800,
+    ),
+    detail('scheduled-detail-unconfirmed', view({ runs: [] }, { lastRun: undefined, nextRun: at(10, 8, 30) }), [], 1300),
+    detail('scheduled-detail-no-runs', view({ runs: [] }, { lastRun: undefined, connectors: ['Chat'] }), [], 1400),
+    scene('scheduled-outside', data({ own: [] }), [{ waitFor: '.ds-scheduled-row' }]),
+    scene('scheduled-empty', data({ own: [], others: [] }), [{ waitFor: '.ds-empty' }]),
+    scene('scheduled-loading', data(), [{ waitFor: '.ds-scheduled__skeleton' }], { hang: { getScheduled: true } }),
+    scene('scheduled-failed', data({ reason: 'timeout', readAt: at(9, 18, 20), others: null, gone: ['Old weekly report'] }), [{ waitFor: '.ds-banner' }]),
+    scene('scheduled-unavailable', data({ reason: 'unavailable', account: null, own: [], others: null, readAt: null }), [{ waitFor: '.ds-empty' }]),
+    scene('scheduled-italian', data({ own: italian }), [{ waitFor: '.ds-scheduled-row' }], {}, 1100),
+  ];
 }
 
 export const sceneNames = (): string[] => buildScenes().map((s) => s.name);

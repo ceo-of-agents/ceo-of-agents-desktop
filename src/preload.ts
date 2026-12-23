@@ -8,7 +8,7 @@ const methods = [
   'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'updateClaude', 'getClaudeUpdate', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
   'applySettings',
   'getHealth', 'sync', 'getUiLanguage', 'setUiLanguage', 'getSettings', 'setSettings', 'getTips', 'dismissTip', 'setThreadRun', 'getModels', 'retryModels', 'openExternal',
-  'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'connectCatalog', 'addConnectorToClaudeAi', 'refreshConnectors', 'setClaudeAiConnectorOff', 'readDecision',
+  'retryPush', 'newSession', 'cleanUpIgnoredRules', 'stopLeftoverProcess', 'getPermissionRules', 'removeSavedRule', 'getAbout', 'getScheduled', 'getScheduledStored', 'getScheduledCounts', 'getScheduledTask', 'readScheduledForAdd', 'addScheduledTask', 'keepScheduledChange', 'pauseScheduledTask', 'resumeScheduledTask', 'setScheduledTime', 'deleteScheduledTask', 'dismissScheduledTask', 'dismissScheduledProblem', 'getDispatches', 'ackDispatches', 'getConnectors', 'addConnector', 'removeConnector', 'signInConnector', 'connectCatalog', 'addConnectorToClaudeAi', 'refreshConnectors', 'setClaudeAiConnectorOff', 'readDecision',
   'getChapters', 'estimateChapterBackfill', 'startChapterBackfill', 'pauseChapterBackfill', 'dismissChapterBackfill', 'resumeChapter',
   'setupData', 'installSetupPlugin', 'pickSetupFolder', 'startSetup', 'sendSetup', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',

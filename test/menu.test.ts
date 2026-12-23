@@ -137,4 +137,28 @@ describe('application menu', () => {
     on.click!();
     expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'reply-to-selection' });
   });
+
+  it('Scheduled is Cmd+Shift+S under Org Chart, only with the section on; no other item uses that key', () => {
+    type Item = { label?: string; accelerator?: string; click?: () => void };
+    for (const mac of [true, false]) {
+      const emit = vi.fn();
+      const tpl = buildMenuTemplate(emit, mac, false, () => undefined, false, true);
+      const items = tpl.find((m) => m.label === 'File')!.submenu as Item[];
+      const index = items.findIndex((i) => i.label === 'Scheduled');
+      expect(items[index - 1].label).toBe('Org Chart');
+      expect(items[index].accelerator).toBe('CmdOrCtrl+Shift+S');
+      items[index].click!();
+      expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'scheduled' });
+      const accelerators = tpl.flatMap((m) => (Array.isArray(m.submenu) ? (m.submenu as Item[]).map((i) => i.accelerator) : []));
+      expect(accelerators.filter((a) => a === 'CmdOrCtrl+Shift+S')).toHaveLength(1);
+    }
+  });
+
+  it('with the section off, as shipped, no item and no shortcut exist', () => {
+    for (const mac of [true, false]) {
+      const all = JSON.stringify(buildMenuTemplate(vi.fn(), mac));
+      expect(all).not.toContain('Scheduled');
+      expect(all).not.toContain('CmdOrCtrl+Shift+S');
+    }
+  });
 });

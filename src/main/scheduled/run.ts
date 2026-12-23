@@ -1,4 +1,4 @@
-// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list` or `get`) and hands back the
+// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list`, `get` or `update`) and hands back the
 // tool's own result, never the model's words. Same hardening as `chapters/run.ts`: a fresh temporary folder outside every hq,
 // no settings from any scope, nothing saved, CLAUDE.md files and auto memory off, the prompt on stdin.
 // Two barriers keep it to that one call:
@@ -21,6 +21,7 @@ import { withAskRules } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
+import { isUpdateBody, type UpdateBody } from './act';
 import { isTaskId, statusOf } from './parse';
 
 export const SCHEDULED_DEFAULT_MODEL = 'haiku';
@@ -30,23 +31,30 @@ export const MAX_STREAM = 8 * 1024 * 1024;
 export const MAX_RESULT = 1024 * 1024;
 const KILL_AFTER_MS = 5_000;
 
-export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string };
+export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'update'; id: string; body: UpdateBody };
 
 /** A cursor is an opaque token: printable ASCII with no space, so that nothing else can ride into the prompt. */
 export const isCursor = (v: unknown): v is string => typeof v === 'string' && /^[\x21-\x7e]{1,1000}$/.test(v);
 
 /** The tool input asked for. */
-export function callInput(call: ScheduledCall): Record<string, string> {
+export function callInput(call: ScheduledCall): Record<string, unknown> {
+  if (call.action === 'update') return { action: 'update', trigger_id: call.id, body: call.body };
   if (call.action === 'get') return { action: 'get', trigger_id: call.id };
   return call.cursor === undefined ? { action: 'list' } : { action: 'list', cursor: call.cursor };
 }
 
-/** Whether `input` is exactly the call asked for. An empty `body` object says nothing and is accepted. */
+/**
+ * Whether `input` is exactly the call asked for. An `update` takes its body as an object or as the same JSON text, and nothing
+ * else. For `list` and `get` an empty `body` object says nothing and is accepted.
+ */
 export function isAskedCall(input: unknown, call: ScheduledCall): boolean {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
   const { body, ...rest } = input as Record<string, unknown>;
-  if (body !== undefined && !isDeepStrictEqual(body, {})) return false;
-  return isDeepStrictEqual(rest, callInput(call));
+  const { body: asked, ...wanted } = callInput(call);
+  if (call.action === 'update') {
+    if (!(typeof body === 'string' ? body === JSON.stringify(asked) : isDeepStrictEqual(body, asked))) return false;
+  } else if (body !== undefined && !isDeepStrictEqual(body, {})) return false;
+  return isDeepStrictEqual(rest, wanted);
 }
 
 export function scheduledArgs(model: string, mcpConfigJson: string): string[] {
@@ -142,7 +150,8 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
   let tmp: string | null = null;
   const key = `scheduled:${randomUUID()}`;
   try {
-    if (call.action === 'get' ? !isTaskId(call.id) : call.cursor !== undefined && !isCursor(call.cursor)) return { ok: false, reason: 'other' };
+    if (call.action === 'list' ? call.cursor !== undefined && !isCursor(call.cursor) : !isTaskId(call.id)) return { ok: false, reason: 'other' };
+    if (call.action === 'update' && !isUpdateBody(call.body)) return { ok: false, reason: 'other' };
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return { ok: false, reason: 'unsafeFolder' };
     const cwd = (tmp = fs.mkdtempSync(path.join(base, 'coa-scheduled-')));

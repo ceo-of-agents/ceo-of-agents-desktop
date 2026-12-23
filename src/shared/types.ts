@@ -1,6 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -147,6 +148,8 @@ export interface OrgView {
   codePrefix: string;
   /** org.yaml cannot be read and no earlier good read is known (the panel says so; the chart shows the error plate). While an earlier good read is known, `departments` is that one, as in the chart. */
   orgUnreadable?: boolean;
+  /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
+  scheduledProblems: ScheduledProblem[];
 }
 
 // ---------- org chart ----------
@@ -861,6 +864,8 @@ export interface AboutInfo {
   /** framework_version in the org's org.yaml. */
   frameworkVersion: string | null;
   hqPath: string;
+  /** Whether the app has the Scheduled section (`SCHEDULED_SECTION`). */
+  scheduledSection: boolean;
 }
 
 /** Why a department's chats run under the MCP lock, from its agent file's `tools:` line. */
@@ -977,7 +982,7 @@ export type AppEvent =
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
-  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' | 'reply-to-selection' }
+  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'scheduled' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' | 'reply-to-selection' }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }
@@ -1001,6 +1006,8 @@ export type AppEvent =
   | { type: 'skills'; orgId: OrgId }
   /** `company/threads/` of the org changed on disk (a card was added, edited or removed): the renderer asks again with `getChapters`. */
   | { type: 'chapters'; orgId: OrgId }
+  /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
+  | { type: 'scheduled'; orgId: OrgId }
   /** A reading of the org's model list ended. */
   | { type: 'models'; orgId: OrgId; models: ModelListState }
   /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
@@ -1200,6 +1207,32 @@ export interface CoaApi {
   removeSavedRule(orgId: OrgId, rule: string): Promise<PermissionRules>;
   /** App, Claude Code, plugin and org versions of the org, for the About section. */
   getAbout(orgId: OrgId): Promise<AboutInfo>;
+  /** The Scheduled section's data. Reads the account's list when the last reading is old or `force` is set; never changes a task. */
+  getScheduled(orgId: OrgId, force?: boolean): Promise<ScheduledViewData>;
+  /** The same data from what the app already holds and the org's record: starts no process. */
+  getScheduledStored(orgId: OrgId): Promise<ScheduledViewData>;
+  /** Tasks that are on or paused per role id, from the org's record only. */
+  getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
+  /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
+  getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
+  /** Reads a task of the account before adding it to the org. Writes nothing. */
+  readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
+  /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */
+  addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult>;
+  /** Approves the task as it is now (`ScheduledChange.token`) and updates the record. Changes nothing on Claude. */
+  keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult>;
+  /** Turns the task off, on the user's press; confirmed only by reading it back. */
+  pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Turns it on again, only while it is what was approved. */
+  resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** A new time with no more runs than now; `seen` is the time the user was looking at. */
+  setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
+  /** Turns it off and, only once read back off, takes it off the list. */
+  deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Takes an ended task off the list; asks nothing of Claude. */
+  dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
+  dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */

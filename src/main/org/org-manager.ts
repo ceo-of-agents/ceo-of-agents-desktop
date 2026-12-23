@@ -24,8 +24,9 @@ import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addo
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
+import { remoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
-import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION } from '../config';
+import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
 import { OrgSession, threadKey } from './org-session';
 import type { GuardScope, RunningItem } from './run-guard';
@@ -50,7 +51,7 @@ import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
 import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
-import { countAsks } from '../../shared/waiting';
+import { countOnYou } from '../../shared/waiting';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
 import { readPeriodSummaries } from '../hq/period-summaries';
@@ -58,6 +59,11 @@ import { dict } from '../../shared/own';
 import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
+import { ScheduledTasks } from '../scheduled/service';
+import { orgTasksOf } from '../scheduled/record';
+import { readOrgFacts } from '../skills/org-facts';
+import { getClaudeAccount } from '../skills/account';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -139,6 +145,8 @@ export class OrgManager {
   private readonly tips: TipsService;
   /** The chapter backfill of each org (made when first asked for; its store is read then). */
   private readonly backfills = new Map<OrgId, ChapterBackfill>();
+  /** The user's cloud scheduled tasks; starts no process while the section is off. */
+  private readonly scheduled: ScheduledTasks;
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -166,6 +174,38 @@ export class OrgManager {
         return runModelList({ spawn, claudePath, cwd: e.path });
       },
       changed: (orgId, models) => d.emit({ type: 'models', orgId, models }),
+    });
+    this.scheduled = new ScheduledTasks({
+      dataDir: d.dataDir,
+      broker: d.broker,
+      serverScript: d.serverScript,
+      nodePath: d.nodePath,
+      claudePath: () => this.claudeBinary(),
+      model: () => DEV.model,
+      hqPaths: () => this.registry.list().map((e) => e.path),
+      spawn: (orgId) => (d.ledger ? trackedSpawner(d.ledger, spawnProcess, { orgId, hqPath: this.hqPathOf(orgId) }) : spawnProcess),
+      account: async () => {
+        const claudePath = this.claudeBinary();
+        if (claudePath) return getClaudeAccount({ claudePath });
+        return { signedOut: this.prereq?.signedIn === false, email: null };
+      },
+      orgTasks: (orgId) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        return hq === null ? { whole: false, refs: [] } : orgTasksOf(hq, facts?.ok ? facts.facts.departments : []);
+      },
+      org: (orgId) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, departments: facts.facts.departments } : null;
+      },
+      orgs: () => this.registry.list().map((e) => e.id),
+      orgName: (orgId) => this.orgName(orgId),
+      remoteUrls: (hq) => remoteUrls(hq),
+      onProblems: (orgId) => {
+        this.emitOrgs();
+        this.emitView(orgId);
+      },
     });
   }
 
@@ -250,7 +290,7 @@ export class OrgManager {
         path: e.path,
         name: hq.org.name || path.basename(e.path),
         cosName: hq.org.cosName,
-        waitingCount: countAsks(hq.waiting),
+        waitingCount: countOnYou(hq.waiting, this.scheduled.problems(e.id)),
         lastOpened: e.lastOpened,
         available,
         iconStamp: orgIconStamp(e.path),
@@ -290,7 +330,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -332,6 +372,7 @@ export class OrgManager {
       const pulled = await pullOnOpen(e.path);
       if (pulled.ok) r.lastSyncAt = new Date().toISOString();
       await this.refreshPrereqs(orgId);
+      if (SCHEDULED_SECTION) void this.scheduled.openOrg(orgId).catch(() => undefined);
       await this.refreshHealth(orgId, true);
       this.emitView(orgId);
     })();
@@ -414,6 +455,10 @@ export class OrgManager {
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
+      if (what === 'scheduled') {
+        this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
+        this.scheduled.recordChanged(orgId);
+      }
       if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
       if (what === 'org') void this.refreshPrereqs(orgId);
       if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
@@ -925,6 +970,69 @@ export class OrgManager {
       // no readable org.yaml: unknown
     }
     return buildAbout({ appVersion, prereq: this.prereq, plugin: this.rt.get(orgId)?.plugin ?? null, frameworkVersion, hqPath });
+  }
+
+  /** What the Scheduled section shows for the org (see `scheduled/service.ts`). */
+  getScheduled(orgId: OrgId, force: boolean): Promise<ScheduledViewData> {
+    return this.scheduledFor(orgId).openSection(orgId, { force });
+  }
+
+  getScheduledStored(orgId: OrgId): ScheduledViewData {
+    return this.scheduledFor(orgId).stored(orgId);
+  }
+
+  getScheduledCounts(orgId: OrgId): Record<string, number> {
+    return this.scheduledFor(orgId).counts(orgId);
+  }
+
+  getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult> {
+    return this.scheduledFor(orgId).detail(orgId, id);
+  }
+
+  readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead> {
+    return this.scheduledFor(orgId).readForAdd(orgId, source);
+  }
+
+  addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult> {
+    return this.scheduledFor(orgId).add(orgId, input);
+  }
+
+  keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult> {
+    return this.scheduledFor(orgId).keepChange(orgId, input);
+  }
+
+  /** The action may come from a problem card: an open Scheduled view reads again. */
+  private acted<T>(orgId: OrgId, work: Promise<T>): Promise<T> {
+    return work.finally(() => this.d.emit({ type: 'scheduled', orgId }));
+  }
+
+  pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).pause(orgId, input));
+  }
+
+  resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).resume(orgId, input));
+  }
+
+  setScheduledTime(orgId: OrgId, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).setTime(orgId, input));
+  }
+
+  deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).remove(orgId, input));
+  }
+
+  dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
+  }
+
+  dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {
+    return this.scheduledFor(orgId).dismiss(orgId, input);
+  }
+
+  private scheduledFor(orgId: OrgId): ScheduledTasks {
+    if (!this.registry.get(orgId)) throw new Error('Unknown org.');
+    return this.scheduled;
   }
 
   getDispatches(orgId: OrgId): Dispatch[] {

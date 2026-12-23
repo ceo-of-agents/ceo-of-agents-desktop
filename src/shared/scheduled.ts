@@ -1,6 +1,7 @@
-// The user's cloud scheduled tasks as the app reads them (`src/main/scheduled/`). Types only: what the renderer will need.
+// The user's cloud scheduled tasks as the app reads them (`src/main/scheduled/`). Types only: what the renderer needs.
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
+import type { ScheduleForm } from './scheduled-form';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -17,6 +18,8 @@ export interface ScheduledTask {
   instructions?: string;
   /** The instructions were longer than the cap. */
   instructionsCut?: boolean;
+  /** SHA-256 of the whole instructions as they came, before cleaning and capping. Never sent to the renderer. */
+  instructionsHash?: string;
   /** A repeating run: the expression as written. */
   cron?: string;
   /** A single run: RFC 3339. */
@@ -28,13 +31,15 @@ export interface ScheduledTask {
   lastRun?: ScheduledRun;
   /** Undefined when the answer does not say; empty when it says there are none. */
   connectors?: string[];
+  /** SHA-256 of the connectors' names with their addresses; undefined when an address is not given. Never sent to the renderer. */
+  connectorsHash?: string;
   repositories?: string[];
   endedReason?: string;
   kind?: string;
 }
 
-/** A task as a list keeps it: a SHA-256 fingerprint stands for the instructions. */
-export type ScheduledTaskSummary = Omit<ScheduledTask, 'instructions' | 'instructionsCut'> & { instructionsHash?: string };
+/** A task as a list keeps it: SHA-256 fingerprints stand for the instructions (`textHash`: of the text as shown, trimmed). */
+export type ScheduledTaskSummary = Omit<ScheduledTask, 'instructions' | 'instructionsCut'> & { textHash?: string };
 
 export type ScheduledFailure =
   /** The section is switched off: no process was started. */
@@ -53,16 +58,202 @@ export type ScheduledFailure =
   | 'unsafeFolder'
   | 'other';
 
-export interface ScheduledList {
-  tasks: ScheduledTaskSummary[];
-  /** Entries of the answer that could not be read as a task. */
-  unreadable: number;
+/** A task an org's record names as its own. */
+export interface OrgTaskRef {
+  id: string;
+  /** A department id, or the chief of staff's. */
+  owner: string;
+  name?: string;
+  cron?: string;
+  once?: string;
+  /** When it runs, in the record's words. */
+  when?: string;
+}
+
+/** A task as the renderer gets it in a list: no instructions, no fingerprint. */
+export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash'>;
+
+export type ScheduledOwnTask = ScheduledTaskFacts & {
+  owner: string;
+  /** When these facts were read (ISO); null when they come from the org's record only. */
+  readAt: string | null;
+  /** The last attempt to read this task failed: the facts are older ones. */
+  stale?: true;
+  /** The record's words for when it runs; only when `cron` and `once` are not known. */
+  when?: string;
+  /** It was on, is now off, and neither the app nor the record turned it off. */
+  pausedOnClaude?: true;
+  /** Deleted in the app, and found on again. */
+  switchedOn?: true;
+  /** The time form; only for a task that was read and has a time, with the section on. */
+  time?: ScheduledTimeInfo;
+};
+
+export interface ScheduledTimeInfo {
+  /** The form filled in with the task's time; null when it is not one of the form's shapes or cannot be told. */
+  form: ScheduleForm | null;
+  /** Why the time cannot be changed here; null when it can be tried. */
+  blocked: 'closedOrg' | 'ended' | 'builtIn' | 'otherAccount' | 'zoneUnknown' | null;
+}
+
+/** Why an action of the app on a task did not happen, or cannot be said to have. */
+export type ScheduledActionError =
+  /** The section is off. */
+  | 'off'
+  | 'closedOrg'
+  /** Not a task of the org. */
+  | 'notFound'
+  /** Made by Claude itself. */
+  | 'builtIn'
+  /** Approved on another account. */
+  | 'otherAccount'
+  /** Who is signed in is not known, or changed meanwhile. */
+  | 'account'
+  | 'readFailed'
+  /** The task is not the one approved, or the time is no longer the one seen. */
+  | 'changed'
+  /** It cannot be compared with what was approved. */
+  | 'notComparable'
+  | 'past'
+  | 'ended'
+  | 'notEnded'
+  | 'badTime'
+  /** More runs than now: that needs a new approval. */
+  | 'moreRuns'
+  | 'zoneUnknown'
+  /** Read back: nothing changed. */
+  | 'notChanged'
+  /** Delete: read back, still on. */
+  | 'stillOn'
+  /** Could not be read back: check on Claude. */
+  | 'unconfirmed'
+  | 'writeFailed';
+
+/** `running`: the last reading found a run in progress. `recordSaved`: false when the org's record could not be brought up to date. */
+export type ScheduledActionResult = { ok: true; running: boolean; recordSaved: boolean } | { ok: false; reason: ScheduledActionError; running: boolean };
+
+export interface ScheduledTimeInput {
+  id: string;
+  schedule: ScheduleForm;
+  /** The time the user was looking at. */
+  seen: { cron?: string; once?: string };
+}
+
+export interface ScheduledViewData {
+  /** The signed-in account's email, read at this call; null when not known. */
+  account: string | null;
+  /** The tasks the org's record names, without the ones in `gone`. */
+  own: ScheduledOwnTask[];
+  /** The account's other tasks; null when they are not known (never an empty list). */
+  others: ScheduledTaskFacts[] | null;
   /** When the tasks were read (ISO); null when there is no reading. */
   readAt: string | null;
-  /** False when the list may not be whole, or the last attempt to read it failed. */
-  complete: boolean;
   /** Why the last attempt did not give a whole list; null when it did. */
   reason: ScheduledFailure | null;
+  /** Entries of the list that could not be read as a task. */
+  unreadable: number;
+  /** Names of the org's tasks that are no longer on the account; null for one with no name. */
+  gone: (string | null)[];
+  /** Listed tasks of other orgs of the app, which `others` leaves out. */
+  otherOrgs: { org: string; count: number }[];
+  /** Some of the org's tasks were approved on another account: they are not read. */
+  otherAccount: boolean;
+  /** A task can be added: the record is whole, the org is open and the section is on. */
+  canAdd: boolean;
+  /** The org's record could not be read whole. */
+  recordUnread: boolean;
+  /** Resume and a new time are possible: the org is open and the section is on. Pause and delete do not need it. */
+  canChange: boolean;
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
+
+/** What differs from what the user approved. A field is there only when both sides are known and differ. */
+export interface ScheduledChange {
+  /** What `keepScheduledChange` takes; null when there is nothing whole to approve. */
+  token: string | null;
+  instructions?: { now: string | null; approved: string | null };
+  when?: { now: { cron?: string; once?: string; nextRun?: string }; approved: { cron?: string; once?: string } };
+  /** `address`: the same names, another address behind one of them. */
+  connectors?: { now: string[]; approved: string[]; address?: true };
+  repositories?: { now: string[]; approved: string[] };
+}
+
+/** One of the org's tasks, with what was approved. */
+export interface ScheduledTaskView {
+  task: ScheduledOwnTask;
+  runs: ScheduledRun[];
+  approvedOn?: string;
+  approvedAccount: 'same' | 'other' | 'unknown';
+  /** What the record states; a value it does not know is left out. */
+  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
+  /** The record's text, only when it is the approved one (or the app never approved this task). */
+  instructions?: string;
+  /** Null: cannot be compared. */
+  matches: boolean | null;
+  change?: ScheduledChange;
+  /** See `ScheduledViewData.canChange`. */
+  canChange: boolean;
+}
+
+export type ScheduledTaskViewResult = { ok: true; detail: ScheduledTaskView } | { ok: false; reason: ScheduledFailure };
+
+export const SCHEDULED_PROBLEM_KINDS = ['switchedOn', 'changed', 'paused', 'failed'] as const;
+export type ScheduledProblemKind = (typeof SCHEDULED_PROBLEM_KINDS)[number];
+
+/** A problem of one of the org's tasks, shown in "Waiting on you". The app makes it from the last reading: the hq does not hold it. */
+export interface ScheduledProblem {
+  taskId: string;
+  kind: ScheduledProblemKind;
+  /** Which switching on, change, pause or failure it is: a dismissal hides this one only. */
+  key: string;
+  /** A department id, or the chief of staff's. */
+  owner: string;
+  name?: string;
+  /** The failed run on claude.ai. */
+  runUrl?: string;
+  /** What the card offers to do; only what can work now. `pause`: a third failure in a row or later. */
+  action?: 'resume' | 'pause' | 'delete';
+  /** With `delete`: the last reading found a run in progress. */
+  running?: true;
+}
+
+/** What names one problem: a dismissal carries it back. */
+export type ScheduledProblemRef = Pick<ScheduledProblem, 'taskId' | 'kind' | 'key'>;
+
+export type AddError =
+  | 'changed'
+  | 'closedOrg'
+  | 'recordUnread'
+  | 'exists'
+  | 'otherOrg'
+  | 'orgRepo'
+  | 'builtIn'
+  | 'cut'
+  | 'noInstructions'
+  | 'readFailed'
+  | 'badOwner'
+  | 'writeFailed';
+
+/** A task read before adding it: what the user sees and approves. */
+export interface ScheduledAddCard {
+  token: string;
+  task: ScheduledTaskFacts;
+  instructions: string;
+  account: string | null;
+  /** It works on the org's own repository. */
+  orgRepo: boolean;
+}
+
+export type ScheduledAddSource = { id: string } | { link: string };
+
+export type ScheduledAddRead =
+  | { kind: 'card'; card: ScheduledAddCard }
+  | { kind: 'own'; id: string }
+  | { kind: 'notLink' }
+  | { kind: 'notFound'; account: string | null }
+  | { kind: 'otherOrg'; org: string }
+  | { kind: 'failed'; reason: ScheduledFailure }
+  | { kind: 'refused'; error: AddError };
+
+export type ScheduledWriteResult = { ok: true } | { ok: false; error: AddError };

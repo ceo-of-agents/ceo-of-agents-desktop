@@ -1,8 +1,9 @@
 // The raw result text of a `RemoteTrigger` `list` or `get` as typed data. Pure: no I/O.
 // The exact JSON shape is not documented: the plausible forms are accepted, unknown fields are ignored, a missing fact stays
 // undefined, and an answer that cannot be read is a failure, never an empty list.
-import { line, MAX_INSTRUCTIONS, moment, multiline, repositoryName } from '../../shared/remote-trigger';
+import { line, MAX_INSTRUCTIONS, moment, multilineShown, repositoryName } from '../../shared/remote-trigger';
 import type { ScheduledRun, ScheduledTask } from '../../shared/scheduled';
+import { fingerprint } from './store';
 
 const MAX_NAME = 200;
 const MAX_ID = 100;
@@ -23,7 +24,8 @@ export const isTaskId = (v: unknown): v is string => typeof v === 'string' && v.
 const time = (v: unknown): string | undefined => (typeof v === 'string' && moment(v) ? v.trim() : undefined);
 const first = <T>(...values: Array<T | undefined>): T | undefined => values.find((v) => v !== undefined);
 
-function claudeUrl(v: unknown): string | undefined {
+/** Only an https address on claude.ai. */
+export function claudeUrl(v: unknown): string | undefined {
   if (typeof v !== 'string' || v.length > MAX_URL) return undefined;
   try {
     const u = new URL(v);
@@ -59,13 +61,26 @@ function connectorNames(v: unknown): string[] | undefined {
   });
 }
 
+/** A fingerprint of names with their addresses, so that one connector swapped for another under its name shows. No address is kept. */
+function connectorsHash(v: unknown): string | undefined {
+  if (!Array.isArray(v) || v.length === 0) return undefined;
+  const pairs = v.slice(0, MAX_ITEMS).map((entry) => {
+    const c = obj(entry);
+    const address = first(...[c.url, c.connector_uuid].map((a) => (typeof a === 'string' && a ? a : undefined)));
+    return address === undefined ? undefined : JSON.stringify([typeof c.name === 'string' ? c.name : '', address]);
+  });
+  // One entry with no address: nothing to compare.
+  return pairs.includes(undefined) ? undefined : fingerprint(pairs.sort().join('\n'));
+}
+
 function repositoriesOf(context: Obj): string[] | undefined {
   if (!Array.isArray(context.sources)) return undefined;
   const urls = context.sources.map((s) => obj(obj(s).git_repository).url).filter((u): u is string => typeof u === 'string');
   return urls.slice(0, MAX_ITEMS).map((u) => line(repositoryName(u), MAX_ITEM).text);
 }
 
-function instructionsOf(task: Obj, ccr: Obj): { text: string; cut: boolean } | undefined {
+/** The text as shown, and the fingerprint of the whole text as it came: a change that does not show still counts. */
+function instructionsOf(task: Obj, ccr: Obj): { text: string; cut: boolean; hash: string } | undefined {
   const parts: string[] = [];
   for (const event of arr(ccr.events)) {
     const content = obj(obj(obj(event).data).message).content;
@@ -74,7 +89,9 @@ function instructionsOf(task: Obj, ccr: Obj): { text: string; cut: boolean } | u
   }
   const plain = [task.instructions, task.prompt].find((v): v is string => typeof v === 'string');
   if (parts.length === 0 && plain !== undefined) parts.push(plain);
-  return parts.length > 0 ? multiline(parts.join('\n\n'), MAX_INSTRUCTIONS) : undefined;
+  if (parts.length === 0) return undefined;
+  const whole = parts.join('\n\n');
+  return { ...multilineShown(whole, MAX_INSTRUCTIONS), hash: fingerprint(whole) };
 }
 
 /** One task, or null when it has no usable id. */
@@ -92,6 +109,7 @@ function taskOf(v: unknown): ScheduledTask | null {
     name: oneLine(v.name, MAX_NAME),
     instructions: instructions?.text,
     instructionsCut: instructions?.cut || undefined,
+    instructionsHash: instructions?.hash,
     cron: first(oneLine(v.cron_expression, MAX_ITEM), oneLine(schedule.cron_expression, MAX_ITEM)),
     once: first(time(v.run_once_at), time(schedule.run_once_at)),
     enabled,
@@ -99,6 +117,7 @@ function taskOf(v: unknown): ScheduledTask | null {
     nextRun: enabled === true ? time(v.next_run_at) : undefined,
     lastRun: lastRun(v),
     connectors: first(connectorNames(v.mcp_connections), connectorNames(ccr.mcp_connections)),
+    connectorsHash: connectorsHash(Array.isArray(v.mcp_connections) ? v.mcp_connections : ccr.mcp_connections),
     repositories: repositoriesOf(context),
     endedReason: oneLine(v.ended_reason, MAX_WORD),
     kind: oneLine(v.created_kind, MAX_WORD),
