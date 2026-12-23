@@ -1,16 +1,16 @@
-// One of the org's tasks, opened inside the Scheduled view. Read only but for "Keep the change", which approves the task as
-// it is now. Every text of the task is data: plain text, never markdown or a link of its own.
-import { useEffect, useRef, useState } from 'react';
+// One of the org's tasks, opened inside the Scheduled view. "Keep the change" approves the task as it is now; the actions
+// on the task itself are the view's (`scheduled-actions.tsx`). Every text of the task is data: plain text, never markdown or a link of its own.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Banner, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton } from '@ceo-of-agents/design-system';
 import type { AddError, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
 import { hasEnded } from '../shared/scheduled-rules';
-import { frequencyOf } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
 import { approvedText, changeRows, runLines, whatGroups, type ChangeRow } from './scheduled-detail-logic';
-import { laterRunsMissing, nameOf, nextText, staleText } from './scheduled-logic';
+import type { Available } from './scheduled-actions';
+import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
 
 const RUNS_SHOWN = 10;
 
@@ -47,10 +47,20 @@ interface Props {
   onStatus(text: string): void;
   /** A change was kept: the list is out of date. */
   onKept(): void;
+  can: Available;
+  /** An action on this task is under way. */
+  busy: boolean;
+  /** What the last action on this task left to say. */
+  notice: ReactNode;
+  onPause(): void;
+  onResume(): void;
+  onEdit(): void;
+  onDelete(): void;
+  onRemove(): void;
 }
 
 /** Mounted per task, so a late answer for another one (or another org) is dropped. */
-export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept }: Props) {
+export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove }: Props) {
   const [result, setResult] = useState<ScheduledTaskViewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -124,7 +134,8 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const locale = intlLocale();
   const detail = result?.ok ? result.detail : last.current?.detail;
   const task = detail?.task ?? listed;
-  const next = current && task.readAt !== null && !task.stale && !hasEnded(task, now) ? nextText(task, now, locale) : undefined;
+  // A task that is off has no next run, also while the detail is being read again.
+  const next = current && listed.enabled !== false && task.readAt !== null && !task.stale && !hasEnded(task, now) ? nextText(task, now, locale) : undefined;
   const changes = detail?.change ? changeRows(detail.change, now, locale) : [];
   const token = detail?.change?.token ?? null;
   const runs = detail && task.readAt !== null ? runLines(detail, now, locale) : null;
@@ -140,11 +151,29 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         owner={{ name: owner, ...(avatar ? { avatar } : {}) }}
         ownerLine={t('scheduled.detail.owner', { owner })}
         ownerNote={t('scheduled.plan.ownerDoes')}
-        frequency={frequencyOf(task, now, locale) ?? task.when ?? ''}
+        frequency={whenLabel(task, now, locale) ?? task.when ?? ''}
         nextRun={next}
-        more={{ label: t('scheduled.more'), items: [{ id: 'open', label: t('scheduled.openOnClaude'), onSelect: onOpenClaude }] }}
+        // The same id for Pause and Resume: the button stays, and so does focus on it.
+        actions={[
+          ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting }] : []),
+          ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : onEdit }] : []),
+        ]}
+        more={{
+          label: t('scheduled.more'),
+          items: [
+            { id: 'open', label: t('scheduled.openOnClaude'), onSelect: onOpenClaude },
+            ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled: acting || undefined, onSelect: onDelete }] : []),
+            ...(can.remove ? [{ id: 'remove', label: t('scheduled.sure.remove'), description: t('scheduled.ended.stays'), disabled: acting || undefined, onSelect: onRemove }] : []),
+          ],
+        }}
         problem={
           <>
+            {notice}
+            {listed.switchedOn && (
+              <Banner actionLabel={t('scheduled.delete.action')} onAction={onDelete}>
+                {t('scheduled.result.switchedOn')}
+              </Banner>
+            )}
             {!result && !detail && (
               <SkeletonGroup label={t('scheduled.loading')}>
                 <Skeleton variant="title" width="40%" />
@@ -159,7 +188,17 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
             {error && <Banner tone="danger">{error}</Banner>}
             {changes.length > 0 && (
               <Banner
-                {...(token ? { actionLabel: t('scheduled.keepChange'), onAction: () => void keep(token), actionBusy: busy } : {})}
+                // "Pause" is there also when the change cannot be kept.
+                {...(token
+                  ? {
+                      actionLabel: t('scheduled.keepChange'),
+                      onAction: () => void keep(token),
+                      actionBusy: busy,
+                      ...(can.pause ? { secondaryLabel: t('scheduled.pause'), onSecondary: onPause, secondaryBusy: acting } : {}),
+                    }
+                  : can.pause
+                    ? { actionLabel: t('scheduled.pause'), onAction: onPause, actionBusy: acting }
+                    : {})}
                 details={<FactList items={changes.map(changeFact)} />}
               >
                 {t('scheduled.changedOutside')}

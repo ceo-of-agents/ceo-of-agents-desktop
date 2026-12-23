@@ -122,7 +122,7 @@ describe('switched off', () => {
     record = own('a');
     play({ result: page([one('a')]) });
     const service = make({ enabled: undefined });
-    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false });
+    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false });
     await service.openOrg('ACME');
     expect(await service.read('ACME', 'a')).toEqual({ task: null, reason: 'off' });
     expect(spawned).toBe(0);
@@ -670,7 +670,7 @@ title: Task trig_a
 task_id: trig_a
 owner: cos
 status: "on"
-when: cron 0 7 * * * (time zone not known)
+when: "As written on Claude: 0 7 * * *"
 timezone: ${localTimeZone()}
 reads: see the instructions
 updates: see the instructions
@@ -827,7 +827,7 @@ describe('what changed since it was approved', () => {
     expect(await service.keepChange('ACME', { id: 'trig_a', token: detail.change!.token! })).toEqual({ ok: true });
     expect(await detailOf(service, 'trig_a')).toMatchObject({ matches: true });
     const text = fs.readFileSync(recordPath('task-trig-a'), 'utf8');
-    expect(text).toContain('when: cron 0 9 * * * (time zone not known)');
+    expect(text).toContain('when: "As written on Claude: 0 9 * * *"');
     expect(text).toContain('instructions_version: 1');
     expect(text).toContain('approval: approved in the app');
   });

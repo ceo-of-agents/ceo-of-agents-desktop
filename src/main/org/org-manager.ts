@@ -63,7 +63,7 @@ import { ScheduledTasks } from '../scheduled/service';
 import { orgTasksOf } from '../scheduled/record';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
-import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -992,6 +992,26 @@ export class OrgManager {
 
   keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult> {
     return this.scheduledFor(orgId).keepChange(orgId, input);
+  }
+
+  pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.scheduledFor(orgId).pause(orgId, input);
+  }
+
+  resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.scheduledFor(orgId).resume(orgId, input);
+  }
+
+  setScheduledTime(orgId: OrgId, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
+    return this.scheduledFor(orgId).setTime(orgId, input);
+  }
+
+  deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.scheduledFor(orgId).remove(orgId, input);
+  }
+
+  dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.scheduledFor(orgId).dismissEnded(orgId, input);
   }
 
   private scheduledFor(orgId: OrgId): ScheduledTasks {

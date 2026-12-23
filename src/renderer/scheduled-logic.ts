@@ -3,7 +3,7 @@
 import { formatDayMonth, formatDayMonthTime, formatTime } from '../shared/format';
 import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledViewData } from '../shared/scheduled';
 import { byClaude, hasEnded, LATE_MS, outcomeOf } from '../shared/scheduled-rules';
-import { frequencyOf, parseCron, planned, sameDay, time, whenText } from '../shared/scheduled-when';
+import { frequencyOf, parseCron, planned, sameDay, time, timeless, whenText } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
 
 export { byClaude, frequencyOf, whenText };
@@ -11,11 +11,23 @@ export { byClaude, frequencyOf, whenText };
 /** A task with no name says so; its id is never shown. */
 export const nameOf = (task: { name?: string | null }): string => task.name ?? t('scheduled.noName');
 
+/**
+ * When it runs, for a row and the head of the detail. A time that the words cannot say, or say with no time, shows what is
+ * written on Claude too. Undefined when the task has no schedule to show.
+ */
+export function whenLabel(task: ScheduledTaskFacts, now: Date, locale: string): string | undefined {
+  const words = frequencyOf(task, now, locale);
+  if (task.cron === undefined) return words;
+  const written = t('scheduled.diff.expression', { expression: task.cron });
+  if (words === undefined) return written;
+  return timeless(words) ? `${words}, ${written}` : words;
+}
+
 // ---------- the last run ----------
 
 export interface ResultMark {
   text: string;
-  tone: 'failed' | 'stopped' | 'unknown';
+  tone: 'failed' | 'stopped' | 'unknown' | 'action';
 }
 
 /** A task that is on had at least two planned times since its last run. The zone of the expression is not established: the smaller count holds. */
@@ -32,7 +44,9 @@ export const staleText = (task: ScheduledTaskFacts, now: Date, locale: string): 
 };
 
 /** What the last run gave, without its report; null when there is nothing to say. */
-export function resultOf(task: ScheduledTaskFacts & { readAt: string | null }, now: Date, locale: string = intlLocale()): ResultMark | null {
+export function resultOf(task: ScheduledTaskFacts & { readAt: string | null; switchedOn?: true }, now: Date, locale: string = intlLocale()): ResultMark | null {
+  // A deleted task that is on again says that, in place of its last result.
+  if (task.switchedOn) return { text: t('scheduled.result.switchedOn'), tone: 'action' };
   const mark = lastResult(task, now, locale);
   if (mark?.tone !== 'failed' && laterRunsMissing(task, now)) return { text: staleText(task, now, locale), tone: 'unknown' };
   return mark;
@@ -111,7 +125,7 @@ function ownRow(task: ScheduledOwnTask, current: boolean, now: Date, locale: str
     id: task.id,
     name: task.name,
     owner: task.owner,
-    frequency: frequencyOf(task, now, locale) ?? task.when,
+    frequency: whenLabel(task, now, locale) ?? task.when,
     next: current && !task.stale ? nextText(task, now, locale) : undefined,
     result: resultOf(task, now, locale),
     task,
@@ -142,7 +156,7 @@ export function otherRows(tasks: ScheduledTaskFacts[], current: boolean, now: Da
       return named<OtherRow>({
         id: task.id,
         name: task.name,
-        frequency: frequencyOf(task, now, locale),
+        frequency: whenLabel(task, now, locale),
         next: current ? nextText(task, now, locale) : undefined,
         lastRun: missing ? staleText(task, now, locale) : Number.isNaN(last) ? undefined : t('scheduled.lastRun', { when: whenText(new Date(last), now, locale) }),
         laterMissing: missing || undefined,

@@ -1,7 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
-import type { ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -1219,6 +1219,16 @@ export interface CoaApi {
   addScheduledTask(orgId: OrgId, input: { id: string; token: string; owner: string }): Promise<ScheduledWriteResult>;
   /** Approves the task as it is now (`ScheduledChange.token`) and updates the record. Changes nothing on Claude. */
   keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult>;
+  /** Turns the task off, on the user's press; confirmed only by reading it back. */
+  pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Turns it on again, only while it is what was approved. */
+  resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** A new time with no more runs than now; `seen` is the time the user was looking at. */
+  setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
+  /** Turns it off and, only once read back off, takes it off the list. */
+  deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Takes an ended task off the list; asks nothing of Claude. */
+  dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */
   getConnectors(orgId: OrgId): Promise<ConnectorsInfo>;
   /** Adds an MCP server at local scope (`claude mcp add --scope local`, in the org folder), then restarts the org's chats. Never writes into the org folder. */

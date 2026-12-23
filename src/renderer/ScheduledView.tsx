@@ -1,18 +1,20 @@
 // The Scheduled view in place of the thread: the user's cloud scheduled tasks. The design system draws it; this file reads
 // the data when the view opens (and on "Check now", and from what the app already holds when the org's record changes) and
-// maps `scheduledState` to the package's props. A row of the org opens its detail; any other only opens Claude. The view is
-// mounted per org, so a late answer for another org or a closed view is dropped.
+// maps `scheduledState` to the package's props. A row of the org opens its detail and offers its actions
+// (`scheduled-actions.tsx`); any other only opens Claude. The view is mounted per org, so a late answer for another org or a closed view is dropped.
 import { useEffect, useRef, useState } from 'react';
-import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
+import { Banner, ConfirmDialog, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
 import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
 import { t, tn } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
+import { availableFor, runningNow, TaskNoticeBanner, useScheduledActions } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
 /** Claude's page of the user's scheduled tasks. A task's own page has no established address. To be checked by hand. */
@@ -23,9 +25,13 @@ const ENDED_SHOWN = 3;
 const SEARCH_FROM = 10;
 
 const openClaude = () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL);
-const moreMenu = () => ({ label: t('scheduled.more'), items: [{ id: 'open', label: t('scheduled.openOnClaude'), onSelect: openClaude }] });
+const openItem = () => ({ id: 'open', label: t('scheduled.openOnClaude'), onSelect: openClaude });
+const moreMenu = () => ({ label: t('scheduled.more'), items: [openItem()] });
 /** A reading that did not even reach the app: what was shown stays, as a failed reading. */
-const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, ...old, reason: 'other' });
+const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, ...old, reason: 'other' });
+
+/** `from`: not before the list is another than this one. */
+type FocusOn = ({ row: string; button: string } | { ended: true } | { heading: true }) & { from?: ScheduledViewData | null };
 
 interface Props {
   orgId: OrgId;
@@ -61,6 +67,14 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const [assigning, setAssigning] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<{ id: string; text: string; retry: boolean } | null>(null);
   const assignBusy = useRef(false);
+  /** The task whose delete is being confirmed. */
+  const [deleting, setDeleting] = useState<{ id: string; name: string; running: boolean } | null>(null);
+  /** The name of the task just deleted: its banner stays until closed. */
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const [editing, setEditing] = useState<TimeTarget | null>(null);
+  /** Where focus goes once the list shows the outcome of an action. */
+  const [focusOn, setFocusOn] = useState<FocusOn | null>(null);
+  const deletedBanner = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const reading = useRef(false);
   const alive = useRef(true);
@@ -72,15 +86,15 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const again = useRef(false);
 
   /** What the app already holds, with the record as it is now. Starts no process. */
-  const readStored = () => {
+  const readStored = (): Promise<void> => {
     if (reading.current) {
       again.current = true;
-      return;
+      return Promise.resolve();
     }
-    if (last.current?.reason === 'notSignedIn' || last.current?.reason === 'unavailable') return;
+    if (last.current?.reason === 'notSignedIn' || last.current?.reason === 'unavailable') return Promise.resolve();
     const { read: after } = latest.current;
     const mine = ++latest.current.stored;
-    api()
+    return api()
       .getScheduledStored(orgId)
       .then((next) => {
         if (!alive.current || after !== latest.current.read || mine !== latest.current.stored) return;
@@ -89,9 +103,39 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       .catch(() => undefined);
   };
 
+  const actions = useScheduledActions({
+    orgId,
+    alive,
+    refresh: async () => {
+      await readStored();
+      // The opened task is read again too.
+      if (alive.current) setVersion((n) => n + 1);
+    },
+    say: setStatus,
+    onChanged: (id) => setOpenId(id),
+    onDeleted: (_id, name) => {
+      setOpenId(null);
+      setDeleted(name);
+    },
+    onRemoved: (id) => {
+      setOpenId(null);
+      // The next row, else the heading above: the one of Ended while it has rows.
+      const list = endedBefore.current;
+      const at = list.indexOf(id);
+      const next = list[at + 1];
+      setFocusOn(next ? { row: next, button: '.ds-scheduled-row__main' } : list.length > 1 ? { ended: true } : { heading: true });
+    },
+  });
+  /** The ended rows as they were when "Remove from this list" was pressed. */
+  const endedBefore = useRef<string[]>([]);
+  /** Stands for a task in the page, to give a row the focus: the id itself is never put there. */
+  const rowKeys = useRef(new Map<string, string>());
+  const rowKey = (id: string): string => rowKeys.current.get(id) ?? rowKeys.current.set(id, `row-${rowKeys.current.size}`).get(id)!;
+
   const read = (force: boolean) => {
     if (reading.current) return;
     reading.current = true;
+    if (force) actions.clear();
     latest.current.read++;
     setBusy(true);
     setStatus('');
@@ -189,22 +233,104 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     wasOpen.current = !!opened;
   }, [opened]);
 
-  const ownRow = (r: OwnRow) => (
-    <ScheduledRow
-      key={r.id}
-      name={nameOf(r)}
-      onOpen={() => {
-        setStatus('');
-        setOpenId(r.id);
-      }}
-      openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, r.result?.text].filter(Boolean).join(', ')}
-      frequency={r.frequency}
-      nextRun={r.next}
-      status={r.result ? { tone: r.result.tone, label: r.result.text } : undefined}
-      avatar={avatars[r.owner]}
-      more={moreMenu()}
-    />
-  );
+  useEffect(() => {
+    if (!focusOn || (focusOn.from !== undefined && focusOn.from === data)) return;
+    const active = document.activeElement;
+    // Only when the focused thing is gone, or about to be.
+    if (!active || active === document.body || active.closest('[inert]')) {
+      const list = heading.current?.closest('.ds-scheduled');
+      const target =
+        'row' in focusOn
+          ? list?.querySelector<HTMLElement>(`[data-row="${rowKey(focusOn.row)}"]:not([inert]) ${focusOn.button}`)
+          : 'ended' in focusOn
+            ? list?.querySelector<HTMLElement>('[data-group="ended"] .ds-scheduled-group__toggle')
+            : heading.current;
+      (target ?? heading.current)?.focus();
+    }
+    setFocusOn(null);
+  }, [focusOn, data]);
+  // The row of the deleted task is gone: focus goes to the banner that says so.
+  useEffect(() => {
+    if (deleted !== null) deletedBanner.current?.focus();
+  }, [deleted]);
+
+  const askDelete = (task: OwnRow['task']) => setDeleting({ id: task.id, name: nameOf(task), running: runningNow(task) });
+  const askTime = (task: OwnRow['task']) => setEditing({ id: task.id, name: nameOf(task), cron: task.cron, once: task.once, form: task.time?.form ?? null });
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    const { id, name } = deleting;
+    setDeleted(null);
+    if ((await actions.remove(id, name)) && alive.current) setDeleting(null);
+  };
+  /** From the list, the row may move to another group: focus follows it. */
+  const follow = (id: string) => setFocusOn({ row: id, button: '.ds-scheduled-row__actions button', from: data });
+  const removeEnded = (task: OwnRow['task']) => {
+    endedBefore.current = ended.map((r) => r.id);
+    actions.dismiss(task);
+  };
+
+  const available = (task: OwnRow['task']) => availableFor(task, data?.canChange ?? false, new Date());
+  const rowMenu = (r: OwnRow) => {
+    const can = available(r.task);
+    const disabled = actions.busy.has(r.id) || undefined;
+    const open = () => {
+      setStatus('');
+      setOpenId(r.id);
+    };
+    if (can.remove)
+      return {
+        label: t('scheduled.more'),
+        items: [
+          { id: 'detail', label: t('scheduled.wait.open'), onSelect: open },
+          openItem(),
+          { id: 'remove', label: t('scheduled.sure.remove'), description: t('scheduled.ended.stays'), disabled, onSelect: () => removeEnded(r.task) },
+        ],
+      };
+    const toggle = (to: 'pause' | 'resume') => ({
+      id: 'toggle',
+      label: t(`scheduled.${to}`),
+      disabled,
+      onSelect: () => {
+        follow(r.id);
+        actions[to](r.task);
+      },
+    });
+    return {
+      label: t('scheduled.more'),
+      items: [
+        ...(can.pause ? [toggle('pause')] : []),
+        ...(can.resume ? [toggle('resume')] : []),
+        ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => askTime(r.task) }] : []),
+        ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled, onSelect: () => askDelete(r.task) }] : []),
+        openItem(),
+      ],
+    };
+  };
+  const ownRow = (r: OwnRow) => {
+    const result = actions.notices[r.id]?.kind === 'unconfirmed' ? { tone: 'unknown' as const, text: t('scheduled.result.unconfirmed') } : r.result;
+    return (
+      <ScheduledRow
+        key={r.id}
+        data-row={rowKey(r.id)}
+        name={nameOf(r)}
+        onOpen={() => {
+          setStatus('');
+          setOpenId(r.id);
+        }}
+        openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, result?.text].filter(Boolean).join(', ')}
+        frequency={r.frequency}
+        nextRun={r.next}
+        status={result ? { tone: result.tone, label: result.text } : undefined}
+        avatar={avatars[r.owner]}
+        more={rowMenu(r)}
+      />
+    );
+  };
+  const noticeOf = (id: string) => {
+    const notice = actions.notices[id];
+    return notice ? <TaskNoticeBanner key={id} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} /> : null;
+  };
+  const noticed = Object.keys(actions.notices);
   const otherRow = (r: OtherRow) => (
     <ScheduledRow
       key={r.id}
@@ -254,7 +380,15 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               onBack={() => setOpenId(null)}
               onOpenClaude={openClaude}
               onStatus={setStatus}
-              onKept={readStored}
+              onKept={() => void readStored()}
+              can={available(opened)}
+              busy={actions.busy.has(opened.id)}
+              notice={noticeOf(opened.id)}
+              onPause={() => actions.pause(opened)}
+              onResume={() => actions.resume(opened)}
+              onEdit={() => askTime(opened)}
+              onDelete={() => askDelete(opened)}
+              onRemove={() => removeEnded(opened)}
             />
           ) : undefined
         }
@@ -293,8 +427,25 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               ]
         }
         notices={
-          shown && (state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
+          shown && (deleted !== null || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
             <>
+              {deleted !== null && (
+                <Banner
+                  ref={deletedBanner}
+                  tabIndex={-1}
+                  tone="neutral"
+                  actionLabel={t('scheduled.delete.removeCopy')}
+                  onAction={openClaude}
+                  secondaryLabel={t('scheduled.delete.close')}
+                  onSecondary={() => {
+                    setDeleted(null);
+                    heading.current?.focus();
+                  }}
+                >
+                  {t('scheduled.delete.done', { name: deleted })}
+                </Banner>
+              )}
+              {!opened && noticed.map(noticeOf)}
               {state.kind === 'failed' && (
                 <Banner tone="neutral" actionLabel={t('scheduled.tryAgain')} onAction={() => read(true)} actionBusy={busy} secondaryLabel={t('scheduled.openOnClaude')} onSecondary={openClaude}>
                   {state.title}
@@ -327,6 +478,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         {paused.length > 0 && <ScheduledGroup label={t('scheduled.group.paused')}>{paused.map(ownRow)}</ScheduledGroup>}
         {ended.length > 0 && (
           <ScheduledGroup
+            data-group="ended"
             label={t('scheduled.group.ended')}
             open={endedOpen}
             onToggle={() => setEndedOpen(!endedOpen)}
@@ -353,6 +505,32 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
             </p>
           ))}
       </ScheduledArea>
+      {editing && (
+        <ScheduledTimeDialog
+          key={editing.id}
+          target={editing}
+          onSave={(schedule) => actions.setTime(editing.id, editing.name, schedule, { ...(editing.cron === undefined ? {} : { cron: editing.cron }), ...(editing.once === undefined ? {} : { once: editing.once }) })}
+          onClose={() => setEditing(null)}
+          onOpenClaude={openClaude}
+        />
+      )}
+      {/* Taken out of the tree when done, so that focus can go to the banner. */}
+      {deleting && (
+        <ConfirmDialog
+          open
+          variant="destructive"
+          title={t('scheduled.delete.title', { name: deleting.name })}
+          confirmLabel={actions.busy.has(deleting.id) ? t('scheduled.delete.busy') : t('scheduled.delete.action')}
+          cancelLabel={t('tab.closeDialog.cancel')}
+          busy={actions.busy.has(deleting.id)}
+          cancelDisabled={actions.busy.has(deleting.id)}
+          onConfirm={() => void confirmDelete()}
+          onCancel={() => setDeleting(null)}
+        >
+          {t('scheduled.delete.body')}
+          {deleting.running ? ` ${t('scheduled.pause.running')}` : ''}
+        </ConfirmDialog>
+      )}
       {adding && (
         <ScheduledAddDialog
           orgId={orgId}

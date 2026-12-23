@@ -1,6 +1,7 @@
 // The user's cloud scheduled tasks as the app reads them (`src/main/scheduled/`). Types only: what the renderer needs.
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
+import type { ScheduleForm } from './scheduled-form';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -80,7 +81,63 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   stale?: true;
   /** The record's words for when it runs; only when `cron` and `once` are not known. */
   when?: string;
+  /** It was on, is now off, and neither the app nor the record turned it off. */
+  pausedOnClaude?: true;
+  /** Deleted in the app, and found on again. */
+  switchedOn?: true;
+  /** The time form; only for a task that was read and has a time, with the section on. */
+  time?: ScheduledTimeInfo;
 };
+
+export interface ScheduledTimeInfo {
+  /** The form filled in with the task's time; null when it is not one of the form's shapes or cannot be told. */
+  form: ScheduleForm | null;
+  /** Why the time cannot be changed here; null when it can be tried. */
+  blocked: 'closedOrg' | 'ended' | 'builtIn' | 'otherAccount' | 'zoneUnknown' | null;
+}
+
+/** Why an action of the app on a task did not happen, or cannot be said to have. */
+export type ScheduledActionError =
+  /** The section is off. */
+  | 'off'
+  | 'closedOrg'
+  /** Not a task of the org. */
+  | 'notFound'
+  /** Made by Claude itself. */
+  | 'builtIn'
+  /** Approved on another account. */
+  | 'otherAccount'
+  /** Who is signed in is not known, or changed meanwhile. */
+  | 'account'
+  | 'readFailed'
+  /** The task is not the one approved, or the time is no longer the one seen. */
+  | 'changed'
+  /** It cannot be compared with what was approved. */
+  | 'notComparable'
+  | 'past'
+  | 'ended'
+  | 'notEnded'
+  | 'badTime'
+  /** More runs than now: that needs a new approval. */
+  | 'moreRuns'
+  | 'zoneUnknown'
+  /** Read back: nothing changed. */
+  | 'notChanged'
+  /** Delete: read back, still on. */
+  | 'stillOn'
+  /** Could not be read back: check on Claude. */
+  | 'unconfirmed'
+  | 'writeFailed';
+
+/** `running`: the last reading found a run in progress. `recordSaved`: false when the org's record could not be brought up to date. */
+export type ScheduledActionResult = { ok: true; running: boolean; recordSaved: boolean } | { ok: false; reason: ScheduledActionError; running: boolean };
+
+export interface ScheduledTimeInput {
+  id: string;
+  schedule: ScheduleForm;
+  /** The time the user was looking at. */
+  seen: { cron?: string; once?: string };
+}
 
 export interface ScheduledViewData {
   /** The signed-in account's email, read at this call; null when not known. */
@@ -105,6 +162,8 @@ export interface ScheduledViewData {
   canAdd: boolean;
   /** The org's record could not be read whole. */
   recordUnread: boolean;
+  /** Resume and a new time are possible: the org is open and the section is on. Pause and delete do not need it. */
+  canChange: boolean;
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
@@ -133,6 +192,8 @@ export interface ScheduledTaskView {
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
+  /** See `ScheduledViewData.canChange`. */
+  canChange: boolean;
 }
 
 export type ScheduledTaskViewResult = { ok: true; detail: ScheduledTaskView } | { ok: false; reason: ScheduledFailure };

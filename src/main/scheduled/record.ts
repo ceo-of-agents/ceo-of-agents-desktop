@@ -289,3 +289,29 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     return false;
   }
 }
+
+/** What the app's own actions change in a record: its state and its time. Also of a removed one. */
+export function setRecordState(hq: string, slug: string, change: { id: string; status?: RecordStatus; when?: string; timezone?: string }): boolean {
+  try {
+    const rel = [...RECORD_DIR, `${slug}.md`];
+    const read = readHqText(hq, rel, MAX_RECORD_BYTES);
+    if (read.kind !== 'ok') return false;
+    const now = parseRecord(slug, read.text);
+    const parts = split(read.text);
+    if (!now || !parts || now.id !== change.id) return false;
+    const doc = parseDocument(parts.front, { logLevel: 'error' });
+    if (doc.errors.length > 0) return false;
+    if (change.status !== undefined) {
+      const status = doc.createNode(change.status) as Scalar;
+      // Unquoted, `on` reads as true in older YAML.
+      if (change.status === 'on') status.type = 'QUOTE_DOUBLE';
+      doc.set('status', status);
+    }
+    if (change.when !== undefined) doc.set('when', change.when);
+    if (change.timezone !== undefined) doc.set('timezone', change.timezone);
+    const next = `---\n${doc.toString({ lineWidth: 0 })}---\n${parts.body}`;
+    return fitsRecord(next) && writeHqText(hq, rel, next);
+  } catch {
+    return false;
+  }
+}

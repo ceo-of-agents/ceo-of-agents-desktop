@@ -8,7 +8,7 @@ const sorted = (list: string[] | undefined): string[] | null => (list ? [...list
 const sameSet = (a: string[], b: string[]): boolean => new Set(a).size === new Set(b).size && a.every((x) => b.includes(x));
 
 /** The same single run, however its time is written. */
-const sameTime = (a: string | undefined, b: string | undefined): boolean => a === b || Date.parse(a ?? '') === Date.parse(b ?? '');
+export const sameTime = (a: string | undefined, b: string | undefined): boolean => a === b || Date.parse(a ?? '') === Date.parse(b ?? '');
 
 /** What the user saw of a task, as one fingerprint: the account, and the facts an approval holds. */
 export const tokenOf = (account: string, t: ScheduledTaskSummary): string =>

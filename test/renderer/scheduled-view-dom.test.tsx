@@ -38,6 +38,7 @@ const full = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
   unreadable: 0,
   gone: [],
   otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false,
+  canChange: true,
   ...patch,
 });
 
@@ -173,12 +174,13 @@ describe('states', () => {
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
-  it('the only item of a row’s menu opens Claude', async () => {
+  it('the last item of a row’s menu opens Claude', async () => {
     await show(full());
     await click(rowNamed('Morning numbers').querySelector('button[aria-label="More actions"]')!);
     const items = all('[role="menuitem"]');
-    expect(items.map((i) => i.textContent)).toEqual(['Open on Claude']);
-    await click(items[0]);
+    // No "Edit" for a task whose time the app does not have a form for.
+    expect(items.map((i) => i.textContent)).toEqual(['Pause', 'Delete', 'Open on Claude']);
+    await click(items[2]);
     expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
   });
 
@@ -436,7 +438,7 @@ describe('what the list says about what it could not show', () => {
     expect(text()).toContain('1 more belongs to Bolt');
     expect(text()).toContain('2 more belong to Kite');
     expect(all('.ds-banner--neutral').map((b) => b.textContent)).toEqual([
-      'We could not read some tasks of this org in its files, so adding a task is off for now.',
+      'We could not read some tasks saved in this org, so you cannot add others for now.',
       'These tasks are on another Claude account.',
     ]);
   });
@@ -518,6 +520,7 @@ const view_ = (patch: Partial<ScheduledTaskView> = {}, task: Partial<ScheduledOw
     stated: { reads: 'The numbers page', never: 'Delete' },
     instructions: 'Read **this** <a href="https://example.com">page</a>.',
     matches: true,
+    canChange: true,
     ...patch,
   },
 });
@@ -533,7 +536,7 @@ const labels = () => all('.ds-scheduled-detail .ds-fact-list__row > dt').map((d)
 const esc = () => act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
 
 describe('one task opened', () => {
-  it('head, runs and what it does; the heading has the focus and nothing can change the task', async () => {
+  it('head, runs and what it does; the heading has the focus and only the actions that exist are offered', async () => {
     await open(view_());
     expect(getScheduledTask).toHaveBeenCalledWith(expect.any(String), 'a');
     const h = q('.ds-scheduled-detail h2')!;
@@ -558,15 +561,17 @@ describe('one task opened', () => {
     expect(detailText()).not.toContain('It uses your accounts');
     expect(q('.ds-plain-text')!.textContent).toBe('Read **this** <a href="https://example.com">page</a>.');
     const controls = all('.ds-scheduled-detail button').map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '');
-    for (const label of controls) expect(label).not.toMatch(/^(Pause|Resume|Edit|Delete|Rename|Run now)/);
+    expect(controls).toContain('Pause');
+    // What later work adds is not drawn.
+    for (const label of controls) expect(label).not.toMatch(/^(Resume|Edit|Delete|Rename|Run now|Schedule again)/);
     expect(all('.ds-scheduled .ds-button--primary')).toHaveLength(0);
     await click(q('.ds-scheduled-detail button[aria-label="More actions"]')!);
-    expect(all('[role="menuitem"]').map((i) => i.textContent)).toEqual(['Open on Claude']);
+    expect(all('[role="menuitem"]').map((i) => i.textContent)).toEqual(['Open on Claude', 'Delete']);
   });
 
   it.each([
-    ['no words can say it', { cron: '*/5 * * * *' }, ['Schedule as written: */5 * * * *'], true],
-    ['the words carry no time', { cron: '0 9 * * 1-5', nextRun: undefined }, ['Every weekday', 'Schedule as written: 0 9 * * 1-5'], true],
+    ['no words can say it', { cron: '*/5 * * * *' }, ['As written on Claude: */5 * * * *'], true],
+    ['the words carry no time', { cron: '0 9 * * 1-5', nextRun: undefined }, ['Every weekday', 'As written on Claude: 0 9 * * 1-5'], true],
     ['there is no schedule', { cron: undefined, once: undefined }, ['Not known'], false],
     ['the one time cannot be read', { cron: undefined, once: 'soon' }, ['Not known'], false],
   ])('always says when: %s', async (_name, facts, texts, late) => {
@@ -601,7 +606,8 @@ describe('one task opened', () => {
     await open(view_({}, { connectors: undefined, repositories: undefined }));
     expect(labels()).toEqual(['Runs on', 'When', 'Claude account', 'Can use', 'Repositories', 'Reads', 'Must not']);
     const values = all('.ds-scheduled-detail .ds-fact-list__row').filter((r) => ['Can use', 'Repositories'].includes(r.querySelector('dt')!.textContent!)).map((r) => r.querySelector('dd')!.textContent);
-    expect(values).toEqual(['Not known', 'Not known']);
+    // Each says, on its own line, that Claude did not tell us.
+    expect(values).toEqual(Array(2).fill('Not knownClaude did not tell us this. Check it on Claude.'));
     expect(detailText()).toContain('It uses your accounts');
     expect(detailText()).toContain('If it reads what other people wrote');
     expect(detailText()).toContain('it could also reach the other connectors');
@@ -649,7 +655,7 @@ describe('one task opened', () => {
     const banner = () => q('.ds-scheduled-detail .ds-banner');
     expect(banner()!.textContent).toContain('Changed on Claude since you approved it');
     expect(all('.ds-fact-list__change dd').map((d) => d.textContent)).toEqual(['New text', 'Old text', expect.stringMatching(/^Every day at (09:00|9:00)/), expect.stringMatching(/^Every day at (07:00|7:00)/), 'mail', 'mail']);
-    expect(banner()!.textContent).toContain('The same names, with another address.');
+    expect(banner()!.textContent).toContain('A connector has the same name but another address.');
     keepScheduledChange.mockResolvedValue({ ok: true });
     getScheduledStored.mockResolvedValue(full());
     getScheduledTask.mockResolvedValue(view_());
