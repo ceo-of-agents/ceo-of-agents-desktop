@@ -82,7 +82,7 @@
 
 /* Tooltip (5.12) */
 .tooltip {
-  position: fixed; z-index: 40; max-width: 280px; padding: var(--sp-2) var(--sp-3); pointer-events: none;
+  position: fixed; z-index: 40; max-width: 280px; padding: var(--sp-2) var(--sp-3); pointer-events: none; -webkit-app-region: no-drag;
   background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-s); box-shadow: var(--shadow-pop);
   color: var(--text); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: pre-line; overflow-wrap: anywhere;
   --enter-y: var(--shift-tip);

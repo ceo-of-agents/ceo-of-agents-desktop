@@ -4,20 +4,20 @@
   position: absolute; right: 0; top: calc(100% + var(--sp-3)); width: 300px; z-index: 10; padding: 14px;
   display: flex; flex-direction: column; gap: 10px;
   background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-pop);
-  --enter-y: var(--shift-popover);
+  --enter-y: var(--shift-popover); -webkit-app-region: no-drag;
 }
 .popover:focus { outline: none; }
 .popover[data-state='open'] { animation: coa-enter var(--fade) var(--ease-appear) both; }
 .popover[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; pointer-events: none; }
 .popover ul { margin: 0; padding-left: var(--sp-5); }
 
-.modal-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--backdrop); }
+.modal-backdrop { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--backdrop); -webkit-app-region: initial; }
 .modal-backdrop[data-state='open'] { animation: coa-fade-in var(--fade) var(--ease-draw) both; }
 .modal-backdrop[data-state='closed'] { animation: coa-leave var(--fade-fast) var(--ease-exit) forwards; }
 .modal {
   width: 440px; max-width: 90vw; max-height: 90vh; overflow-y: auto; padding: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-4);
   background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow-pop);
-  --enter-scale: var(--scale-modal);
+  --enter-scale: var(--scale-modal); -webkit-app-region: no-drag;
 }
 .modal:focus { outline: none; }
 .modal-backdrop[data-state='open'] .modal { animation: coa-enter var(--fade) var(--ease-appear) both; }

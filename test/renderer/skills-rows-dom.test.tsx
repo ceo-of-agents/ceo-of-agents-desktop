@@ -98,7 +98,8 @@ const row = (name: string) => {
 };
 const lines = (name: string) => Array.from(row(name).querySelectorAll<HTMLElement>('.ds-skills-copy'));
 const titles = (name: string) => lines(name).map((l) => l.querySelector('.ds-skills-copy__title')!.textContent);
-const lineNames = (name: string) => lines(name).map((l) => l.querySelector('button')!.getAttribute('aria-label'));
+/** A line is named by its own content: no `aria-label`, so its text (the users as hidden words) is the name. */
+const lineNames = (name: string) => lines(name).map((l) => l.querySelector('button')!).map((b) => b.getAttribute('aria-label') ?? b.textContent!.replace(/\s+/g, ' ').trim());
 const connects = (name: string) => Array.from(row(name).querySelectorAll('button')).filter((b) => b.textContent === 'Connect');
 const chips = (el: Element) => Array.from(el.querySelectorAll('.ds-chip')).map((c) => c.textContent);
 const toggle = (name: string) => row(name).querySelector<HTMLButtonElement>('.ds-skills-row__toggle');
@@ -138,7 +139,9 @@ describe('one row per skill', () => {
     const by = bySource(...sources.map((s): [string, SkillView[]] => [s.id, s.id === 'plugin:kit' ? [pluginView('outline')] : []]));
     act(() => root.render(<SkillsView open data={{ ...data, orgs, bySource: by, items: buildItems(sources, by, orgs) }} onClose={vi.fn()} onNotify={vi.fn()} onCreateOrg={vi.fn()} />));
     await flush();
-    expect(lineNames('outline')).toEqual(['Used in Harbor Lab, used by Chief of staff']);
+    expect(lineNames('outline')).toEqual(['Used in Harbor Lab used by Chief of staff']);
+    // The chief of staff is drawn as itself (a circle), not as a department.
+    expect(lines('outline')[0].querySelector('.ds-skills-copy__user')!.classList).toContain('ds-avatar--cos');
     await click(lines('outline')[0].querySelector('button'));
     expect(getSkill).toHaveBeenLastCalledWith('plugin:kit', 'outline');
   });
@@ -152,7 +155,7 @@ describe('one row per skill', () => {
     expect(head.textContent).not.toContain('Not connected');
     expect(chips(head)).toEqual(['Plugin: Writing kit']);
     expect(lines('weekly-report')[0].querySelectorAll('.ds-skills-copy__user')).toHaveLength(1);
-    expect(lineNames('weekly-report')).toEqual(['Copy in North Studio, Adapted by this org, used by Max']);
+    expect(lineNames('weekly-report')).toEqual(['Copy in North Studio Adapted by this org used by Max']);
     expect(row('weekly-report').querySelector('ul')!.getAttribute('aria-label')).toBe('Copies of weekly-report');
   });
 
@@ -160,7 +163,7 @@ describe('one row per skill', () => {
     await mount();
     expect(chips(lines('weekly-report')[0])).toEqual(['Adapted by this org']);
     expect(chips(lines('outline')[0])).toEqual([]);
-    expect(lineNames('outline')[0]).toBe('Copy in North Studio, Not connected');
+    expect(lineNames('outline')[0]).toBe('Copy in North Studio Not connected');
   });
 
   it('a draft equal to the copy in use is not listed; a different one is a line that says so', async () => {
@@ -168,7 +171,7 @@ describe('one row per skill', () => {
     expect(titles('weekly-report')).toEqual(['Copy in North Studio']);
     expect(titles('outline')).toEqual(['Copy in North Studio', 'Draft in North Studio']);
     expect(chips(lines('outline')[1])).toEqual(['Different from the copy in use']);
-    expect(lineNames('outline')[1]).toBe('Draft in North Studio, Different from the copy in use');
+    expect(lineNames('outline')[1]).toBe('Draft in North Studio Different from the copy in use');
     expect(lines('outline')[1].textContent).not.toContain('Not connected');
   });
 
@@ -212,7 +215,7 @@ describe('one row per skill', () => {
   it('shows three lines and the rest behind a toggle, which stays open after a visit to a detail', async () => {
     await mount();
     expect(titles('notes')).toEqual(['Copy in Cedar Works', 'Copy in Harbor Lab', 'Copy in North Studio', 'Copy in Pine Office', 'Copy in Side Project']);
-    expect(lineNames('notes')[3]).toBe('Copy in Pine Office, Copied from North Studio, Not connected');
+    expect(lineNames('notes')[3]).toBe('Copy in Pine Office Copied from North Studio Not connected');
     const folded = () => lines('notes').filter((l) => l.hasAttribute('inert')).length;
     expect(folded()).toBe(2);
     expect(toggle('notes')!.textContent).toBe('Show 2 more copies');
@@ -231,9 +234,9 @@ describe('one row per skill', () => {
     expect(stops.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
       'notesThe notes skillPlugin: Writing kit',
       'Connect',
-      'Copy in Cedar Works, Not connected',
-      'Copy in Harbor Lab, used by Chief of staff',
-      'Copy in North Studio, Not connected',
+      'Copy in Cedar Works Not connected',
+      'Copy in Harbor Lab used by Chief of staff',
+      'Copy in North Studio Not connected',
       'Show 2 more copies',
     ]);
     expect(stops.every((b) => !b.hasAttribute('tabindex') || b.tabIndex === 0)).toBe(true);

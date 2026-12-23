@@ -4,7 +4,7 @@
 /* One step above the timeline's floating panel (--z-view), so the view always covers it; dialogs (--z-modal) sit above both. */
 .settings-view {
   position: fixed; inset: 0; z-index: calc(var(--z-view) + 1); isolation: isolate; display: flex; flex-direction: column;
-  background: var(--color-bg-page);
+  background: var(--color-bg-page); -webkit-app-region: initial;
 }
 .settings-view[data-state='open'] { animation: coa-enter var(--motion-duration-base) var(--motion-easing-appear) both; }
 .settings-view[data-state='closed'] { animation: coa-leave var(--motion-duration-fast) var(--motion-easing-exit) forwards; pointer-events: none; }
