@@ -2,10 +2,10 @@
 // one request at a time per task, and what is said of the outcome. Main decides and reads back; nothing is changed on
 // screen before that. Late answers for a closed view (the view is mounted per org) are dropped.
 import { useRef, useState, type MutableRefObject } from 'react';
-import { Banner } from '@ceo-of-agents/design-system';
+import { Banner, ConfirmDialog } from '@ceo-of-agents/design-system';
 import type { ScheduleForm } from '../shared/scheduled-form';
 import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask } from '../shared/scheduled';
-import { byClaude, hasEnded, outcomeOf } from '../shared/scheduled-rules';
+import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../shared/scheduled-rules';
 import { t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
@@ -28,9 +28,7 @@ export function availableFor(task: ScheduledOwnTask, canChange: boolean, now: Da
   if (byClaude(task) || task.readAt === null) return NONE;
   if (hasEnded(task, now)) return { ...NONE, remove: true };
   const paused = task.enabled === false;
-  // A one-time task whose time has passed cannot be resumed.
-  const passed = task.cron === undefined && task.once !== undefined && Date.parse(task.once) <= now.getTime();
-  return { pause: !paused, resume: paused && canChange && !passed, edit: task.time?.blocked === null, delete: true, remove: false };
+  return { pause: !paused, resume: paused && canChange && !timeIsUp(task, now), edit: task.time?.blocked === null, delete: true, remove: false };
 }
 
 export const runningNow = (task: ScheduledOwnTask): boolean => outcomeOf(task.lastRun?.status) === 'running';
@@ -45,8 +43,27 @@ export type TaskNotice = { name: string } & (
   | { kind: 'failed'; text: string }
 );
 
+/** What a notice says, in one line. */
+export function noticeText(notice: TaskNotice): string {
+  const { name } = notice;
+  switch (notice.kind) {
+    case 'deleteFailed':
+      return t('scheduled.delete.failed', { name });
+    case 'deleteUnconfirmed':
+      return t('scheduled.delete.unconfirmed', { name });
+    case 'unconfirmed':
+      return t('scheduled.result.unconfirmed');
+    case 'running':
+      return t('scheduled.pause.running');
+    case 'failed':
+      return notice.text;
+  }
+}
+
 /** Pause or resume that no reading confirms: the old state stays. */
 const NOT_CONFIRMED: ScheduledActionError[] = ['notChanged', 'unconfirmed', 'readFailed'];
+
+type Named = Pick<ScheduledOwnTask, 'id' | 'name'>;
 
 interface Options {
   orgId: OrgId;
@@ -96,11 +113,11 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     say(t('scheduled.result.unconfirmed'));
   };
 
-  const toggle = async (task: ScheduledOwnTask, to: 'pause' | 'resume'): Promise<void> => {
+  const toggle = async (task: Named, to: 'pause' | 'resume'): Promise<ScheduledActionResult | null> => {
     const { id } = task;
     const name = nameOf(task);
     const result = await send(id, () => api()[to === 'pause' ? 'pauseScheduledTask' : 'resumeScheduledTask'](orgId, { id }));
-    if (!result) return;
+    if (!result) return null;
     if (result.ok) {
       const done = t(to === 'pause' ? 'scheduled.action.paused' : 'scheduled.action.resumed', { name });
       if (to === 'pause' && result.running) {
@@ -112,16 +129,18 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
       failed(id, name, result.reason);
       if (result.reason === 'changed') onChanged(id);
     }
+    return result;
   };
 
-  const remove = async (id: string, name: string): Promise<boolean> => {
+  /** Null: not sent, or nobody left to tell. */
+  const remove = async (id: string, name: string): Promise<ScheduledActionResult | null> => {
     const result = await send(id, () => api().deleteScheduledTask(orgId, { id }));
-    if (!result) return false;
+    if (!result) return null;
     if (result.ok) onDeleted(id, name);
     else if (result.reason === 'stillOn') note(id, { name, kind: 'deleteFailed' });
     else if (result.reason === 'unconfirmed') note(id, { name, kind: 'deleteUnconfirmed' });
     else failed(id, name, result.reason);
-    return true;
+    return result;
   };
 
   const dismiss = async (task: ScheduledOwnTask): Promise<void> => {
@@ -145,8 +164,9 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     notices,
     /** "Check now" reads everything again: what was said of earlier actions is out of date. */
     clear: () => setNotices({}),
-    pause: (task: ScheduledOwnTask) => void toggle(task, 'pause'),
-    resume: (task: ScheduledOwnTask) => void toggle(task, 'resume'),
+    forget: (id: string) => note(id, null),
+    pause: (task: Named) => toggle(task, 'pause'),
+    resume: (task: Named) => toggle(task, 'resume'),
     remove,
     dismiss: (task: ScheduledOwnTask) => void dismiss(task),
     setTime,
@@ -163,30 +183,60 @@ interface NoticeProps {
 export function TaskNoticeBanner({ notice, busy, onRetry, onCheck }: NoticeProps) {
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: onCheck };
   const { name } = notice;
+  const text = noticeText(notice);
   switch (notice.kind) {
     case 'deleteFailed':
       return (
         <Banner tone="danger" role="alert" actionLabel={t('scheduled.tryAgain')} onAction={onRetry} actionBusy={busy}>
-          {t('scheduled.delete.failed', { name })}
+          {text}
         </Banner>
       );
     case 'deleteUnconfirmed':
       return (
         <Banner tone="danger" role="alert" {...check}>
-          {t('scheduled.delete.unconfirmed', { name })}
+          {text}
         </Banner>
       );
     case 'unconfirmed':
       return (
         <Banner tone="neutral" heading={name} {...check}>
-          {t('scheduled.result.unconfirmed')}
+          {text}
         </Banner>
       );
     default:
       return (
         <Banner tone="neutral" heading={name}>
-          {notice.kind === 'failed' ? notice.text : t('scheduled.pause.running')}
+          {text}
         </Banner>
       );
   }
+}
+
+interface DeleteDialogProps {
+  name: string;
+  /** The last reading found a run in progress. */
+  running: boolean;
+  busy: boolean;
+  onConfirm(): void;
+  onCancel(): void;
+}
+
+/** The one confirmation before a task is deleted, from the view and from a problem card. */
+export function DeleteTaskDialog({ name, running, busy, onConfirm, onCancel }: DeleteDialogProps) {
+  return (
+    <ConfirmDialog
+      open
+      variant="destructive"
+      title={t('scheduled.delete.title', { name })}
+      confirmLabel={busy ? t('scheduled.delete.busy') : t('scheduled.delete.action')}
+      cancelLabel={t('tab.closeDialog.cancel')}
+      busy={busy}
+      cancelDisabled={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      {t('scheduled.delete.body')}
+      {running ? ` ${t('scheduled.pause.running')}` : ''}
+    </ConfirmDialog>
+  );
 }

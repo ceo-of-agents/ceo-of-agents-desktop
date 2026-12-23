@@ -144,8 +144,6 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   return (
     <div ref={box} className="scheduled-detail">
       <ScheduledDetail
-        backLabel={t('scheduled.backToList')}
-        onBack={onBack}
         focusHeading
         name={nameOf(task)}
         owner={{ name: owner, ...(avatar ? { avatar } : {}) }}

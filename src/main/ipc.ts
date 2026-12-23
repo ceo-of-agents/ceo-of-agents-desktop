@@ -367,6 +367,7 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('deleteScheduledTask', (orgId: unknown, input: unknown) => d.orgs.deleteScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('dismissScheduledTask', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {
     if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) d.orgs.ackDispatches(orgId, ids);

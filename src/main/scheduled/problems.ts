@@ -1,0 +1,84 @@
+// The problems of an org's tasks, from what was last read: one card per task in "Waiting on you". Pure: it starts nothing and
+// reads nothing. A task is looked at only when the org's record names it and the app has a reading of it.
+import type { OrgTaskRef, ScheduledProblem, ScheduledRun } from '../../shared/scheduled';
+import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
+import type { TaskAction } from './actions-store';
+import { elsewhere, type Approval } from './approved';
+import { compare, tokenOf } from './compare';
+import { keptKey, type Dismissed } from './dismissed';
+import { claudeUrl } from './parse';
+import type { OrgRecord } from './record';
+import type { StoredTask } from './store';
+
+/**
+ * The failed runs in a row, newest first, up to the last good one. A run that is running, stopped or not understood neither
+ * adds nor ends the count.
+ */
+function failedRuns({ runs = [], lastRun }: StoredTask): ScheduledRun[] {
+  // `lastRun` is the newest; the kept run of the same start holds everything known of it.
+  const newest = lastRun && (runs.find((r) => r.startedAt !== undefined && r.startedAt === lastRun.startedAt) ?? lastRun);
+  const all = newest ? [newest, ...runs.filter((r) => r !== newest)] : runs;
+  const good = all.findIndex((r) => outcomeOf(r.status) === 'finished');
+  return (good < 0 ? all : all.slice(0, good)).filter((r) => outcomeOf(r.status) === 'failed');
+}
+
+/** From this many failures in a row the card offers Pause. */
+const REPEATED = 3;
+
+export interface ProblemInput {
+  /** The tasks the org's record names. */
+  refs: Iterable<OrgTaskRef>;
+  /** The stored readings, of the account signed in (or, before it is known, of the account the file is marked with). */
+  rows: ReadonlyMap<string, StoredTask>;
+  approvals: ReadonlyMap<string, Approval>;
+  records: ReadonlyMap<string, OrgRecord>;
+  /** What the app itself did to the tasks. */
+  actions: ReadonlyMap<string, TaskAction>;
+  /** A closed org: nothing is resumed. */
+  closed: boolean;
+  /** The account's mark; with none, nothing can be compared. */
+  mark: string | undefined;
+  /** The stored readings are marked as read from that account. */
+  sameAccount: boolean;
+  dismissed: Dismissed;
+  now: Date;
+}
+
+/** At most one per task: the first of switched on again, changed, paused and failed that was not dismissed. */
+export function problemsOf({ refs, rows, approvals, records, actions, closed, mark, sameAccount, dismissed, now }: ProblemInput): ScheduledProblem[] {
+  const out: ScheduledProblem[] = [];
+  for (const ref of refs) {
+    const row = rows.get(ref.id);
+    const approval = approvals.get(ref.id);
+    if (!row || row.gone || elsewhere(approval, mark)) continue;
+    const found: Pick<ScheduledProblem, 'kind' | 'key' | 'runUrl' | 'action' | 'running'>[] = [];
+    const record = records.get(ref.id);
+    const done = actions.get(ref.id);
+    // Whether an action on the task can work at all.
+    const can = mark !== undefined && sameAccount && !byClaude(row);
+    const comparison = mark !== undefined && sameAccount && (approval || record) ? compare(approval, record, row, { now: null, approved: null }) : undefined;
+    if (done?.switchedOn !== undefined && row.enabled === true) {
+      const offered = can && !hasEnded(row, now);
+      found.push({ kind: 'switchedOn', key: done.switchedOn, ...(offered ? { action: 'delete' as const, ...(outcomeOf(row.lastRun?.status) === 'running' ? { running: true as const } : {}) } : {}) });
+    }
+    if (mark !== undefined && comparison?.matches === false) found.push({ kind: 'changed', key: tokenOf(mark, row) });
+    if (row.pausedOutside !== undefined && row.enabled !== true && !timeIsUp(row, now)) {
+      found.push({ kind: 'paused', key: row.pausedOutside, ...(can && !closed && comparison?.matches === true ? { action: 'resume' as const } : {}) });
+    }
+    const failures = failedRuns(row);
+    const run = failures[0];
+    // A task the app paused since that run: the user has acted on it.
+    const acted = run && done?.off !== undefined && row.enabled === false && !(Date.parse(run.startedAt ?? run.finishedAt ?? '') > Date.parse(done.off));
+    if (run && !acted) {
+      const url = claudeUrl(run.url);
+      const offered = can && failures.length >= REPEATED && row.enabled !== false && !hasEnded(row, now);
+      found.push({ kind: 'failed', key: run.startedAt ?? run.finishedAt ?? run.url ?? row.readAt, ...(url === undefined ? {} : { runUrl: url }), ...(offered ? { action: 'pause' as const } : {}) });
+    }
+    const hidden = dismissed.get(ref.id);
+    const first = found.find((p) => hidden?.[p.kind] !== keptKey(p.key));
+    if (!first) continue;
+    const name = ref.name ?? row.name ?? approval?.name;
+    out.push({ taskId: ref.id, owner: ref.owner, ...(name === undefined ? {} : { name }), ...first });
+  }
+  return out;
+}

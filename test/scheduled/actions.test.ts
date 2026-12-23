@@ -426,6 +426,82 @@ describe('paused on Claude', () => {
   });
 });
 
+describe('the problem cards beside the app’s own actions', () => {
+  const cards = (s: ScheduledTasks) => s.problems('ACME');
+  const kinds = (s: ScheduledTasks) => cards(s).map((p) => p.kind);
+
+  it('the app’s own pause gives no card, also after a forced reading and a restart', async () => {
+    const service = await added(task('a'));
+    await service.pause('ACME', { id: 'a' });
+    expect(cards(service)).toEqual([]);
+    later(60);
+    await service.openSection('ACME', { force: true });
+    await again(service);
+    expect(cards(service)).toEqual([]);
+    const reopened = make();
+    expect(cards(reopened)).toEqual([]);
+    await again(reopened);
+    expect(cards(reopened)).toEqual([]);
+  });
+
+  it('a pause made on Claude gives the card; the app’s resume or delete removes it for good', async () => {
+    const service = await added(task('a'));
+    change('a', { enabled: false });
+    await again(service);
+    expect(cards(service)).toMatchObject([{ taskId: 'a', kind: 'paused', action: 'resume' }]);
+    expect(await service.resume('ACME', { id: 'a' })).toMatchObject({ ok: true });
+    expect(cards(service)).toEqual([]);
+    await again(service);
+    expect(cards(service)).toEqual([]);
+    change('a', { enabled: false, last_run: { status: 'failed', started_at: '2027-03-01T06:00:00Z' } });
+    await again(service);
+    expect(kinds(service)).toEqual(['paused']);
+    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: true });
+    expect(cards(service)).toEqual([]);
+    await again(service);
+    expect(cards(service)).toEqual([]);
+  });
+
+  it('a pause made on Claude after the app paused and resumed gives a new card, also after a dismissal', async () => {
+    const service = await added(task('a'));
+    change('a', { enabled: false });
+    await again(service);
+    const [first] = cards(service);
+    expect(service.dismiss('ACME', first)).toBe(true);
+    expect(cards(service)).toEqual([]);
+    await service.pause('ACME', { id: 'a' });
+    await service.resume('ACME', { id: 'a' });
+    expect(cards(service)).toEqual([]);
+    later(60);
+    change('a', { enabled: false });
+    await again(service);
+    expect(kinds(service)).toEqual(['paused']);
+    expect(cards(service)[0].key).not.toBe(first.key);
+  });
+
+  it('the app’s new time gives no changed card; instructions changed on Claude at that moment still do', async () => {
+    const service = await added(task('a'), task('b'));
+    expect(await service.setTime('ACME', { id: 'a', schedule: daily('08:30'), seen: { cron: '0 6 * * *' } })).toMatchObject({ ok: true });
+    await again(service);
+    expect(cards(service)).toEqual([]);
+    change('b', said('something else'));
+    expect(await service.setTime('ACME', { id: 'b', schedule: daily('08:30'), seen: { cron: '0 6 * * *' } })).toMatchObject({ ok: true });
+    expect(cards(service)).toMatchObject([{ taskId: 'b', kind: 'changed' }]);
+  });
+
+  it('a deleted task switched on again has its own card until it is deleted again', async () => {
+    const service = await added(task('a'));
+    await service.remove('ACME', { id: 'a' });
+    later(60);
+    change('a', { enabled: true });
+    await again(service);
+    expect(cards(service)).toMatchObject([{ taskId: 'a', kind: 'switchedOn', key: time.toISOString(), action: 'delete' }]);
+    expect(cards(make())).toMatchObject([{ kind: 'switchedOn' }]);
+    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: true });
+    expect(cards(service)).toEqual([]);
+  });
+});
+
 describe('delete', () => {
   it('turns off, reads back and takes the task off the list, the counts and the others', async () => {
     const service = await added(task('a'));

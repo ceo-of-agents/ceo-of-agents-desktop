@@ -51,7 +51,7 @@ import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
 import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
-import { countAsks } from '../../shared/waiting';
+import { countOnYou } from '../../shared/waiting';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
 import { readPeriodSummaries } from '../hq/period-summaries';
@@ -202,6 +202,10 @@ export class OrgManager {
       orgs: () => this.registry.list().map((e) => e.id),
       orgName: (orgId) => this.orgName(orgId),
       remoteUrls: (hq) => remoteUrls(hq),
+      onProblems: (orgId) => {
+        this.emitOrgs();
+        this.emitView(orgId);
+      },
     });
   }
 
@@ -286,7 +290,7 @@ export class OrgManager {
         path: e.path,
         name: hq.org.name || path.basename(e.path),
         cosName: hq.org.cosName,
-        waitingCount: countAsks(hq.waiting),
+        waitingCount: countOnYou(hq.waiting, this.scheduled.problems(e.id)),
         lastOpened: e.lastOpened,
         available,
         iconStamp: orgIconStamp(e.path),
@@ -326,7 +330,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -451,7 +455,10 @@ export class OrgManager {
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
-      if (what === 'scheduled') this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
+      if (what === 'scheduled') {
+        this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
+        this.scheduled.recordChanged(orgId);
+      }
       if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
       if (what === 'org') void this.refreshPrereqs(orgId);
       if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
@@ -994,24 +1001,33 @@ export class OrgManager {
     return this.scheduledFor(orgId).keepChange(orgId, input);
   }
 
+  /** The action may come from a problem card: an open Scheduled view reads again. */
+  private acted<T>(orgId: OrgId, work: Promise<T>): Promise<T> {
+    return work.finally(() => this.d.emit({ type: 'scheduled', orgId }));
+  }
+
   pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
-    return this.scheduledFor(orgId).pause(orgId, input);
+    return this.acted(orgId, this.scheduledFor(orgId).pause(orgId, input));
   }
 
   resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
-    return this.scheduledFor(orgId).resume(orgId, input);
+    return this.acted(orgId, this.scheduledFor(orgId).resume(orgId, input));
   }
 
   setScheduledTime(orgId: OrgId, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
-    return this.scheduledFor(orgId).setTime(orgId, input);
+    return this.acted(orgId, this.scheduledFor(orgId).setTime(orgId, input));
   }
 
   deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
-    return this.scheduledFor(orgId).remove(orgId, input);
+    return this.acted(orgId, this.scheduledFor(orgId).remove(orgId, input));
   }
 
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
-    return this.scheduledFor(orgId).dismissEnded(orgId, input);
+    return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
+  }
+
+  dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {
+    return this.scheduledFor(orgId).dismiss(orgId, input);
   }
 
   private scheduledFor(orgId: OrgId): ScheduledTasks {

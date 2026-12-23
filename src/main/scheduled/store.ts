@@ -19,8 +19,8 @@ export type StoredTask = ScheduledTaskSummary & {
   runs?: ScheduledRun[];
   /** No longer found on the account that had it. */
   gone?: true;
-  /** See `ScheduledOwnTask.pausedOnClaude`. */
-  pausedOnClaude?: true;
+  /** It was on and a reading found it off, not by the app (the time of that reading); kept while it stays off. */
+  pausedOutside?: string;
 };
 
 export interface ScheduledStore {
@@ -66,8 +66,8 @@ function taskOf(v: unknown): StoredTask | null {
   return defined({
     id,
     readAt: v.readAt,
+    pausedOutside: isTime(v.pausedOutside) ? v.pausedOutside : undefined,
     gone: v.gone === true ? (true as const) : undefined,
-    pausedOnClaude: v.pausedOnClaude === true ? (true as const) : undefined,
     name: str(v.name),
     cron: str(v.cron),
     once: str(v.once),

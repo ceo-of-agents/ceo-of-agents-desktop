@@ -45,6 +45,10 @@ export function outcomeOf(status: string | undefined): RunOutcome | undefined {
   return Object.hasOwn(OUTCOMES, word) ? OUTCOMES[word] : undefined;
 }
 
+/** A single-run task that has run, or whose time has passed: that it is off says nothing, and it cannot be resumed. */
+export const timeIsUp = (task: ScheduledTaskFacts, now: Date): boolean =>
+  task.once !== undefined && task.cron === undefined && (hasEnded(task, now) || Date.parse(task.once) <= now.getTime());
+
 /** A single-run task whose time has run. One turned off before its time has not ended, also later. */
 export function hasEnded(task: ScheduledTaskFacts, now: Date): boolean {
   if (task.once === undefined || task.cron !== undefined) return false;

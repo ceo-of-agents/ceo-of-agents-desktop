@@ -55,7 +55,7 @@ const card = (patch: Partial<ScheduledAddCard> = {}): ScheduledAddCard => ({
 
 const org: OrgSummary = { id: 'o1', path: '/hq', name: 'Acme', cosName: 'Ada', waitingCount: 0, lastOpened: null, available: true, iconStamp: null };
 const org2: OrgSummary = { ...org, id: 'o2', path: '/hq2', name: 'Bolt' };
-const viewOf = (o: OrgSummary): OrgView => ({ org: o, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM' });
+const viewOf = (o: OrgSummary): OrgView => ({ org: o, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM', scheduledProblems: [] });
 const thread = (orgId: string, threadId: string): ThreadInfo => ({ orgId, threadId: threadId as ThreadInfo['threadId'], busy: false, handoffsWaiting: 0, title: '', speaker: 'Ada', entries: [], streaming: '' });
 
 const getScheduled = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();
@@ -564,6 +564,16 @@ describe('the org chart', () => {
     expect((await items('cos')).map((m) => m.textContent)).toContain('1 scheduled');
   });
 
+  it('shows the count as a link under the node, once, and no line at zero', async () => {
+    await mount();
+    await click(button('Open org chart'));
+    const link = (id: string) => Array.from(node(id).querySelectorAll('button')).find((b) => b.textContent === '2 scheduled' || b.textContent === '1 scheduled');
+    expect(link(dep.id)!.textContent).toBe('2 scheduled');
+    expect(link('cos')!.textContent).toBe('1 scheduled');
+    expect(link(dep2.id)).toBeUndefined();
+    await click(link(dep.id)!);
+    expect(view()).not.toBeNull();
+  });
   it('counts again when the record changes', async () => {
     await mount();
     await openChart();

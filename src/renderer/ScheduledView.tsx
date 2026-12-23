@@ -3,14 +3,14 @@
 // maps `scheduledState` to the package's props. A row of the org opens its detail and offers its actions
 // (`scheduled-actions.tsx`); any other only opens Claude. The view is mounted per org, so a late answer for another org or a closed view is dropped.
 import { useEffect, useRef, useState } from 'react';
-import { Banner, ConfirmDialog, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
+import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
 import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
 import { t, tn } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
-import { availableFor, runningNow, TaskNoticeBanner, useScheduledActions } from './scheduled-actions';
+import { availableFor, DeleteTaskDialog, runningNow, TaskNoticeBanner, useScheduledActions } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
@@ -292,7 +292,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       disabled,
       onSelect: () => {
         follow(r.id);
-        actions[to](r.task);
+        void actions[to](r.task);
       },
     });
     return {
@@ -384,8 +384,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               can={available(opened)}
               busy={actions.busy.has(opened.id)}
               notice={noticeOf(opened.id)}
-              onPause={() => actions.pause(opened)}
-              onResume={() => actions.resume(opened)}
+              onPause={() => void actions.pause(opened)}
+              onResume={() => void actions.resume(opened)}
               onEdit={() => askTime(opened)}
               onDelete={() => askDelete(opened)}
               onRemove={() => removeEnded(opened)}
@@ -516,20 +516,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       )}
       {/* Taken out of the tree when done, so that focus can go to the banner. */}
       {deleting && (
-        <ConfirmDialog
-          open
-          variant="destructive"
-          title={t('scheduled.delete.title', { name: deleting.name })}
-          confirmLabel={actions.busy.has(deleting.id) ? t('scheduled.delete.busy') : t('scheduled.delete.action')}
-          cancelLabel={t('tab.closeDialog.cancel')}
-          busy={actions.busy.has(deleting.id)}
-          cancelDisabled={actions.busy.has(deleting.id)}
-          onConfirm={() => void confirmDelete()}
-          onCancel={() => setDeleting(null)}
-        >
-          {t('scheduled.delete.body')}
-          {deleting.running ? ` ${t('scheduled.pause.running')}` : ''}
-        </ConfirmDialog>
+        <DeleteTaskDialog name={deleting.name} running={deleting.running} busy={actions.busy.has(deleting.id)} onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)} />
       )}
       {adding && (
         <ScheduledAddDialog

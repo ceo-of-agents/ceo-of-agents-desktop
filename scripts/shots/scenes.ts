@@ -3,7 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
-import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -253,7 +253,7 @@ const departments: Department[] = [
 ];
 
 const emptyView = (org: OrgSummary, patch: Partial<OrgView> = {}): OrgView => ({
-  org, departments: [], waiting: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', ...patch,
+  org, departments: [], waiting: [], frameworkVersion: '0.20.0', codePrefix: 'ACME', scheduledProblems: [], ...patch,
 });
 
 const waitingFull: WaitingEntry[] = [
@@ -3215,7 +3215,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     own('a', 'Decisions from the channel', { owner: 'cos', lastRun: run(10, 8) }),
     own('b', 'Weekly numbers', { time: { form: { kind: 'weekly', day: 1, at: '09:00' }, blocked: null }, cron: '0 9 * * 1', nextRun: at(15, 9), lastRun: run(8, 9, 'failed') }),
     own('c', 'Late items on the board', { time: { form: { kind: 'hours', every: 3, from: 9, to: 21, days: 'daily' }, blocked: null }, owner: 'design-brand', cron: '0 */3 * * *', nextRun: at(10, 15), lastRun: run(10, 12) }),
-    own('d', 'Post ideas', { owner: 'design-brand', cron: '0 10 * * 3', enabled: false, nextRun: undefined, lastRun: run(3, 10, 'cancelled') }),
+    own('d', 'Post ideas', { owner: 'design-brand', time: { form: { kind: 'weekly', day: 3, at: '10:00' }, blocked: null }, cron: '0 10 * * 3', enabled: false, nextRun: undefined, lastRun: run(3, 10, 'cancelled') }),
     ended(9, 'Trial summary', 'succeeded'),
     ended(8, 'Room booking reminder'),
     ended(5, 'Export of the year', 'succeeded'),
@@ -3241,6 +3241,35 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     steps: [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled' }, ...steps, { wait: 700 }],
   });
   const openOthers: Step = { click: { selector: '.ds-scheduled-group__toggle', text: 'not part of this org' } };
+  // The problem cards in "Waiting on you", after the org's own items; the rail, the top bar and the section count both.
+  const problemScene = (name: string, problems: ScheduledProblem[], waiting: WaitingEntry[]): Scene => {
+    const state = base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting, scheduledProblems: problems });
+    const org = orgSummary(ORG, 'ACME', { waitingCount: problems.length + waiting.length });
+    return { name, now, state: { ...state, orgs: [org], views: { [ORG]: { ...state.views[ORG], org } } }, steps: [{ waitFor: '.ds-waiting-problem' }, { wait: 900 }] };
+  };
+  const problem = (taskId: string, kind: ScheduledProblem['kind'], name: string | undefined, owner: string, runUrl?: string): ScheduledProblem => ({ taskId, kind, key: `key-${taskId}`, owner, ...(name === undefined ? {} : { name }), ...(runUrl === undefined ? {} : { runUrl }) });
+  const threeKinds = [
+    problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'),
+    problem('b', 'paused', 'Post ideas', 'design-brand'),
+    problem('c', 'changed', 'Decisions from the channel', 'cos'),
+  ];
+  // The cards with a button that acts on the task.
+  const acting: ScheduledProblem[] = [
+    { ...problem('b', 'paused', 'Post ideas', 'design-brand'), action: 'resume' },
+    { ...problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'), action: 'pause' },
+    { ...problem('c', 'switchedOn', 'Decisions from the channel', 'cos'), action: 'delete' },
+  ];
+  const actingScene = (name: string, steps: Step[] = [], patch: Partial<SceneState> = {}): Scene => {
+    const scene = problemScene(name, acting, []);
+    return { ...scene, state: { ...scene.state, ...patch }, steps: [...scene.steps, ...steps, { wait: 700 }] };
+  };
+  const cardButton = (text: string): Step => ({ click: { selector: '.ds-waiting-problem button', text } });
+  const longNames: ScheduledProblem[] = [
+    { ...problem('a', 'failed', italian[0].name, 'cos', 'https://claude.ai/code/session_sample'), action: 'pause' },
+    { ...problem('b', 'paused', italian[2].name, 'design-brand'), action: 'resume' },
+    problem('c', 'changed', 'Verifica_delle_segnalazioni_ancora_senza_risposta_del_gruppo_operativo', 'engineering'),
+    problem('d', 'failed', undefined, 'engineering'),
+  ];
   const instructions = 'Read the messages of the channel since the last run.\nAdd what was decided to the page.';
   const view = (patch: Partial<ScheduledTaskView> = {}, facts: Partial<ScheduledOwnTask> = {}): ScheduledTaskViewResult => ({
     ok: true,
@@ -3287,11 +3316,19 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene('scheduled-switched-on', data({ own: [{ ...ownTasks[0], switchedOn: true }, ...ownTasks.slice(1, 3)] }), [{ waitFor: '.ds-scheduled-row' }]),
     scene('scheduled-switched-on-detail', data({ own: [{ ...ownTasks[0], switchedOn: true }] }), [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }], { scheduledTasks: { [`${ORG}|a`]: view() } }),
     detail('scheduled-detail-unsaid', view({}, { connectors: undefined, repositories: undefined, cron: undefined, once: undefined }), [], 1500),
-    detail('scheduled-detail-words', view({}, { cron: '*/20 * * * *', connectors: ['Chat', 'Pages'], repositories: ['acme/handbook'] }), [], 1600),
+    detail('scheduled-detail-words', view({}, { time: { form: null, blocked: null }, cron: '*/20 * * * *', connectors: ['Chat', 'Pages'], repositories: ['acme/handbook'] }), [], 1600),
   ];
   return [
     ...actionScenes,
     scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
+    problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
+    problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),
+    problemScene('waiting-problems-only', threeKinds, []),
+    actingScene('waiting-problems-actions'),
+    actingScene('waiting-problems-delete', [cardButton('Delete'), { waitFor: '.ds-dialog' }]),
+    actingScene('waiting-problems-error', [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], { scheduledActions: { resume: { ok: false, reason: 'changed', running: false } } }),
+    scene('scheduled-org-chart-nodes', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: '.ds-org-node' }, { wait: 500 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
+    scene('scheduled-paused-words', data(), [{ click: { selector: '.ds-scheduled-row__main', text: 'Post ideas' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }], { scheduledTasks: { [`${ORG}|d`]: view({}, ownTasks[3]) } }, 1300),
     scene('scheduled-add-dialog', data(), openAdd),
     scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
     added('scheduled-add-card', addCard()),

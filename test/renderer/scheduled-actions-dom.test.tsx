@@ -97,7 +97,7 @@ const pick = async (label: string, value: string) => {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 };
-const detailButtons = () => all('.ds-scheduled-detail__actions button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+const detailButtons = () => all('.ds-scheduled-detail__actions button, .ds-scheduled-detail__more button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
 const detailButton = (label: string) => all<HTMLButtonElement>('.ds-scheduled-detail button').find((b) => b.textContent === label)!;
 const openDetail = (name: string) => click(rowNamed(name).querySelector('.ds-scheduled-row__main')!);
 const view = (id: string, task: Partial<ScheduledOwnTask> = {}): ScheduledTaskViewResult => ({
@@ -212,13 +212,22 @@ describe('what a task does, in words', () => {
   });
 
   it('a time with no words is written as on Claude in the row and the head, never with the word cron', async () => {
-    list = [own('a', 'Numbers', { cron: '*/20 * * * *' })];
+    list = [own('a', 'Numbers', { cron: '*/20 * * * *', time: { form: null, blocked: null } })];
     await opened({});
     const line = 'As written on Claude: */20 * * * *';
     expect(q('.ds-scheduled-detail__when')!.textContent).toContain(line);
     expect(rowNamed('Numbers').textContent).toContain(line);
     expect(texts()).toContain('We could not put this time into words. Check it on Claude.');
     expect(document.body.textContent).not.toMatch(/\bcron\b/i);
+  });
+
+  it('a paused task with a known form is said in words, as one that is on', async () => {
+    list = [own('a', 'Numbers', { enabled: false, nextRun: undefined, cron: '0 10 * * 3', time: { form: { kind: 'weekly', day: 3, at: '10:00' }, blocked: null } })];
+    await opened({});
+    for (const text of [rowNamed('Numbers').textContent, q('.ds-scheduled-detail__when')!.textContent, texts()]) {
+      expect(text).toContain('Every Wednesday at 10:00');
+      expect(text).not.toContain('As written on Claude');
+    }
   });
 
   it('a time Claude did not say stays, as not known, under "Set on Claude"', async () => {

@@ -21,8 +21,8 @@ export interface TaskAction {
   deletedAt?: string;
   /** An ended task taken off the list. */
   dismissedAt?: string;
-  /** Deleted, then found on again. */
-  switchedOn?: true;
+  /** Deleted, then found on again: when it was found. */
+  switchedOn?: string;
 }
 
 export const actionsFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-actions.json');
@@ -44,7 +44,7 @@ function actionOf(v: unknown): TaskAction | null {
     time: Object.keys(time).length > 0 ? time : undefined,
     deletedAt: when(v.deletedAt),
     dismissedAt: when(v.dismissedAt),
-    switchedOn: v.switchedOn === true ? (true as const) : undefined,
+    switchedOn: when(v.switchedOn),
   });
 }
 

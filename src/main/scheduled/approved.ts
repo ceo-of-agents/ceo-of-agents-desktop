@@ -30,6 +30,9 @@ export interface Approval {
 
 export const approvedFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-approved.json');
 
+/** Approved under another account than the one signed in (`mark`: its fingerprint). */
+export const elsewhere = (approval: Approval | undefined, mark: string | undefined): boolean => approval !== undefined && mark !== undefined && approval.account !== mark;
+
 function approvalOf(v: unknown): Approval | null {
   if (!isObj(v)) return null;
   const [id, slug, owner, approvedOn] = [str(v.id), str(v.slug), str(v.owner), str(v.approvedOn)];

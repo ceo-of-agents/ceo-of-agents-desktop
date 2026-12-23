@@ -1,7 +1,8 @@
 // The Scheduled view's rules: groups, result of the last run, when-texts and which state to show. Pure.
 // A fact that is not known is never shown as good or bad, and no text says that a task did not run.
-import { formatDayMonth, formatDayMonthTime, formatTime } from '../shared/format';
-import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledViewData } from '../shared/scheduled';
+import { formatDayMonth, formatDayMonthTime, formatTime, formatWeekday } from '../shared/format';
+import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledTimeInfo, ScheduledViewData } from '../shared/scheduled';
+import type { ScheduleForm } from '../shared/scheduled-form';
 import { byClaude, hasEnded, LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, sameDay, time, timeless, whenText } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
@@ -11,12 +12,31 @@ export { byClaude, frequencyOf, whenText };
 /** A task with no name says so; its id is never shown. */
 export const nameOf = (task: { name?: string | null }): string => task.name ?? t('scheduled.noName');
 
+/** A repeating form in the words used for a task that is on. */
+function formWords(form: Exclude<ScheduleForm, { kind: 'once' }>, locale: string): string {
+  const clock = (hour: number, minute = 0) => formatTime(new Date(2001, 0, 1, hour, minute), locale);
+  if (form.kind === 'hours') return t(`scheduled.freq.${form.every === 1 ? 'hour' : 'hours'}.${form.days}`, { count: form.every, from: clock(form.from), to: clock(form.to) });
+  const [hour, minute] = form.at.split(':').map(Number);
+  const time = clock(hour, minute);
+  // 1 January 2023 was a Sunday.
+  if (form.kind === 'weekly') return t('scheduled.freq.weekly', { day: formatWeekday(new Date(2023, 0, 1 + form.day), locale), time });
+  if (form.kind === 'monthly') return t('scheduled.freq.monthly', { day: form.day, time });
+  return t(`scheduled.freq.${form.kind}`, { time });
+}
+
+/** The words of its schedule. A task with no next run to tell them (one that is paused) takes them from its time form. */
+export function wordsOf(task: ScheduledTaskFacts & { time?: ScheduledTimeInfo }, now: Date, locale: string): string | undefined {
+  const words = frequencyOf(task, now, locale);
+  const form = task.time?.form;
+  return task.cron !== undefined && form && form.kind !== 'once' && (words === undefined || timeless(words)) ? formWords(form, locale) : words;
+}
+
 /**
  * When it runs, for a row and the head of the detail. A time that the words cannot say, or say with no time, shows what is
  * written on Claude too. Undefined when the task has no schedule to show.
  */
-export function whenLabel(task: ScheduledTaskFacts, now: Date, locale: string): string | undefined {
-  const words = frequencyOf(task, now, locale);
+export function whenLabel(task: ScheduledTaskFacts & { time?: ScheduledTimeInfo }, now: Date, locale: string): string | undefined {
+  const words = wordsOf(task, now, locale);
   if (task.cron === undefined) return words;
   const written = t('scheduled.diff.expression', { expression: task.cron });
   if (words === undefined) return written;

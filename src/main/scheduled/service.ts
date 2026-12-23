@@ -14,6 +14,7 @@ import type {
   ScheduledDetail,
   ScheduledFailure,
   ScheduledOwnTask,
+  ScheduledProblem,
   ScheduledRun,
   ScheduledTask,
   ScheduledTaskFacts,
@@ -24,10 +25,11 @@ import type {
   ScheduledViewData,
   ScheduledWriteResult,
 } from '../../shared/scheduled';
+import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
-import { byClaude, hasEnded, outcomeOf, taskIdOfLink } from '../../shared/scheduled-rules';
+import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
 import { SCHEDULED_SECTION } from '../config';
@@ -37,10 +39,12 @@ import * as actions from './actions';
 import { actionsFile, isHidden, putAction, readActions } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
-import { observe, passed, type Context } from './readings';
-import { approvedFile, putApproval, readApprovals, type Approval } from './approved';
+import { observe, type Context } from './readings';
+import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
+import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { isTaskId, parseList, parseTask } from './parse';
+import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord } from './record';
 import { isCursor, runScheduledCall, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
 import { fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
@@ -73,6 +77,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   /** `COA_MODEL`, as for every session. */
   model: () => string | null;
   now?: () => Date;
+  /** The org's problem cards are not what they were. */
+  onProblems?: (orgId: string) => void;
 }
 
 export interface ScheduledOrg {
@@ -101,9 +107,6 @@ const factsOf = ({ instructionsHash: _hash, textHash: _text, connectorsHash: _ad
 
 /** The account's mark on what is kept; undefined when its email is not known. */
 const markOf = (email: string | null): string | undefined => (email === null ? undefined : fingerprint(email.toLowerCase()));
-
-/** Approved under another account than the one signed in. */
-const elsewhere = (approval: Approval | undefined, mark: string | undefined): boolean => approval !== undefined && mark !== undefined && approval.account !== mark;
 
 /** `run` among `runs`, which are kept newest first; the newer facts of the same run win. A run with no start is not one to keep. */
 function withRun(runs: ScheduledRun[], run: ScheduledRun | undefined): ScheduledRun[] {
@@ -163,6 +166,10 @@ export class ScheduledTasks {
   private readonly sections = new Map<string, Promise<ScheduledViewData>>();
   private readonly openings = new Map<string, Promise<void>>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  /** The last email seen signed in, kept when the memory is dropped. Never written anywhere. */
+  private signedIn: string | null = null;
+  /** Each org's problems as last given out, to tell only real changes. */
+  private readonly told = new Map<string, string>();
 
   constructor(private readonly deps: ScheduledDeps) {}
 
@@ -202,12 +209,18 @@ export class ScheduledTasks {
       this.drop();
       this.email = account.email;
     }
+    if (account.email !== null && account.email !== this.signedIn) {
+      this.signedIn = account.email;
+      // Another account hides or brings back the cards of every org.
+      for (const orgId of this.deps.orgs()) this.check(orgId);
+    }
     return account;
   }
 
   /** One piece of work at a time for an org: two never write its file over each other. */
   private queued<T>(orgId: string, work: () => Promise<T>): Promise<T> {
-    const next = (this.queues.get(orgId) ?? Promise.resolve()).then(work, work);
+    // Whatever the work saved or changed may change the org's problem cards.
+    const next = (this.queues.get(orgId) ?? Promise.resolve()).then(work, work).finally(() => this.check(orgId));
     this.queues.set(orgId, next.catch(() => undefined));
     return next;
   }
@@ -244,6 +257,76 @@ export class ScheduledTasks {
       for (const id of this.context(other).refs.keys()) if (!out.has(id)) out.set(id, this.deps.orgName(other));
     }
     return out;
+  }
+
+  /** The org's problem cards, from the record and the last reading kept. No process. */
+  problems(orgId: string): ScheduledProblem[] {
+    const found = this.findProblems(orgId);
+    if (this.enabled && !this.told.has(orgId)) this.told.set(orgId, JSON.stringify(found));
+    return found;
+  }
+
+  private findProblems(orgId: string): ScheduledProblem[] {
+    const file = scheduledFile(this.deps.dataDir, orgId);
+    if (!this.enabled || !fs.existsSync(file)) return [];
+    const { refs, approvals, actions: done } = this.context(orgId);
+    const org = this.deps.org(orgId);
+    const store = readStore(file, new Set(refs.keys()));
+    const current = markOf(this.signedIn);
+    const foreign = current !== undefined && store?.account !== undefined && store.account !== current;
+    const mark = current ?? store?.account;
+    return problemsOf({
+      refs: refs.values(),
+      rows: new Map((foreign ? [] : (store?.tasks ?? [])).map((t) => [t.id, t])),
+      approvals,
+      records: new Map((org ? readRecords(org.hq).tasks : []).map((t) => [t.id, t])),
+      actions: done,
+      closed: org?.closed ?? true,
+      mark,
+      sameAccount: mark !== undefined && store?.account === mark,
+      dismissed: readDismissed(dismissedFile(this.deps.dataDir, orgId)),
+      now: this.now(),
+    });
+  }
+
+  private check(orgId: string): void {
+    if (!this.enabled) return;
+    try {
+      const found = JSON.stringify(this.findProblems(orgId));
+      if (found === (this.told.get(orgId) ?? '[]')) return;
+      this.told.set(orgId, found);
+      this.deps.onProblems?.(orgId);
+    } catch {
+      // the next reading or change looks again
+    }
+  }
+
+  /** Hides one problem that is there now, and nothing else. False when there is no such problem or it could not be saved. */
+  dismiss(orgId: string, input: { taskId: string; kind: string; key: string }): boolean {
+    const problem = this.problems(orgId).find((p) => p.taskId === input.taskId && p.kind === input.kind && p.key === input.key);
+    if (!problem) return false;
+    const file = dismissedFile(this.deps.dataDir, orgId);
+    const dismissed = readDismissed(file);
+    dismissed.set(problem.taskId, { ...dismissed.get(problem.taskId), [problem.kind]: keptKey(problem.key) });
+    if (!writeDismissed(file, dismissed)) return false;
+    // A card went: that is told whatever was last noted.
+    this.told.set(orgId, JSON.stringify(this.findProblems(orgId)));
+    this.deps.onProblems?.(orgId);
+    return true;
+  }
+
+  /** The org's record changed on disk. With a whole record, the dismissals of tasks it no longer names are dropped. */
+  recordChanged(orgId: string): void {
+    if (!this.enabled) return;
+    const file = dismissedFile(this.deps.dataDir, orgId);
+    if (fs.existsSync(file)) {
+      const { whole, refs } = this.context(orgId);
+      const dismissed = readDismissed(file);
+      const dropped = whole ? [...dismissed.keys()].filter((id) => !refs.has(id)) : [];
+      for (const id of dropped) dismissed.delete(id);
+      if (dropped.length > 0) writeDismissed(file, dismissed);
+    }
+    this.check(orgId);
   }
 
   /** What the section shows. The list is read again when the last whole one is old or `force` is set. */
@@ -432,9 +515,9 @@ export class ScheduledTasks {
     const name = ref.name ?? row?.name ?? approval?.name;
     let task: ScheduledOwnTask;
     if (row) {
-      const { gone: _gone, runs: _runs, pausedOnClaude, readAt, ...facts } = row;
+      const { gone: _gone, runs: _runs, pausedOutside, readAt, ...facts } = row;
       task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
-      if (pausedOnClaude && !passed(row, this.now())) task.pausedOnClaude = true;
+      if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
     } else {

@@ -5,6 +5,7 @@ import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
+import { wordsOf } from './scheduled-logic';
 
 export interface RunLine {
   id: string;
@@ -101,7 +102,7 @@ const city = (): string => (localTimeZone().split('/').pop() ?? '').replace(/_/g
 function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Row {
   const row = { id: 'when', label: t('scheduled.plan.when') };
   const late = t('scheduled.plan.late');
-  const words = frequencyOf(task, now, locale);
+  const words = wordsOf(task, now, locale);
   const written = task.cron === undefined ? undefined : t('scheduled.diff.expression', { expression: task.cron });
   const noWords = t('scheduled.plan.whenNoWords');
   if (words === undefined) {

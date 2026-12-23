@@ -53,7 +53,7 @@ export async function readDeleted(d: DeletedDeps): Promise<{ ref: OrgTaskRef; ta
     if (!(await d.stillSame())) return null;
     if (read.task?.enabled === true) {
       const { deletedAt: _deleted, off: _off, time: _time, ...rest } = a;
-      if (!putAction(file, a.id, { ...rest, switchedOn: true })) continue;
+      if (!putAction(file, a.id, { ...rest, switchedOn: d.now.toISOString() })) continue;
       if (d.hq !== null) setRecordState(d.hq, a.slug, { id: a.id, status: 'on' });
       back.push({ ref: { id: a.id, owner: a.owner, ...(a.name === undefined ? {} : { name: a.name }) }, task: summaryOf(read.task) });
     } else if (!read.task && read.reason === 'notFound' && !named.has(a.id)) putAction(file, a.id, undefined);

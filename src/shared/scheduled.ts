@@ -198,6 +198,29 @@ export interface ScheduledTaskView {
 
 export type ScheduledTaskViewResult = { ok: true; detail: ScheduledTaskView } | { ok: false; reason: ScheduledFailure };
 
+export const SCHEDULED_PROBLEM_KINDS = ['switchedOn', 'changed', 'paused', 'failed'] as const;
+export type ScheduledProblemKind = (typeof SCHEDULED_PROBLEM_KINDS)[number];
+
+/** A problem of one of the org's tasks, shown in "Waiting on you". The app makes it from the last reading: the hq does not hold it. */
+export interface ScheduledProblem {
+  taskId: string;
+  kind: ScheduledProblemKind;
+  /** Which switching on, change, pause or failure it is: a dismissal hides this one only. */
+  key: string;
+  /** A department id, or the chief of staff's. */
+  owner: string;
+  name?: string;
+  /** The failed run on claude.ai. */
+  runUrl?: string;
+  /** What the card offers to do; only what can work now. `pause`: a third failure in a row or later. */
+  action?: 'resume' | 'pause' | 'delete';
+  /** With `delete`: the last reading found a run in progress. */
+  running?: true;
+}
+
+/** What names one problem: a dismissal carries it back. */
+export type ScheduledProblemRef = Pick<ScheduledProblem, 'taskId' | 'kind' | 'key'>;
+
 export type AddError =
   | 'changed'
   | 'closedOrg'

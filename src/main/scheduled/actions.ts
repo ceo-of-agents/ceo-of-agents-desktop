@@ -2,12 +2,12 @@
 // is never trusted: the task is read back, also after an update that failed. Nothing is concluded when the account changes.
 import type { ScheduledActionError, ScheduledActionResult, ScheduledDetail, ScheduledTask, ScheduledTaskSummary, ScheduledTimeInput } from '../../shared/scheduled';
 import { cronOf, moreRuns, onceAt, scheduleFormOf, zoneOf, type Zone } from '../../shared/scheduled-form';
-import { byClaude, hasEnded, outcomeOf } from '../../shared/scheduled-rules';
+import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
 import type { ClaudeAccount } from '../skills/account';
 import { runAtText, type UpdateBody } from './act';
 import { actionsFile, putAction, type TaskAction } from './actions-store';
 import { compare, sameTime } from './compare';
-import { atTime, passed, type Context } from './readings';
+import { atTime, type Context } from './readings';
 import { readRecords, setRecordState, type OrgRecord, type RecordStatus } from './record';
 import { fingerprint, summaryOf, type StoredTask } from './store';
 
@@ -124,7 +124,7 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
   const why = refused(before.task, h.now());
   if (why) return fail(why, t.row);
-  if (passed(before.task, h.now())) return fail('past', t.row);
+  if (timeIsUp(before.task, h.now())) return fail('past', t.row);
   const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null });
   if (matches !== true) return fail(matches === false ? 'changed' : 'notComparable', t.row);
   await h.update(orgId, id, { enabled: true });

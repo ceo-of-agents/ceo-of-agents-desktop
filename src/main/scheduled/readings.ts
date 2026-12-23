@@ -3,7 +3,7 @@
 import { localTimeZone } from '../../shared/format';
 import type { OrgTaskRef } from '../../shared/scheduled';
 import { fitsNext, type Zone } from '../../shared/scheduled-form';
-import { hasEnded, LATE_MS } from '../../shared/scheduled-rules';
+import { LATE_MS, timeIsUp } from '../../shared/scheduled-rules';
 import { parseCron, planned, recordWhen } from '../../shared/scheduled-when';
 import { actionsFile, putAction, type TaskAction } from './actions-store';
 import { approvedFile, putApproval, type Approval } from './approved';
@@ -33,9 +33,6 @@ export interface Reading {
   zone?: Zone;
 }
 
-/** A one-time task whose time is behind. */
-export const passed = (task: { cron?: string; once?: string }, now: Date): boolean => task.cron === undefined && task.once !== undefined && Date.parse(task.once) <= now.getTime();
-
 /** Whether the task read is at the time saved, and its next run (when given) is one that time means. */
 export function atTime(task: StoredTask, time: { cron?: string; once?: string }, zone?: Zone): boolean {
   if (task.cron !== time.cron || !sameTime(task.once, time.once)) return false;
@@ -64,15 +61,15 @@ function adopt(r: Reading, action: TaskAction, row: StoredTask): boolean {
 /** `row` as it is to be kept, after `old`. `recordSaved` is false when a saved time could not be written down. */
 export function observe(r: Reading, old: StoredTask | undefined, row: StoredTask): { row: StoredTask; recordSaved: boolean } {
   const action = r.context.actions.get(row.id);
-  let { pausedOnClaude } = old ?? {};
+  let since = old?.pausedOutside;
   // Over once it is on again, or the app has turned it off itself.
-  if (row.enabled === true || action?.off) pausedOnClaude = undefined;
-  else if (row.enabled === false && old?.enabled === true && !hasEnded(row, r.now) && !passed(row, r.now)) {
+  if (row.enabled === true || action?.off) since = undefined;
+  else if (row.enabled === false && old?.enabled === true && !timeIsUp(row, r.now)) {
     const record = r.hq === null ? undefined : readRecords(r.hq).tasks.find((t) => t.id === row.id);
-    if (record?.status !== 'paused') pausedOnClaude = true;
+    if (record?.status !== 'paused') since = row.readAt;
   }
-  const { pausedOnClaude: _before, ...facts } = row;
-  const out: StoredTask = pausedOnClaude ? { ...facts, pausedOnClaude } : facts;
+  const { pausedOutside: _before, ...facts } = row;
+  const out: StoredTask = since === undefined ? facts : { ...facts, pausedOutside: since };
   let recordSaved = true;
   if (r.commit && action && action.account === r.mark) {
     const next = { ...action };
