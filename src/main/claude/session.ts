@@ -40,6 +40,39 @@ export interface TurnEnd {
   stopped?: 'maxTurns' | 'unfinished';
   /** The turn ended with its answer, but Claude Code marked it because some actions did not run. */
   actionsNotRun?: true;
+  /**
+   * `text` without the synthetic message that repeats `resultText`, for a failure whose error bar shows that text.
+   * Absent when `text` holds no such message.
+   */
+  withoutError?: { text: string; blockStarts?: number[] };
+  /** The turn failed with an HTTP status that the same request would get again (see `SAME_AGAIN_STATUSES`). */
+  noRetry?: true;
+  /** The turn failed with no result (the process exited or did not start): `resultText` is its stderr. */
+  fromStderr?: true;
+}
+
+/** API statuses that refuse the request itself: sending it again fails the same way. */
+const SAME_AGAIN_STATUSES = new Set([400, 413, 422]);
+
+/** One text block of a turn that was not streamed. */
+interface Block {
+  text: string;
+  /** The first block after a tool ran. */
+  opens: boolean;
+  /** Claude Code wrote it, not the model. */
+  synthetic: boolean;
+}
+
+/** The blocks as one text, with where its blocks start (see `TurnEnd.blockStarts`). */
+function joinBlocks(blocks: readonly Block[]): { text: string; blockStarts?: number[] } {
+  let text = '';
+  const blockStarts: number[] = [];
+  blocks.forEach((b, i) => {
+    if (i > 0) text += '\n\n';
+    if (i === 0 || b.opens) blockStarts.push(text.length);
+    text += b.text;
+  });
+  return text ? { text, blockStarts } : { text };
 }
 
 /** Which limit stopped a turn and when it resets (each null when Claude Code did not say). */
@@ -140,13 +173,9 @@ export class ClaudeSession extends EventEmitter {
   /** `TurnEnd.blockStarts` of the joined `deltas`, and their length so far. */
   private deltaStarts: number[] = [];
   private deltaLength = 0;
-  private blocks: string[] = [];
+  private blocks: Block[] = [];
   /** A tool ran since the last block (like `needSep`, which the deltas clear before their block arrives). */
   private blockSep = false;
-  /** `TurnEnd.blockStarts` of the joined `blocks`. */
-  private blockStarts: number[] = [];
-  /** `blocks` without the synthetic messages: what the model itself wrote. */
-  private modelBlocks: string[] = [];
   /** Claude Code's "context full" text of the turn, when it came as a synthetic message (kept out of `blocks`). */
   private fullBlock: string | null = null;
   /**
@@ -261,7 +290,7 @@ export class ClaudeSession extends EventEmitter {
   send(text: string, images?: ImageAttachment[], documents?: DocumentAttachment[]): string {
     const uuid = randomUUID();
     if (!this.child && !this.spawnChild()) {
-      this.emit('turn-end', { text: '', isError: true, resultText: this._lastStderr, uuids: [uuid] } satisfies TurnEnd);
+      this.emit('turn-end', { text: '', isError: true, resultText: this._lastStderr, fromStderr: true, uuids: [uuid] } satisfies TurnEnd);
       this.emit('exit', { code: null, duringTurn: false });
       this.emitState();
       return uuid;
@@ -370,13 +399,11 @@ export class ClaudeSession extends EventEmitter {
   private resetText(): void {
     this.deltas = [];
     this.blocks = [];
-    this.modelBlocks = [];
     this.fullBlock = null;
     this.needSep = false;
     this.deltaStarts = [];
     this.deltaLength = 0;
     this.blockSep = false;
-    this.blockStarts = [];
   }
 
   private pushDelta(text: string): void {
@@ -386,9 +413,16 @@ export class ClaudeSession extends EventEmitter {
 
   /** The text of the turn so far, with where its blocks start. */
   private collected(): { text: string; blockStarts?: number[] } {
-    const streamed = this.deltas.length > 0;
-    const text = streamed ? this.deltas.join('') : this.blocks.join('\n\n');
-    return text ? { text, blockStarts: [...(streamed ? this.deltaStarts : this.blockStarts)] } : { text };
+    if (this.deltas.length === 0) return joinBlocks(this.blocks);
+    const text = this.deltas.join('');
+    return text ? { text, blockStarts: [...this.deltaStarts] } : { text };
+  }
+
+  /** `TurnEnd.withoutError` for a failed result with this text. Synthetic messages are never streamed, so only blocks can hold one. */
+  private withoutError(resultText: string): TurnEnd['withoutError'] {
+    if (this.deltas.length > 0) return undefined;
+    const rest = this.blocks.filter((b) => !b.synthetic || b.text.trim() !== resultText.trim());
+    return rest.length < this.blocks.length ? joinBlocks(rest) : undefined;
   }
 
   /** Ends the turn for these messages with this result: they leave `pending` (the others stay). */
@@ -467,7 +501,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}) }, msgs);
+    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}), ...(h.withoutError ? { withoutError: h.withoutError } : {}), ...(h.noRetry ? { noRetry: h.noRetry } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -581,11 +615,8 @@ export class ClaudeSession extends EventEmitter {
             this.fullBlock = ev.text;
             break;
           }
-          if (this.blocks.length === 0) this.blockStarts.push(0);
-          else if (this.blockSep) this.blockStarts.push(this.blocks.join('\n\n').length + 2);
+          this.blocks.push({ text: ev.text, opens: this.blockSep, synthetic: ev.synthetic === true });
           this.blockSep = false;
-          this.blocks.push(ev.text);
-          if (!ev.synthetic) this.modelBlocks.push(ev.text);
           break;
         case 'sub-activity':
         case 'task-started':
@@ -669,17 +700,22 @@ export class ClaudeSession extends EventEmitter {
           if (ev.sessionId) this._sessionId = ev.sessionId;
           const collected = this.collected();
           const { text } = collected;
-          const outcome = outcomeOf(ev, this.modelBlocks);
+          const modelBlocks = this.blocks.filter((b) => !b.synthetic).map((b) => b.text);
+          const outcome = outcomeOf(ev, modelBlocks);
           // A result that ends with the model's own words is a reply that quotes the text, not the failure.
-          const contextFull = this.fullBlock ?? (isContextFullText(ev.text) && !this.modelBlocks.join('').trim().endsWith(ev.text.trim()) ? ev.text : null);
-          this.resetText();
+          const contextFull = this.fullBlock ?? (isContextFullText(ev.text) && !modelBlocks.join('').trim().endsWith(ev.text.trim()) ? ev.text : null);
           const failed = contextFull !== null || (outcome !== 'ok' && outcome !== 'answered');
+          const limit = failed ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
+          // The bar shows the result (or, for a limit, says it in the app's words) only for these failures.
+          const withoutError = contextFull === null && (outcome === 'error' || limit) ? this.withoutError(ev.text) : undefined;
+          this.resetText();
           const r: Omit<TurnEnd, 'uuids'> = { ...collected, isError: failed, resultText: contextFull ?? ev.text };
           if (contextFull !== null) r.contextFull = contextFull;
           if (outcome === 'maxTurns' || outcome === 'unfinished') r.stopped = outcome;
           if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
-          const limit = failed ? limitStop(ev.apiErrorStatus ?? null, this.lastLimit) : null;
           if (limit) r.limit = limit;
+          if (withoutError) r.withoutError = withoutError;
+          if (failed && SAME_AGAIN_STATUSES.has(ev.apiErrorStatus ?? 0)) r.noRetry = true;
           if (!this.busy) {
             // A turn Claude Code started on its own while the app waits for nothing: its reply is shown.
             this.ownTurnEnded();
@@ -729,7 +765,7 @@ export class ClaudeSession extends EventEmitter {
       const collected = this.collected();
       const uuids = this.pending.map((p) => p.uuid);
       this.pending = [];
-      this.emit('turn-end', { ...collected, isError: true, resultText: this._lastStderr, uuids } satisfies TurnEnd);
+      this.emit('turn-end', { ...collected, isError: true, resultText: this._lastStderr, fromStderr: true, uuids } satisfies TurnEnd);
     }
     // No timer outlives the process.
     this.dropHeld();

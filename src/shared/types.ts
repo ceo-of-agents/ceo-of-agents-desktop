@@ -346,6 +346,8 @@ export interface ThreadEntry {
   action?: 'askNote' | 'continue';
   /** Error entries: the raw technical text behind the plain words, shown only when the user opens it. Such an error never offers "Try again". */
   detail?: string;
+  /** Error entries: the same request would fail the same way (API status 400, 413 or 422), so no "Try again". Absent on older logs. */
+  noRetry?: true;
   /** With `action: 'continue'`: the entry of the request that stopped, what Claude Code got for it and its queue tag. */
   retry?: { of: string; wire: string; tag?: string };
   /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
