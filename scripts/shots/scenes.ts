@@ -19,6 +19,7 @@ import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
+import { sideScenes } from './side-scenes';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
@@ -79,6 +80,12 @@ export type Step =
   | { hover: { selector: string; text?: string } }
   /** Presses one key with real key events (an Electron key code such as 'Down' or 'Right'); focus must already be in the page, for example after a `focus` step. */
   | { press: string }
+  /** Drags the element sideways with real mouse events: `by` px to the left (negative: right) in `moves` steps, one per frame; `during` sends events along the way. */
+  | { drag: { selector: string; by: number; moves: number; during?: Array<{ atMove: number; emit: AppEvent }> } }
+  /** Double clicks the element with real mouse events. */
+  | { doubleClick: { selector: string } }
+  /** Sets the window's width (CSS px). */
+  | { resize: number }
   /** Picks `value` in a <select> (React sees a change event). */
   | { select: { selector: string; value: string; index?: number } }
   /** Pastes or drops files on the element, as a user would (a real ClipboardEvent or DragEvent carrying File objects). `data` is base64. */
@@ -2721,6 +2728,7 @@ export function buildScenes(): Scene[] {
   }
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----
   {

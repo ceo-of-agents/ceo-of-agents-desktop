@@ -1,36 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { buildTimeline } from '../../src/shared/timeline';
-import { autoOpenChild, chainFor, chatWidth, defaultOpenIds, inertProps, jumpTop, planJump, railPress, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
+import { autoOpenChild, chainFor, defaultOpenIds, inertProps, jumpTop, planJump, railPress, READING_OFFSET, timelineMode, topicInView } from '../../src/renderer/timeline-logic';
 import { isMac } from '../../src/renderer/platform';
 
 describe('timelineMode', () => {
-  it('docks from 1064 with the side panel closed and from 1364 with it open', () => {
-    expect(timelineMode(1063, false)).toBe('overlay');
-    expect(timelineMode(1064, false)).toBe('docked');
-    expect(timelineMode(1363, true)).toBe('overlay');
-    expect(timelineMode(1364, true)).toBe('docked');
+  it('docks from 1072 px with the side panel hidden and from 1372 px with it shown', () => {
+    expect(timelineMode(1071, false)).toBe('overlay');
+    expect(timelineMode(1072, false)).toBe('docked');
+    expect(timelineMode(1371, true)).toBe('overlay');
+    expect(timelineMode(1372, true)).toBe('docked');
   });
-  it('matches the reference windows', () => {
-    expect(timelineMode(1440, false)).toBe('docked');
+
+  it('at the supported sizes', () => {
+    expect(timelineMode(1440, true)).toBe('docked');
     expect(timelineMode(1280, true)).toBe('overlay');
     expect(timelineMode(1100, false)).toBe('docked');
     expect(timelineMode(960, false)).toBe('overlay');
-  });
-});
-
-describe('chatWidth', () => {
-  it('gives the reference widths with the side panel closed', () => {
-    expect(chatWidth(1440, false, false, 'docked')).toBe(1296);
-    expect(chatWidth(1440, false, true, 'docked')).toBe(936);
-    expect(chatWidth(1280, false, false, 'docked')).toBe(1136);
-    expect(chatWidth(1280, false, true, 'docked')).toBe(776);
-  });
-  it('narrows by 360 px when the panel opens, and not at all when it floats', () => {
-    expect(chatWidth(1440, false, false, 'docked') - chatWidth(1440, false, true, 'docked')).toBe(360);
-    expect(chatWidth(960, false, true, 'overlay')).toBe(chatWidth(960, false, false, 'overlay'));
-  });
-  it('keeps at least 560 px beside a docked panel', () => {
-    for (const w of [1048, 1100, 1348, 1440]) for (const side of [false, true]) if (timelineMode(w, side) === 'docked') expect(chatWidth(w, side, true, 'docked')).toBeGreaterThanOrEqual(560);
   });
 });
 

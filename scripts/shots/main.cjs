@@ -202,6 +202,34 @@ async function hoverOver(wc, c) {
   wc.sendInputEvent({ type: 'mouseMove', x, y });
 }
 
+/** Drags an element sideways with real mouse events, one move per frame (see the `drag` step in scenes.ts). */
+async function dragBy(wc, c) {
+  const { x, y } = await wc.executeJavaScript(centreScript(c));
+  wc.sendInputEvent({ type: 'mouseMove', x, y });
+  await sleep(60);
+  wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+  await sleep(60);
+  let at = x;
+  for (let i = 1; i <= c.moves; i++) {
+    at = Math.round(x - (c.by * i) / c.moves);
+    wc.sendInputEvent({ type: 'mouseMove', x: at, y, button: 'left', modifiers: ['leftButtonDown'] });
+    for (const d of c.during || []) if (d.atMove === i) await wc.executeJavaScript(emitScript(d.emit));
+    await sleep(40);
+  }
+  wc.sendInputEvent({ type: 'mouseUp', x: at, y, button: 'left', clickCount: 1 });
+  await sleep(60);
+}
+
+async function doubleClick(wc, c) {
+  const { x, y } = await wc.executeJavaScript(centreScript(c));
+  wc.sendInputEvent({ type: 'mouseMove', x, y });
+  for (const clickCount of [1, 2]) {
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount });
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount });
+    await sleep(40);
+  }
+}
+
 /** One frame of the window as a NativeImage, at SCALE device pixels per CSS pixel (capturePage always returns 1x). */
 async function grab(wc, fast = false) {
   if (SCALE === 1) return wc.capturePage();
@@ -264,6 +292,12 @@ async function runStep(wc, step) {
   else if (step.focus) await focusByTab(wc, step.focus);
   else if (step.hover) await hoverOver(wc, step.hover);
   else if (step.press) await pressKey(wc, step.press);
+  else if (step.drag) await dragBy(wc, step.drag);
+  else if (step.doubleClick) await doubleClick(wc, step.doubleClick);
+  else if (step.resize) {
+    const win = BrowserWindow.fromWebContents(wc);
+    win.setContentSize(step.resize, win.getContentSize()[1]);
+  }
   else if (step.select) await wc.executeJavaScript(selectScript(step.select));
   else if (step.files) await wc.executeJavaScript(filesScript(step.files));
   else if (step.type) await wc.executeJavaScript(typeScript(step.type));

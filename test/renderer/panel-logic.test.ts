@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { KeyValueStorage } from '../../src/renderer/logic';
 import {
-  cutLabel, dayLabel, dueDisplay, dueEnd, dueLabel, hasLongOption, isPanelShortcut, loadPanelHidden, mergeLeaving, overdueDays, panelHiddenKey, prereqMark, savePanelHidden, sinceLabel, sortWaiting,
+  cutLabel, dayLabel, dueDisplay, dueEnd, dueLabel, hasLongOption, isPanelShortcut, loadPanelHidden, panelShortcutText, mergeLeaving, overdueDays, panelHiddenKey, prereqMark, savePanelHidden, sinceLabel, sortWaiting,
   waitingActionSpecs, waitingKindKey, type LeavingRow,
 } from '../../src/renderer/panel-logic';
+import { buildMenuTemplate } from '../../src/main/menu';
 import type { PluginActionState, PrereqStatus, SignInState, WaitingItem } from '../../src/shared/types';
+
+vi.mock('electron', () => ({ app: { name: 'CEO of Agents' }, Menu: {} }));
 
 const fake = (): KeyValueStorage & { data: Map<string, string> } => {
   const data = new Map<string, string>();
@@ -32,16 +35,55 @@ describe('whole-panel collapse storage', () => {
 });
 
 describe('isPanelShortcut', () => {
-  const key = (over: Partial<Parameters<typeof isPanelShortcut>[0]> = {}) => ({ code: 'KeyS', metaKey: true, altKey: true, ctrlKey: false, shiftKey: false, ...over });
+  const key = (over: Partial<Parameters<typeof isPanelShortcut>[0]> = {}) => ({ code: 'KeyS', key: 'ß', metaKey: true, altKey: true, ctrlKey: false, shiftKey: false, ...over });
   it('is Cmd+Option+S on the physical key', () => {
-    expect(isPanelShortcut(key())).toBe(true);
+    expect(isPanelShortcut(key(), true)).toBe(true);
   });
   it('needs both modifiers and no others', () => {
-    expect(isPanelShortcut(key({ altKey: false }))).toBe(false);
-    expect(isPanelShortcut(key({ metaKey: false }))).toBe(false);
-    expect(isPanelShortcut(key({ shiftKey: true }))).toBe(false);
-    expect(isPanelShortcut(key({ ctrlKey: true }))).toBe(false);
-    expect(isPanelShortcut(key({ code: 'KeyD' }))).toBe(false);
+    expect(isPanelShortcut(key({ altKey: false }), true)).toBe(false);
+    expect(isPanelShortcut(key({ metaKey: false }), true)).toBe(false);
+    expect(isPanelShortcut(key({ shiftKey: true }), true)).toBe(false);
+    expect(isPanelShortcut(key({ ctrlKey: true }), true)).toBe(false);
+    expect(isPanelShortcut(key({ code: 'KeyD' }), true)).toBe(false);
+  });
+});
+
+describe('isPanelShortcut off macOS', () => {
+  const key = (over: Partial<Parameters<typeof isPanelShortcut>[0]> = {}) => ({ code: 'KeyB', key: 'B', metaKey: false, altKey: false, ctrlKey: true, shiftKey: true, ...over });
+  it('is Ctrl+Shift+B on the letter typed, whatever the physical key', () => {
+    expect(isPanelShortcut(key(), false)).toBe(true);
+    expect(isPanelShortcut(key({ key: 'b' }), false)).toBe(true);
+    expect(isPanelShortcut(key({ code: 'KeyN' }), false)).toBe(true);
+    expect(isPanelShortcut(key({ key: 'X' }), false)).toBe(false);
+  });
+  it('is not Ctrl+Shift+S, Ctrl+B or Ctrl+Alt+Shift+B', () => {
+    expect(isPanelShortcut(key({ code: 'KeyS', key: 'S' }), false)).toBe(false);
+    expect(isPanelShortcut(key({ key: 'b', shiftKey: false }), false)).toBe(false);
+    expect(isPanelShortcut(key({ altKey: true }), false)).toBe(false);
+  });
+  it('never matches Ctrl+Alt, which AltGr sends while typing', () => {
+    expect(isPanelShortcut(key({ shiftKey: false, altKey: true }), false)).toBe(false);
+    expect(isPanelShortcut(key({ altKey: true }), false)).toBe(false);
+  });
+  it('needs both modifiers and nothing else', () => {
+    expect(isPanelShortcut(key({ shiftKey: false }), false)).toBe(false);
+    expect(isPanelShortcut(key({ ctrlKey: false }), false)).toBe(false);
+    expect(isPanelShortcut(key({ metaKey: true }), false)).toBe(false);
+    expect(isPanelShortcut(key({ code: 'KeyD', key: 'D' }), false)).toBe(false);
+  });
+  it('does not take the Mac keys there, nor the other way round', () => {
+    expect(isPanelShortcut(key({ ctrlKey: false, shiftKey: false, metaKey: true, altKey: true }), false)).toBe(false);
+    expect(isPanelShortcut(key(), true)).toBe(false);
+  });
+  it('is written for the platform', () => {
+    expect(panelShortcutText(false)).toBe('Ctrl+Shift+B');
+    expect(panelShortcutText(true)).toBe('⌥⌘S');
+  });
+  it('is no accelerator of the application menu on Windows, with the Scheduled section on', () => {
+    const tpl = buildMenuTemplate(vi.fn(), false, true, () => undefined, true, true);
+    const accelerators = tpl.flatMap((m) => (Array.isArray(m.submenu) ? (m.submenu as Array<{ accelerator?: string }>).map((i) => i.accelerator) : []));
+    expect(accelerators).toContain('CmdOrCtrl+Shift+S');
+    expect(accelerators.map((a) => a?.replace('CmdOrCtrl', 'Ctrl'))).not.toContain(panelShortcutText(false));
   });
 });
 
