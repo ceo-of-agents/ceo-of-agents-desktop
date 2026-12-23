@@ -32,8 +32,8 @@ export function atTime(task: { cron?: string; once?: string; enabled?: boolean; 
 }
 
 /**
- * Whether anything but the asked field of an `update` differs between the reading before and the one after. Only facts that
- * both give are compared; next and last run move by themselves.
+ * Whether anything but the asked field of an `update` differs between the reading before and the one after. A fact that only
+ * one of them gives differs too: the update may have been taken as the whole task. Next and last run move by themselves.
  */
 export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSummary, body: UpdateBody): boolean {
   const set = (list: string[] | undefined) => (list ? JSON.stringify(sorted(list)) : undefined);
@@ -48,7 +48,8 @@ export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSu
     once: 'run_once_at' in body || t.once === undefined ? undefined : Date.parse(t.once),
   });
   const [a, b] = [facts(before), facts(after)];
-  return (Object.keys(a) as (keyof typeof a)[]).some((k) => a[k] !== undefined && b[k] !== undefined && a[k] !== b[k]);
+  // `Object.is`: a time that cannot be parsed is NaN both times.
+  return (Object.keys(a) as (keyof typeof a)[]).some((k) => !Object.is(a[k], b[k]));
 }
 
 /** What the user saw of a task, as one fingerprint: the account, and the facts an approval holds. */

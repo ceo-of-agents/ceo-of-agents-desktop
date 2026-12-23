@@ -1,8 +1,9 @@
 // The PreToolUse hook of a process that changes or runs a task (`run.ts`), bundled to `dist/scheduled-hook.js`. It runs before
-// any permission check. Arguments: the asked call as JSON and the path of the marker. It lets through ToolSearch and the asked
-// call once, saying nothing so that the permission gate still asks (never "allow"); everything else is denied.
+// any permission check. Arguments: the asked call as JSON and the path of the marker. It lets through ToolSearch, the app's
+// permission prompt tool (denied, every change would be refused) and the asked call once, saying nothing so that the
+// permission gate still asks (never "allow"); everything else is denied.
 import fs from 'node:fs';
-import { REMOTE_TRIGGER } from '../../shared/remote-trigger-name';
+import { PERMISSION_TOOL, REMOTE_TRIGGER } from '../../shared/remote-trigger-name';
 import { isAskedCall, type ScheduledCall } from './call';
 
 const deny = (): void => {
@@ -15,7 +16,7 @@ process.stdin.on('data', (c: string) => (text += c));
 process.stdin.on('end', () => {
   try {
     const { tool_name, tool_input } = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown };
-    if (tool_name === 'ToolSearch') return;
+    if (tool_name === 'ToolSearch' || tool_name === PERMISSION_TOOL) return;
     const [call, marker] = process.argv.slice(2);
     if (tool_name === REMOTE_TRIGGER && isAskedCall(tool_input, JSON.parse(call) as ScheduledCall)) {
       // Fails when the call was let through before.

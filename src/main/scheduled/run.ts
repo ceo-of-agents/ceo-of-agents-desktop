@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
+import { PERMISSION_TOOL } from '../../shared/remote-trigger-name';
 import type { ScheduledFailure } from '../../shared/scheduled';
 import { backfillEnv, BACKFILL_DENIED_TOOLS } from '../chapters/run';
 import { withAskRules } from '../claude/args';
@@ -69,7 +70,7 @@ export function scheduledArgs(model: string, mcpConfigJson: string, hook?: Hook)
     '--tools', `${REMOTE_TRIGGER},ToolSearch`,
     '--disallowedTools', ...BACKFILL_DENIED_TOOLS,
     '--permission-mode', 'default',
-    '--permission-prompt-tool', 'mcp__coa__permission_prompt',
+    '--permission-prompt-tool', PERMISSION_TOOL,
     '--settings', withAskRules(hook ? hookSettings(hook) : null),
     '--model', model,
   ];

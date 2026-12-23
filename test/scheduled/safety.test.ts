@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { actionsFile, readActions } from '../../src/main/scheduled/actions-store';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { compare } from '../../src/main/scheduled/compare';
+import { changedMore, compare } from '../../src/main/scheduled/compare';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import type { ClaudeAccount } from '../../src/main/skills/account';
@@ -200,6 +200,13 @@ describe('the built hook, run by node', () => {
     expect(JSON.parse(run(asked, call, marker).stdout).hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
   });
 
+  it('lets the permission prompt tool through, saying nothing and leaving no marker', () => {
+    const marker = path.join(tmp, 'marker');
+    expect(run({ tool_name: 'mcp__coa__permission_prompt', tool_input: {} }, call, marker)).toMatchObject({ status: 0, stdout: '' });
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(run({ tool_name: 'mcp__coa__other', tool_input: {} }, call, marker).stdout).toContain('"permissionDecision":"deny"');
+  });
+
   it('denies everything else', () => {
     for (const input of [{ ...asked, tool_name: 'Bash' }, { ...asked, tool_input: { ...asked.tool_input, name: 'x' } }, 'not json', '']) {
       const r = run(input, call, path.join(tmp, 'none'));
@@ -223,6 +230,52 @@ describe('an update that changes more than asked', () => {
     expect(await s.pause('ACME', { id: 'a' })).toMatchObject({ ok: true, reason: 'altered' });
     expect(readRecords(hq()).tasks[0].status).toBe('paused');
     expect(actions().filter((x) => x === 'update')).toHaveLength(1);
+  });
+
+  const source = (url: string) => ({ git_repository: { url } });
+  const full = () => task('a', { mcp_connections: [{ name: 'mail', url: 'https://mail.example.com/mcp' }], job_config: { ccr: { ...said(SECRET).job_config.ccr, session_context: { sources: [source('https://github.com/acme/site')] } } } });
+  const updates = () => actions().filter((x) => x === 'update');
+
+  it.each([
+    ['instructions', ['job_config']],
+    ['connectors', ['mcp_connections']],
+    ['name', ['name']],
+    ['the time', ['cron_expression']],
+  ])('says so when a pause loses %s and sends no other update', async (_what, drop) => {
+    const s = await added(full());
+    on({ update: { drop } });
+    expect(await s.pause('ACME', { id: 'a' })).toMatchObject({ ok: true, reason: 'altered' });
+    expect(readRecords(hq()).tasks[0].status).toBe('paused');
+    expect(updates()).toHaveLength(1);
+  });
+
+  // The update taken as the whole task: only the id and the asked field stay.
+  const all = ['name', 'mcp_connections', 'job_config', 'next_run_at'];
+  it.each<[string, string[], (s: ScheduledTasks) => Promise<unknown>]>([
+    ['pause', [...all, 'cron_expression'], (s) => s.pause('ACME', { id: 'a' })],
+    ['new time', [...all, 'enabled'], (s) => s.setTime('ACME', { id: 'a', schedule: daily('07:30'), seen: { cron: '0 6 * * *' } })],
+    ['delete', [...all, 'cron_expression'], (s) => s.remove('ACME', { id: 'a' })],
+  ])('says so when a %s replaces the whole task and sends no other update', async (_what, drop, act) => {
+    const s = await added(full());
+    on({ update: { drop, next: '2027-03-02T06:30:00Z' } });
+    expect(await act(s)).toMatchObject({ reason: 'altered' });
+    expect(Object.keys(tasksNow().a).filter((k) => k !== 'next_run_at')).toHaveLength(2);
+    await again(s);
+    expect(updates()).toHaveLength(1);
+  });
+
+  it('counts a fact that appears or vanishes, and not a time that cannot be parsed both times', () => {
+    const facts = { id: 'a', name: 'n', instructionsHash: 'h', connectors: [], repositories: ['r'], enabled: true, cron: '0 6 * * *' };
+    const body = { enabled: false };
+    for (const key of ['name', 'instructionsHash', 'connectors', 'repositories', 'cron'] as const) {
+      const { [key]: _gone, ...less } = facts;
+      expect(changedMore(facts, less, body), key).toBe(true);
+      expect(changedMore(less, facts, body), key).toBe(true);
+    }
+    const { enabled: _enabled, ...unsaid } = facts;
+    expect(changedMore(facts, unsaid, { cron_expression: '0 7 * * *' })).toBe(true);
+    expect(changedMore({ ...facts, once: 'soon' }, { ...facts, once: 'soon' }, body)).toBe(false);
+    expect(changedMore(facts, { ...facts, enabled: false }, body)).toBe(false);
   });
 
   it('does not count next run and last run', async () => {

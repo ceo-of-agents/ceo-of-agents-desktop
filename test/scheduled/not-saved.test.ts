@@ -1,5 +1,6 @@
 // What Claude confirmed and the org could not be told: saved later without repeating anything on Claude. Also what the
-// problem cards and the detail say after an action. The real files are made unwritable. All data is invented.
+// problem cards and the detail say after an action. Writes into a locked folder fail at their final rename, which works on
+// every system (a folder's mode does not stop writes on Windows, nor for root). All data is invented.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,11 +39,16 @@ const recordFolder = () => path.join(hq(), 'company', 'scheduled');
 const recordText = () => fs.readFileSync(path.join(recordFolder(), 'task-a.md'), 'utf8');
 /** The app's own files of the org. */
 const appFolder = () => path.dirname(actionsFile(data, 'ACME'));
-const lock = (folder: string) => {
-  fs.chmodSync(folder, 0o500);
-  if (!locked.includes(folder)) locked.push(folder);
-};
-const unlock = () => locked.splice(0).forEach((f) => fs.chmodSync(f, 0o700));
+const lock = (folder: string) => void locked.push(folder);
+const unlock = () => void locked.splice(0);
+const rename = fs.renameSync;
+/** The app and the record both write a temporary file and rename it over. */
+const refuseLocked = () =>
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    const dir = fs.realpathSync(path.dirname(String(to)));
+    if (locked.some((f) => fs.realpathSync(f) === dir)) throw Object.assign(new Error('locked'), { code: 'EACCES' });
+    rename(from, to);
+  });
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
   return new ScheduledTasks({
@@ -109,9 +115,10 @@ beforeEach(async () => {
   await broker.start(defaultSocketPath());
   time = new Date('2027-03-01T10:00:00Z');
   locked = [];
+  refuseLocked();
 });
 afterEach(async () => {
-  unlock();
+  vi.restoreAllMocks();
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
   await broker.stop();
