@@ -22,11 +22,14 @@ process.stdin.on('error', () => {
 });
 process.stdin.on('end', () => {
   try {
-    const { tool_name, tool_input } = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown };
+    const { tool_name, tool_input, mcp_server } = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown; mcp_server?: unknown };
     if (tool_name === 'ToolSearch' || tool_name === PERMISSION_TOOL) return;
     const [allowFile, log] = process.argv.slice(2);
     const allow = allowOf(JSON.parse(fs.readFileSync(allowFile, 'utf8')));
-    if (allow && typeof tool_name === 'string' && trialAllows(tool_name, tool_input, allow)) {
+    // A server that is named has to be named as expected: anything else is refused.
+    const server = (mcp_server as { name?: unknown } | null | undefined)?.name;
+    const known = mcp_server === undefined || typeof server === 'string';
+    if (allow && known && typeof tool_name === 'string' && trialAllows(tool_name, tool_input, allow, server as string | undefined)) {
       fs.appendFileSync(log, `${JSON.stringify(tool_name)}\n`);
       return;
     }

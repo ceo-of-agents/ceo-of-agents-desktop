@@ -2,9 +2,16 @@
 // Pure. Used by the trial's hook (`trial-hook.ts`).
 import path from 'node:path';
 
+export interface TrialTool {
+  /** The full name, `mcp__<server>__<tool>`. */
+  name: string;
+  /** The server's real name. */
+  server: string;
+}
+
 export interface TrialAllow {
-  /** Full names of MCP tools that declare themselves read-only. */
-  tools: string[];
+  /** MCP tools that declare themselves read-only. */
+  tools: TrialTool[];
   /** The one folder `Read`, `Glob` and `Grep` may look into; null: none of the three. */
   folder: string | null;
 }
@@ -19,11 +26,14 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 
 const isToolName = (v: unknown): v is string => typeof v === 'string' && v.startsWith('mcp__') && v.length > 'mcp__'.length && !v.startsWith(OWN) && !v.includes('*') && !v.includes('\0');
 
+const isTool = (v: unknown): v is TrialTool =>
+  isObj(v) && Object.keys(v).every((k) => k === 'name' || k === 'server') && isToolName(v.name) && typeof v.server === 'string' && v.server !== '' && !v.server.includes('\0');
+
 /** The allow list as read from its file; null when any part of it is not as expected. */
 export function allowOf(v: unknown): TrialAllow | null {
   if (!isObj(v) || Object.keys(v).some((k) => k !== 'tools' && k !== 'folder')) return null;
   const { tools, folder } = v;
-  if (!Array.isArray(tools) || !tools.every(isToolName)) return null;
+  if (!Array.isArray(tools) || !tools.every(isTool)) return null;
   if (folder !== null && !(typeof folder === 'string' && !folder.includes('\0') && path.isAbsolute(folder))) return null;
   return { tools: [...tools], folder };
 }
@@ -66,8 +76,9 @@ function isSafeGlob(v: unknown): v is string {
   return all !== null && [v, ...all].every((s) => !leaves(s) && !s.split(/[\s,]+/).some(leaves));
 }
 
-export function trialAllows(tool: string, input: unknown, allow: TrialAllow): boolean {
-  if (tool.startsWith('mcp__')) return !tool.startsWith(OWN) && allow.tools.includes(tool);
+/** `server`: the real name of the tool's server, when the caller knows it; it must then be the listed one. */
+export function trialAllows(tool: string, input: unknown, allow: TrialAllow, server?: string): boolean {
+  if (tool.startsWith('mcp__')) return !tool.startsWith(OWN) && allow.tools.some((t) => t.name === tool && (server === undefined || t.server === server));
   const { folder } = allow;
   if (folder === null || !isObj(input)) return false;
   if (tool === 'Read') {

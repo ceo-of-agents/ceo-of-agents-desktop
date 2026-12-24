@@ -65,6 +65,7 @@ import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { TrialState } from '../../shared/scheduled-trial';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -1045,6 +1046,22 @@ export class OrgManager {
 
   discardScheduledPlan(orgId: OrgId, planId: string): void {
     this.scheduledFor(orgId).discardPlan(orgId, planId);
+  }
+
+  getScheduledTrial(orgId: OrgId, { planId }: { planId: string }): TrialState {
+    return this.scheduledFor(orgId).trial(orgId, planId);
+  }
+
+  tryScheduledPlan(orgId: OrgId, { planId }: { planId: string }): Promise<TrialState> {
+    return this.scheduledFor(orgId).tryPlan(orgId, planId);
+  }
+
+  stopScheduledTrial(orgId: OrgId, { planId }: { planId: string }): TrialState {
+    return this.scheduledFor(orgId).stopTrial(orgId, planId);
+  }
+
+  skipScheduledTrial(orgId: OrgId, { planId }: { planId: string }): TrialState {
+    return this.scheduledFor(orgId).skipTrial(orgId, planId);
   }
 
   dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {

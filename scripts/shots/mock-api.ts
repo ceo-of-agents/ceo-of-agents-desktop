@@ -6,6 +6,7 @@ import { composeDescription } from '../../src/shared/skills-edit';
 import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
 import { SETUP_DATA_SAMPLE } from './setup-sample';
+import type { TrialState } from '../../src/shared/scheduled-trial';
 
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
@@ -42,6 +43,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     scheduledCreate: false,
   });
 
+  const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
   const scheduledOf = (orgId: string) =>
     s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false };
 
@@ -136,6 +138,10 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     planScheduledTask: () => Promise.resolve({ ok: false as const, error: 'off' as const }),
     createScheduledTask: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
     discardScheduledPlan: done,
+    getScheduledTrial: () => Promise.resolve(noTrial),
+    tryScheduledPlan: () => Promise.resolve(noTrial),
+    stopScheduledTrial: () => Promise.resolve(noTrial),
+    skipScheduledTrial: () => Promise.resolve(noTrial),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

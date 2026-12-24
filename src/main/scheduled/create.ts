@@ -16,7 +16,7 @@ import { isHidden } from './actions-store';
 import { elsewhere } from './approved';
 import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
-import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected } from './plan';
+import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
 import type { ScheduledOrg } from './service';
@@ -65,6 +65,10 @@ export interface Plan {
   mark?: string;
   zone?: Zone;
   guessed?: true;
+  /** What the task is given beside its instructions, set by whoever adds it; absent: none. */
+  scope?: PlanScope;
+  /** It writes where others read, set by whoever knows; absent: not shared. */
+  shared?: boolean;
 }
 
 export type Plans = Map<string, Plan>;

@@ -14,7 +14,8 @@ vi.setConfig({ testTimeout: 30_000 });
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-trial-hook-'));
 const folder = path.join(root, 'copy');
 const inFolder = (...p: string[]) => path.join(folder, ...p);
-const ALLOW: TrialAllow = { tools: ['mcp__notes__list_notes'], folder };
+const LIST = { name: 'mcp__notes__list_notes', server: 'notes' };
+const ALLOW: TrialAllow = { tools: [LIST], folder };
 
 describe('allowOf', () => {
   it('takes a list of exact names and a folder or none', () => {
@@ -29,12 +30,16 @@ describe('allowOf', () => {
     ['no folder', { tools: [] }],
     ['an extra key', { tools: [], folder: null, more: 1 }],
     ['tools not a list', { tools: 'mcp__a__b', folder: null }],
-    ['a tool not a string', { tools: [1], folder: null }],
-    ['a built-in tool', { tools: ['Bash'], folder: null }],
-    ['the bare prefix', { tools: ['mcp__'], folder: null }],
-    ['a wildcard', { tools: ['mcp__notes__*'], folder: null }],
-    ['a tool of the app', { tools: ['mcp__coa__permission_prompt'], folder: null }],
-    ['one bad tool among good ones', { tools: ['mcp__a__b', 'Write'], folder: null }],
+    ['a tool not an object', { tools: ['mcp__a__b'], folder: null }],
+    ['a tool with no name', { tools: [{ server: 'a' }], folder: null }],
+    ['a tool with no server', { tools: [{ name: 'mcp__a__b' }], folder: null }],
+    ['an empty server', { tools: [{ name: 'mcp__a__b', server: '' }], folder: null }],
+    ['a tool with an extra key', { tools: [{ name: 'mcp__a__b', server: 'a', more: 1 }], folder: null }],
+    ['a built-in tool', { tools: [{ name: 'Bash', server: 'a' }], folder: null }],
+    ['the bare prefix', { tools: [{ name: 'mcp__', server: 'a' }], folder: null }],
+    ['a wildcard', { tools: [{ name: 'mcp__notes__*', server: 'notes' }], folder: null }],
+    ['a tool of the app', { tools: [{ name: 'mcp__coa__permission_prompt', server: 'coa' }], folder: null }],
+    ['one bad tool among good ones', { tools: [{ name: 'mcp__a__b', server: 'a' }, { name: 'Write', server: 'a' }], folder: null }],
     ['a relative folder', { tools: [], folder: 'copy' }],
     ['a folder with NUL', { tools: [], folder: `${folder}\0` }],
     ['a folder not a string', { tools: [], folder: 3 }],
@@ -127,7 +132,13 @@ describe('trialAllows', () => {
   });
 
   it('refuses a tool of the app even when listed', () => {
-    expect(trialAllows('mcp__coa__other', {}, { tools: ['mcp__coa__other'], folder })).toBe(false);
+    expect(trialAllows('mcp__coa__other', {}, { tools: [{ name: 'mcp__coa__other', server: 'coa' }], folder })).toBe(false);
+  });
+
+  it('wants the listed server when one is named', () => {
+    expect(trialAllows(LIST.name, {}, ALLOW, 'notes')).toBe(true);
+    expect(trialAllows(LIST.name, {}, ALLOW, 'other')).toBe(false);
+    expect(trialAllows(LIST.name, {}, ALLOW, '')).toBe(false);
   });
 });
 
@@ -173,12 +184,19 @@ describe('the hook as shipped', () => {
   });
 
   it('denies with no allow file, a broken one or one not as expected', () => {
-    for (const content of [null, '{', JSON.stringify({ tools: ['mcp__notes__*'], folder: null })]) {
+    for (const content of [null, '{', JSON.stringify({ tools: [{ name: 'mcp__notes__*', server: 'notes' }], folder: null })]) {
       if (content === null) fs.rmSync(allowFile);
       else fs.writeFileSync(allowFile, content);
       expect(ask(call('mcp__notes__list_notes'))).not.toBeNull();
     }
     expect(logged()).toEqual([]);
+  });
+
+  it('takes the server the call names only when it is the listed one', () => {
+    const from = (mcp_server: unknown) => ask(JSON.stringify({ tool_name: LIST.name, tool_input: {}, mcp_server }));
+    expect(from({ name: 'notes', source: 'claudeai' })).toBeNull();
+    for (const other of [{ name: 'other' }, {}, { name: 3 }, 'notes', null, []]) expect(from(other)).not.toBeNull();
+    expect(logged()).toEqual([LIST.name]);
   });
 
   it('reads the allow file afresh at each call', () => {
