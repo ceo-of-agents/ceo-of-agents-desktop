@@ -1,5 +1,6 @@
 // Run in several computer time zones: every expectation is built from the same instants the rules see.
 import { describe, expect, it } from 'vitest';
+import { changeRows } from '../../src/renderer/scheduled-detail-logic';
 import { frequencyOf, groupsOf, otherRows, resultOf, scheduledState, whenText } from '../../src/renderer/scheduled-logic';
 import { formatDayMonth, formatTime } from '../../src/shared/format';
 import type { ScheduledOwnTask, ScheduledViewData } from '../../src/shared/scheduled';
@@ -208,5 +209,12 @@ describe('the state to show', () => {
     expect(state({ reason: 'notSignedIn' })).toEqual({ kind: 'notSignedIn', title: 'Sign in to Claude to see your scheduled tasks' });
     expect(state({ reason: 'unavailable' })).toEqual({ kind: 'unavailable', title: 'Scheduled tasks are not available on this account.' });
     expect(state({ gone: ['Weekly'] })).toMatchObject({ kind: 'list', notices: ['Weekly is no longer on your Claude account, so it left the list.'] });
+  });
+});
+
+describe('what changed', () => {
+  it('names a repository that could not be read as not known, never as a blank item', () => {
+    const [row] = changeRows({ token: 't', repositories: { now: ['', 'o/r'], approved: [] } }, new Date('2027-03-01T10:00:00Z'));
+    expect(row.now).toEqual(['Not known', 'o/r']);
   });
 });

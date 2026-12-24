@@ -75,9 +75,14 @@ function connectorsHash(v: unknown): string | undefined {
 }
 
 function repositoriesOf(context: Obj): string[] | undefined {
-  if (!Array.isArray(context.sources)) return undefined;
-  const urls = context.sources.map((s) => obj(obj(s).git_repository).url).filter((u): u is string => typeof u === 'string');
-  return urls.slice(0, MAX_ITEMS).map((u) => line(repositoryName(u), MAX_ITEM).text);
+  const { sources } = context;
+  if (sources === undefined || sources === null) return undefined;
+  // Never dropped: what cannot be read, the whole of it or one entry, keeps its place, with an empty name.
+  if (!Array.isArray(sources)) return [''];
+  return sources.slice(0, MAX_ITEMS).map((s) => {
+    const { url } = obj(obj(s).git_repository);
+    return typeof url === 'string' ? line(repositoryName(url.trim()), MAX_ITEM).text : '';
+  });
 }
 
 /** The text as shown, and the fingerprint of the whole text as it came: a change that does not show still counts. */
@@ -123,6 +128,9 @@ function taskOf(v: unknown): ScheduledTask | null {
   const context = obj(ccr.session_context);
   const instructions = instructionsOf(v, ccr);
   const enabled = typeof v.enabled === 'boolean' ? v.enabled : undefined;
+  // One place for both facts: an empty list in one does not hide the connectors of the other.
+  const connections = [v.mcp_connections, ccr.mcp_connections];
+  const connected = connections.find((c) => Array.isArray(c) && c.length > 0) ?? connections.find(Array.isArray);
   const out: ScheduledTask = {
     id,
     name: oneLine(v.name, MAX_NAME),
@@ -135,8 +143,8 @@ function taskOf(v: unknown): ScheduledTask | null {
     // A task that is off can still carry a next time: it will not run then.
     nextRun: enabled === true ? time(v.next_run_at) : undefined,
     lastRun: lastRun(v),
-    connectors: first(connectorNames(v.mcp_connections), connectorNames(ccr.mcp_connections)),
-    connectorsHash: connectorsHash(Array.isArray(v.mcp_connections) ? v.mcp_connections : ccr.mcp_connections),
+    connectors: connectorNames(connected),
+    connectorsHash: connectorsHash(connected),
     repositories: repositoriesOf(context),
     blockedTools: blockedToolsOf(context.disallowed_tools),
     endedReason: oneLine(v.ended_reason, MAX_WORD),

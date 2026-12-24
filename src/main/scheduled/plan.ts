@@ -132,7 +132,7 @@ const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && 
 
 /**
  * Whether a task read is the one asked for. A fact it does not give is not the one asked for; with a `guessed` zone the next
- * run must be there, as it is what shows the expression was written for the right one.
+ * run must be there, as it is what shows the expression was written for the right one. No `sources` at all is read as none.
  */
 export function asExpected(task: ScheduledTask, want: Expected, { zone, guessed }: { zone?: Zone; guessed?: boolean }): boolean {
   if (task.name === undefined || fingerprint(task.name) !== want.nameHash || task.instructionsHash !== want.instructionsHash) return false;

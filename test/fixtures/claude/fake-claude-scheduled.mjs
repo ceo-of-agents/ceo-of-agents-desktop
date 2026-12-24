@@ -24,7 +24,7 @@
 //   alter: "name" | "lock" | "connectors" | "key" | "sameString" | "string"; second: the same call again ("after": after the result)
 //   fail: an error, nothing made; refuse: HTTP 400, nothing made; applyThenFail: made, then an error; thenHang: made, then silence
 //   noId: the answer names no task; link: its id only in a link; saves: what is stored instead of what was asked
-//   (top-level fields of the task, `null` to lose one; `lock`: the tools removed, or null; `text`: the instructions)
+//   (top-level fields of the task, `null` to lose one; `lock`: the tools removed, or null; `text`: the instructions; `sources`: of the session)
 // `run` starts a run when the gate allowed it: each one is added to `runs` in FAKE_DATA and is the task's new `last_run`, begun
 // at FAKE_NOW (or `at`), with `status` (default "running"). Its variants:
 //   alter: "id" | "body" | "key"; second: the same call a second time
@@ -171,11 +171,12 @@ function create(input, run) {
   const id = `trig_made${(data.made?.length ?? 0) + 1}`;
   const task = { id, mcp_connections: [], ...structuredClone(body) };
   task.next_run_at = body.run_once_at ?? nextRun(body.cron_expression, Date.parse(process.env.FAKE_NOW), run.zone === 'local');
-  const { lock, text, ...saves } = run.saves ?? {};
+  const { lock, text, sources, ...saves } = run.saves ?? {};
   Object.assign(task, saves);
   if (lock === null) delete task.job_config.ccr.session_context.disallowed_tools;
   else if (lock) task.job_config.ccr.session_context.disallowed_tools = lock;
   if (text !== undefined) task.job_config.ccr.events[0].data.message.content = text;
+  if (sources !== undefined) task.job_config.ccr.session_context.sources = sources;
   data.made = [...(data.made ?? []), id];
   data.tasks[id] = task;
   fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));

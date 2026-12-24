@@ -202,7 +202,7 @@ export function changeRows(change: ScheduledChange, now: Date, locale: string = 
     rows.push({ id: 'connectors', label: t('scheduled.plan.uses'), now: list(change.connectors.now), approved: list(change.connectors.approved), ...(change.connectors.address ? { detail: t('scheduled.diff.address') } : {}) });
   }
   if (change.repositories) {
-    const list = (names: string[]) => (names.length > 0 ? names : t('scheduled.diff.none'));
+    const list = (names: string[]) => (names.length > 0 ? names.map((n) => n || t('scheduled.connector.unknown')) : t('scheduled.diff.none'));
     rows.push({ id: 'repositories', label: t('scheduled.diff.repositories'), now: list(change.repositories.now), approved: list(change.repositories.approved) });
   }
   if (change.tools) rows.push({ id: 'tools', label: t('scheduled.diff.tools'), now: t('scheduled.diff.toolsOpen'), approved: t('scheduled.diff.toolsOff') });

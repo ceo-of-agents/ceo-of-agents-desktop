@@ -221,7 +221,7 @@ async function switchOff(h: CreateHost, orgId: string, id: string, account: Clau
 
 export async function createTask(h: CreateHost, plans: Plans, orgId: string, planId: string): Promise<ScheduledCreateResult> {
   let alarm: { alarm?: 'unasked' } = {};
-  const fail = (reason: ScheduledCreateError): ScheduledCreateResult => ({ ok: false, reason, ...alarm });
+  const fail = (reason: ScheduledCreateError, taskId?: string): ScheduledCreateResult => ({ ok: false, reason, ...(taskId === undefined ? {} : { id: taskId }), ...alarm });
   const org = h.org(orgId);
   if (org?.closed) return fail('closedOrg');
   const context = h.context(orgId);
@@ -270,10 +270,10 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const off = await switchOff(h, orgId, id, account);
   if (off.unasked) alarm = { alarm: 'unasked' };
   if (off.state === 'changed') return fail('unconfirmed');
-  if (off.state === 'on') return fail('notSwitchedOff');
+  if (off.state === 'on') return fail('notSwitchedOff', id);
   plans.delete(planId);
   putCreation(file, planId, undefined);
-  return fail('switchedOff');
+  return fail('switchedOff', id);
 }
 
 /** What an attempt asked for, from what was written down of it. */

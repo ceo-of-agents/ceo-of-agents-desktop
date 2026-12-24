@@ -360,18 +360,26 @@ describe('what came of it', () => {
     ['no lock', { saves: { lock: null } }],
     ['part of the lock', { saves: { lock: LOCK.slice(1) } }],
     ['a connector', { saves: { mcp_connections: [{ name: 'mail' }] } }],
+    ['no answer about connectors', { saves: { mcp_connections: null } }],
+    ['a repository', { saves: { sources: [{ git_repository: { url: 'https://github.com/example/notes.git' } }] } }],
+    ['an unreadable repository', { saves: { sources: [{}] } }],
+    ['sources that are not a list', { saves: { sources: {} } }],
     ['other instructions', { saves: { text: 'Something else' } }],
     ['another time', { saves: { cron_expression: '0 9 * * *', next_run_at: '2027-03-02T09:00:00Z' } }],
     ['another name', { saves: { name: 'Renamed' } }],
     ['off', { saves: { enabled: false } }],
   ])('switches off a task stored with %s', async (_name, behaviour) => {
     const { service, card, result } = await pressed({ create: behaviour });
-    expect(result).toEqual({ ok: false, reason: 'switchedOff' });
+    expect(result).toEqual({ ok: false, reason: 'switchedOff', id: 'trig_made1' });
     expect(actions()).toEqual(['create', 'get', 'update', 'get']);
     expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
     expect(records()).toEqual([]);
     expect(attempts()).toEqual([]);
     expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'expired' });
+  });
+
+  it('accepts a task whose sources are null', async () => {
+    expect((await pressed({ create: { saves: { sources: null } } })).result).toMatchObject({ ok: true });
   });
 
   /** No next run anywhere: the zone of expressions is assumed. */
@@ -387,13 +395,13 @@ describe('what came of it', () => {
     ['there is no next run to prove it', { saves: { next_run_at: null } }],
   ])('switches off when the zone was assumed and %s', async (_name, behaviour) => {
     unsure();
-    expect((await pressed({ create: behaviour })).result).toEqual({ ok: false, reason: 'switchedOff' });
+    expect((await pressed({ create: behaviour })).result).toEqual({ ok: false, reason: 'switchedOff', id: 'trig_made1' });
     expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
   });
 
   it('says it is not switched off when the change fails, and keeps the attempt', async () => {
     const { service, card, result } = await pressed({ create: { saves: { lock: null } }, update: { fail: true } });
-    expect(result).toEqual({ ok: false, reason: 'notSwitchedOff' });
+    expect(result).toEqual({ ok: false, reason: 'notSwitchedOff', id: 'trig_made1' });
     expect(cloudNow().tasks.trig_made1.enabled).toBe(true);
     expect(attempts()).toEqual([expect.objectContaining({ taskId: 'trig_made1' })]);
     expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'unconfirmed' });
@@ -408,7 +416,7 @@ describe('what came of it', () => {
 
   it('switches off what it cannot read back, and does not claim it', async () => {
     const { result } = await pressed({ get: { fail: true } });
-    expect(result).toEqual({ ok: false, reason: 'notSwitchedOff' });
+    expect(result).toEqual({ ok: false, reason: 'notSwitchedOff', id: 'trig_made1' });
     expect(actions()).toEqual(['create', 'get', 'get', 'update', 'get', 'get']);
   });
 

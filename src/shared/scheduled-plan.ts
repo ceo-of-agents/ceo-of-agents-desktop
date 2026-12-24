@@ -108,4 +108,5 @@ export type ScheduledCreateError =
 export type ScheduledCreateResult =
   /** `recordSaved` false: it is on Claude as approved and the org does not say so yet. `firstRun`: RFC 3339, when known. */
   | { ok: true; id: string; name: string; recordSaved: boolean; once: boolean; firstRun?: string; alarm?: 'unasked' }
-  | { ok: false; reason: ScheduledCreateError; alarm?: 'unasked' };
+  /** `id`: the task on Claude, only with `switchedOff` and `notSwitchedOff`. */
+  | { ok: false; reason: ScheduledCreateError; id?: string; alarm?: 'unasked' };
