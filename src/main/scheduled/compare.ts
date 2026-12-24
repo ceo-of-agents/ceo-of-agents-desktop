@@ -4,6 +4,7 @@ import { fitsNext, type Zone } from '../../shared/scheduled-form';
 import { LATE_MS } from '../../shared/scheduled-rules';
 import type { UpdateBody } from './act';
 import type { Approval } from './approved';
+import { lockHeld } from './lock';
 import type { OrgRecord } from './record';
 import { fingerprint } from './store';
 
@@ -43,6 +44,7 @@ export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSu
     connectors: set(t.connectors),
     addresses: t.connectorsHash,
     repositories: set(t.repositories),
+    tools: set(t.blockedTools),
     enabled: 'enabled' in body ? undefined : t.enabled,
     cron: 'cron_expression' in body ? undefined : t.cron,
     once: 'run_once_at' in body || t.once === undefined ? undefined : Date.parse(t.once),
@@ -54,7 +56,7 @@ export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSu
 
 /** What the user saw of a task, as one fingerprint: the account, and the facts an approval holds. */
 export const tokenOf = (account: string, t: ScheduledTaskSummary): string =>
-  fingerprint(JSON.stringify([account, t.id, t.name ?? null, t.instructionsHash ?? null, t.cron ?? null, t.once ?? null, sorted(t.connectors), t.connectorsHash ?? null, sorted(t.repositories)]));
+  fingerprint(JSON.stringify([account, t.id, t.name ?? null, t.instructionsHash ?? null, t.cron ?? null, t.once ?? null, sorted(t.connectors), t.connectorsHash ?? null, sorted(t.repositories), sorted(t.blockedTools)]));
 
 export interface Comparison {
   /** Null: cannot be compared. */
@@ -98,6 +100,9 @@ export function compare(
     if (!current) unknown = true;
     else if (!sameSet(current, approved)) change[key] = { now: current, approved };
   }
+
+  // A lock approved and not read back the same, or not said: it may be gone.
+  if (approval?.blockedTools && !lockHeld(now.blockedTools, approval.blockedTools)) change.tools = true;
 
   // The same names with another address. An approval or a reading with no fingerprint says nothing about it.
   const address = !!approval?.connectorsHash && !!now.connectorsHash && approval.connectorsHash !== now.connectorsHash;

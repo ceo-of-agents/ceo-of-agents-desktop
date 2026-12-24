@@ -3,7 +3,8 @@
 // undefined, and an answer that cannot be read is a failure, never an empty list.
 import { line, MAX_INSTRUCTIONS, moment, multilineShown, repositoryName } from '../../shared/remote-trigger';
 import type { ScheduledRun, ScheduledTask } from '../../shared/scheduled';
-import { fingerprint } from './store';
+import { taskIdOfLink } from '../../shared/scheduled-rules';
+import { blockedToolsOf, fingerprint } from './store';
 
 const MAX_NAME = 200;
 const MAX_ID = 100;
@@ -94,6 +95,24 @@ function instructionsOf(task: Obj, ccr: Obj): { text: string; cut: boolean; hash
   return { ...multilineShown(whole, MAX_INSTRUCTIONS), hash: fingerprint(whole) };
 }
 
+/** What a new task takes from an existing one. Kept in memory only. */
+export interface RunSettings {
+  environment: string;
+  model?: string;
+}
+
+const ENVIRONMENT = /^[A-Za-z0-9_.:-]{1,200}$/;
+const MODEL = /^[A-Za-z0-9_.:\-[\]]{1,200}$/;
+export const isEnvironment = (v: unknown): v is string => typeof v === 'string' && ENVIRONMENT.test(v);
+export const isModel = (v: unknown): v is string => typeof v === 'string' && MODEL.test(v);
+
+function runSettings(v: Obj): RunSettings | null {
+  const ccr = obj(obj(v.job_config).ccr);
+  const { model } = obj(ccr.session_context);
+  if (!isEnvironment(ccr.environment_id)) return null;
+  return { environment: ccr.environment_id, ...(isModel(model) ? { model } : {}) };
+}
+
 /** One task, or null when it has no usable id. */
 function taskOf(v: unknown): ScheduledTask | null {
   if (!isObj(v)) return null;
@@ -119,6 +138,7 @@ function taskOf(v: unknown): ScheduledTask | null {
     connectors: first(connectorNames(v.mcp_connections), connectorNames(ccr.mcp_connections)),
     connectorsHash: connectorsHash(Array.isArray(v.mcp_connections) ? v.mcp_connections : ccr.mcp_connections),
     repositories: repositoriesOf(context),
+    blockedTools: blockedToolsOf(context.disallowed_tools),
     endedReason: oneLine(v.ended_reason, MAX_WORD),
     kind: oneLine(v.created_kind, MAX_WORD),
   };
@@ -166,6 +186,8 @@ function body(raw: string): { value: unknown; after: string } | null {
 
 export interface Page {
   tasks: ScheduledTask[];
+  /** By task id; none for a task that does not say its environment. */
+  settings: Map<string, RunSettings>;
   unreadable: number;
   /** The cursor of the next page, as given. */
   nextCursor?: string;
@@ -185,25 +207,52 @@ export function parseList(raw: string): Parsed<Page> {
   const entries = [read.value, o.data, o.triggers].find((v): v is unknown[] => Array.isArray(v));
   if (!entries) return BAD;
   const tasks: ScheduledTask[] = [];
+  const settings = new Map<string, RunSettings>();
   let unreadable = 0;
   for (const e of entries) {
     const task = taskOf(e);
-    if (task) tasks.push(task);
-    else unreadable++;
+    if (!task) {
+      unreadable++;
+      continue;
+    }
+    tasks.push(task);
+    const run = runSettings(obj(e));
+    if (run) settings.set(task.id, run);
   }
   if (entries.length > 0 && tasks.length === 0) return BAD;
   const nextCursor = typeof o.next_cursor === 'string' && o.next_cursor ? o.next_cursor : undefined;
   // Claude Code adds a line after the body when the list continues.
   // A cursor of a shape that cannot be sent back still says the list goes on.
   const more = (o.next_cursor !== undefined && o.next_cursor !== null && o.next_cursor !== '') || o.has_more === true || /next_cursor as cursor/.test(read.after);
-  return { ok: true, value: { tasks, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
+  return { ok: true, value: { tasks, settings, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
+}
+
+/** The task object of an answer about one task. */
+function taskObject(raw: string): Obj | null {
+  const read = body(raw);
+  if (!read || !isObj(read.value)) return null;
+  const o = read.value;
+  return [o.trigger, o.data].find(isObj) ?? o;
 }
 
 /** The task of a `get`; an answer about another task is not an answer. */
 export function parseTask(raw: string, id: string): Parsed<ScheduledTask> {
-  const read = body(raw);
-  if (!read || !isObj(read.value)) return BAD;
-  const o = read.value;
-  const task = taskOf([o.trigger, o.data].find(isObj) ?? o);
+  const o = taskObject(raw);
+  const task = o && taskOf(o);
   return task && task.id === id ? { ok: true, value: task } : BAD;
+}
+
+/** The run settings in the answer of a `get` of `id`. */
+export function settingsOf(raw: string, id: string): RunSettings | null {
+  const o = taskObject(raw);
+  return o && first(o.id, o.trigger_id) === id ? runSettings(o) : null;
+}
+
+/** The id of the task a `create` made: of the task in the answer, else the one id its claude.ai links name. */
+export function createdId(raw: string): string | null {
+  const o = taskObject(raw);
+  const id = o && first(o.id, o.trigger_id);
+  if (isTaskId(id)) return id;
+  const linked = new Set((raw.match(/https:\/\/claude\.ai\/[^\s"'<>()[\]\\`]+/g) ?? []).map((link) => taskIdOfLink(link.replace(/[.,;:!?]+$/, ''))).filter((v): v is string => v !== null));
+  return linked.size === 1 ? [...linked][0] : null;
 }

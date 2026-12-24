@@ -165,7 +165,7 @@ export function approvedText(day: string | undefined, locale: string = intlLocal
 // ---------- what changed ----------
 
 export interface ChangeRow {
-  id: 'instructions' | 'when' | 'connectors' | 'repositories';
+  id: 'instructions' | 'when' | 'connectors' | 'repositories' | 'tools';
   label: string;
   now: string | string[];
   approved: string | string[];
@@ -205,5 +205,6 @@ export function changeRows(change: ScheduledChange, now: Date, locale: string = 
     const list = (names: string[]) => (names.length > 0 ? names : t('scheduled.diff.none'));
     rows.push({ id: 'repositories', label: t('scheduled.diff.repositories'), now: list(change.repositories.now), approved: list(change.repositories.approved) });
   }
+  if (change.tools) rows.push({ id: 'tools', label: t('scheduled.diff.tools'), now: t('scheduled.diff.toolsOpen'), approved: t('scheduled.diff.toolsOff') });
   return rows;
 }
