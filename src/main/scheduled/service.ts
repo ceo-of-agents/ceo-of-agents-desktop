@@ -30,6 +30,8 @@ import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
 import type { ScheduledConnectors, ScheduledCreateResult, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
+import { writesShared } from '../../shared/scheduled-plan';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -45,7 +47,7 @@ import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
 import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
-import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
+import { createTask, planTask, settleCreations, type CreateHost, type Plan, type Plans } from './create';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
 import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
@@ -54,6 +56,8 @@ import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
+import { runTrial, TRIAL_DEFAULT_MODEL, type TrialRunOptions } from './trial-run';
+import { trialFingerprint, Trials, type TrialOutcome } from './trial-state';
 import { saveUnsaved } from './unsaved';
 import { factsOf, fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
@@ -98,10 +102,12 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   wait?: (ms: number) => Promise<void>;
   /** The org's problem cards are not what they were. */
   onProblems?: (orgId: string) => void;
-  /** Whether this task was tried before it writes where others look; never, without one. */
-  trialPassed?: (orgId: string, subject: TrialSubject) => boolean;
   /** What the org and its chats say about connectors for a role; without it, all are forbidden. */
   connectorFacts?: (orgId: string, owner: string) => ConnectorFacts;
+  /** The trials held in memory; new ones, without it. */
+  trials?: Trials;
+  /** The bundled hook of a trial and its time limits, where a test says otherwise. */
+  trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
 }
 
 export interface ScheduledOrg {
@@ -166,6 +172,24 @@ const failure = (error: AddError): { ok: false; error: AddError } => ({ ok: fals
 /** What a task's repositories mean for adding it. `refused`: the org's, in a way the app cannot take. */
 type OnOrgRepo = 'none' | 'unread' | 'refused' | 'chosen' | 'notChosen';
 
+/** What a plan's trial is of; null for a plan that is never sent. */
+function trialOf({ body, mark, scope, input }: Plan): { subject: TrialSubject; shared: boolean } | null {
+  if (!body || mark === undefined) return null;
+  return { subject: { instructions: body.job_config.ccr.events[0].data.message.content, scope, account: mark }, shared: writesShared(input) };
+}
+
+/** A trial that was not run, and why. */
+const noTrial = (failure: TrialFailure): TrialState => ({ fingerprint: '', needed: true, canCreate: false, status: 'failed', failure });
+
+/** The one trial under way in an org. */
+interface Trying {
+  fingerprint: string;
+  abort: AbortController;
+  /** Set once the account was looked up: from then on a change of account stops it. */
+  end?: (outcome: TrialOutcome) => void;
+  done: Promise<TrialState>;
+}
+
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /** Why a task cannot be approved whatever the org, or null. */
@@ -214,8 +238,12 @@ export class ScheduledTasks {
   private readonly plans: Plans = new Map();
   /** "Create" under way, per plan: a second press shares it. */
   private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
+  private readonly trials: Trials;
+  private readonly trying = new Map<string, Trying>();
 
-  constructor(private readonly deps: ScheduledDeps) {}
+  constructor(private readonly deps: ScheduledDeps) {
+    this.trials = deps.trials ?? new Trials();
+  }
 
   private get enabled(): boolean {
     return this.deps.enabled ?? SCHEDULED_SECTION;
@@ -250,6 +278,8 @@ export class ScheduledTasks {
     this.reasons.clear();
     this.settings.clear();
     this.connections.clear();
+    for (const { end, abort } of this.trying.values()) if (end) abort.abort();
+    for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -1151,8 +1181,12 @@ export class ScheduledTasks {
     return { catalogue: catalogue(this.connections.values(), facts.loaded), facts, complete };
   }
 
+  /** A trial of this plan that is under way ends with it. */
   discardPlan(orgId: string, planId: string): void {
-    if (this.plans.get(planId)?.orgId === orgId) this.plans.delete(planId);
+    const plan = this.plans.get(planId);
+    if (plan?.orgId !== orgId) return;
+    this.endTrial(orgId, trialOf(plan)?.subject);
+    this.plans.delete(planId);
   }
 
   /** Creates the task of a plan, on the user's press: at most one `create` per press. */
@@ -1166,6 +1200,95 @@ export class ScheduledTasks {
     this.adding = next.catch(() => undefined);
     this.creating.set(key, next);
     return next;
+  }
+
+  /** The plan a trial is asked about, or the state that says why there is none. */
+  private tried(orgId: string, planId: string): { plan: Plan; subject: TrialSubject; shared: boolean } | TrialState {
+    if (!this.creates) return noTrial('off');
+    if (this.deps.org(orgId)?.closed) return noTrial('closedOrg');
+    const plan = this.plans.get(planId);
+    const of = plan?.orgId === orgId ? trialOf(plan) : null;
+    return plan && of ? { plan, ...of } : noTrial('expired');
+  }
+
+  /** What is known of a plan's trial. No process. */
+  trial(orgId: string, planId: string): TrialState {
+    const t = this.tried(orgId, planId);
+    return 'status' in t ? t : this.trials.state(orgId, t.subject, t.shared);
+  }
+
+  /** For whoever creates a task that writes in a shared place: whether what would be tried lets it be created. No process. */
+  trialPassed(orgId: string, subject: TrialSubject): boolean {
+    return this.trials.state(orgId, subject, true).canCreate;
+  }
+
+  /** The choice to create without a trial, only when one was found impossible. */
+  skipTrial(orgId: string, planId: string): TrialState {
+    const t = this.tried(orgId, planId);
+    if ('status' in t) return t;
+    this.trials.skip(orgId, t.subject);
+    return this.trials.state(orgId, t.subject, t.shared);
+  }
+
+  stopTrial(orgId: string, planId: string): TrialState {
+    const t = this.tried(orgId, planId);
+    if (!('status' in t)) this.endTrial(orgId, t.subject);
+    return this.trial(orgId, planId);
+  }
+
+  /** Stops the trial under way in an org, and its process, when it is of this subject. */
+  private endTrial(orgId: string, subject: TrialSubject | undefined): void {
+    const running = this.trying.get(orgId);
+    if (!subject || running?.fingerprint !== trialFingerprint(subject)) return;
+    running.end?.({ status: 'failed', failure: 'stopped' });
+    running.abort.abort();
+  }
+
+  /**
+   * Tries a plan and answers when the trial has ended. One at a time per org: the same subject shares it, another is left as
+   * it is. Not in the org's queue: it is long and changes nothing. Never throws.
+   */
+  tryPlan(orgId: string, planId: string): Promise<TrialState> {
+    try {
+      const t = this.tried(orgId, planId);
+      if ('status' in t) return Promise.resolve(t);
+      const fingerprint = trialFingerprint(t.subject);
+      const under = this.trying.get(orgId);
+      if (under) return under.fingerprint === fingerprint ? under.done : Promise.resolve(this.trial(orgId, planId));
+      const trying: Trying = { fingerprint, abort: new AbortController(), done: Promise.resolve(noTrial('commandFailed')) };
+      this.trying.set(orgId, trying);
+      trying.done = this.tryNow(orgId, planId, t, trying)
+        .catch(() => {
+          trying.end?.({ status: 'failed', failure: 'commandFailed' });
+          return noTrial('commandFailed');
+        })
+        .finally(() => this.trying.delete(orgId));
+      return trying.done;
+    } catch {
+      return Promise.resolve(noTrial('commandFailed'));
+    }
+  }
+
+  private async tryNow(orgId: string, planId: string, { plan, subject, shared }: { plan: Plan; subject: TrialSubject; shared: boolean }, trying: Trying): Promise<TrialState> {
+    const another = (): TrialState => ({ ...this.trials.state(orgId, subject, shared), status: 'failed', failure: 'account', canCreate: false });
+    const account = await this.account();
+    if (markOf(account.email) !== subject.account) return another();
+    const end = this.trials.begin(orgId, subject);
+    if (!end) return this.trials.state(orgId, subject, shared);
+    trying.end = end;
+    const d = this.deps;
+    const claudePath = d.claudePath();
+    const outcome: TrialOutcome = claudePath
+      ? await runTrial(
+          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), claudePath, ...d.trial },
+          { subject, model: d.model() || plan.body?.job_config.ccr.session_context.model || TRIAL_DEFAULT_MODEL, hq: d.org(orgId)?.hq ?? null },
+          trying.abort.signal,
+        )
+      : { status: 'failed', failure: 'commandFailed' };
+    // What ran under another account says nothing about this one.
+    if (!(await this.stillSame(account))) return another();
+    end(outcome);
+    return this.trial(orgId, planId);
   }
 
   /** Ends the attempts of creating that were left open. True when a task joined the org. */
@@ -1195,7 +1318,7 @@ export class ScheduledTasks {
       connectors: (o, owner) => this.connectorsNow(o, owner),
       read: (o, id) => this.read(o, id),
       create: (o, body, scope) => this.call(o, { action: 'create', body, scope }),
-      trialPassed: (o, subject) => this.deps.trialPassed?.(o, subject) ?? false,
+      trialPassed: (o, subject) => this.trialPassed(o, subject),
       orgRepo: (hq) => this.orgRepo(hq),
       visibility: (name) => this.visibility(name),
       unsynced: (hq) => this.unsynced(hq),

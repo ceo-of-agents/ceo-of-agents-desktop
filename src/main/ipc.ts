@@ -378,6 +378,10 @@ export function registerIpc(d: IpcDeps): void {
   h('getScheduledOrgAccess', (orgId: unknown) => d.orgs.getScheduledOrgAccess(text(orgId)));
   h('chooseScheduledOrg', (orgId: unknown, input: unknown) => d.orgs.chooseScheduledOrg(text(orgId), { repository: field(input, 'repository'), visibility: field(input, 'visibility') }));
   h('discardScheduledPlan', (orgId: unknown, planId: unknown) => d.orgs.discardScheduledPlan(text(orgId), text(planId)));
+  h('getScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.getScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
+  h('tryScheduledPlan', (orgId: unknown, input: unknown) => d.orgs.tryScheduledPlan(text(orgId), { planId: field(input, 'planId') }));
+  h('stopScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.stopScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
+  h('skipScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.skipScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
   h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {

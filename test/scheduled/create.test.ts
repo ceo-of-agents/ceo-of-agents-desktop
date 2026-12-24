@@ -11,7 +11,8 @@ import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
 import { writeOrgChoice, orgChoiceFile } from '../../src/main/scheduled/org-choice';
 import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
-import { createBody, expectedOf, NO_SCOPE, type PlanScope, type TrialSubject } from '../../src/main/scheduled/plan';
+import { createBody, expectedOf, NO_SCOPE, type PlanScope } from '../../src/main/scheduled/plan';
+import { Trials, type TrialOutcome } from '../../src/main/scheduled/trial-state';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
 import { runScheduledCall, type RunOptions } from '../../src/main/scheduled/run';
 import { fingerprint } from '../../src/main/scheduled/store';
@@ -573,21 +574,70 @@ describe('a task that writes where others look', () => {
     expect(records()).toEqual([]);
   });
 
-  it('is asked about its whole text: another one is another trial', async () => {
-    const trialPassed = vi.fn((_orgId: string, _subject: TrialSubject) => false);
-    const service = await ready({ trialPassed });
-    const [first, second] = [await planned(service, input), await planned(service, { ...input, updates: 'the other sheet' })];
-    expect(trialPassed.mock.calls.map(([, s]) => s.instructions)).toEqual([first.instructions, second.instructions]);
-    expect(first.instructions).not.toBe(second.instructions);
+  const ACCOUNT = fingerprint('ada@example.com');
+  const REPORT: TrialOutcome = { status: 'passed', report: { read: [], would: [], unsure: [], refused: [] } };
+  const FAILED: TrialOutcome = { status: 'failed', failure: 'commandFailed' };
+  /** What a trial of this card would have come to. */
+  const tried = (trials: Trials, card: ScheduledPlanCard, outcome: TrialOutcome) => trials.begin('ACME', { instructions: card.instructions, scope: NO_SCOPE, account: ACCOUNT })!(outcome);
+  /** A service that has read the list, with the trials it holds. */
+  async function held() {
+    const trials = new Trials();
+    return { trials, service: await ready({ trials }) };
+  }
+  const refused = async (service: ScheduledTasks, planId: string) => {
+    expect(await create(service, planId)).toEqual({ ok: false, reason: 'trial' });
+    expect(calls()).toEqual([]);
+    expect(fs.existsSync(creationsFile(data, 'ACME'))).toBe(false);
+  };
+
+  it('is refused until that plan has passed, then created, and its record states what it reads and updates', async () => {
+    const { trials, service } = await held();
+    const card = await planned(service, input);
+    await refused(service, card.planId);
+    tried(trials, card, REPORT);
+    expect((await planned(service, input)).scope.trial).toBe('passed');
+    expect(await create(service, card.planId)).toMatchObject({ ok: true });
+    expect(records()).toEqual([expect.objectContaining({ reads: 'none', updates: 'the shared sheet' })]);
   });
 
-  it('is created once tried, and its record states what it reads and updates', async () => {
-    const trialPassed = vi.fn((orgId: string, subject: TrialSubject) => orgId === 'ACME' && subject.account === fingerprint('ada@example.com'));
-    const { card, result } = await pressed({}, input, { trialPassed });
-    expect(card.scope.trial).toBe('passed');
-    expect(trialPassed.mock.calls).toStrictEqual([0, 1].map(() => ['ACME', { instructions: card.instructions, scope: NO_SCOPE, account: fingerprint('ada@example.com') }]));
-    expect(result).toMatchObject({ ok: true });
-    expect(records()).toEqual([expect.objectContaining({ reads: 'none', updates: 'the shared sheet' })]);
+  it.each<[string, Partial<ScheduledPlanInput>]>([
+    ['another thing to do', { what: 'Summarise the other notes.' }],
+    ['another place updated', { updates: 'the other sheet' }],
+    ['another thing read', { reads: 'the inbox' }],
+  ])('is refused again for a plan with %s', async (_name, more) => {
+    const { trials, service } = await held();
+    tried(trials, await planned(service, input), REPORT);
+    const card = await planned(service, { ...input, ...more });
+    expect(card.scope.trial).toBe('missing');
+    await refused(service, card.planId);
+  });
+
+  it('does not count a pass of another org or account', async () => {
+    const { trials, service } = await held();
+    const card = await planned(service, input);
+    trials.begin('OTHER', { instructions: card.instructions, scope: NO_SCOPE, account: ACCOUNT })!(REPORT);
+    trials.begin('ACME', { instructions: card.instructions, scope: NO_SCOPE, account: fingerprint('bob@example.com') })!(REPORT);
+    await refused(service, card.planId);
+  });
+
+  it('is refused after a failed trial, also one run again after a pass', async () => {
+    const { trials, service } = await held();
+    const card = await planned(service, input);
+    tried(trials, card, FAILED);
+    await refused(service, card.planId);
+    tried(trials, card, REPORT);
+    expect(service.trial('ACME', card.planId)).toMatchObject({ status: 'passed', canCreate: true });
+    tried(trials, card, FAILED);
+    await refused(service, card.planId);
+  });
+
+  it('is refused when it cannot be tried, until the user chooses to go on without', async () => {
+    const { trials, service } = await held();
+    const card = await planned(service, input);
+    tried(trials, card, { status: 'impossible', silent: ['Notes'] });
+    await refused(service, card.planId);
+    expect(service.skipTrial('ACME', card.planId)).toMatchObject({ status: 'impossible', canCreate: true });
+    expect(await create(service, card.planId)).toMatchObject({ ok: true });
   });
 });
 
@@ -807,6 +857,18 @@ describe('connectors', () => {
     const card = await planned(s, { ...INPUT, connectors: [DRIVE.uuid] });
     expect(card.scope).toMatchObject({ shared: true, trial: 'missing' });
     expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'trial' });
+    nothingSent();
+  });
+
+  it('is refused again when its connectors are not those tried', async () => {
+    const trials = new Trials();
+    const s = await ready({ connectorFacts, trials });
+    const one = await planned(s, { ...INPUT, connectors: [DRIVE.uuid] });
+    trials.begin('ACME', { instructions: one.instructions, scope: SENT, account: fingerprint('ada@example.com') })!({ status: 'passed', report: { read: [], would: [], unsure: [], refused: [] } });
+    expect((await planned(s, { ...INPUT, connectors: [DRIVE.uuid] })).scope.trial).toBe('passed');
+    const two = await planned(s, { ...INPUT, connectors: [DRIVE.uuid, MAIL.uuid] });
+    expect(two.scope.trial).toBe('missing');
+    expect(await create(s, two.planId)).toEqual({ ok: false, reason: 'trial' });
     nothingSent();
   });
 });
@@ -1053,6 +1115,18 @@ describe('the whole org', () => {
     it('still asks for the trial of a task that writes where others look', async () => {
       const service = await chosen();
       const card = await planned(service, { ...ORG, reads: '', updates: 'the shared sheet' });
+      expect(card.scope.trial).toBe('missing');
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'trial' });
+      nothingSent();
+    });
+
+    it('does not take the trial of the task without the repository', async () => {
+      const trials = new Trials();
+      const service = await chosen({ trials });
+      const input: ScheduledPlanInput = { ...ORG, reads: '', updates: 'the shared sheet' };
+      const without = await planned(service, { ...input, knows: 'instructions' });
+      trials.begin('ACME', { instructions: without.instructions, scope: NO_SCOPE, account: fingerprint('ada@example.com') })!({ status: 'passed', report: { read: [], would: [], unsure: [], refused: [] } });
+      const card = await planned(service, input);
       expect(card.scope.trial).toBe('missing');
       expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'trial' });
       nothingSent();

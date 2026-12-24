@@ -3,6 +3,7 @@
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { TrialState } from './scheduled-trial';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -1244,12 +1245,19 @@ export interface CoaApi {
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
   /** The account's connectors as a new task of `owner` may be given them, from what the app has read; starts nothing. */
   getScheduledConnectors(orgId: OrgId, owner: string): Promise<ScheduledConnectors>;
-  /** Forgets a plan that will not be created. */
   /** What giving new tasks the whole org would attach; `off` while creating is switched off. */
   getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess>;
   /** Records the choice, only when the repository and who can read it are still what was shown. */
   chooseScheduledOrg(orgId: OrgId, input: { repository: string; visibility: ScheduledOrgVisibility }): Promise<ScheduledOrgChoiceResult>;
+  /** Forgets a plan that will not be created. */
   discardScheduledPlan(orgId: OrgId, planId: string): Promise<void>;
+  /** What is known of a plan's trial. Starts nothing. */
+  getScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  /** Tries the plan on this computer with reading tools only; answers when the trial has ended. */
+  tryScheduledPlan(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  stopScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  /** Chooses to create without a trial, for a plan found impossible to try. */
+  skipScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
   dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */

@@ -273,6 +273,9 @@ describe('what is asked about what it knows and touches', () => {
     [{ connectors: ['c'], reads: '', updates: '' }, false, false],
     [{ connectors: ['c'], onlyMe: true }, false, true],
     [{ updates: 'the sheet' }, true, false],
+    [{ updates: 'the sheet', connectors: [] }, true, false],
+    [{ updates: 'the sheet', onlyMe: true }, false, false],
+    [{ updates: ' ' }, true, false],
     [{ reads: 'the inbox' }, false, true],
   ])('of %j: writes shared %s, reads others %s', (more, shared, others) => {
     const input = { ...base, ...more };
