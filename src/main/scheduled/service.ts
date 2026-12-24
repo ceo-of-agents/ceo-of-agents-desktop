@@ -468,7 +468,7 @@ export class ScheduledTasks {
       const budget = { logs: OPENING_LOGS };
       const due = this.taskRuns(orgId)
         .flatMap(({ task, held }) => {
-          const look = runsToLook(task, { held, unread: this.unreadLogs }).filter((l) => l.ended && !this.looked.has(lookKey(orgId, task.record.id, l.run)));
+          const look = runsToLook(task, { held, unread: this.unreadLogs }).filter((l) => l.due && !this.looked.has(lookKey(orgId, task.record.id, l.run)));
           return look.length ? [{ id: task.record.id, from: Date.parse(look[0].run.startedAt!) }] : [];
         })
         .sort((a, b) => a.from - b.from);
@@ -612,7 +612,7 @@ export class ScheduledTasks {
     }
     const record = what === 'new' ? readRecords(this.deps.org(orgId)?.hq ?? '').tasks.find((t) => t.id === id) : undefined;
     const toLook = () => (record ? runsToLook({ record, runs, handed: this.handedOf(orgId, id) }, { held, unread: this.unreadLogs }) : []);
-    const wanted = toLook().filter((l) => l.ended && !this.looked.has(lookKey(orgId, id, l.run)));
+    const wanted = toLook().filter((l) => l.due && !this.looked.has(lookKey(orgId, id, l.run)));
     if (what === 'new' && wanted.length === 0) return false;
     const listed = await this.call(orgId, { action: 'list_runs', id });
     if (!(await this.stillSame(account))) return true;

@@ -53,10 +53,14 @@ function names(text: string, id: string): boolean {
   return false;
 }
 
-const recorded = ({ lastRecorded, results }: OrgRecord, run: ScheduledRun): boolean =>
-  [run.session, run.url].some((id) => id !== undefined && (lastRecorded === id || (results !== undefined && names(results, id))));
-
 const startOf = (run: ScheduledRun): number => Date.parse(run.startedAt ?? '');
+
+/** By `last_recorded_run` (the run's id or start) or a link to it under the results. */
+function recorded({ lastRecorded, results }: OrgRecord, run: ScheduledRun): boolean {
+  const at = time(lastRecorded);
+  if (at !== undefined && Date.parse(at) === startOf(run)) return true;
+  return [run.session, run.url].some((id) => id !== undefined && (lastRecorded === id || (results !== undefined && names(results, id))));
+}
 
 /** Where to start while the app has handed over no run of the task; null when the record does not say. */
 function firstSince({ record, runs }: TaskRuns): string | null {
@@ -83,8 +87,10 @@ export function newRuns(task: TaskRuns): ScheduledRun[] {
   const handed = new Set(task.handed?.handed);
   // Nothing handed yet and the record does not say where to start: nothing is taken.
   if (floor === null && handed.size === 0) return [];
+  // Of a one-time task that has ended the plugin takes only the final run.
+  const final = task.record.status === 'ended' ? Math.max(...task.runs.map(startOf).filter(Number.isFinite)) : null;
   return task.runs
-    .filter((r) => Number.isFinite(startOf(r)) && !(r.session !== undefined && handed.has(r.session)) && !recorded(task.record, r) && since(r, floor))
+    .filter((r) => Number.isFinite(startOf(r)) && (final === null || startOf(r) === final) && !(r.session !== undefined && handed.has(r.session)) && !recorded(task.record, r) && since(r, floor))
     .sort((a, b) => startOf(a) - startOf(b));
 }
 
@@ -105,8 +111,9 @@ export interface ReadState {
 }
 
 /**
- * The runs of one task that can go now, oldest first. A finished run whose log is not read yet stops the later ones; one
- * whose log could not be read is held back alone, up to `FAILED_READINGS`.
+ * The runs of one task that can go now, oldest first. A run still going stops the later ones, as the plugin never records past
+ * it; so does a finished or unclear one whose log is not read yet. One whose log could not be read is held back alone, up to
+ * `FAILED_READINGS`.
  */
 export function readyRuns(task: TaskRuns, { held, unread }: ReadState): ResultRun[] {
   const out: ResultRun[] = [];
@@ -114,19 +121,22 @@ export function readyRuns(task: TaskRuns, { held, unread }: ReadState): ResultRu
   if (!isTaskId(id)) return out;
   for (const run of newRuns(task)) {
     const outcome = outcomeOf(run.status);
+    if (outcome === 'running') break;
     const state = outcome && STATES[outcome];
     const session = run.session;
-    if (!state || session === undefined || !RUN_ID.test(session)) continue;
+    if (session === undefined || !RUN_ID.test(session)) continue;
     const own = held.find((h) => h.session === session);
     let report: ResultRun['report'] = null;
     if (own) report = reportFields(own.held);
-    else if (state === 'succeeded') {
+    else if (state === 'succeeded' || state === undefined) {
       const failed = task.handed?.failed[session] ?? 0;
       if (failed < FAILED_READINGS) {
         if (failed > 0 || unread.has(session)) continue;
         break;
       }
     }
+    // No word on how it ended: there is nothing to say of it.
+    if (!state) continue;
     const url = claudeUrl(run.url);
     const finished = time(run.finishedAt);
     out.push({
@@ -147,9 +157,9 @@ export const oldestFirst = (runs: ResultRun[]): ResultRun[] => runs.sort((a, b) 
 
 /**
  * The new runs of a task that need a look on Claude: those with no session yet, and finished or unclear ones whose log is
- * to be read. `ended` of each says whether it is known to have ended.
+ * to be read. `due` of each says whether it is worth a reading on its own: it ended, or its log may say that it did.
  */
-export function runsToLook(task: TaskRuns, { held, unread }: ReadState): Array<{ run: ScheduledRun; ended: boolean }> {
+export function runsToLook(task: TaskRuns, { held, unread }: ReadState): Array<{ run: ScheduledRun; due: boolean }> {
   return newRuns(task).flatMap((run) => {
     const outcome = outcomeOf(run.status);
     const { session } = run;
@@ -158,6 +168,6 @@ export function runsToLook(task: TaskRuns, { held, unread }: ReadState): Array<{
       if (outcome === 'failed' || outcome === 'stopped') return [];
       if (held.some((h) => h.session === session) || unread.has(session) || (task.handed?.failed[session] ?? 0) >= FAILED_READINGS) return [];
     }
-    return [{ run, ended: outcome !== undefined }];
+    return [{ run, due: outcome !== undefined || session !== undefined }];
   });
 }
