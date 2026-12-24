@@ -22,6 +22,8 @@ export const PLUGIN_LATEST_RELEASE_URL = `https://api.github.com/repos/${PLUGIN_
 export const APP_REPO = 'ceo-of-agents/ceo-of-agents-desktop';
 /** Oldest plugin version the app works with. */
 export const MIN_PLUGIN_VERSION = '0.13.0';
+/** First plugin version that accepts the records of scheduled tasks the app writes, so that it records the results handed to it. */
+export const SCHEDULED_RESULTS_PLUGIN_VERSION = '0.49.1';
 
 /**
  * Until the plugin pre-allows its own skills (plugin issue #62), the app passes this rule. Claude Code already runs common

@@ -351,6 +351,7 @@ export function registerIpc(d: IpcDeps): void {
   h('getScheduledStored', (orgId: unknown) => d.orgs.getScheduledStored(text(orgId)));
   h('getScheduledCounts', (orgId: unknown) => d.orgs.getScheduledCounts(text(orgId)));
   h('getScheduledTask', (orgId: unknown, id: unknown) => d.orgs.getScheduledTask(text(orgId), text(id)));
+  h('getScheduledReports', (orgId: unknown, id: unknown) => d.orgs.getScheduledReports(text(orgId), text(id)));
   h('readScheduledForAdd', (orgId: unknown, source: unknown) => d.orgs.readScheduledForAdd(text(orgId), field(source, 'link') ? { link: field(source, 'link') } : { id: field(source, 'id') }));
   h('addScheduledTask', (orgId: unknown, input: unknown) => d.orgs.addScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token'), owner: field(input, 'owner') }));
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));

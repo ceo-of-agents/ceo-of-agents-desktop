@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { UpdateBody } from './act';
 import type { CreateBody, PlanScope } from './plan';
 
-export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody; scope: PlanScope };
+export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'list_runs'; id: string; cursor?: string } | { action: 'get_run_log'; session: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody; scope: PlanScope };
 
 /** What the hook is told: of a `create` only a fingerprint, so that the instructions are never on a command line. */
 export type HookCall = Exclude<ScheduledCall, { action: 'create' }> | { action: 'create'; hash: string };
@@ -14,12 +14,15 @@ export function callInput(call: ScheduledCall): Record<string, unknown> {
   if (call.action === 'update') return { action: 'update', trigger_id: call.id, body: call.body };
   if (call.action === 'create') return { action: 'create', body: call.body };
   if (call.action === 'get' || call.action === 'run') return { action: call.action, trigger_id: call.id };
+  if (call.action === 'list_runs') return { action: 'list_runs', trigger_id: call.id, ...(call.cursor === undefined ? {} : { cursor: call.cursor }) };
+  if (call.action === 'get_run_log') return { action: 'get_run_log', session_id: call.session };
   return call.cursor === undefined ? { action: 'list' } : { action: 'list', cursor: call.cursor };
 }
 
 /**
  * Whether `input` is exactly the call asked for. An `update` or a `create` takes its body as an object or as the same JSON
- * text, and nothing else. For `list` and `get` an empty `body` object says nothing and is accepted. A `run` takes no `body` at all.
+ * text, and nothing else. For `list`, `get`, `list_runs` and `get_run_log` an empty `body` object says nothing and is accepted.
+ * A `run` takes no `body` at all.
  */
 export function isAskedCall(input: unknown, call: ScheduledCall): boolean {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;

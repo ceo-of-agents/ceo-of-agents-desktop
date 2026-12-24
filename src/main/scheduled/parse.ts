@@ -1,4 +1,4 @@
-// The raw result text of a `RemoteTrigger` `list` or `get` as typed data. Pure: no I/O.
+// The raw result text of a `RemoteTrigger` `list` or `get` as typed data (runs and their logs: `run-log.ts`). Pure: no I/O.
 // The exact JSON shape is not documented: the plausible forms are accepted, unknown fields are ignored, a missing fact stays
 // undefined, and an answer that cannot be read is a failure, never an empty list.
 import { isDeepStrictEqual } from 'node:util';
@@ -20,11 +20,11 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-const oneLine = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? line(v, max).text || undefined : undefined);
+export const oneLine = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? line(v, max).text || undefined : undefined);
 /** An id as it can be sent back: anything else is not an id. */
 export const isTaskId = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_ID && /^[A-Za-z0-9_.:-]+$/.test(v);
 /** A date and time with its zone, kept as written. */
-const time = (v: unknown): string | undefined => (typeof v === 'string' && moment(v) ? v.trim() : undefined);
+export const time = (v: unknown): string | undefined => (typeof v === 'string' && moment(v) ? v.trim() : undefined);
 const first = <T>(...values: Array<T | undefined>): T | undefined => values.find((v) => v !== undefined);
 
 /** Only an https address on claude.ai. */
@@ -206,7 +206,7 @@ export function statusOf(raw: string): number | null {
 }
 
 /** The JSON at the start of the answer (after an optional status line) and the text after it; null when there is none. */
-function body(raw: string): { value: unknown; after: string } | null {
+export function body(raw: string): { value: unknown; after: string } | null {
   const status = statusOf(raw);
   if (status !== null && (status < 200 || status > 299)) return null;
   const text = (status === null ? raw : raw.replace(/^\s*HTTP[^\n]*\n?/, '')).trim();

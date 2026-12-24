@@ -353,6 +353,8 @@ export interface ThreadEntry {
   detail?: string;
   /** Error entries: the same request would fail the same way (API status 400, 413 or 422), so no "Try again". Absent on older logs. */
   noRetry?: true;
+  /** A system line that stands for a message the app itself gave Claude Code: it takes a number among the messages a reply answers. */
+  appMessage?: true;
   /** Error entries: the failed turn was one Claude Code started by itself, so there is no message to send again. */
   ownTurn?: true;
   /** Error entries: this Claude Code was too old for the model. `model` as people know it, `had` the version that failed. */
@@ -1219,6 +1221,8 @@ export interface CoaApi {
   getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
   /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
+  /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */
+  getScheduledReports(orgId: OrgId, id: string): Promise<void>;
   /** Reads a task of the account before adding it to the org. Writes nothing. */
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
   /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */

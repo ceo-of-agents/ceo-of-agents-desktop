@@ -2,6 +2,7 @@
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
+import type { HeldReport, ReportWord } from './scheduled-report';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -10,6 +11,13 @@ export interface ScheduledRun {
   status?: string;
   /** Only an https address on claude.ai. */
   url?: string;
+  /** The run's session on Claude, once the list of the task's runs gave it. */
+  session?: string;
+  /**
+   * What the run's final message gave, added when shown and never written with the run. `word` only for a finished run with
+   * a report. `held` is the run's own text: data, shown as plain text.
+   */
+  report?: { word: ReportWord | null; held: HeldReport };
 }
 
 export interface ScheduledTask {

@@ -10,6 +10,7 @@ import { App } from '../../src/renderer/App';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
 import { FOCUSABLE } from '../../src/renderer/ui/hooks';
 import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from '../../src/shared/scheduled';
+import type { HeldReport, ReportWord, RunReport } from '../../src/shared/scheduled-report';
 import type { AppEvent, OrgSummary, OrgView } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,6 +49,7 @@ const getScheduled = vi.fn<(orgId: string, force?: boolean) => Promise<Scheduled
 const openExternal = vi.fn(async (_url: string) => undefined);
 const getScheduledStored = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();
 const getScheduledTask = vi.fn<(orgId: string, id: string) => Promise<ScheduledTaskViewResult>>();
+const getScheduledReports = vi.fn<(orgId: string, id: string) => Promise<void>>();
 const keepScheduledChange = vi.fn<(orgId: string, input: { id: string; token: string }) => Promise<ScheduledWriteResult>>();
 const appListeners = new Set<(e: AppEvent) => void>();
 const onEvent = (fn: (e: AppEvent) => void) => (appListeners.add(fn), () => void appListeners.delete(fn));
@@ -80,7 +82,9 @@ beforeEach(() => {
   getScheduledStored.mockResolvedValue(full());
   getScheduledTask.mockReset();
   keepScheduledChange.mockReset();
-  (window as unknown as { coa: unknown }).coa = { getScheduled, openExternal, getScheduledStored, getScheduledTask, keepScheduledChange, onEvent };
+  getScheduledReports.mockReset();
+  getScheduledReports.mockResolvedValue();
+  (window as unknown as { coa: unknown }).coa = { getScheduled, openExternal, getScheduledStored, getScheduledTask, getScheduledReports, keepScheduledChange, onEvent };
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -100,7 +104,7 @@ async function show(data: ScheduledViewData, orgId = `o${++openings}`) {
   await settle();
 }
 
-const RUN_BY = 'Claude runs these tasks, even with this computer off.';
+const RUN_BY = 'Claude runs these tasks, even with this computer off. The page of a task of this org shows what its runs reported, when the app can read it.';
 const READS = 'To show this list, Claude reads the names and instructions of all the tasks on your account.';
 const ON_OPEN = 'The app checks only when you open this org and this page.';
 
@@ -837,6 +841,93 @@ describe('one task opened', () => {
     await settle();
     expect(q('.ds-scheduled-detail')).toBeNull();
     expect(document.activeElement).toBe(q('.ds-scheduled > div h2'));
+  });
+});
+
+describe('what a run reported', () => {
+  const HOSTILE = '**bold** <img src=x onerror=alert(1)> [link](https://example.com) <button>Run</button>';
+  const REPORT: RunReport = { outcome: 'done', read: 1, period: { from: '2027-03-09', to: '2027-03-10T08:00' }, changed: 2, skipped: 1, unsure: 0, marker: 'none', where: 'https://example.com/page', proposes: HOSTILE, summary: HOSTILE };
+  const url = 'https://claude.ai/code/session_1';
+  const ran = (word: ReportWord | null, held: HeldReport, status = 'succeeded') => ({ startedAt: at(10, 9), status, url, session: 'cse_1', report: { word, held } });
+  const show_ = (run: ScheduledTaskView['runs'][number]) => open(view_({ runs: [run] }, { lastRun: run }));
+  const label = () => q('.ds-run .ds-status-mark__label')!.textContent;
+  const unfold = () => click(q('.ds-run__toggle')!);
+
+  it.each([
+    ['done', 'Done', 'fine'],
+    ['nothing', 'Nothing to do', 'fine'],
+    ['check', 'Check this', 'action'],
+    ['failed', 'Failed', 'failed'],
+  ] as const)('says %s', async (word, text_, tone) => {
+    await show_(ran(word, { kind: 'report', report: REPORT }));
+    expect(label()).toBe(text_);
+    expect(q(`.ds-run .ds-status-mark--${tone}`)).not.toBeNull();
+  });
+
+  it('shows the report with every text of the run as written, and only the run’s own link', async () => {
+    await show_(ran('done', { kind: 'report', report: REPORT }));
+    await unfold();
+    const body = q('.ds-run__body')!;
+    expect(body.textContent).toContain('What the run reported');
+    expect(body.textContent).toMatch(/1 item, from 9 Mar 2027 to 10 Mar, 08:00/);
+    for (const line of ['2 changes', 'https://example.com/page', 'Left alone', '1 item', 'Unsure about', 'Nothing', 'What it asks', HOSTILE]) expect(body.textContent).toContain(line);
+    expect(q('.ds-run')!.textContent).toContain(HOSTILE);
+    expect(all('.ds-run img, .ds-run__body button, .ds-run strong')).toHaveLength(0);
+    expect(all<HTMLAnchorElement>('.ds-run a').map((a) => a.href)).toEqual([url]);
+    expect(body.querySelector('a')!.textContent).toContain('Open the full run');
+  });
+
+  it('says the word on the row of the list too, and later runs missing win over a good one only', async () => {
+    const report: HeldReport = { kind: 'report', report: REPORT };
+    const old = (word: ReportWord) => ({ ...ran(word, report), startedAt: at(1, 9) });
+    await show(full({ own: [own('a', 'Fresh', { lastRun: ran('done', report) }), own('b', 'Old', { lastRun: old('done') }), own('c', 'Old check', { lastRun: old('check') })] }));
+    expect(rowNamed('Fresh').textContent).toContain('Done');
+    expect(rowNamed('Old').textContent).toContain('later runs not confirmed');
+    expect(rowNamed('Old check').textContent).toContain('Check this');
+  });
+
+  it('shows a moment no clock has as written', async () => {
+    await show_(ran('done', { kind: 'report', report: { ...REPORT, period: { from: '2027-03-09T08:00:99', to: '2027-03-10' } } }));
+    await unfold();
+    expect(q('.ds-run__body')!.textContent).toContain('from 2027-03-09T08:00:99 to 10 Mar 2027');
+  });
+
+  it('quotes a text with no report, and says when only part of it is shown', async () => {
+    await show_(ran(null, { kind: 'quote', text: HOSTILE, cut: true }));
+    expect(label()).toBe('Finished');
+    await unfold();
+    expect(q('.ds-run__quote')!.textContent).toBe(HOSTILE);
+    expect(all('.ds-run img, .ds-run__body button')).toHaveLength(0);
+    expect(q('.ds-run__recorded')!.textContent).toBe('Only part of it is shown. "Open the full run" has all of it.');
+    expect(all<HTMLAnchorElement>('.ds-run a').map((a) => a.href)).toEqual([url]);
+  });
+
+  it('says a report could not be read, and keeps the link', async () => {
+    await show_(ran(null, { kind: 'unread' }));
+    expect(q('.ds-run__toggle')).toBeNull();
+    expect(q('.ds-run')!.textContent).toContain('We could not read the report of this run.');
+    expect(q<HTMLAnchorElement>('.ds-run a')!.href).toBe(url);
+  });
+
+  it('says nothing is done without a report, and "Not known" for a run that exists in an unknown state', async () => {
+    await show_({ startedAt: at(10, 9), status: 'archived', url, session: 'cse_1' });
+    expect(label()).toBe('Not known');
+    expect(q('.ds-run')!.textContent).not.toContain('We could not read');
+    expect(q<HTMLAnchorElement>('.ds-run a')!.href).toBe(url);
+    expect(detailText()).not.toMatch(/Done(?![a-z])/);
+  });
+
+  it('asks for the reports once, after the task, with a quiet line while they are read', async () => {
+    let done = () => undefined as void;
+    getScheduledReports.mockReturnValue(new Promise<void>((r) => (done = r)));
+    await open(view_());
+    expect(getScheduledReports).toHaveBeenCalledTimes(1);
+    expect(detailText()).toContain('Reading what the runs reported');
+    await act(async () => done());
+    expect(detailText()).not.toContain('Reading what the runs reported');
+    await emit(`d${openings}`);
+    await settle();
+    expect(getScheduledReports).toHaveBeenCalledTimes(1);
   });
 });
 

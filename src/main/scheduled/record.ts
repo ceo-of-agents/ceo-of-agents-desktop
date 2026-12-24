@@ -43,6 +43,10 @@ export interface OrgRecord {
   knows?: 'org';
   version: number;
   instructions: string;
+  /** `last_recorded_run`: the run's id or start; absent when `none`. */
+  lastRecorded?: string;
+  /** What stands under `## Results`. */
+  results?: string;
 }
 
 export interface Records {
@@ -103,6 +107,8 @@ function parseRecord(slug: string, text: string): OrgRecord | null {
     knows: data.knows === 'org' ? 'org' : undefined,
     version: Number.isSafeInteger(data.instructions_version) ? (data.instructions_version as number) : 1,
     instructions: cleanInstructions(parts.body.slice(at.from, at.to)),
+    lastRecorded: one(data.last_recorded_run, 500) === 'none' ? undefined : one(data.last_recorded_run, 500),
+    results: (at.results && parts.body.slice(at.to).replace(/^## Results/, '').trim()) || undefined,
   };
   for (const k of Object.keys(out) as Array<keyof OrgRecord>) if (out[k] === undefined) delete out[k];
   return out;
