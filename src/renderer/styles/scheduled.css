@@ -10,3 +10,15 @@
 .scheduled-time { display: flex; flex-direction: column; gap: var(--space-4); }
 .scheduled-time p { margin: 0; }
 .scheduled-time [role="status"]:empty { position: absolute; }
+/* The form of a new task: two named groups, the short fields of the second in pairs. */
+.scheduled-form, .scheduled-form__group { display: flex; flex-direction: column; gap: var(--space-12); }
+.scheduled-form { gap: var(--space-20); }
+.scheduled-form h3 { margin: 0; color: var(--color-text-primary); font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); }
+.scheduled-form p { margin: 0; }
+.scheduled-form__group--pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.scheduled-form__group--pairs > h3, .scheduled-form__group--pairs > p { grid-column: 1 / -1; }
+.scheduled-form [role="status"]:empty { position: absolute; }
+/* A summary, or the line or banner left in its place. */
+.scheduled-plan { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; overflow-wrap: anywhere; }
+.scheduled-plan + .scheduled-plan { margin-top: var(--space-12); }
+.scheduled-plan > [role="status"]:empty { position: absolute; }
