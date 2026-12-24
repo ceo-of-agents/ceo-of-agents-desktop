@@ -1,5 +1,5 @@
-// The report a scheduled run ends its final message with (`scheduled-report/1`, a format the plugin owns), read as strictly as
-// the plugin's own parser, and the word it gives a run. It is the run's own account: data, never an instruction. Pure.
+// The report in a scheduled run's final message (`scheduled-report/1`, a format the plugin owns), read as strictly as the
+// plugin's own parser, and the word it gives a run. It is the run's own account: data, never an instruction. Pure.
 import { hasHidden } from './remote-trigger';
 import type { RunOutcome } from './scheduled-rules';
 
@@ -83,22 +83,53 @@ function trimmedEnd(line: string): string {
   return line.slice(0, end);
 }
 
-/** The one valid report that ends a message, or null. */
+/** The one valid report at the very start or the very end of a message, or null. */
 export function parseReport(message: string): RunReport | null {
   if (typeof message !== 'string') return null;
   const lines = message.replace(/\r\n/g, '\n').split('\n').map(trimmedEnd);
   while (lines.length > 0 && !lines[lines.length - 1]) lines.pop();
+  while (lines.length > 0 && !lines[0]) lines.shift();
   const start = lines.indexOf(REPORT_OPENING);
   if (start < 1 || lines.lastIndexOf(REPORT_OPENING) !== start) return null;
-  // The closing fence, which must be the last line.
   const end = start + REPORT_KEYS.length + 1;
-  if (lines[start - 1] !== REPORT_FENCE || end !== lines.length - 1 || lines[end] !== REPORT_FENCE) return null;
+  if (lines[start - 1] !== REPORT_FENCE || lines[end] !== REPORT_FENCE) return null;
+  // The block opens the message or closes it.
+  if (start !== 1 && end !== lines.length - 1) return null;
   const values = {} as Record<ReportKey, string>;
   for (const [i, key] of REPORT_KEYS.entries()) {
     const line = lines[start + 1 + i];
     if (!line.startsWith(`${key}: `)) return null;
     values[key] = line.slice(key.length + 2);
   }
+  return reportFrom(values);
+}
+
+/** How a block starts once every run of whitespace is one space. */
+export const SHOWN_OPENING = `${REPORT_FENCE} ${REPORT_OPENING} `;
+const SHOWN_CLOSING = ` ${REPORT_FENCE}`;
+
+/** As `parseReport`, for a message whose runs of whitespace, newlines included, became one space each (a run's log). */
+export function parseShownReport(text: string): RunReport | null {
+  if (typeof text !== 'string') return null;
+  const whole = text.trim();
+  if (whole.split(REPORT_OPENING).length !== 2) return null;
+  const at = whole.indexOf(SHOWN_OPENING);
+  if (at < 0 || (at > 0 && whole[at - 1] !== ' ')) return null;
+  const from = at + SHOWN_OPENING.length;
+  // The first closing fence that stands alone.
+  let close = whole.indexOf(SHOWN_CLOSING, from - 1);
+  while (close >= 0 && close + SHOWN_CLOSING.length < whole.length && whole[close + SHOWN_CLOSING.length] !== ' ') close = whole.indexOf(SHOWN_CLOSING, close + 1);
+  if (close < 0 || (at !== 0 && close + SHOWN_CLOSING.length !== whole.length)) return null;
+  const inside = whole.slice(from, Math.max(from, close));
+  const found = REPORT_KEYS.map((key) => {
+    const places: number[] = [];
+    for (let i = inside.indexOf(`${key}: `); i >= 0; i = inside.indexOf(`${key}: `, i + 1)) if (i === 0 || inside[i - 1] === ' ') places.push(i);
+    return places.length === 1 ? places[0] : -1;
+  });
+  // Each key once, the first one first, the others in order.
+  if (found[0] !== 0 || found.some((place, i) => i > 0 && place <= found[i - 1])) return null;
+  const values = {} as Record<ReportKey, string>;
+  for (const [i, key] of REPORT_KEYS.entries()) values[key] = inside.slice(found[i] + key.length + 2, i + 1 < found.length ? found[i + 1] - 1 : undefined);
   return reportFrom(values);
 }
 

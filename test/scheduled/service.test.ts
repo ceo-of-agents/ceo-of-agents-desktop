@@ -8,7 +8,8 @@ import { BACKFILL_DENIED_TOOLS } from '../../src/main/chapters/run';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
-import { isAskedCall, scheduledArgs } from '../../src/main/scheduled/run';
+import { readReports, reportsFile } from '../../src/main/scheduled/reports-store';
+import { isAskedCall, runScheduledCall, scheduledArgs } from '../../src/main/scheduled/run';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import { readStore, scheduledFile } from '../../src/main/scheduled/store';
 import type { ClaudeAccount } from '../../src/main/skills/account';
@@ -333,7 +334,9 @@ describe('the tasks of the org', () => {
     play({ result: page([]) });
     later(60);
     expect((await service.openSection('ACME', { force: true })).own).toMatchObject([{ id: 'done', lastRun: { status: 'succeeded' } }]);
-    expect(spawned).toBe(2);
+    await service.idle();
+    // The list, then the runs of its finished last run, for the report.
+    expect(spawned).toBe(3);
   });
 
   it('keeps the earlier facts, marked old, when a read by id fails', async () => {
@@ -1027,5 +1030,208 @@ describe('problem cards', () => {
     off.recordChanged('ACME');
     expect(off.dismiss('ACME', { taskId: 'a', kind: 'failed', key: '2027-03-01T07:00:00Z' })).toBe(false);
     expect([told, fs.existsSync(dismissed())]).toEqual([[], false]);
+  });
+});
+
+describe('what the runs reported', () => {
+  const RUN_AT = '2027-03-01T07:00:00Z';
+  const URL = (s: string) => `https://claude.ai/code/${s.replace('cse_', 'session_')}`;
+  const report = (outcome = 'done') =>
+    ['```', 'scheduled-report/1', `outcome: ${outcome}`, 'read: 12', 'period: 2027-02-28 to 2027-03-01', 'changed: 2', 'skipped: 0', 'unsure: 0', 'marker: none', 'where: none', 'proposes: none', 'summary: REPORT-SUMMARY', '```'].join('\n');
+  const ran = (n: number, status = 'archived') => ({ id: `cse_${n}`, title: 'TITLE', status, created_at: `2027-02-${String(10 + n).padStart(2, '0')}T07:00:30Z`, url: URL(`cse_${n}`) });
+  const said = (text: string, facts = 'success is_error=false turns=3 duration=65s') => [[RUN_AT, 'user', 'Run it.'], [RUN_AT, 'assistant', text], [RUN_AT, `result ${facts}`, text]];
+
+  let dataFile: string;
+  let read: number;
+  const world = (history: object, logs: object, task: object = {}, on: object = {}) => {
+    fs.writeFileSync(dataFile, JSON.stringify({ tasks: { trig_a: one('trig_a', task) }, history: { trig_a: history }, logs }));
+    fs.writeFileSync(script, JSON.stringify({ runs: [{ on }] }));
+  };
+  const reading = (over: Partial<ScheduledDeps> = {}) =>
+    make({
+      onRead: () => void read++,
+      spawn: () => (cmd, args, opts) => {
+        spawned++;
+        return spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script, FAKE_DATA: dataFile, FAKE_NOW: time.toISOString() } });
+      },
+      ...over,
+    });
+  const asked = () => runs().map((r) => JSON.parse(r.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string; trigger_id?: string; session_id?: string });
+  const logsAsked = () => asked().filter((c) => c.action === 'get_run_log').map((c) => c.session_id);
+  const reportsOf = () => readReports(reportsFile(data, 'ACME')).get('trig_a')?.runs.map((r) => [r.session, r.held.kind]);
+  const lastOf = (status: string, n = 1) => ({ last_run: { started_at: ran(n).created_at, status } });
+  const shown = async (service: ScheduledTasks) => {
+    const r = await service.detail('ACME', 'trig_a');
+    if (!r.ok) throw new Error(r.reason);
+    return r.detail;
+  };
+  /** A service with the task read, and the calls so far forgotten. */
+  const opened = async (over: Partial<ScheduledDeps> = {}) => {
+    const service = reading(over);
+    await service.openOrg('ACME');
+    fs.rmSync(callLog, { force: true });
+    spawned = 0;
+    return service;
+  };
+
+  beforeEach(() => {
+    dataFile = path.join(tmp, 'claude.json');
+    read = 0;
+    record = own('trig_a');
+  });
+
+  it('reads the list of runs and at most three logs, keeps them and does not read them again', async () => {
+    const history = [5, 4, 3, 2, 1].map((n) => ran(n));
+    world(history, Object.fromEntries(history.map((r) => [r.id, said(report())])), {}, { list_runs: { more: true } });
+    const service = await opened();
+    await service.reports('ACME', 'trig_a');
+    expect(asked()).toEqual([{ action: 'list_runs', trigger_id: 'trig_a' }, ...[5, 4, 3].map((n) => ({ action: 'get_run_log', session_id: `cse_${n}` }))]);
+    expect(decisions()).toEqual([]);
+    expect(reportsOf()).toEqual([['cse_5', 'report'], ['cse_4', 'report'], ['cse_3', 'report']]);
+    expect(read).toBe(1);
+    const detail = await shown(service);
+    expect(detail.runs.map((r) => [r.session, r.status, r.report?.word])).toEqual([
+      ['cse_5', 'succeeded', 'done'],
+      ['cse_4', 'succeeded', 'done'],
+      ['cse_3', 'succeeded', 'done'],
+      ['cse_2', 'archived', undefined],
+      ['cse_1', 'archived', undefined],
+    ]);
+    expect(fs.readFileSync(file(), 'utf8')).not.toContain('REPORT-SUMMARY');
+    expect(output.join('')).not.toMatch(/REPORT-SUMMARY|TITLE/);
+    expect(runs().map((r) => r.prompt).join('')).not.toContain('REPORT-SUMMARY');
+    fs.rmSync(callLog);
+    await service.reports('ACME', 'trig_a');
+    expect(logsAsked()).toEqual(['cse_2', 'cse_1']);
+  }, 60_000);
+
+  it('joins a listed run to the one the task named, by its link and by its start', async () => {
+    const task = { last_run: { started_at: '2027-02-11T07:00:00Z', status: 'succeeded' } };
+    world([ran(1)], { cse_1: said(report()) }, task);
+    const service = await opened();
+    await service.reports('ACME', 'trig_a');
+    const detail = await shown(service);
+    expect(detail.runs).toMatchObject([{ startedAt: '2027-02-11T07:00:00Z', status: 'succeeded', session: 'cse_1', report: { word: 'done' } }]);
+    expect(detail.runs).toHaveLength(1);
+    expect(detail.task.lastRun).toMatchObject({ session: 'cse_1', report: { word: 'done' } });
+    // A later reading of the task is still the same run.
+    await service.openOrg('ACME');
+    expect((await shown(service)).runs).toHaveLength(1);
+  });
+
+  it('keeps a run Claude calls failed as failed, whatever its report says', async () => {
+    world([ran(1)], { cse_1: said(report()) }, lastOf('failed'));
+    const service = await opened();
+    await service.reports('ACME', 'trig_a');
+    expect((await shown(service)).runs).toMatchObject([{ status: 'failed', report: { word: null, held: { kind: 'report' } } }]);
+  });
+
+  it('takes a state Claude does not say from the log', async () => {
+    world([ran(1)], { cse_1: said('API Error: nope', 'error_max_turns is_error=true turns=50 duration=2s') });
+    const service = await opened();
+    await service.reports('ACME', 'trig_a');
+    expect((await shown(service)).runs).toMatchObject([{ status: 'failed', report: { word: null, held: { kind: 'quote', text: 'API Error: nope' } } }]);
+  });
+
+  it('notes a log that cannot be read, in memory only, and reads it on the next opening', async () => {
+    world([ran(1)], { cse_1: [[RUN_AT, 'user', 'Run it.']] });
+    const service = await opened();
+    await service.reports('ACME', 'trig_a');
+    expect((await shown(service)).runs).toMatchObject([{ status: 'archived', report: { word: null, held: { kind: 'unread' } } }]);
+    expect(fs.existsSync(reportsFile(data, 'ACME'))).toBe(false);
+    world([ran(1)], { cse_1: said('All done.') });
+    await service.reports('ACME', 'trig_a');
+    expect((await shown(service)).runs).toMatchObject([{ report: { held: { kind: 'quote', text: 'All done.' } } }]);
+  });
+
+  it('collects the last finished run after the section opens, once, and again when forced', async () => {
+    world([ran(2), ran(1)], { cse_2: [], cse_1: said(report()) }, lastOf('succeeded', 2));
+    const service = await opened();
+    await service.openSection('ACME');
+    await service.idle();
+    expect(logsAsked()).toEqual(['cse_2']);
+    fs.rmSync(callLog);
+    await service.openSection('ACME');
+    await service.idle();
+    expect(asked().filter((c) => c.action !== 'list' && c.action !== 'get')).toEqual([]);
+    world([ran(2), ran(1)], { cse_2: said(report('nothing-to-do')), cse_1: said(report()) }, lastOf('succeeded', 2));
+    await service.openSection('ACME', { force: true });
+    await service.idle();
+    expect(logsAsked()).toEqual(['cse_2']);
+    expect((await service.stored('ACME')).own).toMatchObject([{ lastRun: { report: { word: 'check' } } }]);
+    fs.rmSync(callLog);
+    await service.openSection('ACME', { force: true });
+    await service.idle();
+    expect(logsAsked()).toEqual([]);
+  }, 60_000);
+
+  it('collects for at most five tasks in one opening', async () => {
+    const names = [1, 2, 3, 4, 5, 6, 7].map((n) => `trig_${n}`);
+    record = own(...names);
+    fs.writeFileSync(
+      dataFile,
+      JSON.stringify({
+        tasks: Object.fromEntries(names.map((id) => [id, one(id, lastOf('succeeded'))])),
+        history: Object.fromEntries(names.map((id, i) => [id, [{ ...ran(1), id: `cse_t${i}` }]])),
+        logs: Object.fromEntries(names.map((_, i) => [`cse_t${i}`, said(report())])),
+      }),
+    );
+    fs.writeFileSync(script, JSON.stringify({ runs: [{}] }));
+    const service = await opened();
+    await service.openSection('ACME');
+    await service.idle();
+    expect(logsAsked()).toHaveLength(5);
+  }, 90_000);
+
+  it('saves nothing when the account changes while reading', async () => {
+    world([ran(1)], { cse_1: said(report()) });
+    let looks = 0;
+    let changeAt = Infinity;
+    const service = await opened({ account: () => Promise.resolve(++looks >= changeAt ? { signedOut: false, email: 'bob@example.com' } : account) });
+    // The look before the calls, the one after the list, then the one after the log.
+    changeAt = looks + 3;
+    await service.reports('ACME', 'trig_a');
+    expect(logsAsked()).toEqual(['cse_1']);
+    expect(fs.existsSync(reportsFile(data, 'ACME'))).toBe(false);
+  });
+
+  it('reads nothing of a task outside the org, of another account, or while off', async () => {
+    world([ran(1)], { cse_1: said(report()) });
+    const service = await opened();
+    await service.reports('ACME', 'trig_other');
+    account = { signedOut: false, email: 'bob@example.com' };
+    await service.reports('ACME', 'trig_a');
+    await reading({ enabled: false }).reports('ACME', 'trig_a');
+    expect(spawned).toBe(0);
+  });
+
+  it('puts a broken reports file aside, and drops the reports of a task the org no longer names', async () => {
+    world([ran(1)], { cse_1: said(report()) });
+    const service = await opened();
+    fs.writeFileSync(reportsFile(data, 'ACME'), '{broken');
+    await service.reports('ACME', 'trig_a');
+    expect(fs.readFileSync(`${reportsFile(data, 'ACME')}.bad`, 'utf8')).toBe('{broken');
+    expect(reportsOf()).toEqual([['cse_1', 'report']]);
+    record = [];
+    whole = false;
+    await service.openOrg('ACME');
+    expect(reportsOf()).toEqual([['cse_1', 'report']]);
+    whole = true;
+    await service.openOrg('ACME');
+    expect(reportsOf()).toBeUndefined();
+  });
+
+  it('never calls with an id or a session of another shape', async () => {
+    const o = { spawn: (() => { throw new Error('spawned'); }) as never, claudePath: FAKE, model: 'haiku', broker, serverScript: '/app/x.js', nodePath: process.execPath, hqPaths: [] };
+    for (const call of [{ action: 'get_run_log', session: 'trig_a' }, { action: 'get_run_log', session: 'cse_a b' }, { action: 'list_runs', id: 'a b' }, { action: 'list_runs', id: 'trig_a', cursor: 'a b' }] as const) {
+      expect(await runScheduledCall(o, call)).toEqual({ ok: false, reason: 'other' });
+    }
+  });
+
+  it('stops a second call for a log', async () => {
+    const input = { action: 'get_run_log', session_id: 'cse_a' };
+    play({ attempt: [{ input }, { input }] });
+    const r = await runScheduledCall({ spawn: (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script } }), claudePath: FAKE, model: 'haiku', broker, serverScript: '/app/x.js', nodePath: process.execPath, hqPaths: [], timeoutMs: 15_000 }, { action: 'get_run_log', session: 'cse_a' });
+    expect(r).toEqual({ ok: false, reason: 'unexpectedCall' });
   });
 });

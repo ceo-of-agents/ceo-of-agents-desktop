@@ -117,6 +117,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getScheduledStored: (orgId) => Promise.resolve(scheduledOf(orgId)),
     getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
     getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
+    getScheduledReports: done,
     readScheduledForAdd: (orgId) => Promise.resolve(s.scheduledAdd?.[orgId] ?? { kind: 'notLink' as const }),
     addScheduledTask: () => Promise.resolve({ ok: true as const }),
     keepScheduledChange: () => Promise.resolve({ ok: true as const }),

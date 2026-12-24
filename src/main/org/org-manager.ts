@@ -207,6 +207,7 @@ export class OrgManager {
         this.emitOrgs();
         this.emitView(orgId);
       },
+      onRead: (orgId) => this.d.emit({ type: 'scheduled', orgId }),
     });
   }
 
@@ -988,6 +989,10 @@ export class OrgManager {
 
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult> {
     return this.scheduledFor(orgId).detail(orgId, id);
+  }
+
+  getScheduledReports(orgId: OrgId, id: string): Promise<void> {
+    return this.scheduledFor(orgId).reports(orgId, id);
   }
 
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead> {

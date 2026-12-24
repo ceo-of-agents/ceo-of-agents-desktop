@@ -1218,6 +1218,8 @@ export interface CoaApi {
   getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
   /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
+  /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */
+  getScheduledReports(orgId: OrgId, id: string): Promise<void>;
   /** Reads a task of the account before adding it to the org. Writes nothing. */
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
   /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */
