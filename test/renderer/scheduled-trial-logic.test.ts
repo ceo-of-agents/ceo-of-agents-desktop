@@ -48,7 +48,7 @@ describe('planTrialProps', () => {
   it('blocks what cannot be tried when a trial is needed, with no way on', () => {
     const on = actions();
     const needed = props(state('impossible', true), on);
-    expect([needed.primary, needed.secondary, needed.blocked]).toEqual([undefined, undefined, { label: 'Create task', reason: t('scheduled.trial.unavailable') }]);
+    expect([needed.primary, needed.secondary, needed.blocked]).toEqual([undefined, undefined, { label: 'Create task', reason: 'Others use the place it writes in, and this task cannot be tried, so it cannot be created. Choose “Change something”.' }]);
     const free = props(state('impossible', false), on);
     expect([free.primary?.label, free.secondary, free.blocked]).toEqual(['Create task', undefined, undefined]);
     free.primary?.onClick?.();

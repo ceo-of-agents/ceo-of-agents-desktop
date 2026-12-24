@@ -974,6 +974,7 @@ describe('the trial on the card', () => {
     getTrial.mockResolvedValue(trialState('impossible', { silent: ['Drive'] }));
     await summary(sharedCard());
     expect(plans()[0].querySelector('.scheduled-trial')!.textContent).toContain(t('scheduled.trial.silent', { names: 'Drive' }));
+    expect(plans()[0].textContent).toContain(t('scheduled.trial.cannotCreate', { button: t('scheduled.create.change') }));
     expect(buttons()).toEqual([t('scheduled.create.change'), t('scheduled.notNow'), t('scheduled.create.confirm')]);
     await click(create_());
     expect(create).not.toHaveBeenCalled();

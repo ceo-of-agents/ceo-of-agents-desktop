@@ -3342,6 +3342,14 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     detail('scheduled-report-quote', reportRun({ kind: 'quote', text: 'I read the channel and added two lines to the page. One message was not clear, so I left it out and', cut: true }), openReport, 1600),
     detail('scheduled-report-unread', reportRun({ kind: 'unread' }), [], 1500),
   ];
+  // The four kinds of run at once: a report, one that proposes something, a quoted message, one that could not be read.
+  const plainReport: HeldReport = { kind: 'report', report: { ...(report as Extract<HeldReport, { kind: 'report' }>).report, proposes: null, unsure: 0, skipped: 0 } };
+  const allRuns = view({
+    runs: ([[10, plainReport, 'done'], [9, report, 'check'], [8, { kind: 'quote', text: 'I read the channel and added two lines to the page.' }, null], [7, { kind: 'unread' }, null]] as const).map(([day, held, word]) => ({ ...run(day, 8), url: sample, session: `cse_${day}`, report: { word, held } })),
+  });
+  const openAll: Step[] = [0, 1, 2].map((index) => ({ click: { selector: '.ds-run__toggle', index } }));
+  reportScenes.push(detail('scheduled-report-all', allRuns, openAll, 2400));
+  reportScenes.push(...reportScenes.map((x) => ({ ...x, name: `${x.name}-960`, width: 960 })));
   // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
   const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
   const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };
@@ -3492,7 +3500,47 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const passed: TrialState = { ...trial('passed'), report: { read: ['12 messages of the team channel'], would: ['Add two lines to the board'], unsure: [], refused: [] } };
   const shared = (patch: Partial<NonNullable<SceneState['scheduledCreate']>>): SceneState['scheduledCreate'] => ({ plan: { ok: true, card: sharedCard }, connectors, ...patch });
   const empty = data({ own: [] });
+  // Every state a connector can be in for the one in charge; two of the ready ones are ticked.
+  const id = (n: number): string => `${n}${n}${n}${n}${n}${n}${n}${n}-2222-3333-4444-555555555555`;
+  const states: ScheduledConnectors = {
+    choices: [
+      { id: id(1), name: 'Drive', state: 'ready' },
+      { id: id(2), name: 'Calendar', state: 'ready' },
+      { id: id(3), name: 'Notes', state: 'unknown' },
+      { id: id(4), name: 'Mail', state: 'missing' },
+      { id: id(5), name: 'Tracker', state: 'notGiven' },
+      { id: id(6), name: 'Payments', state: 'forbidden' },
+    ],
+    complete: true,
+  };
+  const tick = (text: string): Step => ({ click: { selector: '.scheduled-connectors label', text } });
+  const formEnd: Step = { scroll: { selector: '.ds-dialog__body', to: 'bottom' } };
+  const picker: Step[] = [...form, ...filled, { select: { selector: '.ds-dialog select', index: 1, value: 'engineering' } }, { waitFor: '.scheduled-connectors input' }, tick('Drive'), tick('Notes'), formEnd];
+  // "Schedule again" on a one-time task that is over, then another connector than the record's.
+  const over: ScheduledViewData['own'][number] = { id: 'o', name: 'Send the agenda', owner: 'engineering', readAt: at(10, 11, 58), once: at(9, 17), enabled: false, time: { form: null, blocked: 'ended' }, endedReason: 'run_once_fired', lastRun: { startedAt: at(9, 17), status: 'succeeded' } };
+  const overView: ScheduledTaskViewResult = { ok: true, detail: { task: { ...over, connectors: ['Drive'], repositories: [] }, runs: [], approvedOn: '2027-03-01', approvedAccount: 'same', stated: { reads: 'The meeting notes of the week', updates: 'none', connectors: ['Drive'], never: 'Write to people', ifUnsure: 'Leaves it out and tells you' }, what, instructions: what, matches: true, canChange: true } };
+  const again: Step[] = [
+    ...section,
+    { click: { selector: '.ds-scheduled-row button[aria-label="More actions"]' } },
+    { click: { selector: '.ds-menu__item', text: 'Schedule again' } },
+    { waitFor: '.scheduled-connectors input' },
+    tick('Calendar'),
+  ];
+  const chatShared: Step[] = [{ wait: 500 }, { emit: { type: 'scheduled-plan', orgId: ORG, card: sharedCard } }, { waitFor: '.ds-schedule-plan' }];
+  const added = (name: string, steps: Step[], create: SceneState['scheduledCreate'], scheduled = data(), patch: Partial<SceneState> = {}): Scene[] =>
+    scene(name, steps, create, scheduled).map((x) => ({ ...x, state: { ...x.state, ...patch } }));
   return [
+    ...scene('form-end', [...form, ...filled, formEnd], shared({})),
+    ...scene('picker', picker, shared({ connectors: states })),
+    ...added('again', again, shared({ connectors: states }), data({ own: [over] }), { scheduledTasks: { [`${ORG}|o`]: overView } }),
+    ...added('again-end', [...again, formEnd], shared({ connectors: states }), data({ own: [over] }), { scheduledTasks: { [`${ORG}|o`]: overView } }),
+    ...scene('card-trial-missing-top', summary, shared({ trial: trial('none') })),
+    ...scene('card-trial-running', summary, shared({ trial: trial('running') })),
+    ...scene('card-trial-running-end', [...summary, toEnd], shared({ trial: trial('running') })),
+    ...scene('card-tried-end', [...summary, toEnd], shared({ trial: passed })),
+    ...scene('card-cannot-be-tried-end', [...summary, toEnd], shared({ trial: { ...trial('impossible'), silent: ['Drive'] } })),
+    ...scene('chat-trial', chatShared, shared({ trial: trial('none') })),
+    ...scene('card-trial-failed', summary, shared({ trial: { ...trial('failed'), failure: 'stopped' } })),
     ...scene('form', [...form, ...filled]),
     ...scene('form-errors', [...form, submit, { waitFor: '.ds-field__error, .ds-dialog [aria-invalid="true"]' }], { plan: { ok: false, error: 'missing', field: 'name' } }),
     ...scene('card', summary),

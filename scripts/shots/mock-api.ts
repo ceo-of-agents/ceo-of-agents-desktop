@@ -143,7 +143,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getScheduledConnectors: () => Promise.resolve(s.scheduledCreate?.connectors ?? { choices: [], complete: false }),
     getScheduledOrgAccess: (orgId) => Promise.resolve(s.scheduledOrgAccess?.[orgId] ?? { state: 'off' as const, account: null }),
     chooseScheduledOrg: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
-    getScheduledTrial: () => Promise.resolve(s.scheduledCreate?.trial ?? noTrial),
+    // A plan never tried, as main answers it: nothing shows above the card.
+    getScheduledTrial: () => Promise.resolve(s.scheduledCreate?.trial ?? { fingerprint: '', needed: false, canCreate: true, status: 'none' }),
     tryScheduledPlan: () => Promise.resolve(s.scheduledCreate?.tried ?? noTrial),
     stopScheduledTrial: () => Promise.resolve(noTrial),
     dismissScheduledCreation: () => Promise.resolve(true),

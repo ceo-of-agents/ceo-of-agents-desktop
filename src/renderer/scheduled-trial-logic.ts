@@ -24,7 +24,7 @@ export function trialStateOf({ scope }: ScheduledPlanCard, told: TrialState | un
 export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean; busyLabel?: string }): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
   const make = (onClick: () => void) => ({ label: create.label, onClick, busy: create.busy, busyLabel: create.busyLabel });
   // Nothing to try it with: a shared task that cannot be tried cannot be created.
-  if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: t('scheduled.trial.unavailable') } };
+  if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: t('scheduled.trial.cannotCreate', { button: t('scheduled.create.change') }) } };
   const tryLabel = t('scheduled.try');
   const tryIt = { label: tryLabel, onClick: () => on.tryIt() };
   const running = state.status === 'running';

@@ -2798,6 +2798,7 @@
   "scheduled.trial.nothingRead": "It found nothing to read.",
   "scheduled.trial.not": "Not tried: writing anything, and running on Claude with this computer off",
   "scheduled.trial.unavailable": "This cannot be tried without changing something",
+  "scheduled.trial.cannotCreate": "Others use the place it writes in, and this task cannot be tried, so it cannot be created. Choose “{button}”.",
   "scheduled.trial.silent": "These connectors do not say which of their tools only read: {names}",
   "scheduled.trial.said": "What it said",
   "scheduled.trial.failed.off": "Scheduled tasks are switched off in this app, so it was not tried.",

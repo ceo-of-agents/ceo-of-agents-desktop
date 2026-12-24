@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 // The trial of a task on screen: the plan card's buttons, what the trial says and the yes asked for when it cannot be tried.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,6 +82,19 @@ describe('what the trial says', () => {
   it('is nothing before a trial', () => {
     result(state('none', true));
     expect([host.textContent, names()]).toEqual(['', []]);
+  });
+
+  // The stylesheet takes an empty trial box out of the flow. A banner has role="status" too: it must keep its room, or it
+  // lies over the summary under it.
+  it('takes no room only while it shows nothing', () => {
+    const css = readFileSync(join(__dirname, '../../src/renderer/styles/scheduled.css'), 'utf8');
+    const empty = /^\.scheduled-plan > (\.scheduled-trial:not.*?) \{ position: absolute; \}$/m.exec(css)![1];
+    result(state('none', true));
+    expect(host.querySelector('.scheduled-trial')!.matches(empty)).toBe(true);
+    for (const failure of FAILURES) {
+      result(state('failed', true, { failure }));
+      expect(host.querySelector('.scheduled-trial')!.matches(empty), failure).toBe(false);
+    }
   });
 
   it('while it runs: one line and Stop', () => {
