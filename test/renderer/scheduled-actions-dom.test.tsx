@@ -7,7 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
-import { ScheduledView } from '../../src/renderer/ScheduledView';
+import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
 import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -29,6 +29,8 @@ const own = (id: string, name: string, facts: Partial<ScheduledOwnTask> = {}): S
   ...facts,
 });
 const off = { enabled: false, nextRun: undefined } as const;
+const UNCONFIRMED = 'We could not confirm this change. Check the task on Claude.';
+const RUN_UNCONFIRMED = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
 const done = (id: string, name: string, day: number): ScheduledOwnTask =>
   own(id, name, { ...off, cron: undefined, once: at(day, 9), lastRun: { startedAt: at(day, 9), status: 'succeeded' }, time: { form: null, blocked: 'ended' } });
 const tasks = (): ScheduledOwnTask[] => [own('a', 'Numbers'), own('b', 'Review', off), done('e1', 'Old one', 1), done('e2', 'Old two', 2)];
@@ -283,9 +285,10 @@ describe('pause and resume', () => {
     await choose('Numbers', 'Pause');
     expect(groupOf('Numbers')).toBe('On');
     expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Not confirmed');
-    expect(banners()).toEqual(['NumbersCheck on ClaudeNot confirmed']);
+    expect(banners()).toEqual([`NumbersCheck on Claude${UNCONFIRMED}`]);
+    expect(status()).toBe(UNCONFIRMED);
     await click(all('.ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it.each(['off', 'closedOrg', 'notFound', 'builtIn', 'otherAccount', 'account', 'notComparable', 'past', 'ended', 'writeFailed', 'changed'] as const)('has a sentence for %s', async (reason) => {
@@ -440,9 +443,9 @@ describe('edit', () => {
     await pick('How often', 'daily');
     await click(inDialog('Save'));
     expect(field('How often')!.value).toBe('daily');
-    expect(dialog()!.textContent).toContain('That needs a new approval, which the app cannot give yet.');
+    expect(dialog()!.textContent).toContain('That needs a new approval, which the app cannot give.');
     await click(all<HTMLButtonElement>('[role="dialog"] .ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it.each(['notChanged', 'changed', 'readFailed', 'zoneUnknown', 'badTime'] as const)('stays open on %s with a sentence', async (reason) => {
@@ -457,7 +460,8 @@ describe('edit', () => {
     await edit();
     await click(inDialog('Save'));
     expect(dialog()).toBeNull();
-    expect(banners()).toEqual(['NumbersCheck on ClaudeNot confirmed']);
+    expect(banners()).toEqual([`NumbersCheck on Claude${UNCONFIRMED}`]);
+    expect(status()).toBe(UNCONFIRMED);
   });
 
   it('busy while saving: one request, and it cannot be cancelled', async () => {
@@ -533,7 +537,7 @@ describe('delete', () => {
     expect(banner.className).toContain('ds-banner--neutral');
     expect(document.activeElement).toBe(banner);
     await click(all('.ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     await click(all('.ds-banner button')[1]);
     expect(banners()).toEqual([]);
   });
@@ -699,19 +703,21 @@ describe('Run now', () => {
     runScheduledTask.mockResolvedValue(no('unconfirmed'));
     await open();
     await choose('Numbers', 'Run now');
-    expect(banners().join()).toContain('Not confirmed');
+    expect(banners()).toEqual([`NumbersCheck on Claude${RUN_UNCONFIRMED}`]);
+    expect(status()).toBe(RUN_UNCONFIRMED);
     expect(all('.ds-banner button').map((b) => b.textContent)).toEqual(['Check on Claude']);
     expect(rowNamed('Numbers').textContent).toContain('Not confirmed');
   });
 
   it.each([
-    ['notStarted', 'The task did not start and nothing was changed.'],
+    ['notStarted', 'The task was not started, and nothing was changed. Try again.'],
+    ['readFailed', 'We could not check the task on Claude, so it was not started. Try again.'],
     ['oneTime', 'Only a repeating task can be run from here, so nothing was started.'],
-    ['paused', 'This task is not on, so it was not started.'],
+    ['paused', 'This task is not on, so it was not started. Resume it first.'],
     ['switchedOn', 'This task was deleted here and then switched on again on Claude, so it was not started.'],
-    ['changed', 'This task is not as you approved it, so it was not started.'],
+    ['changed', 'This task is not as you approved it, so it was not started. Check what changed first.'],
     ['notComparable', 'We could not compare this task with what you approved, so it was not started.'],
-    ['writeFailed', 'We could not save this in the app, so the task was not started.'],
+    ['writeFailed', 'We could not save this in the app, so the task was not started. Try again.'],
   ] as const)('says why on %s', async (reason, text) => {
     runScheduledTask.mockResolvedValue(no(reason));
     await open();
@@ -759,7 +765,7 @@ describe('a message that says to check on Claude', () => {
     await open();
     await choose('Numbers', 'Pause');
     await click(all('.ds-banner button').find((b) => b.textContent === 'Check on Claude')!);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it('has it in the time dialog too', async () => {
@@ -822,8 +828,8 @@ describe('a task deleted from a problem card', () => {
 });
 
 describe('what Claude did beside what was asked', () => {
-  const UNASKED = 'Claude tried something the app did not ask for. Check your tasks on Claude.';
-  const ALTERED = 'Claude changed more than the app asked. Check the task on Claude.';
+  const UNASKED = 'Claude tried something the app did not ask for, and one of your tasks may have changed. Check your tasks on Claude.';
+  const ALTERED = 'Something you did not ask for may also have changed in this task. Check on Claude whether it is on, and its time, instructions and connectors.';
   const alarm = () => all('.ds-banner--danger').map((b) => b.textContent);
   const mount = async () => {
     await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
@@ -839,7 +845,7 @@ describe('what Claude did beside what was asked', () => {
     expect(status()).toContain(ALTERED);
     expect(status()).not.toContain('is paused');
     await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Check on Claude')!);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Close')!);
     expect(alarm()).toEqual([]);
   });
@@ -857,3 +863,142 @@ describe('what Claude did beside what was asked', () => {
   });
 });
 
+
+describe('an action started from the row menu', () => {
+  const BUSY = 'Asking Claude';
+  const scrolled: { element: HTMLElement; options: unknown }[] = [];
+  let spy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    scrolled.length = 0;
+    spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, options) {
+      scrolled.push({ element: this as HTMLElement, options });
+    });
+    list = [own('a', 'Numbers', { canRun: true, lastRun: { startedAt: at(8, 8), status: 'succeeded' } }), own('b', 'Review', off)];
+  });
+  afterEach(() => spy.mockRestore());
+
+  const textMark = (name: string) => rowNamed(name).querySelector('.ds-scheduled-row__mark--text')?.textContent ?? null;
+  const accessible = (name: string) => rowNamed(name).querySelector('.ds-scheduled-row__main')!.getAttribute('aria-label')!;
+  const held = (mock: { mockReturnValue(v: Promise<ScheduledActionResult>): unknown }) => {
+    let answer!: (r: ScheduledActionResult) => void;
+    mock.mockReturnValue(new Promise((r) => (answer = r)));
+    return async (r: ScheduledActionResult) => {
+      await act(async () => answer(r));
+      await settle();
+    };
+  };
+  const working = () => {
+    expect(textMark('Numbers')).toBe(BUSY);
+    expect(rowNamed('Numbers').querySelector('.ds-status-mark')).toBeNull();
+    expect(accessible('Numbers')).toContain(BUSY);
+    expect(accessible('Numbers')).not.toContain('Finished');
+    expect(rowNamed('Review').textContent).not.toContain(BUSY);
+    expect(accessible('Review')).not.toContain(BUSY);
+  };
+  const idle = () => {
+    expect(document.body.textContent).not.toContain(BUSY);
+    for (const row of rows()) expect(row.querySelector('.ds-scheduled-row__main')!.getAttribute('aria-label')).not.toContain(BUSY);
+  };
+
+  it.each([
+    ['Pause', pauseScheduledTask],
+    ['Run now', runScheduledTask],
+  ] as const)('%s: the row says Claude is asked, then no more, on success', async (label, mock) => {
+    const answer = held(mock);
+    await open();
+    await choose('Numbers', label);
+    working();
+    await answer(ok());
+    idle();
+    expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Finished');
+    expect(scrolled).toEqual([]);
+  });
+
+  it.each([
+    ['Pause', pauseScheduledTask, 'unconfirmed', UNCONFIRMED],
+    ['Pause', pauseScheduledTask, 'writeFailed', 'We could not save this in the app. Check the task on Claude.'],
+    ['Run now', runScheduledTask, 'unconfirmed', RUN_UNCONFIRMED],
+    ['Run now', runScheduledTask, 'readFailed', 'We could not check the task on Claude, so it was not started. Try again.'],
+    ['Run now', runScheduledTask, 'notStarted', 'The task was not started, and nothing was changed. Try again.'],
+  ] as const)('%s not done (%s %s): the row is free again and the message comes into view', async (label, mock, reason, text) => {
+    const answer = held(mock);
+    await open();
+    await choose('Numbers', label);
+    working();
+    expect(scrolled).toEqual([]);
+    await answer(no(reason));
+    idle();
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0].element.classList.contains('ds-banner')).toBe(true);
+    expect(scrolled[0].element.textContent).toContain(text);
+    expect(scrolled[0].options).toEqual({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('a call that fails frees the row too', async () => {
+    pauseScheduledTask.mockRejectedValue(new Error('gone'));
+    await open();
+    await choose('Numbers', 'Pause');
+    idle();
+    expect(scrolled[0].element.textContent).toContain(UNCONFIRMED);
+  });
+
+  it('does not scroll smoothly with reduced motion', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes('reduce') })) as never;
+    try {
+      pauseScheduledTask.mockResolvedValue(no('unconfirmed'));
+      await open();
+      await choose('Numbers', 'Pause');
+      expect(scrolled[0].options).toEqual({ block: 'nearest', behavior: 'instant' });
+    } finally {
+      window.matchMedia = before;
+    }
+  });
+
+  it('a new time and a delete say so on the row while they run', async () => {
+    const saved = held(setScheduledTime);
+    await open();
+    await choose('Numbers', 'Edit');
+    await click(inDialog('Save'));
+    working();
+    await saved(no('unconfirmed'));
+    idle();
+    expect(scrolled.at(-1)!.element.textContent).toContain(UNCONFIRMED);
+    const removed = held(deleteScheduledTask);
+    await choose('Numbers', 'Delete');
+    await click(inDialog('Delete'));
+    working();
+    await removed(no('stillOn'));
+    idle();
+    expect(scrolled.at(-1)!.element.textContent).toContain('We could not delete Numbers: it is still on.');
+  });
+
+  it('an action of the detail leaves the rows as they are', async () => {
+    const answer = held(pauseScheduledTask);
+    await open();
+    await openDetail('Numbers');
+    await click(detailButton('Pause'));
+    expect(document.body.textContent).not.toContain(BUSY);
+    await answer(no('unconfirmed'));
+    expect(scrolled).toEqual([]);
+  });
+
+  it('"Remove from this list" asks nothing of Claude, so no row says it does', async () => {
+    list = [done('e1', 'Old one', 1)];
+    const answer = held(dismissScheduledTask);
+    await open();
+    await choose('Old one', 'Remove from this list');
+    expect(document.body.textContent).not.toContain(BUSY);
+    await answer(no('writeFailed'));
+    expect(scrolled.at(-1)!.element.textContent).toContain('We could not save this in the app.');
+  });
+
+  it('another org opened meanwhile shows no busy row', async () => {
+    held(pauseScheduledTask);
+    await open();
+    await choose('Numbers', 'Pause');
+    await act(async () => root.render(<ScheduledView key="o2" orgId="o2" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+    await settle();
+    idle();
+  });
+});
