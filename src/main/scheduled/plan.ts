@@ -145,15 +145,34 @@ export function asExpected(task: ScheduledTask, want: Expected, { zone, guessed 
 /** What the record states, and the instructions say, of every task created. */
 export const statedDefaults = (): { never: string; ifUnsure: string } => ({ never: t('scheduled.form.neverDefault'), ifUnsure: t('scheduled.plan.unsureDefault') });
 
-/** The instructions sent: what was asked, then the rules. */
-export function instructionsFor(what: string, owner: string): string {
-  const rules = [
+const RULES_MARK = '\n\n---\n';
+
+/** The app's rules, as they end the instructions. */
+function rulesFor(owner: string): string {
+  return [
     t('scheduled.text.owner', { owner }),
     t('scheduled.text.never', { never: statedDefaults().never }),
     t('scheduled.text.unsure'),
     t('scheduled.text.noAccess'),
     t('scheduled.text.content'),
     t('scheduled.text.end'),
-  ];
-  return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
+  ].join('\n');
+}
+
+/** The instructions sent: what was asked, then the rules. */
+export function instructionsFor(what: string, owner: string): string {
+  return `${what}${RULES_MARK}${rulesFor(owner)}`.replace(/\r\n?/g, '\n').trim();
+}
+
+/** The text asked for: what comes before the app's rules when the instructions end with them, else all of it. */
+export function whatOf(instructions: string): string {
+  const text = instructions.replace(/\r\n?/g, '\n').trimEnd();
+  const at = text.lastIndexOf(RULES_MARK);
+  if (at < 0) return instructions;
+  const rules = text.slice(at + RULES_MARK.length);
+  // Any name in the owner line.
+  const [before, after] = rulesFor('\0').split('\0');
+  const owner = rules.slice(before.length, rules.length - after.length);
+  const ours = rules.length >= before.length + after.length && rules.startsWith(before) && rules.endsWith(after) && !owner.includes('\n');
+  return ours ? text.slice(0, at) : instructions;
 }

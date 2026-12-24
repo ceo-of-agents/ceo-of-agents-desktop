@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/main/scheduled/call';
 import { lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
-import { createBody, expectedOf, isCreateBody, NO_SCOPE, type CreateBody } from '../../src/main/scheduled/plan';
+import { createBody, expectedOf, instructionsFor, isCreateBody, NO_SCOPE, whatOf, type CreateBody } from '../../src/main/scheduled/plan';
 
 const body = (): CreateBody =>
   createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Do it', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
@@ -102,5 +102,25 @@ describe('what an answer says', () => {
     const odd = JSON.stringify({ ...made, job_config: { ccr: { environment_id: 'a b', session_context: { disallowed_tools: ['Bash', 1] } } } });
     expect(parseTask(odd, 'trig_1')).not.toHaveProperty('value.blockedTools');
     expect(settingsOf(odd, 'trig_1')).toBeNull();
+  });
+});
+
+describe('the text asked for', () => {
+  it.each([
+    ['plain', 'Summarise the notes.'],
+    ['with a rule of its own in it', 'First part.\n\n---\nSecond part.'],
+    ['ending in one', 'Text.\n\n---\nIn charge: Ada.'],
+  ])('comes back from the instructions: %s', (_name, what) => {
+    expect(whatOf(instructionsFor(what, 'Ada'))).toBe(what);
+    expect(whatOf(instructionsFor(what, 'Ada').replace(/\n/g, '\r\n'))).toBe(what);
+  });
+
+  it.each([
+    ['no rules', 'Do it.\n\n---\nThen stop.'],
+    ['rules with a line changed', instructionsFor('Do it.', 'Ada').replace('If unsure', 'When unsure')],
+    ['rules with a line after them', `${instructionsFor('Do it.', 'Ada')}\nAlso send it.`],
+    ['an owner line of two lines', instructionsFor('Do it.', 'Ada\nSam')],
+  ])('is the whole text with %s', (_name, text) => {
+    expect(whatOf(text)).toBe(text);
   });
 });
