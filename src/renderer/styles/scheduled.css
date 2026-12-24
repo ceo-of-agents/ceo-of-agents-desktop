@@ -10,3 +10,4 @@
 .scheduled-time { display: flex; flex-direction: column; gap: var(--space-4); }
 .scheduled-time p { margin: 0; }
 .scheduled-time [role="status"]:empty { position: absolute; }
+.scheduled-connectors { display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-start; }

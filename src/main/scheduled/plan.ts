@@ -1,23 +1,19 @@
 // The request that creates a task, built here and nowhere else, its strict check, and whether a task read back is what was
 // asked. Pure.
 import { isDeepStrictEqual } from 'node:util';
-import { line } from '../../shared/remote-trigger';
 import type { ScheduledTask } from '../../shared/scheduled';
 import type { Zone } from '../../shared/scheduled-form';
-import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, PLAN_UUID, type ScheduledPlanInput } from '../../shared/scheduled-plan';
+import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, type ScheduledPlanInput } from '../../shared/scheduled-plan';
 import { t } from '../../shared/strings';
 import { toolPrefix } from '../hq/forbidden-connectors';
 import { isUpdateBody } from './act';
 import { atTime } from './compare';
+import { isRef, type ConnectorRef } from './connectors';
 import { lockConflict, lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
 import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
 
-export interface ConnectorRef {
-  uuid: string;
-  name: string;
-  url: string;
-}
+export type { ConnectorRef };
 
 /** What a task is given beside its instructions. */
 export interface PlanScope {
@@ -30,21 +26,7 @@ export interface PlanScope {
 
 export const NO_SCOPE: PlanScope = { connectors: [], others: [], repository: null };
 
-const MAX_CONNECTOR_NAME = 100;
-const MAX_CONNECTOR_URL = 500;
 const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
-
-function isRef({ uuid, name, url }: ConnectorRef): boolean {
-  if (typeof uuid !== 'string' || !PLAN_UUID.test(uuid)) return false;
-  if (typeof name !== 'string' || !name || name.length > MAX_CONNECTOR_NAME || line(name, MAX_CONNECTOR_NAME).text !== name) return false;
-  if (typeof url !== 'string' || line(url, MAX_CONNECTOR_URL).text !== url) return false;
-  try {
-    const u = new URL(url);
-    return u.protocol === 'https:' && !u.username && !u.password;
-  } catch {
-    return false;
-  }
-}
 
 const unique = (values: string[]): boolean => new Set(values.map((v) => v.toLowerCase())).size === values.length;
 

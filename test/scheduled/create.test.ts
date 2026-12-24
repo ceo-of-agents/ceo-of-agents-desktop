@@ -14,6 +14,9 @@ import { createBody, expectedOf, NO_SCOPE, type PlanScope, type TrialSubject } f
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
 import { runScheduledCall, type RunOptions } from '../../src/main/scheduled/run';
 import { fingerprint } from '../../src/main/scheduled/store';
+import type { ConnectorFacts, ConnectorRef } from '../../src/main/scheduled/connectors';
+import { lockFor } from '../../src/main/scheduled/lock';
+import { matchesPattern } from '../../src/main/hq/pattern';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledPlanCard, ScheduledPlanInput } from '../../src/shared/scheduled-plan';
@@ -543,11 +546,8 @@ describe('a request with a scope', () => {
 });
 
 describe('what is not offered yet', () => {
-  const connector = SCOPE.connectors[0].uuid;
-
   it.each<[Partial<ScheduledPlanInput>, string[], object]>([
-    [{ connectors: [connector] }, ['connectorsOff'], { knows: 'instructions', shared: true, readsOthers: true, trial: 'missing' }],
-    [{ knows: 'org' }, ['orgOff'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded' }],
+    [{ knows: 'org' }, ['orgOff'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] }],
   ])('blocks a plan asking for %j', async (more, blocked, scope) => {
     const service = await ready();
     const card = await planned(service, { ...INPUT, ...more });
@@ -624,5 +624,164 @@ describe('an open attempt with a scope', () => {
     expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
     expect(records()).toEqual([]);
     expect(attempts()).toEqual([]);
+  });
+});
+
+const ref = (digit: string, name: string): ConnectorRef => ({ uuid: `${digit.repeat(8)}-2222-3333-4444-555555555555`, name, url: `https://${name.toLowerCase()}.example.com/mcp` });
+const [DRIVE, MAIL, NOTES] = [ref('1', 'Drive'), ref('2', 'Mail'), ref('3', 'Notes')];
+const connection = ({ uuid, name, url }: ConnectorRef) => ({ connector_uuid: uuid, name, url });
+
+describe('connectors', () => {
+  let facts: ConnectorFacts;
+  const connectorFacts = () => facts;
+  const account3 = () => seed({ x: existing({ mcp_connections: [DRIVE, MAIL, NOTES].map(connection) }) });
+  const PICKED: ScheduledPlanInput = { ...INPUT, onlyMe: true, connectors: [DRIVE.uuid] };
+  const SENT: PlanScope = { connectors: [DRIVE], others: [MAIL.uuid, NOTES.uuid, 'Mail', 'Notes'].sort(), repository: null };
+  const loaded = ['Drive', 'Mail', 'Notes'].map((n) => ({ name: `claude.ai ${n}`, status: 'connected' }));
+
+  beforeEach(() => {
+    facts = { loaded, forbidden: [], granted: 'all' };
+    account3();
+  });
+
+  const service = () => ready({ connectorFacts });
+  const nothingSent = () => {
+    expect(calls()).toEqual([]);
+    expect(fs.existsSync(creationsFile(data, 'ACME'))).toBe(false);
+  };
+
+  it('offers those of the account, from what was read, with no process', async () => {
+    const s = await service();
+    expect(s.connectorsFor('ACME', 'mkt')).toStrictEqual({
+      complete: true,
+      choices: [DRIVE, MAIL, NOTES].map((c) => ({ id: c.uuid, name: c.name, address: `${c.name.toLowerCase()}.example.com`, state: 'ready' })),
+    });
+    expect(calls()).toEqual([]);
+    expect(make({ createEnabled: false, connectorFacts }).connectorsFor('ACME', 'mkt')).toEqual({ choices: [], complete: false });
+  });
+
+  it('forbids all with nothing that says what is allowed', async () => {
+    expect((await ready()).connectorsFor('ACME', 'mkt').choices.map((c) => c.state)).toEqual(['forbidden', 'forbidden', 'forbidden']);
+  });
+
+  it('drops them when the account changes', async () => {
+    // No chat: only what the tasks say.
+    facts = { ...facts, loaded: [] };
+    const s = await service();
+    account = BOB;
+    seed();
+    await s.plan('ACME', INPUT);
+    expect(s.connectorsFor('ACME', 'mkt')).toEqual({ choices: [], complete: false });
+    expect(await s.plan('ACME', PICKED)).toEqual({ ok: false, error: 'badConnectors', field: 'connectors' });
+  });
+
+  it('drops those of a task that a whole list no longer has, and replaces those of one read again', async () => {
+    // No chat: only what the tasks say.
+    facts = { ...facts, loaded: [] };
+    const s = await service();
+    seed({ x: existing({ mcp_connections: [connection(MAIL)] }), y: existing({ id: 'y', mcp_connections: [connection(NOTES)] }) });
+    await s.openSection('ACME', { force: true });
+    expect(s.connectorsFor('ACME', 'mkt').choices.map((c) => c.name)).toEqual(['Mail', 'Notes']);
+    seed({ x: existing({ mcp_connections: [connection(MAIL)] }) });
+    await s.openSection('ACME', { force: true });
+    expect(s.connectorsFor('ACME', 'mkt').choices.map((c) => c.name)).toEqual(['Mail']);
+  });
+
+  it('takes them from a task read by id too', async () => {
+    // No chat: only what the tasks say.
+    facts = { ...facts, loaded: [] };
+    const s = await service();
+    seed({ x: existing({ mcp_connections: [connection(NOTES)] }) });
+    await s.read('ACME', 'x');
+    expect(s.connectorsFor('ACME', 'mkt').choices.map((c) => c.name)).toEqual(['Notes']);
+  });
+
+  it('refuses an id that nothing knows', async () => {
+    expect(await (await service()).plan('ACME', { ...INPUT, connectors: ['99999999-2222-3333-4444-555555555555'] })).toEqual({ ok: false, error: 'badConnectors', field: 'connectors' });
+  });
+
+  it.each<[string, () => void, string]>([
+    ['not connected', () => (facts = { ...facts, loaded: [{ name: 'claude.ai Drive', status: 'needs-auth' }] }), 'connectorMissing'],
+    ['not granted', () => (facts = { ...facts, granted: ['mcp__claude_ai_Mail__*'] }), 'connectorNotGiven'],
+    ['forbidden', () => (facts = { ...facts, forbidden: ['mcp__claude_ai_Drive'] }), 'connectorForbidden'],
+    ['looking like another', () => seed({ x: existing({ mcp_connections: [DRIVE, { ...ref('4', 'Drive'), name: 'drive' }].map(connection) }) }), 'connectorUnclear'],
+  ])('blocks a plan with one %s, still showing it', async (_name, setup, block) => {
+    setup();
+    const s = await service();
+    const card = await planned(s, PICKED);
+    expect(card.blocked).toEqual([block]);
+    expect(card.scope.connectors.map((c) => c.id)).toEqual([DRIVE.uuid]);
+    expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'blocked' });
+    nothingSent();
+  });
+
+  it('blocks a plan when the list was not read whole', async () => {
+    seed({ x: existing({ mcp_connections: [connection(DRIVE)] }), bad: { name: 'No id' } });
+    const s = await service();
+    expect(s.connectorsFor('ACME', 'mkt').complete).toBe(false);
+    const card = await planned(s, PICKED);
+    expect(card.blocked).toEqual(['listUnread']);
+    expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'blocked' });
+    nothingSent();
+  });
+
+  it('sends only the picked one and closes the others, and records it', async () => {
+    const s = await service();
+    const card = await planned(s, PICKED);
+    expect(card.blocked).toEqual([]);
+    expect(card.scope.connectors).toStrictEqual([{ id: DRIVE.uuid, name: 'Drive', address: 'drive.example.com', state: 'ready' }]);
+    expect(card.task.connectors).toEqual(['Drive']);
+    expect(card.instructions).toContain('Use only these connectors: Drive.');
+    expect(await create(s, card.planId)).toMatchObject({ ok: true });
+    const { body } = calls()[0];
+    expect(body.mcp_connections).toStrictEqual([connection(DRIVE)]);
+    expect(body).not.toHaveProperty('clear_mcp_connections');
+    const lock: string[] = body.job_config.ccr.session_context.disallowed_tools;
+    expect(lock).toEqual(lockFor(SENT));
+    const closed_ = (server: string) => lock.some((p) => matchesPattern(p, `mcp__${server}__send`));
+    for (const c of [MAIL, NOTES]) for (const server of [c.name, `claude_ai_${c.name}`, c.uuid]) expect(closed_(server), server).toBe(true);
+    for (const server of ['Drive', 'claude_ai_Drive', DRIVE.uuid]) expect(closed_(server), server).toBe(false);
+    expect(records()).toEqual([expect.objectContaining({ id: 'trig_made1', connectors: ['Drive'] })]);
+    // Names and fingerprints only, in app data and on command lines.
+    const secret = /example\.com\/mcp|11111111-2222|connector_uuid/;
+    for (const file of filesUnder(data)) expect(fs.readFileSync(file, 'utf8'), file).not.toMatch(secret);
+    for (const e of entries()) expect(JSON.stringify(e.argv ?? [])).not.toMatch(secret);
+  });
+
+  it.each<[string, object]>([
+    ['one more connector', { mcp_connections: [connection(DRIVE), connection(MAIL)] }],
+    ['one fewer', { mcp_connections: [] }],
+    ['another uuid', { mcp_connections: [connection({ ...DRIVE, uuid: MAIL.uuid })] }],
+    ['another address', { mcp_connections: [connection({ ...DRIVE, url: 'https://drive.example.org/mcp' })] }],
+    ['no address', { mcp_connections: [{ connector_uuid: undefined, name: 'Drive' }] }],
+    ['a lock lacking an entry', { lock: lockFor(SENT).slice(0, -1) }],
+  ])('switches off a task read back with %s', async (_name, saves) => {
+    const s = await service();
+    const card = await planned(s, PICKED);
+    on({ create: { saves } });
+    expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'switchedOff', id: 'trig_made1' });
+    expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+    expect(records()).toEqual([]);
+  });
+
+  it.each<[string, (s: ScheduledTasks) => unknown]>([
+    ['another connector is there', (s) => (seed({ x: existing({ mcp_connections: [DRIVE, MAIL, NOTES, ref('4', 'Sheets')].map(connection) }) }), s.openSection('ACME', { force: true }))],
+    ['the grant is withdrawn', () => (facts = { ...facts, granted: [] })],
+    ['it becomes forbidden', () => (facts = { ...facts, forbidden: ['mcp__claude_ai_Drive__*'] })],
+  ])('sends nothing when after the plan %s', async (_name, change) => {
+    const s = await service();
+    const card = await planned(s, PICKED);
+    await change(s);
+    fs.rmSync(callLog, { force: true });
+    expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'scopeChanged' });
+    nothingSent();
+  });
+
+  it('is not created shared without a trial', async () => {
+    const s = await service();
+    const card = await planned(s, { ...INPUT, connectors: [DRIVE.uuid] });
+    expect(card.scope).toMatchObject({ shared: true, trial: 'missing' });
+    expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'trial' });
+    nothingSent();
   });
 });

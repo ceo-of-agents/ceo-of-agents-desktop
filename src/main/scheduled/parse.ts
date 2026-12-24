@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line, MAX_INSTRUCTIONS, moment, multilineShown, repositoryName } from '../../shared/remote-trigger';
 import type { ScheduledRun, ScheduledTask } from '../../shared/scheduled';
 import { taskIdOfLink } from '../../shared/scheduled-rules';
+import { isRef, type ConnectorRef, type TaskConnections } from './connectors';
 import { blockedToolsOf, fingerprint } from './store';
 
 const MAX_NAME = 200;
@@ -158,6 +159,30 @@ function taskOf(v: unknown): ScheduledTask | null {
   return out;
 }
 
+/** The connectors of a task, from both places; undefined when it says nothing about them. */
+function connectionsOf(task: Obj): TaskConnections | undefined {
+  const given = [task.mcp_connections, obj(obj(task.job_config).ccr).mcp_connections].filter((v) => v !== undefined && v !== null);
+  if (given.length === 0) return undefined;
+  const out: TaskConnections = { refs: [], other: [] };
+  for (const list of given) {
+    if (!Array.isArray(list)) {
+      out.unread = true;
+      continue;
+    }
+    for (const entry of list) {
+      const c = obj(entry);
+      const ref = { uuid: c.connector_uuid, name: c.name, url: c.url };
+      if (isRef(ref)) out.refs.push(ref as ConnectorRef);
+      else {
+        const name = first(oneLine(entry, MAX_ITEM), oneLine(c.name, MAX_ITEM), oneLine(c.connector_uuid, MAX_ITEM));
+        if (name === undefined) out.unread = true;
+        else out.other.push(name);
+      }
+    }
+  }
+  return out;
+}
+
 /** The end (exclusive) of the object or array that starts at `from`, or -1 when it never closes. */
 function closing(text: string, from: number): number {
   let depth = 0;
@@ -200,6 +225,8 @@ export interface Page {
   tasks: ScheduledTask[];
   /** By task id; none for a task that does not say its environment. */
   settings: Map<string, RunSettings>;
+  /** By task id; none for a task that says nothing about connectors. */
+  connections: Map<string, TaskConnections>;
   unreadable: number;
   /** The cursor of the next page, as given. */
   nextCursor?: string;
@@ -220,6 +247,7 @@ export function parseList(raw: string): Parsed<Page> {
   if (!entries) return BAD;
   const tasks: ScheduledTask[] = [];
   const settings = new Map<string, RunSettings>();
+  const connections = new Map<string, TaskConnections>();
   let unreadable = 0;
   for (const e of entries) {
     const task = taskOf(e);
@@ -230,13 +258,15 @@ export function parseList(raw: string): Parsed<Page> {
     tasks.push(task);
     const run = runSettings(obj(e));
     if (run) settings.set(task.id, run);
+    const connected = connectionsOf(obj(e));
+    if (connected) connections.set(task.id, connected);
   }
   if (entries.length > 0 && tasks.length === 0) return BAD;
   const nextCursor = typeof o.next_cursor === 'string' && o.next_cursor ? o.next_cursor : undefined;
   // Claude Code adds a line after the body when the list continues.
   // A cursor of a shape that cannot be sent back still says the list goes on.
   const more = (o.next_cursor !== undefined && o.next_cursor !== null && o.next_cursor !== '') || o.has_more === true || /next_cursor as cursor/.test(read.after);
-  return { ok: true, value: { tasks, settings, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
+  return { ok: true, value: { tasks, settings, connections, unreadable, ...(nextCursor ? { nextCursor } : {}), more } };
 }
 
 /** The task object of an answer about one task. */
@@ -258,6 +288,12 @@ export function parseTask(raw: string, id: string): Parsed<ScheduledTask> {
 export function settingsOf(raw: string, id: string): RunSettings | null {
   const o = taskObject(raw);
   return o && first(o.id, o.trigger_id) === id ? runSettings(o) : null;
+}
+
+/** The connectors in the answer of a `get` of `id`. */
+export function connectionsIn(raw: string, id: string): TaskConnections | null {
+  const o = taskObject(raw);
+  return (o && first(o.id, o.trigger_id) === id && connectionsOf(o)) || null;
 }
 
 /** The id of the task a `create` made: of the task in the answer, else the one id its claude.ai links name. */

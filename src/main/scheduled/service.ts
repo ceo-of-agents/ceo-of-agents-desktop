@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
-import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { ScheduledConnectors, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -44,9 +44,10 @@ import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
+import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
 import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
-import { isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
+import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
@@ -91,6 +92,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   onProblems?: (orgId: string) => void;
   /** Whether this task was tried before it writes where others look; never, without one. */
   trialPassed?: (orgId: string, subject: TrialSubject) => boolean;
+  /** What the org and its chats say about connectors for a role; without it, all are forbidden. */
+  connectorFacts?: (orgId: string, owner: string) => ConnectorFacts;
 }
 
 export interface ScheduledOrg {
@@ -192,6 +195,8 @@ export class ScheduledTasks {
   private readonly told = new Map<string, string>();
   /** What a new task can take from those read, by task id. In memory, of the account signed in. */
   private readonly settings = new Map<string, RunSettings>();
+  /** The connectors of the tasks read, by task id. In memory, of the account signed in. */
+  private readonly connections = new Map<string, TaskConnections>();
   /** The plans shown and not yet created. */
   private readonly plans: Plans = new Map();
   /** "Create" under way, per plan: a second press shares it. */
@@ -231,6 +236,7 @@ export class ScheduledTasks {
     this.failed.clear();
     this.reasons.clear();
     this.settings.clear();
+    this.connections.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -971,6 +977,19 @@ export class ScheduledTasks {
     return this.queued(orgId, () => planTask(this.createHost(), this.plans, orgId, input));
   }
 
+  /** The account's connectors as a new task of `owner` may be given them, from what was read. No process. */
+  connectorsFor(orgId: string, owner: string): ScheduledConnectors {
+    if (!this.creates) return { choices: [], complete: false };
+    const { catalogue: known, facts, complete } = this.connectorsNow(orgId, owner);
+    return { choices: known.connectors.map((c) => choiceOf(c, facts)), complete };
+  }
+
+  private connectorsNow(orgId: string, owner: string) {
+    const facts = this.deps.connectorFacts?.(orgId, owner) ?? NO_FACTS;
+    const complete = !!this.listing?.complete && this.listing.unreadable === 0 && ![...this.connections.values()].some((c) => c.unread);
+    return { catalogue: catalogue(this.connections.values(), facts.loaded), facts, complete };
+  }
+
   discardPlan(orgId: string, planId: string): void {
     if (this.plans.get(planId)?.orgId === orgId) this.plans.delete(planId);
   }
@@ -1012,6 +1031,7 @@ export class ScheduledTasks {
       rows: (o, context, email) => this.load(o, context, email, true).rows,
       listing: () => this.listing,
       settings: (id) => this.settings.get(id),
+      connectors: (o, owner) => this.connectorsNow(o, owner),
       read: (o, id) => this.read(o, id),
       create: (o, body, scope) => this.call(o, { action: 'create', body, scope }),
       trialPassed: (o, subject) => this.deps.trialPassed?.(o, subject) ?? false,
@@ -1092,6 +1112,7 @@ export class ScheduledTasks {
     const previous = this.listing;
     const tasks = new Map<string, ScheduledTaskSummary>();
     const settings: [string, RunSettings][] = [];
+    const connections: [string, TaskConnections][] = [];
     const seen = new Set<string>();
     let unreadable = 0;
     let pages = 0;
@@ -1111,6 +1132,7 @@ export class ScheduledTasks {
       pages++;
       for (const t of page.value.tasks) tasks.set(t.id, summaryOf(t));
       settings.push(...page.value.settings);
+      connections.push(...page.value.connections);
       unreadable += page.value.unreadable;
       if (!page.value.more) break;
       const next = page.value.nextCursor;
@@ -1121,7 +1143,12 @@ export class ScheduledTasks {
       seen.add(next);
       cursor = next;
     }
-    if (epoch === this.epoch) for (const [id, run] of settings) this.settings.set(id, run);
+    if (epoch === this.epoch) {
+      for (const [id, run] of settings) this.settings.set(id, run);
+      // A whole list drops those of tasks no longer in it.
+      if (reason === null) for (const id of this.connections.keys()) if (!tasks.has(id)) this.connections.delete(id);
+      for (const [id, of] of connections) this.connections.set(id, of);
+    }
     // Nothing was read, or a partial reading after a whole one: the earlier reading stands.
     if (pages === 0 || (reason !== null && previous?.complete)) return { listing: previous, reason };
     const listing: Listing = { tasks, readAt: started.toISOString(), complete: reason === null, unreadable };
@@ -1138,6 +1165,8 @@ export class ScheduledTasks {
     if (!r.ok) return { task: null, reason: r.reason };
     const run = settingsOf(r.raw, id);
     if (run && epoch === this.epoch) this.settings.set(id, run);
+    const connected = connectionsIn(r.raw, id);
+    if (connected && epoch === this.epoch) this.connections.set(id, connected);
     const task = parseTask(r.raw, id);
     return task.ok ? { task: task.value, reason: null } : { task: null, reason: task.reason };
   }

@@ -61,10 +61,12 @@ import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
 import { orgTasksOf } from '../scheduled/record';
+import { connectorFactsOf } from '../scheduled/connector-facts';
+import { NO_FACTS } from '../scheduled/connectors';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
-import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { ScheduledConnectors, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -203,6 +205,13 @@ export class OrgManager {
       orgs: () => this.registry.list().map((e) => e.id),
       orgName: (orgId) => this.orgName(orgId),
       remoteUrls: (hq) => remoteUrls(hq),
+      connectorFacts: (orgId, owner) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        if (hq === null || !facts?.ok) return NO_FACTS;
+        const loaded = this.rt.get(orgId)?.session?.loadedConnectors([]).loaded ?? [];
+        return connectorFactsOf(hq, facts.facts.departments, owner, loaded);
+      },
       onProblems: (orgId) => {
         this.emitOrgs();
         this.emitView(orgId);
@@ -1041,6 +1050,10 @@ export class OrgManager {
 
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult> {
     return this.acted(orgId, this.scheduledFor(orgId).create(orgId, input));
+  }
+
+  getScheduledConnectors(orgId: OrgId, owner: string): ScheduledConnectors {
+    return this.scheduledFor(orgId).connectorsFor(orgId, owner);
   }
 
   discardScheduledPlan(orgId: OrgId, planId: string): void {

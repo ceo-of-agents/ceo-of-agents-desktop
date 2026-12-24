@@ -28,6 +28,30 @@ export interface ScheduledPlanInput {
   knows?: 'instructions' | 'org';
 }
 
+/**
+ * A connector of the account for one role. `forbidden`: by the org or this computer. `unclear`: another looks the same.
+ * `noId`: no task read says where it is. `notGiven`: the role does not have it. `missing`: a chat says it is not connected.
+ * `unknown`: nothing says whether it is.
+ */
+export type ScheduledConnectorState = 'ready' | 'missing' | 'notGiven' | 'forbidden' | 'noId' | 'unclear' | 'unknown';
+
+export interface ScheduledConnectorChoice {
+  /** The uuid, or the name with `noId`. */
+  id: string;
+  name: string;
+  /** Its host only. */
+  address?: string;
+  state: ScheduledConnectorState;
+}
+
+export interface ScheduledConnectors {
+  choices: ScheduledConnectorChoice[];
+  /** The account's list of tasks was read whole. */
+  complete: boolean;
+}
+
+export const pickable = (state: ScheduledConnectorState): boolean => state === 'ready' || state === 'unknown';
+
 export type ScheduledPlanInputResult = { ok: true; input: ScheduledPlanInput } | { ok: false; error: 'missing' | 'tooLong' | 'badTime' | 'badConnectors' | 'badKnows'; field: keyof ScheduledPlanInput };
 
 /** An input from anything, cleaned and field by field. Never throws. */
@@ -114,8 +138,13 @@ export type ScheduledPlanBlock =
   | 'listUnread'
   /** Who is signed in is not known. */
   | 'unknownAccount'
-  /** It asks for connectors: not offered yet. */
-  | 'connectorsOff'
+  /** A picked connector is not connected. */
+  | 'connectorMissing'
+  /** The role does not have it. */
+  | 'connectorNotGiven'
+  | 'connectorForbidden'
+  /** It cannot be told apart from another, or no request can name it. */
+  | 'connectorUnclear'
   /** It asks to know the org: not offered yet. */
   | 'orgOff';
 
@@ -126,7 +155,7 @@ export interface ScheduledPlanCard {
   task: ScheduledTaskFacts & { time?: ScheduledTimeInfo };
   stated: { never: string; ifUnsure: string };
   /** What was asked about what it knows and touches; `repository` only when one is attached. */
-  scope: { knows: 'instructions' | 'org'; repository?: string; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed' };
+  scope: { knows: 'instructions' | 'org'; repository?: string; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed'; connectors: ScheduledConnectorChoice[] };
   instructions: string;
   account: string | null;
   /** The name of the task whose environment and model it takes. */
@@ -146,6 +175,8 @@ export type ScheduledCreateError =
   | 'account'
   /** The plan has something in its way. Nothing was sent. */
   | 'blocked'
+  /** What it may use changed since the plan was made: make it again. Nothing was sent. */
+  | 'scopeChanged'
   /** It writes where others look and was not tried. Nothing was sent. */
   | 'trial'
   | 'past'

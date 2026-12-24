@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
 import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { planInputOf, readsOthers, writesShared, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -14,9 +14,10 @@ import type { ClaudeAccount } from '../skills/account';
 import { RUN_READ_WAIT_MS, runAtText } from './act';
 import { isHidden } from './actions-store';
 import { elsewhere } from './approved';
+import { choiceOf, connectorKey, type Catalogue, type ConnectorFacts, type ConnectorRef } from './connectors';
 import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
-import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope, type TrialSubject } from './plan';
+import { asExpected, createBody, expectedOf, instructionsFor, isScope, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope, type TrialSubject } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
 import type { ScheduledOrg } from './service';
@@ -62,6 +63,8 @@ export interface CreateHost {
   /** The account's list as held; never read for this. */
   listing(): { tasks: ReadonlyMap<string, ScheduledTaskSummary>; complete: boolean } | null;
   settings(id: string): RunSettings | undefined;
+  /** The account's connectors as known now; no process. `complete`: its list of tasks was read whole. */
+  connectors(orgId: string, owner: string): { catalogue: Catalogue; facts: ConnectorFacts; complete: boolean };
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   create(orgId: string, body: CreateBody, scope: PlanScope): Promise<RunResult>;
   trialPassed(orgId: string, subject: TrialSubject): boolean;
@@ -144,6 +147,38 @@ async function likeness(h: CreateHost, orgId: string, context: Context, account:
   return {};
 }
 
+const BLOCK_OF = { forbidden: 'connectorForbidden', unclear: 'connectorUnclear', noId: 'connectorUnclear', notGiven: 'connectorNotGiven', missing: 'connectorMissing' } as const;
+
+/**
+ * What a task of this input would be given by what is known now; null when it names a connector nothing knows. With
+ * anything in `blocked` the scope is only for showing what was picked: it is never sent.
+ */
+function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput): { scope: PlanScope; picked: ScheduledConnectorChoice[]; blocked: ScheduledPlanBlock[] } | null {
+  const ids = input.connectors ?? [];
+  if (ids.length === 0) return { scope: NO_SCOPE, picked: [], blocked: [] };
+  const { catalogue, facts, complete } = h.connectors(orgId, input.owner);
+  const picked: ScheduledConnectorChoice[] = [];
+  const refs: ConnectorRef[] = [];
+  const keys = new Set<string>();
+  const blocked = new Set<ScheduledPlanBlock>();
+  for (const id of ids) {
+    const found = catalogue.connectors.find((c) => c.id.toLowerCase() === id.toLowerCase());
+    if (!found) return null;
+    const choice = choiceOf(found, facts);
+    picked.push(choice);
+    if (found.ref) refs.push(found.ref);
+    for (const name of found.names) keys.add(connectorKey(name));
+    if (choice.state !== 'ready' && choice.state !== 'unknown') blocked.add(BLOCK_OF[choice.state]);
+  }
+  // The lock closes the others by name: one that was not read would stay open.
+  if (!complete) blocked.add('listUnread');
+  const uuids = new Set(refs.map((r) => r.uuid.toLowerCase()));
+  const others = catalogue.known.filter((k) => !uuids.has(k.toLowerCase()) && !keys.has(connectorKey(k)));
+  const scope: PlanScope = { connectors: refs, others, repository: null };
+  if (blocked.size === 0 && !isScope(scope)) blocked.add('connectorUnclear');
+  return { scope, picked, blocked: [...blocked] };
+}
+
 export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: unknown): Promise<ScheduledPlanResult> {
   const org = h.org(orgId);
   if (org?.closed) return { ok: false, error: 'closedOrg' };
@@ -181,6 +216,9 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   const shown = formOf(when, zone, now);
   if (!shown || !isDeepStrictEqual(shown, normal(form))) return no('badTime');
 
+  // After the account is looked up: what another one had is dropped by then.
+  const given = scopeFor(h, orgId, input);
+  if (!given) return { ok: false, error: 'badConnectors', field: 'connectors' };
   const blocked: ScheduledPlanBlock[] = [];
   let taken: { run?: RunSettings; like?: string } | null = null;
   if (email !== null) taken = await likeness(h, orgId, context, account, markOf(email));
@@ -188,9 +226,9 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   else if (!taken.run) blocked.push(h.listing()?.complete ? 'noEnvironment' : 'listUnread');
 
   // Not offered yet: the plan says what was asked and has no request.
-  if (input.connectors?.length) blocked.push('connectorsOff');
   if (input.knows === 'org') blocked.push('orgOff');
-  const scope = NO_SCOPE;
+  for (const block of given.blocked) if (!blocked.includes(block)) blocked.push(block);
+  const { scope } = given;
   const shared = writesShared(input);
 
   const body = createBody({
@@ -221,6 +259,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
       shared,
       readsOthers: readsOthers(input),
       trial: !shared ? 'notNeeded' : email !== null && h.trialPassed(orgId, subjectOf(body, scope, markOf(email))) ? 'passed' : 'missing',
+      connectors: given.picked,
     },
     instructions: task.instructions!,
     account: email,
@@ -271,6 +310,9 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);
   if (readCreations(file).has(planId)) return fail('unconfirmed');
+  // What is known now must give the very scope that was shown.
+  const now = scopeFor(h, orgId, input);
+  if (!now || now.blocked.length > 0 || !isDeepStrictEqual(now.scope, scope)) return fail('scopeChanged');
   const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...want, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
   if (!putCreation(file, planId, attempt)) return fail('writeFailed');
   // A new task has an id nothing had before: an answer naming one of these says nothing about it.

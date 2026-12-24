@@ -18,7 +18,7 @@ describe('parseList', () => {
   });
 
   it('reads an empty list as empty, and anything unreadable as a failure', () => {
-    expect(list('{"data":[]}')).toEqual({ tasks: [], settings: new Map(), unreadable: 0, more: false });
+    expect(list('{"data":[]}')).toEqual({ tasks: [], settings: new Map(), connections: new Map(), unreadable: 0, more: false });
     for (const raw of ['', 'done', 'HTTP 200\n', '{"data":', '{"data":[{"id":"a"}', 'Here: {"data":[]}', '{"items":[]}', '{"error":{"type":"x"}}', 'HTTP 500\n{"data":[]}', '"text"', '[{"name":"no id"}]']) {
       expect(parseList(raw), raw).toEqual({ ok: false, reason: 'badOutput' });
     }
