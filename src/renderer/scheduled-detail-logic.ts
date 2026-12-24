@@ -115,7 +115,7 @@ function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Ro
 }
 
 export function whatGroups(detail: ScheduledTaskView, account: string | null, now: Date, locale: string = intlLocale()): Group[] {
-  const { task, matches, stated, approvedAccount } = detail;
+  const { task, matches, stated, approvedAccount, orgRepo } = detail;
   const read = task.readAt !== null;
   const connectors = read ? task.connectors : undefined;
   // The read did not say: it may have some.
@@ -126,7 +126,9 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
   const setNotes: string[] = [];
   if (read) {
     set.push({ id: 'runsOn', label: t('scheduled.plan.runsOn'), value: t('scheduled.plan.runsOnClaude') });
-    if (matches === true && task.repositories?.length === 0) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsInstructions') });
+    // Main says when its one repository is the org's: it is never guessed here.
+    if (orgRepo) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsOrg'), detail: t('scheduled.plan.knowsAsOf'), ...(mayUseConnectors ? { warning: t('scheduled.plan.knowsSharedWarn') } : {}) });
+    else if (matches === true && task.repositories?.length === 0) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsInstructions') });
     if (task.repositories?.length) set.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: task.repositories.map((name) => name || unknown) });
     set.push(whenRow(task, now, locale));
     // Only "none" is proved to hold on Claude; a list of connectors goes with what it is asked.
@@ -148,7 +150,10 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
     const value = stated[key];
     if (value !== undefined) asked.push({ id: key, label: t(label), value });
   }
-  const askedNotes = [t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), t(task.repositories?.length ? 'scheduled.plan.repoRules' : 'scheduled.plan.onlyThese')];
+  const askedNotes = [
+    t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'),
+    ...(orgRepo ? [t('scheduled.plan.askedNoteOrg'), t('scheduled.plan.orgRules')] : [t(task.repositories?.length ? 'scheduled.plan.repoRules' : 'scheduled.plan.onlyThese')]),
+  ];
 
   return [
     ...(set.length > 0 ? [{ id: 'set' as const, title: t('scheduled.plan.onClaude'), items: set, notes: setNotes }] : []),

@@ -28,6 +28,9 @@ export const NO_SCOPE: PlanScope = { connectors: [], others: [], repository: nul
 
 const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
 
+/** An address of a repository that a request can name. */
+export const isRepositoryUrl = (url: string): boolean => REPOSITORY.test(url);
+
 const unique = (values: string[]): boolean => new Set(values.map((v) => v.toLowerCase())).size === values.length;
 
 /** A scope a request can be made of: its lock keeps the picked connectors open and can be read back whole. */
@@ -35,7 +38,7 @@ export function isScope(scope: PlanScope): boolean {
   const { connectors, others, repository } = scope;
   if (connectors.length > MAX_PLAN_CONNECTORS || !connectors.every(isRef) || !others.every((n) => typeof n === 'string')) return false;
   if (!unique(connectors.map((c) => c.uuid)) || !unique(connectors.map((c) => toolPrefix(c.name)))) return false;
-  if (repository !== null && !REPOSITORY.test(repository)) return false;
+  if (repository !== null && !isRepositoryUrl(repository)) return false;
   return !lockConflict(scope) && lockFor(scope).length <= MAX_BLOCKED_TOOLS;
 }
 

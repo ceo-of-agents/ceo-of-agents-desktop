@@ -137,6 +137,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     createScheduledTask: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
     discardScheduledPlan: done,
     getScheduledConnectors: () => Promise.resolve({ choices: [], complete: false }),
+    getScheduledOrgAccess: () => Promise.resolve({ state: 'off' as const, account: null }),
+    chooseScheduledOrg: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

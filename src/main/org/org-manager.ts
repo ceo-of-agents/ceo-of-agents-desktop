@@ -66,7 +66,7 @@ import { NO_FACTS } from '../scheduled/connectors';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
-import type { ScheduledConnectors, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -462,6 +462,7 @@ export class OrgManager {
     if (r.watcher || !e || !fs.existsSync(e.path)) return;
     r.watcher = watchHq(e.path, (what) => {
       if (what === 'org') r.session?.refreshNames();
+      if (what === 'org') void this.scheduled.orgChanged(orgId).catch(() => undefined);
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
@@ -1046,6 +1047,14 @@ export class OrgManager {
 
   planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
     return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess> {
+    return this.scheduledFor(orgId).orgAccess(orgId);
+  }
+
+  chooseScheduledOrg(orgId: OrgId, input: { repository: string; visibility: string }): Promise<ScheduledOrgChoiceResult> {
+    return this.scheduledFor(orgId).chooseOrg(orgId, input);
   }
 
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult> {

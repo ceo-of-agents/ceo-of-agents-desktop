@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
 import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledOrgVisibility, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -20,6 +20,7 @@ import { createdId, type RunSettings } from './parse';
 import { asExpected, createBody, expectedOf, instructionsFor, isScope, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope, type TrialSubject } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
+import type { OrgRepo } from './org-repo';
 import type { ScheduledOrg } from './service';
 import { factsOf, fingerprint, summaryOf, type StoredTask } from './store';
 
@@ -68,6 +69,12 @@ export interface CreateHost {
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   create(orgId: string, body: CreateBody, scope: PlanScope): Promise<RunResult>;
   trialPassed(orgId: string, subject: TrialSubject): boolean;
+  /** The org's repository on GitHub, from the hq's remotes now. */
+  orgRepo(hq: string): Promise<OrgRepo>;
+  visibility(name: string): Promise<ScheduledOrgVisibility>;
+  unsynced(hq: string): Promise<boolean | null>;
+  /** Whether the choice to give the whole org holds for this repository and account. */
+  orgChosen(orgId: string, name: string, mark: string, visibility: ScheduledOrgVisibility): boolean;
   switchOff(orgId: string, id: string): Promise<RunResult>;
   /** Takes a task read back into the org. False when it cannot be written. */
   record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: Stated }): boolean;
@@ -84,6 +91,8 @@ export interface Plan {
   mark?: string;
   zone?: Zone;
   guessed?: true;
+  /** Who could read the org's repository, as the card said. */
+  visibility?: ScheduledOrgVisibility;
 }
 
 export type Plans = Map<string, Plan>;
@@ -153,9 +162,9 @@ const BLOCK_OF = { forbidden: 'connectorForbidden', unclear: 'connectorUnclear',
  * What a task of this input would be given by what is known now; null when it names a connector nothing knows. With
  * anything in `blocked` the scope is only for showing what was picked: it is never sent.
  */
-function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput): { scope: PlanScope; picked: ScheduledConnectorChoice[]; blocked: ScheduledPlanBlock[] } | null {
+function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput, repository: string | null): { scope: PlanScope; picked: ScheduledConnectorChoice[]; blocked: ScheduledPlanBlock[] } | null {
   const ids = input.connectors ?? [];
-  if (ids.length === 0) return { scope: NO_SCOPE, picked: [], blocked: [] };
+  if (ids.length === 0) return { scope: { ...NO_SCOPE, repository }, picked: [], blocked: [] };
   const { catalogue, facts, complete } = h.connectors(orgId, input.owner);
   const picked: ScheduledConnectorChoice[] = [];
   const refs: ConnectorRef[] = [];
@@ -174,7 +183,7 @@ function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput): { sc
   if (!complete) blocked.add('listUnread');
   const uuids = new Set(refs.map((r) => r.uuid.toLowerCase()));
   const others = catalogue.known.filter((k) => !uuids.has(k.toLowerCase()) && !keys.has(connectorKey(k)));
-  const scope: PlanScope = { connectors: refs, others, repository: null };
+  const scope: PlanScope = { connectors: refs, others, repository };
   if (blocked.size === 0 && !isScope(scope)) blocked.add('connectorUnclear');
   return { scope, picked, blocked: [...blocked] };
 }
@@ -219,17 +228,31 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   const shown = formOf(when, zone, now);
   if (!shown || !isDeepStrictEqual(shown, normal(form))) return no('badTime');
 
-  // After the account is looked up: what another one had is dropped by then.
-  const given = scopeFor(h, orgId, input);
-  if (!given) return { ok: false, error: 'badConnectors', field: 'connectors' };
+  // Never decided here: without a word on it, the task knows its instructions only.
   const blocked: ScheduledPlanBlock[] = [];
+  let repository: string | null = null;
+  let shownOrg: NonNullable<ScheduledPlanCard['scope']['org']> | undefined;
+  if (input.knows === 'org') {
+    const found = await h.orgRepo(org.hq);
+    if (found.state !== 'ready') blocked.push(found.state === 'several' ? 'orgSeveralRepos' : 'orgNotOnGithub');
+    else {
+      repository = found.repository;
+      const [visibility, unsynced] = await Promise.all([h.visibility(found.name), h.unsynced(org.hq)]);
+      shownOrg = { repository: found.name, visibility, chosen: email !== null && h.orgChosen(orgId, found.name, markOf(email), visibility), unsynced };
+    }
+    if (email !== null && !(await h.stillSame(account))) blocked.push('unknownAccount');
+  }
+
+  // After the account is looked up: what another one had is dropped by then.
+  const given = scopeFor(h, orgId, input, repository);
+  if (!given) return { ok: false, error: 'badConnectors', field: 'connectors' };
   let taken: { run?: RunSettings; like?: string } | null = null;
-  if (email !== null) taken = await likeness(h, orgId, context, account, markOf(email));
-  if (!taken) blocked.push('unknownAccount');
+  if (email !== null && !blocked.includes('unknownAccount')) taken = await likeness(h, orgId, context, account, markOf(email));
+  if (!taken) {
+    if (!blocked.includes('unknownAccount')) blocked.push('unknownAccount');
+  }
   else if (!taken.run) blocked.push(h.listing()?.complete ? 'noEnvironment' : 'listUnread');
 
-  // Not offered yet: the plan says what was asked and has no request.
-  if (input.knows === 'org') blocked.push('orgOff');
   for (const block of given.blocked) if (!blocked.includes(block)) blocked.push(block);
   const { scope } = given;
   const shared = writesShared(input);
@@ -246,7 +269,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   });
   const task = taskOfBody(body);
   const planId = randomUUID();
-  plans.set(planId, { orgId, owner: input.owner, scope, input, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
+  plans.set(planId, { orgId, owner: input.owner, scope, input, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }), ...(shownOrg ? { visibility: shownOrg.visibility } : {}) });
   for (const id of plans.keys()) {
     if (plans.size <= MAX_PLANS) break;
     plans.delete(id);
@@ -259,6 +282,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
     scope: {
       knows: input.knows ?? 'instructions',
       ...(scope.repository === null ? {} : { repository: scope.repository }),
+      ...(shownOrg ? { org: shownOrg } : {}),
       shared,
       readsOthers: readsOthers(input),
       trial: !shared ? 'notNeeded' : email !== null && h.trialPassed(orgId, subjectOf(body, scope, markOf(email))) ? 'passed' : 'missing',
@@ -293,10 +317,11 @@ async function switchOff(h: CreateHost, orgId: string, id: string, account: Clau
 
 export async function createTask(h: CreateHost, plans: Plans, orgId: string, planId: string): Promise<ScheduledCreateResult> {
   let alarm: { alarm?: 'unasked' } = {};
-  const fail = (reason: ScheduledCreateError, taskId?: string): ScheduledCreateResult => ({ ok: false, reason, ...(taskId === undefined ? {} : { id: taskId }), ...alarm });
+  let access: { noAccess?: true } = {};
+  const fail = (reason: ScheduledCreateError, taskId?: string): ScheduledCreateResult => ({ ok: false, reason, ...(taskId === undefined ? {} : { id: taskId }), ...alarm, ...access });
   const org = h.org(orgId);
   if (org?.closed) return fail('closedOrg');
-  const context = h.context(orgId);
+  let context = h.context(orgId);
   if (!org || !context.whole) return fail('recordUnread');
   const file = creationsFile(h.dataDir, orgId);
   const plan = plans.get(planId);
@@ -308,13 +333,27 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const account = await h.account();
   const email = emailOf(account);
   if (email === null || markOf(email) !== plan.mark) return fail('account');
+  let repository: string | null = null;
+  if (scope.repository !== null) {
+    // The org's repository and who can read it, as they are now: before every check that does not wait.
+    const found = await h.orgRepo(org.hq);
+    if (found.state !== 'ready') return fail('scopeChanged');
+    repository = found.repository;
+    const visibility = await h.visibility(found.name);
+    if (repository !== scope.repository || (visibility === 'public' && plan.visibility !== 'public')) return fail('scopeChanged');
+    if (!h.orgChosen(orgId, found.name, plan.mark, visibility)) return fail('orgNotChosen');
+    if (!(await h.stillSame(account))) return fail('account');
+    if (h.org(orgId)?.closed) return fail('closedOrg');
+    context = h.context(orgId);
+    if (!context.whole) return fail('recordUnread');
+  }
   if (writesShared(input) && !h.trialPassed(orgId, subjectOf(body, scope, plan.mark))) return fail('trial');
   const want = expectedOf(body);
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);
   if (readCreations(file).has(planId)) return fail('unconfirmed');
   // Asked again with what is known now: a picked one may not be allowed any more, or there may be more to close.
-  const now = scopeFor(h, orgId, input);
+  const now = scopeFor(h, orgId, input, repository);
   if (!now || now.blocked.length > 0 || !stillServes(scope, now.scope)) return fail('scopeChanged');
   const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...want, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
   if (!putCreation(file, planId, attempt)) return fail('writeFailed');
@@ -326,6 +365,8 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   if (!(await h.stillSame(account))) return fail('unconfirmed');
   if (!sent.ok && (sent.unsent || sent.refused)) {
     putCreation(file, planId, undefined);
+    // Turned down with the org attached: Claude's access to GitHub may be what is missing.
+    if (!sent.unsent && repository !== null) access = { noAccess: true };
     return fail(sent.unsent ? 'notSent' : 'refused');
   }
   const id = sent.raw === undefined ? null : createdId(sent.raw);
@@ -345,6 +386,8 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const off = await switchOff(h, orgId, id, account);
   if (off.unasked) alarm = { alarm: 'unasked' };
   if (off.state === 'changed') return fail('unconfirmed');
+  // Made without the repository it was given. One that could not be read is not none.
+  if (repository !== null && task && !task.repositories?.length) access = { noAccess: true };
   if (off.state === 'on') return fail('notSwitchedOff', id);
   plans.delete(planId);
   putCreation(file, planId, undefined);

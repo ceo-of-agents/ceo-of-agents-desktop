@@ -111,6 +111,24 @@ export const readsOthers = ({ reads, connectors }: ScheduledPlanInput): boolean 
 /** Whether the org is offered to it from the start: not when it both reads others and writes where they look. */
 export const startsWithOrg = (input: ScheduledPlanInput, onGithub: boolean): boolean => onGithub && !(writesShared(input) && readsOthers(input));
 
+/** Whether anyone can read a repository; `unknown` when that could not be checked. */
+export type ScheduledOrgVisibility = 'public' | 'private' | 'unknown';
+
+/** What giving tasks the whole org would attach, and whether it was chosen. `off`: creating is switched off, or the org cannot be read. */
+export interface ScheduledOrgAccess {
+  state: 'ready' | 'notOnGithub' | 'several' | 'closedOrg' | 'off';
+  /** `owner/repo`, with `ready`. */
+  repository?: string;
+  visibility?: ScheduledOrgVisibility;
+  /** YYYY-MM-DD, when the choice holds. */
+  chosenOn?: string;
+  /** The hq has changes GitHub may not have; null when that cannot be told. */
+  unsynced?: boolean | null;
+  account: string | null;
+}
+
+export type ScheduledOrgChoiceResult = { ok: true } | { ok: false; reason: 'off' | 'closedOrg' | 'account' | 'changed' | 'writeFailed' };
+
 export type ScheduledPlanError =
   /** The section, or creating, is switched off. */
   | 'off'
@@ -145,8 +163,10 @@ export type ScheduledPlanBlock =
   | 'connectorForbidden'
   /** It cannot be told apart from another, or no request can name it. */
   | 'connectorUnclear'
-  /** It asks to know the org: not offered yet. */
-  | 'orgOff';
+  /** It asks to know the org, which is on no GitHub repository. */
+  | 'orgNotOnGithub'
+  /** The same, but it is on more than one. */
+  | 'orgSeveralRepos';
 
 /** A plan as shown: what will be on Claude, derived from the request itself. */
 export interface ScheduledPlanCard {
@@ -155,7 +175,7 @@ export interface ScheduledPlanCard {
   task: ScheduledTaskFacts & { time?: ScheduledTimeInfo };
   stated: { never: string; ifUnsure: string };
   /** What was asked about what it knows and touches; `repository` only when one is attached. */
-  scope: { knows: 'instructions' | 'org'; repository?: string; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed'; connectors: ScheduledConnectorChoice[] };
+  scope: { knows: 'instructions' | 'org'; repository?: string; org?: { repository: string; visibility: ScheduledOrgVisibility; chosen: boolean; unsynced: boolean | null }; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed'; connectors: ScheduledConnectorChoice[] };
   instructions: string;
   account: string | null;
   /** The name of the task whose environment and model it takes. */
@@ -179,6 +199,8 @@ export type ScheduledCreateError =
   | 'scopeChanged'
   /** It writes where others look and was not tried. Nothing was sent. */
   | 'trial'
+  /** It would get the whole org and that was not chosen. Nothing was sent. */
+  | 'orgNotChosen'
   | 'past'
   | 'tooSoon'
   /** The plan is not held any more: make it again. Nothing was sent. */
@@ -200,5 +222,5 @@ export type ScheduledCreateError =
 export type ScheduledCreateResult =
   /** `recordSaved` false: it is on Claude as approved and the org does not say so yet. `firstRun`: RFC 3339, when known. */
   | { ok: true; id: string; name: string; recordSaved: boolean; once: boolean; firstRun?: string; alarm?: 'unasked' }
-  /** `id`: the task on Claude, only with `switchedOff` and `notSwitchedOff`. */
-  | { ok: false; reason: ScheduledCreateError; id?: string; alarm?: 'unasked' };
+  /** `id`: the task on Claude, only with `switchedOff` and `notSwitchedOff`. `noAccess`: Claude may not be able to read the org. */
+  | { ok: false; reason: ScheduledCreateError; id?: string; alarm?: 'unasked'; noAccess?: true };

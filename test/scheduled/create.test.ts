@@ -8,6 +8,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
+import { orgChoiceFile } from '../../src/main/scheduled/org-choice';
 import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
 import { createBody, expectedOf, NO_SCOPE, type PlanScope, type TrialSubject } from '../../src/main/scheduled/plan';
@@ -19,7 +20,7 @@ import { lockFor } from '../../src/main/scheduled/lock';
 import { matchesPattern } from '../../src/main/hq/pattern';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import type { ClaudeAccount } from '../../src/main/skills/account';
-import type { ScheduledPlanCard, ScheduledPlanInput } from '../../src/shared/scheduled-plan';
+import type { ScheduledOrgVisibility, ScheduledPlanCard, ScheduledPlanInput } from '../../src/shared/scheduled-plan';
 import { HOOK } from './hook-script';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
@@ -547,7 +548,7 @@ describe('a request with a scope', () => {
 
 describe('what is not offered yet', () => {
   it.each<[Partial<ScheduledPlanInput>, string[], object]>([
-    [{ knows: 'org' }, ['orgOff'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] }],
+    [{ knows: 'org' }, ['orgNotOnGithub'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] }],
   ])('blocks a plan asking for %j', async (more, blocked, scope) => {
     const service = await ready();
     const card = await planned(service, { ...INPUT, ...more });
@@ -807,5 +808,393 @@ describe('connectors', () => {
     expect(card.scope).toMatchObject({ shared: true, trial: 'missing' });
     expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'trial' });
     nothingSent();
+  });
+});
+
+describe('the whole org', () => {
+  const REPO = 'https://github.com/example/notes';
+  const SOURCES = [{ git_repository: { url: REPO } }];
+  const ORG: ScheduledPlanInput = { ...INPUT, knows: 'org' };
+  let urls: string[];
+  let seen: ScheduledOrgVisibility;
+  const remoteUrls = vi.fn(() => Promise.resolve(urls));
+  const visibility = vi.fn(() => Promise.resolve(seen));
+  const unsynced = vi.fn(() => Promise.resolve<boolean | null>(true));
+  const org = { remoteUrls, visibility, unsynced };
+
+  beforeEach(() => {
+    urls = ['git@github.com:example/notes.git'];
+    seen = 'private';
+    for (const f of [remoteUrls, visibility, unsynced]) f.mockClear();
+  });
+
+  const choose = async (service: ScheduledTasks) => {
+    await service.orgAccess('ACME');
+    expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: seen })).toEqual({ ok: true });
+  };
+  const chosen = async (over: Partial<ScheduledDeps> = {}) => {
+    const service = await ready({ ...org, ...over });
+    await choose(service);
+    return service;
+  };
+  const choiceFile = () => orgChoiceFile(data, 'ACME');
+  const nothingSent = () => {
+    expect(calls()).toEqual([]);
+    expect(fs.existsSync(creationsFile(data, 'ACME'))).toBe(false);
+  };
+  /** A task of the org with the whole org, created from the app. */
+  async function made1(over: Partial<ScheduledDeps> = {}) {
+    const service = await chosen(over);
+    expect(await create(service, (await planned(service, ORG)).planId)).toMatchObject({ ok: true, id: 'trig_made1' });
+    fs.rmSync(callLog, { force: true });
+    return service;
+  }
+
+  describe('what would be shared, and the choice', () => {
+    it('with creating off, nothing is looked up or written', async () => {
+      const service = make({ ...org, createEnabled: false });
+      expect(await service.orgAccess('ACME')).toEqual({ state: 'off', account: null });
+      expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason: 'off' });
+      for (const f of [remoteUrls, visibility, unsynced]) expect(f).not.toHaveBeenCalled();
+      expect(fs.existsSync(choiceFile())).toBe(false);
+    });
+
+    it('says the repository, who can read it and what is not sent; the choice is kept with no email', async () => {
+      const service = make(org);
+      expect(await service.orgAccess('ACME')).toEqual({ state: 'ready', repository: 'example/notes', visibility: 'private', unsynced: true, account: 'ada@example.com' });
+      await choose(service);
+      expect(await service.orgAccess('ACME')).toMatchObject({ chosenOn: '2027-03-01' });
+      expect(JSON.parse(fs.readFileSync(choiceFile(), 'utf8'))).toEqual({ schema: 'scheduled-org/1', repository: 'example/notes', account: fingerprint('ada@example.com'), at: '2027-03-01T10:00:00.000Z', visibility: 'private' });
+    });
+
+    it.each<[string, () => void, string]>([
+      ['a closed org', () => (closed = true), 'closedOrg'],
+      ['no repository', () => (urls = []), 'notOnGithub'],
+      ['two repositories', () => (urls = [...urls, 'https://github.com/example/other']), 'several'],
+    ])('says %s', async (_name, change, state) => {
+      change();
+      expect(await make(org).orgAccess('ACME')).toMatchObject({ state });
+      expect(visibility).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, () => void, string]>([
+      ['the repository is another', () => (urls = ['https://github.com/example/other']), 'changed'],
+      ['there are two now', () => (urls = [...urls, 'https://github.com/example/other']), 'changed'],
+      ['it is public now', () => (seen = 'public'), 'changed'],
+      ['the account is another', () => (account = BOB), 'account'],
+      ['the org was closed', () => (closed = true), 'closedOrg'],
+    ])('records nothing when %s', async (_name, change, reason) => {
+      const service = make(org);
+      await service.orgAccess('ACME');
+      change();
+      expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason });
+      expect(fs.existsSync(choiceFile())).toBe(false);
+    });
+
+    it('records nothing that was not shown, and says when it cannot write', async () => {
+      const service = make(org);
+      expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason: 'account' });
+      await service.orgAccess('ACME');
+      const dir = path.dirname(choiceFile());
+      fs.mkdirSync(dir, { recursive: true });
+      fs.chmodSync(dir, 0o500);
+      try {
+        expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason: 'writeFailed' });
+      } finally {
+        fs.chmodSync(dir, 0o700);
+      }
+    });
+
+    it('holds for the same repository (whatever its case) and account, and for a public one only if shown as public', async () => {
+      const service = await chosen();
+      const holds = async () => (await service.orgAccess('ACME')).chosenOn !== undefined;
+      urls = ['https://github.com/Example/Notes.git'];
+      expect(await holds()).toBe(true);
+      seen = 'unknown';
+      expect(await holds()).toBe(true);
+      seen = 'public';
+      expect(await holds()).toBe(false);
+      await choose(service);
+      seen = 'private';
+      expect(await holds()).toBe(true);
+      account = BOB;
+      expect(await holds()).toBe(false);
+      account = ADA;
+      urls = ['https://github.com/example/other'];
+      expect(await holds()).toBe(false);
+    });
+
+    it('is no choice when the file is not read whole, and that file is put aside', async () => {
+      const service = await chosen();
+      fs.writeFileSync(choiceFile(), '{"schema":"scheduled-org/1","repository":"example/notes"}');
+      expect((await service.orgAccess('ACME')).chosenOn).toBeUndefined();
+      await choose(service);
+      expect(fs.existsSync(`${choiceFile()}.bad`)).toBe(true);
+    });
+  });
+
+  describe('creating', () => {
+    it('does not decide by itself: without a word, no repository and nothing looked up', async () => {
+      const card = await planned(await ready(org));
+      expect(card.scope).toMatchObject({ knows: 'instructions' });
+      expect(card.scope).not.toHaveProperty('org');
+      expect(remoteUrls).not.toHaveBeenCalled();
+    });
+
+    it('shows the plan before the choice, and sends nothing without it', async () => {
+      const service = await ready(org);
+      const card = await planned(service, ORG);
+      expect(card.blocked).toEqual([]);
+      expect(card.scope).toMatchObject({ knows: 'org', repository: REPO, org: { repository: 'example/notes', visibility: 'private', chosen: false, unsynced: true } });
+      expect(card.instructions).toContain('The repository of the org is there for you to read.');
+      expect(card.stated.never).toContain('change the org');
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'orgNotChosen' });
+      nothingSent();
+      expect(records()).toEqual([]);
+      // Chosen after: the same plan goes through.
+      await choose(service);
+      expect(await create(service, card.planId)).toMatchObject({ ok: true });
+    });
+
+    it('sends one source, and records that the task knows the org', async () => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      expect(card.scope.org?.chosen).toBe(true);
+      expect(await create(service, card.planId)).toMatchObject({ ok: true, id: 'trig_made1' });
+      const { body } = calls()[0];
+      expect(body.job_config.ccr.session_context.sources).toStrictEqual(SOURCES);
+      expect(body.job_config.ccr.session_context.disallowed_tools).toEqual(lockFor({ ...NO_SCOPE, repository: REPO }));
+      expect(body.job_config.ccr.events[0].data.message.content).toBe(card.instructions);
+      expect(count('create')).toBe(1);
+      expect(records()).toEqual([expect.objectContaining({ id: 'trig_made1', knows: 'org', never: expect.stringContaining('change the org') })]);
+    });
+
+    it.each<[string, unknown, boolean]>([
+      ['none', null, true],
+      ['an empty list', [], true],
+      ['another', [{ git_repository: { url: 'https://github.com/example/other' } }], false],
+      ['two', [...SOURCES, { git_repository: { url: 'https://github.com/example/other' } }], false],
+      ['an unreadable one', [{}], false],
+      ['not a list', {}, false],
+    ])('switches off a task read back with %s', async (_name, sources, noAccess) => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      on({ create: { saves: { sources } } });
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'switchedOff', id: 'trig_made1', ...(noAccess ? { noAccess: true } : {}) });
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+      expect(records()).toEqual([]);
+    });
+
+    it.each<[string, object, object]>([
+      ['turned down', { create: { refuse: true } }, { reason: 'refused', noAccess: true }],
+      ['never sent', { create: { mode: 'crash' } }, { reason: 'notSent' }],
+      ['not switched off', { create: { saves: { sources: null } }, update: { fail: true } }, { reason: 'notSwitchedOff', id: 'trig_made1', noAccess: true }],
+    ])('says what may be missing when %s', async (_name, behaviour, result) => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      on(behaviour);
+      expect(await create(service, card.planId)).toEqual({ ok: false, ...result });
+    });
+
+    it.each<[string, () => void]>([
+      ['the repository is another', () => (urls = ['https://github.com/example/other'])],
+      ['there are two', () => (urls = [...urls, 'https://github.com/example/other'])],
+      ['there is none', () => (urls = [])],
+      ['it turned public', () => (seen = 'public')],
+    ])('sends nothing when at the press %s', async (_name, change) => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      change();
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'scopeChanged' });
+      nothingSent();
+    });
+
+    it('goes through for a public repository shown and chosen as public', async () => {
+      seen = 'public';
+      const service = await chosen();
+      expect(await create(service, (await planned(service, ORG)).planId)).toMatchObject({ ok: true });
+    });
+
+    it('asks for the choice again when it was lost since the card', async () => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      fs.rmSync(choiceFile());
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'orgNotChosen' });
+      nothingSent();
+    });
+
+    it.each<[string, () => void, string]>([
+      ['the account changed', () => (account = BOB), 'account'],
+      ['the org was closed', () => (closed = true), 'closedOrg'],
+    ])('sends nothing when %s while the repository was looked at', async (_name, change, reason) => {
+      let meanwhile = () => undefined as unknown;
+      const service = await chosen({ visibility: () => Promise.resolve(meanwhile()).then(() => seen) });
+      const card = await planned(service, ORG);
+      meanwhile = change;
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason });
+      nothingSent();
+    });
+
+    it('goes with connectors: one source, the picked one open', async () => {
+      const [drive, mail] = [ref('1', 'Drive'), ref('2', 'Mail')];
+      seed({ x: existing({ mcp_connections: [drive, mail].map(connection) }) });
+      const service = await chosen({ connectorFacts: () => ({ loaded: [], forbidden: [], granted: 'all' }) });
+      const card = await planned(service, { ...ORG, onlyMe: true, connectors: [drive.uuid] });
+      expect(await create(service, card.planId)).toMatchObject({ ok: true });
+      const { body } = calls()[0];
+      expect(body.mcp_connections).toStrictEqual([connection(drive)]);
+      expect(body.job_config.ccr.session_context.sources).toStrictEqual(SOURCES);
+      expect(records()).toEqual([expect.objectContaining({ knows: 'org', connectors: ['Drive'] })]);
+    });
+
+    it('still asks for the trial of a task that writes where others look', async () => {
+      const service = await chosen();
+      const card = await planned(service, { ...ORG, reads: '', updates: 'the shared sheet' });
+      expect(card.scope.trial).toBe('missing');
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'trial' });
+      nothingSent();
+    });
+
+    it('takes in an attempt left open, with its repository', async () => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      on({ create: { noId: true } });
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'unconfirmed' });
+      on({});
+      await service.openSection('ACME', { force: true });
+      expect(records()).toEqual([expect.objectContaining({ id: 'trig_made1', knows: 'org' })]);
+      expect(count('update')).toBe(0);
+    });
+  });
+
+  describe('a task made elsewhere', () => {
+    const there = (more: object[] = []) => existing({ id: 'trig_org', name: 'Reads the org', job_config: { ccr: { environment_id: 'env_1', session_context: { sources: [...SOURCES, ...more] }, events: [{ data: { message: { content: 'Older text' } } }] } } });
+    const add = async (service: ScheduledTasks) => {
+      const read = await service.readForAdd('ACME', { id: 'trig_org' });
+      if (read.kind !== 'card') throw new Error(read.kind);
+      return { card: read.card, result: await service.add('ACME', { id: 'trig_org', token: read.card.token, owner: 'mkt' }) };
+    };
+
+    it('is added with the org once chosen, not before', async () => {
+      seed({ trig_org: there() });
+      const service = make(org);
+      const first = await add(service);
+      expect(first.card).toMatchObject({ orgRepo: true, orgChosen: false });
+      expect(first.result).toEqual({ ok: false, error: 'orgNotChosen' });
+      expect(records()).toEqual([]);
+      await choose(service);
+      const second = await add(service);
+      expect(second.card).toMatchObject({ orgRepo: true, orgChosen: true });
+      expect(second.result).toEqual({ ok: true });
+      expect(records()).toEqual([expect.objectContaining({ id: 'trig_org', knows: 'org' })]);
+    });
+
+    it.each<[string, object[], boolean]>([
+      ['with a second repository', [{ git_repository: { url: 'https://github.com/example/other' } }], true],
+      ['while creating is off', [], false],
+    ])('is refused %s', async (_name, more, createEnabled) => {
+      seed({ trig_org: there(more) });
+      const service = make({ ...org, createEnabled });
+      const { card, result } = await add(service);
+      expect(card.orgRepo).toBe(true);
+      expect(card).not.toHaveProperty('orgChosen');
+      expect(result).toEqual({ ok: false, error: 'orgRepo' });
+      expect(visibility).not.toHaveBeenCalled();
+    });
+
+    it('a change that gives it the org is kept once chosen, and the record follows also when it is dropped', async () => {
+      // It says it has no source: a repository added later is then a change.
+      const task = existing({ id: 'trig_org', name: 'Reads the org', job_config: { ccr: { environment_id: 'env_1', session_context: { sources: [] }, events: [{ data: { message: { content: 'Older text' } } }] } } });
+      seed({ trig_org: task });
+      const service = make(org);
+      expect((await add(service)).result).toEqual({ ok: true });
+      const file = path.join(recordDir(), 'reads-the-org.md');
+      expect(fs.readFileSync(file, 'utf8')).toContain('knows: instructions');
+      const detail = async () => {
+        const view = await service.detail('ACME', 'trig_org');
+        if (!view.ok) throw new Error(view.reason);
+        return view.detail;
+      };
+      expect(await detail()).not.toHaveProperty('orgRepo');
+      expect(visibility).not.toHaveBeenCalled();
+
+      seed({ trig_org: there() });
+      time = new Date(time.getTime() + 60_000);
+      await service.openSection('ACME', { force: true });
+      const changed = await detail();
+      expect(changed).toMatchObject({ orgRepo: true, orgChosen: false });
+      const token = changed.change!.token!;
+      expect(await service.keepChange('ACME', { id: 'trig_org', token })).toEqual({ ok: false, error: 'orgNotChosen' });
+      await choose(service);
+      expect(await detail()).toMatchObject({ orgRepo: true, orgChosen: true });
+      expect(await service.keepChange('ACME', { id: 'trig_org', token })).toEqual({ ok: true });
+      expect(fs.readFileSync(file, 'utf8')).toContain('knows: org');
+
+      seed({ trig_org: task });
+      time = new Date(time.getTime() + 60_000);
+      await service.openSection('ACME', { force: true });
+      expect(await service.keepChange('ACME', { id: 'trig_org', token: (await detail()).change!.token! })).toEqual({ ok: true });
+      expect(fs.readFileSync(file, 'utf8')).toContain('knows: instructions');
+    });
+  });
+
+  describe('a closed org', () => {
+    const occasions: [string, (s: ScheduledTasks) => Promise<unknown>][] = [
+      ['opened', (s) => s.openOrg('ACME')],
+      ['shown in the section', (s) => s.openSection('ACME')],
+      ['its files change', (s) => s.orgChanged('ACME')],
+    ];
+
+    it.each(occasions)('pauses the task with the org, and no other, when it is %s', async (_name, occasion) => {
+      const service = await made1();
+      expect(await create(service, (await planned(service, { ...INPUT, name: 'Plain one' })).planId)).toMatchObject({ ok: true, id: 'trig_made2' });
+      fs.rmSync(callLog, { force: true });
+      closed = true;
+      await occasion(service);
+      expect(calls().filter((c) => c.action === 'update')).toEqual([{ action: 'update', trigger_id: 'trig_made1', body: { enabled: false } }]);
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+      expect(cloudNow().tasks.trig_made2.enabled).toBe(true);
+      expect(records().find((r) => r.id === 'trig_made1')?.status).toBe('paused');
+      // Off now: nothing more the next time.
+      await occasion(service);
+      expect(count('update')).toBe(1);
+      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'closedOrg' });
+      expect(await service.run('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'closedOrg' });
+    });
+
+    it('tries again the next time after one that failed', async () => {
+      const service = await made1();
+      closed = true;
+      on({ update: { fail: true } });
+      await service.openOrg('ACME');
+      expect(count('update')).toBe(1);
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(true);
+      on({});
+      await service.openOrg('ACME');
+      expect(count('update')).toBe(2);
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+    });
+
+    it('asks nothing while the org is open', async () => {
+      const service = await made1();
+      await service.orgChanged('ACME');
+      expect(calls()).toEqual([]);
+      await service.openOrg('ACME');
+      expect(count('update')).toBe(0);
+    });
+
+    it.each<[string, () => Partial<ScheduledDeps>]>([
+      ['creating is off', () => ({ createEnabled: false })],
+      ['another account is signed in', () => ({ account: () => Promise.resolve(BOB) })],
+    ])('changes nothing when %s', async (_name, over) => {
+      await made1();
+      closed = true;
+      const service = make({ ...org, ...over() });
+      await service.orgChanged('ACME');
+      await service.openOrg('ACME');
+      await service.openSection('ACME');
+      expect(count('update')).toBe(0);
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(true);
+    });
   });
 });

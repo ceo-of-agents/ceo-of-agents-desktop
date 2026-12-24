@@ -2,7 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
-import type { ScheduledConnectors, ScheduledCreateResult, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -1245,6 +1245,10 @@ export interface CoaApi {
   /** The account's connectors as a new task of `owner` may be given them, from what the app has read; starts nothing. */
   getScheduledConnectors(orgId: OrgId, owner: string): Promise<ScheduledConnectors>;
   /** Forgets a plan that will not be created. */
+  /** What giving new tasks the whole org would attach; `off` while creating is switched off. */
+  getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess>;
+  /** Records the choice, only when the repository and who can read it are still what was shown. */
+  chooseScheduledOrg(orgId: OrgId, input: { repository: string; visibility: ScheduledOrgVisibility }): Promise<ScheduledOrgChoiceResult>;
   discardScheduledPlan(orgId: OrgId, planId: string): Promise<void>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
   dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;

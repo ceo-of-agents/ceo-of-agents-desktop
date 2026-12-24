@@ -39,6 +39,8 @@ export interface OrgRecord {
   ifUnsure?: string;
   connectors?: string[];
   approved?: string;
+  /** Set only when the record says the task knows the org. */
+  knows?: 'org';
   version: number;
   instructions: string;
 }
@@ -98,6 +100,7 @@ function parseRecord(slug: string, text: string): OrgRecord | null {
     ifUnsure: one(data.if_unsure),
     connectors,
     approved: one(data.approved, 20),
+    knows: data.knows === 'org' ? 'org' : undefined,
     version: Number.isSafeInteger(data.instructions_version) ? (data.instructions_version as number) : 1,
     instructions: cleanInstructions(parts.body.slice(at.from, at.to)),
   };
@@ -265,6 +268,7 @@ export interface RecordChange {
   when?: string;
   timezone?: string;
   connectors?: string[];
+  knows?: 'instructions' | 'org';
   approved: string;
   approval: string;
   instructions: string;
@@ -289,6 +293,7 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     if (change.when !== undefined) doc.set('when', change.when);
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
     if (change.connectors !== undefined) doc.set('connectors', doc.createNode(connectorsValue(change.connectors)));
+    if (change.knows !== undefined) doc.set('knows', change.knows);
     doc.set('approved', change.approved);
     doc.set('approval', change.approval);
     const eol = eolOf(read.text);

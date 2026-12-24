@@ -219,6 +219,9 @@ export interface ScheduledTaskView {
   stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
   /** The record's text, only when it is the approved one (or the app never approved this task). */
   instructions?: string;
+  /** Its one repository is the org's (creating on only). `orgChosen`, with a change: whether giving it was chosen. */
+  orgRepo?: true;
+  orgChosen?: boolean;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
@@ -262,6 +265,8 @@ export type AddError =
   | 'exists'
   | 'otherOrg'
   | 'orgRepo'
+  /** It reads the org, and giving it the org was not chosen. */
+  | 'orgNotChosen'
   | 'builtIn'
   | 'cut'
   | 'noInstructions'
@@ -277,6 +282,8 @@ export interface ScheduledAddCard {
   account: string | null;
   /** It works on the org's own repository. */
   orgRepo: boolean;
+  /** Only when it can be added with it (its one repository, creating on): whether that was chosen. */
+  orgChosen?: boolean;
 }
 
 export type ScheduledAddSource = { id: string } | { link: string };
