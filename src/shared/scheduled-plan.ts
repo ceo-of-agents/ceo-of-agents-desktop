@@ -104,13 +104,13 @@ function connectorIds(v: unknown): string[] | null {
   return ids.size > MAX_PLAN_CONNECTORS ? null : [...ids.values()];
 }
 
+/** What says where a task reads and writes. */
+export type ScheduledPlanPlaces = Pick<ScheduledPlanInput, 'reads' | 'updates' | 'onlyMe' | 'connectors'>;
+
 /**
  * It writes where others look, unless only the user uses it: it names a place it updates (blank text counts) or, with none
  * stated, it has a connector. Only an empty `updates` says it updates nothing.
  */
-/** What says where a task reads and writes. */
-export type ScheduledPlanPlaces = Pick<ScheduledPlanInput, 'reads' | 'updates' | 'onlyMe' | 'connectors'>;
-
 export const writesShared = ({ onlyMe, updates, connectors }: ScheduledPlanPlaces): boolean => !onlyMe && (updates === undefined ? !!connectors?.length : updates !== '');
 
 /** It reads what others wrote. Not stated, with a connector: it may. */

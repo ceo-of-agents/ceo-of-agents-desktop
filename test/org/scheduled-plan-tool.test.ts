@@ -53,11 +53,11 @@ afterEach(() => {
 });
 
 describe('the chats', () => {
-  function chats(planTask?: OrgSessionDeps['planTask']) {
+  function chats(planTask?: OrgSessionDeps['planTask'], permissionMode: Settings['permissionMode'] = 'default') {
     const registered: RegisterOptions[] = [];
     const org = new OrgSession('o1', hq, data, {
       claudePath: () => 'claude',
-      settings: () => ({ permissionMode: 'default', effort: 'medium', cosModel: 'opus' }) as Settings,
+      settings: () => ({ permissionMode, effort: 'medium', cosModel: 'opus' }) as Settings,
       broker: { register: (_key: string, o: RegisterOptions) => (registered.push(o), '{}'), unregister: () => undefined } as never,
       serverScript: 'server.js',
       nodePath: process.execPath,
@@ -68,7 +68,8 @@ describe('the chats', () => {
     const start = (threadId: string, agent: string | null) => {
       const args: string[] = (org as any).makeSession(threadId, null, agent).args; // eslint-disable-line @typescript-eslint/no-explicit-any
       const allowed = args.slice(args.indexOf('--allowedTools') + 1);
-      return { prompt: args[args.indexOf('--append-system-prompt') + 1], allowed: allowed.slice(0, allowed.findIndex((a) => a.startsWith('--'))), onPlan: registered.at(-1)!.onPlan };
+      const settings = JSON.parse(args[args.indexOf('--settings') + 1]) as { permissions?: { ask?: string[] } };
+      return { ask: settings.permissions?.ask, scheduledChat: registered.at(-1)!.scheduledChat, prompt: args[args.indexOf('--append-system-prompt') + 1], allowed: allowed.slice(0, allowed.findIndex((a) => a.startsWith('--'))), onPlan: registered.at(-1)!.onPlan };
     };
     const pending = (threadId: string, agent: string | null): boolean => (org as any).runPending(threadId, agent); // eslint-disable-line @typescript-eslint/no-explicit-any
     return { start, pending };
@@ -90,12 +91,21 @@ describe('the chats', () => {
     expect(pending('tab:1', 'max')).toBe(false);
   });
 
+  it('has every chat ask about RemoteTrigger, and the broker knows whose chat it is', () => {
+    for (const permissionMode of ['default', 'auto', 'acceptEdits'] as const) {
+      const { start } = chats(planTask, permissionMode);
+      expect([start('cos', null), start('tab:1', 'max')].map((c) => [c.scheduledChat, c.ask])).toEqual([['cos', ['RemoteTrigger']], ['department', ['RemoteTrigger']]]);
+    }
+  });
+
   it('changes nothing while creating is off', () => {
     const { start } = chats();
     for (const chat of [start('cos', null), start('tab:1', 'max')]) {
       expect(chat.onPlan).toBeUndefined();
       expect(chat.allowed).not.toContain(TOOL);
       expect(chat.prompt).toBe(APP_SESSION_PROMPT);
+      expect(chat.scheduledChat).toBeUndefined();
+      expect(chat.ask).toEqual(['RemoteTrigger']);
     }
   });
 });

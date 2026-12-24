@@ -988,6 +988,8 @@ export class OrgSession {
       cwd: this.hqPath,
       // The chief of staff's chat only.
       onPlan: agent === null ? this.deps.planTask : undefined,
+      // While creating is on, no chat of the org creates a scheduled task by itself.
+      scheduledChat: this.deps.planTask ? (agent === null ? 'cos' : 'department') : undefined,
     });
     const run = this.runFor(agent, threadId);
     const { forbidden, problems, locked, keptOut, toolsLock, skills, ...rules } = this.ruleDetail(agent);

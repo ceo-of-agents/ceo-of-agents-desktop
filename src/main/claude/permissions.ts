@@ -94,6 +94,11 @@ export interface RegisterOptions {
    * shown as one and nothing is remembered. The input is untrusted.
    */
   onPlan?: (input: unknown) => Promise<{ ok: boolean; message: string }>;
+  /**
+   * A chat of an org registered while creating a scheduled task is on, and whose it is: a `RemoteTrigger` call that could
+   * create one is denied at once, as it would go round the summary card and the trial (see `TASK_ACTIONS`).
+   */
+  scheduledChat?: 'cos' | 'department';
 }
 
 export interface BrokerRequest {
@@ -115,6 +120,13 @@ const QUESTION_DENY_MESSAGE = 'The user chose not to answer the questions.';
 const POLICY_DENY_MESSAGE = 'The app did not ask for this call.';
 const PLAN_REFUSED_MESSAGE = 'This chat cannot prepare a scheduled task.';
 const PLAN_FAILED_MESSAGE = 'The app could not prepare the task. Nothing was created.';
+/** The `RemoteTrigger` actions such a chat may still ask for. Anything else, `create` included, is denied. */
+const TASK_ACTIONS: readonly unknown[] = ['list', 'get', 'update', 'run', 'list_runs', 'get_run_log'];
+const NO_CREATE = 'This app does not allow RemoteTrigger to create a scheduled task. Nothing was created.';
+const NO_CREATE_MESSAGE = {
+  cos: `${NO_CREATE} Use ${PLAN_TOOL}: the user creates it from its card.`,
+  department: `${NO_CREATE} Scheduled tasks are prepared in the chief of staff's chat: send the user there.`,
+};
 const CANCEL_MESSAGE = 'The app cancelled this request to apply new settings. Ask again if it is still needed.';
 
 export interface BrokerOptions {
@@ -125,7 +137,7 @@ export interface BrokerOptions {
 export class PermissionBroker extends EventEmitter {
   private server: net.Server | null = null;
   private socketPath = '';
-  private threads = new Map<string, { token: string; cwd: string; noRule: boolean; decide?: RegisterOptions['decide']; onPlan?: RegisterOptions['onPlan'] }>();
+  private threads = new Map<string, { token: string; cwd: string; noRule: boolean; decide?: RegisterOptions['decide']; onPlan?: RegisterOptions['onPlan']; scheduledChat?: RegisterOptions['scheduledChat'] }>();
   private tokens = new Map<string, string>(); // token -> threadKey
   /** Requests approved with "Always allow" in this run, by cwd. Only an exact repeat (same tool, deep-equal input) skips the prompt. */
   private approved = new Map<string, Array<{ toolName: string; input: unknown; rule: string }>>();
@@ -163,7 +175,7 @@ export class PermissionBroker extends EventEmitter {
     const old = this.threads.get(threadKey);
     if (old) this.tokens.delete(old.token);
     const token = randomBytes(24).toString('hex');
-    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule, decide: opts.decide, onPlan: opts.onPlan });
+    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule, decide: opts.decide, onPlan: opts.onPlan, scheduledChat: opts.scheduledChat });
     this.tokens.set(token, threadKey);
     return JSON.stringify({
       mcpServers: {
@@ -369,6 +381,11 @@ export class PermissionBroker extends EventEmitter {
         // denied
       }
       reply(verdict === 'allow' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: POLICY_DENY_MESSAGE });
+      return;
+    }
+    // Before the card and the remembered approvals.
+    if (thread.scheduledChat && toolName === REMOTE_TRIGGER && !TASK_ACTIONS.includes(asObj(input).action)) {
+      reply({ behavior: 'deny', message: NO_CREATE_MESSAGE[thread.scheduledChat] });
       return;
     }
     // Claude Code only asks for what its own rules do not allow. The one thing allowed here without a prompt is an
