@@ -288,6 +288,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     // Run A starts a fake claude through the tracked spawner and "crashes": nothing stops the child.
     const ledgerA = new ProcessLedger({ file, appPid: 111, appAlive: () => false }); // the fake app pids are never looked up on the host
     const spawner = trackedSpawner(ledgerA, (_cmd, args, opts) => spawn(process.execPath, [FAKE_ORG, ...args], opts), { orgId: 'o1', hqPath: hq });
+    const spawnedAt = Date.now(); // taken here: the lookup below can itself take many seconds
     const child = spawner('claude', ['-p', '--permission-prompt-tool', 'mcp__coa__permission_prompt'], { cwd: hq, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
     const pid = child.pid!;
     spawned.push(pid);
@@ -300,7 +301,7 @@ describe('a crash leaves a child that the next run finds and stops', () => {
     const found = await ledgerB.findLeftovers([{ id: 'o1', path: hq }, { id: 'o2', path: other }]);
     expect(found.get('o1')?.map((l) => l.pid)).toEqual([pid]);
     expect(found.has('o2')).toBe(false);
-    expect(Math.abs(found.get('o1')![0].startedAt - Date.now())).toBeLessThan(15_000);
+    expect(Math.abs(found.get('o1')![0].startedAt - spawnedAt)).toBeLessThan(15_000);
 
     expect(await ledgerB.stopLeftover('o1', pid, [{ id: 'o1', path: hq }])).toBe(true);
     await waitFor(() => !alive(pid));

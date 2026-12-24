@@ -56,17 +56,18 @@ const options = (mode: string) => ({
 });
 
 /** What it answered, or that it had not after `LIMIT_MS`. */
-async function inTime<T>(run: Promise<T>): Promise<T | 'not settled'> {
+async function inTime<T>(mode: string, run: Promise<T>): Promise<T | 'not settled'> {
   running = run;
   const answer = await Promise.race([run, sleep(LIMIT_MS).then(() => 'not settled' as const)]);
-  // Still there: it held the output all along.
-  expect(alive(held()!)).toBe(true);
+  // Still there: it held the output all along. Not checked for 'early' on Windows: the app stops the fake while it is
+  // alive, and that ends its whole tree (`taskkill /T`), the held process included.
+  if (mode !== 'early' || process.platform !== 'win32') expect(alive(held()!)).toBe(true);
   return answer;
 }
 
-const call = (mode: string) => inTime(runScheduledCall({ ...options(mode), model: 'haiku' }, { action: 'list' }));
+const call = (mode: string) => inTime(mode, runScheduledCall({ ...options(mode), model: 'haiku' }, { action: 'list' }));
 const trial = (mode: string) =>
-  inTime(runTrial(options(mode), { subject: { instructions: 'Do it', scope: { connectors: [], others: [], repository: null }, account: 'a' }, hq: null }, new AbortController().signal));
+  inTime(mode, runTrial(options(mode), { subject: { instructions: 'Do it', scope: { connectors: [], others: [], repository: null }, account: 'a' }, hq: null }, new AbortController().signal));
 
 const READ = { ok: true, raw: 'HTTP 200\n{"data":[]}' };
 const PASSED = { status: 'passed', report: { read: ['2 notes'], would: ['a line on the page'], unsure: [], refused: [] } };

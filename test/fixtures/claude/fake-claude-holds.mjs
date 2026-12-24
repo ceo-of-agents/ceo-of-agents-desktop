@@ -3,6 +3,7 @@
 // "none" (no result). HOLD_PID: the file that gets the id of the process left behind.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 
 const mode = process.env.HOLD_MODE;
 const trial = process.argv.includes('--input-format');
@@ -16,7 +17,8 @@ const lines = trial
 
 process.stdin.once('data', () => {
   // Detached: out of reach of the signal to the group, and on Windows it would die with this process otherwise.
-  const held = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true });
+  // Its cwd is elsewhere: it holds only the output, as Windows does not remove a folder a process works in.
+  const held = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { cwd: path.dirname(process.execPath), stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true });
   held.unref();
   fs.writeFileSync(process.env.HOLD_PID, String(held.pid));
   if (mode === 'none') process.exit(0);
