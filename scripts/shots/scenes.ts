@@ -3226,7 +3226,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
     { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
   ];
-  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, ...patch });
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch });
   const italian = [
     own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
     own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),

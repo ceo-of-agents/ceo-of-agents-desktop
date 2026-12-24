@@ -2,6 +2,7 @@
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
+import type { ScheduledLateCreation } from './scheduled-plan';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -192,6 +193,8 @@ export interface ScheduledViewData {
   recordUnread: boolean;
   /** Resume and a new time are possible: the org is open and the section is on. Pause and delete do not need it. */
   canChange: boolean;
+  /** Attempts to create a task that ended after the press and have to be told (empty while creating is off). */
+  late: ScheduledLateCreation[];
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
@@ -219,6 +222,8 @@ export interface ScheduledTaskView {
   stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
   /** The record's text, only when it is the approved one (or the app never approved this task). */
   instructions?: string;
+  /** The text asked for, without the app's rules: what "Schedule again" starts from. */
+  what?: string;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;

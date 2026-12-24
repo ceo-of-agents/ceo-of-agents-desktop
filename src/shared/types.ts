@@ -1244,6 +1244,8 @@ export interface CoaApi {
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
   /** Forgets a plan that will not be created. */
   discardScheduledPlan(orgId: OrgId, planId: string): Promise<void>;
+  /** Forgets a late switch-off that was told (`ScheduledViewData.late`); only one with state `off`. False when nothing was removed. */
+  dismissScheduledCreation(orgId: OrgId, key: string): Promise<boolean>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
   dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */

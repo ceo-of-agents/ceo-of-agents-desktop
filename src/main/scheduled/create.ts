@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
 import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { planInputOf, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { planInputOf, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -14,7 +14,7 @@ import type { ClaudeAccount } from '../skills/account';
 import { RUN_READ_WAIT_MS, runAtText } from './act';
 import { isHidden } from './actions-store';
 import { elsewhere } from './approved';
-import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
+import { creationsFile, lateOf, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
 import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected } from './plan';
 import type { Context } from './readings';
@@ -287,22 +287,43 @@ const expectedFrom = ({ nameHash, instructionsHash, cron, once, blockedTools }: 
   blockedTools,
 });
 
+export interface Settled {
+  /** A task joined the org. */
+  joined: boolean;
+  /** The attempts newly to be told to the user, or told otherwise than before. */
+  late: ScheduledLateCreation[];
+}
+
 /**
  * Ends what was left open for this account: a task found as asked joins the org, one that was never read as asked and is not
- * is switched off. With no attempt nothing is asked of anyone. True when a task joined the org.
+ * is switched off and kept to be told. With no attempt left to end, nothing is asked of anyone.
  */
-export async function settleCreations(h: CreateHost, orgId: string): Promise<boolean> {
+export async function settleCreations(h: CreateHost, orgId: string): Promise<Settled> {
   const file = creationsFile(h.dataDir, orgId);
-  const attempts = [...readCreations(file).values()];
-  if (attempts.length === 0) return false;
+  const settled: Settled = { joined: false, late: [] };
+  const attempts = [...readCreations(file).values()].filter((a) => a.late !== 'off');
+  if (attempts.length === 0) return settled;
   const account = await h.account();
   const email = emailOf(account);
-  if (email === null) return false;
+  if (email === null) return settled;
   const mark = markOf(email);
-  let joined = false;
   for (const attempt of attempts.filter((a) => a.account === mark)) {
     const drop = (): boolean => putCreation(file, attempt.id, undefined);
-    if (h.now().getTime() - Date.parse(attempt.at) > CREATION_KEPT_MS) {
+    /** Keeps the attempt with what came of switching its task off. */
+    const tell = (task: ScheduledTask, state: 'off' | 'on', unasked: boolean): void => {
+      const next: Creation = {
+        ...attempt,
+        taskId: task.id,
+        late: state,
+        ...(task.name === undefined ? {} : { lateName: task.name }),
+        ...(unasked || attempt.unasked ? { unasked: true } : {}),
+      };
+      putCreation(file, attempt.id, next);
+      const told = lateOf(next)!;
+      if (!isDeepStrictEqual(told, lateOf(attempt))) settled.late.push(told);
+    };
+    // One whose task may still be on is never given up for its age.
+    if (!attempt.late && h.now().getTime() - Date.parse(attempt.at) > CREATION_KEPT_MS) {
       drop();
       continue;
     }
@@ -323,17 +344,20 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<boo
       if (read.reason === 'notFound') drop();
     } else if (asExpected(task, expectedFrom(attempt), attempt)) {
       if (h.record(orgId, { owner: attempt.owner, task, account, mark, stated: statedDefaults() })) {
-        joined = true;
+        settled.joined = true;
         drop();
       } else putCreation(file, attempt.id, { ...attempt, taskId: id, verified: true });
-    } else if (attempt.verified || task.enabled === false) {
-      // Right once and changed since, or off already.
+    } else if (attempt.verified) {
+      // Right once and changed since.
       drop();
+    } else if (task.enabled === false) {
+      tell(task, 'off', false);
     } else {
       const off = await switchOff(h, orgId, id, account);
+      // With another account signed in nothing confirms it: it may still be on.
+      tell(task, off.state === 'off' ? 'off' : 'on', off.unasked);
       if (off.state === 'changed') break;
-      if (off.state === 'off') drop();
     }
   }
-  return joined;
+  return settled;
 }

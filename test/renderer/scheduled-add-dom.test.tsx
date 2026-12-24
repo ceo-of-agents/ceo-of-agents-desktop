@@ -39,7 +39,7 @@ const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
   otherOrgs: [],
   otherAccount: false,
   canAdd: true,
-  recordUnread: false,
+  recordUnread: false, late: [],
   canChange: true,
   ...patch,
 });

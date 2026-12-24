@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
-import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { MAX_PLAN_WHAT, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -44,7 +44,9 @@ import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
-import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
+import { createTask, planTask, settleCreations, type CreateHost, type Plans, type Settled } from './create';
+import { creationsFile, lateOf, putCreation, readCreations } from './creations-store';
+import { whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import { problemsOf } from './problems';
@@ -383,8 +385,9 @@ export class ScheduledTasks {
     if (running) return running;
     const work = async () => {
       const view = await this.section(orgId, opts.force === true);
-      // What was settled is in the org now: shown from what is held.
-      return (await this.settle(orgId)) ? this.stored(orgId) : view;
+      // What was settled is in the org now, or to be told (or one the view told is over): shown from what is held.
+      const { joined, late } = await this.settle(orgId);
+      return joined || late.length > 0 || view.late.length > 0 ? this.stored(orgId) : view;
     };
     const next = this.queued(orgId, work).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
@@ -673,7 +676,26 @@ export class ScheduledTasks {
       canAdd: whole && org !== null && !org.closed,
       recordUnread: !whole,
       canChange: this.canChange(orgId),
+      late: this.lateCreations(orgId, mark),
     };
+  }
+
+  /** The attempts to tell the user: of the account signed in, or all of them while that is not known. */
+  private lateCreations(orgId: string, mark: string | undefined): ScheduledLateCreation[] {
+    if (!this.creates) return [];
+    return [...readCreations(creationsFile(this.deps.dataDir, orgId)).values()]
+      .filter((a) => mark === undefined || a.account === mark)
+      .map(lateOf)
+      .filter((late) => late !== null);
+  }
+
+  /** Forgets an attempt whose task is off and was told. One that may still be on stays. */
+  dismissLateCreation(orgId: string, key: string): boolean {
+    const file = creationsFile(this.deps.dataDir, orgId);
+    if (!this.creates || readCreations(file).get(key)?.late !== 'off') return false;
+    // Its plan goes with it: with no attempt written down it could be sent again.
+    this.plans.delete(key);
+    return putCreation(file, key, undefined);
   }
 
   /** One of the org's tasks against what was approved. A process runs only when the instructions read last differ from it. */
@@ -696,6 +718,7 @@ export class ScheduledTasks {
     let row = other ? undefined : rows.get(id);
     const recordHash = record && fingerprint(record.instructions);
     const approvedText = record && (!approval || approval.textHash === recordHash) ? record.instructions : undefined;
+    const what = approvedText === undefined ? undefined : whatOf(approvedText);
     const comparable = !!(row && !row.gone && sameAccount && (approval || record));
     let shown: string | null = null;
     if (comparable && row && (approval ? row.instructionsHash !== approval.instructionsHash : row.textHash !== recordHash)) {
@@ -727,6 +750,7 @@ export class ScheduledTasks {
         approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
         stated,
         ...(approvedText === undefined ? {} : { instructions: approvedText }),
+        ...(what && what.length <= MAX_PLAN_WHAT ? { what } : {}),
         matches,
         ...(change ? { change: { token, ...change } } : {}),
       },
@@ -985,14 +1009,15 @@ export class ScheduledTasks {
     return next;
   }
 
-  /** Ends the attempts of creating that were left open. True when a task joined the org. */
-  private async settle(orgId: string): Promise<boolean> {
-    if (!this.creates) return false;
+  /** Ends the attempts of creating that were left open. */
+  private async settle(orgId: string): Promise<Settled> {
+    const nothing: Settled = { joined: false, late: [] };
+    if (!this.creates) return nothing;
     try {
       return await settleCreations(this.createHost(), orgId);
     } catch {
       // the next opening tries again
-      return false;
+      return nothing;
     }
   }
 

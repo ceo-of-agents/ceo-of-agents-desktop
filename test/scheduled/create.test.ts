@@ -410,7 +410,7 @@ describe('what came of it', () => {
     on({});
     await make().openOrg('ACME');
     expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
-    expect(attempts()).toEqual([]);
+    expect(attempts()).toEqual([expect.objectContaining({ late: 'off' })]);
     expect(records()).toEqual([]);
   });
 
@@ -472,7 +472,7 @@ describe('the attempts left open', () => {
     await make().openSection('ACME');
     expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
     expect(records()).toEqual([]);
-    expect(attempts()).toEqual([]);
+    expect(attempts()).toEqual([expect.objectContaining({ late: 'off', lateName: 'Morning digest', taskId: 'trig_made1' })]);
   });
 
   it.each([
@@ -487,7 +487,112 @@ describe('the attempts left open', () => {
   });
 });
 
+describe('a task switched off after the press', () => {
+  /** An attempt left open: the task is on, not as asked, and the press could not switch it off. */
+  const leftOn = () => pressed({ create: { saves: { lock: null } }, update: { fail: true } });
+  const enabled = () => cloudNow().tasks.trig_made1.enabled;
+  const opened = () => make().openSection('ACME');
+  const off = (key: string) => ({ key, name: 'Morning digest', state: 'off' });
+  const later = () => void (time = new Date(time.getTime() + CREATION_KEPT_MS + 1));
+
+  it('is told by the opening that switches it off, and stays listed until dismissed, also past 30 days and restarts', async () => {
+    const { card } = await leftOn();
+    on({});
+    expect((await opened()).late).toEqual([off(card.planId)]);
+    expect(enabled()).toBe(false);
+    later();
+    fs.rmSync(callLog, { force: true });
+    const service = make();
+    await service.openOrg('ACME');
+    expect(calls()).toEqual([]);
+    expect(service.stored('ACME').late).toEqual([off(card.planId)]);
+    expect(service.dismissLateCreation('ACME', 'other')).toBe(false);
+    expect(service.dismissLateCreation('ACME', card.planId)).toBe(true);
+    expect(attempts()).toEqual([]);
+    expect(service.stored('ACME').late).toEqual([]);
+  });
+
+  it('is told when it is off already, with no change sent', async () => {
+    const { card } = await leftOn();
+    const now = cloudNow();
+    now.tasks.trig_made1.enabled = false;
+    fs.writeFileSync(cloud, JSON.stringify(now));
+    fs.rmSync(callLog, { force: true });
+    on({});
+    expect((await opened()).late).toEqual([off(card.planId)]);
+    expect(count('update')).toBe(0);
+  });
+
+  it('is told as maybe on while the change is not confirmed, never dropped for age, and switched off later', async () => {
+    const { card } = await leftOn();
+    const service = make();
+    expect((await service.openSection('ACME')).late).toEqual([{ ...off(card.planId), state: 'on' }]);
+    expect(service.dismissLateCreation('ACME', card.planId)).toBe(false);
+    later();
+    await make().openOrg('ACME');
+    expect(attempts()).toEqual([expect.objectContaining({ late: 'on' })]);
+    on({});
+    expect((await opened()).late).toEqual([off(card.planId)]);
+    expect(enabled()).toBe(false);
+  });
+
+  it('drops one maybe on that is not on Claude any more', async () => {
+    await leftOn();
+    await make().openOrg('ACME');
+    seed();
+    on({});
+    expect((await opened()).late).toEqual([]);
+    expect(attempts()).toEqual([]);
+  });
+
+  it('says a call the app did not ask for was tried', async () => {
+    const { card } = await leftOn();
+    on({ update: { second: true } });
+    expect((await opened()).late).toEqual([{ ...off(card.planId), unasked: true }]);
+  });
+
+  it.each([
+    ['', {}, undefined],
+    [', with the unasked call', { second: true }, true],
+  ])('is told as maybe on when the account changes during the change%s', async (_name, update, unasked) => {
+    const { card } = await leftOn();
+    fs.rmSync(callLog, { force: true });
+    on({ update });
+    const service = make({ account: () => Promise.resolve(count('update') > 0 ? BOB : ADA) });
+    await service.openOrg('ACME');
+    expect(attempts()).toEqual([expect.objectContaining({ id: card.planId, late: 'on' })]);
+    expect(attempts()[0].unasked).toBe(unasked);
+  });
+
+  it('is not shown to another account, is shown while the account is unknown, and not with creating off', async () => {
+    const { card } = await leftOn();
+    on({});
+    await opened();
+    account = BOB;
+    expect((await opened()).late).toEqual([]);
+    account = { signedOut: true, email: null };
+    expect((await opened()).late).toEqual([off(card.planId)]);
+    const closedOff = make({ createEnabled: false });
+    expect((await closedOff.openSection('ACME')).late).toEqual([]);
+    expect(closedOff.dismissLateCreation('ACME', card.planId)).toBe(false);
+  });
+
+  it('dismissed, its plan is never sent again', async () => {
+    const { service, card } = await leftOn();
+    on({});
+    await service.openOrg('ACME');
+    expect(service.dismissLateCreation('ACME', card.planId)).toBe(true);
+    expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'expired' });
+    expect(count('create')).toBe(1);
+  });
+});
+
 describe('after it is the org’s', () => {
+  it('gives the text asked for, to schedule it again', async () => {
+    const { service } = await pressed();
+    expect(await service.detail('ACME', 'trig_made1')).toMatchObject({ ok: true, detail: { what: WHAT } });
+  });
+
   it('a lock dropped on Claude is a change: it does not match, and cannot be run', async () => {
     const { service } = await pressed();
     const now = cloudNow();

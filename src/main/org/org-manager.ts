@@ -1039,6 +1039,10 @@ export class OrgManager {
     return this.scheduledFor(orgId).plan(orgId, input);
   }
 
+  dismissScheduledCreation(orgId: OrgId, key: string): boolean {
+    return this.scheduledFor(orgId).dismissLateCreation(orgId, key);
+  }
+
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult> {
     return this.acted(orgId, this.scheduledFor(orgId).create(orgId, input));
   }

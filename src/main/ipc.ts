@@ -375,6 +375,7 @@ export function registerIpc(d: IpcDeps): void {
   h('planScheduledTask', (orgId: unknown, input: unknown) => d.orgs.planScheduledTask(text(orgId), input));
   h('createScheduledTask', (orgId: unknown, input: unknown) => d.orgs.createScheduledTask(text(orgId), { planId: field(input, 'planId') }));
   h('discardScheduledPlan', (orgId: unknown, planId: unknown) => d.orgs.discardScheduledPlan(text(orgId), text(planId)));
+  h('dismissScheduledCreation', (orgId: unknown, key: unknown) => d.orgs.dismissScheduledCreation(text(orgId), text(key)));
   h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {

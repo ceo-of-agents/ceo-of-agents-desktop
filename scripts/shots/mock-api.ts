@@ -43,7 +43,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
   });
 
   const scheduledOf = (orgId: string) =>
-    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false };
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false };
 
   const api: MockApi = {
     emit: (event) => {
@@ -136,6 +136,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     planScheduledTask: () => Promise.resolve({ ok: false as const, error: 'off' as const }),
     createScheduledTask: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
     discardScheduledPlan: done,
+    dismissScheduledCreation: () => Promise.resolve(true),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

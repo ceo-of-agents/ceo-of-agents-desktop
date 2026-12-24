@@ -62,6 +62,17 @@ export type ScheduledPlanBlock =
   /** Who is signed in is not known. */
   | 'unknownAccount';
 
+/** A task of an attempt left open, switched off (or not confirmed so) when the org or the section was opened later. */
+export interface ScheduledLateCreation {
+  /** The plan's id. */
+  key: string;
+  name?: string;
+  /** `on`: the switch-off is not confirmed; it is tried again at each opening. */
+  state: 'off' | 'on';
+  /** A call the app did not ask for was tried while switching it off. */
+  unasked?: true;
+}
+
 /** A plan as shown: what will be on Claude, derived from the request itself. */
 export interface ScheduledPlanCard {
   planId: string;
