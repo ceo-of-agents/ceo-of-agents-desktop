@@ -459,9 +459,7 @@ export class ScheduledTasks {
       const session = sameRun(runs, last)?.session;
       const near = (h: ReportRun) => Math.abs(Date.parse(h.startedAt ?? '') - Date.parse(last.startedAt!)) <= NEAR_RUN_MS;
       if (held.some((h) => h.session === session || near(h))) return false;
-      const key = `${orgId}
-${id}
-${last.startedAt}`;
+      const key = `${orgId}\n${id}\n${last.startedAt}`;
       if (this.looked.has(key)) return false;
       this.looked.add(key);
     }
