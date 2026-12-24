@@ -43,7 +43,7 @@ export const actionErrorText = (reason: ScheduledActionError): string =>
 export const runningText = (readAt: string): string => t('scheduled.runAgain.warnRunning', { time: readTime(readAt, new Date()) });
 
 /** The words of a refusal that speak of what "Run now" did not do. */
-const RUN_ERRORS: ScheduledActionError[] = ['changed', 'notComparable', 'writeFailed'];
+const RUN_ERRORS: ScheduledActionError[] = ['readFailed', 'changed', 'notComparable', 'writeFailed'];
 
 export type TaskNotice = { name: string } & (
   /** `run`: of "Run now". */

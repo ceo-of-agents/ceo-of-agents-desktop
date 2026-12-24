@@ -710,13 +710,14 @@ describe('Run now', () => {
   });
 
   it.each([
-    ['notStarted', 'The task did not start and nothing was changed.'],
+    ['notStarted', 'The task was not started, and nothing was changed. Try again.'],
+    ['readFailed', 'We could not check the task on Claude, so it was not started. Try again.'],
     ['oneTime', 'Only a repeating task can be run from here, so nothing was started.'],
-    ['paused', 'This task is not on, so it was not started.'],
+    ['paused', 'This task is not on, so it was not started. Resume it first.'],
     ['switchedOn', 'This task was deleted here and then switched on again on Claude, so it was not started.'],
-    ['changed', 'This task is not as you approved it, so it was not started.'],
+    ['changed', 'This task is not as you approved it, so it was not started. Check what changed first.'],
     ['notComparable', 'We could not compare this task with what you approved, so it was not started.'],
-    ['writeFailed', 'We could not save this in the app, so the task was not started.'],
+    ['writeFailed', 'We could not save this in the app, so the task was not started. Try again.'],
   ] as const)('says why on %s', async (reason, text) => {
     runScheduledTask.mockResolvedValue(no(reason));
     await open();
@@ -827,8 +828,8 @@ describe('a task deleted from a problem card', () => {
 });
 
 describe('what Claude did beside what was asked', () => {
-  const UNASKED = 'Claude tried something the app did not ask for. Check your tasks on Claude.';
-  const ALTERED = 'Claude changed more than the app asked. Check the task on Claude.';
+  const UNASKED = 'Claude tried something the app did not ask for, and one of your tasks may have changed. Check your tasks on Claude.';
+  const ALTERED = 'Something you did not ask for may also have changed in this task. Check on Claude whether it is on, and its time, instructions and connectors.';
   const alarm = () => all('.ds-banner--danger').map((b) => b.textContent);
   const mount = async () => {
     await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
@@ -917,7 +918,8 @@ describe('an action started from the row menu', () => {
     ['Pause', pauseScheduledTask, 'unconfirmed', UNCONFIRMED],
     ['Pause', pauseScheduledTask, 'writeFailed', 'We could not save this in the app. Check the task on Claude.'],
     ['Run now', runScheduledTask, 'unconfirmed', RUN_UNCONFIRMED],
-    ['Run now', runScheduledTask, 'notStarted', 'The task'],
+    ['Run now', runScheduledTask, 'readFailed', 'We could not check the task on Claude, so it was not started. Try again.'],
+    ['Run now', runScheduledTask, 'notStarted', 'The task was not started, and nothing was changed. Try again.'],
   ] as const)('%s not done (%s %s): the row is free again and the message comes into view', async (label, mock, reason, text) => {
     const answer = held(mock);
     await open();

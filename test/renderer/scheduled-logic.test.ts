@@ -188,7 +188,7 @@ describe('the state to show', () => {
   });
 
   it('says that a list with pages left unread may not be complete, and never that it is empty', () => {
-    expect(state({ reason: 'morePages' })).toMatchObject({ kind: 'list', notices: ['This list may not be complete.'] });
+    expect(state({ reason: 'morePages' })).toMatchObject({ kind: 'list', notices: ['We could not read all the tasks on your account. Some that are not part of this org may be missing from this list.'] });
   });
 
   it('after a failed reading keeps the old rows, says when, and shows no next run', () => {

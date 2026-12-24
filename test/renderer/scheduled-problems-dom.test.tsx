@@ -355,6 +355,13 @@ describe('"Run again" on a failed run', () => {
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
+  it('a task that could not be read before the run says it was not started', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'readFailed', running: false });
+    panel([failed]);
+    await go(again());
+    expect(cardOf('Task a').textContent).toContain('We could not check the task on Claude, so it was not started. Try again.');
+  });
+
   it('a run in progress is told as a text, with nothing to answer', async () => {
     run.mockResolvedValue({ ok: false, reason: 'running', running: true, inProgress: { startedAt: '2027-03-01T06:00:00Z', readAt: new Date().toISOString() } });
     panel([failed]);
@@ -368,9 +375,9 @@ describe('"Run again" on a failed run', () => {
     run.mockResolvedValue({ ok: false, reason: 'notStarted', running: false });
     panel([failed]);
     await go(again());
-    expect(cardOf('Task a').textContent).toContain('The task did not start');
+    expect(cardOf('Task a').textContent).toContain('The task was not started');
     panel([{ ...failed, key: 'failed-2' }]);
-    expect(cardOf('Task a').textContent).not.toContain('The task did not start');
+    expect(cardOf('Task a').textContent).not.toContain('The task was not started');
     act(() => again().click());
     expect(run).toHaveBeenCalledTimes(1);
     act(() => void vi.advanceTimersByTime(SWITCH_GUARD_MS));
@@ -427,7 +434,7 @@ describe('a card whose action did more than asked', () => {
     await act(async () => void (await Promise.resolve()));
     panel([]);
     settle();
-    expect(cardOf('Task b').textContent).toContain('Claude changed more than the app asked. Check the task on Claude.');
+    expect(cardOf('Task b').textContent).toContain('Something you did not ask for may also have changed in this task. Check on Claude whether it is on, and its time, instructions and connectors.');
     expect(buttons(cardOf('Task b'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     press(button(cardOf('Task b'), 'Check on Claude'));
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
