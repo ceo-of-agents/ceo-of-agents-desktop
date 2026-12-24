@@ -3,6 +3,7 @@
 import { formatDayMonth, formatDayMonthTime, formatTime, formatWeekday } from '../shared/format';
 import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledTimeInfo, ScheduledViewData } from '../shared/scheduled';
 import type { ScheduleForm } from '../shared/scheduled-form';
+import type { ReportWord } from '../shared/scheduled-report';
 import { byClaude, hasEnded, LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, sameDay, time, timeless, whenText } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
@@ -47,7 +48,15 @@ export function whenLabel(task: ScheduledTaskFacts & { time?: ScheduledTimeInfo 
 
 export interface ResultMark {
   text: string;
-  tone: 'failed' | 'stopped' | 'unknown' | 'action';
+  tone: 'failed' | 'stopped' | 'unknown' | 'action' | 'fine';
+}
+
+/** The word a run's report gives it. Only a report gives one. */
+export function reportMark(word: ReportWord): ResultMark {
+  if (word === 'done') return { text: t('scheduled.result.done'), tone: 'fine' };
+  if (word === 'nothing') return { text: t('scheduled.result.nothing'), tone: 'fine' };
+  if (word === 'check') return { text: t('scheduled.result.check'), tone: 'action' };
+  return { text: t('scheduled.result.failed'), tone: 'failed' };
 }
 
 /** A task that is on had at least two planned times since its last run. The zone of the expression is not established: the smaller count holds. */
@@ -69,14 +78,16 @@ export const readTime = (readAt: string, now: Date, locale: string = intlLocale(
   return sameDay(read, now) ? formatTime(read, locale) : formatDayMonthTime(read, locale);
 };
 
-/** What the last run gave, without its report; null when there is nothing to say. */
+/** What the last run gave; null when there is nothing to say. */
 export function resultOf(task: ScheduledTaskFacts & { readAt: string | null; switchedOn?: true }, now: Date, locale: string = intlLocale()): ResultMark | null {
   // A deleted task that is on again says that, in place of its last result.
   if (task.switchedOn) return { text: t('scheduled.result.switchedOn'), tone: 'action' };
   const mark = lastResult(task, now, locale);
-  if (mark?.tone !== 'failed' && laterRunsMissing(task, now)) return { text: staleText(task, now, locale), tone: 'unknown' };
+  if (mark?.tone !== 'failed' && mark?.tone !== 'action' && laterRunsMissing(task, now)) return { text: staleText(task, now, locale), tone: 'unknown' };
   return mark;
 }
+
+const notKnown = (): ResultMark => ({ text: t('scheduled.connector.unknown'), tone: 'unknown' });
 
 function lastResult(task: ScheduledTaskFacts & { readAt: string | null }, now: Date, locale: string): ResultMark | null {
   const unconfirmed: ResultMark = { text: t('scheduled.result.unconfirmed'), tone: 'unknown' };
@@ -86,18 +97,21 @@ function lastResult(task: ScheduledTaskFacts & { readAt: string | null }, now: D
     return due ? unconfirmed : null;
   }
   switch (outcomeOf(task.lastRun.status)) {
-    case 'finished':
-      return { text: t('scheduled.result.finished'), tone: 'unknown' };
+    case 'finished': {
+      const word = task.lastRun.report?.word;
+      return word ? reportMark(word) : { text: t('scheduled.result.finished'), tone: 'unknown' };
+    }
     case 'failed':
       return { text: t('scheduled.result.failed'), tone: 'failed' };
     case 'stopped':
       return { text: t('scheduled.result.stopped'), tone: 'stopped' };
     case 'running': {
-      if (task.readAt === null) return unconfirmed;
+      if (task.readAt === null) return task.lastRun.session ? notKnown() : unconfirmed;
       return { text: t('scheduled.result.wasRunning', { time: readTime(task.readAt, now, locale) }), tone: 'unknown' };
     }
     default:
-      return unconfirmed;
+      // A run that has a session exists: only its state is not known.
+      return task.lastRun.session ? notKnown() : unconfirmed;
   }
 }
 

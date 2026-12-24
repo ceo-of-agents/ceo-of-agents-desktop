@@ -3,6 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
+import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
@@ -3318,6 +3319,19 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     detail('scheduled-detail-unsaid', view({}, { connectors: undefined, repositories: undefined, cron: undefined, once: undefined }), [], 1500),
     detail('scheduled-detail-words', view({}, { time: { form: null, blocked: null }, cron: '*/20 * * * *', connectors: ['Chat', 'Pages'], repositories: ['acme/handbook'] }), [], 1600),
   ];
+  // What a run reported: a report, a quoted final message that was cut, and one that could not be read.
+  const sample = 'https://claude.ai/code/session_sample';
+  const reportRun = (held: HeldReport, word: ReportWord | null = null) => view({ runs: [{ ...run(10, 8), url: sample, session: 'cse_sample', report: { word, held } }, run(9, 8)] });
+  const report: HeldReport = {
+    kind: 'report',
+    report: { outcome: 'done', read: 14, period: { from: '2027-03-09', to: '2027-03-10T08:00' }, changed: 2, skipped: 1, unsure: 1, marker: '2027-03-10T07:58', where: 'https://example.com/pages/decisions', proposes: 'Close the two questions answered last week.', summary: 'Added two decisions to the page.' },
+  };
+  const openReport: Step[] = [{ click: { selector: '.ds-run__toggle' } }, { waitFor: '.ds-run.is-open' }];
+  const reportScenes: Scene[] = [
+    detail('scheduled-report', reportRun(report, 'check'), openReport, 1600),
+    detail('scheduled-report-quote', reportRun({ kind: 'quote', text: 'I read the channel and added two lines to the page. One message was not clear, so I left it out and', cut: true }), openReport, 1600),
+    detail('scheduled-report-unread', reportRun({ kind: 'unread' }), [], 1500),
+  ];
   // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
   const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
   const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };
@@ -3367,7 +3381,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   return [
     ...savingScenes,
     ...actionScenes,
-    ...runScenes,
+    ...reportScenes, ...runScenes,
     scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
     problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),

@@ -4,18 +4,21 @@ import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../sh
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
-import { intlLocale, t } from '../shared/strings';
-import { wordsOf } from './scheduled-logic';
+import type { HeldReport, RunReport } from '../shared/scheduled-report';
+import { intlLocale, t, tn } from '../shared/strings';
+import { reportMark, wordsOf, type ResultMark } from './scheduled-logic';
 
 export interface RunLine {
   id: string;
   when: string;
-  tone: 'failed' | 'stopped' | 'unknown';
+  tone: ResultMark['tone'];
   label: string;
   /** Set for a run that is not confirmed: it says so and sends to Claude. */
   note?: string;
   /** Claude's page of the run. */
   url?: string;
+  /** What its final message gave: the run's own text. */
+  held?: HeldReport;
 }
 
 /** Day and time, with the year when it is not this one. */
@@ -45,25 +48,29 @@ const unconfirmed = (id: string, at: Date, now: Date, locale: string): RunLine =
 
 function runLine(run: ScheduledRun, readAt: string | null, now: Date, locale: string): RunLine {
   const at = new Date(time(run.startedAt));
-  const id = run.startedAt!;
+  const id = run.session ?? run.startedAt!;
   const line = (tone: RunLine['tone'], label: string): RunLine => {
     const url = claudeLink(run.url);
-    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}) };
+    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}), ...(run.report ? { held: run.report.held } : {}) };
   };
+  // A run that has a session exists: only its state is not known.
+  const unsaid = () => (run.session === undefined ? unconfirmed(id, at, now, locale) : line('unknown', t('scheduled.connector.unknown')));
   switch (outcomeOf(run.status)) {
-    case 'finished':
-      return line('unknown', t('scheduled.result.finished'));
+    case 'finished': {
+      const mark = run.report?.word ? reportMark(run.report.word) : null;
+      return mark ? line(mark.tone, mark.text) : line('unknown', t('scheduled.result.finished'));
+    }
     case 'failed':
       return line('failed', t('scheduled.result.failed'));
     case 'stopped':
       return line('stopped', t('scheduled.result.stopped'));
     case 'running': {
-      if (readAt === null) return unconfirmed(id, at, now, locale);
+      if (readAt === null) return unsaid();
       const read = new Date(readAt);
       return line('unknown', t('scheduled.result.wasRunning', { time: sameDay(read, now) ? formatTime(read, locale) : dayTime(read, now, locale) }));
     }
     default:
-      return unconfirmed(id, at, now, locale);
+      return unsaid();
   }
 }
 
@@ -75,6 +82,41 @@ export function runLines({ task, runs }: ScheduledTaskView, now: Date, locale: s
   const fired = task.enabled === true || task.endedReason === 'run_once_fired';
   const missed = fired && passed(task.once) ? task.once : task.enabled === true && passed(task.nextRun) ? task.nextRun : undefined;
   return missed === undefined ? [] : [unconfirmed(missed, new Date(time(missed)), now, locale)];
+}
+
+// ---------- what a run reported ----------
+
+/** A date, or a date and time, as the report writes it. With no zone it is read as local. */
+function reportDate(text: string, now: Date, locale: string): string {
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+  if (day) return formatDate(new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])), locale);
+  const at = new Date(text);
+  // The format lets through seconds and zones no clock has: those are shown as written.
+  return Number.isNaN(at.getTime()) ? text : dayTime(at, now, locale);
+}
+
+export interface ReportedSection {
+  id: 'read' | 'changed' | 'left' | 'unsure' | 'asks';
+  label: string;
+  items: { id: string; text: string }[];
+  emptyLabel?: string;
+}
+
+/** The counts and lines of a report, all plain text: the place changed is written out, never a link. */
+export function reportSections(report: RunReport, now: Date, locale: string = intlLocale()): ReportedSection[] {
+  const section = (id: ReportedSection['id'], label: string, ...texts: (string | null)[]): ReportedSection => ({
+    id,
+    label,
+    items: texts.filter((x): x is string => x !== null).map((text, i) => ({ id: String(i), text })),
+  });
+  const { read, period, changed, skipped, unsure, where, proposes } = report;
+  return [
+    section('read', t('scheduled.runs.read'), tn('scheduled.report.readFrom', read, { from: reportDate(period.from, now, locale), to: reportDate(period.to, now, locale) })),
+    ...(changed > 0 ? [section('changed', t('scheduled.runs.changed'), tn('scheduled.report.changes', changed), where)] : []),
+    ...(skipped > 0 ? [section('left', t('scheduled.runs.left'), tn('scheduled.report.items', skipped))] : []),
+    { ...section('unsure', t('scheduled.runs.unsure'), unsure > 0 ? tn('scheduled.report.items', unsure) : null), emptyLabel: t('scheduled.nothing') },
+    ...(proposes === null ? [] : [section('asks', t('scheduled.report.asks'), proposes)]),
+  ];
 }
 
 // ---------- what it does ----------
