@@ -121,7 +121,7 @@ export function ScheduledChooseOrg({ orgId, onClose, onChosen }: { orgId: OrgId;
       }
     >
       {state ? (
-        <p>{t(state === 'notOnGithub' ? 'scheduled.org.notOnGithub' : state === 'several' ? 'scheduled.org.several' : 'scheduled.connect.notSaved')}</p>
+        <p>{t(state === 'notOnGithub' ? 'scheduled.org.notOnGithub' : state === 'several' ? 'scheduled.org.several' : state === 'insideAnother' ? 'scheduled.org.insideAnother' : 'scheduled.connect.notSaved')}</p>
       ) : (
         <SkeletonGroup label={t('scheduled.loading')}>
           <Skeleton variant="line" width="70%" />

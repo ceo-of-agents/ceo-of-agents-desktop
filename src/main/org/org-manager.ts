@@ -24,7 +24,7 @@ import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addo
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
-import { remoteUrls } from '../git/git';
+import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
@@ -204,7 +204,7 @@ export class OrgManager {
       },
       orgs: () => this.registry.list().map((e) => e.id),
       orgName: (orgId) => this.orgName(orgId),
-      remoteUrls: (hq) => remoteUrls(hq),
+      remoteUrls: (hq) => readRemoteUrls(hq),
       connectorFacts: (orgId, owner) => {
         const hq = this.hqPathOf(orgId);
         const facts = hq === null ? null : readOrgFacts(hq);

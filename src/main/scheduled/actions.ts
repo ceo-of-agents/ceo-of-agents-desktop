@@ -24,6 +24,8 @@ export interface ActionHost {
   /** The org's kept rows of this account. */
   rows(orgId: string, context: Context, email: string): Map<string, StoredTask>;
   listed(): Iterable<ScheduledTaskSummary>;
+  /** Whether the choice to give the org's repository still holds; true with creating off. */
+  orgHeld(orgId: string, repositories: string[], mark: string): Promise<boolean>;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   update(orgId: string, id: string, body: UpdateBody): Promise<RunResult>;
   run(orgId: string, id: string): Promise<RunResult>;
@@ -123,6 +125,16 @@ async function change(h: ActionHost, t: Target, before: ScheduledTask | null, bo
 /** Why the task cannot be started again or moved. */
 const refused = (task: ScheduledTask, now: Date): ScheduledActionError | null => (byClaude(task) ? 'builtIn' : hasEnded(task, now) ? 'ended' : null);
 
+/** A task approved with the org's repository is started only while the choice to give it holds. */
+async function orgRefusal(h: ActionHost, t: Target): Promise<ScheduledActionError | null> {
+  const repositories = t.context.approvals.get(t.id)?.repositories;
+  if (t.record?.knows !== 'org' || !repositories?.length) return null;
+  if (!(await h.orgHeld(t.orgId, repositories, t.mark))) return 'changed';
+  // Asking took time.
+  if (!(await h.stillSame(t.account))) return 'account';
+  return h.org(t.orgId)?.closed ? 'closedOrg' : null;
+}
+
 export async function pause(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
@@ -149,6 +161,8 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   if (timeIsUp(before.task, h.now())) return fail('past', t.row);
   const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null }, t.context.actions.get(id)?.time);
   if (matches !== true) return fail(matches === false ? 'changed' : 'notComparable', t.row);
+  const shared = await orgRefusal(h, t);
+  if (shared) return fail(shared, t.row);
   const { after, alarm } = await change(h, t, before.task, { enabled: true });
   if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
   if (after.task.enabled !== true) return alarmed(fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row), alarm);
@@ -281,6 +295,8 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
   if (outcomeOf(newest?.status) === 'running' && (newest?.startedAt === undefined || newest.startedAt !== seenRunning)) {
     return { ok: false, reason: 'running', running: true, inProgress: { ...(newest?.startedAt === undefined ? {} : { startedAt: newest.startedAt }), readAt: before.row.readAt } };
   }
+  const shared = await orgRefusal(h, t);
+  if (shared) return fail(shared, t.row);
   const known = before.row.runs?.[0]?.startedAt ?? newest?.startedAt;
   const attempt: RunAttempt = { at: h.now().toISOString(), ...(known === undefined ? {} : { before: known }) };
   if (!note(t, { run: attempt })) return fail('writeFailed', t.row);

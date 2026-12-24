@@ -1,14 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- requests are bent on purpose here */
 // Creating a task in main: the plan, the lock, the one `create` per press, the reading back, and the attempts left open. The
 // tasks really made are counted by the fake. All data is invented.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { orgChoiceFile } from '../../src/main/scheduled/org-choice';
+import { writeOrgChoice, orgChoiceFile } from '../../src/main/scheduled/org-choice';
 import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
 import { createBody, expectedOf, NO_SCOPE, type PlanScope, type TrialSubject } from '../../src/main/scheduled/plan';
@@ -546,7 +546,7 @@ describe('a request with a scope', () => {
   });
 });
 
-describe('what is not offered yet', () => {
+describe('a plan for the whole org of an org that is not on GitHub', () => {
   it.each<[Partial<ScheduledPlanInput>, string[], object]>([
     [{ knows: 'org' }, ['orgNotOnGithub'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] }],
   ])('blocks a plan asking for %j', async (more, blocked, scope) => {
@@ -820,11 +820,14 @@ describe('the whole org', () => {
   const remoteUrls = vi.fn(() => Promise.resolve(urls));
   const visibility = vi.fn(() => Promise.resolve(seen));
   const unsynced = vi.fn(() => Promise.resolve<boolean | null>(true));
-  const org = { remoteUrls, visibility, unsynced };
+  let inside: boolean | null;
+  const insideAnother = vi.fn(() => Promise.resolve(inside));
+  const org = { remoteUrls, visibility, unsynced, insideAnother };
 
   beforeEach(() => {
     urls = ['git@github.com:example/notes.git'];
     seen = 'private';
+    inside = false;
     for (const f of [remoteUrls, visibility, unsynced]) f.mockClear();
   });
 
@@ -1195,6 +1198,182 @@ describe('the whole org', () => {
       await service.openSection('ACME');
       expect(count('update')).toBe(0);
       expect(cloudNow().tasks.trig_made1.enabled).toBe(true);
+    });
+  });
+
+  describe('remotes that cannot be read', () => {
+    const unread = { remoteUrls: () => Promise.resolve(null) };
+    const attached = () => existing({ id: 'trig_org', name: 'Reads the org', job_config: { ccr: { environment_id: 'env_1', session_context: { sources: SOURCES }, events: [{ data: { message: { content: 'Older text' } } }] } } });
+
+    it('does not take a task with a repository for one that has nothing to do with the org', async () => {
+      seed({ trig_org: attached() });
+      let readable = true;
+      const service = make({ ...org, remoteUrls: () => Promise.resolve(readable ? urls : null) });
+      await choose(service);
+      const read = await service.readForAdd('ACME', { id: 'trig_org' });
+      if (read.kind !== 'card') throw new Error(read.kind);
+      readable = false;
+      expect(await service.readForAdd('ACME', { id: 'trig_org' })).toEqual({ kind: 'refused', error: 'readFailed' });
+      expect(await service.add('ACME', { id: 'trig_org', token: read.card.token, owner: 'mkt' })).toEqual({ ok: false, error: 'readFailed' });
+      expect(records()).toEqual([]);
+    });
+
+    it('does not keep a change that may give it the org', async () => {
+      seed({ trig_org: existing({ id: 'trig_org', name: 'Reads the org' }) });
+      let readable = true;
+      const service = make({ ...org, remoteUrls: () => Promise.resolve(readable ? urls : null) });
+      const read = await service.readForAdd('ACME', { id: 'trig_org' });
+      if (read.kind !== 'card') throw new Error(read.kind);
+      expect(await service.add('ACME', { id: 'trig_org', token: read.card.token, owner: 'mkt' })).toEqual({ ok: true });
+      seed({ trig_org: attached() });
+      time = new Date(time.getTime() + 60_000);
+      await service.openSection('ACME', { force: true });
+      const view = await service.detail('ACME', 'trig_org');
+      if (!view.ok) throw new Error(view.reason);
+      readable = false;
+      expect(await service.keepChange('ACME', { id: 'trig_org', token: view.detail.change!.token! })).toEqual({ ok: false, error: 'readFailed' });
+    });
+
+    it('creates nothing', async () => {
+      expect((await planned(await ready({ ...org, ...unread }), ORG)).blocked).toEqual(['orgNotOnGithub']);
+    });
+  });
+
+  describe('an org inside a larger repository', () => {
+    it.each<[string, boolean | null, string, string]>([
+      ['is one', true, 'insideAnother', 'orgInsideAnother'],
+      ['may be one', null, 'notOnGithub', 'orgNotOnGithub'],
+    ])('is not attached when it %s', async (_name, is, state, block) => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      inside = is;
+      expect(await service.orgAccess('ACME')).toMatchObject({ state });
+      expect((await planned(service, ORG)).blocked).toEqual([block]);
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'scopeChanged' });
+      nothingSent();
+      seed({ trig_org: existing({ id: 'trig_org', job_config: { ccr: { environment_id: 'env_1', session_context: { sources: SOURCES }, events: [{ data: { message: { content: 'Older text' } } }] } } }) });
+      const read = await service.readForAdd('ACME', { id: 'trig_org' });
+      if (read.kind !== 'card') throw new Error(read.kind);
+      expect(await service.add('ACME', { id: 'trig_org', token: read.card.token, owner: 'mkt' })).toEqual({ ok: false, error: 'orgRepo' });
+    });
+
+    it('is told by git itself', async () => {
+      const git = (dir: string) => execFileSync('git', ['init', '--quiet', dir]);
+      git(hq());
+      const service = make({ ...org, insideAnother: undefined });
+      expect(await service.orgAccess('ACME')).toMatchObject({ state: 'ready' });
+      fs.rmSync(path.join(hq(), '.git'), { recursive: true });
+      git(tmp);
+      expect(await service.orgAccess('ACME')).toMatchObject({ state: 'insideAnother' });
+    });
+  });
+
+  describe('an attempt left open in a closed org', () => {
+    /** Made on Claude with no answer the app could use; the org is closed before it is settled. */
+    async function leftOpen(input: ScheduledPlanInput = ORG, behaviour: object = { create: { noId: true } }) {
+      const service = await chosen();
+      const card = await planned(service, input);
+      on(behaviour);
+      expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'unconfirmed' });
+      on({});
+      fs.rmSync(callLog, { force: true });
+      closed = true;
+      return service;
+    }
+
+    it.each<[string, object]>([
+      ['as asked', { create: { noId: true } }],
+      ['not as asked', { create: { noId: true, saves: { lock: null } } }],
+    ])('switches off one with a repository, %s, and records nothing', async (_name, behaviour) => {
+      const service = await leftOpen(ORG, behaviour);
+      await service.openSection('ACME', { force: true });
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+      expect(count('update')).toBe(1);
+      expect(records()).toEqual([]);
+      expect(attempts()).toEqual([]);
+    });
+
+    it('keeps the attempt until it reads off', async () => {
+      const service = await leftOpen();
+      on({ update: { fail: true } });
+      await service.openSection('ACME', { force: true });
+      expect(attempts()).toHaveLength(1);
+      on({});
+      await service.openSection('ACME', { force: true });
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+      expect(attempts()).toEqual([]);
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('switches off also one already verified', async () => {
+      const service = await chosen();
+      const card = await planned(service, ORG);
+      fs.mkdirSync(recordDir(), { recursive: true });
+      fs.chmodSync(recordDir(), 0o500);
+      try {
+        expect(await create(service, card.planId)).toMatchObject({ ok: true, recordSaved: false });
+      } finally {
+        fs.chmodSync(recordDir(), 0o700);
+      }
+      closed = true;
+      await service.openOrg('ACME');
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+      expect(records()).toEqual([]);
+      expect(attempts()).toEqual([]);
+    });
+
+    it('leaves one without a repository as it was', async () => {
+      const service = await leftOpen(INPUT);
+      await service.openSection('ACME', { force: true });
+      expect(count('update')).toBe(0);
+      expect(cloudNow().tasks.trig_made1.enabled).toBe(true);
+    });
+  });
+
+  describe('starting a task that has the org', () => {
+    const paused = async (over: Partial<ScheduledDeps> = {}) => {
+      const service = await made1(over);
+      expect(await service.pause('ACME', { id: 'trig_made1' })).toMatchObject({ ok: true });
+      fs.rmSync(callLog, { force: true });
+      visibility.mockClear();
+      return service;
+    };
+    const bobChose = () => writeOrgChoice(choiceFile(), { repository: 'example/notes', account: fingerprint('bob@example.com'), at: time.toISOString(), visibility: 'private' });
+    const lost: [string, () => unknown][] = [
+      ['it turned public', () => (seen = 'public')],
+      ['the org is on another repository', () => (urls = ['https://github.com/example/other'])],
+      ['the choice is of another account', bobChose],
+      ['the remotes cannot be read', () => remoteUrls.mockResolvedValueOnce(null as never)],
+    ];
+
+    it.each(lost)('does not resume it when %s', async (_name, change) => {
+      const service = await paused();
+      change();
+      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'changed' });
+      expect(count('update')).toBe(0);
+    });
+
+    it.each(lost)('does not run it when %s', async (_name, change) => {
+      const service = await made1();
+      change();
+      expect(await service.run('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'changed' });
+      expect(count('run')).toBe(0);
+    });
+
+    it('resumes it while nothing says the choice is gone', async () => {
+      const service = await paused();
+      seen = 'unknown';
+      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: true });
+      expect(visibility).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing of GitHub for another task', async () => {
+      const service = await chosen();
+      expect(await create(service, (await planned(service)).planId)).toMatchObject({ ok: true });
+      await service.pause('ACME', { id: 'trig_made1' });
+      visibility.mockClear();
+      seen = 'public';
+      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: true });
+      expect(visibility).not.toHaveBeenCalled();
     });
   });
 });

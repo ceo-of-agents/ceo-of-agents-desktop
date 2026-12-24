@@ -134,6 +134,7 @@ describe('asked from a task that reads the org', () => {
   it.each([
     ['notOnGithub', 'This org is not on GitHub.'],
     ['several', 'This org is on more than one GitHub repository, so the app cannot attach it.'],
+    ['insideAnother', 'This org is a folder inside a larger repository, so the app cannot attach it.'],
   ] as const)('says why there is nothing to choose (%s)', async (state, said) => {
     getScheduledOrgAccess.mockResolvedValue({ state, account: null });
     await choose();

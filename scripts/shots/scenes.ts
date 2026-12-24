@@ -4,6 +4,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -127,6 +128,8 @@ export interface SceneState {
   scheduledTasks?: Record<string, ScheduledTaskViewResult>;
   /** `readScheduledForAdd`, per org; none: not a task link. */
   scheduledAdd?: Record<OrgId, ScheduledAddRead>;
+  /** `getScheduledOrgAccess`, per org; none: off. */
+  scheduledOrgAccess?: Record<OrgId, ScheduledOrgAccess>;
   /** `getScheduledCounts`, per org; none: no tasks. */
   /** What the actions on a scheduled task answer; a missing one succeeds. */
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
@@ -3380,6 +3383,11 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene('scheduled-add-dialog', data(), openAdd),
     scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
     added('scheduled-add-card', addCard()),
+    // "Choose" on the card of a task that reads the org: what sharing means, with who can read it not known.
+    scene('scheduled-connect-dialog', data(), [...assignSteps, { click: { selector: '.ds-schedule-plan button', text: 'Choose' } }, { waitFor: '.ds-dialog .ds-fact-list' }], {
+      scheduledAdd: { [ORG]: addCard({ orgRepo: true, orgChosen: false, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: [], repositories: ['acme/hq'] } }) },
+      scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'unknown', unsynced: false, account: 'sam@example.com' } },
+    }),
     added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),

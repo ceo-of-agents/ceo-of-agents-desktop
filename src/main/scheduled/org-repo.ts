@@ -7,7 +7,7 @@ import type { ScheduledOrgVisibility } from '../../shared/scheduled-plan';
 import { childEnv, run, type Runner } from '../system/exec';
 import { isRepositoryUrl } from './plan';
 
-export type OrgRepo = { state: 'ready'; repository: string; name: string } | { state: 'notOnGithub' } | { state: 'several' };
+export type OrgRepo = { state: 'ready'; repository: string; name: string } | { state: 'notOnGithub' } | { state: 'several' } | { state: 'insideAnother' };
 
 /** `[user@]host:path`, the form git takes beside addresses with a scheme. */
 const SCP = /^(?:[^@/\\:]+@)?([^/\\:]+):(?!\/\/)(.+)$/;
@@ -92,6 +92,18 @@ export async function visibilityOf(name: string, runner: Runner = run): Promise<
     return 'unknown';
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Whether the hq is a folder inside a larger repository; null when the top of its repository cannot be told. */
+export async function insideAnother(hq: string, runner: Runner = run): Promise<boolean | null> {
+  try {
+    const r = await runner('git', ['-C', hq, 'rev-parse', '--show-toplevel'], { timeoutMs: 15_000 });
+    const top = r.stdout.replace(/\r?\n$/, '');
+    if (r.code !== 0 || r.error || !top) return null;
+    return fs.realpathSync.native(top) !== fs.realpathSync.native(hq);
+  } catch {
+    return null;
   }
 }
 

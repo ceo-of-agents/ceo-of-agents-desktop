@@ -344,6 +344,17 @@ describe('the zone of a saved time', () => {
   });
 });
 
+describe('repositories in compare', () => {
+  const now = { id: 'a', instructionsHash: 'h' };
+  const texts = { now: null, approved: null };
+  const approval = { instructionsHash: 'h' } as never;
+
+  it('takes one given now as a change when the approval has no list', () => {
+    expect(compare(approval, undefined, { ...now, repositories: ['example/notes'] }, texts)).toEqual({ matches: false, change: { repositories: { now: ['example/notes'], approved: [] } } });
+    for (const repositories of [[], undefined]) expect(compare(approval, undefined, { ...now, repositories }, texts)).toEqual({ matches: true });
+  });
+});
+
 describe('connector addresses in compare', () => {
   const approval = { instructionsHash: 'h', connectors: ['mail'], connectorsHash: 'a' } as never;
   const now = { id: 'a', instructionsHash: 'h', connectors: ['mail'] };

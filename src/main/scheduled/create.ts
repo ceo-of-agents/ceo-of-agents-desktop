@@ -234,7 +234,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   let shownOrg: NonNullable<ScheduledPlanCard['scope']['org']> | undefined;
   if (input.knows === 'org') {
     const found = await h.orgRepo(org.hq);
-    if (found.state !== 'ready') blocked.push(found.state === 'several' ? 'orgSeveralRepos' : 'orgNotOnGithub');
+    if (found.state !== 'ready') blocked.push(found.state === 'several' ? 'orgSeveralRepos' : found.state === 'insideAnother' ? 'orgInsideAnother' : 'orgNotOnGithub');
     else {
       repository = found.repository;
       const [visibility, unsynced] = await Promise.all([h.visibility(found.name), h.unsynced(org.hq)]);
@@ -408,7 +408,8 @@ const expectedFrom = ({ nameHash, instructionsHash, cron, once, blockedTools, co
 
 /**
  * Ends what was left open for this account: a task found as asked joins the org, one that was never read as asked and is not
- * is switched off. With no attempt nothing is asked of anyone. True when a task joined the org.
+ * is switched off. In a closed org one with a repository never joins: it is switched off. With no attempt nothing is asked of
+ * anyone. True when a task joined the org.
  */
 export async function settleCreations(h: CreateHost, orgId: string): Promise<boolean> {
   const file = creationsFile(h.dataDir, orgId);
@@ -438,14 +439,16 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<boo
     const read = await readBack(h, orgId, id, account);
     if (read === 'changed') break;
     const { task } = read;
+    // A closed org takes nothing in that reads it: that one only has to be off, however it reads.
+    const shut = h.org(orgId)?.closed === true && attempt.repositories.length > 0;
     if (!task) {
       if (read.reason === 'notFound') drop();
-    } else if (asExpected(task, expectedFrom(attempt), attempt)) {
+    } else if (!shut && asExpected(task, expectedFrom(attempt), attempt)) {
       if (h.record(orgId, { owner: attempt.owner, task, account, mark, stated: statedOf({ ...NO_SCOPE, repository: attempt.repositories[0] ?? null }) })) {
         joined = true;
         drop();
       } else putCreation(file, attempt.id, { ...attempt, taskId: id, verified: true });
-    } else if (attempt.verified || task.enabled === false) {
+    } else if (task.enabled === false || (attempt.verified && !shut)) {
       // Right once and changed since, or off already.
       drop();
     } else {

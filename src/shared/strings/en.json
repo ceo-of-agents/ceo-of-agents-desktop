@@ -2626,6 +2626,7 @@
   "scheduled.connect.notSaved": "We could not save your choice. Try again.",
   "scheduled.org.notOnGithub": "This org is not on GitHub.",
   "scheduled.org.several": "This org is on more than one GitHub repository, so the app cannot attach it.",
+  "scheduled.org.insideAnother": "This org is a folder inside a larger repository, so the app cannot attach it.",
   "scheduled.org.noAccess": "Claude cannot read this org yet.",
   "scheduled.org.notChosen": "You have not yet chosen to share this org with Claude.",
   "scheduled.org.choose": "Choose",

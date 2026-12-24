@@ -96,7 +96,11 @@ export function compare(
   for (const key of ['connectors', 'repositories'] as const) {
     const approved = approval ? approval[key] : key === 'connectors' ? record?.connectors : undefined;
     const current = now[key];
-    if (!approved) continue;
+    if (!approved) {
+      // An approval with no repository was made on a reading that gave none: one given now was attached since.
+      if (approval && key === 'repositories' && current?.length) change.repositories = { now: current, approved: [] };
+      continue;
+    }
     if (!current) unknown = true;
     else if (!sameSet(current, approved)) change[key] = { now: current, approved };
   }

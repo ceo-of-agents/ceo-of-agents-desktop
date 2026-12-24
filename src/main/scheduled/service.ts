@@ -48,7 +48,7 @@ import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnection
 import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
-import { githubRepository, unsynced, visibilityOf, type OrgRepo } from './org-repo';
+import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
 import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
@@ -79,8 +79,10 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   /** The orgs registered in the app. */
   orgs: () => readonly string[];
   orgName: (orgId: string) => string;
-  /** The addresses of the hq's git remotes. */
-  remoteUrls: (hq: string) => Promise<readonly string[]>;
+  /** The addresses of the hq's git remotes; null when they cannot be read. */
+  remoteUrls: (hq: string) => Promise<readonly string[] | null>;
+  /** Whether the hq is a folder inside a larger repository, null when it cannot be told; asks git unless a test says otherwise. */
+  insideAnother?: (hq: string) => Promise<boolean | null>;
   /** Whether anyone can read `owner/repo`; asks GitHub with no credentials unless a test says otherwise. */
   visibility?: (name: string) => Promise<ScheduledOrgVisibility>;
   /** Whether the hq has changes GitHub may not have; asks git unless a test says otherwise. */
@@ -162,7 +164,7 @@ function keepResult(old: StoredTask | undefined, next: StoredTask, now: Date): S
 const failure = (error: AddError): { ok: false; error: AddError } => ({ ok: false, error });
 
 /** What a task's repositories mean for adding it. `refused`: the org's, in a way the app cannot take. */
-type OnOrgRepo = 'none' | 'refused' | 'chosen' | 'notChosen';
+type OnOrgRepo = 'none' | 'unread' | 'refused' | 'chosen' | 'notChosen';
 
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
@@ -768,8 +770,26 @@ export class ScheduledTasks {
     return read.task ? { task: read.task, account } : { task: null, reason: read.reason, account };
   }
 
-  private orgRepo(hq: string): Promise<OrgRepo> {
-    return this.deps.remoteUrls(hq).then(githubRepository);
+  /** The org's repository, to be attached: remotes or a top level that cannot be read are as none. */
+  private async orgRepo(hq: string): Promise<OrgRepo> {
+    return this.attachable(hq, githubRepository((await this.deps.remoteUrls(hq)) ?? []));
+  }
+
+  /** The one the remotes name, unless attaching it would share more than the org. */
+  private async attachable(hq: string, found: OrgRepo): Promise<OrgRepo> {
+    if (found.state !== 'ready') return found;
+    const inside = await (this.deps.insideAnother?.(hq) ?? insideAnother(hq));
+    return inside === false ? found : { state: inside ? 'insideAnother' : 'notOnGithub' };
+  }
+
+  /** Whether a task approved with the org's repository may still be started: the choice to give it, as things are now. */
+  private async orgHeld(orgId: string, repositories: string[], mark: string): Promise<boolean> {
+    const hq = this.deps.org(orgId)?.hq;
+    if (!this.creates) return true;
+    if (hq === undefined) return false;
+    const found = await this.orgRepo(hq);
+    if (found.state !== 'ready' || repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase()) return false;
+    return this.orgChosen(orgId, found.name, mark, await this.visibility(found.name));
   }
 
   private visibility(name: string): Promise<ScheduledOrgVisibility> {
@@ -784,15 +804,18 @@ export class ScheduledTasks {
     return choiceHolds(readOrgChoice(orgChoiceFile(this.deps.dataDir, orgId)), name, mark, visibility);
   }
 
-  /** With creating off, a task on the org's repository is never taken. */
+  /** With creating off, a task on the org's repository is never taken. `unread`: it may be on it, and that cannot be told. */
   private async onOrgRepo(orgId: string, hq: string, task: ScheduledTask, mark: string | undefined): Promise<OnOrgRepo> {
     if (!task.repositories?.length) return 'none';
     const urls = await this.deps.remoteUrls(hq);
-    const found = githubRepository(urls);
+    if (urls === null) return 'unread';
+    const named = githubRepository(urls);
     const mine = new Set(urls.map((u) => repositoryName(u).toLowerCase()));
-    if (found.state === 'ready') mine.add(found.name.toLowerCase());
+    if (named.state === 'ready') mine.add(named.name.toLowerCase());
     if (!task.repositories.some((r) => mine.has(r.toLowerCase()))) return 'none';
-    if (!this.creates || task.repositories.length !== 1 || found.state !== 'ready' || task.repositories[0].toLowerCase() !== found.name.toLowerCase()) return 'refused';
+    if (!this.creates || task.repositories.length !== 1) return 'refused';
+    const found = await this.attachable(hq, named);
+    if (found.state !== 'ready' || task.repositories[0].toLowerCase() !== found.name.toLowerCase()) return 'refused';
     return mark !== undefined && this.orgChosen(orgId, found.name, mark, await this.visibility(found.name)) ? 'chosen' : 'notChosen';
   }
 
@@ -903,6 +926,7 @@ export class ScheduledTasks {
     const summary = summaryOf(task);
     const { textHash: _text, ...facts } = summary;
     const on = await this.onOrgRepo(orgId, org.hq, task, markOf(email));
+    if (on === 'unread') return { kind: 'refused', error: 'readFailed' };
     return {
       kind: 'card',
       card: { token: tokenOf(markOf(email) ?? '', summary), task: factsOf(facts), instructions: task.instructions!, account: email, orgRepo: on !== 'none', ...(on === 'chosen' || on === 'notChosen' ? { orgChosen: on === 'chosen' } : {}) },
@@ -921,6 +945,7 @@ export class ScheduledTasks {
     if (error) return { error, task, summary, account, mark };
     const on = await this.onOrgRepo(orgId, hq, task, mark);
     if (on === 'none') return { error, task, summary, account, mark };
+    if (on === 'unread') return { error: 'readFailed' as AddError };
     if (on !== 'chosen') return { error: (on === 'refused' ? 'orgRepo' : 'orgNotChosen') as AddError };
     // Asking who can read it took time.
     if (!(await this.stillSame(account))) return { error: 'readFailed' as AddError };
@@ -994,6 +1019,7 @@ export class ScheduledTasks {
       context: (o) => this.context(o),
       rows: (o, context, email) => this.load(o, context, email, true).rows,
       listed: () => this.listing?.tasks.values() ?? [],
+      orgHeld: (o, repositories, mark) => this.orgHeld(o, repositories, mark),
       read: (o, id) => this.read(o, id),
       update: (o, id, body) => this.call(o, { action: 'update', id, body }),
       run: (o, id) => this.call(o, { action: 'run', id }),

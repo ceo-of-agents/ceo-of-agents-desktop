@@ -116,7 +116,7 @@ export type ScheduledOrgVisibility = 'public' | 'private' | 'unknown';
 
 /** What giving tasks the whole org would attach, and whether it was chosen. `off`: creating is switched off, or the org cannot be read. */
 export interface ScheduledOrgAccess {
-  state: 'ready' | 'notOnGithub' | 'several' | 'closedOrg' | 'off';
+  state: 'ready' | 'notOnGithub' | 'several' | 'insideAnother' | 'closedOrg' | 'off';
   /** `owner/repo`, with `ready`. */
   repository?: string;
   visibility?: ScheduledOrgVisibility;
@@ -166,7 +166,8 @@ export type ScheduledPlanBlock =
   /** It asks to know the org, which is on no GitHub repository. */
   | 'orgNotOnGithub'
   /** The same, but it is on more than one. */
-  | 'orgSeveralRepos';
+  | 'orgSeveralRepos'
+  | 'orgInsideAnother';
 
 /** A plan as shown: what will be on Claude, derived from the request itself. */
 export interface ScheduledPlanCard {
