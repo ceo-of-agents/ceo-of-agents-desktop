@@ -24,7 +24,7 @@ import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addo
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
-import { remoteUrls } from '../git/git';
+import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
@@ -61,9 +61,12 @@ import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
 import { orgTasksOf } from '../scheduled/record';
+import { connectorFactsOf } from '../scheduled/connector-facts';
+import { NO_FACTS } from '../scheduled/connectors';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
+import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -197,11 +200,18 @@ export class OrgManager {
       org: (orgId) => {
         const hq = this.hqPathOf(orgId);
         const facts = hq === null ? null : readOrgFacts(hq);
-        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, departments: facts.facts.departments } : null;
+        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, cosName: facts.facts.cosName, departments: facts.facts.departments } : null;
       },
       orgs: () => this.registry.list().map((e) => e.id),
       orgName: (orgId) => this.orgName(orgId),
-      remoteUrls: (hq) => remoteUrls(hq),
+      remoteUrls: (hq) => readRemoteUrls(hq),
+      connectorFacts: (orgId, owner) => {
+        const hq = this.hqPathOf(orgId);
+        const facts = hq === null ? null : readOrgFacts(hq);
+        if (hq === null || !facts?.ok) return NO_FACTS;
+        const loaded = this.rt.get(orgId)?.session?.loadedConnectors([]).loaded ?? [];
+        return connectorFactsOf(hq, facts.facts.departments, owner, loaded);
+      },
       onProblems: (orgId) => {
         this.emitOrgs();
         this.emitView(orgId);
@@ -452,6 +462,7 @@ export class OrgManager {
     if (r.watcher || !e || !fs.existsSync(e.path)) return;
     r.watcher = watchHq(e.path, (what) => {
       if (what === 'org') r.session?.refreshNames();
+      if (what === 'org') void this.scheduled.orgChanged(orgId).catch(() => undefined);
       if (what === 'inbox') r.session?.refreshInbox();
       if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
@@ -1032,6 +1043,30 @@ export class OrgManager {
 
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
     return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
+  }
+
+  planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
+    return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess> {
+    return this.scheduledFor(orgId).orgAccess(orgId);
+  }
+
+  chooseScheduledOrg(orgId: OrgId, input: { repository: string; visibility: string }): Promise<ScheduledOrgChoiceResult> {
+    return this.scheduledFor(orgId).chooseOrg(orgId, input);
+  }
+
+  createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).create(orgId, input));
+  }
+
+  getScheduledConnectors(orgId: OrgId, owner: string): ScheduledConnectors {
+    return this.scheduledFor(orgId).connectorsFor(orgId, owner);
+  }
+
+  discardScheduledPlan(orgId: OrgId, planId: string): void {
+    this.scheduledFor(orgId).discardPlan(orgId, planId);
   }
 
   dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {

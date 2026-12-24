@@ -7,6 +7,7 @@ vi.mock('../../src/main/config', () => ({
   get SCHEDULED_SECTION() {
     return section.on;
   },
+  SCHEDULED_CREATE: false,
 }));
 
 const plugin = { installed: '1.4.0', latest: '1.5.0', source: 'installed', bundledVersion: '1.3.0' } as PluginStatus;
@@ -25,6 +26,7 @@ describe('buildAbout', () => {
       frameworkVersion: '1.3.0',
       hqPath: '/tmp/hq',
       scheduledSection: true,
+      scheduledCreate: false,
     });
   });
 
@@ -40,6 +42,7 @@ describe('buildAbout', () => {
       frameworkVersion: null,
       hqPath: '/tmp/hq',
       scheduledSection: true,
+      scheduledCreate: false,
     });
   });
 

@@ -53,6 +53,9 @@ export const APP_SESSION_PROMPT =
  */
 export const SCHEDULED_SECTION: boolean = true;
 
+/** Creating a scheduled task from the app. It has effect only with the section on; off until it has been reviewed. */
+export const SCHEDULED_CREATE: boolean = false;
+
 /** Development overrides, read from the environment. */
 export const DEV = {
   /** Path to the claude binary. */

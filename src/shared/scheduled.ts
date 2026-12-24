@@ -34,6 +34,8 @@ export interface ScheduledTask {
   /** SHA-256 of the connectors' names with their addresses; undefined when an address is not given. Never sent to the renderer. */
   connectorsHash?: string;
   repositories?: string[];
+  /** The tools removed from the task; undefined when the answer does not say. Never sent to the renderer. */
+  blockedTools?: string[];
   endedReason?: string;
   kind?: string;
 }
@@ -71,7 +73,7 @@ export interface OrgTaskRef {
 }
 
 /** A task as the renderer gets it in a list: no instructions, no fingerprint. */
-export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash'>;
+export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash' | 'blockedTools'>;
 
 export type ScheduledOwnTask = ScheduledTaskFacts & {
   owner: string;
@@ -203,6 +205,8 @@ export interface ScheduledChange {
   /** `address`: the same names, another address behind one of them. */
   connectors?: { now: string[]; approved: string[]; address?: true };
   repositories?: { now: string[]; approved: string[] };
+  /** The tools removed from it are not the approved ones, or the reading does not say. */
+  tools?: true;
 }
 
 /** One of the org's tasks, with what was approved. */
@@ -215,6 +219,9 @@ export interface ScheduledTaskView {
   stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
   /** The record's text, only when it is the approved one (or the app never approved this task). */
   instructions?: string;
+  /** Its one repository is the org's (creating on only). `orgChosen`, with a change: whether giving it was chosen. */
+  orgRepo?: true;
+  orgChosen?: boolean;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
@@ -258,6 +265,8 @@ export type AddError =
   | 'exists'
   | 'otherOrg'
   | 'orgRepo'
+  /** It reads the org, and giving it the org was not chosen. */
+  | 'orgNotChosen'
   | 'builtIn'
   | 'cut'
   | 'noInstructions'
@@ -273,6 +282,8 @@ export interface ScheduledAddCard {
   account: string | null;
   /** It works on the org's own repository. */
   orgRepo: boolean;
+  /** Only when it can be added with it (its one repository, creating on): whether that was chosen. */
+  orgChosen?: boolean;
 }
 
 export type ScheduledAddSource = { id: string } | { link: string };

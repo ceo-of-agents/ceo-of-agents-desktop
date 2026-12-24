@@ -39,6 +39,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
     pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
     scheduledSection: s.scheduled?.[orgId] !== undefined,
+    scheduledCreate: false,
   });
 
   const scheduledOf = (orgId: string) =>
@@ -132,6 +133,12 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
     dismissScheduledProblem: () => Promise.resolve(true),
+    planScheduledTask: () => Promise.resolve({ ok: false as const, error: 'off' as const }),
+    createScheduledTask: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
+    discardScheduledPlan: done,
+    getScheduledConnectors: () => Promise.resolve({ choices: [], complete: false }),
+    getScheduledOrgAccess: (orgId) => Promise.resolve(s.scheduledOrgAccess?.[orgId] ?? { state: 'off' as const, account: null }),
+    chooseScheduledOrg: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

@@ -978,6 +978,7 @@ export function App() {
               }}
               onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
               onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
+              onOrgChosen={() => scheduledAdd.chosen(orgId, addEntry.key)}
               onOpen={(task) => openScheduled(orgId, { task })}
               onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
             />

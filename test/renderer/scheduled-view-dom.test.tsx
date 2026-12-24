@@ -582,6 +582,48 @@ describe('one task opened', () => {
     expect(dd.includes("It can start a few minutes late.")).toBe(late);
   });
 
+  it('a task with the org says so, with what it works from', async () => {
+    await open(view_({ orgRepo: true }, { repositories: ['example/notes'] }));
+    expect(labels()).toContain('Knows');
+    expect(detailText()).toContain('The whole org, up to date at every run');
+    expect(detailText()).toContain('As of the last sync of this org.');
+    expect(detailText()).toContain("Claude works from these instructions and the org's rules.");
+    expect(detailText()).toContain('It could also reveal information about the org.');
+    expect(detailText()).not.toContain('from its repositories');
+    expect(detailText()).not.toContain('Information about the org could end up');
+  });
+
+  it('warns when a task with the org has a connector', async () => {
+    await open(view_({ orgRepo: true }, { repositories: ['example/notes'], connectors: ['mail'] }));
+    expect(detailText()).toContain('Information about the org could end up where this task writes, and others could see it.');
+  });
+
+  it('a change that gives it the org asks for the choice, and is then kept', async () => {
+    const change = { token: 't1', repositories: { now: ['example/notes'], approved: [] } };
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    Object.assign((window as unknown as { coa: object }).coa, { chooseScheduledOrg, getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' }) });
+    await open(view_({ matches: false, change, orgRepo: true, orgChosen: false }, { repositories: ['example/notes'] }));
+    expect(detailText()).toContain('You have not yet chosen to share this org with Claude.');
+    getScheduledTask.mockResolvedValue(view_({ matches: false, change, orgRepo: true, orgChosen: true }, { repositories: ['example/notes'] }));
+    await click(button('Choose'));
+    await click(button('Use the whole org'));
+    await settle();
+    expect(chooseScheduledOrg).toHaveBeenCalled();
+    expect(detailText()).not.toContain('You have not yet chosen');
+    keepScheduledChange.mockResolvedValue({ ok: true });
+    await click(button('Keep the change'));
+    expect(keepScheduledChange).toHaveBeenCalledWith(expect.any(String), { id: 'a', token: 't1' });
+  });
+
+  it('a change refused for want of the choice says so once, with the way to choose', async () => {
+    await open(view_({ matches: false, change: { token: 't1', instructions: { now: 'New', approved: 'Old' } } }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'orgNotChosen' });
+    await click(button('Keep the change'));
+    await settle();
+    expect(detailText().split('You have not yet chosen to share this org with Claude.')).toHaveLength(2);
+    expect(button('Choose')).toBeTruthy();
+  });
+
   it('connectors are read only, "Not known", with what they can reach', async () => {
     await open(view_({ approvedAccount: 'other' }, { connectors: ['mail'] }));
     expect(labels()).toEqual(['Runs on', 'Knows', 'When', 'Claude account', 'Can use', 'Reads', 'Must not']);

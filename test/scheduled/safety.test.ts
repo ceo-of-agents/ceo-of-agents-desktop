@@ -344,6 +344,29 @@ describe('the zone of a saved time', () => {
   });
 });
 
+describe('repositories in compare', () => {
+  const now = { id: 'a', instructionsHash: 'h' };
+  const texts = { now: null, approved: null };
+  const approval = { instructionsHash: 'h' } as never;
+
+  it('takes one given now as a change when the approval has no list', () => {
+    expect(compare(approval, undefined, { ...now, repositories: ['example/notes'] }, texts)).toEqual({ matches: false, change: { repositories: { now: ['example/notes'], approved: [] } } });
+    for (const repositories of [[], undefined]) expect(compare(approval, undefined, { ...now, repositories }, texts)).toEqual({ matches: true });
+  });
+});
+
+describe('connector addresses in compare', () => {
+  const approval = { instructionsHash: 'h', connectors: ['mail'], connectorsHash: 'a' } as never;
+  const now = { id: 'a', instructionsHash: 'h', connectors: ['mail'] };
+  const texts = { now: null, approved: null };
+
+  it('cannot compare a reading with no fingerprint against an approval with one', () => {
+    expect(compare(approval, undefined, now, texts)).toEqual({ matches: null });
+    expect(compare(approval, undefined, { ...now, connectorsHash: 'a' }, texts).matches).toBe(true);
+    expect(compare({ instructionsHash: 'h', connectors: ['mail'] } as never, undefined, now, texts).matches).toBe(true);
+  });
+});
+
 describe('an update that answers OK and changes nothing', () => {
   const cases: [string, () => Promise<ScheduledTasks>, (s: ScheduledTasks) => Promise<unknown>, string][] = [
     ['pause', service, (s) => s.pause('ACME', { id: 'a' }), 'notChanged'],

@@ -8,6 +8,7 @@ import { intlLocale, t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
+import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { approvedText, changeRows, runLines, whatGroups, type ChangeRow } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
@@ -22,6 +23,7 @@ const KEEP_ERRORS: Record<AddError, string> = {
   readFailed: 'scheduled.keep.readFailed',
   writeFailed: 'scheduled.keep.writeFailed',
   orgRepo: 'scheduled.keep.orgRepo',
+  orgNotChosen: 'scheduled.org.notChosen',
   builtIn: 'scheduled.keep.refused',
   cut: 'scheduled.keep.refused',
   noInstructions: 'scheduled.keep.refused',
@@ -73,6 +75,9 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const [result, setResult] = useState<ScheduledTaskViewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /** "Keep the change" asked for the choice of giving the org. */
+  const [refusedChoice, setRefusedChoice] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const [shownRuns, setShownRuns] = useState(RUNS_SHOWN);
   const box = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
@@ -135,6 +140,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     keeping.current = true;
     setBusy(true);
     setError('');
+    setRefusedChoice(false);
     const written = await api()
       .keepScheduledChange(orgId, { id: listed.id, token })
       .catch(() => ({ ok: false as const, error: 'writeFailed' as const }));
@@ -144,7 +150,11 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     if (!alive.current) return;
     setBusy(false);
     const said = written.ok ? t('scheduled.keep.done') : t(KEEP_ERRORS[written.error]);
-    if (!written.ok) setError(said);
+    if (!written.ok) {
+      // That one is said with the way to choose.
+      if (written.error === 'orgNotChosen') setRefusedChoice(true);
+      else setError(said);
+    }
     onStatus(said);
     if (written.ok) {
       // The banner and its button are gone.
@@ -162,6 +172,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const changes = detail?.change ? changeRows(detail.change, now, locale) : [];
   const token = detail?.change?.token ?? null;
   const runs = detail && task.readAt !== null ? runLines(detail, now, locale) : null;
+  const askChoice = refusedChoice || (changes.length > 0 && detail?.orgRepo === true && detail.orgChosen === false);
   const openClaude = { label: t('scheduled.checkOnClaude'), onClick: onOpenClaude };
   // The other two kinds have their own banners below.
   const found = detail?.problem;
@@ -232,6 +243,11 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {error}
               </Banner>
             )}
+            {askChoice && (
+              <Banner tone="neutral" actionLabel={t('scheduled.org.choose')} onAction={() => setChoosing(true)}>
+                {t('scheduled.org.notChosen')}
+              </Banner>
+            )}
             {changes.length > 0 && (
               <Banner
                 // "Pause" is there also when the change cannot be kept.
@@ -295,6 +311,18 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
             : undefined
         }
       />
+      {choosing && (
+        <ScheduledChooseOrg
+          orgId={orgId}
+          onClose={() => setChoosing(false)}
+          onChosen={() => {
+            setChoosing(false);
+            setRefusedChoice(false);
+            // The button that opened it goes with the next reading.
+            void load().then(() => setTimeout(heading));
+          }}
+        />
+      )}
     </div>
   );
 }

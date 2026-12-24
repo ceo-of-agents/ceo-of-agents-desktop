@@ -1,8 +1,8 @@
-// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list`, `get`, `update` or `run`) and hands back the
+// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list`, `get`, `create`, `update` or `run`) and hands back the
 // tool's own result, never the model's words. Same hardening as `chapters/run.ts`: a fresh temporary folder outside every hq,
 // no settings from any scope, nothing saved, CLAUDE.md files and auto memory off, the prompt on stdin.
 // Three barriers keep it to that one call:
-// 0. For `update` and `run`, a PreToolUse hook (`hook.ts`), which runs before any permission check: the asked call once, nothing
+// 0. For `create`, `update` and `run`, a PreToolUse hook (`hook.ts`), which runs before any permission check: the asked call once, nothing
 //    else. It marks that it let the call through, and the gate below refuses without the mark.
 // 1. The permission gate. Permission mode `default`, no allow rule, `permissions.ask` for the tool, and the app's own permission
 //    server answering with a policy that allows the asked call once and denies everything else.
@@ -24,11 +24,17 @@ import type { PermissionBroker } from '../claude/permissions';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { isUpdateBody } from './act';
-import { isAskedCall, callInput, type ScheduledCall } from './call';
+import { callHash, isAskedCall, callInput, type HookCall, type ScheduledCall } from './call';
 import { isTaskId, statusOf } from './parse';
+import { isCreateBody } from './plan';
 
 export const SCHEDULED_DEFAULT_MODEL = 'haiku';
 export const SCHEDULED_TIMEOUT_MS = 90_000;
+/** A `create` writes the whole instructions out: a model that copies them exactly, and more time for it. */
+export const SCHEDULED_CREATE_MODEL = 'sonnet';
+export const CREATE_TIMEOUT_MS = 120_000;
+/** The statuses of a request turned down as it is: nothing was made. Any other error leaves it unknown. */
+const REFUSED = new Set([400, 401, 403, 404, 413, 415, 422]);
 /** The whole stream of a call, and the tool result alone. Over either is a failure: nothing is ever cut. */
 export const MAX_STREAM = 8 * 1024 * 1024;
 export const MAX_RESULT = 1024 * 1024;
@@ -45,7 +51,7 @@ export const isCursor = (v: unknown): v is string => typeof v === 'string' && /^
 export interface Hook {
   nodePath: string;
   script: string;
-  call: ScheduledCall;
+  call: HookCall;
   marker: string;
 }
 
@@ -85,8 +91,11 @@ export function scheduledPrompt(call: ScheduledCall): string {
   ].join('\n');
 }
 
-/** `unsent`, for a `run` only: the call certainly never went out. */
-export type RunResult = { ok: true; raw: string } | { ok: false; reason: ScheduledFailure; unsent?: true };
+/**
+ * `unsent`, for a `run` or a `create`: the call certainly never went out. `refused`, for a `create`: it was turned down as it
+ * is. `raw`, for a `create` stopped for a second call: what the asked one had answered.
+ */
+export type RunResult = { ok: true; raw: string } | { ok: false; reason: ScheduledFailure; unsent?: true; refused?: true; raw?: string };
 
 export interface RunOptions {
   spawn: Spawner;
@@ -138,11 +147,11 @@ function refusal(raw: string): ScheduledFailure {
   return 'other';
 }
 
-function resultOf(content: unknown, isError: boolean): RunResult {
+function resultOf(content: unknown, isError: boolean, create: boolean): RunResult {
   const raw = textOf(content);
   if (raw === null) return { ok: false, reason: isError ? 'other' : 'badOutput' };
   const status = statusOf(raw);
-  if (isError || (status !== null && status >= 400)) return { ok: false, reason: refusal(raw) };
+  if (isError || (status !== null && status >= 400)) return { ok: false, reason: refusal(raw), ...(create && status !== null && REFUSED.has(status) ? { refused: true as const } : {}) };
   // Claude Code replaces a very large result with a preview of it.
   if (raw.length > MAX_RESULT || raw.startsWith('<persisted-output>')) return { ok: false, reason: 'tooLarge' };
   return { ok: true, raw };
@@ -153,17 +162,21 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
   let tmp: string | null = null;
   const key = `scheduled:${randomUUID()}`;
   let allowed = false;
-  /** A failure before any process: a `run` did not go out. */
-  const never = (reason: ScheduledFailure): RunResult => ({ ok: false, reason, ...(call.action === 'run' && !allowed ? { unsent: true as const } : {}) });
+  /** The calls that make something happen each time: whether one went out matters. */
+  const once = call.action === 'run' || call.action === 'create';
+  /** A failure before any process: it did not go out. */
+  const never = (reason: ScheduledFailure): RunResult => ({ ok: false, reason, ...(once && !allowed ? { unsent: true as const } : {}) });
   try {
-    if (call.action === 'list' ? call.cursor !== undefined && !isCursor(call.cursor) : !isTaskId(call.id)) return never('other');
+    if (call.action === 'list') {
+      if (call.cursor !== undefined && !isCursor(call.cursor)) return never('other');
+    } else if (call.action === 'create' ? !isCreateBody(call.body, call.scope) : !isTaskId(call.id)) return never('other');
     if (call.action === 'update' && !isUpdateBody(call.body)) return never('other');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return never('unsafeFolder');
     const cwd = (tmp = fs.mkdtempSync(path.join(base, 'coa-scheduled-')));
     const hook: Hook | undefined =
-      call.action === 'update' || call.action === 'run'
-        ? { nodePath: o.nodePath, script: o.hookScript ?? path.join(path.dirname(o.serverScript), HOOK_FILE), call, marker: path.join(cwd, 'asked-call') }
+      call.action === 'update' || call.action === 'run' || call.action === 'create'
+        ? { nodePath: o.nodePath, script: o.hookScript ?? path.join(path.dirname(o.serverScript), HOOK_FILE), call: call.action === 'create' ? { action: 'create', hash: callHash(callInput(call))! } : call, marker: path.join(cwd, 'asked-call') }
         : undefined;
     const mcpConfig = o.broker.register(key, {
       serverScript: o.serverScript,
@@ -218,10 +231,11 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
         clearTimeout(timer);
         clearTimeout(kill);
         // What was dropped or cut off may have held the call.
-        const unsent = call.action === 'run' && !allowed && !seen && failure !== 'tooLarge' && !buf.includes(REMOTE_TRIGGER);
+        // Nor one the hook let through, seen or not.
+        const unsent = once && !allowed && !seen && failure !== 'tooLarge' && !buf.includes(REMOTE_TRIGGER) && !(hook && fs.existsSync(hook.marker));
         const no = (reason: ScheduledFailure): RunResult => ({ ok: false, reason, ...(unsent ? { unsent: true as const } : {}) });
         // A call that was not asked for spoils the read, whatever came back before it.
-        if (failure === 'unexpectedCall') resolve(no(failure));
+        if (failure === 'unexpectedCall') resolve({ ...no(failure), ...(call.action === 'create' && result?.ok ? { raw: result.raw } : {}) } as RunResult);
         else if (result) resolve(result.ok || !unsent ? result : no(result.reason));
         else if (failure) resolve(no(failure));
         else if (endedSignedOut || SIGNED_OUT.test(stderr)) resolve(no('notSignedIn'));
@@ -251,13 +265,13 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
             else fail('unexpectedCall');
           } else if (msg.type === 'user' && b.type === 'tool_result' && asked !== null && b.tool_use_id === asked && !result && !failure) {
             // Without waiting for the model to say anything about it.
-            result = resultOf(b.content, b.is_error === true);
+            result = resultOf(b.content, b.is_error === true, call.action === 'create');
             stop();
           }
         }
       };
 
-      const timer = setTimeout(() => fail('timeout'), o.timeoutMs ?? SCHEDULED_TIMEOUT_MS);
+      const timer = setTimeout(() => fail('timeout'), o.timeoutMs ?? (call.action === 'create' ? CREATE_TIMEOUT_MS : SCHEDULED_TIMEOUT_MS));
       try {
         child = o.spawn(o.claudePath, scheduledArgs(o.model, mcpConfig, hook), spawnOpts);
       } catch {

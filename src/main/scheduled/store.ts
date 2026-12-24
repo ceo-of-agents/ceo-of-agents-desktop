@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ScheduledRun, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
+import type { ScheduledRun, ScheduledTask, ScheduledTaskFacts, ScheduledTaskSummary } from '../../shared/scheduled';
 import { readJsonFile, writeFileAtomic } from '../skills/safe-fs';
 
 export const STORE_SCHEMA = 'scheduled/1';
@@ -34,6 +34,9 @@ export const scheduledFile = (dataDir: string, orgId: string): string => path.jo
 
 export const fingerprint = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
+/** A task as the renderer gets it: no fingerprint and not the tools removed from it. */
+export const factsOf = ({ instructionsHash: _hash, textHash: _text, connectorsHash: _addresses, blockedTools: _tools, ...task }: ScheduledTaskSummary): ScheduledTaskFacts => task;
+
 /** The task without its instructions, their fingerprint in their place. */
 export function summaryOf({ instructions, instructionsCut: _cut, ...task }: ScheduledTask): ScheduledTaskSummary {
   return { ...task, ...(instructions === undefined ? {} : { textHash: fingerprint(instructions.trim()) }) };
@@ -44,6 +47,11 @@ export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== nu
 export const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v.slice(0, 500) : undefined);
 export const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 500)) : undefined);
 export const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+
+/** A lock with connectors names many servers. */
+export const MAX_BLOCKED_TOOLS = 400;
+/** The tools removed from a task; undefined when not given, or not a short list of texts: nothing is made of a part of it. */
+export const blockedToolsOf = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= MAX_BLOCKED_TOOLS && v.every((t) => typeof t === 'string') ? (v as string[]) : undefined);
 
 function runOf(v: unknown): ScheduledRun | undefined {
   if (!isObj(v)) return undefined;
@@ -77,6 +85,7 @@ function taskOf(v: unknown): StoredTask | null {
     connectors: strs(v.connectors),
     connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined,
     repositories: strs(v.repositories),
+    blockedTools: blockedToolsOf(v.blockedTools),
     endedReason: str(v.endedReason),
     kind: str(v.kind),
     instructionsHash: isHash(v.instructionsHash) ? v.instructionsHash : undefined,

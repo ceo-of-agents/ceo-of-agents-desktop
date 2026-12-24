@@ -12,7 +12,7 @@ import type { AboutInfo, AppUpdateStatus, ClaudeUpdateStatus, PrereqStatus } fro
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const about: AboutInfo = { appVersion: '1.1.0', claudeVersion: '2.1.354', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: null, pluginLatest: null, pluginSource: null, pluginBundled: null, frameworkVersion: null, hqPath: '/tmp/hq', scheduledSection: false };
+const about: AboutInfo = { appVersion: '1.1.0', claudeVersion: '2.1.354', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: null, pluginLatest: null, pluginSource: null, pluginBundled: null, frameworkVersion: null, hqPath: '/tmp/hq', scheduledSection: false, scheduledCreate: false };
 const status = (patch: Partial<ClaudeUpdateStatus> = {}): ClaudeUpdateStatus => ({ state: 'available', current: '2.1.354', latest: '2.1.356', native: true, command: 'claude update', checking: false, error: null, ...patch });
 const brew = { native: false, command: 'brew upgrade claude-code' };
 const appUpdate: AppUpdateStatus = { state: 'available', current: '1.1.0', latest: '1.2.0', error: null };
