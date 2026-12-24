@@ -1223,6 +1223,10 @@ export interface CoaApi {
   keepScheduledChange(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledWriteResult>;
   /** Turns the task off, on the user's press; confirmed only by reading it back. */
   pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** "Try again" after a change that is not saved in the org: only saves. True when saved. */
+  saveScheduledTask(orgId: OrgId, input: { id: string }): Promise<boolean>;
+  /** "Run now": at most one run per call. `seenRunning`: the start of a run in progress that the user chose to run beside. */
+  runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string }): Promise<ScheduledActionResult>;
   /** Turns it on again, only while it is what was approved. */
   resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** A new time with no more runs than now; `seen` is the time the user was looking at. */

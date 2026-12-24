@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { isUpdateBody } from '../../src/main/scheduled/act';
 import { actionsFile, readActions } from '../../src/main/scheduled/actions-store';
@@ -13,6 +13,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
+import { HOOK } from './hook-script';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const SECRET = 'INSTRUCTION-TEXT-ONLY-IN-THE-TASK';
@@ -37,7 +38,7 @@ const zone = process.env.TZ;
 const hq = () => path.join(tmp, 'hq');
 const later = (minutes: number) => void (time = new Date(time.getTime() + minutes * 60_000));
 const days = (n: number) => later(n * 24 * 60);
-type Entry = { argv?: string[]; prompt?: string; decision?: string; input?: unknown };
+type Entry = { argv?: string[]; prompt?: string; hook?: string; decision?: string; input?: unknown };
 const entries = (): Entry[] => (fs.existsSync(callLog) ? fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Entry) : []);
 const calls = () => entries().filter((e) => e.argv).map((e) => JSON.parse(e.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string; trigger_id?: string; body?: unknown });
 const actions = () => calls().map((c) => c.action);
@@ -65,6 +66,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     model: () => null,
     broker,
     serverScript: '/app/permission-server.js',
+    hookScript: HOOK,
     nodePath: process.execPath,
     spawn: () => (cmd, args, opts) => {
       spawned++;
@@ -102,6 +104,9 @@ async function again(service: ScheduledTasks): Promise<void> {
   later(60);
   await service.openOrg('ACME');
 }
+
+// Every change starts several processes (the fake and the hook): slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 beforeEach(async () => {
   process.env.TZ = 'Europe/Rome';
@@ -154,7 +159,7 @@ describe('pause', () => {
   it('turns the task off with exactly this call, reads it back and notes it in the record', async () => {
     const service = await added(task('a'));
     expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: true, running: false });
-    expect(calls()).toEqual([{ action: 'update', trigger_id: 'a', body: { enabled: false } }, { action: 'get', trigger_id: 'a' }]);
+    expect(calls()).toEqual([{ action: 'get', trigger_id: 'a' }, { action: 'update', trigger_id: 'a', body: { enabled: false } }, { action: 'get', trigger_id: 'a' }]);
     expect(rowOf(service, 'a')).toMatchObject({ enabled: false });
     expect(rowOf(service, 'a')).not.toHaveProperty('nextRun');
     expect(rowOf(service, 'a')).not.toHaveProperty('pausedOnClaude');
@@ -185,17 +190,19 @@ describe('pause', () => {
     set(task('a'), task('other'));
     const before = tasksNow();
     on({ update: { alter } });
-    expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: false, reason: 'notChanged', running: false });
-    expect(entries().filter((e) => e.decision === 'deny')).toHaveLength(1);
+    expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: false, reason: 'unasked', running: false });
+    // The hook stops it, before the permission gate is asked.
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
     expect(tasksNow()).toEqual(before);
-    expect(actions()).toEqual(['update', 'get']);
+    expect(actions()).toEqual(['get', 'update', 'get']);
   });
 
   it('allows one call only', async () => {
     const service = await added(task('a'));
     on({ update: { second: true } });
-    expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: true });
-    expect(entries().filter((e) => e.decision).map((e) => e.decision)).toEqual(['allow', 'deny', 'allow']);
+    expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: true, reason: 'unasked' });
+    expect(entries().filter((e) => e.decision).map((e) => e.decision)).toEqual(['allow', 'allow', 'allow']);
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
     expect(tasksNow().a).toMatchObject({ enabled: false, cron_expression: '0 6 * * *' });
   });
 
@@ -204,6 +211,7 @@ describe('pause', () => {
     on({ update: { fail: true } });
     expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'notChanged' });
     expect(rowOf(service, 'a')).toMatchObject({ enabled: true });
+    forget();
     on({ get: { failAfterUpdate: true } });
     expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'unconfirmed' });
     expect(rowOf(service, 'a')).toMatchObject({ enabled: true, stale: true });
@@ -312,7 +320,7 @@ describe('a new time', () => {
     const service = await added(task('a'));
     on({ get: { failAfterUpdate: true }, update: { next: '2027-03-02T07:30:00Z' } });
     expect(await move(service, daily('08:30'))).toMatchObject({ ok: false, reason: 'unconfirmed' });
-    expect(done().get('a')?.time).toEqual({ cron: '30 7 * * *' });
+    expect(done().get('a')?.time).toEqual({ cron: '30 7 * * *', zone: 'utc' });
     expect(readApprovals(approvedFile(data, 'ACME')).get('a')?.cron).toBe('0 6 * * *');
     forget();
     on({});
@@ -526,7 +534,8 @@ describe('delete', () => {
     on({ update: { fail: true } });
     expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'stillOn' });
     on({ get: { fail: true } });
-    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    // Nothing to compare a change with: none is sent.
+    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'readFailed' });
     expect(rowOf(service, 'a')).toBeDefined();
     expect(readRecords(hq()).tasks[0].status).toBe('on');
   });
