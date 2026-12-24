@@ -10,3 +10,8 @@
 .scheduled-time { display: flex; flex-direction: column; gap: var(--space-4); }
 .scheduled-time p { margin: 0; }
 .scheduled-time [role="status"]:empty { position: absolute; }
+/* What a task's trial says. Its texts come from the run: line breaks are kept and long words wrap, nothing is cut. */
+.scheduled-trial { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; overflow-wrap: anywhere; }
+.scheduled-trial dd { white-space: pre-wrap; }
+.scheduled-trial__heading { margin: 0; font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); }
+.scheduled-trial__said { margin: 0; padding: var(--space-12); border-radius: var(--radius-md); background: var(--color-bg-soft); font: var(--font-small); letter-spacing: var(--tracking-small); white-space: pre-wrap; }
