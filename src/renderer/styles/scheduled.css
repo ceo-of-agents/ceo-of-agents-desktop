@@ -27,3 +27,5 @@
 .scheduled-plan { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; overflow-wrap: anywhere; }
 .scheduled-plan + .scheduled-plan { margin-top: var(--space-12); }
 .scheduled-plan > [role="status"]:empty { position: absolute; }
+/* A trial with nothing to show yet takes no room. */
+.scheduled-plan > .scheduled-trial:not(:has(> :not([role="status"]))) { position: absolute; }

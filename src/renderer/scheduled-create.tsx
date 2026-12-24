@@ -1,17 +1,21 @@
 // Creating a task: the summaries waiting for a press, per org, and the form that asks for one. Held by the app, so they
 // survive leaving the section; memory only. Only the press on a summary creates, and it sends the plan's id and nothing else.
 import { useEffect, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
-import { Banner, LinkButton, SchedulePlanCard, SystemLine } from '@ceo-of-agents/design-system';
-import type { ScheduledPlanCard } from '../shared/scheduled-plan';
+import { Banner, LinkButton, SchedulePlanCard, SystemLine, type SchedulePlanCardProps } from '@ceo-of-agents/design-system';
+import type { ScheduledPlanCard, ScheduledPlanInput } from '../shared/scheduled-plan';
+import type { TrialState } from '../shared/scheduled-trial';
 import { t } from '../shared/strings';
 import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
+import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { useDsAvatars } from './ds-avatar';
 import { valuesOf } from './ScheduleFields';
 import { actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { blockedText, createOutcome, planErrorText, type Outcome } from './scheduled-create-logic';
 import { planGroups } from './scheduled-detail-logic';
+import { ScheduledTrialResult } from './ScheduledTrialCard';
+import { planTrialProps, trialStateOf } from './scheduled-trial-logic';
 import { blankForm, type FormValues } from './ScheduledForm';
 import { SWITCH_GUARD_MS } from './ScheduledProblemCards';
 
@@ -25,6 +29,8 @@ export interface PlanEntry {
   card: ScheduledPlanCard;
   /** Null: waiting for a press. */
   outcome: Outcome | null;
+  /** What main last said of the trial of its plan. */
+  trial?: TrialState;
   /** Being created. */
   busy: boolean;
   /** A new summary of the same task is being asked for. */
@@ -61,6 +67,8 @@ const holdsPlan = (e: PlanEntry): boolean => !e.dropped && (e.outcome === null |
 /** A single time that has passed while the summary waited; else when it will. */
 export const onceAt = (card: ScheduledPlanCard): number | null => (card.task.once !== undefined && card.task.cron === undefined ? Date.parse(card.task.once) : null);
 const passed = (card: ScheduledPlanCard): boolean => (onceAt(card) ?? Infinity) <= Date.now();
+/** It would get the org and that was not chosen. */
+const unchosen = (card: ScheduledPlanCard): boolean => !!card.scope.org && !card.scope.org.chosen;
 
 export function useScheduledCreate() {
   const all = useRef(new Map<OrgId, PlanEntry[]>());
@@ -96,23 +104,38 @@ export function useScheduledCreate() {
     ...extra,
   });
 
+  /** What main knows of the trial of a plan: of a new card, and after an answer that asks for one. */
+  const loadTrial = (orgId: OrgId, key: number, { planId, blocked }: ScheduledPlanCard) => {
+    // A plan with something in its way is never sent, so never tried.
+    if (blocked.length > 0) return;
+    void api()
+      .getScheduledTrial(orgId, { planId })
+      .then((trial) => trial && patch(orgId, key, { trial }))
+      .catch(() => undefined);
+  };
+
   /** A summary at the end of its place, in place of the ones there that only wait. */
   const put = (orgId: OrgId, place: Place, card: ScheduledPlanCard, focus: boolean, chosen?: PlanEntry['chosen']) => {
     const gone = list(orgId).filter((e) => e.place === place && !stays(e));
     for (const e of gone) if (holdsPlan(e)) discard(orgId, e.card);
-    write(orgId, [...list(orgId).filter((e) => !gone.includes(e)), entry(place, card, { focus, chosen, guardUntil: gone.length ? Date.now() + SWITCH_GUARD_MS : 0 })]);
+    const next = entry(place, card, { focus, chosen, guardUntil: gone.length ? Date.now() + SWITCH_GUARD_MS : 0 });
+    write(orgId, [...list(orgId).filter((e) => !gone.includes(e)), next]);
+    loadTrial(orgId, next.key, card);
   };
 
   /** A new summary where an old one is. */
   const replace = (orgId: OrgId, old: PlanEntry, card: ScheduledPlanCard, extra: Partial<PlanEntry>) => {
     if (holdsPlan(old)) discard(orgId, old.card);
-    write(orgId, list(orgId).map((e) => (e.key === old.key ? entry(old.place, card, { ...extra, guardUntil: Date.now() + SWITCH_GUARD_MS }) : e)));
+    const next = entry(old.place, card, { ...extra, guardUntil: Date.now() + SWITCH_GUARD_MS });
+    write(orgId, list(orgId).map((e) => (e.key === old.key ? next : e)));
+    loadTrial(orgId, next.key, card);
   };
 
   const create = async (orgId: OrgId, key: number) => {
     const e = find(orgId, key);
     if (!e || e.busy || e.planning || e.dropped || Date.now() < e.guardUntil) return;
-    if (e.outcome ? e.outcome.primary !== 'retry' : e.card.blocked.length > 0) return;
+    if (e.outcome ? e.outcome.primary !== 'retry' && e.outcome.primary !== 'trial' : e.card.blocked.length > 0) return;
+    if (unchosen(e.card) || !trialStateOf(e.card, e.trial).canCreate) return;
     // Drawn again, the card says why it cannot.
     if (passed(e.card)) return render();
     patch(orgId, key, { busy: true, said: '' });
@@ -121,10 +144,36 @@ export function useScheduledCreate() {
       .catch(() => null);
     const outcome = createOutcome(answer, e.card.input.name, new Date());
     patch(orgId, key, { busy: false, outcome, said: outcome.unasked ? `${outcome.text} ${actionErrorText('unasked')}` : outcome.text });
+    if (outcome.primary === 'trial') loadTrial(orgId, key, e.card);
   };
 
-  /** "Check now" (the account is read first) and "Make it again": the same input, a new summary, a new press. */
-  const remake = async (orgId: OrgId, key: number, check: boolean, focused: () => boolean) => {
+  const tryIt = async (orgId: OrgId, key: number) => {
+    const e = find(orgId, key);
+    if (!e || e.busy || e.planning || e.dropped || Date.now() < e.guardUntil) return;
+    const before = trialStateOf(e.card, e.trial);
+    if (before.status === 'running') return;
+    patch(orgId, key, { outcome: null, planError: '', said: '', trial: { fingerprint: before.fingerprint, needed: before.needed, status: 'running', canCreate: !e.card.scope.shared } });
+    const trial = await api()
+      .tryScheduledPlan(orgId, { planId: e.card.planId })
+      .catch(() => null);
+    // What the card offers changes under the pointer: a press at once is not an answer to it.
+    patch(orgId, key, { trial: trial ?? { ...before, status: 'failed', failure: 'commandFailed', canCreate: !e.card.scope.shared }, guardUntil: Date.now() + SWITCH_GUARD_MS });
+  };
+
+  const stopTrial = async (orgId: OrgId, key: number) => {
+    const e = find(orgId, key);
+    if (!e) return;
+    const trial = await api()
+      .stopScheduledTrial(orgId, { planId: e.card.planId })
+      .catch(() => null);
+    if (trial) patch(orgId, key, { trial });
+  };
+
+  /**
+   * "Check now" (the account is read first), "Make it again", and another value of what it knows: a new summary, a new press.
+   * `change`: what differs from the input, always a choice of the person.
+   */
+  const remake = async (orgId: OrgId, key: number, check: boolean, focused: () => boolean, change?: Pick<ScheduledPlanInput, 'knows'>) => {
     const e = find(orgId, key);
     if (!e || e.busy || e.planning || Date.now() < e.guardUntil) return;
     patch(orgId, key, { planning: true, planError: '', said: t('scheduled.add.reading') });
@@ -133,7 +182,7 @@ export function useScheduledCreate() {
         .getScheduled(orgId, true)
         .catch(() => undefined);
     const result = await api()
-      .planScheduledTask(orgId, e.card.input)
+      .planScheduledTask(orgId, { ...e.card.input, ...change })
       .catch(() => null);
     const now = find(orgId, key);
     if (!now || now.dropped) {
@@ -145,7 +194,7 @@ export function useScheduledCreate() {
       return patch(orgId, key, { planning: false, planError: text, said: text });
     }
     const same = check && result.card.blocked.join() === e.card.blocked.join() && result.card.blocked.length > 0;
-    replace(orgId, now, result.card, { focus: focused(), chosen: now.chosen, said: same ? t('scheduled.create.nothingChanged') : '' });
+    replace(orgId, now, result.card, { focus: focused(), chosen: change ? change.knows : now.chosen, said: same ? t('scheduled.create.nothingChanged') : '' });
   };
 
   const openForm = (next: Omit<FormState, 'nonce'>) => setForm({ ...next, nonce: ++nonces.current });
@@ -192,6 +241,9 @@ export function useScheduledCreate() {
     create: (orgId: OrgId, key: number) => void create(orgId, key),
     check: (orgId: OrgId, key: number, focused: () => boolean) => void remake(orgId, key, true, focused),
     again: (orgId: OrgId, key: number, focused: () => boolean) => void remake(orgId, key, false, focused),
+    knows: (orgId: OrgId, key: number, knows: 'instructions' | 'org', focused: () => boolean) => void remake(orgId, key, false, focused, { knows }),
+    tryIt: (orgId: OrgId, key: number) => void tryIt(orgId, key),
+    stopTrial: (orgId: OrgId, key: number) => void stopTrial(orgId, key),
     notNow: (orgId: OrgId, key: number) => {
       const e = find(orgId, key);
       if (!e || e.busy) return;
@@ -272,6 +324,29 @@ function Entry(p: EntryProps) {
   const [status, setStatus] = useState('');
   useEffect(() => setStatus(entry.said), [entry.said]);
 
+  const trial = trialStateOf(card, entry.trial);
+  // The button under the focus would become "Create task" when a trial ends: the card is read first.
+  const trialStatus = trial.status;
+  const tried = useRef(trialStatus);
+  useEffect(() => {
+    const before = tried.current;
+    tried.current = trialStatus;
+    if (before !== 'running' || trialStatus === 'running') return;
+    if (document.activeElement?.closest('.ds-schedule-plan__buttons') && box.current?.contains(document.activeElement)) cardRef.current?.focus({ preventScroll: true });
+  }, [trialStatus]);
+
+  const inside = () => !!(document.activeElement && (document.activeElement === document.body || document.activeElement.closest('.ds-schedule-plan')));
+  /** The dialog of the org is open; `knows`: the choice also asks for a summary with the org. */
+  const [choosing, setChoosing] = useState<'same' | 'knows' | null>(null);
+  const changeKnows = async () => {
+    if (card.scope.knows === 'org') return plans.knows(orgId, entry.key, 'instructions', inside);
+    const access = await api()
+      .getScheduledOrgAccess(orgId)
+      .catch(() => null);
+    if (access?.state === 'ready' && access.chosenOn) plans.knows(orgId, entry.key, 'org', inside);
+    else setChoosing('knows');
+  };
+
   const name = card.input.name;
   const alarm = !!outcome?.unasked;
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: p.onOpenClaude };
@@ -283,7 +358,19 @@ function Entry(p: EntryProps) {
 
   return (
     <div ref={box} className="scheduled-plan" tabIndex={-1}>
-      {stand === 'card' && <Card {...p} cardRef={cardRef} alarmBanner={alarmBanner} />}
+      {stand === 'card' && card.blocked.length === 0 && <ScheduledTrialResult state={trial} onStop={() => plans.stopTrial(orgId, entry.key)} onAgain={() => plans.tryIt(orgId, entry.key)} />}
+      {stand === 'card' && <Card {...p} cardRef={cardRef} alarmBanner={alarmBanner} inside={inside} onChoose={() => setChoosing('same')} onChangeKnows={() => void changeKnows()} />}
+      {stand === 'card' && choosing && (
+        <ScheduledChooseOrg
+          orgId={orgId}
+          onClose={() => setChoosing(null)}
+          onChosen={() => {
+            setChoosing(null);
+            if (choosing === 'knows') plans.knows(orgId, entry.key, 'org', inside);
+            else plans.again(orgId, entry.key, inside);
+          }}
+        />
+      )}
       {stand === 'dropped' && <SystemLine>{t('scheduled.create.dropped', { name })}</SystemLine>}
       {stand === 'line' && outcome?.open !== undefined && (
         <SystemLine>
@@ -321,7 +408,9 @@ function Entry(p: EntryProps) {
   );
 }
 
-function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner }: EntryProps & { cardRef: Ref<HTMLElement>; alarmBanner: ReactNode }) {
+type CardProps = EntryProps & { cardRef: Ref<HTMLElement>; alarmBanner: ReactNode; inside(): boolean; onChoose(): void; onChangeKnows(): void };
+
+function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner, inside, onChoose, onChangeKnows }: CardProps) {
   const { card, outcome, key } = entry;
   const owner = card.input.owner;
   const ownerName = chart?.departments.find((d) => d.id === owner)?.displayName ?? cosName;
@@ -336,31 +425,52 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner 
     return () => clearTimeout(timer);
   }, [at]);
 
-  const inside = () => !!(document.activeElement && (document.activeElement === document.body || document.activeElement.closest('.ds-schedule-plan')));
   const blocked = passed(card) ? t('scheduled.form.past') : blockedText(card, ownerName);
   const checkAgain = !passed(card) && card.blocked.length > 0 ? { label: t('scheduled.refresh'), onClick: () => plans.check(orgId, key, inside) } : undefined;
-  const send = { onClick: () => plans.create(orgId, key), busy: entry.busy, busyLabel: t('scheduled.create.busy'), blockedReason: blocked, reasonAction: checkAgain };
-  const primary = !outcome
-    ? { label: t('scheduled.create.confirm'), ...send }
-    : outcome.primary === 'retry'
-      ? { label: t('scheduled.tryAgain'), ...send }
-      : outcome.primary === 'again'
-        ? { label: t('scheduled.create.again'), onClick: () => plans.again(orgId, key, inside), busy: entry.planning, busyLabel: t('scheduled.create.againBusy') }
-        : undefined;
-  const groups = planGroups(card, new Date()).map((group) => ({
+  const create = { busy: entry.busy, busyLabel: t('scheduled.create.busy') };
+  const send = { ...create, onClick: () => plans.create(orgId, key) };
+
+  const actions = (): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> => {
+    if (outcome?.primary === 'again') return { primary: { label: t('scheduled.create.again'), onClick: () => plans.again(orgId, key, inside), busy: entry.planning, busyLabel: t('scheduled.create.againBusy') } };
+    if (outcome && outcome.primary !== 'retry' && outcome.primary !== 'trial') return {};
+    const label = outcome?.primary === 'retry' ? t('scheduled.tryAgain') : t('scheduled.create.confirm');
+    if (blocked !== undefined) return { primary: { label, ...send, blockedReason: blocked, reasonAction: checkAgain } };
+    const state = trialStateOf(card, entry.trial);
+    const trial = planTrialProps(state, { create: send.onClick, tryIt: () => plans.tryIt(orgId, key) }, { label, ...create });
+    const choose = { reason: t('scheduled.org.notChosen'), reasonAction: { label: t('scheduled.org.choose'), onClick: onChoose } };
+    // It can be tried before the org is chosen, not created.
+    if (unchosen(card)) {
+      if (!state.canCreate) return { primary: trial.primary, blocked: { label, ...choose } };
+      return { primary: { label, blockedReason: choose.reason, reasonAction: choose.reasonAction }, secondary: trial.secondary };
+    }
+    // Sent once and turned down: only the way to send it again.
+    return outcome?.primary === 'retry' && state.canCreate ? { primary: trial.primary } : trial;
+  };
+
+  const groups = planGroups(card, new Date(), undefined, { owner: ownerName, ...(!outcome || outcome.change ? { onChangeKnows } : {}) }).map((group) => ({
     ...group,
     items: group.items.map((row) => (row.id === 'text' ? { ...row, value: <div className="scheduled-text">{row.value}</div> } : row)),
   }));
+  const unsynced = card.scope.org?.unsynced;
   const banner =
-    outcome || entry.planError || alarmBanner ? (
+    outcome || entry.planError || alarmBanner || unsynced === true ? (
       <>
         {entry.planError ? (
           <Banner tone="neutral">{entry.planError}</Banner>
         ) : outcome ? (
-          <Banner tone={outcome.tone} role={outcome.tone === 'danger' ? 'alert' : 'status'}>
+          <Banner tone={outcome.tone} role={outcome.tone === 'danger' ? 'alert' : 'status'} {...(outcome.primary === 'choose' ? { actionLabel: t('scheduled.org.choose'), onAction: onChoose } : {})}>
             {outcome.text}
           </Banner>
         ) : null}
+        <ScheduledSyncLine
+          unsynced={unsynced}
+          onSync={() =>
+            void api()
+              .sync(orgId)
+              .catch(() => undefined)
+              .then(() => plans.again(orgId, key, inside))
+          }
+        />
         {alarmBanner}
       </>
     ) : undefined;
@@ -373,8 +483,7 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner 
       groups={groups}
       instructions={{ label: t('scheduled.plan.full'), text: card.instructions }}
       banner={banner}
-      // Slot (b), the trial: `secondary`, or `blocked` while creating waits for it.
-      primary={primary}
+      {...actions()}
       change={!outcome || outcome.change ? { label: t('scheduled.create.change'), onClick: () => plans.openChange(orgId, key) } : undefined}
       dismiss={{ label: t('scheduled.notNow'), onClick: () => plans.notNow(orgId, key) }}
       last={last}

@@ -1,6 +1,7 @@
 // What the trial of a task's plan changes on screen: the plan card's buttons, the facts of a trial that passed and the words
 // of one that did not. Pure. Every text of a report was written by the run: it is passed on as it is, to be shown as plain text.
 import type { Fact, SchedulePlanCardProps } from '@ceo-of-agents/design-system';
+import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import type { TrialFailure, TrialReport, TrialState } from '../shared/scheduled-trial';
 import { t } from '../shared/strings';
 
@@ -9,9 +10,19 @@ export interface TrialActions {
   tryIt(): void;
 }
 
+/**
+ * The trial of a card's plan: what main said last, and before it has, what the card says. A task that writes in no shared
+ * place is never held back by one.
+ */
+export function trialStateOf({ scope }: ScheduledPlanCard, told: TrialState | undefined): TrialState {
+  const passed = scope.trial === 'passed';
+  const state = told ?? { fingerprint: '', needed: scope.shared, status: passed ? ('passed' as const) : ('none' as const), canCreate: !scope.shared || passed };
+  return scope.shared ? state : { ...state, needed: false, canCreate: true };
+}
+
 /** The parts of the plan card that depend on the trial. `state.canCreate` alone says whether the task can be created. */
-export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean }): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
-  const make = (onClick: () => void) => ({ label: create.label, onClick, busy: create.busy });
+export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean; busyLabel?: string }): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
+  const make = (onClick: () => void) => ({ label: create.label, onClick, busy: create.busy, busyLabel: create.busyLabel });
   // Nothing to try it with: a shared task that cannot be tried cannot be created.
   if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: t('scheduled.trial.unavailable') } };
   const tryLabel = t('scheduled.try');

@@ -9,7 +9,8 @@ import { readOrgChart } from '../../src/main/hq/org-chart';
 import { App } from '../../src/renderer/App';
 import { draftText } from '../../src/renderer/draft-text';
 import type { ScheduledOwnTask, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
-import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
+import type { ScheduledCreateResult, ScheduledOrgAccess, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
+import type { TrialState } from '../../src/shared/scheduled-trial';
 import { t } from '../../src/shared/strings';
 import type { AppEvent, OrgSummary, OrgView, ThreadInfo } from '../../src/shared/types';
 
@@ -70,6 +71,12 @@ const discard = vi.fn<(orgId: string, planId: string) => Promise<void>>(async ()
 const dismissLate = vi.fn<(orgId: string, key: string) => Promise<boolean>>();
 const openExternal = vi.fn(async (_url: string) => undefined);
 const send = vi.fn();
+const getTrial = vi.fn<(orgId: string, input: { planId: string }) => Promise<TrialState | null>>();
+const tryPlan = vi.fn<(orgId: string, input: { planId: string }) => Promise<TrialState>>();
+const stopTrial = vi.fn<(orgId: string, input: { planId: string }) => Promise<TrialState>>();
+const orgAccess = vi.fn<() => Promise<ScheduledOrgAccess>>();
+const chooseOrg = vi.fn<() => Promise<{ ok: true }>>();
+const sync = vi.fn(async () => undefined);
 
 let host: HTMLDivElement;
 let root: Root;
@@ -115,8 +122,8 @@ function field<T extends Element = HTMLInputElement>(label: string): T {
 }
 const plans = () => all('.scheduled-plan');
 const planCard = (i = 0) => plans()[i]?.querySelector<HTMLElement>('.ds-schedule-plan') ?? null;
-/** The buttons of one summary, its disclosure apart. */
-const buttons = (i = 0) => [...(plans()[i]?.querySelectorAll('button') ?? [])].map(named).filter((x) => x !== t('scheduled.plan.full'));
+/** The buttons of one summary, its disclosure and the link of what it knows apart. */
+const buttons = (i = 0) => [...(plans()[i]?.querySelectorAll('button') ?? [])].map(named).filter((x) => x !== t('scheduled.plan.full') && x !== t('scheduled.plan.knowsChangeName'));
 const banners = (i = 0) => [...(plans()[i]?.querySelectorAll('.ds-banner') ?? [])];
 const primary = (i = 0) => plans()[i]?.querySelector<HTMLButtonElement>('.ds-schedule-plan__action button') ?? null;
 const said = () => all('[role="status"]').map((x) => x.textContent);
@@ -145,6 +152,12 @@ async function mount({ on = true, list = data() }: { on?: boolean; list?: Schedu
     dismissScheduledCreation: dismissLate,
     openExternal,
     send,
+    getScheduledTrial: getTrial,
+    tryScheduledPlan: tryPlan,
+    stopScheduledTrial: stopTrial,
+    getScheduledOrgAccess: orgAccess,
+    chooseScheduledOrg: chooseOrg,
+    sync,
   };
   (window as unknown as { coa: unknown }).coa = new Proxy(known, { get: (o, k: string) => o[k] ?? (async () => null) });
   await act(async () => root.render(<App />));
@@ -182,7 +195,11 @@ beforeEach(() => {
   draftText.deleteOrg('o1');
   draftText.deleteOrg('o2');
   listeners.clear();
-  for (const fn of [getScheduled, getScheduledStored, getTask, planTask, create, dismissLate, send]) fn.mockReset();
+  for (const fn of [getScheduled, getScheduledStored, getTask, planTask, create, dismissLate, send, getTrial, tryPlan, stopTrial, orgAccess, chooseOrg]) fn.mockReset();
+  sync.mockClear();
+  getTrial.mockResolvedValue(null);
+  orgAccess.mockResolvedValue({ state: 'off', account: null });
+  chooseOrg.mockResolvedValue({ ok: true });
   discard.mockClear();
   openExternal.mockClear();
   getTask.mockResolvedValue({ ok: false, reason: 'notFound' });
@@ -392,7 +409,7 @@ describe('the summary', () => {
     for (const word of ['Write to people', 'Say so', 'sam@example.com', t('scheduled.plan.usesNone'), t('scheduled.plan.askedNote'), t('scheduled.plan.onlyThese')]) expect(planCard()!.textContent).toContain(word);
     await click([...planCard()!.querySelectorAll('summary, button')].find((e) => e.textContent === t('scheduled.plan.full'))!);
     expect(planCard()!.querySelector('.ds-plain-text')!.textContent).toBe(card().instructions);
-    expect(buttons()).toEqual([t('scheduled.create.confirm'), t('scheduled.create.change'), t('scheduled.notNow')]);
+    expect(buttons()).toEqual([t('scheduled.create.confirm'), t('scheduled.try'), t('scheduled.create.change'), t('scheduled.notNow')]);
     // The list, with its "New", is hidden while the summary is shown.
     expect(all('.ds-scheduled .ds-button--primary').filter((b) => !b.closest('[hidden]'))).toHaveLength(1);
     expect(button(t('scheduled.backToList'))).toBeTruthy();
@@ -766,5 +783,242 @@ describe('"Schedule again"', () => {
     await openSection();
     await click(button(t('scheduled.more')));
     expect(button(t('scheduled.again'))).toBeUndefined();
+  });
+});
+
+const DRIVE = { id: '11111111-2222-3333-4444-555555555555', name: 'Drive', state: 'unknown' as const };
+const scope = (patch: Partial<ScheduledPlanCard['scope']> = {}): ScheduledPlanCard['scope'] => ({ knows: 'instructions', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [], ...patch });
+const SHARED = scope({ shared: true, readsOthers: true, trial: 'missing', connectors: [DRIVE] });
+const sharedCard = (planId = 'p1') => card({ planId, scope: SHARED }, { connectors: [DRIVE.id] });
+const ORG_SCOPE = (chosen: boolean) => scope({ knows: 'org', repository: 'https://github.com/example/notes', org: { repository: 'example/notes', visibility: 'private', chosen, unsynced: false } });
+const READY: ScheduledOrgAccess = { state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' };
+const trialState = (status: TrialState['status'], patch: Partial<TrialState> = {}): TrialState => ({ fingerprint: 'f', needed: true, status, canCreate: status === 'passed', ...patch });
+const PASSED = trialState('passed', { report: { read: ['<b>a page</b>'], would: ['one line'], unsure: [], refused: [] } });
+const reasons = () => planCard()!.textContent!;
+const create_ = () => button(t('scheduled.create.confirm'), planCard()!);
+const tryButton = () => button(t('scheduled.try'), planCard()!);
+const knowsLink = () => button(t('scheduled.plan.knowsChangeName'), planCard()!);
+const connectDialog = () => all('.ds-scrim:not(.is-leaving) [role="dialog"]')[0];
+
+describe('what the card says of what it touches', () => {
+  it('says what it reads and updates, what it can use and what it means, and no more', async () => {
+    await mount();
+    await summary(card({ scope: SHARED }, { connectors: [DRIVE.id] }));
+    const text = planCard()!.textContent!;
+    for (const word of ['Drive', t('scheduled.connector.unknown'), t('scheduled.connector.unknownWarn'), t('scheduled.plan.knowsInstructions'), t('scheduled.plan.knowsShared'), t('scheduled.plan.actsAsYou'), t('scheduled.plan.othersData'), t('scheduled.plan.askedNoteAlt'), t('scheduled.plan.onlyThese')]) expect(text).toContain(word);
+    expect(text).not.toContain(t('scheduled.plan.askedNote'));
+    expect(text).not.toContain(t('scheduled.plan.usesNone'));
+    // Neither stated, with a connector: not known.
+    for (const label of [t('scheduled.plan.reads'), t('scheduled.plan.updates')]) expect(all('.ds-schedule-plan dt').map((d) => d.textContent)).toContain(label);
+  });
+
+  it('says that it updates nothing, and warns of the org where others look', async () => {
+    await mount();
+    await summary(card({ scope: scope({ ...ORG_SCOPE(true), shared: true, readsOthers: true }) }, { reads: 'a channel', updates: '', knows: 'org' }));
+    const text = planCard()!.textContent!;
+    for (const word of ['a channel', t('scheduled.plan.noUpdate'), t('scheduled.plan.knowsOrg'), t('scheduled.plan.knowsAsOf'), t('scheduled.plan.knowsSharedWarn'), t('scheduled.plan.actsAsYou'), t('scheduled.plan.askedNoteOrg'), t('scheduled.plan.orgRules')]) expect(text).toContain(word);
+    expect(text).not.toContain(t('scheduled.plan.othersData'));
+  });
+
+  it('"Change" makes a new summary with the other value, keeping everything else', async () => {
+    await mount();
+    const input = { reads: 'a channel', updates: 'the board', onlyMe: true, connectors: [DRIVE.id], knows: 'org' as const };
+    await summary(card({ scope: ORG_SCOPE(true) }, input));
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2' }, { ...input, knows: 'instructions' }) });
+    await click(knowsLink());
+    expect(planTask.mock.calls.at(-1)![1]).toEqual({ ...card({}, input).input, knows: 'instructions' });
+    expect(discard.mock.calls).toEqual([['o1', 'p1']]);
+    // Back to the org, chosen already: no dialog.
+    wait();
+    orgAccess.mockResolvedValue({ ...READY, chosenOn: '2027-03-01' });
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p3', scope: ORG_SCOPE(true) }, input) });
+    await click(knowsLink());
+    expect(connectDialog()).toBeUndefined();
+    expect(planTask.mock.calls.at(-1)![1]).toMatchObject({ knows: 'org', reads: 'a channel', connectors: [DRIVE.id] });
+  });
+
+  it('"Change" to the org with no choice recorded asks first', async () => {
+    await mount();
+    orgAccess.mockResolvedValue(READY);
+    await summary();
+    planTask.mockClear();
+    await click(knowsLink());
+    expect(connectDialog()!.textContent).toContain('example/notes');
+    expect(planTask).not.toHaveBeenCalled();
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2', scope: ORG_SCOPE(true) }, { knows: 'org' }) });
+    await click(button(t('scheduled.connect.useOrg'), connectDialog()!));
+    expect(planTask.mock.calls.at(-1)![1]).toMatchObject({ knows: 'org' });
+    expect(chooseOrg).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks creating until the org is chosen, and offers the choice; it can still be tried', async () => {
+    await mount();
+    orgAccess.mockResolvedValue(READY);
+    await summary(card({ scope: ORG_SCOPE(false) }, { knows: 'org' }));
+    expect(create_().getAttribute('aria-disabled')).toBe('true');
+    expect(reasons()).toContain(t('scheduled.org.notChosen'));
+    expect(tryButton().getAttribute('aria-disabled')).toBeNull();
+    await click(create_());
+    expect(create).not.toHaveBeenCalled();
+    await click(button(t('scheduled.org.choose'), planCard()!));
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2', scope: ORG_SCOPE(true) }, { knows: 'org' }) });
+    await click(button(t('scheduled.connect.useOrg'), connectDialog()!));
+    expect(create_().getAttribute('aria-disabled')).toBeNull();
+    expect(plans()).toHaveLength(1);
+  });
+
+  it('offers the choice after an answer that asks for it, and says when the org cannot be read', async () => {
+    await mount();
+    await summary(card({ scope: ORG_SCOPE(true) }, { knows: 'org' }));
+    create.mockResolvedValue({ ok: false, reason: 'orgNotChosen' });
+    await press();
+    expect(banners()[0].textContent).toContain(t('scheduled.org.notChosen'));
+    orgAccess.mockResolvedValue(READY);
+    await click(button(t('scheduled.org.choose'), banners()[0]));
+    expect(connectDialog()!.textContent).toContain('example/notes');
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2', scope: ORG_SCOPE(true) }, { knows: 'org' }) });
+    await click(button(t('scheduled.connect.useOrg'), connectDialog()!));
+    wait();
+    create.mockResolvedValue({ ok: false, reason: 'refused', noAccess: true });
+    await press();
+    expect(banners()[0].textContent).toContain(`${t('scheduled.create.refused')} ${t('scheduled.org.noAccess')}`);
+  });
+
+  it('says when changes are not synced, and "Sync now" makes the summary again', async () => {
+    await mount();
+    const org = ORG_SCOPE(true);
+    await summary(card({ scope: { ...org, org: { ...org.org!, unsynced: true } } }, { knows: 'org' }));
+    expect(planCard()!.textContent).toContain(t('scheduled.org.notSynced'));
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2', scope: org }, { knows: 'org' }) });
+    wait();
+    await click(button(t('scheduled.org.syncNow'), planCard()!));
+    expect(sync).toHaveBeenCalledWith('o1');
+    expect(planCard()!.textContent).not.toContain(t('scheduled.org.notSynced'));
+  });
+});
+
+describe('the trial on the card', () => {
+  it('asks for a trial of a shared task before "Create task", and draws what it gave above the card, as plain text', async () => {
+    await mount();
+    getTrial.mockResolvedValue(trialState('none'));
+    await summary(sharedCard());
+    expect(getTrial).toHaveBeenLastCalledWith('o1', { planId: 'p1' });
+    expect(buttons()).toEqual([t('scheduled.try'), t('scheduled.create.change'), t('scheduled.notNow'), t('scheduled.create.confirm')]);
+    expect(primary()!.textContent).toBe(t('scheduled.try'));
+    expect(reasons()).toContain(t('scheduled.trial.required', { button: t('scheduled.try') }));
+    await click(create_());
+    expect(create).not.toHaveBeenCalled();
+
+    const answer = later<TrialState>();
+    tryPlan.mockReturnValue(answer.promise);
+    await click(tryButton());
+    expect(tryPlan.mock.calls).toEqual([['o1', { planId: 'p1' }]]);
+    expect(plans()[0].textContent).toContain(t('scheduled.trial.running'));
+    expect(reasons()).toContain(t('scheduled.trial.wait'));
+    await act(async () => answer.resolve(PASSED));
+    await settle();
+    const result = plans()[0].querySelector('.scheduled-trial')!;
+    expect(result.textContent).toContain('<b>a page</b>');
+    expect(result.querySelector('b, a')).toBeNull();
+    expect(result.compareDocumentPosition(planCard()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The button under the focus changed: the focus is on the card, and a press at once does nothing.
+    expect(document.activeElement).toBe(planCard());
+    expect(primary()!.textContent).toBe(t('scheduled.create.confirm'));
+    await press();
+    expect(create).not.toHaveBeenCalled();
+    wait();
+    await press();
+    expect(create.mock.calls).toEqual([['o1', { planId: 'p1' }]]);
+  });
+
+  it('keeps a pass for a new summary that main says has passed, and stops a running one by its button', async () => {
+    await mount();
+    getTrial.mockResolvedValue(PASSED);
+    await summary(sharedCard());
+    expect(primary()!.textContent).toBe(t('scheduled.create.confirm'));
+    getTrial.mockResolvedValue(trialState('none'));
+    tryPlan.mockReturnValue(later<TrialState>().promise);
+    wait();
+    await click(tryButton());
+    stopTrial.mockResolvedValue(trialState('failed', { failure: 'stopped' }));
+    await click(button(t('scheduled.trial.stop'), plans()[0]));
+    expect(stopTrial).toHaveBeenCalledWith('o1', { planId: 'p1' });
+    expect(plans()[0].textContent).toContain(t('scheduled.trial.failed.stopped'));
+    expect(create_().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('offers it as the second button of a task that is not shared, and a failed one holds nothing back', async () => {
+    await mount();
+    await summary();
+    expect(buttons().slice(0, 2)).toEqual([t('scheduled.create.confirm'), t('scheduled.try')]);
+    tryPlan.mockResolvedValue(trialState('failed', { failure: 'account', needed: false }));
+    await click(tryButton());
+    wait();
+    await press();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a shared task that cannot be tried not creatable, with why and the way to change it', async () => {
+    await mount();
+    getTrial.mockResolvedValue(trialState('impossible', { silent: ['Drive'] }));
+    await summary(sharedCard());
+    expect(plans()[0].querySelector('.scheduled-trial')!.textContent).toContain(t('scheduled.trial.silent', { names: 'Drive' }));
+    expect(buttons()).toEqual([t('scheduled.create.change'), t('scheduled.notNow'), t('scheduled.create.confirm')]);
+    await click(create_());
+    expect(create).not.toHaveBeenCalled();
+    expect(all('[role="alertdialog"]')).toHaveLength(0);
+  });
+
+  it('reads the state again when the press is answered "trial", so that the button is there', async () => {
+    await mount();
+    getTrial.mockResolvedValue(PASSED);
+    await summary(sharedCard());
+    create.mockResolvedValue({ ok: false, reason: 'trial' });
+    getTrial.mockResolvedValue(trialState('none'));
+    await press();
+    expect(getTrial).toHaveBeenCalledTimes(2);
+    expect(banners()[0].textContent).toContain(t('scheduled.create.trial', { button: t('scheduled.try') }));
+    expect(primary()!.textContent).toBe(t('scheduled.try'));
+    tryPlan.mockResolvedValue(PASSED);
+    wait();
+    await press();
+    expect(banners()).toHaveLength(0);
+    create.mockResolvedValue(done());
+    wait();
+    wait();
+    await press();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what a new summary keeps', () => {
+  const input = { reads: 'a channel', updates: 'the board', onlyMe: true, connectors: [DRIVE.id], knows: 'instructions' as const };
+
+  it('"Change something" keeps what it reads, updates, knows and can use', async () => {
+    await mount();
+    orgAccess.mockResolvedValue(READY);
+    await summary(card({}, input));
+    planTask.mockClear();
+    await click(button(t('scheduled.create.change')));
+    expect(field(t('scheduled.plan.reads')).value).toBe('a channel');
+    expect(field(t('scheduled.form.updates')).value).toBe('the board');
+    planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2' }, input) });
+    await submit();
+    expect(planTask.mock.calls.at(-1)![1]).toEqual(card({}, input).input);
+  });
+
+  it('"Schedule again" fills what the record states, with no connector and nothing chosen of what it knows', async () => {
+    const task: ScheduledOwnTask = { id: 'e', name: 'Send the agenda', owner: dep.id, readAt: at(10, 11), once: at(8, 9, 15), enabled: false, endedReason: 'run_once_fired' };
+    await mount({ list: data({ own: [task] }) });
+    orgAccess.mockResolvedValue(READY);
+    getTask.mockResolvedValue({ ok: true, detail: { task, runs: [], approvedAccount: 'same', stated: { reads: 'none', updates: 'the board' }, matches: true, canChange: true, what: 'Send it.' } });
+    await openSection();
+    await click(button(t('scheduled.more')));
+    await click(button(t('scheduled.again')));
+    expect(field(t('scheduled.plan.reads')).value).toBe('');
+    planTask.mockResolvedValue({ ok: true, card: card() });
+    await submit();
+    expect(planTask.mock.calls.at(-1)![1]).toMatchObject({ reads: '', updates: 'the board', knows: 'org' });
+    expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('connectors');
   });
 });

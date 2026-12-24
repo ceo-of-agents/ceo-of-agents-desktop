@@ -35,8 +35,11 @@ export interface Outcome {
   stand: 'line' | 'banner' | null;
   tone: 'neutral' | 'warning' | 'danger';
   text: string;
-  /** The button of a card that stays; null: none, so nothing can be sent. */
-  primary: 'retry' | 'again' | null;
+  /**
+   * The button of a card that stays; null: none, so nothing can be sent. `trial`: it has to be tried, with the card's
+   * buttons of a trial. `choose`: sharing the org has to be chosen, offered on the answer itself.
+   */
+  primary: 'retry' | 'again' | 'trial' | 'choose' | null;
   change: boolean;
   /** "Check on Claude". */
   check: boolean;
@@ -71,11 +74,10 @@ function failure(reason: ScheduledCreateError): Omit<Outcome, 'unasked'> {
       return card(way(reason));
     case 'scopeChanged':
       return card(t('scheduled.create.scopeChanged', { button: t('scheduled.create.again') }), { primary: 'again' });
-    // Nothing here can send it as it is: no button for it.
     case 'trial':
-      return card(t('scheduled.create.trial', { button: t('scheduled.try') }));
+      return card(t('scheduled.create.trial', { button: t('scheduled.try') }), { primary: 'trial' });
     case 'orgNotChosen':
-      return card(t('scheduled.org.notChosen'));
+      return card(t('scheduled.org.notChosen'), { primary: 'choose' });
     case 'closedOrg':
     case 'recordUnread':
     case 'off':
@@ -99,7 +101,11 @@ function failure(reason: ScheduledCreateError): Omit<Outcome, 'unasked'> {
 export function createOutcome(answer: unknown, name: string, now: Date, locale: string = intlLocale()): Outcome {
   const r = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
   const unasked = r.alarm === 'unasked';
-  if (r.ok !== true || typeof r.id !== 'string') return { ...failure(r.ok === false ? (r.reason as ScheduledCreateError) : 'unconfirmed'), unasked };
+  if (r.ok !== true || typeof r.id !== 'string') {
+    const failed = failure(r.ok === false ? (r.reason as ScheduledCreateError) : 'unconfirmed');
+    // Turned down with the org attached: said beside what came of it.
+    return { ...failed, ...(r.noAccess === true ? { text: `${failed.text} ${t('scheduled.org.noAccess')}` } : {}), unasked };
+  }
   if (r.recordSaved !== true) return { ...uncertain(t('scheduled.create.notSaved', { name }), 'neutral'), unasked };
   const at = new Date(typeof r.firstRun === 'string' ? r.firstRun : NaN);
   const text = Number.isNaN(at.getTime())
