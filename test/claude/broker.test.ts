@@ -49,6 +49,25 @@ describe('handleMessage', () => {
   });
 });
 
+describe('the plan tool, server side', () => {
+  const fwd = async () => ({ behavior: 'allow' });
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_scheduled_task', arguments: { name: 'n' } } };
+
+  it('does not exist without the switch, and never goes the permission way', async () => {
+    let asked = 0;
+    const res = await handleMessage(call, async () => ({ behavior: String(asked++) }));
+    expect(res).toMatchObject({ error: { code: -32602 } });
+    expect(asked).toBe(0);
+  });
+
+  it('is an error when the app cannot be reached, without what was sent', async () => {
+    const res = await handleMessage(call, fwd, async () => {
+      throw new Error('SECRET-ARGS');
+    });
+    expect(res).toMatchObject({ result: { isError: true, content: [{ text: 'Could not reach the app. Nothing was created.' }] } });
+  });
+});
+
 describe('broker + MCP server', () => {
   let broker: PermissionBroker;
   let hq: string;
@@ -424,6 +443,69 @@ describe('broker + MCP server', () => {
     const req2 = await nextRequest();
     broker.respond(req2.requestId, 'allow');
     expect((await p2).behavior).toBe('allow');
+  });
+
+  describe('propose_scheduled_task', () => {
+    const PLAN = { name: 'Digest', instructions: 'Summarise.', schedule: { kind: 'daily', at: '09:00' } };
+    const listed = async () => ((await rpc('tools/list')) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
+    const propose = async () => ((await rpc('tools/call', { name: 'propose_scheduled_task', arguments: PLAN })) as { result?: { content: Array<{ text: string }>; isError?: boolean }; error?: unknown });
+    const got: unknown[] = [];
+    const register = (onPlan: (input: unknown) => Promise<{ ok: boolean; message: string }>) => {
+      got.length = 0;
+      config = JSON.parse(broker.register('cos', { serverScript: bundle, nodePath: process.execPath, cwd: hq, onPlan: (i) => (got.push(i), onPlan(i)) })).mcpServers.coa;
+    };
+    const shown = async () => ({ ok: true, message: 'Shown.' });
+
+    it('is absent from a thread with no handler, whose message is refused', async () => {
+      expect(config.env).not.toHaveProperty('COA_PLAN_TOOL');
+      await startServer();
+      expect(await listed()).toEqual(['permission_prompt']);
+      expect((await propose()).error).toBeDefined();
+      // A server given the switch by hand is still refused by the app.
+      proc.kill();
+      config.env.COA_PLAN_TOOL = '1';
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: 'This chat cannot prepare a scheduled task.' }] });
+      expect(requests).toHaveLength(0);
+    });
+
+    it('hands the plan to the handler and asks no permission; permission_prompt is as before', async () => {
+      register(shown);
+      expect(config.env.COA_PLAN_TOOL).toBe('1');
+      await startServer();
+      expect(await listed()).toEqual(['permission_prompt', 'propose_scheduled_task']);
+      expect((await propose()).result).toEqual({ content: [{ type: 'text', text: 'Shown.' }] });
+      expect(got).toEqual([PLAN]);
+      expect(requests).toHaveLength(0);
+      expect(broker.pending('cos')).toHaveLength(0);
+      const p = call('Bash', { command: 'rm x' });
+      broker.respond((await nextRequest()).requestId, 'allow');
+      expect((await p).behavior).toBe('allow');
+    });
+
+    it('refuses an unknown token', async () => {
+      register(shown);
+      await startServer('not-a-token');
+      expect((await propose()).result).toMatchObject({ isError: true });
+      expect(got).toEqual([]);
+      expect(requests).toHaveLength(0);
+    });
+
+    it.each(['mcp__coa__propose_scheduled_task', 'mcp__coa', 'mcp__*', 'mcp__coa__*'])('is refused by the deny rule %s', async (rule) => {
+      register(shown);
+      userDeny = [rule];
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: `Blocked by the deny rule ${rule}.` }] });
+      expect(got).toEqual([]);
+    });
+
+    it('answers a handler that throws with a fixed sentence', async () => {
+      register(async () => {
+        throw new Error('SECRET');
+      });
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: 'The app could not prepare the task. Nothing was created.' }] });
+    });
   });
 
   it('denies an unknown token', async () => {

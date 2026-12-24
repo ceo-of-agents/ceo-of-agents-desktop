@@ -40,12 +40,12 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
     pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
     scheduledSection: s.scheduled?.[orgId] !== undefined,
-    scheduledCreate: false,
+    scheduledCreate: s.scheduledCreate !== undefined,
   });
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
   const scheduledOf = (orgId: string) =>
-    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false };
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false };
 
   const api: MockApi = {
     emit: (event) => {
@@ -136,8 +136,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
     dismissScheduledProblem: () => Promise.resolve(true),
-    planScheduledTask: () => Promise.resolve({ ok: false as const, error: 'off' as const }),
-    createScheduledTask: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
+    planScheduledTask: () => Promise.resolve(s.scheduledCreate?.plan ?? { ok: false as const, error: 'off' as const }),
+    createScheduledTask: () => Promise.resolve(s.scheduledCreate?.create ?? { ok: false as const, reason: 'off' as const }),
     discardScheduledPlan: done,
     getScheduledConnectors: () => Promise.resolve({ choices: [], complete: false }),
     getScheduledOrgAccess: (orgId) => Promise.resolve(s.scheduledOrgAccess?.[orgId] ?? { state: 'off' as const, account: null }),
@@ -146,6 +146,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     tryScheduledPlan: () => Promise.resolve(noTrial),
     stopScheduledTrial: () => Promise.resolve(noTrial),
     skipScheduledTrial: () => Promise.resolve(noTrial),
+    dismissScheduledCreation: () => Promise.resolve(true),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

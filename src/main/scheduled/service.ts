@@ -32,9 +32,8 @@ import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
-import type { ScheduledConnectors, ScheduledCreateResult, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { MAX_PLAN_WHAT, writesShared, type ScheduledConnectors, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgAccess, type ScheduledOrgChoiceResult, type ScheduledOrgVisibility, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
-import { writesShared } from '../../shared/scheduled-plan';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -43,14 +42,16 @@ import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
 import { runRefusal } from './act';
 import * as actions from './actions';
-import { actionsFile, isHidden, putAction, readActions, type TaskAction } from './actions-store';
+import { actionsFile, isHidden, putAction, readActions, runAttemptOf, type TaskAction } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
 import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
-import { createTask, planTask, settleCreations, type CreateHost, type Plan, type Plans } from './create';
+import { createTask, planTask, settleCreations, type CreateHost, type Plan, type Plans, type Settled } from './create';
+import { creationsFile, lateOf, putCreation, readCreations } from './creations-store';
+import { whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
 import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
@@ -269,7 +270,8 @@ export class ScheduledTasks {
     return this.deps.enabled ?? SCHEDULED_SECTION;
   }
 
-  private get creates(): boolean {
+  /** Whether a task can be created from the app. */
+  get creates(): boolean {
     return this.enabled && (this.deps.createEnabled ?? SCHEDULED_CREATE);
   }
 
@@ -458,10 +460,10 @@ export class ScheduledTasks {
     const before = this.readyIds(orgId);
     const work = async () => {
       const view = await this.section(orgId, opts.force === true);
-      const settled = await this.settle(orgId);
+      // What was settled or paused is in the org now, or to be told (or one the view told is over): shown from what is held.
+      const { joined, late } = await this.settle(orgId);
       const paused = await this.pauseClosed(orgId);
-      // What was settled or paused is in the org now: shown from what is held.
-      return settled || paused ? this.stored(orgId) : view;
+      return joined || paused || late.length > 0 || view.late.length > 0 ? this.stored(orgId) : view;
     };
     const next = this.queued(orgId, work).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
@@ -954,6 +956,8 @@ export class ScheduledTasks {
     const done = context.actions.get(ref.id);
     if (done?.switchedOn && row?.enabled !== false) task.switchedOn = true;
     if (done?.unsaved) task.notSaved = true;
+    const attempt = runAttemptOf(done, this.now());
+    if (attempt) task.runAttempt = attempt;
     if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
     return task;
   }
@@ -1036,7 +1040,26 @@ export class ScheduledTasks {
       canAdd: whole && org !== null && !org.closed,
       recordUnread: !whole,
       canChange: this.canChange(orgId),
+      late: this.lateCreations(orgId, mark),
     };
+  }
+
+  /** The attempts to tell the user: of the account signed in, or all of them while that is not known. */
+  private lateCreations(orgId: string, mark: string | undefined): ScheduledLateCreation[] {
+    if (!this.creates) return [];
+    return [...readCreations(creationsFile(this.deps.dataDir, orgId)).values()]
+      .filter((a) => mark === undefined || a.account === mark)
+      .map(lateOf)
+      .filter((late) => late !== null);
+  }
+
+  /** Forgets an attempt whose task is off and was told. One that may still be on stays. */
+  dismissLateCreation(orgId: string, key: string): boolean {
+    const file = creationsFile(this.deps.dataDir, orgId);
+    if (!this.creates || readCreations(file).get(key)?.late !== 'off') return false;
+    // Its plan goes with it: with no attempt written down it could be sent again.
+    this.plans.delete(key);
+    return putCreation(file, key, undefined);
   }
 
   /** One of the org's tasks against what was approved. A process runs only when the instructions read last differ from it. */
@@ -1059,6 +1082,7 @@ export class ScheduledTasks {
     let row = other ? undefined : rows.get(id);
     const recordHash = record && fingerprint(record.instructions);
     const approvedText = record && (!approval || approval.textHash === recordHash) ? record.instructions : undefined;
+    const what = approvedText === undefined ? undefined : whatOf(approvedText);
     const comparable = !!(row && !row.gone && sameAccount && (approval || record));
     let shown: string | null = null;
     if (comparable && row && (approval ? row.instructionsHash !== approval.instructionsHash : row.textHash !== recordHash)) {
@@ -1096,6 +1120,7 @@ export class ScheduledTasks {
         approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
         stated,
         ...(approvedText === undefined ? {} : { instructions: approvedText }),
+        ...(what && what.length <= MAX_PLAN_WHAT ? { what } : {}),
         matches,
         ...(change ? { change: { token, ...change } } : {}),
       },
@@ -1324,11 +1349,11 @@ export class ScheduledTasks {
   }
 
   /** "Run now". `seenRunning`: the start of the run in progress the user confirmed running beside. */
-  run(orgId: string, { id, seenRunning }: { id: string; seenRunning?: string }): Promise<ScheduledActionResult> {
+  run(orgId: string, { id, seenRunning, onlyCheck }: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult> {
     const key = `${orgId}\n${id}`;
     const under = this.running.get(key);
     if (under) return under;
-    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning)).finally(() => this.running.delete(key));
+    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning, onlyCheck)).finally(() => this.running.delete(key));
     this.running.set(key, next);
     return next;
   }
@@ -1466,7 +1491,7 @@ export class ScheduledTasks {
     // Added again: what the app had done to it before says nothing now, but for a run it asked for and has not seen.
     const actionsPath = actionsFile(this.deps.dataDir, orgId);
     const did = this.unwritten.get(orgId)?.get(id) ?? readActions(actionsPath).get(id);
-    putAction(actionsPath, id, did?.run ? { id, slug, owner, account: did.account, run: did.run } : undefined);
+    putAction(actionsPath, id, did?.run || did?.runFound ? { id, slug, owner, account: did.account, run: did.run, runFound: did.runFound } : undefined);
     this.unwritten.get(orgId)?.delete(id);
     this.unsavedCards.get(orgId)?.delete(id);
     this.keep(orgId, id, owner, account, summary);
@@ -1602,14 +1627,15 @@ export class ScheduledTasks {
     return this.trial(orgId, planId);
   }
 
-  /** Ends the attempts of creating that were left open. True when a task joined the org. */
-  private async settle(orgId: string): Promise<boolean> {
-    if (!this.creates) return false;
+  /** Ends the attempts of creating that were left open. */
+  private async settle(orgId: string): Promise<Settled> {
+    const nothing: Settled = { joined: false, late: [] };
+    if (!this.creates) return nothing;
     try {
       return await settleCreations(this.createHost(), orgId);
     } catch {
       // the next opening tries again
-      return false;
+      return nothing;
     }
   }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import { buildClaudeArgs, withAskRules } from '../../src/main/claude/args';
-import { APP_SESSION_ENV, APP_SESSION_PROMPT, APP_VERSION, appSessionEnv } from '../../src/main/config';
+import { APP_SESSION_ENV, APP_SESSION_PROMPT, APP_VERSION, appSessionEnv, SCHEDULED_COS_PROMPT } from '../../src/main/config';
+import { PLAN_TOOL } from '../../src/shared/remote-trigger-name';
 import pkg from '../../package.json';
 
 describe('buildClaudeArgs', () => {
@@ -194,5 +195,14 @@ describe('buildClaudeArgs --agents', () => {
     expect(a.slice(a.indexOf('--allowedTools') + 1, a.indexOf('--allowedTools') + 3)).toEqual(['A', 'Skill(x)']);
     expect(a).toContain('--setting-sources');
     expect(a[a.indexOf('--setting-sources') + 1]).toBe('project,local');
+  });
+
+  it('adds the extra sentence to the same argument; without one the text is the same as before', () => {
+    const base = { permissionMode: 'default' as const, effort: 'high' as const, mcpConfigJson: '{}', allowedTools: ['A'] };
+    expect(buildClaudeArgs({ ...base, appPromptExtra: null })).toEqual(buildClaudeArgs(base));
+    const a = buildClaudeArgs({ ...base, appPromptExtra: SCHEDULED_COS_PROMPT });
+    expect(a[a.indexOf('--append-system-prompt') + 1]).toBe(`${APP_SESSION_PROMPT} ${SCHEDULED_COS_PROMPT}`);
+    expect(a).toHaveLength(buildClaudeArgs(base).length);
+    expect(SCHEDULED_COS_PROMPT).toContain(PLAN_TOOL);
   });
 });

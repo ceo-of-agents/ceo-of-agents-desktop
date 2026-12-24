@@ -3,6 +3,7 @@
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
 import type { HeldReport, ReportWord } from './scheduled-report';
+import type { ScheduledLateCreation } from './scheduled-plan';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -101,7 +102,14 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   canRun?: true;
   /** A change confirmed on Claude is not saved in the org yet. */
   notSaved?: true;
+  runAttempt?: RunAttemptState;
 };
+
+/**
+ * The last "Run now". `open`: not confirmed and still inside its 10 minutes; `found`: a later reading found the run. Absent
+ * otherwise; a next normal press forgets it.
+ */
+export type RunAttemptState = 'open' | 'found';
 
 export interface ScheduledTimeInfo {
   /** The form filled in with the task's time; null when it is not one of the form's shapes or cannot be told. */
@@ -202,6 +210,8 @@ export interface ScheduledViewData {
   recordUnread: boolean;
   /** Resume and a new time are possible: the org is open and the section is on. Pause and delete do not need it. */
   canChange: boolean;
+  /** Attempts to create a task that ended after the press and have to be told (empty while creating is off). */
+  late: ScheduledLateCreation[];
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
@@ -234,6 +244,8 @@ export interface ScheduledTaskView {
   orgChosen?: boolean;
   /** With `orgRepo`: the org has changes GitHub may not have; null when that cannot be told. */
   unsynced?: boolean | null;
+  /** The text asked for, without the app's rules: what "Schedule again" starts from. */
+  what?: string;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
@@ -265,6 +277,8 @@ export interface ScheduledProblem {
   running?: true;
   /** What was done on Claude from this card is not saved yet: it offers only to save. */
   notSaved?: true;
+  /** Of a failed run: see `ScheduledOwnTask.runAttempt`. */
+  runAttempt?: RunAttemptState;
 }
 
 /** What names one problem: a dismissal carries it back. */

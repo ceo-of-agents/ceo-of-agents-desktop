@@ -1,5 +1,6 @@
 // Product constants. No personal paths or names here.
 import pkg from '../../package.json';
+import { PLAN_TOOL } from '../shared/remote-trigger-name';
 
 /** The app version: the `version` of package.json, inlined by esbuild at build time. */
 export const APP_VERSION: string = pkg.version;
@@ -47,6 +48,11 @@ export const appSessionEnv = (): Record<string, string> => ({ [APP_SESSION_ENV]:
  */
 export const APP_SESSION_PROMPT =
   `[ceo-of-agents] app session (app ${APP_VERSION}): this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes: a chapter link goes only on the first line of a reply, alone in its paragraph, never further down, and never in place of a quote line. Only when one reply answers two or more messages you received since your last reply, put a line [a few words of that message](coa:quote/<n>) on its own line directly above the part that answers it, n being that message's number in the order the messages were sent, from 1, a handoff note counting as a message; for example: [the login bug](coa:quote/1), the answer to it, then [the price question](coa:quote/2), the answer to it. Every answered message gets its quote line, and two quote lines never sit together. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.`;
+
+/** Added after `APP_SESSION_PROMPT` while a task can be created from the app: in the chief of staff's chat. */
+export const SCHEDULED_COS_PROMPT = `When the user asks for a scheduled task (recurring, or to run later), ask for what is missing, then call ${PLAN_TOOL}; do not use RemoteTrigger to create one; nothing is created until the user presses the button.`;
+/** The same, in a department chat. */
+export const SCHEDULED_DEPARTMENT_PROMPT = "Scheduled tasks (recurring, or to run later) are prepared in the chief of staff's chat: send the user there.";
 
 /**
  * The Scheduled section (the user's cloud scheduled tasks) as a whole. On. Set to false, its reader

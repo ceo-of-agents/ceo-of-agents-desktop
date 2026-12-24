@@ -12,6 +12,7 @@ import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog'
 import { approvedText, changeRows, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
+import { useEscapeBack } from './use-escape-back';
 
 const RUNS_SHOWN = 10;
 
@@ -59,6 +60,8 @@ interface Props {
   onEdit(): void;
   onDelete(): void;
   onRemove(): void;
+  /** "Schedule again", when it is offered. */
+  onAgain?(): void;
   /** The action under way is "Run now". */
   starting: boolean;
   /** "Run now" waits for a yes: a run was in progress. */
@@ -71,7 +74,7 @@ interface Props {
 }
 
 /** Mounted per task, so a late answer for another one (or another org) is dropped. */
-export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove, starting, confirmRun, onRun, onRunAgain, onRunCancel, onSave }: Props) {
+export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove, onAgain, starting, confirmRun, onRun, onRunAgain, onRunCancel, onSave }: Props) {
   const [result, setResult] = useState<ScheduledTaskViewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -125,18 +128,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [read]);
 
-  // Escape goes back to the list. A menu or dialog stops it before the document; the view's own listener is on the window.
-  const back = useRef(onBack);
-  back.current = onBack;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest?.('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
-      e.preventDefault();
-      back.current();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  useEscapeBack(onBack);
 
   const heading = () => box.current?.querySelector<HTMLElement>('h2')?.focus();
 
@@ -228,6 +220,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
           ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting && !starting }] : []),
           ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : onEdit }] : []),
           ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), onClick: acting ? undefined : onRun, busy: starting }] : []),
+          ...(onAgain ? [{ id: 'again', label: t('scheduled.again'), onClick: onAgain }] : []),
         ]}
         more={{
           label: t('scheduled.more'),

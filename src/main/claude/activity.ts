@@ -1,5 +1,6 @@
 // Turns a tool call into one plain-language line for non-technical users. Pure: no I/O.
 import path from 'node:path';
+import { PLAN_TOOL } from '../../shared/remote-trigger-name';
 import { t } from '../../shared/strings';
 import { artifactActivity, artifactAction } from './artifact-actions';
 
@@ -129,6 +130,9 @@ export function describeTool(name: string, input: unknown, _cwd?: string): strin
       break;
     case 'AskUserQuestion':
       line = t('activity.question.ask');
+      break;
+    case PLAN_TOOL:
+      line = t('activity.proposeTask');
       break;
     default:
       line = t('activity.other');

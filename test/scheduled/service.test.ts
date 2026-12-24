@@ -140,7 +140,7 @@ describe('the section switch', () => {
     record = own('a');
     play({ result: page([one('a')]) });
     const service = make({ enabled: false });
-    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false });
+    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [] });
     await service.openOrg('ACME');
     expect(await service.read('ACME', 'a')).toEqual({ task: null, reason: 'off' });
     expect(spawned).toBe(0);

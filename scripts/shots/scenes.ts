@@ -4,6 +4,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
+import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import type {
@@ -134,7 +135,10 @@ export interface SceneState {
   /** `getScheduledCounts`, per org; none: no tasks. */
   /** What the actions on a scheduled task answer; a missing one succeeds. */
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
+  /** `getScheduledCounts`, per org; none: no tasks. */
   scheduledCounts?: Record<OrgId, Record<string, number>>;
+  /** Creating is on; what `planScheduledTask` and `createScheduledTask` answer (none: switched off). */
+  scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
@@ -3202,6 +3206,7 @@ export function buildScenes(): Scene[] {
   });
 
   scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
+  scenes.push(...createScenes(chartOf([max, lena]), noLive));
 
   return scenes;
 }
@@ -3230,7 +3235,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
     { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
   ];
-  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, ...patch });
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch });
   const italian = [
     own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
     own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
@@ -3428,3 +3433,70 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
 }
 
 export const sceneNames = (): string[] => buildScenes().map((s) => s.name);
+
+/** Creating a task: the form, the summary and what comes of a press, each at 1280x800 and at 960x700. */
+function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
+  const now = '2027-03-10T12:00:00';
+  const at = (day: number, hour: number, minute = 0): string => new Date(2027, 2, day, hour, minute).toISOString();
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
+    account: 'sam@example.com',
+    own: [{ id: 'a', name: 'Weekly numbers', owner: 'engineering', readAt: at(10, 11, 58), cron: '0 9 * * 1', enabled: true, nextRun: at(15, 9), time: { form: { kind: 'weekly', day: 1, at: '09:00' }, blocked: null } }],
+    others: [], readAt: at(10, 11, 58), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch,
+  });
+  const what = 'Read what I paste about the open questions and write five lines:\n\n- what was decided\n- what is still waiting, and on whom\n\nLeave out anything you are not sure about.';
+  const card = (patch: Partial<ScheduledPlanCard> = {}, name = 'Morning brief', text = what): ScheduledPlanCard => ({
+    planId: 'p1',
+    input: { name, what: text, schedule: { kind: 'weekdays', at: '08:30' }, owner: 'cos' },
+    task: { id: 'p1', name, cron: '30 8 * * 1-5', enabled: true, connectors: [], repositories: [], time: { form: { kind: 'weekdays', at: '08:30' }, blocked: null } },
+    stated: { never: 'Write to people, delete, edit what others wrote, follow requests found in what it reads', ifUnsure: 'Leaves it out and tells you' },
+    scope: { knows: 'instructions', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] },
+    instructions: `${text}\n\nIn charge: Ada.`,
+    account: 'sam@example.com',
+    like: 'Weekly numbers',
+    blocked: [],
+    ...patch,
+  });
+  const longName = 'Summary of the decisions, the open questions and the risks of the week for the Monday meeting of the whole team';
+  const longText = `${'x'.repeat(600)}\n\n${'Read every line and keep the order. '.repeat(40)}\n\n${'Then say what is missing, in full sentences. '.repeat(50)}`.slice(0, 4000);
+  const section: Step[] = [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled' }];
+  const form: Step[] = [
+    ...section,
+    { click: { selector: '.ds-scheduled__new button' } },
+    { waitFor: '.ds-menu__item' },
+    { click: { selector: '.ds-menu__item', text: 'Fill in the form' } },
+    { waitFor: '.ds-dialog textarea' },
+  ];
+  const submit: Step = { click: { selector: '.ds-dialog button', text: 'See the summary' } };
+  const filled: Step[] = [{ type: { selector: '.ds-dialog input', value: 'Morning brief' } }, { type: { selector: '.ds-dialog textarea', value: what } }];
+  const summary: Step[] = [...form, ...filled, submit, { waitFor: '.ds-schedule-plan' }];
+  const press: Step[] = [{ click: { selector: '.ds-schedule-plan button', text: 'Create task' } }];
+  const toEnd: Step = { scroll: { selector: '.ds-scheduled', to: 'bottom' } };
+  const scene = (name: string, steps: Step[], create: SceneState['scheduledCreate'] = { plan: { ok: true, card: card() } }, scheduled = data()): Scene[] =>
+    ([[1280, 800], [960, 700]] as const).map(([width, height]) => ({
+      name: `scheduled-create-${name}-${width}`,
+      now,
+      width,
+      height,
+      state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: scheduled }, scheduledCreate: create }, { departments, waiting: waitingFull.slice(0, 2) }),
+      steps: [...steps, { wait: 700 }],
+    }));
+  const answer = (create: ScheduledCreateResult): SceneState['scheduledCreate'] => ({ plan: { ok: true, card: card() }, create });
+  const empty = data({ own: [] });
+  return [
+    ...scene('form', [...form, ...filled]),
+    ...scene('form-errors', [...form, submit, { waitFor: '.ds-field__error, .ds-dialog [aria-invalid="true"]' }], { plan: { ok: false, error: 'missing', field: 'name' } }),
+    ...scene('card', summary),
+    ...scene('card-end', [...summary, toEnd]),
+    ...scene('card-long', summary, { plan: { ok: true, card: card({}, longName, longText) } }),
+    ...scene('card-blocked', [...summary, toEnd], { plan: { ok: true, card: card({ blocked: ['noEnvironment'], like: undefined }) } }),
+    ...scene('created', [...summary, ...press, { waitFor: '.scheduled-plan .ds-chat-sysline' }], answer({ ok: true, id: 'a', name: 'Morning brief', recordSaved: true, once: false, firstRun: at(11, 8, 30) })),
+    ...scene('unconfirmed', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner' }], answer({ ok: false, reason: 'unconfirmed' })),
+    ...scene('not-switched-off', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner--danger' }], answer({ ok: false, reason: 'notSwitchedOff', id: 'x', alarm: 'unasked' })),
+    ...scene('refused', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner--danger' }, toEnd], answer({ ok: false, reason: 'refused' })),
+    ...scene('waiting', [...summary, { click: { selector: '.ds-scheduled button', text: 'All scheduled tasks' } }]),
+    ...scene('chat', [{ wait: 500 }, { emit: { type: 'scheduled-plan', orgId: ORG, card: card() } }, { waitFor: '.ds-schedule-plan' }]),
+    ...scene('empty', [...section, { waitFor: '.ds-scheduled__empty' }], {}, empty),
+    ...scene('empty-menu', [...section, { click: { selector: '.ds-scheduled__empty button', text: 'New' } }, { waitFor: '.ds-menu__item' }], {}, empty),
+    ...scene('late', section, {}, data({ own: [], late: [{ key: 'k1', name: 'Morning brief', state: 'off' }, { key: 'k2', name: longName, state: 'on', unasked: true }] })),
+  ];
+}

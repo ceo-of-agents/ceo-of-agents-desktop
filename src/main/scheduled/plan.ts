@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ScheduledTask } from '../../shared/scheduled';
 import type { Zone } from '../../shared/scheduled-form';
 import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, type ScheduledPlanInput } from '../../shared/scheduled-plan';
-import { t } from '../../shared/strings';
+import { t, type StringKey } from '../../shared/strings';
 import { toolPrefix } from '../hq/forbidden-connectors';
 import { isUpdateBody } from './act';
 import { atTime } from './compare';
@@ -186,6 +186,8 @@ export const statedDefaults = ({ repository }: PlanScope): { never: string; ifUn
   ifUnsure: t('scheduled.plan.unsureDefault'),
 });
 
+const RULES_MARK = '\n\n---\n';
+
 /** The instructions sent: what was asked, then the rules. */
 export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope): string {
   const names = scope.connectors.map((c) => c.name).join(', ');
@@ -202,7 +204,37 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
     t('scheduled.text.content'),
     reportRequest(),
   ];
-  return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
+  return `${what}${RULES_MARK}${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
+}
+
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The rules as `instructionsFor` writes them, any value of one line where one was put in. */
+function rulesPattern(org: boolean): RegExp {
+  const said = (key: StringKey, value?: string): string => literal(t(key, value === undefined ? undefined : { [value]: '\0' })).split('\0').join('[^\\n]*');
+  const never = statedDefaults({ ...NO_SCOPE, repository: org ? 'any' : null }).never;
+  const access = org ? [said('scheduled.text.orgAndConnectors', 'names'), said('scheduled.text.orgOnly')] : [said('scheduled.text.onlyConnectors', 'names'), said('scheduled.text.noAccess')];
+  const lines = [
+    said('scheduled.text.owner', 'owner'),
+    `(?:\n${said('scheduled.text.reads', 'reads')})?`,
+    `(?:\n(?:${said('scheduled.text.updates', 'updates')}|${said('scheduled.text.updatesNothing')}))?`,
+    `\n${literal(t('scheduled.text.never', { never }))}`,
+    `\n${said('scheduled.text.unsure')}`,
+    `\n(?:${access.join('|')})`,
+    org ? `\n${said('scheduled.text.orgFirst')}` : '',
+    `\n${said('scheduled.text.content')}`,
+    `\n${literal(reportRequest())}`,
+  ];
+  return new RegExp(`^${lines.join('')}$`);
+}
+
+/** The text asked for: what comes before the app's rules when the instructions end with them, else all of it. */
+export function whatOf(instructions: string): string {
+  const text = instructions.replace(/\r\n?/g, '\n').trimEnd();
+  const at = text.lastIndexOf(RULES_MARK);
+  if (at < 0) return instructions;
+  const rules = text.slice(at + RULES_MARK.length);
+  return rulesPattern(false).test(rules) || rulesPattern(true).test(rules) ? text.slice(0, at) : instructions;
 }
 
 /** What a trial is asked about: the text sent (with what it reads and updates), what the task is given, and whose it is. */

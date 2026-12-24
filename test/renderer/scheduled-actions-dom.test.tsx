@@ -37,7 +37,7 @@ const tasks = (): ScheduledOwnTask[] => [own('a', 'Numbers'), own('b', 'Review',
 
 let list: ScheduledOwnTask[];
 let canChange: boolean;
-const data = (): ScheduledViewData => ({ account: 'sam@example.com', own: list, others: [], readAt: at(10, 11), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange });
+const data = (): ScheduledViewData => ({ account: 'sam@example.com', own: list, others: [], readAt: at(10, 11), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange });
 const patch = (id: string, facts: Partial<ScheduledOwnTask>) => void (list = list.map((x) => (x.id === id ? { ...x, ...facts } : x)));
 const drop = (id: string) => void (list = list.filter((x) => x.id !== id));
 
@@ -746,6 +746,33 @@ describe('Run now', () => {
     expect(status()).toBe(RUN_UNCONFIRMED);
     expect(all('.ds-banner button').map((b) => b.textContent)).toEqual(['Check on Claude']);
     expect(rowNamed('Numbers').textContent).toContain('Not confirmed');
+  });
+
+  it('a press under "not confirmed" only checks; the one after it is a normal press', async () => {
+    runScheduledTask.mockResolvedValueOnce(no('unconfirmed')).mockResolvedValue(ok(true));
+    await open();
+    await choose('Numbers', 'Run now');
+    await choose('Numbers', 'Run now');
+    expect(status()).toBe('Numbers has started.');
+    expect(banners()).toEqual([]);
+    await choose('Numbers', 'Run now');
+    expect(runScheduledTask.mock.calls.map(([, input]) => input)).toEqual([{ id: 'a' }, { id: 'a', onlyCheck: true }, { id: 'a' }]);
+  });
+
+  it.each([
+    ['open', true],
+    ['found', false],
+  ] as const)('after a reading that says the attempt is %s, "not confirmed" stays: %s', async (runAttempt, stays) => {
+    runScheduledTask.mockImplementation(async (_o, { id }) => (patch(id, { runAttempt: 'open' }), no('unconfirmed')));
+    list = [own('a', 'Numbers', { canRun: true }), own('b', 'Review', off)];
+    // Any action reads the list again; this one is on another task.
+    resumeScheduledTask.mockImplementation(async () => (patch('a', { runAttempt }), ok()));
+    await open();
+    await choose('Numbers', 'Run now');
+    expect(banners().join()).toContain(RUN_UNCONFIRMED);
+    await choose('Review', 'Resume');
+    expect(banners().join().includes(RUN_UNCONFIRMED)).toBe(stays);
+    expect(rowNamed('Numbers').textContent!.includes('Not confirmed')).toBe(stays);
   });
 
   it.each([

@@ -20,7 +20,8 @@ import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors
 import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
 import { agentEffort, agentModel } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
-import { ALLOWED_TOOLS, appSessionEnv, DEV, PLUGIN_ID } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV, PLUGIN_ID, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../config';
+import { PLAN_TOOL } from '../../shared/remote-trigger-name';
 import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type RoleSessionSkills } from '../skills/session-prompt';
 import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
 import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
@@ -67,6 +68,8 @@ export interface OrgSessionDeps {
   /** The user's own artifact switches (`SettingsStore.userArtifactSettings()`), read at each process start (default: none). */
   userArtifactSettings?: () => unknown;
   broker: PermissionBroker;
+  /** Given only while a task can be created from the app: the chief of staff's chat then hands plans to it. */
+  planTask?: (input: unknown) => Promise<{ ok: boolean; message: string }>;
   /** Grace period of the image clean-up in ms (default 10 minutes; tests). */
   imageGraceMs?: number;
   /** Bundled MCP permission server and the Node runtime that runs it (Electron as Node). */
@@ -983,6 +986,8 @@ export class OrgSession {
       serverScript: this.deps.serverScript,
       nodePath: this.deps.nodePath,
       cwd: this.hqPath,
+      // The chief of staff's chat only.
+      onPlan: agent === null ? this.deps.planTask : undefined,
     });
     const run = this.runFor(agent, threadId);
     const { forbidden, problems, locked, keptOut, toolsLock, skills, ...rules } = this.ruleDetail(agent);
@@ -1012,6 +1017,7 @@ export class OrgSession {
       agent,
       agentsJson,
       appendSystemPromptFile: skillsFile,
+      appPromptExtra: this.deps.planTask ? (agent === null ? SCHEDULED_COS_PROMPT : SCHEDULED_DEPARTMENT_PROMPT) : null,
       model: run.model,
       effort: run.effort,
       pluginDir,
@@ -1088,7 +1094,7 @@ export class OrgSession {
     // The assigned skills that declare `allowed-tools` would ask permission to start (a session that cannot ask stops there): app side, never written to the hq.
     const skills = buildRoleSessionSkills({ hq: this.hqPath, agent, plugins: this.skillPluginRoots() });
     return {
-      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath)), ...skills.allowRules])],
+      allow: [...new Set([...ALLOWED_TOOLS, this.attachmentsReadRule(), ...(pluginRule ? [pluginRule] : []), ...allow.map((r) => anchorPathRule(r, this.hqPath)), ...skills.allowRules, ...(agent === null && this.deps.planTask ? [PLAN_TOOL] : [])])],
       skills,
       deny: d.deny,
       forbidden: d.forbidden,

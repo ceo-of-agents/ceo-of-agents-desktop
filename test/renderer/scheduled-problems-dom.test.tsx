@@ -346,13 +346,35 @@ describe('"Run again" on a failed run', () => {
     await go(again());
     // Main offers nothing more while the attempt is unresolved.
     panel([{ ...failed, action: undefined }]);
-    const sentence = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
+    const sentence = 'This task may have started, but we could not confirm it. Choose “Check on Claude” before you run it again.';
     expect(cardOf('Task a').textContent).toContain(sentence);
     expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(sentence);
     expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     expect(document.activeElement).toBe(cardOf('Task a'));
     act(() => button(cardOf('Task a'), 'Check on Claude').click());
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
+  });
+
+  it('has no "Run again" while the attempt is open; once it is over, the press under the message only checks', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'unconfirmed', running: false });
+    panel([failed]);
+    await go(again());
+    panel([{ ...failed, runAttempt: 'open' }]);
+    expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
+    // 10 minutes on, nothing found: main offers it again, and the message is still there.
+    panel([failed]);
+    expect(cardOf('Task a').textContent).toContain('could not confirm it');
+    await go(again());
+    expect(run.mock.calls.map(([, input]) => input)).toEqual([{ id: 'a' }, { id: 'a', onlyCheck: true }]);
+  });
+
+  it('forgets "not confirmed" once a reading has found the run', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'unconfirmed', running: false });
+    panel([failed]);
+    await go(again());
+    panel([{ ...failed, runAttempt: 'found' }]);
+    expect(cardOf('Task a').textContent).not.toContain('could not confirm it');
+    expect(buttons(cardOf('Task a')).map((b) => b!.split(',')[0])).toEqual([expect.stringContaining('Open the full run'), 'Run again', 'Dismiss']);
   });
 
   it('a task that could not be read before the run says it was not started', async () => {

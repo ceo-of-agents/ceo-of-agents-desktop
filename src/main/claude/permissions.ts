@@ -8,6 +8,8 @@ import path from 'node:path';
 import { ASK_USER_QUESTION, parseQuestions } from '../../shared/questions';
 import { t } from '../../shared/strings';
 import { REMOTE_TRIGGER, remoteTriggerSummary } from '../../shared/remote-trigger';
+import { PLAN_TOOL } from '../../shared/remote-trigger-name';
+import { matchesPattern } from '../hq/pattern';
 import type { PermissionDecision } from '../../shared/types';
 import { updateHqLocalSettings } from './local-settings';
 import { artifactSummary } from './artifact-actions';
@@ -87,6 +89,11 @@ export interface RegisterOptions {
    * never shown, emits nothing and never uses a remembered approval; deny rules still win. A policy that throws denies.
    */
   decide?: (toolName: string, input: unknown) => 'allow' | 'deny';
+  /**
+   * Takes what `propose_scheduled_task` hands over, and gives the server the tool. It is not a permission request: nothing is
+   * shown as one and nothing is remembered. The input is untrusted.
+   */
+  onPlan?: (input: unknown) => Promise<{ ok: boolean; message: string }>;
 }
 
 export interface BrokerRequest {
@@ -106,6 +113,8 @@ interface Pending extends BrokerRequest {
 const DENY_MESSAGE = 'The user denied this in the app.';
 const QUESTION_DENY_MESSAGE = 'The user chose not to answer the questions.';
 const POLICY_DENY_MESSAGE = 'The app did not ask for this call.';
+const PLAN_REFUSED_MESSAGE = 'This chat cannot prepare a scheduled task.';
+const PLAN_FAILED_MESSAGE = 'The app could not prepare the task. Nothing was created.';
 const CANCEL_MESSAGE = 'The app cancelled this request to apply new settings. Ask again if it is still needed.';
 
 export interface BrokerOptions {
@@ -116,7 +125,7 @@ export interface BrokerOptions {
 export class PermissionBroker extends EventEmitter {
   private server: net.Server | null = null;
   private socketPath = '';
-  private threads = new Map<string, { token: string; cwd: string; noRule: boolean; decide?: RegisterOptions['decide'] }>();
+  private threads = new Map<string, { token: string; cwd: string; noRule: boolean; decide?: RegisterOptions['decide']; onPlan?: RegisterOptions['onPlan'] }>();
   private tokens = new Map<string, string>(); // token -> threadKey
   /** Requests approved with "Always allow" in this run, by cwd. Only an exact repeat (same tool, deep-equal input) skips the prompt. */
   private approved = new Map<string, Array<{ toolName: string; input: unknown; rule: string }>>();
@@ -154,14 +163,14 @@ export class PermissionBroker extends EventEmitter {
     const old = this.threads.get(threadKey);
     if (old) this.tokens.delete(old.token);
     const token = randomBytes(24).toString('hex');
-    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule, decide: opts.decide });
+    this.threads.set(threadKey, { token, cwd: opts.cwd, noRule: !!opts.noRule, decide: opts.decide, onPlan: opts.onPlan });
     this.tokens.set(token, threadKey);
     return JSON.stringify({
       mcpServers: {
         coa: {
           command: opts.nodePath,
           args: [opts.serverScript],
-          env: { ELECTRON_RUN_AS_NODE: '1', COA_PERM_SOCKET: this.socketPath, COA_PERM_TOKEN: token },
+          env: { ELECTRON_RUN_AS_NODE: '1', COA_PERM_SOCKET: this.socketPath, COA_PERM_TOKEN: token, ...(opts.onPlan ? { COA_PLAN_TOOL: '1' } : {}) },
         },
       },
     });
@@ -308,6 +317,18 @@ export class PermissionBroker extends EventEmitter {
     sock.on('error', () => this.sockets.delete(sock));
   }
 
+  private async onPlanLine(thread: { cwd: string; onPlan?: RegisterOptions['onPlan'] }, plan: unknown, denyRules: string[]): Promise<Obj> {
+    if (!thread.onPlan) return { ok: false, message: PLAN_REFUSED_MESSAGE };
+    // A pattern such as mcp__* covers it too.
+    const denied = isDenied(denyRules, PLAN_TOOL, plan, thread.cwd) ?? denyRules.find((r) => matchesPattern(r.trim(), PLAN_TOOL));
+    if (denied) return { ok: false, message: `Blocked by the deny rule ${denied}.` };
+    try {
+      return await thread.onPlan(plan);
+    } catch {
+      return { ok: false, message: PLAN_FAILED_MESSAGE };
+    }
+  }
+
   private onLine(sock: net.Socket, line: string): void {
     const reply = (d: Obj) => {
       if (!sock.destroyed) sock.write(JSON.stringify(d) + '\n');
@@ -326,12 +347,16 @@ export class PermissionBroker extends EventEmitter {
       reply({ behavior: 'deny', message: 'Unknown session.' });
       return;
     }
+    // Deny rules always win. Read on each request (the files are small) so a rule added in a terminal applies at once.
+    const denyRules = () => [...readHqPermissionRules(thread.cwd).deny, ...(this.opts.userDeny?.() ?? [])];
+    if (msg.plan !== undefined) {
+      void this.onPlanLine(thread, msg.plan, denyRules()).then(reply);
+      return;
+    }
     const toolName = str(msg.tool_name) ?? 'unknown';
     const input = msg.input ?? {};
     const rule = thread.noRule ? '' : ruleFor(toolName, input, thread.cwd);
-    // Deny rules always win. Read on each request (the files are small) so a rule added in a terminal applies at once.
-    const denyRules = [...readHqPermissionRules(thread.cwd).deny, ...(this.opts.userDeny?.() ?? [])];
-    const denied = isDenied(denyRules, toolName, input, thread.cwd);
+    const denied = isDenied(denyRules(), toolName, input, thread.cwd);
     if (denied) {
       reply({ behavior: 'deny', message: `Blocked by the deny rule ${denied}.` });
       return;

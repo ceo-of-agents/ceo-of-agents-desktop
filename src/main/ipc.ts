@@ -360,7 +360,10 @@ export function registerIpc(d: IpcDeps): void {
   h('saveScheduledTask', (orgId: unknown, input: unknown) => d.orgs.saveScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('runScheduledTask', (orgId: unknown, input: unknown) => {
     const seenRunning = field(input, 'seenRunning');
-    return d.orgs.runScheduledTask(text(orgId), { id: field(input, 'id'), ...(seenRunning ? { seenRunning } : {}) });
+    const onlyCheck = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).onlyCheck : undefined;
+    // Anything else is not the app's screen: a press that was meant only to check must never start a run.
+    if (onlyCheck !== undefined && onlyCheck !== true) return { ok: false, reason: 'notStarted', running: false };
+    return d.orgs.runScheduledTask(text(orgId), { id: field(input, 'id'), ...(seenRunning ? { seenRunning } : {}), ...(onlyCheck ? { onlyCheck } : {}) });
   });
   h('setScheduledTime', (orgId: unknown, input: unknown) => {
     const object = (v: unknown, key: string): unknown => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
@@ -383,6 +386,7 @@ export function registerIpc(d: IpcDeps): void {
   h('tryScheduledPlan', (orgId: unknown, input: unknown) => d.orgs.tryScheduledPlan(text(orgId), { planId: field(input, 'planId') }));
   h('stopScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.stopScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
   h('skipScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.skipScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
+  h('dismissScheduledCreation', (orgId: unknown, key: unknown) => d.orgs.dismissScheduledCreation(text(orgId), text(key)));
   h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {

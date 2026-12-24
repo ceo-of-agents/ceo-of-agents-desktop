@@ -3,7 +3,7 @@
 import type { OrgTaskRef, ScheduledProblem, ScheduledRun } from '../../shared/scheduled';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
 import { attemptPending, runRefusal } from './act';
-import type { TaskAction } from './actions-store';
+import { runAttemptOf, type TaskAction } from './actions-store';
 import { elsewhere, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
 import { keptKey, type Dismissed } from './dismissed';
@@ -88,7 +88,8 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
       const offered = repeated
         ? can && row.enabled !== false && !hasEnded(row, now)
         : can && !closed && !inProgress && !(done?.run && attemptPending(done.run, now)) && runRefusal(row, { switchedOn: done?.switchedOn !== undefined, matches: comparison?.matches ?? null }, now) === null;
-      found.push({ kind: 'failed', key: run.startedAt ?? run.finishedAt ?? run.url ?? row.readAt, ...(url === undefined ? {} : { runUrl: url }), ...(offered ? { action: repeated ? ('pause' as const) : ('run' as const) } : {}) });
+      const attempt = runAttemptOf(done, now);
+      found.push({ ...(attempt ? { runAttempt: attempt } : {}), kind: 'failed', key: run.startedAt ?? run.finishedAt ?? run.url ?? row.readAt, ...(url === undefined ? {} : { runUrl: url }), ...(offered ? { action: repeated ? ('pause' as const) : ('run' as const) } : {}) });
     }
     const hidden = dismissed.get(ref.id);
     const first = found.find((p) => hidden?.[p.kind] !== keptKey(p.key));

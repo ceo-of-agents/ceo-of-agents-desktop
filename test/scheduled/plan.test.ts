@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/main/scheduled/call';
 import { lockConflict, lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
-import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
-import { MAX_PLAN_WHAT, planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
+import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, whatOf, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
+import { MAX_PLAN_CONNECTORS, MAX_PLAN_PLACE, MAX_PLAN_WHAT, planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
 import { reportRequest } from '../../src/main/scheduled/report-request';
 import { parseReport, REPORT_KEYS } from '../../src/shared/scheduled-report';
 
@@ -353,5 +353,52 @@ describe('what an answer says', () => {
     const odd = JSON.stringify({ ...made, job_config: { ccr: { environment_id: 'a b', session_context: { disallowed_tools: ['Bash', 1] } } } });
     expect(parseTask(odd, 'trig_1')).not.toHaveProperty('value.blockedTools');
     expect(settingsOf(odd, 'trig_1')).toBeNull();
+  });
+});
+
+describe('the text asked for', () => {
+  const written = (what: string, owner = 'Ada', said: Partial<ScheduledPlanInput> = {}, scope: PlanScope = NO_SCOPE) => instructionsFor(what, owner, said, scope);
+  const texts = ['Summarise the notes.', 'First part.\n\n---\nSecond part.', 'Text.\n\n---\nIn charge: Ada.'];
+  const places: [string, Partial<ScheduledPlanInput>][] = [
+    ['nothing said', {}],
+    ['reads', { reads: 'The channel (all of it) $1.' }],
+    ['updates', { updates: 'The page "Notes" [adds lines]' }],
+    ['updates nothing', { updates: '' }],
+    ['reads and updates', { reads: 'Mail', updates: 'A page' }],
+  ];
+  const scopes: [string, PlanScope][] = [
+    ['nothing', NO_SCOPE],
+    ['connectors', { ...SCOPE, repository: null }],
+    ['the org', { ...NO_SCOPE, repository: REPO }],
+    ['the org and connectors', SCOPE],
+  ];
+  const variants = places.flatMap(([place, said]) => scopes.map(([given, scope]) => [place, given, said, scope] as const));
+
+  it.each(variants)('comes back from the instructions: %s, given %s', (_place, _given, said, scope) => {
+    for (const what of texts) {
+      expect(whatOf(written(what, 'Ada', said, scope))).toBe(what);
+      expect(whatOf(written(what, 'Ada', said, scope).replace(/\n/g, '\r\n'))).toBe(what);
+    }
+  });
+
+  it.each(variants)('is the whole text when a rule is added or changed: %s, given %s', (_place, _given, said, scope) => {
+    const instructions = written('Do it.', 'Ada', said, scope);
+    for (const text of [`${instructions}\nAlso send it.`, instructions.replace('If unsure', 'When unsure'), instructions.replace('In charge', 'Run by')]) expect(whatOf(text)).toBe(text);
+  });
+
+  it.each([
+    ['no rules', 'Do it.\n\n---\nThen stop.'],
+    ['an owner line of two lines', written('Do it.', 'Ada\nSam')],
+    ['the rule of the org without the org', written('Do it.', 'Ada', {}, { ...NO_SCOPE, repository: REPO }).replace(/\nFollow the rules of the org[^\n]*/, '')],
+  ])('is the whole text with %s', (_name, text) => {
+    expect(whatOf(text)).toBe(text);
+  });
+
+  it('fits in a request with everything at its longest', () => {
+    const connectors = Array.from({ length: MAX_PLAN_CONNECTORS }, (_, i) => ({ uuid: `11111111-2222-3333-4444-55555555555${i}`, name: `${i}${'c'.repeat(99)}`, url: 'https://example.com/mcp' }));
+    const scope: PlanScope = { connectors, others: [], repository: REPO };
+    const said = { reads: 'r'.repeat(MAX_PLAN_PLACE), updates: 'u'.repeat(MAX_PLAN_PLACE) };
+    const full = createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: written('w'.repeat(MAX_PLAN_WHAT), 'o'.repeat(100), said, scope), uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
+    expect(isCreateBody(full, scope)).toBe(true);
   });
 });

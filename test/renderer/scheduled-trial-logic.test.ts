@@ -99,7 +99,7 @@ describe('the words of a trial', () => {
 
   it('names a button only through a parameter filled from its label', () => {
     const table = en as Record<string, string>;
-    const labels = ['scheduled.create', 'scheduled.try', 'scheduled.trial.stop', 'scheduled.tryAgain'];
+    const labels = ['scheduled.create', 'scheduled.create.confirm', 'scheduled.try', 'scheduled.trial.stop', 'scheduled.tryAgain'];
     const mine = Object.keys(table).filter((k) => /^scheduled\.(create|try|nothing|trial\.)/.test(k) && !labels.includes(k));
     expect(mine.length).toBeGreaterThan(20);
     for (const label of labels) {

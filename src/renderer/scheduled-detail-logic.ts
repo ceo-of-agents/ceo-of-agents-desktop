@@ -2,6 +2,7 @@
 // What is set on Claude is said only when it was read back; what the task is asked to do comes from the org's record.
 import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
+import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
 import type { HeldReport, RunReport } from '../shared/scheduled-report';
@@ -201,6 +202,26 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
     ...(set.length > 0 ? [{ id: 'set' as const, title: t('scheduled.plan.onClaude'), items: set, notes: setNotes }] : []),
     { id: 'asked', title: t('scheduled.plan.asked'), items: asked, notes: askedNotes },
   ];
+}
+
+/**
+ * The rows of a task that is not created yet: those of an opened task, from the request itself, so that the two never
+ * disagree, and before them the text asked for. The row `text` is shown whole, line breaks kept.
+ */
+export function planGroups(card: ScheduledPlanCard, now: Date, locale: string = intlLocale()): Group[] {
+  const groups = whatGroups(
+    { task: { ...card.task, owner: card.input.owner, readAt: now.toISOString() }, runs: [], approvedAccount: 'same', stated: card.stated, matches: true, canChange: false },
+    card.account,
+    now,
+    locale,
+  );
+  return groups.map((group) =>
+    group.id === 'asked'
+      ? // Slot (c), the report: a row of this group.
+        { ...group, items: [{ id: 'text', label: t('scheduled.create.text'), value: card.input.what }, ...group.items] }
+      : // Slot (a), what it knows and can use: rows of this group.
+        { ...group, notes: [...group.notes, ...(card.like === undefined ? [] : [t('scheduled.create.like', { like: card.like })])] },
+  );
 }
 
 /** "Approved on 14 Dec 2026"; undefined when the day is not a day. */

@@ -1,8 +1,10 @@
 // The attempts to create a task that are not ended, in app data: `<dataDir>/orgs/<orgId>/scheduled-creations.json` (schema
 // `scheduled-creations/1`). One is written before the request is sent and stays until what came of it is known. Fingerprints
-// stand for the name, the instructions and the account: no text and no email.
+// stand for the name, the instructions and the account: no text and no email. Only an attempt that has to be told to the user
+// (`late`) keeps the task's name.
 import path from 'node:path';
 import type { Zone } from '../../shared/scheduled-form';
+import type { ScheduledLateCreation } from '../../shared/scheduled-plan';
 import { keyedFile } from './keyed';
 import { blockedToolsOf, defined, isHash, isObj, isTime, str } from './store';
 
@@ -32,7 +34,17 @@ export interface Creation {
   taskId?: string;
   /** It was read back as asked, and only the org's record is missing. */
   verified?: boolean;
+  /** Not as asked, found after the press: what the switch-off came to. `off` is over and only waits to be dismissed. */
+  late?: 'off' | 'on';
+  /** The task's name, with `late` only. */
+  lateName?: string;
+  /** A call the app did not ask for was tried while switching it off. */
+  unasked?: true;
 }
+
+/** The attempt as it is told to the user; null when there is nothing to tell. */
+export const lateOf = ({ id, late, lateName, unasked }: Creation): ScheduledLateCreation | null =>
+  late ? { key: id, ...(lateName === undefined ? {} : { name: lateName }), state: late, ...(unasked ? { unasked } : {}) } : null;
 
 export const creationsFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-creations.json');
 
@@ -45,6 +57,7 @@ function creationOf(v: unknown): Creation | null {
   const { at, account, instructionsHash, nameHash } = v;
   if (!id || !owner || !blockedTools || !isTime(at) || !isHash(account) || !isHash(instructionsHash) || !isHash(nameHash)) return null;
   const badHash = v.connectorsHash !== undefined && !isHash(v.connectorsHash);
+  const late: Creation['late'] = v.late === 'off' || v.late === 'on' ? v.late : undefined;
   return defined({
     id,
     at,
@@ -62,6 +75,9 @@ function creationOf(v: unknown): Creation | null {
     repositories: listOf(v.repositories),
     taskId: str(v.taskId),
     verified: v.verified === true ? true : undefined,
+    late,
+    lateName: late ? str(v.lateName) : undefined,
+    unasked: late && v.unasked === true ? (true as const) : undefined,
   });
 }
 
