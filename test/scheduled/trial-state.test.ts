@@ -50,9 +50,20 @@ describe('the fingerprint', () => {
 describe('writing in a shared place', () => {
   it('is naming a place it updates that others use', () => {
     expect(writesShared({ updates: 'the board' })).toBe(true);
+    expect(writesShared({ updates: 'the board', connectors: [] })).toBe(true);
     expect(writesShared({ updates: 'the board', onlyMe: true })).toBe(false);
-    expect(writesShared({ updates: ' ' })).toBe(false);
+    expect(writesShared({ updates: ' ' })).toBe(true);
+  });
+
+  it('is assumed with a connector when no place is stated', () => {
+    expect(writesShared({ connectors: [mail] })).toBe(true);
+    expect(writesShared({ connectors: [mail], onlyMe: true })).toBe(false);
+    expect(writesShared({ connectors: [] })).toBe(false);
     expect(writesShared({})).toBe(false);
+  });
+
+  it('is not when it is said to update nothing', () => {
+    expect(writesShared({ updates: '', connectors: [mail] })).toBe(false);
   });
 });
 

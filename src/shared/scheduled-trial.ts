@@ -63,5 +63,9 @@ export interface TrialState {
   silent?: string[];
 }
 
-/** A task writes in a shared place when it names a place it updates, unless only the user uses it. */
-export const writesShared = (p: { updates?: string; onlyMe?: boolean }): boolean => !!p.updates?.trim() && !p.onlyMe;
+/**
+ * A task writes in a shared place unless only the user uses it, when it names a place it updates (blank text counts) or,
+ * with none stated, has a connector. Only an empty `updates` says it updates nothing.
+ */
+export const writesShared = ({ onlyMe, updates, connectors }: { onlyMe?: boolean; updates?: string; connectors?: readonly unknown[] }): boolean =>
+  !onlyMe && (updates === undefined ? !!connectors?.length : updates !== '');
