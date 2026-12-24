@@ -131,19 +131,19 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
           void submit();
         }}
       >
-        <div role="group" aria-labelledby={`${id}-what`} className="scheduled-form__group">
+        <div role="group" aria-labelledby={`${id}-what`} >
           <h3 id={`${id}-what`}>{t('scheduled.form.groupWhat')}</h3>
           <FormField label={t('scheduled.form.name')} error={errors.name}>
             {(control) => <TextInput {...control} data-autofocus="" value={name} onChange={(e) => edit('name', setName)(e.target.value)} />}
           </FormField>
           {/* Nothing is cut while typing or pasting: what is over the limit is said, with the limit. */}
           <FormField label={t('scheduled.form.what')} hint={t('scheduled.form.whatHelp')} error={errors.what}>
-            {(control) => <Textarea {...control} rows={5} value={what} onChange={(e) => edit('what', setWhat)(e.target.value)} />}
+            {(control) => <Textarea {...control} rows={6} value={what} onChange={(e) => edit('what', setWhat)(e.target.value)} />}
           </FormField>
           {/* Slot (c), the report: its field ends this group. */}
         </div>
         {/* Slot (a), what the task knows and can use (the connector picker): a group of its own here. */}
-        <div role="group" aria-labelledby={`${id}-when`} className="scheduled-form__group scheduled-form__group--pairs">
+        <div role="group" aria-labelledby={`${id}-when`}>
           <h3 id={`${id}-when`}>{t('scheduled.form.groupWhen')}</h3>
           <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={KINDS} own={formFrom(start.time)} />
           <FormField variant="readonly" label={t('scheduled.plan.runsOn')}>

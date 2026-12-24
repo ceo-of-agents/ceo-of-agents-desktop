@@ -524,6 +524,17 @@ describe('the summary', () => {
     expect(banners()).toHaveLength(0);
   });
 
+  it('a warning left by a summary put aside can still be closed', async () => {
+    await mount();
+    await summary();
+    create.mockResolvedValue({ ok: false, reason: 'refused', alarm: 'unasked' });
+    await press();
+    await click(button(t('scheduled.notNow')));
+    expect(buttons()).toEqual([t('scheduled.checkOnClaude'), t('scheduled.delete.close')]);
+    await click(button(t('scheduled.delete.close'), plans()[0]));
+    expect(banners()).toHaveLength(0);
+  });
+
   it('"Not now" discards the plan and leaves a line', async () => {
     await mount();
     await summary();

@@ -93,7 +93,7 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
   const againFor = (task: ScheduledOwnTask): (() => void) | undefined => (offered && canScheduleAgain(task, new Date()) ? () => void again(task) : undefined);
 
   // The newest one that waits for a press or is not certain.
-  const pending = showing ? undefined : [...entries].reverse().find((e) => !e.dropped && (e.outcome?.stand !== 'line' || e.outcome.unasked));
+  const pending = showing ? undefined : [...entries].reverse().find((e) => e.outcome?.unasked || (!e.dropped && e.outcome?.stand !== 'line'));
   const line = pending ? (
     <p className="scheduled-line">
       {t(pending.busy || pending.outcome?.sticky ? 'scheduled.create.unsettled' : 'scheduled.create.waiting', { name: pending.card.input.name })}{' '}

@@ -255,7 +255,8 @@ function Entry(p: EntryProps) {
     if (!entry.focus) return;
     const timer = setTimeout(() => {
       cardRef.current?.focus({ preventScroll: true });
-      cardRef.current?.scrollIntoView({ block: 'start' });
+      // In the view the first one is at the top already, with the way back above it.
+      if (p.place !== 'section' || box.current?.previousElementSibling) cardRef.current?.scrollIntoView({ block: 'start' });
       plans.focused(orgId, entry.key);
     }, 0);
     return () => clearTimeout(timer);
@@ -271,7 +272,7 @@ function Entry(p: EntryProps) {
   const alarm = !!outcome?.unasked;
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: p.onOpenClaude };
   const alarmBanner = alarm ? (
-    <Banner tone="danger" role="alert" {...check} {...(stand === 'line' ? { secondaryLabel: t('scheduled.delete.close'), onSecondary: () => plans.closeAlarm(orgId, entry.key) } : {})}>
+    <Banner tone="danger" role="alert" {...check} {...(stand === 'line' || stand === 'dropped' ? { secondaryLabel: t('scheduled.delete.close'), onSecondary: () => plans.closeAlarm(orgId, entry.key) } : {})}>
       {actionErrorText('unasked')}
     </Banner>
   ) : null;
