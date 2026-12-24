@@ -87,6 +87,10 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   switchedOn?: true;
   /** The time form; only for a task that was read and has a time, with the section on. */
   time?: ScheduledTimeInfo;
+  /** "Run now" can be offered: a repeating task, on and as approved, in an open org. */
+  canRun?: true;
+  /** A change confirmed on Claude is not saved in the org yet. */
+  notSaved?: true;
 };
 
 export interface ScheduledTimeInfo {
@@ -127,10 +131,32 @@ export type ScheduledActionError =
   | 'stillOn'
   /** Could not be read back: check on Claude. */
   | 'unconfirmed'
-  | 'writeFailed';
+  | 'writeFailed'
+  /** "Run now": only a repeating task that is on is started by hand. */
+  | 'oneTime'
+  | 'paused'
+  /** Deleted in the app and on again. */
+  | 'switchedOn'
+  /** A run is in progress and the request did not say it was seen. */
+  | 'running'
+  /** The call certainly never went out. */
+  | 'notStarted'
+  | ScheduledAlarm;
 
-/** `running`: the last reading found a run in progress. `recordSaved`: false when the org's record could not be brought up to date. */
-export type ScheduledActionResult = { ok: true; running: boolean; recordSaved: boolean } | { ok: false; reason: ScheduledActionError; running: boolean };
+/**
+ * What Claude did beside what was asked. `unasked`: it tried a call the app did not ask for. `altered`: the reading after a
+ * change differs in more than the asked field.
+ */
+export type ScheduledAlarm = 'unasked' | 'altered';
+
+/**
+ * `running`: the last reading found a run in progress. `recordSaved`: false when the org's record could not be brought up to
+ * date. `inProgress`, with reason `running`: that run's start, when known, and when it was read.
+ */
+export type ScheduledActionResult =
+  /** `reason`: said also when the asked action worked. */
+  | { ok: true; running: boolean; recordSaved: boolean; reason?: ScheduledAlarm }
+  | { ok: false; reason: ScheduledActionError; running: boolean; inProgress?: { startedAt?: string; readAt: string } };
 
 export interface ScheduledTimeInput {
   id: string;
@@ -192,6 +218,8 @@ export interface ScheduledTaskView {
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
+  /** What "Waiting on you" warns of for this task, also when dismissed there. */
+  problem?: ScheduledProblem;
   /** See `ScheduledViewData.canChange`. */
   canChange: boolean;
 }
@@ -212,10 +240,12 @@ export interface ScheduledProblem {
   name?: string;
   /** The failed run on claude.ai. */
   runUrl?: string;
-  /** What the card offers to do; only what can work now. `pause`: a third failure in a row or later. */
-  action?: 'resume' | 'pause' | 'delete';
+  /** What the card offers to do; only what can work now. `pause`: a third failure in a row or later; `run`: before that. */
+  action?: 'resume' | 'pause' | 'delete' | 'run';
   /** With `delete`: the last reading found a run in progress. */
   running?: true;
+  /** What was done on Claude from this card is not saved yet: it offers only to save. */
+  notSaved?: true;
 }
 
 /** What names one problem: a dismissal carries it back. */

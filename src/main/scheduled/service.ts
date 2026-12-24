@@ -35,8 +35,9 @@ import { COS_ROLE } from '../../shared/skills';
 import { SCHEDULED_SECTION } from '../config';
 import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
+import { runRefusal } from './act';
 import * as actions from './actions';
-import { actionsFile, isHidden, putAction, readActions } from './actions-store';
+import { actionsFile, isHidden, putAction, readActions, type TaskAction } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
@@ -45,8 +46,9 @@ import { compare, tokenOf } from './compare';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { isTaskId, parseList, parseTask } from './parse';
 import { problemsOf } from './problems';
-import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord } from './record';
+import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { isCursor, runScheduledCall, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
+import { saveUnsaved } from './unsaved';
 import { fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
 export const MAX_PAGES = 10;
@@ -77,6 +79,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   /** `COA_MODEL`, as for every session. */
   model: () => string | null;
   now?: () => Date;
+  /** Between two readings after "Run now"; a timer unless a test says otherwise. */
+  wait?: (ms: number) => Promise<void>;
   /** The org's problem cards are not what they were. */
   onProblems?: (orgId: string) => void;
 }
@@ -146,6 +150,8 @@ const sameList = (a: string[], b: string[]): boolean => a.length === b.length &&
 function refusal(task: ScheduledTask): AddError | null {
   if (byClaude(task)) return 'builtIn';
   if (task.instructionsCut) return 'cut';
+  // Whether it is on is not said: it would be recorded as on.
+  if (task.enabled === undefined) return 'readFailed';
   return task.instructions?.trim() ? null : 'noInstructions';
 }
 
@@ -165,6 +171,12 @@ export class ScheduledTasks {
   private adding: Promise<unknown> = Promise.resolve();
   private readonly sections = new Map<string, Promise<ScheduledViewData>>();
   private readonly openings = new Map<string, Promise<void>>();
+  /** Per org: the actions of tasks whose file could not be written. */
+  private readonly unwritten = new Map<string, Map<string, TaskAction>>();
+  /** Per org: problem cards whose action is done on Claude and not saved yet. */
+  private readonly unsavedCards = new Map<string, Map<string, ScheduledProblem>>();
+  /** "Run now" under way, per task: a second press shares it. */
+  private readonly running = new Map<string, Promise<ScheduledActionResult>>();
   private readonly queues = new Map<string, Promise<unknown>>();
   /** The last email seen signed in, kept when the memory is dropped. Never written anywhere. */
   private signedIn: string | null = null;
@@ -184,9 +196,9 @@ export class ScheduledTasks {
   private call(orgId: string, call: ScheduledCall): Promise<RunResult> {
     const d = this.deps;
     const claudePath = d.claudePath();
-    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed' });
+    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' ? { unsent: true as const } : {}) });
     return runScheduledCall(
-      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || SCHEDULED_DEFAULT_MODEL, hqPaths: d.hqPaths() },
+      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || SCHEDULED_DEFAULT_MODEL, hqPaths: d.hqPaths() },
       call,
     );
   }
@@ -240,13 +252,25 @@ export class ScheduledTasks {
     const { whole, refs: named } = this.deps.orgTasks(orgId);
     const refs = refsById(named);
     const approvals = readApprovals(approvedFile(this.deps.dataDir, orgId));
-    const done = readActions(actionsFile(this.deps.dataDir, orgId));
+    const file = actionsFile(this.deps.dataDir, orgId);
+    const done = readActions(file);
+    const unwritten = this.unwritten.get(orgId) ?? new Map<string, TaskAction>();
+    this.unwritten.set(orgId, unwritten);
+    for (const [id, action] of unwritten) done.set(id, action);
+    const keep = (next: TaskAction, hold = true): boolean => {
+      const written = putAction(file, next.id, next);
+      if (!written && !hold) return false;
+      if (written) unwritten.delete(next.id);
+      else unwritten.set(next.id, next);
+      done.set(next.id, next);
+      return written;
+    };
     const also = [...(whole ? [] : approvals.values()), ...[...done.values()].filter((a) => a.switchedOn)];
     for (const a of also) {
       if (isTaskId(a.id) && !refs.has(a.id)) refs.set(a.id, { id: a.id, owner: a.owner, ...(a.name === undefined ? {} : { name: a.name }) });
     }
     for (const a of done.values()) if (isHidden(a)) refs.delete(a.id);
-    return { whole, refs, approvals, actions: done };
+    return { whole, refs, approvals, actions: done, keep };
   }
 
   /** The tasks that other orgs of the app name as theirs, with the org's name. */
@@ -266,7 +290,8 @@ export class ScheduledTasks {
     return found;
   }
 
-  private findProblems(orgId: string): ScheduledProblem[] {
+  /** `detail`: what the detail of a task warns of, so whatever was dismissed. */
+  private findProblems(orgId: string, detail = false): ScheduledProblem[] {
     const file = scheduledFile(this.deps.dataDir, orgId);
     if (!this.enabled || !fs.existsSync(file)) return [];
     const { refs, approvals, actions: done } = this.context(orgId);
@@ -275,6 +300,8 @@ export class ScheduledTasks {
     const current = markOf(this.signedIn);
     const foreign = current !== undefined && store?.account !== undefined && store.account !== current;
     const mark = current ?? store?.account;
+    const held = this.unsavedCards.get(orgId);
+    for (const id of held?.keys() ?? []) if (!done.get(id)?.unsaved) held!.delete(id);
     return problemsOf({
       refs: refs.values(),
       rows: new Map((foreign ? [] : (store?.tasks ?? [])).map((t) => [t.id, t])),
@@ -284,8 +311,9 @@ export class ScheduledTasks {
       closed: org?.closed ?? true,
       mark,
       sameAccount: mark !== undefined && store?.account === mark,
-      dismissed: readDismissed(dismissedFile(this.deps.dataDir, orgId)),
+      dismissed: detail ? new Map() : readDismissed(dismissedFile(this.deps.dataDir, orgId)),
       now: this.now(),
+      ...(detail || !held ? {} : { held }),
     });
   }
 
@@ -305,10 +333,13 @@ export class ScheduledTasks {
   dismiss(orgId: string, input: { taskId: string; kind: string; key: string }): boolean {
     const problem = this.problems(orgId).find((p) => p.taskId === input.taskId && p.kind === input.kind && p.key === input.key);
     if (!problem) return false;
-    const file = dismissedFile(this.deps.dataDir, orgId);
-    const dismissed = readDismissed(file);
-    dismissed.set(problem.taskId, { ...dismissed.get(problem.taskId), [problem.kind]: keptKey(problem.key) });
-    if (!writeDismissed(file, dismissed)) return false;
+    // A card that only says it is not saved: nothing to remember, the save is still tried.
+    if (!this.unsavedCards.get(orgId)?.delete(problem.taskId)) {
+      const file = dismissedFile(this.deps.dataDir, orgId);
+      const dismissed = readDismissed(file);
+      dismissed.set(problem.taskId, { ...dismissed.get(problem.taskId), [problem.kind]: keptKey(problem.key) });
+      if (!writeDismissed(file, dismissed)) return false;
+    }
     // A card went: that is told whatever was last noted.
     this.told.set(orgId, JSON.stringify(this.findProblems(orgId)));
     this.deps.onProblems?.(orgId);
@@ -340,7 +371,7 @@ export class ScheduledTasks {
 
   /** The same from memory, disk and the record only: no process. */
   stored(orgId: string): ScheduledViewData {
-    if (!this.enabled) return this.view(orgId, { whole: true, refs: new Map(), approvals: new Map(), actions: new Map() }, new Map(), { listing: null, reason: 'off' }, null);
+    if (!this.enabled) return this.view(orgId, { whole: true, refs: new Map(), approvals: new Map(), actions: new Map(), keep: () => false }, new Map(), { listing: null, reason: 'off' }, null);
     const context = this.context(orgId);
     const { rows } = this.load(orgId, context, this.email, true);
     if (this.listing) this.applyListing(orgId, context, rows, this.listing, markOf(this.email), false);
@@ -435,7 +466,7 @@ export class ScheduledTasks {
     const deleted = [...context.actions.values()].some((a) => a.deletedAt !== undefined);
     if (context.refs.size === 0 && !deleted) return void this.load(orgId, context, null);
     const account = await this.account();
-    if (account.signedOut) return;
+    if (account.signedOut) return this.saveAll(orgId, context);
     const mark = markOf(account.email);
     const { rows, sameAccount, save } = this.load(orgId, context, account.email);
     for (const id of context.refs.keys()) {
@@ -446,6 +477,19 @@ export class ScheduledTasks {
     }
     if (deleted && !(await this.bringBack(orgId, context, rows, account))) return;
     save();
+    this.saveAll(orgId, context);
+  }
+
+  /** Tries again what Claude confirmed and the org does not say yet. After the readings, which drop what is no longer so. */
+  private saveAll(orgId: string, context: Context): void {
+    const hq = this.deps.org(orgId)?.hq ?? null;
+    for (const id of context.actions.keys()) saveUnsaved(this.deps.dataDir, orgId, hq, context, id);
+  }
+
+  /** "Try again": only saves. True when the org says what was confirmed. */
+  saveTask(orgId: string, { id }: { id: string }): Promise<boolean> {
+    if (!this.enabled) return Promise.resolve(false);
+    return this.queued(orgId, () => Promise.resolve(saveUnsaved(this.deps.dataDir, orgId, this.deps.org(orgId)?.hq ?? null, this.context(orgId), id)));
   }
 
   /** Deleted tasks that are on again join the org's. False when the account changed meanwhile. */
@@ -477,7 +521,10 @@ export class ScheduledTasks {
     if (!this.enabled) return this.view(orgId, context, new Map(), { listing: null, reason: 'off' }, null);
     const account = await this.account();
     const { rows, sameAccount, save } = this.load(orgId, context, account.email);
-    if (account.signedOut) return this.view(orgId, context, rows, { listing: null, reason: 'notSignedIn' }, null);
+    if (account.signedOut) {
+      this.saveAll(orgId, context);
+      return this.view(orgId, context, rows, { listing: null, reason: 'notSignedIn' }, null);
+    }
     /** The account changed while it was being read. */
     const switched = () => this.view(orgId, context, new Map(), { listing: null, reason: 'other' }, null);
     const epoch = this.epoch;
@@ -504,12 +551,13 @@ export class ScheduledTasks {
       }
     }
     save();
+    this.saveAll(orgId, context);
     this.reasons.set(orgId, reason);
     return this.view(orgId, context, rows, result, account.email);
   }
 
   /** One of the org's tasks as shown: the stored facts, else what the record and the approval say. */
-  private ownTask(orgId: string, ref: OrgTaskRef, row: StoredTask | undefined, context: Context, zone: Zone | null, other: boolean): ScheduledOwnTask {
+  private ownTask(orgId: string, ref: OrgTaskRef, row: StoredTask | undefined, context: Context, zone: Zone | null, other: boolean, mark: string | undefined, record: OrgRecord | undefined): ScheduledOwnTask {
     const approval = context.approvals.get(ref.id);
     // The record's name wins.
     const name = ref.name ?? row?.name ?? approval?.name;
@@ -520,13 +568,16 @@ export class ScheduledTasks {
       if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
+      if (!other && mark !== undefined && this.canChange(orgId) && this.canRun(row, context, record)) task.canRun = true;
     } else {
       const cron = ref.cron ?? approval?.cron;
       const once = ref.once ?? approval?.once;
       task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), readAt: null };
     }
     if (name !== undefined) task.name = name;
-    if (context.actions.get(ref.id)?.switchedOn) task.switchedOn = true;
+    const done = context.actions.get(ref.id);
+    if (done?.switchedOn && row?.enabled !== false) task.switchedOn = true;
+    if (done?.unsaved) task.notSaved = true;
     if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
     return task;
   }
@@ -538,6 +589,12 @@ export class ScheduledTasks {
     const form = needsZone && !zone ? null : formOf(row, zone ?? 'utc', now);
     const blocked = this.deps.org(orgId)?.closed ? 'closedOrg' : other ? 'otherAccount' : byClaude(row) ? 'builtIn' : hasEnded(row, now) ? 'ended' : needsZone && !zone ? 'zoneUnknown' : null;
     return { form, blocked };
+  }
+
+  /** "Run now" on what is kept; the press reads the task again. */
+  private canRun(row: StoredTask, context: Context, record: OrgRecord | undefined): boolean {
+    const { matches } = compare(context.approvals.get(row.id), record, row, { now: null, approved: null }, context.actions.get(row.id)?.time);
+    return runRefusal(row, { switchedOn: context.actions.get(row.id)?.switchedOn !== undefined, matches }, this.now()) === null;
   }
 
   private canChange(orgId: string): boolean {
@@ -553,6 +610,8 @@ export class ScheduledTasks {
     let otherAccount = false;
     let latest: string | null = null;
     const zone = zoneOf([...rows.values(), ...(listing?.tasks.values() ?? [])], this.now());
+    const org = this.enabled ? this.deps.org(orgId) : null;
+    const records = new Map((org ? readRecords(org.hq).tasks : []).map((t) => [t.id, t]));
     for (const ref of refs.values()) {
       const approval = approvals.get(ref.id);
       const other = elsewhere(approval, mark);
@@ -560,7 +619,7 @@ export class ScheduledTasks {
       const row = other ? undefined : rows.get(ref.id);
       if (row && (latest === null || row.readAt > latest)) latest = row.readAt;
       if (row?.gone) gone.push(ref.name ?? row.name ?? null);
-      else own.push(this.ownTask(orgId, ref, row, context, zone, other));
+      else own.push(this.ownTask(orgId, ref, row, context, zone, other, mark, records.get(ref.id)));
     }
     let others: ScheduledTaskFacts[] | null = null;
     const otherOrgs = new Map<string, number>();
@@ -575,7 +634,6 @@ export class ScheduledTasks {
         else otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
       }
     }
-    const org = this.enabled ? this.deps.org(orgId) : null;
     return {
       account: email,
       own,
@@ -624,17 +682,19 @@ export class ScheduledTasks {
       }
     }
     // A reading may just have taken a saved time as approved.
-    const { matches, change } = comparable && row ? compare(context.approvals.get(id), record, row, { now: shown, approved: approvedText ?? null }) : { matches: null, change: undefined };
+    const { matches, change } = comparable && row ? compare(context.approvals.get(id), record, row, { now: shown, approved: approvedText ?? null }, context.actions.get(id)?.time) : { matches: null, change: undefined };
     // Only what was shown whole can be approved.
     const token = change && row && mark && row.instructionsHash && !(change.instructions && change.instructions.now === null) ? tokenOf(mark, row) : null;
     const approvedOn = approval?.approvedOn ?? record?.approved;
     const stated = Object.fromEntries(
       (['reads', 'updates', 'never', 'ifUnsure'] as const).flatMap((k) => (record?.[k] === undefined || record[k] === NOT_STATED ? [] : [[k, record[k]]])),
     );
+    const problem = this.findProblems(orgId, true).find((p) => p.taskId === id);
     return {
       ok: true,
       detail: {
-        task: this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other),
+        ...(problem ? { problem } : {}),
+        task: this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other, mark, record),
         canChange: this.canChange(orgId),
         runs: row?.runs ?? (row?.lastRun ? [row.lastRun] : []),
         ...(approvedOn === undefined ? {} : { approvedOn }),
@@ -711,11 +771,11 @@ export class ScheduledTasks {
   }
 
   pause(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
-    return this.act(orgId, (h) => actions.pause(h, orgId, id));
+    return this.act(orgId, (h) => this.keepingCard(orgId, id, () => actions.pause(h, orgId, id)));
   }
 
   resume(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
-    return this.act(orgId, (h) => actions.resume(h, orgId, id));
+    return this.act(orgId, (h) => this.keepingCard(orgId, id, () => actions.resume(h, orgId, id)));
   }
 
   setTime(orgId: string, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
@@ -731,6 +791,27 @@ export class ScheduledTasks {
     return this.act(orgId, (h) => actions.dismissEnded(h, orgId, id));
   }
 
+  /** "Run now". `seenRunning`: the start of the run in progress the user confirmed running beside. */
+  run(orgId: string, { id, seenRunning }: { id: string; seenRunning?: string }): Promise<ScheduledActionResult> {
+    const key = `${orgId}\n${id}`;
+    const under = this.running.get(key);
+    if (under) return under;
+    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning)).finally(() => this.running.delete(key));
+    this.running.set(key, next);
+    return next;
+  }
+
+  /** A card of the task stays while what was done from it, or beside it, is not saved. */
+  private async keepingCard(orgId: string, id: string, work: () => Promise<ScheduledActionResult>): Promise<ScheduledActionResult> {
+    const card = this.problems(orgId).find((p) => p.taskId === id);
+    const result = await work();
+    if (result.ok && !result.recordSaved && card) {
+      const { action: _action, running: _running, ...rest } = card;
+      this.unsavedCards.set(orgId, (this.unsavedCards.get(orgId) ?? new Map<string, ScheduledProblem>()).set(id, { ...rest, notSaved: true }));
+    }
+    return result;
+  }
+
   private act(orgId: string, work: (host: actions.ActionHost) => Promise<ScheduledActionResult>): Promise<ScheduledActionResult> {
     if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off', running: false });
     const host: actions.ActionHost = {
@@ -744,6 +825,8 @@ export class ScheduledTasks {
       listed: () => this.listing?.tasks.values() ?? [],
       read: (o, id) => this.read(o, id),
       update: (o, id, body) => this.call(o, { action: 'update', id, body }),
+      run: (o, id) => this.call(o, { action: 'run', id }),
+      wait: this.deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
       apply: (o, context, email, task, zone) => {
         const { rows, save } = this.load(o, context, email);
         const seen = this.put(o, context, rows, task, this.now().toISOString(), markOf(email), true, zone);
@@ -830,8 +913,12 @@ export class ScheduledTasks {
       putApproval(file, id, previous);
       return failure('writeFailed');
     }
-    // Added again: what the app had done to it before says nothing now.
-    putAction(actionsFile(this.deps.dataDir, orgId), id, undefined);
+    // Added again: what the app had done to it before says nothing now, but for a run it asked for and has not seen.
+    const actionsPath = actionsFile(this.deps.dataDir, orgId);
+    const did = this.unwritten.get(orgId)?.get(id) ?? readActions(actionsPath).get(id);
+    putAction(actionsPath, id, did?.run ? { id, slug, owner, account: did.account, run: did.run } : undefined);
+    this.unwritten.get(orgId)?.delete(id);
+    this.unsavedCards.get(orgId)?.delete(id);
     this.keep(orgId, id, owner, account, summary);
     return { ok: true };
   }

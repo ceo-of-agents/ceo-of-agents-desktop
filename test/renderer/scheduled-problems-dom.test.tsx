@@ -31,12 +31,13 @@ type One = (orgId: string, input: { id: string }) => Promise<ScheduledActionResu
 const pause = vi.fn<One>();
 const resume = vi.fn<One>();
 const remove = vi.fn<One>();
+const run = vi.fn<One>();
 const OK: ScheduledActionResult = { ok: true, running: false, recordSaved: true };
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: noop, removeItem: noop });
-  (window as unknown as { coa: Partial<CoaApi> }).coa = { send, openExternal, dismissScheduledProblem: dismiss, pauseScheduledTask: pause, resumeScheduledTask: resume, deleteScheduledTask: remove } as unknown as Partial<CoaApi>;
+  (window as unknown as { coa: Partial<CoaApi> }).coa = { send, openExternal, dismissScheduledProblem: dismiss, pauseScheduledTask: pause, resumeScheduledTask: resume, deleteScheduledTask: remove, runScheduledTask: run } as unknown as Partial<CoaApi>;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -310,3 +311,126 @@ describe('focus when a problem card leaves', () => {
     expect(document.activeElement).toBe(cardOf('Task a'));
   });
 });
+
+describe('"Run again" on a failed run', () => {
+  const failed = problem('a', 'failed', { action: 'run', runUrl: URL });
+  const again = () => button(cardOf('Task a'), 'Run again');
+  const go = async (el: HTMLElement) => {
+    press(el);
+    await act(async () => void (await Promise.resolve()));
+  };
+
+  it('is offered after the run’s link, or after Open when there is none', () => {
+    panel([failed]);
+    expect(buttons(cardOf('Task a')).map((b) => b!.split(',')[0])).toEqual([expect.stringContaining('Open the full run'), 'Run again', 'Dismiss']);
+    panel([problem('b', 'failed', { action: 'run' })]);
+    expect(buttons(cardOf('Task b')).slice(0, 2)).toEqual(['Open', 'Run again']);
+  });
+
+  it('one press is one call, and after a start the card leaves', async () => {
+    run.mockResolvedValue(OK);
+    panel([failed]);
+    act(() => again().click());
+    act(() => again().click());
+    expect(run.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    await act(async () => void (await Promise.resolve()));
+    panel([]);
+    settle();
+    expect(cards()).toHaveLength(0);
+  });
+
+  it('not confirmed: the card says so and offers "Check on Claude", and the focus stays on it', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'unconfirmed', running: false });
+    panel([failed]);
+    await go(again());
+    // Main offers nothing more while the attempt is unresolved.
+    panel([{ ...failed, action: undefined }]);
+    expect(cardOf('Task a').textContent).toContain('Not confirmed');
+    expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
+    expect(document.activeElement).toBe(cardOf('Task a'));
+    act(() => button(cardOf('Task a'), 'Check on Claude').click());
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+  });
+
+  it('a run in progress is told as a text, with nothing to answer', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'running', running: true, inProgress: { startedAt: '2027-03-01T06:00:00Z', readAt: new Date().toISOString() } });
+    panel([failed]);
+    await go(again());
+    expect(cardOf('Task a').textContent).toContain('Running again may add the same things twice.');
+    expect(host.querySelector('.ds-confirm-bar')).toBeNull();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('what was said goes when the card turns to another failure, and its buttons wait half a second', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'notStarted', running: false });
+    panel([failed]);
+    await go(again());
+    expect(cardOf('Task a').textContent).toContain('The task did not start');
+    panel([{ ...failed, key: 'failed-2' }]);
+    expect(cardOf('Task a').textContent).not.toContain('The task did not start');
+    act(() => again().click());
+    expect(run).toHaveBeenCalledTimes(1);
+    act(() => void vi.advanceTimersByTime(SWITCH_GUARD_MS));
+    await go(again());
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what an action from a card leaves to do', () => {
+  const NOT_SAVED = 'The change was made on Claude, but we could not save it in this org.';
+  const deletedCard = vi.fn();
+
+  it('a change that is not saved is the card’s body, with “Try again” and Dismiss only', async () => {
+    const save = vi.fn().mockResolvedValue(true);
+    Object.assign((window as unknown as { coa: object }).coa, { saveScheduledTask: save });
+    panel([problem('a', 'failed', { notSaved: true, runUrl: URL })]);
+    expect(cardOf('Task a').textContent).toContain(NOT_SAVED);
+    expect(buttons(cardOf('Task a'))).toEqual(['Try again', 'Dismiss']);
+    await act(async () => button(cardOf('Task a'), 'Try again').click());
+    expect(save.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    expect(pause).not.toHaveBeenCalled();
+  });
+
+  it.each(['account', 'writeFailed', 'unconfirmed'] as const)('“Check on Claude” takes the place of “Open” (%s)', async (reason) => {
+    resume.mockResolvedValue({ ok: false, reason, running: false });
+    panel([problem('b', 'paused', { action: 'resume' })]);
+    await act(async () => button(cardOf('Task b'), 'Resume').click());
+    settle();
+    expect(buttons(cardOf('Task b'))).toEqual(['Resume', expect.stringContaining('Check on Claude'), 'Dismiss']);
+  });
+
+  it('a delete is told to whoever shows the Scheduled list', async () => {
+    remove.mockResolvedValue(OK);
+    act(() =>
+      root.render(
+        <SidePanel
+          orgId="o1" cosName="Ada" waiting={[]} scheduledProblems={[problem('a', 'switchedOn', { action: 'delete' })]} onScheduledDeleted={deletedCard} departments={[]} tabs={[]} busyTabIds={[]} cosBusy={false}
+          cosTurnStartedAt={null} onAnswer={onAnswer} onChat={noop} onOpenChart={noop} held={heldOf('o1', [])} revealWaiting={0} onOpenFocus={onFocusView}
+        />,
+      ),
+    );
+    press(button(cardOf('Task a'), 'Delete'));
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent === 'Delete')!;
+    await act(async () => confirm.click());
+    expect(deletedCard.mock.calls).toEqual([['Task a']]);
+  });
+});
+
+describe('a card whose action did more than asked', () => {
+  it('stays with the words and Check on Claude, also when its problem is gone', async () => {
+    resume.mockResolvedValue({ ok: true, running: false, recordSaved: true, reason: 'altered' });
+    panel([problem('b', 'paused', { action: 'resume' })]);
+    press(button(cardOf('Task b'), 'Resume'));
+    await act(async () => void (await Promise.resolve()));
+    panel([]);
+    settle();
+    expect(cardOf('Task b').textContent).toContain('Claude changed more than the app asked. Check the task on Claude.');
+    expect(buttons(cardOf('Task b'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
+    press(button(cardOf('Task b'), 'Check on Claude'));
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    act(() => button(cardOf('Task b'), 'Dismiss').click());
+    settle();
+    expect(cards()).toHaveLength(0);
+  });
+});
+
