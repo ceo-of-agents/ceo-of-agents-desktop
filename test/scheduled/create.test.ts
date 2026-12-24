@@ -25,6 +25,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOrgVisibility, ScheduledPlanCard, ScheduledPlanInput } from '../../src/shared/scheduled-plan';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const DEPTS = [{ id: 'mkt', agent: 'mia', displayName: 'Mia' }];
@@ -80,7 +81,7 @@ const attempts = () => [...readCreations(creationsFile(data, 'ACME')).values()];
 const records = () => readRecords(hq()).tasks;
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     createEnabled: true,
     dataDir: data,
@@ -103,7 +104,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     now: () => time,
     wait: () => Promise.resolve(),
     ...over,
-  });
+  }));
 }
 
 /** A service that has read the list, with the calls of that forgotten. */
@@ -150,9 +151,9 @@ beforeEach(async () => {
   on({});
 });
 afterEach(async () => {
+  await allIdle();
   await broker.stop();
-  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe('the plan', () => {

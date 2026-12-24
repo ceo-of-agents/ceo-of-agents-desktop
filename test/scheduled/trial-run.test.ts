@@ -13,6 +13,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import { fingerprint } from '../../src/main/scheduled/store';
 import { runTrial, type TrialRunOptions } from '../../src/main/scheduled/trial-run';
 import type { ClaudeAccount } from '../../src/main/skills/account';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-trial.mjs');
 const built = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-trial-built-'));
@@ -113,9 +114,9 @@ afterEach(async () => {
   for (const e of entries().filter((e) => e.pid || e.child)) await vi.waitFor(() => expect(alive(e.pid ?? e.child)).toBe(false), { timeout: 10_000 });
   expect(printed.join('\n')).not.toMatch(/STREAM-MARKER|WHAT-MARKER/);
   vi.restoreAllMocks();
+  await allIdle();
   await broker.stop();
-  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 afterAll(() => fs.rmSync(built, { recursive: true, force: true }));
 
@@ -311,7 +312,7 @@ describe('trying a plan', () => {
     createBody({ name: 'Digest', time: { cron_expression: '0 9 * * *' }, environment: 'env_1', instructions, uuid: '00000000-0000-4000-8000-000000000000', scope: NO_SCOPE });
 
   function make(over: Partial<ScheduledDeps> = {}) {
-    const service = new ScheduledTasks({
+    const service = remember(new ScheduledTasks({
       enabled: true,
       createEnabled: true,
       dataDir: path.join(tmp, 'data'),
@@ -331,7 +332,7 @@ describe('trying a plan', () => {
       tmpRoot: base,
       trial: { hookScript: HOOK, statusEveryMs: 100, connectorsMs: 20_000, timeoutMs: 30_000 },
       ...over,
-    });
+    }));
     const plans = (service as any).plans as Map<string, object>;
     const plan = (id: string, more: object = {}) => plans.set(id, { orgId: 'ACME', owner: 'cos', body: body(), mark: fingerprint(ADA.email!), scope: scope(), input: { updates: 'the shared page' }, ...more });
     plan('p');

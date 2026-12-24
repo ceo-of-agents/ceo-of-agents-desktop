@@ -321,8 +321,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
     o.broker.unregister(key);
     if (tmp) {
       try {
-        // Windows frees a stopped process's working folder a moment after it exits, so retry.
-        fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+        fs.rmSync(tmp, { recursive: true, force: true });
       } catch {
         // nothing to clean
       }

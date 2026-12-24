@@ -14,6 +14,7 @@ import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const SECRET = 'INSTRUCTION-TEXT-ONLY-IN-THE-TASK';
@@ -49,7 +50,7 @@ const recordText = (id: string) => fs.readFileSync(record(id), 'utf8');
 const done = () => readActions(actionsFile(data, 'ACME'));
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -72,7 +73,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     timeoutMs: 15_000,
     now: () => time,
     ...over,
-  });
+  }));
 }
 /** Tasks added through the app, so that each has a record and an approval. */
 async function added(...tasks: { id: string }[]): Promise<ScheduledTasks> {
@@ -117,9 +118,9 @@ beforeEach(async () => {
 afterEach(async () => {
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
+  await allIdle();
   await broker.stop();
-  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 const service = () => added(task('a'));

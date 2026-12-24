@@ -15,6 +15,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import { laterRunsMissing } from '../../src/renderer/scheduled-logic';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const DEPTS = [{ id: 'mkt', agent: 'mia' }];
@@ -48,7 +49,7 @@ const ATTEMPT = { id: 'a', slug: 'task-a', owner: 'mkt', account: fingerprint('a
 const did = () => readActions(actionsFile(data, 'ACME')).get('a');
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -70,7 +71,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     now: () => time,
     wait: (ms) => Promise.resolve(void waits.push(ms)),
     ...over,
-  });
+  }));
 }
 
 /** The task added through the app: a record and an approval. */
@@ -104,9 +105,9 @@ beforeEach(async () => {
   on({});
 });
 afterEach(async () => {
+  await allIdle();
   await broker.stop();
-  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe('rule 1: the exact call', () => {
