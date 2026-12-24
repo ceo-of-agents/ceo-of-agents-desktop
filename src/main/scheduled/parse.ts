@@ -1,6 +1,7 @@
 // The raw result text of a `RemoteTrigger` `list` or `get` as typed data. Pure: no I/O.
 // The exact JSON shape is not documented: the plausible forms are accepted, unknown fields are ignored, a missing fact stays
 // undefined, and an answer that cannot be read is a failure, never an empty list.
+import { isDeepStrictEqual } from 'node:util';
 import { line, MAX_INSTRUCTIONS, moment, multilineShown, repositoryName } from '../../shared/remote-trigger';
 import type { ScheduledRun, ScheduledTask } from '../../shared/scheduled';
 import { taskIdOfLink } from '../../shared/scheduled-rules';
@@ -62,16 +63,18 @@ function connectorNames(v: unknown): string[] | undefined {
   });
 }
 
-/** A fingerprint of names with their addresses, so that one connector swapped for another under its name shows. No address is kept. */
+/** A fingerprint of names with addresses and uuids, so that one connector swapped for another under its name shows. None is kept. */
 function connectorsHash(v: unknown): string | undefined {
-  if (!Array.isArray(v) || v.length === 0) return undefined;
-  const pairs = v.slice(0, MAX_ITEMS).map((entry) => {
+  // Past the cap, only a part would be compared.
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ITEMS) return undefined;
+  const given = (a: unknown): string | null => (typeof a === 'string' && a ? a : null);
+  const entries = v.map((entry) => {
     const c = obj(entry);
-    const address = first(...[c.url, c.connector_uuid].map((a) => (typeof a === 'string' && a ? a : undefined)));
-    return address === undefined ? undefined : JSON.stringify([typeof c.name === 'string' ? c.name : '', address]);
+    const [url, uuid] = [given(c.url), given(c.connector_uuid)];
+    return url === null && uuid === null ? undefined : JSON.stringify([typeof c.name === 'string' ? c.name : '', url, uuid]);
   });
   // One entry with no address: nothing to compare.
-  return pairs.includes(undefined) ? undefined : fingerprint(pairs.sort().join('\n'));
+  return entries.includes(undefined) ? undefined : fingerprint(entries.sort().join('\n'));
 }
 
 function repositoriesOf(context: Obj): string[] | undefined {
@@ -128,9 +131,10 @@ function taskOf(v: unknown): ScheduledTask | null {
   const context = obj(ccr.session_context);
   const instructions = instructionsOf(v, ccr);
   const enabled = typeof v.enabled === 'boolean' ? v.enabled : undefined;
-  // One place for both facts: an empty list in one does not hide the connectors of the other.
+  // One list for both facts: neither place hides the connectors of the other.
   const connections = [v.mcp_connections, ccr.mcp_connections];
-  const connected = connections.find((c) => Array.isArray(c) && c.length > 0) ?? connections.find(Array.isArray);
+  const filled = connections.filter((c): c is unknown[] => Array.isArray(c) && c.length > 0);
+  const connected = filled.length > 1 && !isDeepStrictEqual(filled[0], filled[1]) ? filled.flat(1) : (filled[0] ?? connections.find(Array.isArray));
   const out: ScheduledTask = {
     id,
     name: oneLine(v.name, MAX_NAME),

@@ -48,8 +48,10 @@ export const str = (v: unknown): string | undefined => (typeof v === 'string' &&
 export const strs = (v: unknown): string[] | undefined => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 500)) : undefined);
 export const defined = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
+/** A lock with connectors names many servers. */
+export const MAX_BLOCKED_TOOLS = 400;
 /** The tools removed from a task; undefined when not given, or not a short list of texts: nothing is made of a part of it. */
-export const blockedToolsOf = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= 50 && v.every((t) => typeof t === 'string') ? (v as string[]) : undefined);
+export const blockedToolsOf = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= MAX_BLOCKED_TOOLS && v.every((t) => typeof t === 'string') ? (v as string[]) : undefined);
 
 function runOf(v: unknown): ScheduledRun | undefined {
   if (!isObj(v)) return undefined;

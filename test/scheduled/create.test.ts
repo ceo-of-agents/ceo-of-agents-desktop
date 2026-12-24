@@ -8,9 +8,12 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { creationsFile, readCreations } from '../../src/main/scheduled/creations-store';
+import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
+import { createBody, expectedOf, NO_SCOPE, trialKey, type PlanScope } from '../../src/main/scheduled/plan';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
+import { runScheduledCall, type RunOptions } from '../../src/main/scheduled/run';
+import { fingerprint } from '../../src/main/scheduled/store';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledPlanCard, ScheduledPlanInput } from '../../src/shared/scheduled-plan';
@@ -498,5 +501,119 @@ describe('after it is the org’s', () => {
     expect(detail).toMatchObject({ ok: true, detail: { matches: false, change: { tools: true } } });
     expect(await service.run('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'changed' });
     expect(count('run')).toBe(0);
+  });
+});
+
+const SCOPE: PlanScope = {
+  connectors: [{ uuid: '11111111-2222-3333-4444-555555555555', name: 'Drive', url: 'https://drive.example.com/mcp' }],
+  others: ['Mail'],
+  repository: 'https://github.com/example/notes',
+};
+const scoped = (scope: PlanScope = SCOPE) => createBody({ name: 'Morning digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: WHAT, uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
+
+describe('a request with a scope', () => {
+  const options = (): RunOptions => ({
+    spawn: (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script, FAKE_DATA: cloud, FAKE_NOW: time.toISOString() } }),
+    claudePath: FAKE,
+    model: 'sonnet',
+    broker,
+    serverScript: '/app/permission-server.js',
+    hookScript: HOOK,
+    nodePath: process.execPath,
+    tmpRoot: path.join(tmp, 'tmpbase'),
+    hqPaths: [hq()],
+    timeoutMs: 15_000,
+  });
+
+  it('goes through the hook and the gate, with connectors and a repository', async () => {
+    const body = scoped();
+    expect(await runScheduledCall(options(), { action: 'create', body, scope: SCOPE })).toMatchObject({ ok: true });
+    expect(calls()).toEqual([{ action: 'create', body }]);
+    expect(cloudNow().tasks.trig_made1).toMatchObject({ mcp_connections: body.mcp_connections });
+  });
+
+  it.each<[string, PlanScope]>([
+    ['no scope', NO_SCOPE],
+    ['no repository', { ...SCOPE, repository: null }],
+    ['another connector', { ...SCOPE, connectors: [{ ...SCOPE.connectors[0], url: 'https://drive.example.org/mcp' }] }],
+  ])('is not sent for %s', async (_name, scope) => {
+    expect(await runScheduledCall(options(), { action: 'create', body: scoped(), scope })).toEqual({ ok: false, reason: 'other', unsent: true });
+    expect(entries()).toEqual([]);
+  });
+});
+
+describe('what is not offered yet', () => {
+  const connector = SCOPE.connectors[0].uuid;
+
+  it.each<[Partial<ScheduledPlanInput>, string[], object]>([
+    [{ connectors: [connector] }, ['connectorsOff'], { knows: 'instructions', shared: true, readsOthers: true, trial: 'missing' }],
+    [{ knows: 'org' }, ['orgOff'], { knows: 'org', shared: false, readsOthers: false, trial: 'notNeeded' }],
+  ])('blocks a plan asking for %j', async (more, blocked, scope) => {
+    const service = await ready();
+    const card = await planned(service, { ...INPUT, ...more });
+    expect(card.blocked).toEqual(blocked);
+    expect(card.scope).toStrictEqual(scope);
+    expect(card.task).toMatchObject({ connectors: [], repositories: [] });
+    expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'blocked' });
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe('a task that writes where others look', () => {
+  const input: ScheduledPlanInput = { ...INPUT, reads: '', updates: 'the shared sheet' };
+
+  it('is not created without a trial: nothing is sent or written', async () => {
+    const service = await ready();
+    const card = await planned(service, input);
+    expect(card).toMatchObject({ blocked: [], scope: { shared: true, readsOthers: false, trial: 'missing' } });
+    expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'trial' });
+    expect(calls()).toEqual([]);
+    expect(fs.existsSync(creationsFile(data, 'ACME'))).toBe(false);
+    expect(records()).toEqual([]);
+  });
+
+  it('is created once tried, and its record states what it reads and updates', async () => {
+    const trialPassed = vi.fn((orgId: string, key: string) => orgId === 'ACME' && key === trialKey(input));
+    const { card, result } = await pressed({}, input, { trialPassed });
+    expect(card.scope.trial).toBe('passed');
+    expect(result).toMatchObject({ ok: true });
+    expect(records()).toEqual([expect.objectContaining({ reads: 'none', updates: 'the shared sheet' })]);
+  });
+});
+
+describe('an open attempt with a scope', () => {
+  /** The attempt as written before the request, and the task Claude then has. */
+  function left(change: (connection: { connector_uuid: string; url: string }) => void = () => undefined): void {
+    const body = scoped();
+    const attempt: Creation = { id: 'plan-1', at: time.toISOString(), account: fingerprint('ada@example.com'), owner: 'mkt', zone: 'utc', taskId: 'trig_made1', ...expectedOf(body) };
+    expect(putCreation(creationsFile(data, 'ACME'), 'plan-1', attempt)).toBe(true);
+    const task = { id: 'trig_made1', ...structuredClone(body) };
+    change(task.mcp_connections![0]);
+    seed({ x: existing(), trig_made1: task });
+  }
+
+  it('keeps names and fingerprints only', () => {
+    left();
+    expect(fs.readFileSync(creationsFile(data, 'ACME'), 'utf8')).not.toMatch(/https:|11111111-2222|WHAT-MARKER/);
+  });
+
+  it('takes in the task that is as asked, saying it knows the org', async () => {
+    left();
+    await make().openOrg('ACME');
+    expect(records()).toEqual([expect.objectContaining({ id: 'trig_made1', connectors: ['Drive'], never: expect.stringContaining('change the org') })]);
+    expect(fs.readFileSync(path.join(recordDir(), 'morning-digest.md'), 'utf8')).toContain('knows: org');
+    expect(attempts()).toEqual([]);
+    expect(count('update')).toBe(0);
+  });
+
+  it.each<[string, (c: { connector_uuid: string; url: string }) => void]>([
+    ['another address', (c) => (c.url = 'https://drive.example.org/mcp')],
+    ['another uuid', (c) => (c.connector_uuid = '99999999-2222-3333-4444-555555555555')],
+  ])('switches off the same names with %s', async (_name, change) => {
+    left(change);
+    await make().openOrg('ACME');
+    expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+    expect(records()).toEqual([]);
+    expect(attempts()).toEqual([]);
   });
 });

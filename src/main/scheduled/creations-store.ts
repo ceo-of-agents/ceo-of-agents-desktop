@@ -24,6 +24,10 @@ export interface Creation {
   zone?: Zone;
   guessed?: boolean;
   blockedTools: string[];
+  /** Names and fingerprints only. `['']`: written, but not readable, so it matches nothing. */
+  connectors: string[];
+  connectorsHash?: string;
+  repositories: string[];
   /** The task Claude said it made. */
   taskId?: string;
   /** It was read back as asked, and only the org's record is missing. */
@@ -32,11 +36,15 @@ export interface Creation {
 
 export const creationsFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-creations.json');
 
+/** An entry without one is of a task given nothing. */
+const listOf = (v: unknown): string[] => (v === undefined ? [] : Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : ['']);
+
 function creationOf(v: unknown): Creation | null {
   if (!isObj(v)) return null;
   const [id, owner, blockedTools] = [str(v.id), str(v.owner), blockedToolsOf(v.blockedTools)];
   const { at, account, instructionsHash, nameHash } = v;
   if (!id || !owner || !blockedTools || !isTime(at) || !isHash(account) || !isHash(instructionsHash) || !isHash(nameHash)) return null;
+  const badHash = v.connectorsHash !== undefined && !isHash(v.connectorsHash);
   return defined({
     id,
     at,
@@ -49,6 +57,9 @@ function creationOf(v: unknown): Creation | null {
     zone: v.zone === 'utc' || v.zone === 'local' ? (v.zone as Zone) : undefined,
     guessed: v.guessed === true ? true : undefined,
     blockedTools,
+    connectors: badHash ? [''] : listOf(v.connectors),
+    connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined,
+    repositories: listOf(v.repositories),
     taskId: str(v.taskId),
     verified: v.verified === true ? true : undefined,
   });

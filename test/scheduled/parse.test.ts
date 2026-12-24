@@ -138,7 +138,8 @@ describe('parseTask', () => {
 
   it.each([
     ['the first is empty and the second is not', [], calendar, ['Calendar'], calendar],
-    ['both hold some', mail, calendar, ['Mail'], mail],
+    ['both hold some', mail, calendar, ['Mail', 'Calendar'], [...mail, ...calendar]],
+    ['both hold the same', mail, mail, ['Mail'], mail],
     ['only the second is a list', 'x', calendar, ['Calendar'], calendar],
     ['the first is empty and the second absent', [], undefined, [], undefined],
     ['the first is absent and the second empty', undefined, [], [], undefined],

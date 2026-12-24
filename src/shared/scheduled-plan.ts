@@ -7,6 +7,10 @@ import { scheduleFormOf, type ScheduleForm } from './scheduled-form';
 export const MAX_PLAN_NAME = 100;
 export const MAX_PLAN_WHAT = 4000;
 const MAX_OWNER = 100;
+/** Of what a task reads, and of what it updates. */
+export const MAX_PLAN_PLACE = 500;
+export const MAX_PLAN_CONNECTORS = 10;
+export const PLAN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ScheduledPlanInput {
   name: string;
@@ -15,9 +19,16 @@ export interface ScheduledPlanInput {
   schedule: ScheduleForm;
   /** `cos` or a department id. */
   owner: string;
+  reads?: string;
+  /** '': it states that it updates nothing. Undefined: not stated. */
+  updates?: string;
+  onlyMe?: boolean;
+  /** Connector uuids. */
+  connectors?: string[];
+  knows?: 'instructions' | 'org';
 }
 
-export type ScheduledPlanInputResult = { ok: true; input: ScheduledPlanInput } | { ok: false; error: 'missing' | 'tooLong' | 'badTime'; field: keyof ScheduledPlanInput };
+export type ScheduledPlanInputResult = { ok: true; input: ScheduledPlanInput } | { ok: false; error: 'missing' | 'tooLong' | 'badTime' | 'badConnectors' | 'badKnows'; field: keyof ScheduledPlanInput };
 
 /** An input from anything, cleaned and field by field. Never throws. */
 export function planInputOf(v: unknown): ScheduledPlanInputResult {
@@ -34,8 +45,47 @@ export function planInputOf(v: unknown): ScheduledPlanInputResult {
   if (!schedule) return { ok: false, error: 'badTime', field: 'schedule' };
   const owner = line(text(o.owner), MAX_OWNER).text;
   if (!owner) return { ok: false, error: 'missing', field: 'owner' };
-  return { ok: true, input: { name, what, schedule, owner } };
+  const input: ScheduledPlanInput = { name, what, schedule, owner };
+  for (const field of ['reads', 'updates'] as const) {
+    // Anything but a text is not stated: '' would say "nothing".
+    const given = o[field];
+    if (typeof given !== 'string') continue;
+    const place = line(given, MAX_PLAN_PLACE + 1).text.trim();
+    if (place.length > MAX_PLAN_PLACE) return { ok: false, error: 'tooLong', field };
+    input[field] = place;
+  }
+  if (typeof o.onlyMe === 'boolean') input.onlyMe = o.onlyMe;
+  if (o.connectors !== undefined) {
+    const ids = connectorIds(o.connectors);
+    if (!ids) return { ok: false, error: 'badConnectors', field: 'connectors' };
+    input.connectors = ids;
+  }
+  if (o.knows !== undefined) {
+    if (o.knows !== 'instructions' && o.knows !== 'org') return { ok: false, error: 'badKnows', field: 'knows' };
+    input.knows = o.knows;
+  }
+  return { ok: true, input };
 }
+
+/** Each uuid once; null for anything else: a connector is never dropped unsaid. */
+function connectorIds(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  const ids = new Map<string, string>();
+  for (const id of v) {
+    if (typeof id !== 'string' || !PLAN_UUID.test(id)) return null;
+    if (!ids.has(id.toLowerCase())) ids.set(id.toLowerCase(), id);
+  }
+  return ids.size > MAX_PLAN_CONNECTORS ? null : [...ids.values()];
+}
+
+/** It writes where others look. Not stated, with a connector: it may. */
+export const writesShared = ({ onlyMe, updates, connectors }: ScheduledPlanInput): boolean => !onlyMe && (updates === undefined ? !!connectors?.length : updates !== '');
+
+/** It reads what others wrote. Not stated, with a connector: it may. */
+export const readsOthers = ({ reads, connectors }: ScheduledPlanInput): boolean => (reads === undefined ? !!connectors?.length : reads !== '');
+
+/** Whether the org is offered to it from the start: not when it both reads others and writes where they look. */
+export const startsWithOrg = (input: ScheduledPlanInput, onGithub: boolean): boolean => onGithub && !(writesShared(input) && readsOthers(input));
 
 export type ScheduledPlanError =
   /** The section, or creating, is switched off. */
@@ -48,6 +98,9 @@ export type ScheduledPlanError =
   | 'missing'
   | 'tooLong'
   | 'badTime'
+  /** Not a short list of connector uuids. */
+  | 'badConnectors'
+  | 'badKnows'
   /** The single time has passed. */
   | 'past'
   /** It would start before it could be read back. */
@@ -60,7 +113,11 @@ export type ScheduledPlanBlock =
   /** The same, but the account's list was not read whole. */
   | 'listUnread'
   /** Who is signed in is not known. */
-  | 'unknownAccount';
+  | 'unknownAccount'
+  /** It asks for connectors: not offered yet. */
+  | 'connectorsOff'
+  /** It asks to know the org: not offered yet. */
+  | 'orgOff';
 
 /** A plan as shown: what will be on Claude, derived from the request itself. */
 export interface ScheduledPlanCard {
@@ -68,6 +125,8 @@ export interface ScheduledPlanCard {
   input: ScheduledPlanInput;
   task: ScheduledTaskFacts & { time?: ScheduledTimeInfo };
   stated: { never: string; ifUnsure: string };
+  /** What was asked about what it knows and touches; `repository` only when one is attached. */
+  scope: { knows: 'instructions' | 'org'; repository?: string; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed' };
   instructions: string;
   account: string | null;
   /** The name of the task whose environment and model it takes. */
@@ -87,6 +146,8 @@ export type ScheduledCreateError =
   | 'account'
   /** The plan has something in its way. Nothing was sent. */
   | 'blocked'
+  /** It writes where others look and was not tried. Nothing was sent. */
+  | 'trial'
   | 'past'
   | 'tooSoon'
   /** The plan is not held any more: make it again. Nothing was sent. */

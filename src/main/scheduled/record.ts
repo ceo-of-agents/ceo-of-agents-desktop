@@ -186,6 +186,9 @@ export interface NewRecord {
   approval?: string;
   never?: string;
   ifUnsure?: string;
+  reads?: string;
+  updates?: string;
+  knows?: 'instructions' | 'org';
 }
 
 const APPROVAL_ADDED = 'added in the app';
@@ -227,11 +230,11 @@ export function recordText(input: NewRecord): string {
     status: input.status,
     when: input.when ?? NOT_STATED,
     timezone: input.timezone,
-    reads: NOT_STATED,
-    updates: NOT_STATED,
+    reads: input.reads ?? NOT_STATED,
+    updates: input.updates ?? NOT_STATED,
     never: input.never ?? NOT_STATED,
     if_unsure: input.ifUnsure ?? NOT_STATED,
-    knows: 'instructions',
+    knows: input.knows ?? 'instructions',
     connectors: connectorsValue(input.connectors),
     approved: input.approved,
     approval: input.approval ?? APPROVAL_ADDED,

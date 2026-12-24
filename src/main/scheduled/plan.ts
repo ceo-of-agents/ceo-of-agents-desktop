@@ -1,16 +1,20 @@
 // The request that creates a task, built here and nowhere else, its strict check, and whether a task read back is what was
 // asked. Pure.
+import { isDeepStrictEqual } from 'node:util';
+import { line } from '../../shared/remote-trigger';
 import type { ScheduledTask } from '../../shared/scheduled';
 import type { Zone } from '../../shared/scheduled-form';
-import { MAX_PLAN_NAME, MAX_PLAN_WHAT } from '../../shared/scheduled-plan';
+import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, PLAN_UUID, type ScheduledPlanInput } from '../../shared/scheduled-plan';
 import { t } from '../../shared/strings';
+import { toolPrefix } from '../hq/forbidden-connectors';
 import { isUpdateBody } from './act';
 import { atTime } from './compare';
-import { lockFor, lockHeld } from './lock';
+import { lockConflict, lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
-import { fingerprint, isObj } from './store';
+import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
 
 export interface ConnectorRef {
+  uuid: string;
   name: string;
   url: string;
 }
@@ -18,44 +22,79 @@ export interface ConnectorRef {
 /** What a task is given beside its instructions. */
 export interface PlanScope {
   connectors: readonly ConnectorRef[];
+  /** The names of the account's connectors that are not picked: the lock closes them by name. */
+  others: readonly string[];
+  /** `https://github.com/<owner>/<repo>`. */
   repository: string | null;
 }
 
-export const NO_SCOPE: PlanScope = { connectors: [], repository: null };
+export const NO_SCOPE: PlanScope = { connectors: [], others: [], repository: null };
+
+const MAX_CONNECTOR_NAME = 100;
+const MAX_CONNECTOR_URL = 500;
+const REPOSITORY = /^https:\/\/github\.com\/[A-Za-z0-9-]{1,39}\/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$/;
+
+function isRef({ uuid, name, url }: ConnectorRef): boolean {
+  if (typeof uuid !== 'string' || !PLAN_UUID.test(uuid)) return false;
+  if (typeof name !== 'string' || !name || name.length > MAX_CONNECTOR_NAME || line(name, MAX_CONNECTOR_NAME).text !== name) return false;
+  if (typeof url !== 'string' || line(url, MAX_CONNECTOR_URL).text !== url) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+const unique = (values: string[]): boolean => new Set(values.map((v) => v.toLowerCase())).size === values.length;
+
+/** A scope a request can be made of: its lock keeps the picked connectors open and can be read back whole. */
+export function isScope(scope: PlanScope): boolean {
+  const { connectors, others, repository } = scope;
+  if (connectors.length > MAX_PLAN_CONNECTORS || !connectors.every(isRef) || !others.every((n) => typeof n === 'string')) return false;
+  if (!unique(connectors.map((c) => c.uuid)) || !unique(connectors.map((c) => toolPrefix(c.name)))) return false;
+  if (repository !== null && !REPOSITORY.test(repository)) return false;
+  return !lockConflict(scope) && lockFor(scope).length <= MAX_BLOCKED_TOOLS;
+}
 
 const SURFACE = 'PRODUCT_SURFACE_CODE_REMOTE';
 /** What the one tested request carried. It limits nothing: only `disallowed_tools` removes tools. */
 const ALLOWED = ['Read'];
 /** The instructions with their rules are over the text asked for by at most this. */
-const MAX_CONTENT = MAX_PLAN_WHAT + 4000;
+const MAX_CONTENT = MAX_PLAN_WHAT + 6000;
 
 export type CreateTime = { cron_expression: string } | { run_once_at: string };
 
 export type CreateBody = CreateTime & {
   name: string;
   enabled: true;
-  clear_mcp_connections: true;
+  /** Exactly one of the two: cleared, or the picked connectors. */
+  clear_mcp_connections?: true;
+  mcp_connections?: { connector_uuid: string; name: string; url: string }[];
   job_config: {
     ccr: {
       environment_id: string;
       product_surface: typeof SURFACE;
-      session_context: { model?: string; allowed_tools: string[]; disallowed_tools: string[] };
+      session_context: { model?: string; allowed_tools: string[]; disallowed_tools: string[]; sources?: { git_repository: { url: string } }[] };
       events: { data: { uuid: string; session_id: ''; type: 'user'; parent_tool_use_id: null; message: { role: 'user'; content: string } } }[];
     };
   };
 };
+
+const connectionsOf = ({ connectors }: PlanScope) => connectors.map(({ uuid, name, url }) => ({ connector_uuid: uuid, name, url }));
+const sourcesOf = (url: string) => [{ git_repository: { url } }];
 
 export function createBody({ name, time, environment, model, instructions, uuid, scope }: { name: string; time: CreateTime; environment: string; model?: string; instructions: string; uuid: string; scope: PlanScope }): CreateBody {
   return {
     name,
     ...time,
     enabled: true,
-    clear_mcp_connections: true,
+    ...(scope.connectors.length ? { mcp_connections: connectionsOf(scope) } : { clear_mcp_connections: true as const }),
     job_config: {
       ccr: {
         environment_id: environment,
         product_surface: SURFACE,
-        session_context: { ...(model === undefined ? {} : { model }), allowed_tools: [...ALLOWED], disallowed_tools: lockFor(scope) },
+        session_context: { ...(model === undefined ? {} : { model }), allowed_tools: [...ALLOWED], disallowed_tools: lockFor(scope), ...(scope.repository === null ? {} : { sources: sourcesOf(scope.repository) }) },
         events: [{ data: { uuid, session_id: '', type: 'user', parent_tool_use_id: null, message: { role: 'user', content: instructions } } }],
       },
     },
@@ -71,18 +110,22 @@ const sameItems = (v: unknown, items: readonly string[]): boolean => Array.isArr
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-/** Only a body the app could have built: nothing else is ever sent. A scope with anything in it has no body yet. */
-export function isCreateBody(body: unknown, scope: PlanScope = NO_SCOPE): body is CreateBody {
-  if (scope.connectors.length > 0 || scope.repository !== null) return false;
-  if (!shaped(body, ['name', 'enabled', 'clear_mcp_connections', 'job_config'], ['cron_expression', 'run_once_at'])) return false;
-  const { name, enabled, clear_mcp_connections: clear, job_config: job, ...time } = body;
-  if (typeof name !== 'string' || !name || name.length > MAX_PLAN_NAME || enabled !== true || clear !== true) return false;
+/** Only a body the app could have built for this scope: nothing else is ever sent. */
+export function isCreateBody(body: unknown, scope: PlanScope): body is CreateBody {
+  if (!isScope(scope)) return false;
+  const attached = scope.connectors.length > 0;
+  if (!shaped(body, ['name', 'enabled', attached ? 'mcp_connections' : 'clear_mcp_connections', 'job_config'], ['cron_expression', 'run_once_at'])) return false;
+  const { name, enabled, clear_mcp_connections: clear, mcp_connections: connections, job_config: job, ...time } = body;
+  if (typeof name !== 'string' || !name || name.length > MAX_PLAN_NAME || enabled !== true) return false;
+  if (attached ? !isDeepStrictEqual(connections, connectionsOf(scope)) : clear !== true) return false;
   // Exactly one of the two times, valid as in an update.
   if (!isUpdateBody(time) || 'enabled' in time) return false;
   if (!shaped(job, ['ccr']) || !shaped(job.ccr, ['environment_id', 'product_surface', 'session_context', 'events'])) return false;
   const { environment_id: environment, product_surface: surface, session_context: context, events } = job.ccr;
   if (!isEnvironment(environment) || surface !== SURFACE) return false;
-  if (!shaped(context, ['allowed_tools', 'disallowed_tools'], ['model']) || (context.model !== undefined && !isModel(context.model))) return false;
+  const { repository } = scope;
+  if (!shaped(context, ['allowed_tools', 'disallowed_tools', ...(repository === null ? [] : ['sources'])], ['model']) || (context.model !== undefined && !isModel(context.model))) return false;
+  if (repository !== null && !isDeepStrictEqual(context.sources, sourcesOf(repository))) return false;
   if (!sameItems(context.allowed_tools, ALLOWED) || !sameItems(context.disallowed_tools, lockFor(scope))) return false;
   if (!Array.isArray(events) || events.length !== 1 || !shaped(events[0], ['data'])) return false;
   const data = events[0].data;
@@ -99,6 +142,8 @@ export interface Expected {
   cron?: string;
   once?: string;
   connectors: string[];
+  /** See `ScheduledTask.connectorsHash`; with connectors only. */
+  connectorsHash?: string;
   repositories: string[];
   blockedTools: string[];
 }
@@ -109,26 +154,29 @@ export function taskOfBody(body: CreateBody): ScheduledTask {
   if (!read.ok) throw new Error('Unreadable request.');
   return {
     ...read.value,
-    // Cleared on Claude, and the request names no source.
+    // Cleared on Claude; and no source named is none.
     ...(body.clear_mcp_connections ? { connectors: [] } : {}),
     repositories: read.value.repositories ?? [],
   };
 }
 
 export function expectedOf(body: CreateBody): Expected {
-  const { name, instructionsHash, cron, once, connectors, repositories, blockedTools } = taskOfBody(body);
+  const { name, instructionsHash, cron, once, connectors, connectorsHash, repositories, blockedTools } = taskOfBody(body);
   return {
     nameHash: fingerprint(name ?? ''),
     instructionsHash: instructionsHash!,
     ...(cron === undefined ? {} : { cron }),
     ...(once === undefined ? {} : { once }),
     connectors: connectors!,
+    ...(connectorsHash === undefined ? {} : { connectorsHash }),
     repositories: repositories!,
     blockedTools: blockedTools!,
   };
 }
 
 const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
+
+const lower = (list: string[]): string[] => list.map((x) => x.toLowerCase());
 
 /**
  * Whether a task read is the one asked for. A fact it does not give is not the one asked for; with a `guessed` zone the next
@@ -138,22 +186,39 @@ export function asExpected(task: ScheduledTask, want: Expected, { zone, guessed 
   if (task.name === undefined || fingerprint(task.name) !== want.nameHash || task.instructionsHash !== want.instructionsHash) return false;
   if (task.enabled !== true || (guessed && want.cron !== undefined && task.nextRun === undefined)) return false;
   if (!atTime(task, want, zone)) return false;
-  if (!task.connectors || !sameSet(task.connectors, want.connectors) || !sameSet(task.repositories ?? [], want.repositories)) return false;
+  // '' stands for what could not be read, on either side: it is never what was asked.
+  if (want.connectors.includes('') || want.repositories.includes('')) return false;
+  if (!task.connectors || !sameSet(task.connectors, want.connectors) || !sameSet(lower(task.repositories ?? []), lower(want.repositories))) return false;
+  // The same names with another address or uuid are other connectors.
+  if (want.connectors.length > 0 && (task.connectorsHash === undefined || task.connectorsHash !== want.connectorsHash)) return false;
   return lockHeld(task.blockedTools, want.blockedTools);
 }
 
 /** What the record states, and the instructions say, of every task created. */
-export const statedDefaults = (): { never: string; ifUnsure: string } => ({ never: t('scheduled.form.neverDefault'), ifUnsure: t('scheduled.plan.unsureDefault') });
+export const statedDefaults = ({ repository }: PlanScope): { never: string; ifUnsure: string } => ({
+  never: [t('scheduled.form.neverDefault'), ...(repository === null ? [] : [t('scheduled.form.neverOrg')])].join(', '),
+  ifUnsure: t('scheduled.plan.unsureDefault'),
+});
 
 /** The instructions sent: what was asked, then the rules. */
-export function instructionsFor(what: string, owner: string): string {
+export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope): string {
+  const names = scope.connectors.map((c) => c.name).join(', ');
+  const org = scope.repository !== null;
+  const access = org ? (names ? t('scheduled.text.orgAndConnectors', { names }) : t('scheduled.text.orgOnly')) : names ? t('scheduled.text.onlyConnectors', { names }) : t('scheduled.text.noAccess');
   const rules = [
     t('scheduled.text.owner', { owner }),
-    t('scheduled.text.never', { never: statedDefaults().never }),
+    ...(reads ? [t('scheduled.text.reads', { reads })] : []),
+    ...(updates === undefined ? [] : [updates ? t('scheduled.text.updates', { updates }) : t('scheduled.text.updatesNothing')]),
+    t('scheduled.text.never', { never: statedDefaults(scope).never }),
     t('scheduled.text.unsure'),
-    t('scheduled.text.noAccess'),
+    access,
+    ...(org ? [t('scheduled.text.orgFirst')] : []),
     t('scheduled.text.content'),
     t('scheduled.text.end'),
   ];
   return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
 }
+
+/** What a trial proves: the text, what it reads and updates, and with which connectors. Not its name, time or owner. */
+export const trialKey = ({ what, reads, updates, connectors }: ScheduledPlanInput): string =>
+  fingerprint(JSON.stringify([what, reads ?? null, updates ?? null, (connectors ?? []).map((c) => c.toLowerCase()).sort()]));

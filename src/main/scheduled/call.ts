@@ -2,9 +2,9 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { UpdateBody } from './act';
-import type { CreateBody } from './plan';
+import type { CreateBody, PlanScope } from './plan';
 
-export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody };
+export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody; scope: PlanScope };
 
 /** What the hook is told: of a `create` only a fingerprint, so that the instructions are never on a command line. */
 export type HookCall = Exclude<ScheduledCall, { action: 'create' }> | { action: 'create'; hash: string };

@@ -88,6 +88,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   wait?: (ms: number) => Promise<void>;
   /** The org's problem cards are not what they were. */
   onProblems?: (orgId: string) => void;
+  /** Whether what a plan of this key writes was tried; never, without one. */
+  trialPassed?: (orgId: string, key: string) => boolean;
 }
 
 export interface ScheduledOrg {
@@ -924,7 +926,7 @@ export class ScheduledTasks {
   private recordTask(
     orgId: string,
     { owner, mark, task, summary, account }: { owner: string; mark: string; task: ScheduledTask; summary: ScheduledTaskSummary; account: ClaudeAccount },
-    extra: Pick<NewRecord, 'approval' | 'never' | 'ifUnsure'> = {},
+    extra: Pick<NewRecord, 'approval' | 'never' | 'ifUnsure' | 'reads' | 'updates' | 'knows'> = {},
   ): AddError | null {
     const { id } = task;
     const org = this.deps.org(orgId)!;
@@ -1010,7 +1012,8 @@ export class ScheduledTasks {
       listing: () => this.listing,
       settings: (id) => this.settings.get(id),
       read: (o, id) => this.read(o, id),
-      create: (o, body) => this.call(o, { action: 'create', body }),
+      create: (o, body, scope) => this.call(o, { action: 'create', body, scope }),
+      trialPassed: (o, key) => this.deps.trialPassed?.(o, key) ?? false,
       switchOff: (o, id) => this.call(o, { action: 'update', id, body: { enabled: false } }),
       record: (o, { owner, task, account, mark, stated }) => {
         if (this.cannotAdd(o, task.id, owner)) return false;

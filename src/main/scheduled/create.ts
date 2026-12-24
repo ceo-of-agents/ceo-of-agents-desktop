@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
 import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { planInputOf, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { planInputOf, readsOthers, writesShared, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -16,7 +16,7 @@ import { isHidden } from './actions-store';
 import { elsewhere } from './approved';
 import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
-import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected } from './plan';
+import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, trialKey, type CreateBody, type CreateTime, type Expected, type PlanScope } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
 import type { ScheduledOrg } from './service';
@@ -32,6 +32,19 @@ const CREATE_READS = 2;
 /** How many tasks are read for where a new one runs. */
 const OWN_READS = 3;
 const LISTED_READS = 2;
+
+/** What the record states of a task created; a late settlement knows no `reads` or `updates`. */
+type Stated = { never: string; ifUnsure: string; reads?: string; updates?: string; knows?: 'org' };
+
+function statedOf(scope: PlanScope, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'> = {}): Stated {
+  const said = (v: string | undefined) => (v === '' ? 'none' : v);
+  return {
+    ...statedDefaults(scope),
+    ...(reads === undefined ? {} : { reads: said(reads) }),
+    ...(updates === undefined ? {} : { updates: said(updates) }),
+    ...(scope.repository === null ? {} : { knows: 'org' as const }),
+  };
+}
 
 /** What creating needs of the service. */
 export interface CreateHost {
@@ -50,15 +63,19 @@ export interface CreateHost {
   listing(): { tasks: ReadonlyMap<string, ScheduledTaskSummary>; complete: boolean } | null;
   settings(id: string): RunSettings | undefined;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
-  create(orgId: string, body: CreateBody): Promise<RunResult>;
+  create(orgId: string, body: CreateBody, scope: PlanScope): Promise<RunResult>;
+  trialPassed(orgId: string, key: string): boolean;
   switchOff(orgId: string, id: string): Promise<RunResult>;
   /** Takes a task read back into the org. False when it cannot be written. */
-  record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: { never: string; ifUnsure: string } }): boolean;
+  record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: Stated }): boolean;
 }
 
 export interface Plan {
   orgId: string;
   owner: string;
+  scope: PlanScope;
+  input: ScheduledPlanInput;
+  trialKey: string;
   /** None for a plan with something in its way: it is never sent. */
   body?: CreateBody;
   /** Fingerprint of the account it was made for. */
@@ -170,19 +187,26 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   if (!taken) blocked.push('unknownAccount');
   else if (!taken.run) blocked.push(h.listing()?.complete ? 'noEnvironment' : 'listUnread');
 
+  // Not offered yet: the plan says what was asked and has no request.
+  if (input.connectors?.length) blocked.push('connectorsOff');
+  if (input.knows === 'org') blocked.push('orgOff');
+  const scope = NO_SCOPE;
+  const key = trialKey(input);
+  const shared = writesShared(input);
+
   const body = createBody({
     name: input.name,
     time,
     // A blocked plan has no environment: this request is only read for what it says, and dropped.
     environment: taken?.run?.environment ?? 'none',
     ...(taken?.run?.model === undefined ? {} : { model: taken.run.model }),
-    instructions: instructionsFor(input.what, ownerName(org, input.owner)),
+    instructions: instructionsFor(input.what, ownerName(org, input.owner), input, scope),
     uuid: randomUUID(),
-    scope: NO_SCOPE,
+    scope,
   });
   const task = taskOfBody(body);
   const planId = randomUUID();
-  plans.set(planId, { orgId, owner: input.owner, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
+  plans.set(planId, { orgId, owner: input.owner, scope, input, trialKey: key, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
   for (const id of plans.keys()) {
     if (plans.size <= MAX_PLANS) break;
     plans.delete(id);
@@ -191,7 +215,14 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
     planId,
     input,
     task: { ...factsOf(summaryOf(task)), time: { form: shown, blocked: null } },
-    stated: statedDefaults(),
+    stated: statedDefaults(scope),
+    scope: {
+      knows: input.knows ?? 'instructions',
+      ...(scope.repository === null ? {} : { repository: scope.repository }),
+      shared,
+      readsOthers: readsOthers(input),
+      trial: !shared ? 'notNeeded' : h.trialPassed(orgId, key) ? 'passed' : 'missing',
+    },
     instructions: task.instructions!,
     account: email,
     ...(taken?.like === undefined ? {} : { like: taken.like }),
@@ -230,9 +261,10 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const plan = plans.get(planId);
   // Sent before, then forgotten by a restart: "make it again" would send it twice.
   if (!plan || plan.orgId !== orgId) return fail(readCreations(file).has(planId) ? 'unconfirmed' : 'expired');
-  const { owner, body, zone, guessed } = plan;
+  const { owner, body, scope, input, zone, guessed } = plan;
   if (!isOwner(org, owner)) return fail('badOwner');
   if (!body) return fail('blocked');
+  if (writesShared(input) && !h.trialPassed(orgId, plan.trialKey)) return fail('trial');
   const account = await h.account();
   const email = emailOf(account);
   if (email === null || markOf(email) !== plan.mark) return fail('account');
@@ -240,13 +272,12 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);
   if (readCreations(file).has(planId)) return fail('unconfirmed');
-  const { connectors: _connectors, repositories: _repositories, ...facts } = want;
-  const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...facts, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
+  const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...want, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
   if (!putCreation(file, planId, attempt)) return fail('writeFailed');
   // A new task has an id nothing had before: an answer naming one of these says nothing about it.
   const before = new Set([...context.refs.keys(), ...h.claimed(orgId).keys(), ...(h.listing()?.tasks.keys() ?? [])]);
 
-  const sent = await h.create(orgId, body);
+  const sent = await h.create(orgId, body, scope);
   if (!sent.ok && sent.reason === 'unexpectedCall') alarm = { alarm: 'unasked' };
   if (!(await h.stillSame(account))) return fail('unconfirmed');
   if (!sent.ok && (sent.unsent || sent.refused)) {
@@ -261,7 +292,7 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   if (read === 'changed') return fail('unconfirmed');
   const { task } = read;
   if (task && asExpected(task, want, attempt)) {
-    const saved = h.record(orgId, { owner, task, account, mark: attempt.account, stated: statedDefaults() });
+    const saved = h.record(orgId, { owner, task, account, mark: attempt.account, stated: statedOf(scope, input) });
     plans.delete(planId);
     putCreation(file, planId, saved ? undefined : { ...attempt, taskId: id, verified: true });
     const firstRun = task.once ?? task.nextRun;
@@ -277,13 +308,14 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
 }
 
 /** What an attempt asked for, from what was written down of it. */
-const expectedFrom = ({ nameHash, instructionsHash, cron, once, blockedTools }: Creation): Expected => ({
+const expectedFrom = ({ nameHash, instructionsHash, cron, once, blockedTools, connectors, connectorsHash, repositories }: Creation): Expected => ({
   nameHash,
   instructionsHash,
   ...(cron === undefined ? {} : { cron }),
   ...(once === undefined ? {} : { once }),
-  connectors: NO_SCOPE.connectors.map((c) => c.name),
-  repositories: NO_SCOPE.repository === null ? [] : [NO_SCOPE.repository],
+  connectors,
+  ...(connectorsHash === undefined ? {} : { connectorsHash }),
+  repositories,
   blockedTools,
 });
 
@@ -322,7 +354,7 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<boo
     if (!task) {
       if (read.reason === 'notFound') drop();
     } else if (asExpected(task, expectedFrom(attempt), attempt)) {
-      if (h.record(orgId, { owner: attempt.owner, task, account, mark, stated: statedDefaults() })) {
+      if (h.record(orgId, { owner: attempt.owner, task, account, mark, stated: statedOf({ ...NO_SCOPE, repository: attempt.repositories[0] ?? null }) })) {
         joined = true;
         drop();
       } else putCreation(file, attempt.id, { ...attempt, taskId: id, verified: true });

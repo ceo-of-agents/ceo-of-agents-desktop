@@ -2,25 +2,30 @@
 // The request that creates a task, its strict check, the lock and the exact call. Pure.
 import { describe, expect, it } from 'vitest';
 import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/main/scheduled/call';
-import { lockFor, lockHeld } from '../../src/main/scheduled/lock';
+import { lockConflict, lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
-import { createBody, expectedOf, isCreateBody, NO_SCOPE, type CreateBody } from '../../src/main/scheduled/plan';
+import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, trialKey, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
+import { planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
 
-const body = (): CreateBody =>
-  createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Do it', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
-const altered = (edit: (b: any) => void): unknown => {
-  const b = structuredClone(body()) as any;
+const body = (scope: PlanScope = NO_SCOPE): CreateBody =>
+  createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Do it', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
+const altered = (edit: (b: any) => void, scope: PlanScope = NO_SCOPE): unknown => {
+  const b = structuredClone(body(scope)) as any;
   edit(b);
   return b;
 };
+const DRIVE: ConnectorRef = { uuid: '11111111-2222-3333-4444-555555555555', name: 'Google Drive', url: 'https://drive.example.com/mcp' };
+const CAL: ConnectorRef = { uuid: 'aaaaaaaa-2222-3333-4444-555555555555', name: 'Team.cal', url: 'https://cal.example.com/mcp' };
+const REPO = 'https://github.com/example/notes';
+const SCOPE: PlanScope = { connectors: [DRIVE, CAL], others: ['Gmail', 'Slack', 'Google Calendar', 'My Notion'], repository: REPO };
 const context = (b: any) => b.job_config.ccr.session_context;
 const data = (b: any) => b.job_config.ccr.events[0].data;
 
 describe('the request', () => {
   it('passes its own check, with either time', () => {
-    expect(isCreateBody(body())).toBe(true);
+    expect(isCreateBody(body(), NO_SCOPE)).toBe(true);
     const once = altered((b) => (delete b.cron_expression, (b.run_once_at = '2027-03-09T08:00:00Z')));
-    expect(isCreateBody(once)).toBe(true);
+    expect(isCreateBody(once, NO_SCOPE)).toBe(true);
   });
 
   it.each<[string, (b: any) => void]>([
@@ -36,18 +41,118 @@ describe('the request', () => {
     ['part of the lock', (b) => context(b).disallowed_tools.pop()],
     ['a tool more', (b) => context(b).allowed_tools.push('Bash')],
     ['a long name', (b) => (b.name = 'n'.repeat(101))],
-    ['a long text', (b) => (data(b).message.content = 'x'.repeat(9000))],
+    ['a long text', (b) => (data(b).message.content = 'x'.repeat(10_001))],
     ['another uuid', (b) => (data(b).uuid = '0B7A3F5E-1C2D-4E5F-8A9B-0C1D2E3F4A5B')],
     ['a second event', (b) => b.job_config.ccr.events.push(b.job_config.ccr.events[0])],
-  ])('is refused with %s', (_name, edit) => expect(isCreateBody(altered(edit))).toBe(false));
+  ])('is refused with %s', (_name, edit) => expect(isCreateBody(altered(edit), NO_SCOPE)).toBe(false));
 
-  it('has no form yet for a task given anything', () => {
-    expect(isCreateBody(body(), { connectors: [{ name: 'mail', url: 'https://example.com' }], repository: null })).toBe(false);
-    expect(isCreateBody(body(), { connectors: [], repository: 'a/b' })).toBe(false);
+  it('names the picked connectors and one repository, and clears nothing', () => {
+    const b = body(SCOPE) as any;
+    expect(b).not.toHaveProperty('clear_mcp_connections');
+    expect(b.mcp_connections).toStrictEqual([DRIVE, CAL].map(({ uuid, name, url }) => ({ connector_uuid: uuid, name, url })));
+    expect(context(b).sources).toStrictEqual([{ git_repository: { url: REPO } }]);
+    expect(isCreateBody(b, SCOPE)).toBe(true);
+    const bare = body({ ...SCOPE, repository: null }) as any;
+    expect(context(bare)).not.toHaveProperty('sources');
+    expect(isCreateBody(bare, { ...SCOPE, repository: null })).toBe(true);
+    const org = body({ ...NO_SCOPE, repository: REPO }) as any;
+    expect(org.clear_mcp_connections).toBe(true);
+    expect(org).not.toHaveProperty('mcp_connections');
+    expect(isCreateBody(org, { ...NO_SCOPE, repository: REPO })).toBe(true);
+  });
+
+  it.each<[string, (b: any) => void]>([
+    ['connectors in another order', (b) => b.mcp_connections.reverse()],
+    ['a connector less', (b) => b.mcp_connections.pop()],
+    ['another uuid', (b) => (b.mcp_connections[0].connector_uuid = CAL.uuid)],
+    ['another name', (b) => (b.mcp_connections[0].name = 'Drive')],
+    ['another address', (b) => (b.mcp_connections[0].url = 'https://drive.example.org/mcp')],
+    ['permitted tools', (b) => (b.mcp_connections[0].permitted_tools = [])],
+    ['an empty list of connectors', (b) => (b.mcp_connections = [])],
+    ['both connector fields', (b) => (b.clear_mcp_connections = true)],
+    ['neither connector field', (b) => delete b.mcp_connections],
+    ['no source', (b) => delete context(b).sources],
+    ['an empty list of sources', (b) => (context(b).sources = [])],
+    ['two sources', (b) => context(b).sources.push(context(b).sources[0])],
+    ['another repository', (b) => (context(b).sources[0].git_repository.url = 'https://github.com/example/other')],
+    ['a source with another key', (b) => (context(b).sources[0].git_repository.branch = 'main')],
+  ])('with a scope is refused with %s', (_name, edit) => expect(isCreateBody(altered(edit, SCOPE), SCOPE)).toBe(false));
+
+  it('fits only its own scope', () => {
+    expect(isCreateBody(body(SCOPE), NO_SCOPE)).toBe(false);
+    expect(isCreateBody(body(), SCOPE)).toBe(false);
+    expect(isCreateBody(body(SCOPE), { ...SCOPE, repository: null })).toBe(false);
+    expect(isCreateBody(body(), { ...NO_SCOPE, repository: REPO })).toBe(false);
+  });
+
+  const picked = (more: Partial<ConnectorRef>): PlanScope => ({ ...NO_SCOPE, connectors: [{ ...DRIVE, ...more }] });
+
+  it.each<[string, PlanScope]>([
+    ['eleven connectors', { ...NO_SCOPE, connectors: Array.from({ length: 11 }, (_, i) => ({ ...DRIVE, uuid: DRIVE.uuid.replace(/^1111/, `${1000 + i}`), name: `Tool ${i}` })) }],
+    ['the same uuid twice', { ...NO_SCOPE, connectors: [DRIVE, { ...CAL, uuid: DRIVE.uuid }] }],
+    ['two names a tool writes the same', { ...NO_SCOPE, connectors: [DRIVE, { ...CAL, name: 'Google.Drive' }] }],
+    ['a bad uuid', picked({ uuid: 'x' })],
+    ['no name', picked({ name: '' })],
+    ['a long name', picked({ name: 'n'.repeat(101) })],
+    ['a name on two lines', picked({ name: 'Google\nDrive' })],
+    ['an address that is not https', picked({ url: 'http://drive.example.com' })],
+    ['an address with a user', picked({ url: 'https://ada@drive.example.com' })],
+    ['an address with a password', picked({ url: 'https://:pw@drive.example.com' })],
+    ['no address', picked({ url: 'drive' })],
+    ['a system server’s name', picked({ name: 'Github' })],
+    ['the name of another connector in another case', { ...picked({}), others: ['google drive'] }],
+    ['a repository elsewhere', { ...NO_SCOPE, repository: 'https://example.com/example/notes' }],
+    ['a repository without its owner', { ...NO_SCOPE, repository: 'https://github.com/notes' }],
+    ['a repository with more path', { ...NO_SCOPE, repository: `${REPO}/tree` }],
+    ['the repository ..', { ...NO_SCOPE, repository: 'https://github.com/example/..' }],
+    ['the repository .', { ...NO_SCOPE, repository: 'https://github.com/example/.' }],
+  ])('has no request for %s', (_name, scope) => {
+    expect(isScope(scope)).toBe(false);
+    let built: unknown;
+    try {
+      built = body(scope);
+    } catch {
+      return;
+    }
+    expect(isCreateBody(built, scope)).toBe(false);
+  });
+
+  it('takes a valid scope, with a repository whose name starts with a dot', () => {
+    expect(isScope(SCOPE)).toBe(true);
+    expect(isScope({ ...NO_SCOPE, repository: 'https://github.com/example/.github' })).toBe(true);
   });
 
   it('says what the task read back must say', () => {
     expect(expectedOf(body())).toMatchObject({ cron: '0 8 * * *', connectors: [], repositories: [], blockedTools: lockFor(NO_SCOPE) });
+  });
+
+  it('says it with connectors and a repository too', () => {
+    const want = expectedOf(body(SCOPE));
+    expect(want).toMatchObject({ connectors: ['Google Drive', 'Team.cal'], repositories: ['example/notes'], blockedTools: lockFor(SCOPE) });
+    expect(want.connectorsHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(expectedOf(body())).not.toHaveProperty('connectorsHash');
+  });
+
+  it.each<[string, (t: any) => void, boolean]>([
+    ['as asked', () => undefined, true],
+    ['with connectors in another order', (t) => t.connectors.reverse(), true],
+    ['with the repository in another case', (t) => (t.repositories = ['Example/Notes']), true],
+    ['with another address or uuid', (t) => (t.connectorsHash = 'a'.repeat(64)), false],
+    ['with no fingerprint', (t) => delete t.connectorsHash, false],
+    ['with a connector less', (t) => t.connectors.pop(), false],
+    ['with no answer about connectors', (t) => delete t.connectors, false],
+    ['with no repository', (t) => delete t.repositories, false],
+    ['with an empty list of repositories', (t) => (t.repositories = []), false],
+    ['with another repository', (t) => (t.repositories = ['example/other']), false],
+  ])('a task read back %s', (_name, edit, ok) => {
+    const task = structuredClone(taskOfBody(body(SCOPE))) as any;
+    edit(task);
+    expect(asExpected(task, expectedOf(body(SCOPE)), {})).toBe(ok);
+  });
+
+  it('never matches what was written down as unreadable', () => {
+    const task = { ...taskOfBody(body()), repositories: [''] };
+    expect(asExpected(task, { ...expectedOf(body()), repositories: [''] }, {})).toBe(false);
   });
 });
 
@@ -63,8 +168,129 @@ describe('the lock', () => {
   });
 });
 
+/** A deny pattern of Claude Code: the whole name, `*` its only wildcard. */
+const denies = (lock: string[], tool: string) => lock.some((p) => new RegExp(`^${p.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(tool));
+/** The names a run may give the tools of a server. */
+const toolsOf = (name: string) =>
+  [name, name.replace(/ /g, '-')].map((n) => n.replace(/[^A-Za-z0-9_-]/g, '_')).flatMap((s) => [`mcp__${s}__x`, `mcp__claude_ai_${s}__send_message`]);
+
+describe('the lock with connectors', () => {
+  const lock = lockFor(SCOPE);
+
+  it('keeps every variant of a picked connector open', () => {
+    for (const c of SCOPE.connectors) for (const tool of [...toolsOf(c.name), `mcp__${c.uuid}__x`]) expect(denies(lock, tool), tool).toBe(false);
+    expect(lockConflict(SCOPE)).toBe(false);
+  });
+
+  it('closes every other known server, the system ones and an unknown one with another first letter', () => {
+    for (const name of [...SCOPE.others, 'Claude_Code_Remote', 'claude-code-remote', 'github', 'GitHub', 'zeta', 'Zeta', '_x', '9x']) {
+      for (const tool of toolsOf(name)) expect(denies(lock, tool), tool).toBe(true);
+    }
+  });
+
+  it('leaves open an unknown server that starts as a picked one does, and nothing but connector tools change', () => {
+    expect(denies(lock, 'mcp__Gadget__x')).toBe(false);
+    expect(lock.slice(0, 23)).toEqual(lockFor(NO_SCOPE).slice(0, 23));
+    expect(lock).not.toContain('mcp__*');
+    expect(new Set(lock).size).toBe(lock.length);
+    expect(lockFor(SCOPE)).toEqual(lock);
+    expect(lock.length).toBeLessThanOrEqual(400);
+  });
+
+  it('is read back whole although it is long, and not past the cap', () => {
+    const read = (tools: string[]) => parseTask(JSON.stringify({ id: 'a', job_config: { ccr: { session_context: { disallowed_tools: tools } } } }), 'a');
+    expect(lock.length).toBeGreaterThan(50);
+    expect(read(lock)).toMatchObject({ ok: true, value: { blockedTools: lock } });
+    expect(read(Array.from({ length: 401 }, (_, i) => `t${i}`))).not.toHaveProperty('value.blockedTools');
+  });
+
+  it('has a conflict when a server to close is written as a picked one', () => {
+    const one = (name: string, other: string): PlanScope => ({ ...NO_SCOPE, connectors: [{ ...DRIVE, name }], others: [other] });
+    for (const [name, other] of [['My Mail', 'my_mail'], ['My Mail', 'MY.MAIL'], ['Mail', 'Mail__x']]) expect(lockConflict(one(name, other)), other).toBe(true);
+    expect(lockConflict(one('Mail', 'Maps'))).toBe(false);
+  });
+});
+
+describe('the rules in the instructions', () => {
+  const lines = (said: Partial<ScheduledPlanInput>, scope: PlanScope = NO_SCOPE) => instructionsFor('Do it', 'Mia', said, scope).split('\n');
+  const connectors = { ...SCOPE, repository: null };
+  const org = { ...NO_SCOPE, repository: REPO };
+
+  it('says what it reads and updates after who is in charge, and keeps the end last', () => {
+    const all = lines({ reads: 'the inbox', updates: 'the sheet' });
+    expect(all.slice(3, 6)).toEqual(['In charge: Mia.', 'Reads: the inbox.', 'Updates only this: the sheet.']);
+    expect(all.at(-1)).toBe(lines({}).at(-1));
+    expect(lines({ updates: '' })).toContain('Update nothing: only report.');
+    expect(lines({ reads: '' }).join()).not.toContain('Reads');
+  });
+
+  it.each<[string, PlanScope, string]>([
+    ['connectors only', connectors, 'Use only these connectors: Google Drive, Team.cal. You have no web, no files and no commands.'],
+    ['the org only', org, 'The repository of the org is there for you to read. You have no connectors, no web and no commands.'],
+    ['both', SCOPE, 'The repository of the org is there for you to read. Use only these connectors: Google Drive, Team.cal. You have no web and no commands.'],
+  ])('says the access of %s', (_name, scope, access) => {
+    const all = lines({}, scope);
+    expect(all).toContain(access);
+    expect(all.join()).not.toContain('work only from these instructions');
+    expect(all.includes('Follow the rules of the org, but what is written here about what to read, update and never do comes first.')).toBe(scope.repository !== null);
+  });
+
+  it('adds what it must not do with the org', () => {
+    expect(statedDefaults(org).never).toBe(`${statedDefaults(NO_SCOPE).never}, change the org, copy information about the org into what it writes`);
+    expect(lines({}, org)).toContain(`Must not: ${statedDefaults(org).never}.`);
+  });
+});
+
+describe('what is asked about what it knows and touches', () => {
+  const base: ScheduledPlanInput = { name: 'n', what: 'w', schedule: { kind: 'daily', at: '09:00' }, owner: 'cos' };
+  const parsed = (more: object) => planInputOf({ ...base, ...more });
+
+  it('is absent when not given, and cleaned when it is', () => {
+    expect(parsed({})).toStrictEqual({ ok: true, input: base });
+    expect(parsed({ reads: ' the\ninbox ', updates: '  ', onlyMe: false, connectors: [DRIVE.uuid, CAL.uuid.toUpperCase(), CAL.uuid], knows: 'org' })).toStrictEqual({
+      ok: true,
+      input: { ...base, reads: 'the inbox', updates: '', onlyMe: false, connectors: [DRIVE.uuid, CAL.uuid.toUpperCase()], knows: 'org' },
+    });
+    // Not a text is not stated: never "updates nothing".
+    expect(parsed({ reads: 7, updates: null, onlyMe: 'yes' })).toStrictEqual({ ok: true, input: base });
+  });
+
+  it.each<[string, object, string, string]>([
+    ['a long reads', { reads: 'r'.repeat(501) }, 'tooLong', 'reads'],
+    ['a long updates', { updates: 'u'.repeat(501) }, 'tooLong', 'updates'],
+    ['connectors that are not a list', { connectors: DRIVE.uuid }, 'badConnectors', 'connectors'],
+    ['connectors that are null', { connectors: null }, 'badConnectors', 'connectors'],
+    ['a connector that is no uuid', { connectors: [DRIVE.uuid, 'mail'] }, 'badConnectors', 'connectors'],
+    ['a connector that is no text', { connectors: [7] }, 'badConnectors', 'connectors'],
+    ['eleven connectors', { connectors: Array.from({ length: 11 }, (_, i) => DRIVE.uuid.replace(/^1111/, `${1000 + i}`)) }, 'badConnectors', 'connectors'],
+    ['another knows', { knows: 'all' }, 'badKnows', 'knows'],
+  ])('refuses %s', (_name, more, error, field) => expect(parsed(more)).toEqual({ ok: false, error, field }));
+
+  it.each<[Partial<ScheduledPlanInput>, boolean, boolean]>([
+    [{}, false, false],
+    [{ connectors: [] }, false, false],
+    [{ connectors: ['c'] }, true, true],
+    [{ connectors: ['c'], reads: '', updates: '' }, false, false],
+    [{ connectors: ['c'], onlyMe: true }, false, true],
+    [{ updates: 'the sheet' }, true, false],
+    [{ reads: 'the inbox' }, false, true],
+  ])('of %j: writes shared %s, reads others %s', (more, shared, others) => {
+    const input = { ...base, ...more };
+    expect([writesShared(input), readsOthers(input)]).toEqual([shared, others]);
+    expect(startsWithOrg(input, true)).toBe(!(shared && others));
+    expect(startsWithOrg(input, false)).toBe(false);
+  });
+
+  it('proves by a trial the text and what it touches, not its name, time, owner or knows', () => {
+    const input = { ...base, reads: 'a', updates: 'b', connectors: [DRIVE.uuid, CAL.uuid] };
+    const key = trialKey(input);
+    expect(trialKey({ ...input, name: 'x', owner: 'mkt', knows: 'org', schedule: { kind: 'daily', at: '10:00' }, connectors: [CAL.uuid, DRIVE.uuid] })).toBe(key);
+    for (const other of [{ what: 'x' }, { reads: 'x' }, { updates: '' }, { updates: undefined }, { connectors: [DRIVE.uuid] }]) expect(trialKey({ ...input, ...other })).not.toBe(key);
+  });
+});
+
 describe('the exact call', () => {
-  const call: ScheduledCall = { action: 'create', body: body() };
+  const call: ScheduledCall = { action: 'create', body: body(), scope: NO_SCOPE };
   const input = callInput(call);
   const hash = callHash(input);
 

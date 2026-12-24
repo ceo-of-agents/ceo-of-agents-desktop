@@ -169,7 +169,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
   try {
     if (call.action === 'list') {
       if (call.cursor !== undefined && !isCursor(call.cursor)) return never('other');
-    } else if (call.action === 'create' ? !isCreateBody(call.body) : !isTaskId(call.id)) return never('other');
+    } else if (call.action === 'create' ? !isCreateBody(call.body, call.scope) : !isTaskId(call.id)) return never('other');
     if (call.action === 'update' && !isUpdateBody(call.body)) return never('other');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return never('unsafeFolder');
