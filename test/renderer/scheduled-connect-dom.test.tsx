@@ -108,8 +108,8 @@ describe('the dialog', () => {
 
   it.each([
     ['changed', 'The repository changed since this opened, so nothing was saved. Close this and open it again.'],
-    ['account', 'We could not save your choice. Try again.'],
-    ['writeFailed', 'We could not save your choice. Try again.'],
+    ['account', 'We could not save your choice. Choose “Use the whole org” again.'],
+    ['writeFailed', 'We could not save your choice. Choose “Use the whole org” again.'],
   ] as const)('says a refused choice (%s) and stays', async (reason, said) => {
     onUse.mockResolvedValue({ ok: false, reason });
     await show();
@@ -121,6 +121,18 @@ describe('the dialog', () => {
 describe('asked from a task that reads the org', () => {
   const onChosen = vi.fn();
   const choose = () => render(<ScheduledChooseOrg orgId="o1" onClose={onClose} onChosen={onChosen} />);
+
+  it.each(['closedOrg', 'off', 'failed'] as const)('says the org could not be checked (%s), never that a choice was not saved', async (state) => {
+    const found = vi.fn(async () => {
+      if (state === 'failed') throw new Error('gone');
+      return { state, account: null };
+    });
+    (window as unknown as { coa: unknown }).coa = { ...(window as unknown as { coa: object }).coa, getScheduledOrgAccess: found };
+    await choose();
+    await act(async () => undefined);
+    expect(dialog()!.textContent).toContain('We could not check the repository of this org. Close this and open it again.');
+    expect(button('Close')).toBeTruthy();
+  });
 
   it('records what was shown', async () => {
     getScheduledOrgAccess.mockResolvedValue(access);

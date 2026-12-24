@@ -330,7 +330,7 @@ describe('the form', () => {
     ['what', 'tooLong', t('scheduled.form.what'), 'Keep it within 4000 characters.'],
     ['schedule', 'badTime', t('scheduled.form.at'), 'The app cannot set this time. Choose another.'],
     ['schedule', 'past', t('scheduled.form.at'), 'This time has already passed.'],
-    ['schedule', 'tooSoon', t('scheduled.form.at'), 'This is too close. Choose a time a little later.'],
+    ['schedule', 'tooSoon', t('scheduled.form.at'), 'The first run could be less than 5 minutes away. Set a later time.'],
     ['owner', 'badOwner', t('scheduled.plan.owner'), t('scheduled.add.error.badOwner')],
   ] as const)('says %s %s beside its field', async (name, error, label, text) => {
     await mount();
@@ -361,7 +361,7 @@ describe('the form', () => {
     await openForm();
     planTask.mockRejectedValue(new Error('gone'));
     await submit();
-    expect(dialog()!.textContent).toContain(t('scheduled.form.failed'));
+    expect(dialog()!.textContent).toContain(t('scheduled.form.failed', { button: t('scheduled.form.submit') }));
     expect(button(t('scheduled.form.submit')).getAttribute('aria-busy')).toBeNull();
   });
 
@@ -405,7 +405,7 @@ describe('the summary', () => {
     expect(document.getElementById(planCard()!.getAttribute('aria-labelledby')!)!.textContent).toBe(NAME);
     expect(planCard()!.querySelector('.scheduled-text')!.textContent).toBe(WHAT);
     expect(planCard()!.querySelector('b, img, i, strong, li img')).toBeNull();
-    expect(planCard()!.textContent).toContain('Runs in the same place and with the same model as “Weekly <i>review</i>”.');
+    expect(planCard()!.textContent).toContain('Taken from your task “Weekly <i>review</i>”: where it runs on Claude, and which model it uses.');
     for (const word of ['Write to people', 'Say so', 'sam@example.com', t('scheduled.plan.usesNone'), t('scheduled.plan.askedNote'), t('scheduled.plan.onlyThese')]) expect(planCard()!.textContent).toContain(word);
     await click([...planCard()!.querySelectorAll('summary, button')].find((e) => e.textContent === t('scheduled.plan.full'))!);
     expect(planCard()!.querySelector('.ds-plain-text')!.textContent).toBe(card().instructions);
@@ -458,7 +458,7 @@ describe('the summary', () => {
     ['expired', { ok: false, reason: 'expired' }, t('scheduled.create.expired', { button: t('scheduled.create.again') }), [t('scheduled.create.again'), ...rest]],
     ['account', { ok: false, reason: 'account' }, t('scheduled.create.account', { button: t('scheduled.create.again') }), [t('scheduled.create.again'), ...rest]],
     ['past', { ok: false, reason: 'past' }, t('scheduled.create.past', { button: t('scheduled.create.change') }), rest],
-    ['tooSoon', { ok: false, reason: 'tooSoon' }, t('scheduled.create.tooSoon', { button: t('scheduled.create.change') }), rest],
+    ['tooSoon', { ok: false, reason: 'tooSoon' }, t('scheduled.create.tooSoon', { button: t('scheduled.create.change'), minutes: 5 }), rest],
     ['badOwner', { ok: false, reason: 'badOwner' }, t('scheduled.create.badOwner', { button: t('scheduled.create.change') }), rest],
     ['blocked', { ok: false, reason: 'blocked' }, t('scheduled.create.blocked', { button: t('scheduled.create.change') }), rest],
     ['closedOrg', { ok: false, reason: 'closedOrg' }, t('scheduled.create.closedOrg'), [t('scheduled.notNow')]],

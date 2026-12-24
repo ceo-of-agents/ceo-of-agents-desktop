@@ -128,7 +128,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   };
 
   const refused = (error: ScheduledPlanError | undefined, field?: keyof ScheduledPlanInput) => {
-    const text = planErrorText(error, field);
+    const text = planErrorText(error, field, t('scheduled.form.submit'));
     if (field && FIELDS.includes(field)) setErrors({ [field]: text });
     else if (field === 'schedule') {
       const at: Field = time.values.kind === 'hours' ? 'to' : 'at';

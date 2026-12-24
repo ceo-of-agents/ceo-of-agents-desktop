@@ -1,5 +1,5 @@
 // Creating a task: what each answer says and offers, and the words of a summary that could not be made. Pure.
-import { MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, type ScheduledConnectorState, type ScheduledCreateError, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput, type ScheduledPlanPlaces } from '../shared/scheduled-plan';
+import { CREATE_LEAD_MS, MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, type ScheduledConnectorState, type ScheduledCreateError, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput, type ScheduledPlanPlaces } from '../shared/scheduled-plan';
 import type { ScheduledOwnTask } from '../shared/scheduled';
 import { byClaude, hasEnded, timeIsUp } from '../shared/scheduled-rules';
 import { whenText } from '../shared/scheduled-when';
@@ -54,8 +54,10 @@ export interface Outcome {
 const card = (text: string, extra: Partial<Outcome> = {}): Omit<Outcome, 'unasked'> => ({ stand: null, tone: 'neutral', text, primary: null, change: true, check: false, sticky: false, ...extra });
 const uncertain = (text: string, tone: Outcome['tone']): Omit<Outcome, 'unasked'> => ({ stand: 'banner', tone, text, primary: null, change: false, check: true, sticky: true });
 
+const LEAD_MINUTES = CREATE_LEAD_MS / 60_000;
+
 /** The words that name the button that is the way out. */
-const way = (key: 'past' | 'tooSoon' | 'badOwner' | 'blocked'): string => t(`scheduled.create.${key}`, { button: t('scheduled.create.change') });
+const way = (key: 'past' | 'tooSoon' | 'badOwner' | 'blocked'): string => t(`scheduled.create.${key}`, { button: t('scheduled.create.change'), minutes: LEAD_MINUTES });
 
 function failure(reason: ScheduledCreateError): Omit<Outcome, 'unasked'> {
   const unconfirmed = () => uncertain(t('scheduled.create.unconfirmed'), 'warning');
@@ -114,8 +116,8 @@ export function createOutcome(answer: unknown, name: string, now: Date, locale: 
   return { stand: 'line', tone: 'neutral', text, primary: null, change: false, check: false, sticky: false, open: r.id, unasked };
 }
 
-/** Why a summary could not be made, as the field it is about says it, or the form as a whole. */
-export function planErrorText(error: ScheduledPlanError | undefined, field?: keyof ScheduledPlanInput): string {
+/** Why a summary could not be made, as the field it is about says it, or the form as a whole. `button`: what was pressed for it. */
+export function planErrorText(error: ScheduledPlanError | undefined, field: keyof ScheduledPlanInput | undefined, button: string): string {
   switch (error) {
     case 'missing':
       return t(field === 'name' ? 'scheduled.form.nameMissing' : field === 'what' ? 'scheduled.form.whatMissing' : 'scheduled.form.required');
@@ -129,9 +131,9 @@ export function planErrorText(error: ScheduledPlanError | undefined, field?: key
     case 'closedOrg':
     case 'recordUnread':
     case 'off':
-      return t(`scheduled.form.${error}`);
+      return t(`scheduled.form.${error}`, { minutes: LEAD_MINUTES });
     default:
-      return t('scheduled.form.failed');
+      return t('scheduled.form.failed', { button });
   }
 }
 

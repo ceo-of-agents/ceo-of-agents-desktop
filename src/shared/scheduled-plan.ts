@@ -10,6 +10,8 @@ const MAX_OWNER = 100;
 /** Of what a task reads, and of what it updates. */
 export const MAX_PLAN_PLACE = 500;
 export const MAX_PLAN_CONNECTORS = 10;
+/** How far ahead the first run must be: the task is read back before it can start. */
+export const CREATE_LEAD_MS = 5 * 60_000;
 export const PLAN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ScheduledPlanInput {

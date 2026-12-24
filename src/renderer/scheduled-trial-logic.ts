@@ -45,7 +45,9 @@ export function planTrialProps(state: TrialState, on: TrialActions, create: { la
 const NO_RETRY: readonly TrialFailure[] = ['off', 'expired', 'closedOrg'];
 export const canTryAgain = (failure: TrialFailure): boolean => !NO_RETRY.includes(failure);
 
-export const failureText = (failure: TrialFailure): string => t(`scheduled.trial.failed.${failure}`, { button: t('scheduled.tryAgain') });
+/** These two are put right by changing the task, not by trying it again. */
+const BY_CHANGING: readonly TrialFailure[] = ['expired', 'tooLarge'];
+export const failureText = (failure: TrialFailure): string => t(`scheduled.trial.failed.${failure}`, { button: t(BY_CHANGING.includes(failure) ? 'scheduled.create.change' : 'scheduled.tryAgain') });
 
 /** The rows of a trial that passed. */
 export function trialFacts(report: TrialReport): Fact[] {

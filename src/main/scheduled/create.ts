@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
 import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgVisibility, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { CREATE_LEAD_MS, planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgVisibility, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -24,8 +24,6 @@ import type { OrgRepo } from './org-repo';
 import type { ScheduledOrg } from './service';
 import { factsOf, fingerprint, summaryOf, type StoredTask } from './store';
 
-/** How far ahead the first run must be: the task is read back before it can start. */
-export const CREATE_LEAD_MS = 5 * 60_000;
 export const MAX_PLANS = 20;
 /** An attempt older than this is given up, unless its task may still be on. */
 export const CREATION_KEPT_MS = 30 * 24 * 60 * 60_000;

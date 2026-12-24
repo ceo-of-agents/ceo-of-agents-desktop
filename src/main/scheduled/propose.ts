@@ -2,9 +2,8 @@
 // and the card is shown. Nothing is created here. The arguments are untrusted: they reach no log and no message. The model
 // never says that only the user uses a place, nor what the task knows: `onlyMe` is never taken, and the app decides the rest.
 import { line } from '../../shared/remote-trigger';
-import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, pickable, startsWithOrg, type ScheduledConnectors, type ScheduledOrgAccess, type ScheduledPlanCard, type ScheduledPlanPlaces, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { CREATE_LEAD_MS, MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, pickable, startsWithOrg, type ScheduledConnectors, type ScheduledOrgAccess, type ScheduledPlanCard, type ScheduledPlanPlaces, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { COS_ROLE } from '../../shared/skills';
-import { CREATE_LEAD_MS } from './create';
 import { isObj } from './store';
 
 export interface ProposeHost {

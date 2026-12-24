@@ -221,7 +221,7 @@ describe('what it can use', () => {
     await press(choice('C10'));
     plan.mockResolvedValue({ ok: false, error: 'badConnectors', field: 'connectors' });
     await submit();
-    expect(form().textContent).toContain(t('scheduled.form.failed'));
+    expect(form().textContent).toContain(t('scheduled.form.failed', { button: t('scheduled.form.submit') }));
     expect(form().textContent).not.toContain(t('scheduled.form.tooManyConnectors', { limit: 10 }));
   });
 });

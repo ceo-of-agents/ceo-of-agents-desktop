@@ -31,7 +31,7 @@ describe('planTrialProps', () => {
     for (const s of [state('none', true), state('failed', true)]) {
       const on = actions();
       const p = props(s, on);
-      expect([p.primary?.label, p.secondary, p.blocked]).toEqual(['Try it first', undefined, { label: 'Create task', reason: 'Others use this page: choose “Try it first” first.' }]);
+      expect([p.primary?.label, p.secondary, p.blocked]).toEqual(['Try it first', undefined, { label: 'Create task', reason: 'Others use the place it writes in: choose “Try it first” first.' }]);
       p.primary?.onClick?.();
       expect([on.tryIt.mock.calls.length, on.create.mock.calls.length]).toEqual([1, 0]);
     }

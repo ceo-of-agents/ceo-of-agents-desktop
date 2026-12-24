@@ -65,7 +65,7 @@ describe('the plan card’s buttons', () => {
     const blocked = button('Create task');
     act(() => blocked.focus());
     expect([document.activeElement, blocked.disabled, blocked.getAttribute('aria-disabled')]).toEqual([blocked, false, 'true']);
-    expect(document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent).toBe('Others use this page: choose “Try it first” first.');
+    expect(document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent).toBe('Others use the place it writes in: choose “Try it first” first.');
   });
 
   it('while it runs and none is needed, creating still works', () => {
@@ -96,12 +96,12 @@ describe('what the trial says', () => {
       expect(host.querySelector('.ds-card__title')?.textContent).toBe('Trial: only reading tools were allowed');
       expect([...host.querySelectorAll('dt')].map((e) => e.textContent)).toEqual(['It read', 'It would change', 'It was unsure about']);
       expect([...host.querySelectorAll('dd')].map((e) => e.textContent)).toEqual(['a page', 'Nothing', 'Nothing']);
-      expect(host.querySelector('.ds-fact-list__note')?.textContent).toBe('Not tried: writing to the page, and running on Claude with this computer off');
+      expect(host.querySelector('.ds-fact-list__note')?.textContent).toBe('Not tried: writing anything, and running on Claude with this computer off');
       expect(names()).toEqual([]);
     }
     result(state('passed', false, { report: { read: [], nothingRead: true, would: [], unsure: [], refused: ['send_message'] } }));
     expect(host.textContent).toContain('It found nothing to read.');
-    expect(host.textContent).toContain('Refused, as it does not say it only readssend_message');
+    expect(host.textContent).toContain('Tools refusedsend_message');
   });
 
   it('failed: every reason has its sentence, and Try again only where it can help', () => {

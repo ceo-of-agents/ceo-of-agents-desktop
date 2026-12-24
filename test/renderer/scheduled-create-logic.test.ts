@@ -32,6 +32,8 @@ describe('createOutcome', () => {
   it('names the button that is the way out with the label of that button', () => {
     for (const reason of ['past', 'tooSoon', 'badOwner', 'blocked']) expect(createOutcome({ ok: false, reason }, 'A', NOW).text).toContain(t('scheduled.create.change'));
     for (const reason of ['expired', 'account']) expect(createOutcome({ ok: false, reason }, 'A', NOW).text).toContain(t('scheduled.create.again'));
+    expect(createOutcome({ ok: false, reason: 'trial' }, 'A', NOW).text).toContain(`“${t('scheduled.try')}”`);
+    expect(createOutcome({ ok: false, reason: 'tooSoon' }, 'A', NOW).text).toContain('less than 5 minutes');
   });
 
   it('keeps an unasked call on any answer', () => {
@@ -41,10 +43,12 @@ describe('createOutcome', () => {
 });
 
 it('says why a summary could not be made', () => {
-  expect(planErrorText('tooLong', 'name')).toBe('Keep it within 100 characters.');
-  expect(planErrorText('tooLong', 'what')).toBe('Keep it within 4000 characters.');
-  expect(planErrorText('missing', 'name')).toBe(t('scheduled.form.nameMissing'));
-  expect(planErrorText(undefined)).toBe(t('scheduled.form.failed'));
+  const why = (error?: Parameters<typeof planErrorText>[0], field?: Parameters<typeof planErrorText>[1]) => planErrorText(error, field, t('scheduled.form.submit'));
+  expect(why('tooLong', 'name')).toBe('Keep it within 100 characters.');
+  expect(why('tooLong', 'what')).toBe('Keep it within 4000 characters.');
+  expect(why('missing', 'name')).toBe(t('scheduled.form.nameMissing'));
+  expect(why(undefined)).toBe('We could not prepare the summary. Choose “See the summary” again.');
+  expect(why('tooSoon', 'schedule')).toBe('The first run could be less than 5 minutes away. Set a later time.');
 });
 
 const card = (patch: Partial<ScheduledPlanCard> = {}): ScheduledPlanCard => ({
@@ -72,7 +76,7 @@ describe('planGroups', () => {
   });
 
   it('says whose place and model a new task takes', () => {
-    expect(planGroups(card({ like: 'Weekly review' }), NOW)[0].notes).toEqual(['Runs in the same place and with the same model as “Weekly review”.']);
+    expect(planGroups(card({ like: 'Weekly review' }), NOW)[0].notes).toEqual(['Taken from your task “Weekly review”: where it runs on Claude, and which model it uses.']);
   });
 });
 

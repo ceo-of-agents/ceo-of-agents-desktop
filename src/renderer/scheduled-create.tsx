@@ -171,9 +171,9 @@ export function useScheduledCreate() {
 
   /**
    * "Check now" (the account is read first), "Make it again", and another value of what it knows: a new summary, a new press.
-   * `change`: what differs from the input, always a choice of the person.
+   * `change`: what differs from the input, always a choice of the person. `button`: what was pressed, named if it fails.
    */
-  const remake = async (orgId: OrgId, key: number, check: boolean, focused: () => boolean, change?: Pick<ScheduledPlanInput, 'knows'>) => {
+  const remake = async (orgId: OrgId, key: number, check: boolean, focused: () => boolean, change?: Pick<ScheduledPlanInput, 'knows'>, button = t(check ? 'scheduled.refresh' : 'scheduled.create.again')) => {
     const e = find(orgId, key);
     if (!e || e.busy || e.planning || Date.now() < e.guardUntil) return;
     patch(orgId, key, { planning: true, planError: '', said: t('scheduled.add.reading') });
@@ -190,7 +190,7 @@ export function useScheduledCreate() {
       return;
     }
     if (!result?.ok) {
-      const text = planErrorText(result?.error, result?.field);
+      const text = planErrorText(result?.error, result?.field, button);
       return patch(orgId, key, { planning: false, planError: text, said: text });
     }
     const same = check && result.card.blocked.join() === e.card.blocked.join() && result.card.blocked.length > 0;
@@ -240,8 +240,8 @@ export function useScheduledCreate() {
     closeForm: () => setForm(null),
     create: (orgId: OrgId, key: number) => void create(orgId, key),
     check: (orgId: OrgId, key: number, focused: () => boolean) => void remake(orgId, key, true, focused),
-    again: (orgId: OrgId, key: number, focused: () => boolean) => void remake(orgId, key, false, focused),
-    knows: (orgId: OrgId, key: number, knows: 'instructions' | 'org', focused: () => boolean) => void remake(orgId, key, false, focused, { knows }),
+    again: (orgId: OrgId, key: number, focused: () => boolean, button?: string) => void remake(orgId, key, false, focused, undefined, button),
+    knows: (orgId: OrgId, key: number, knows: 'instructions' | 'org', focused: () => boolean) => void remake(orgId, key, false, focused, { knows }, t('scheduled.plan.knowsChange')),
     tryIt: (orgId: OrgId, key: number) => void tryIt(orgId, key),
     stopTrial: (orgId: OrgId, key: number) => void stopTrial(orgId, key),
     notNow: (orgId: OrgId, key: number) => {
@@ -367,7 +367,8 @@ function Entry(p: EntryProps) {
           onChosen={() => {
             setChoosing(null);
             if (choosing === 'knows') plans.knows(orgId, entry.key, 'org', inside);
-            else plans.again(orgId, entry.key, inside);
+            // Back on the card, the button to press again is the one that opened the dialog.
+            else plans.again(orgId, entry.key, inside, t('scheduled.org.choose'));
           }}
         />
       )}
@@ -452,13 +453,19 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner,
     items: group.items.map((row) => (row.id === 'text' ? { ...row, value: <div className="scheduled-text">{row.value}</div> } : row)),
   }));
   const unsynced = card.scope.org?.unsynced;
+  // "Choose" stays with the answer that asks for it, also under the message of a summary that did not come.
+  const choice = outcome?.primary === 'choose' ? { actionLabel: t('scheduled.org.choose'), onAction: onChoose } : {};
+  // An answer that asks for a trial is not said where the card has no way to try.
+  const noTrial = outcome?.primary === 'trial' && (blocked !== undefined || trialStateOf(card, entry.trial).status === 'impossible');
   const banner =
     outcome || entry.planError || alarmBanner || unsynced === true ? (
       <>
         {entry.planError ? (
-          <Banner tone="neutral">{entry.planError}</Banner>
-        ) : outcome ? (
-          <Banner tone={outcome.tone} role={outcome.tone === 'danger' ? 'alert' : 'status'} {...(outcome.primary === 'choose' ? { actionLabel: t('scheduled.org.choose'), onAction: onChoose } : {})}>
+          <Banner tone="neutral" {...choice}>
+            {entry.planError}
+          </Banner>
+        ) : outcome && !noTrial ? (
+          <Banner tone={outcome.tone} role={outcome.tone === 'danger' ? 'alert' : 'status'} {...choice}>
             {outcome.text}
           </Banner>
         ) : null}
@@ -468,7 +475,7 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner,
             void api()
               .sync(orgId)
               .catch(() => undefined)
-              .then(() => plans.again(orgId, key, inside))
+              .then(() => plans.again(orgId, key, inside, t('scheduled.org.syncNow')))
           }
         />
         {alarmBanner}

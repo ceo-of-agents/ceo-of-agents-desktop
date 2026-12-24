@@ -34,7 +34,7 @@ export function ScheduledConnectDialog({ access, githubAccount, adding, onUse, o
     setError('');
     const result = await onUse().catch((): ScheduledOrgChoiceResult => ({ ok: false, reason: 'writeFailed' }));
     setBusy(false);
-    if (!result.ok) setError(t(result.reason === 'changed' ? 'scheduled.connect.changed' : 'scheduled.connect.notSaved'));
+    if (!result.ok) setError(t(result.reason === 'changed' ? 'scheduled.connect.changed' : 'scheduled.connect.notSaved', { button: t('scheduled.connect.useOrg') }));
   };
 
   return (
@@ -121,7 +121,7 @@ export function ScheduledChooseOrg({ orgId, onClose, onChosen }: { orgId: OrgId;
       }
     >
       {state ? (
-        <p>{t(state === 'notOnGithub' ? 'scheduled.org.notOnGithub' : state === 'several' ? 'scheduled.org.several' : state === 'insideAnother' ? 'scheduled.org.insideAnother' : 'scheduled.connect.notSaved')}</p>
+        <p>{t(state === 'notOnGithub' ? 'scheduled.org.notOnGithub' : state === 'several' ? 'scheduled.org.several' : state === 'insideAnother' ? 'scheduled.org.insideAnother' : 'scheduled.connect.unread')}</p>
       ) : (
         <SkeletonGroup label={t('scheduled.loading')}>
           <Skeleton variant="line" width="70%" />
