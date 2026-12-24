@@ -106,13 +106,16 @@ function connectorIds(v: unknown): string[] | null {
  * It writes where others look, unless only the user uses it: it names a place it updates (blank text counts) or, with none
  * stated, it has a connector. Only an empty `updates` says it updates nothing.
  */
-export const writesShared = ({ onlyMe, updates, connectors }: ScheduledPlanInput): boolean => !onlyMe && (updates === undefined ? !!connectors?.length : updates !== '');
+/** What says where a task reads and writes. */
+export type ScheduledPlanPlaces = Pick<ScheduledPlanInput, 'reads' | 'updates' | 'onlyMe' | 'connectors'>;
+
+export const writesShared = ({ onlyMe, updates, connectors }: ScheduledPlanPlaces): boolean => !onlyMe && (updates === undefined ? !!connectors?.length : updates !== '');
 
 /** It reads what others wrote. Not stated, with a connector: it may. */
-export const readsOthers = ({ reads, connectors }: ScheduledPlanInput): boolean => (reads === undefined ? !!connectors?.length : reads !== '');
+export const readsOthers = ({ reads, connectors }: ScheduledPlanPlaces): boolean => (reads === undefined ? !!connectors?.length : reads !== '');
 
 /** Whether the org is offered to it from the start: not when it both reads others and writes where they look. */
-export const startsWithOrg = (input: ScheduledPlanInput, onGithub: boolean): boolean => onGithub && !(writesShared(input) && readsOthers(input));
+export const startsWithOrg = (input: ScheduledPlanPlaces, onGithub: boolean): boolean => onGithub && !(writesShared(input) && readsOthers(input));
 
 /** Whether anyone can read a repository; `unknown` when that could not be checked. */
 export type ScheduledOrgVisibility = 'public' | 'private' | 'unknown';

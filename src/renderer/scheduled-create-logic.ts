@@ -1,9 +1,34 @@
 // Creating a task: what each answer says and offers, and the words of a summary that could not be made. Pure.
-import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, type ScheduledConnectorState, type ScheduledCreateError, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput } from '../shared/scheduled-plan';
+import { MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, type ScheduledConnectorState, type ScheduledCreateError, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput, type ScheduledPlanPlaces } from '../shared/scheduled-plan';
 import type { ScheduledOwnTask } from '../shared/scheduled';
 import { byClaude, hasEnded, timeIsUp } from '../shared/scheduled-rules';
 import { whenText } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
+
+/** The fields of the form that say where a task reads and writes. */
+export interface PlaceValues {
+  reads: string;
+  updates: string;
+  onlyMe: boolean;
+  connectors: string[];
+}
+
+/**
+ * What the form sends of them. `updates` is always stated ('': it updates nothing). An empty `reads` with a connector is not
+ * stated, so it counts as reading what others write. "Only I use it" goes only with a place it updates.
+ */
+export function placesOf({ reads, updates, onlyMe, connectors }: PlaceValues): ScheduledPlanPlaces {
+  const read = reads.trim();
+  const written = updates.trim();
+  return {
+    updates: written,
+    ...(!read && connectors.length ? {} : { reads: read }),
+    ...(onlyMe && written ? { onlyMe: true } : {}),
+    ...(connectors.length ? { connectors } : {}),
+  };
+}
+
+export const connectorStateText = (state: ScheduledConnectorState, owner: string): string => (state === 'notGiven' ? t('scheduled.connector.notGiven', { owner }) : t(`scheduled.connector.${state}`));
 
 export interface Outcome {
   /** What takes the card's place: a line, a banner of its own, or nothing (the card stays). */
@@ -89,11 +114,9 @@ export function planErrorText(error: ScheduledPlanError | undefined, field?: key
     case 'missing':
       return t(field === 'name' ? 'scheduled.form.nameMissing' : field === 'what' ? 'scheduled.form.whatMissing' : 'scheduled.form.required');
     case 'tooLong':
-      return t('scheduled.form.tooLong', { limit: field === 'name' ? MAX_PLAN_NAME : MAX_PLAN_WHAT });
+      return t('scheduled.form.tooLong', { limit: field === 'name' ? MAX_PLAN_NAME : field === 'reads' || field === 'updates' ? MAX_PLAN_PLACE : MAX_PLAN_WHAT });
     case 'badOwner':
       return t('scheduled.add.error.badOwner');
-    case 'badConnectors':
-      return t('scheduled.form.tooManyConnectors', { limit: MAX_PLAN_CONNECTORS });
     case 'badTime':
     case 'past':
     case 'tooSoon':

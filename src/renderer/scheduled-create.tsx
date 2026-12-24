@@ -29,6 +29,8 @@ export interface PlanEntry {
   busy: boolean;
   /** A new summary of the same task is being asked for. */
   planning: boolean;
+  /** What the person said it knows; undefined when the app decided. */
+  chosen?: ScheduledPlanCard['input']['knows'];
   /** "Not now": only a line is left. */
   dropped: boolean;
   /** Why no new summary came. */
@@ -95,10 +97,10 @@ export function useScheduledCreate() {
   });
 
   /** A summary at the end of its place, in place of the ones there that only wait. */
-  const put = (orgId: OrgId, place: Place, card: ScheduledPlanCard, focus: boolean) => {
+  const put = (orgId: OrgId, place: Place, card: ScheduledPlanCard, focus: boolean, chosen?: PlanEntry['chosen']) => {
     const gone = list(orgId).filter((e) => e.place === place && !stays(e));
     for (const e of gone) if (holdsPlan(e)) discard(orgId, e.card);
-    write(orgId, [...list(orgId).filter((e) => !gone.includes(e)), entry(place, card, { focus, guardUntil: gone.length ? Date.now() + SWITCH_GUARD_MS : 0 })]);
+    write(orgId, [...list(orgId).filter((e) => !gone.includes(e)), entry(place, card, { focus, chosen, guardUntil: gone.length ? Date.now() + SWITCH_GUARD_MS : 0 })]);
   };
 
   /** A new summary where an old one is. */
@@ -143,7 +145,7 @@ export function useScheduledCreate() {
       return patch(orgId, key, { planning: false, planError: text, said: text });
     }
     const same = check && result.card.blocked.join() === e.card.blocked.join() && result.card.blocked.length > 0;
-    replace(orgId, now, result.card, { focus: focused(), said: same ? t('scheduled.create.nothingChanged') : '' });
+    replace(orgId, now, result.card, { focus: focused(), chosen: now.chosen, said: same ? t('scheduled.create.nothingChanged') : '' });
   };
 
   const openForm = (next: Omit<FormState, 'nonce'>) => setForm({ ...next, nonce: ++nonces.current });
@@ -168,21 +170,23 @@ export function useScheduledCreate() {
     openChange: (orgId: OrgId, key: number) => {
       const e = find(orgId, key);
       if (!e) return;
-      const { name, what, owner, schedule } = e.card.input;
-      openForm({ orgId, place: e.place, start: { name, what, owner, time: valuesOf(schedule) }, isNew: false, replaces: key });
+      const { name, what, owner, schedule, reads = '', updates = '', onlyMe = false, connectors = [] } = e.card.input;
+      // What it knows is kept: without the org it stays without, with it by the person's choice it stays with it.
+      const knows = e.card.scope.knows === 'instructions' ? ('instructions' as const) : e.chosen;
+      openForm({ orgId, place: e.place, start: { name, what, owner, time: valuesOf(schedule), reads, updates, onlyMe, connectors, ...(knows ? { knows } : {}) }, isNew: false, replaces: key });
     },
     typed: (values: FormValues) => {
       if (form?.isNew) drafts.current.set(form.orgId, values);
     },
-    planned: (card: ScheduledPlanCard) => {
+    planned: (card: ScheduledPlanCard, chosen?: PlanEntry['chosen']) => {
       if (!form) return;
       const { orgId, place, isNew, replaces } = form;
       if (isNew) drafts.current.delete(orgId);
       setForm(null);
       if (place === 'section') open.current.add(orgId);
       const old = replaces === undefined ? undefined : find(orgId, replaces);
-      if (old && !stays(old)) replace(orgId, old, card, { focus: true });
-      else put(orgId, place, card, true);
+      if (old && !stays(old)) replace(orgId, old, card, { focus: true, chosen });
+      else put(orgId, place, card, true, chosen);
     },
     closeForm: () => setForm(null),
     create: (orgId: OrgId, key: number) => void create(orgId, key),

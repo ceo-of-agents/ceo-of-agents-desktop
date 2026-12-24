@@ -3,6 +3,7 @@
 import { Checkbox, FormField } from '@ceo-of-agents/design-system';
 import { pickable, type ScheduledConnectorChoice } from '../shared/scheduled-plan';
 import { t } from '../shared/strings';
+import { connectorStateText } from './scheduled-create-logic';
 
 interface Props {
   choices: readonly ScheduledConnectorChoice[];
@@ -12,21 +13,20 @@ interface Props {
   /** The ids ticked. */
   value: readonly string[];
   onChange(ids: string[]): void;
+  error?: string;
 }
 
-const stateText = (state: ScheduledConnectorChoice['state'], owner: string): string => (state === 'notGiven' ? t('scheduled.connector.notGiven', { owner }) : t(`scheduled.connector.${state}`));
-
-export function ScheduledConnectorPicker({ choices, complete, ownerName, value, onChange }: Props) {
+export function ScheduledConnectorPicker({ choices, complete, ownerName, value, onChange, error }: Props) {
   const warn = choices.some((c) => c.state === 'unknown' && value.includes(c.id));
   // In the order shown; an id that is no choice any more goes.
   const set = (id: string, on: boolean) => onChange(choices.filter((c) => (c.id === id ? on : value.includes(c.id))).map((c) => c.id));
   return (
-    <FormField group label={t('scheduled.plan.uses')} hint={t('scheduled.form.connectorsHelp')}>
+    <FormField group label={t('scheduled.plan.uses')} hint={t('scheduled.form.connectorsHelp')} error={error}>
       {(control) => (
         <div role="group" className="scheduled-connectors" aria-labelledby={control['aria-labelledby']} aria-describedby={control['aria-describedby']}>
           {choices.map((c) => {
             const ticked = value.includes(c.id);
-            return <Checkbox key={c.id} label={c.name} hint={stateText(c.state, ownerName)} checked={ticked} disabled={!ticked && (!complete || !pickable(c.state))} onChange={(e) => set(c.id, e.target.checked)} />;
+            return <Checkbox key={c.id} label={c.name} hint={connectorStateText(c.state, ownerName)} checked={ticked} disabled={!ticked && (!complete || !pickable(c.state))} onChange={(e) => set(c.id, e.target.checked)} />;
           })}
           {complete && choices.length === 0 && <p className="scheduled-line">{t('scheduled.form.noConnectors', { owner: ownerName })}</p>}
           {!complete && <p className="scheduled-line">{t('scheduled.connector.listUnread')}</p>}

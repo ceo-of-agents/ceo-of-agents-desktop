@@ -278,8 +278,8 @@ describe('the form', () => {
   it('keeps the Tab order of what is read, and submits with its primary button', async () => {
     await mount();
     await openForm();
-    const controls = [...dialog()!.querySelectorAll('input, textarea, select, button')].map((c) => (c.tagName === 'BUTTON' ? named(c) : dialog()!.querySelector(`label[for="${c.id}"]`)!.textContent));
-    expect(controls).toEqual([t('scheduled.form.name'), t('scheduled.form.what'), t('scheduled.form.often'), t('scheduled.form.at'), t('scheduled.plan.owner'), t('tab.closeDialog.cancel'), t('scheduled.form.submit')]);
+    const controls = [...dialog()!.querySelectorAll('input, textarea, select, button')].map((c) => (c.tagName === 'BUTTON' ? named(c) : (c.closest('label') ?? dialog()!.querySelector(`label[for="${c.id}"]`)!).textContent));
+    expect(controls).toEqual([t('scheduled.form.name'), t('scheduled.form.what'), t('scheduled.plan.reads'), t('scheduled.form.updates'), t('scheduled.form.often'), t('scheduled.form.at'), t('scheduled.plan.knowsOrg'), t('scheduled.plan.knowsInstructions'), t('scheduled.plan.owner'), t('tab.closeDialog.cancel'), t('scheduled.form.submit')]);
     const submitter = button(t('scheduled.form.submit'));
     expect(submitter.type).toBe('submit');
     expect(submitter.getAttribute('form')).toBe(dialog()!.querySelector('form')!.id);
@@ -298,7 +298,7 @@ describe('the form', () => {
     await set(field(t('scheduled.plan.owner')), dep.id);
     await act(async () => dialog()!.querySelector('form')!.requestSubmit());
     await act(async () => dialog()!.querySelector('form')!.requestSubmit());
-    expect(planTask.mock.calls).toEqual([['o1', { name: NAME, what: WHAT, schedule: { kind: 'weekly', day: 5, at: '18:00' }, owner: dep.id }]]);
+    expect(planTask.mock.calls).toEqual([['o1', { name: NAME, what: WHAT, schedule: { kind: 'weekly', day: 5, at: '18:00' }, owner: dep.id, reads: '', updates: '', knows: 'instructions' }]]);
     expect(dialog()!.querySelector('button[aria-busy="true"]')).toBeTruthy();
     await act(async () => answer.resolve({ ok: true, card: card() }));
     await settle();

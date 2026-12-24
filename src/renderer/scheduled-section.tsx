@@ -7,6 +7,7 @@ import type { ScheduledLateCreation } from '../shared/scheduled-plan';
 import { t, type StringKey } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
+import { blankForm } from './ScheduledForm';
 import { plainValues, tomorrow } from './ScheduleFields';
 import { useEscapeBack } from './use-escape-back';
 import { actionErrorText } from './scheduled-actions';
@@ -65,7 +66,7 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
       id: x.id,
       label: t(x.label),
       description: t(x.what),
-      onClick: () => plans!.openWith(orgId, { name: t(x.label), what: t(x.what), owner: 'cos', time: plainValues('weekdays') }),
+      onClick: () => plans!.openWith(orgId, { ...blankForm(), name: t(x.label), what: t(x.what) }),
     }));
     return { title, body: t('scheduled.empty.body'), action: menu(), ...(examples.length ? { examples } : {}) };
   };
@@ -83,7 +84,12 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
     say('');
     const was = new Date(task.once ?? '');
     const two = (n: number): string => String(n).padStart(2, '0');
+    // What the record states is filled in; connectors and what it knows are chosen again.
+    const stated = (value: string | undefined): string => (value === undefined || value === 'none' ? '' : value);
     plans!.openWith(orgId, {
+      ...blankForm(),
+      reads: stated(read?.ok ? read.detail.stated.reads : undefined),
+      updates: stated(read?.ok ? read.detail.stated.updates : undefined),
       name: task.name ?? '',
       what: (read?.ok && read.detail.what) || '',
       owner: task.owner,
