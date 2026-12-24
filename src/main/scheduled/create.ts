@@ -179,6 +179,9 @@ function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput): { sc
   return { scope, picked, blocked: [...blocked] };
 }
 
+/** Whether what a plan sends still serves: the same picked connectors and repository, and nothing to close that its lock does not name. Fewer to close is fine. */
+const stillServes = (planned: PlanScope, now: PlanScope): boolean => isDeepStrictEqual([now.connectors, now.repository], [planned.connectors, planned.repository]) && now.others.every((n) => planned.others.includes(n));
+
 export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: unknown): Promise<ScheduledPlanResult> {
   const org = h.org(orgId);
   if (org?.closed) return { ok: false, error: 'closedOrg' };
@@ -310,9 +313,9 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);
   if (readCreations(file).has(planId)) return fail('unconfirmed');
-  // What is known now must give the very scope that was shown.
+  // Asked again with what is known now: a picked one may not be allowed any more, or there may be more to close.
   const now = scopeFor(h, orgId, input);
-  if (!now || now.blocked.length > 0 || !isDeepStrictEqual(now.scope, scope)) return fail('scopeChanged');
+  if (!now || now.blocked.length > 0 || !stillServes(scope, now.scope)) return fail('scopeChanged');
   const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...want, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
   if (!putCreation(file, planId, attempt)) return fail('writeFailed');
   // A new task has an id nothing had before: an answer naming one of these says nothing about it.

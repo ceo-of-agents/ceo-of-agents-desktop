@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduledConnectorPicker } from '../../src/renderer/ScheduledConnectorPicker';
 import type { ScheduledConnectorChoice } from '../../src/shared/scheduled-plan';
+import { t } from '../../src/shared/strings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -65,7 +66,7 @@ describe('the connectors of a new task', () => {
 
   it('says when the list was not read whole, and ticks nothing more', () => {
     show(CHOICES, ['drive'], false);
-    expect(host.textContent).toContain('so connectors cannot be chosen now');
+    expect(host.textContent).toContain(t('scheduled.connector.listUnread'));
     expect(look().map((b) => b[1])).toEqual([false, true, true, true]);
     show([], [], false);
     expect(host.textContent).not.toContain('has no connector');

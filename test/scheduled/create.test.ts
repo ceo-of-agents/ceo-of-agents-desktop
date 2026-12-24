@@ -725,6 +725,14 @@ describe('connectors', () => {
     nothingSent();
   });
 
+  it('blocks a plan when one task has a connection that gives nothing to go by', async () => {
+    seed({ x: existing({ mcp_connections: [connection(DRIVE)] }), y: existing({ id: 'y', mcp_connections: [{}] }) });
+    const s = await service();
+    expect(s.connectorsFor('ACME', 'mkt').complete).toBe(false);
+    expect((await planned(s, PICKED)).blocked).toEqual(['listUnread']);
+    nothingSent();
+  });
+
   it('sends only the picked one and closes the others, and records it', async () => {
     const s = await service();
     const card = await planned(s, PICKED);
@@ -764,8 +772,14 @@ describe('connectors', () => {
     expect(records()).toEqual([]);
   });
 
+  /** The account's tasks are these from now on. */
+  const reread = (s: ScheduledTasks, tasks: Record<string, object>) => (seed(tasks), s.openSection('ACME', { force: true }));
+
   it.each<[string, (s: ScheduledTasks) => unknown]>([
-    ['another connector is there', (s) => (seed({ x: existing({ mcp_connections: [DRIVE, MAIL, NOTES, ref('4', 'Sheets')].map(connection) }) }), s.openSection('ACME', { force: true }))],
+    ['a chat shows one more', () => (facts = { ...facts, loaded: [...loaded, { name: 'claude.ai Sheets', status: 'connected' }] })],
+    ['the picked one has another address', (s) => reread(s, { x: existing({ mcp_connections: [{ ...DRIVE, url: 'https://drive.example.org/mcp' }, MAIL, NOTES].map(connection) }) })],
+    ['the list cannot be read whole', (s) => reread(s, { x: existing({ mcp_connections: [DRIVE, MAIL, NOTES].map(connection) }), bad: { name: 'No id' } })],
+    ['another connector is there', (s) => reread(s, { x: existing({ mcp_connections: [DRIVE, MAIL, NOTES, ref('4', 'Sheets')].map(connection) }) })],
     ['the grant is withdrawn', () => (facts = { ...facts, granted: [] })],
     ['it becomes forbidden', () => (facts = { ...facts, forbidden: ['mcp__claude_ai_Drive__*'] })],
   ])('sends nothing when after the plan %s', async (_name, change) => {
@@ -775,6 +789,16 @@ describe('connectors', () => {
     fs.rmSync(callLog, { force: true });
     expect(await create(s, card.planId)).toEqual({ ok: false, reason: 'scopeChanged' });
     nothingSent();
+  });
+
+  it('is created when there is less to close than planned, with the lock of the plan', async () => {
+    facts = { ...facts, loaded: [...loaded, { name: 'claude.ai Sheets', status: 'connected' }] };
+    const s = await service();
+    const card = await planned(s, PICKED);
+    // That chat was closed.
+    facts = { ...facts, loaded };
+    expect(await create(s, card.planId)).toMatchObject({ ok: true });
+    expect(calls()[0].body.job_config.ccr.session_context.disallowed_tools).toEqual(lockFor({ ...SENT, others: [...SENT.others, 'Sheets'].sort() }));
   });
 
   it('is not created shared without a trial', async () => {

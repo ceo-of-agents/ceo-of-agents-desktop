@@ -122,6 +122,21 @@ describe('what the org says', () => {
     expect(facts('sales').granted).toEqual([]);
   });
 
+  it('forbids one turned off for this org, by the same names', () => {
+    write('.claude/settings.local.json', JSON.stringify({ deniedMcpServers: [{ serverName: 'claude.ai My Drive' }, { serverName: 'local-notes' }] }));
+    const got = facts('cos');
+    expect(got.forbidden).toEqual(['mcp__claude_ai_Mail', 'mcp__claude_ai_My_Drive']);
+    expect(states(tasks(ref('a', 'My Drive'), ref('b', 'Notes', 'notes.example.com')), got)).toEqual([
+      ['My Drive', 'forbidden'],
+      ['Notes', 'unknown'],
+    ]);
+  });
+
+  it('turns none off with a settings file that cannot be read', () => {
+    write('.claude/settings.local.json', '{ not json');
+    expect(facts().forbidden).toEqual(['mcp__claude_ai_Mail']);
+  });
+
   it.each(['', 'tools: "*"\n'])('gives all with a tools line of %j', (tools) => {
     agent(tools);
     expect(facts().granted).toBe('all');
