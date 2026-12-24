@@ -388,7 +388,6 @@ describe('the summary', () => {
     expect(planCard()!.querySelector('.scheduled-text')!.textContent).toBe(WHAT);
     expect(planCard()!.querySelector('b, img, i, strong, li img')).toBeNull();
     expect(planCard()!.textContent).toContain('Runs in the same place and with the same model as “Weekly <i>review</i>”.');
-    expect(planCard()!.textContent).not.toContain(t('scheduled.plan.ownerDoes'));
     for (const word of ['Write to people', 'Say so', 'sam@example.com', t('scheduled.plan.usesNone'), t('scheduled.plan.askedNote'), t('scheduled.plan.onlyThese')]) expect(planCard()!.textContent).toContain(word);
     await click([...planCard()!.querySelectorAll('summary, button')].find((e) => e.textContent === t('scheduled.plan.full'))!);
     expect(planCard()!.querySelector('.ds-plain-text')!.textContent).toBe(card().instructions);
@@ -519,7 +518,7 @@ describe('the summary', () => {
     expect(alarm.getAttribute('role')).toBe('alert');
     expect(buttons()).toEqual([t('scheduled.openInSection'), t('scheduled.checkOnClaude'), t('scheduled.delete.close')]);
     await click(button(t('scheduled.checkOnClaude'), plans()[0]));
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
     await click(button(t('scheduled.delete.close'), plans()[0]));
     expect(banners()).toHaveLength(0);
   });

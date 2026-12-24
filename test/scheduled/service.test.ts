@@ -121,12 +121,21 @@ afterEach(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('switched off', () => {
-  it('is off, and then starts no process', async () => {
-    expect(SCHEDULED_SECTION).toBe(false);
+describe('the section switch', () => {
+  it('is on unless a test says otherwise: opening the org reads its recorded task', async () => {
+    expect(SCHEDULED_SECTION).toBe(true);
+    record = own('a');
+    play({ result: JSON.stringify(one('a')) });
+    const service = make({ enabled: undefined });
+    await service.openOrg('ACME');
+    expect(spawned).toBe(1);
+    expect(stored('a')!.tasks).toMatchObject([{ id: 'a', enabled: true }]);
+  });
+
+  it('switched off, starts no process', async () => {
     record = own('a');
     play({ result: page([one('a')]) });
-    const service = make({ enabled: undefined });
+    const service = make({ enabled: false });
     expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [] });
     await service.openOrg('ACME');
     expect(await service.read('ACME', 'a')).toEqual({ task: null, reason: 'off' });
@@ -1021,7 +1030,7 @@ describe('problem cards', () => {
 
   it('has none with the section off', async () => {
     await open(tracked(), get('a', bad));
-    const off = tracked({ enabled: undefined });
+    const off = tracked({ enabled: false });
     told = [];
     expect(off.problems('ACME')).toEqual([]);
     off.recordChanged('ACME');

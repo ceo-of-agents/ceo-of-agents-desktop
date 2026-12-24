@@ -53,11 +53,11 @@ export const SCHEDULED_COS_PROMPT = `When the user asks for a scheduled task (re
 export const SCHEDULED_DEPARTMENT_PROMPT = "Scheduled tasks (recurring, or to run later) are prepared in the chief of staff's chat: send the user there.";
 
 /**
- * The Scheduled section (the user's cloud scheduled tasks) as a whole. Off: its reader (`scheduled/service.ts`) starts no
- * process, and the renderer learns it is off from `AboutInfo.scheduledSection`. It stays off until the reader has been
- * checked against the real service.
+ * The Scheduled section (the user's cloud scheduled tasks) as a whole. On. Set to false, its reader
+ * (`scheduled/service.ts`) starts no process, and the renderer learns it is off from `AboutInfo.scheduledSection`.
+ * The reader has not been checked against the real service: what fails must fail safely and visibly.
  */
-export const SCHEDULED_SECTION: boolean = false;
+export const SCHEDULED_SECTION: boolean = true;
 
 /** Creating a scheduled task from the app. It has effect only with the section on; off until it has been reviewed. */
 export const SCHEDULED_CREATE: boolean = false;
