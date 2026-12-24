@@ -7,6 +7,7 @@ import { SWITCH_GUARD_MS } from '../../src/renderer/ScheduledProblemCards';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { pendingStore } from '../../src/renderer/pending-send';
 import { countOnYou } from '../../src/shared/waiting';
+import { CLAUDE_AI_SCHEDULED_URL } from '../../src/renderer/ScheduledView';
 import type { ScheduledActionResult, ScheduledProblem, ScheduledProblemKind } from '../../src/shared/scheduled';
 import type { CoaApi, WaitingEntry, WaitingItem } from '../../src/shared/types';
 import { heldOf } from './held';
@@ -210,7 +211,7 @@ describe('the buttons that act on the task', () => {
     await click(button(cardOf('Task a'), 'Resume'));
     await click(button(cardOf('Task b'), 'Pause'));
     expect(body('Task a')).toBe('This task is not as you approved it, so it was not resumed.');
-    expect(body('Task b')).toBe('Not confirmed');
+    expect(body('Task b')).toBe('We could not confirm this change. Check the task on Claude.');
     expect(cards()).toHaveLength(4);
   });
 
@@ -345,11 +346,20 @@ describe('"Run again" on a failed run', () => {
     await go(again());
     // Main offers nothing more while the attempt is unresolved.
     panel([{ ...failed, action: undefined }]);
-    expect(cardOf('Task a').textContent).toContain('Not confirmed');
+    const sentence = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
+    expect(cardOf('Task a').textContent).toContain(sentence);
+    expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(sentence);
     expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     expect(document.activeElement).toBe(cardOf('Task a'));
     act(() => button(cardOf('Task a'), 'Check on Claude').click());
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
+  });
+
+  it('a task that could not be read before the run says it was not started', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'readFailed', running: false });
+    panel([failed]);
+    await go(again());
+    expect(cardOf('Task a').textContent).toContain('We could not check the task on Claude, so it was not started. Try again.');
   });
 
   it('a run in progress is told as a text, with nothing to answer', async () => {
@@ -365,9 +375,9 @@ describe('"Run again" on a failed run', () => {
     run.mockResolvedValue({ ok: false, reason: 'notStarted', running: false });
     panel([failed]);
     await go(again());
-    expect(cardOf('Task a').textContent).toContain('The task did not start');
+    expect(cardOf('Task a').textContent).toContain('The task was not started');
     panel([{ ...failed, key: 'failed-2' }]);
-    expect(cardOf('Task a').textContent).not.toContain('The task did not start');
+    expect(cardOf('Task a').textContent).not.toContain('The task was not started');
     act(() => again().click());
     expect(run).toHaveBeenCalledTimes(1);
     act(() => void vi.advanceTimersByTime(SWITCH_GUARD_MS));
@@ -424,10 +434,10 @@ describe('a card whose action did more than asked', () => {
     await act(async () => void (await Promise.resolve()));
     panel([]);
     settle();
-    expect(cardOf('Task b').textContent).toContain('Claude changed more than the app asked. Check the task on Claude.');
+    expect(cardOf('Task b').textContent).toContain('Something you did not ask for may also have changed in this task. Check on Claude whether it is on, and its time, instructions and connectors.');
     expect(buttons(cardOf('Task b'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     press(button(cardOf('Task b'), 'Check on Claude'));
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     act(() => button(cardOf('Task b'), 'Dismiss').click());
     settle();
     expect(cards()).toHaveLength(0);
