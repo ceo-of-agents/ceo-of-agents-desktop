@@ -100,7 +100,7 @@ async function show(data: ScheduledViewData, orgId = `o${++openings}`) {
   await settle();
 }
 
-const RUN_BY = 'Claude runs these tasks, even with this computer off. For the ones of this org, the one in charge explains how they went.';
+const RUN_BY = 'Claude runs these tasks, even with this computer off.';
 const READS = 'To show this list, Claude reads the names and instructions of all the tasks on your account.';
 const ON_OPEN = 'The app checks only when you open this org and this page.';
 
@@ -543,7 +543,7 @@ describe('one task opened', () => {
     expect(h.textContent).toBe('Morning numbers');
     expect(document.activeElement).toBe(h);
     expect(detailText()).toContain(`In charge: ${first.displayName}`);
-    expect(detailText()).toContain('Prepares the instructions, explains the result, fixes problems.');
+    expect(q('.ds-scheduled-detail__owner')!.parentElement!.textContent).not.toContain('explains the result');
     expect(detailText()).toContain('Next: tomorrow at 09:00');
     expect(detailText()).toContain('This list may be missing some runs.');
     expect(all('.ds-run').map((r) => r.querySelector('.ds-run__status .ds-status-mark__label')!.textContent)).toEqual(['Finished', 'Failed']);

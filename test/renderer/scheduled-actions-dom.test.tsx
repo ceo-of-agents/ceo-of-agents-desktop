@@ -440,7 +440,7 @@ describe('edit', () => {
     await pick('How often', 'daily');
     await click(inDialog('Save'));
     expect(field('How often')!.value).toBe('daily');
-    expect(dialog()!.textContent).toContain('That needs a new approval, which the app cannot give yet.');
+    expect(dialog()!.textContent).toContain('That needs a new approval, which the app cannot give.');
     await click(all<HTMLButtonElement>('[role="dialog"] .ds-banner button')[0]);
     expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
   });

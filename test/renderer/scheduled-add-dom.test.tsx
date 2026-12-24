@@ -457,7 +457,7 @@ describe('the add card', () => {
   });
 
   it.each([
-    ['the task reads the org', card({ orgRepo: true }), 'This task can read the whole org. The app cannot add it yet.'],
+    ['the task reads the org', card({ orgRepo: true }), 'This task can read the whole org. The app cannot add it.'],
     ['the account is not known', card({ account: null }), 'We could not tell which Claude account is signed in, so the task cannot be added.'],
   ])('is blocked, with the reason, when %s', async (_name, blocked, reason) => {
     await mount();
