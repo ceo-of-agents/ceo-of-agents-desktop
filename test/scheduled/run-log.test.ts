@@ -166,8 +166,12 @@ describe('the two calls', () => {
   it.each(calls)('are exactly their input: %o', (call, input) => {
     expect(callInput(call)).toStrictEqual(input);
     expect(isAskedCall(input, call)).toBe(true);
-    for (const other of [{ ...input, body: {} }, { ...input, extra: 1 }, { ...input, trigger_id: 'trig_b' }, { ...input, session_id: 'cse_b' }, { action: 'get', trigger_id: 'trig_a' }, null]) {
+    for (const other of [{ ...input, extra: 1 }, { ...input, trigger_id: 'trig_b' }, { ...input, session_id: 'cse_b' }, { action: 'get', trigger_id: 'trig_a' }, null]) {
       expect(isAskedCall(other, call)).toBe(false);
     }
+  });
+  it.each(calls)('accept an empty body and no other: %o', (call, input) => {
+    expect(isAskedCall({ ...input, body: {} }, call)).toBe(true);
+    for (const body of [{ enabled: false }, '{}', '', [], null]) expect(isAskedCall({ ...input, body }, call), JSON.stringify(body)).toBe(false);
   });
 });

@@ -21,12 +21,12 @@ export function callInput(call: ScheduledCall): Record<string, unknown> {
 
 /**
  * Whether `input` is exactly the call asked for. An `update` or a `create` takes its body as an object or as the same JSON
- * text, and nothing else. For `list` and `get` an empty `body` object says nothing and is accepted. A `run`, a `list_runs` and a
- * `get_run_log` take no `body` at all.
+ * text, and nothing else. For `list`, `get`, `list_runs` and `get_run_log` an empty `body` object says nothing and is accepted.
+ * A `run` takes no `body` at all.
  */
 export function isAskedCall(input: unknown, call: ScheduledCall): boolean {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return false;
-  if (call.action === 'run' || call.action === 'list_runs' || call.action === 'get_run_log') return isDeepStrictEqual(input, callInput(call));
+  if (call.action === 'run') return isDeepStrictEqual(input, callInput(call));
   const { body, ...rest } = input as Record<string, unknown>;
   const { body: asked, ...wanted } = callInput(call);
   if (call.action === 'update' || call.action === 'create') {
