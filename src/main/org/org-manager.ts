@@ -64,6 +64,7 @@ import { orgTasksOf } from '../scheduled/record';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
+import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -197,7 +198,7 @@ export class OrgManager {
       org: (orgId) => {
         const hq = this.hqPathOf(orgId);
         const facts = hq === null ? null : readOrgFacts(hq);
-        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, departments: facts.facts.departments } : null;
+        return hq !== null && facts?.ok ? { hq, closed: facts.facts.closed, cosName: facts.facts.cosName, departments: facts.facts.departments } : null;
       },
       orgs: () => this.registry.list().map((e) => e.id),
       orgName: (orgId) => this.orgName(orgId),
@@ -1032,6 +1033,18 @@ export class OrgManager {
 
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
     return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
+  }
+
+  planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
+    return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).create(orgId, input));
+  }
+
+  discardScheduledPlan(orgId: OrgId, planId: string): void {
+    this.scheduledFor(orgId).discardPlan(orgId, planId);
   }
 
   dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {

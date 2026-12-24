@@ -2,6 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledCreateResult, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -866,6 +867,8 @@ export interface AboutInfo {
   hqPath: string;
   /** Whether the app has the Scheduled section (`SCHEDULED_SECTION`). */
   scheduledSection: boolean;
+  /** Whether a task can be created from the app (`SCHEDULED_CREATE`, only with the section on). */
+  scheduledCreate: boolean;
 }
 
 /** Why a department's chats run under the MCP lock, from its agent file's `tools:` line. */
@@ -1235,6 +1238,12 @@ export interface CoaApi {
   deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** Takes an ended task off the list; asks nothing of Claude. */
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** What a new task would be, to be shown before creating it. Creates nothing; `input` is checked again in main. */
+  planScheduledTask(orgId: OrgId, input: ScheduledPlanInput): Promise<ScheduledPlanResult>;
+  /** Creates the task of a plan shown, on the user's press: at most one request per call, and it is read back. */
+  createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
+  /** Forgets a plan that will not be created. */
+  discardScheduledPlan(orgId: OrgId, planId: string): Promise<void>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
   dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */

@@ -1562,7 +1562,7 @@ export function buildScenes(): Scene[] {
     name: 'settings-about',
     state: {
       ...thread(cosThread({ entries: finishedTurn })),
-      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
+      about: { [ORG]: { appVersion: '0.1.0', claudeVersion: '2.1.330', claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: null, pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.19.0', hqPath: '/tmp/acme-hq', scheduledSection: false, scheduledCreate: false } },
     },
     steps: [
       { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
@@ -3182,7 +3182,7 @@ export function buildScenes(): Scene[] {
       state: {
         ...base(cosThread({ entries: finishedTurn })),
         claudeUpdate: status,
-        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq', scheduledSection: false } },
+        about: { [ORG]: { appVersion: '1.1.0', claudeVersion: status.current, claudeRange: '>=2.1.326 <2.2.0', pluginInstalled: '0.20.0', pluginLatest: '0.20.0', pluginSource: 'installed', pluginBundled: null, frameworkVersion: '0.20.0', hqPath: '/tmp/acme-hq', scheduledSection: false, scheduledCreate: false } },
       },
       steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { click: { selector: sel.settingsTab, text: 'About' } }, { waitFor: '.ds-settings__facts' }, ...steps, { wait: 500 }],
     });

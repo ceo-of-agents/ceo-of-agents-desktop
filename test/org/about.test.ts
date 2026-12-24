@@ -18,6 +18,7 @@ describe('buildAbout', () => {
       frameworkVersion: '1.3.0',
       hqPath: '/tmp/hq',
       scheduledSection: false,
+      scheduledCreate: false,
     });
   });
 
@@ -33,6 +34,7 @@ describe('buildAbout', () => {
       frameworkVersion: null,
       hqPath: '/tmp/hq',
       scheduledSection: false,
+      scheduledCreate: false,
     });
   });
 
