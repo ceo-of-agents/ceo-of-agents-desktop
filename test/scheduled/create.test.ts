@@ -10,7 +10,7 @@ import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permi
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
 import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
-import { createBody, expectedOf, NO_SCOPE, trialKey, type PlanScope } from '../../src/main/scheduled/plan';
+import { createBody, expectedOf, NO_SCOPE, type PlanScope, type TrialSubject } from '../../src/main/scheduled/plan';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
 import { runScheduledCall, type RunOptions } from '../../src/main/scheduled/run';
 import { fingerprint } from '../../src/main/scheduled/store';
@@ -572,10 +572,19 @@ describe('a task that writes where others look', () => {
     expect(records()).toEqual([]);
   });
 
+  it('is asked about its whole text: another one is another trial', async () => {
+    const trialPassed = vi.fn((_orgId: string, _subject: TrialSubject) => false);
+    const service = await ready({ trialPassed });
+    const [first, second] = [await planned(service, input), await planned(service, { ...input, updates: 'the other sheet' })];
+    expect(trialPassed.mock.calls.map(([, s]) => s.instructions)).toEqual([first.instructions, second.instructions]);
+    expect(first.instructions).not.toBe(second.instructions);
+  });
+
   it('is created once tried, and its record states what it reads and updates', async () => {
-    const trialPassed = vi.fn((orgId: string, key: string) => orgId === 'ACME' && key === trialKey(input));
+    const trialPassed = vi.fn((orgId: string, subject: TrialSubject) => orgId === 'ACME' && subject.account === fingerprint('ada@example.com'));
     const { card, result } = await pressed({}, input, { trialPassed });
     expect(card.scope.trial).toBe('passed');
+    expect(trialPassed.mock.calls).toStrictEqual([0, 1].map(() => ['ACME', { instructions: card.instructions, scope: NO_SCOPE, account: fingerprint('ada@example.com') }]));
     expect(result).toMatchObject({ ok: true });
     expect(records()).toEqual([expect.objectContaining({ reads: 'none', updates: 'the shared sheet' })]);
   });

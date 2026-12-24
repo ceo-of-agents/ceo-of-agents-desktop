@@ -16,7 +16,7 @@ import { isHidden } from './actions-store';
 import { elsewhere } from './approved';
 import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
-import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, trialKey, type CreateBody, type CreateTime, type Expected, type PlanScope } from './plan';
+import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope, type TrialSubject } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
 import type { ScheduledOrg } from './service';
@@ -64,7 +64,7 @@ export interface CreateHost {
   settings(id: string): RunSettings | undefined;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   create(orgId: string, body: CreateBody, scope: PlanScope): Promise<RunResult>;
-  trialPassed(orgId: string, key: string): boolean;
+  trialPassed(orgId: string, subject: TrialSubject): boolean;
   switchOff(orgId: string, id: string): Promise<RunResult>;
   /** Takes a task read back into the org. False when it cannot be written. */
   record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: Stated }): boolean;
@@ -75,7 +75,6 @@ export interface Plan {
   owner: string;
   scope: PlanScope;
   input: ScheduledPlanInput;
-  trialKey: string;
   /** None for a plan with something in its way: it is never sent. */
   body?: CreateBody;
   /** Fingerprint of the account it was made for. */
@@ -88,6 +87,7 @@ export type Plans = Map<string, Plan>;
 
 const emailOf = (account: ClaudeAccount): string | null => (account.signedOut ? null : account.email);
 const markOf = (email: string): string => fingerprint(email.toLowerCase());
+const subjectOf = (body: CreateBody, scope: PlanScope, account: string): TrialSubject => ({ instructions: body.job_config.ccr.events[0].data.message.content, scope, account });
 const isOwner = (org: ScheduledOrg, owner: string): boolean => owner === COS_ROLE || org.departments.some((d) => d.id === owner);
 
 function ownerName(org: ScheduledOrg, owner: string): string {
@@ -191,7 +191,6 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   if (input.connectors?.length) blocked.push('connectorsOff');
   if (input.knows === 'org') blocked.push('orgOff');
   const scope = NO_SCOPE;
-  const key = trialKey(input);
   const shared = writesShared(input);
 
   const body = createBody({
@@ -206,7 +205,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   });
   const task = taskOfBody(body);
   const planId = randomUUID();
-  plans.set(planId, { orgId, owner: input.owner, scope, input, trialKey: key, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
+  plans.set(planId, { orgId, owner: input.owner, scope, input, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
   for (const id of plans.keys()) {
     if (plans.size <= MAX_PLANS) break;
     plans.delete(id);
@@ -221,7 +220,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
       ...(scope.repository === null ? {} : { repository: scope.repository }),
       shared,
       readsOthers: readsOthers(input),
-      trial: !shared ? 'notNeeded' : h.trialPassed(orgId, key) ? 'passed' : 'missing',
+      trial: !shared ? 'notNeeded' : email !== null && h.trialPassed(orgId, subjectOf(body, scope, markOf(email))) ? 'passed' : 'missing',
     },
     instructions: task.instructions!,
     account: email,
@@ -264,10 +263,10 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const { owner, body, scope, input, zone, guessed } = plan;
   if (!isOwner(org, owner)) return fail('badOwner');
   if (!body) return fail('blocked');
-  if (writesShared(input) && !h.trialPassed(orgId, plan.trialKey)) return fail('trial');
   const account = await h.account();
   const email = emailOf(account);
   if (email === null || markOf(email) !== plan.mark) return fail('account');
+  if (writesShared(input) && !h.trialPassed(orgId, subjectOf(body, scope, plan.mark))) return fail('trial');
   const want = expectedOf(body);
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);

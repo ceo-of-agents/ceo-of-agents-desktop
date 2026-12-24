@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/main/scheduled/call';
 import { lockConflict, lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
-import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, trialKey, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
+import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
 import { planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
 
 const body = (scope: PlanScope = NO_SCOPE): CreateBody =>
@@ -279,13 +279,6 @@ describe('what is asked about what it knows and touches', () => {
     expect([writesShared(input), readsOthers(input)]).toEqual([shared, others]);
     expect(startsWithOrg(input, true)).toBe(!(shared && others));
     expect(startsWithOrg(input, false)).toBe(false);
-  });
-
-  it('proves by a trial the text and what it touches, not its name, time, owner or knows', () => {
-    const input = { ...base, reads: 'a', updates: 'b', connectors: [DRIVE.uuid, CAL.uuid] };
-    const key = trialKey(input);
-    expect(trialKey({ ...input, name: 'x', owner: 'mkt', knows: 'org', schedule: { kind: 'daily', at: '10:00' }, connectors: [CAL.uuid, DRIVE.uuid] })).toBe(key);
-    for (const other of [{ what: 'x' }, { reads: 'x' }, { updates: '' }, { updates: undefined }, { connectors: [DRIVE.uuid] }]) expect(trialKey({ ...input, ...other })).not.toBe(key);
   });
 });
 

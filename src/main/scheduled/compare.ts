@@ -104,7 +104,9 @@ export function compare(
   // A lock approved and not read back the same, or not said: it may be gone.
   if (approval?.blockedTools && !lockHeld(now.blockedTools, approval.blockedTools)) change.tools = true;
 
-  // The same names with another address. An approval or a reading with no fingerprint says nothing about it.
+  // The same names with another address. An approval with no fingerprint says nothing about it; a reading with none cannot
+  // be compared with one that has it.
+  if (approval?.connectorsHash && now.connectors?.length && !now.connectorsHash) unknown = true;
   const address = !!approval?.connectorsHash && !!now.connectorsHash && approval.connectorsHash !== now.connectorsHash;
   if (address && !change.connectors) change.connectors = { now: now.connectors ?? [], approved: approval.connectors ?? [], address: true };
 

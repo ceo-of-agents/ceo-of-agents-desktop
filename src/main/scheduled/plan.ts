@@ -219,6 +219,10 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
   return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
 }
 
-/** What a trial proves: the text, what it reads and updates, and with which connectors. Not its name, time or owner. */
-export const trialKey = ({ what, reads, updates, connectors }: ScheduledPlanInput): string =>
-  fingerprint(JSON.stringify([what, reads ?? null, updates ?? null, (connectors ?? []).map((c) => c.toLowerCase()).sort()]));
+/** What a trial is asked about: the text sent (with what it reads and updates), what the task is given, and whose it is. */
+export interface TrialSubject {
+  instructions: string;
+  scope: PlanScope;
+  /** Fingerprint of the account. */
+  account: string;
+}

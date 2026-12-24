@@ -47,6 +47,7 @@ import { compare, tokenOf } from './compare';
 import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
+import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
@@ -88,8 +89,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   wait?: (ms: number) => Promise<void>;
   /** The org's problem cards are not what they were. */
   onProblems?: (orgId: string) => void;
-  /** Whether what a plan of this key writes was tried; never, without one. */
-  trialPassed?: (orgId: string, key: string) => boolean;
+  /** Whether this task was tried before it writes where others look; never, without one. */
+  trialPassed?: (orgId: string, subject: TrialSubject) => boolean;
 }
 
 export interface ScheduledOrg {
@@ -1013,7 +1014,7 @@ export class ScheduledTasks {
       settings: (id) => this.settings.get(id),
       read: (o, id) => this.read(o, id),
       create: (o, body, scope) => this.call(o, { action: 'create', body, scope }),
-      trialPassed: (o, key) => this.deps.trialPassed?.(o, key) ?? false,
+      trialPassed: (o, subject) => this.deps.trialPassed?.(o, subject) ?? false,
       switchOff: (o, id) => this.call(o, { action: 'update', id, body: { enabled: false } }),
       record: (o, { owner, task, account, mark, stated }) => {
         if (this.cannotAdd(o, task.id, owner)) return false;
