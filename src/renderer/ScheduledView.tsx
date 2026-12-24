@@ -2,7 +2,7 @@
 // the data when the view opens (and on "Check now", and from what the app already holds when the org's record changes) and
 // maps `scheduledState` to the package's props. A row of the org opens its detail and offers its actions
 // (`scheduled-actions.tsx`); any other only opens Claude. The view is mounted per org, so a late answer for another org or a closed view is dropped.
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
 import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
@@ -10,15 +10,16 @@ import { t, tn } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
-import { availableFor, DeleteTaskDialog, runningNow, TaskNoticeBanner, useScheduledActions } from './scheduled-actions';
+import { prefersReducedMotion } from './jump-scroll';
+import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
-/** Claude's page of the user's scheduled tasks. A task's own page has no established address. To be checked by hand. */
-export const CLAUDE_AI_SCHEDULED_URL = 'https://claude.ai/scheduled';
+/** Claude's page of the user's scheduled tasks (code.claude.com/docs/en/routines). A task's own page has no established address. */
+export const CLAUDE_AI_SCHEDULED_URL = 'https://claude.ai/code/routines';
 /** How many ended tasks show before "Show all". */
 const ENDED_SHOWN = 3;
 /** From this many tasks of the org there is a search field. */
@@ -45,9 +46,12 @@ interface Props {
   initialTask?: string;
   /** A task was read to be added: the app shows its card in a chat, the one of `inCharge` when a department. */
   onAddCard(card: ScheduledAddCard, inCharge: string): void;
+  /** A task deleted from a problem card, said at the top of the list until closed; it takes no focus. */
+  deletedByCard?: string;
+  onDeletedByCardClose?(): void;
 }
 
-export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard }: Props) {
+export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard, deletedByCard, onDeletedByCardClose }: Props) {
   const [data, setData] = useState<ScheduledViewData | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -68,10 +72,16 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const [assignError, setAssignError] = useState<{ id: string; text: string; retry: boolean } | null>(null);
   const assignBusy = useRef(false);
   /** The task whose delete is being confirmed. */
-  const [deleting, setDeleting] = useState<{ id: string; name: string; running: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; name: string; running: boolean; fromRow: boolean } | null>(null);
   /** The name of the task just deleted: its banner stays until closed. */
   const [deleted, setDeleted] = useState<string | null>(null);
-  const [editing, setEditing] = useState<TimeTarget | null>(null);
+  const [editing, setEditing] = useState<(TimeTarget & { fromRow: boolean }) | null>(null);
+  /** The task whose "Run now" waits for a yes, beside the run in progress. */
+  const [confirming, setConfirming] = useState<{ id: string; startedAt: string; readAt: string } | null>(null);
+  /** Tasks whose action, started from the menu of their row, is under way: the row says so. */
+  const [asking, setAsking] = useState<ReadonlySet<string>>(new Set());
+  /** The task whose message, of an action started from its row, is to be brought into view. */
+  const [reveal, setReveal] = useState<string | null>(null);
   /** Where focus goes once the list shows the outcome of an action. */
   const [focusOn, setFocusOn] = useState<FocusOn | null>(null);
   const deletedBanner = useRef<HTMLDivElement>(null);
@@ -115,6 +125,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     onChanged: (id) => setOpenId(id),
     onDeleted: (_id, name) => {
       setOpenId(null);
+      onDeletedByCardClose?.();
       setDeleted(name);
     },
     onRemoved: (id) => {
@@ -254,19 +265,57 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     if (deleted !== null) deletedBanner.current?.focus();
   }, [deleted]);
 
-  const askDelete = (task: OwnRow['task']) => setDeleting({ id: task.id, name: nameOf(task), running: runningNow(task) });
-  const askTime = (task: OwnRow['task']) => setEditing({ id: task.id, name: nameOf(task), cron: task.cron, once: task.once, form: task.time?.form ?? null });
+  /** A run in progress is confirmed first, in the detail; `seen`: the start of the one the yes is for. */
+  const runTask = async (task: OwnRow['task'], seen?: string) => {
+    const { id, lastRun, readAt } = task;
+    const ask = (startedAt: string, at: string) => {
+      setOpenId(id);
+      setConfirming({ id, startedAt, readAt: at });
+    };
+    setConfirming(null);
+    if (seen === undefined && runningNow(task) && lastRun?.startedAt !== undefined && readAt !== null) return ask(lastRun.startedAt, readAt);
+    const result = await actions.run(task, seen, true);
+    if (result && !result.ok && result.reason === 'running' && result.inProgress?.startedAt !== undefined) ask(result.inProgress.startedAt, result.inProgress.readAt);
+  };
+  // The question goes with the detail it is asked in.
+  useEffect(() => {
+    if (confirming && confirming.id !== openId) setConfirming(null);
+  }, [openId, confirming]);
+
+  /** An action started from the menu of a row: the row says it is under way, then its message is shown. */
+  const asRow = async <T,>(id: string, act: () => Promise<T>): Promise<T> => {
+    setAsking((ids) => new Set(ids).add(id));
+    try {
+      return await act();
+    } finally {
+      setAsking((ids) => new Set([...ids].filter((x) => x !== id)));
+      setReveal(id);
+    }
+  };
+  // An effect, so it comes after a closing dialog has given the focus back, which would scroll away from the message.
+  useEffect(() => {
+    if (reveal === null) return;
+    const message = heading.current?.closest('.ds-scheduled')?.querySelector<HTMLElement>(`[data-notice="${rowKey(reveal)}"]`);
+    message?.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
+    setReveal(null);
+  }, [reveal]);
+
+  const askDelete = (task: OwnRow['task'], fromRow = false) => setDeleting({ id: task.id, name: nameOf(task), running: runningNow(task), fromRow });
+  const askTime = (task: OwnRow['task'], fromRow = false) => setEditing({ id: task.id, name: nameOf(task), cron: task.cron, once: task.once, form: task.time?.form ?? null, fromRow });
   const confirmDelete = async () => {
     if (!deleting) return;
-    const { id, name } = deleting;
+    const { id, name, fromRow } = deleting;
     setDeleted(null);
-    if ((await actions.remove(id, name)) && alive.current) setDeleting(null);
+    const remove = async () => {
+      if ((await actions.remove(id, name)) && alive.current) setDeleting(null);
+    };
+    await (fromRow ? asRow(id, remove) : remove());
   };
   /** From the list, the row may move to another group: focus follows it. */
   const follow = (id: string) => setFocusOn({ row: id, button: '.ds-scheduled-row__actions button', from: data });
   const removeEnded = (task: OwnRow['task']) => {
     endedBefore.current = ended.map((r) => r.id);
-    actions.dismiss(task);
+    return actions.dismiss(task);
   };
 
   const available = (task: OwnRow['task']) => availableFor(task, data?.canChange ?? false, new Date());
@@ -283,7 +332,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         items: [
           { id: 'detail', label: t('scheduled.wait.open'), onSelect: open },
           openItem(),
-          { id: 'remove', label: t('scheduled.sure.remove'), description: t('scheduled.ended.stays'), disabled, onSelect: () => removeEnded(r.task) },
+          // "Remove from this list" asks nothing of Claude, so the row does not say it does; only a refusal is shown.
+          { id: 'remove', label: t('scheduled.sure.remove'), description: t('scheduled.ended.stays'), disabled, onSelect: () => void removeEnded(r.task).then(() => setReveal(r.id)) },
         ],
       };
     const toggle = (to: 'pause' | 'resume') => ({
@@ -292,7 +342,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       disabled,
       onSelect: () => {
         follow(r.id);
-        void actions[to](r.task);
+        void asRow(r.id, () => actions[to](r.task));
       },
     });
     return {
@@ -300,14 +350,17 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       items: [
         ...(can.pause ? [toggle('pause')] : []),
         ...(can.resume ? [toggle('resume')] : []),
-        ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => askTime(r.task) }] : []),
-        ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled, onSelect: () => askDelete(r.task) }] : []),
+        ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => askTime(r.task, true) }] : []),
+        ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), disabled, onSelect: () => void asRow(r.id, () => runTask(r.task)) }] : []),
+        ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled, onSelect: () => askDelete(r.task, true) }] : []),
         openItem(),
       ],
     };
   };
   const ownRow = (r: OwnRow) => {
     const result = actions.notices[r.id]?.kind === 'unconfirmed' ? { tone: 'unknown' as const, text: t('scheduled.result.unconfirmed') } : r.result;
+    // While Claude is asked, plain words take the place of the mark.
+    const working = asking.has(r.id) ? t('scheduled.action.busy') : undefined;
     return (
       <ScheduledRow
         key={r.id}
@@ -317,10 +370,11 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
           setStatus('');
           setOpenId(r.id);
         }}
-        openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, result?.text].filter(Boolean).join(', ')}
+        openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, working ?? result?.text].filter(Boolean).join(', ')}
         frequency={r.frequency}
         nextRun={r.next}
-        status={result ? { tone: result.tone, label: result.text } : undefined}
+        status={result && !working ? { tone: result.tone, label: result.text } : undefined}
+        statusText={working}
         avatar={avatars[r.owner]}
         more={rowMenu(r)}
       />
@@ -328,9 +382,22 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   };
   const noticeOf = (id: string) => {
     const notice = actions.notices[id];
-    return notice ? <TaskNoticeBanner key={id} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} /> : null;
+    const alarm = actions.alarms[id];
+    if (!notice && !alarm) return null;
+    return (
+      <Fragment key={id}>
+        {alarm && (
+          <Banner data-notice={rowKey(id)} tone="danger" role="alert" heading={alarm.name} actionLabel={t('scheduled.checkOnClaude')} onAction={openClaude} secondaryLabel={t('scheduled.delete.close')} onSecondary={() => actions.dismissAlarm(id)}>
+            {actionErrorText(alarm.reason)}
+          </Banner>
+        )}
+        {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} />}
+      </Fragment>
+    );
   };
-  const noticed = Object.keys(actions.notices);
+  const noticed = [...new Set([...Object.keys(actions.alarms), ...Object.keys(actions.notices)])];
+  const unsaved = opened ? [] : (data?.own.filter((x) => x.notSaved) ?? []);
+  const gone = deleted ?? deletedByCard ?? null;
   const otherRow = (r: OtherRow) => (
     <ScheduledRow
       key={r.id}
@@ -387,8 +454,14 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               onPause={() => void actions.pause(opened)}
               onResume={() => void actions.resume(opened)}
               onEdit={() => askTime(opened)}
+              starting={actions.starting.has(opened.id)}
+              confirmRun={confirming?.id === opened.id ? confirming : null}
+              onRun={() => void runTask(opened)}
+              onRunAgain={(seen) => void runTask(opened, seen)}
+              onRunCancel={() => setConfirming(null)}
+              onSave={() => void actions.save(opened.id)}
               onDelete={() => askDelete(opened)}
-              onRemove={() => removeEnded(opened)}
+              onRemove={() => void removeEnded(opened)}
             />
           ) : undefined
         }
@@ -427,9 +500,9 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               ]
         }
         notices={
-          shown && (deleted !== null || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
+          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
             <>
-              {deleted !== null && (
+              {gone !== null && (
                 <Banner
                   ref={deletedBanner}
                   tabIndex={-1}
@@ -439,12 +512,16 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
                   secondaryLabel={t('scheduled.delete.close')}
                   onSecondary={() => {
                     setDeleted(null);
+                    onDeletedByCardClose?.();
                     heading.current?.focus();
                   }}
                 >
-                  {t('scheduled.delete.done', { name: deleted })}
+                  {t('scheduled.delete.done', { name: gone })}
                 </Banner>
               )}
+              {unsaved.map((x) => (
+                <NotSavedBanner key={x.id} noticeKey={rowKey(x.id)} name={nameOf(x)} busy={actions.busy.has(x.id)} onSave={() => void actions.save(x.id)} />
+              ))}
               {!opened && noticed.map(noticeOf)}
               {state.kind === 'failed' && (
                 <Banner tone="neutral" actionLabel={t('scheduled.tryAgain')} onAction={() => read(true)} actionBusy={busy} secondaryLabel={t('scheduled.openOnClaude')} onSecondary={openClaude}>
@@ -509,7 +586,10 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         <ScheduledTimeDialog
           key={editing.id}
           target={editing}
-          onSave={(schedule) => actions.setTime(editing.id, editing.name, schedule, { ...(editing.cron === undefined ? {} : { cron: editing.cron }), ...(editing.once === undefined ? {} : { once: editing.once }) })}
+          onSave={(schedule) => {
+            const save = () => actions.setTime(editing.id, editing.name, schedule, { ...(editing.cron === undefined ? {} : { cron: editing.cron }), ...(editing.once === undefined ? {} : { once: editing.once }) });
+            return editing.fromRow ? asRow(editing.id, save) : save();
+          }}
           onClose={() => setEditing(null)}
           onOpenClaude={openClaude}
         />

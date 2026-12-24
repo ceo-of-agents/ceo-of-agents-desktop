@@ -63,6 +63,12 @@ export const staleText = (task: ScheduledTaskFacts, now: Date, locale: string): 
   return t('scheduled.result.stale', { date: formatDayMonth(at, 'long', at.getFullYear() !== now.getFullYear(), locale) });
 };
 
+/** When something was read, as a time of today or with its day. */
+export const readTime = (readAt: string, now: Date, locale: string = intlLocale()): string => {
+  const read = new Date(readAt);
+  return sameDay(read, now) ? formatTime(read, locale) : formatDayMonthTime(read, locale);
+};
+
 /** What the last run gave, without its report; null when there is nothing to say. */
 export function resultOf(task: ScheduledTaskFacts & { readAt: string | null; switchedOn?: true }, now: Date, locale: string = intlLocale()): ResultMark | null {
   // A deleted task that is on again says that, in place of its last result.
@@ -88,8 +94,7 @@ function lastResult(task: ScheduledTaskFacts & { readAt: string | null }, now: D
       return { text: t('scheduled.result.stopped'), tone: 'stopped' };
     case 'running': {
       if (task.readAt === null) return unconfirmed;
-      const read = new Date(task.readAt);
-      return { text: t('scheduled.result.wasRunning', { time: sameDay(read, now) ? formatTime(read, locale) : formatDayMonthTime(read, locale) }), tone: 'unknown' };
+      return { text: t('scheduled.result.wasRunning', { time: readTime(task.readAt, now, locale) }), tone: 'unknown' };
     }
     default:
       return unconfirmed;
@@ -211,9 +216,10 @@ export function scheduledState(data: ScheduledViewData | null, now: Date, locale
   if (!data) return { kind: 'loading' };
   if (data.reason === 'notSignedIn') return { kind: 'notSignedIn', title: t('scheduled.notSignedIn') };
   if (data.reason === 'unavailable') return { kind: 'unavailable', title: t('scheduled.notAvailable') };
-  // Only a reading that succeeded may say there is nothing.
-  const current = data.reason === null && data.readAt !== null && data.others !== null;
-  const kind = !current ? 'failed' : data.own.length === 0 && data.gone.length === 0 && !data.recordUnread && !data.otherAccount ? 'empty' : 'list';
+  // Only a whole reading may say there is nothing. One with pages left unread is still a reading.
+  const incomplete = data.reason === 'morePages';
+  const current = (data.reason === null || incomplete) && data.readAt !== null && data.others !== null;
+  const kind = !current ? 'failed' : !incomplete && data.own.length === 0 && data.gone.length === 0 && !data.recordUnread && !data.otherAccount ? 'empty' : 'list';
   const readAt = time(data.readAt ?? undefined);
   return named({
     kind,
@@ -225,6 +231,6 @@ export function scheduledState(data: ScheduledViewData | null, now: Date, locale
       .map((x) => ownRow(x, false, now, locale))
       .sort(byName),
     others: data.others && otherRows(data.others, current, now, locale),
-    notices: data.gone.map((name) => t('scheduled.gone', { name: nameOf({ name }) })),
+    notices: [...(incomplete ? [t('scheduled.incomplete')] : []), ...data.gone.map((name) => t('scheduled.gone', { name: nameOf({ name }) }))],
   });
 }

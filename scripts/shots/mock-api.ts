@@ -121,6 +121,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     keepScheduledChange: () => Promise.resolve({ ok: true as const }),
     pauseScheduledTask: () => Promise.resolve(s.scheduledActions?.pause ?? { ok: true as const, running: false, recordSaved: true }),
     resumeScheduledTask: () => Promise.resolve(s.scheduledActions?.resume ?? { ok: true as const, running: false, recordSaved: true }),
+    runScheduledTask: () => Promise.resolve(s.scheduledActions?.run ?? { ok: true as const, running: false, recordSaved: true }),
     setScheduledTime: () => Promise.resolve(s.scheduledActions?.time ?? { ok: true as const, running: false, recordSaved: true }),
     // A delete that worked takes the task out of what the app holds.
     deleteScheduledTask: (orgId, { id }) => {
@@ -131,6 +132,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
     dismissScheduledProblem: () => Promise.resolve(true),
+    saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     signInConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

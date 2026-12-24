@@ -2,9 +2,10 @@
 // Input: `{ action, trigger_id?, body? }`; `body` is an object or a JSON string. All of it is written by a model: every value is
 // cleaned and capped here, and whatever is not understood is listed in `unread` so the card says so instead of hiding it.
 import { formatDateLongTime, formatTime, formatWeekday } from './format';
+import { REMOTE_TRIGGER } from './remote-trigger-name';
 import { intlLocale, t } from './strings';
 
-export const REMOTE_TRIGGER = 'RemoteTrigger';
+export { REMOTE_TRIGGER };
 
 export const TASK_ACTIONS = ['list', 'get', 'create', 'update', 'run', 'list_runs', 'get_run_log'] as const;
 export type TaskAction = (typeof TASK_ACTIONS)[number] | 'unknown';

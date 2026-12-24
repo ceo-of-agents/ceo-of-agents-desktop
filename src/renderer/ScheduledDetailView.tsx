@@ -1,15 +1,15 @@
 // One of the org's tasks, opened inside the Scheduled view. "Keep the change" approves the task as it is now; the actions
 // on the task itself are the view's (`scheduled-actions.tsx`). Every text of the task is data: plain text, never markdown or a link of its own.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Banner, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton } from '@ceo-of-agents/design-system';
-import type { AddError, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
+import { Banner, ConfirmBar, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton } from '@ceo-of-agents/design-system';
+import type { AddError, ScheduledProblem, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
 import { hasEnded } from '../shared/scheduled-rules';
 import { intlLocale, t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
 import { approvedText, changeRows, runLines, whatGroups, type ChangeRow } from './scheduled-detail-logic';
-import type { Available } from './scheduled-actions';
+import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
 
 const RUNS_SHOWN = 10;
@@ -57,10 +57,19 @@ interface Props {
   onEdit(): void;
   onDelete(): void;
   onRemove(): void;
+  /** The action under way is "Run now". */
+  starting: boolean;
+  /** "Run now" waits for a yes: a run was in progress. */
+  confirmRun: { startedAt: string; readAt: string } | null;
+  onRun(): void;
+  onRunAgain(seenRunning: string): void;
+  onRunCancel(): void;
+  /** "Try again" on a change that is not saved. */
+  onSave(): void;
 }
 
 /** Mounted per task, so a late answer for another one (or another org) is dropped. */
-export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove }: Props) {
+export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove, starting, confirmRun, onRun, onRunAgain, onRunCancel, onSave }: Props) {
   const [result, setResult] = useState<ScheduledTaskViewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,6 +116,20 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
 
   const heading = () => box.current?.querySelector<HTMLElement>('h2')?.focus();
 
+  // The bar comes after the detail, so that its focus is not taken back by the heading or by a closing menu.
+  const [asking, setAsking] = useState<Props['confirmRun']>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setAsking(confirmRun));
+    return () => clearTimeout(timer);
+  }, [confirmRun]);
+  /** Once the bar is gone, focus goes to "Run now", else to the heading. */
+  const toRun = () =>
+    setTimeout(() => {
+      const button = [...(box.current?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t('scheduled.runNow'));
+      if (button) button.focus();
+      else heading();
+    });
+
   const keep = async (token: string) => {
     if (keeping.current) return;
     keeping.current = true;
@@ -140,6 +163,9 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const token = detail?.change?.token ?? null;
   const runs = detail && task.readAt !== null ? runLines(detail, now, locale) : null;
   const openClaude = { label: t('scheduled.checkOnClaude'), onClick: onOpenClaude };
+  // The other two kinds have their own banners below.
+  const found = detail?.problem;
+  const problem = !task.notSaved && (found?.kind === 'failed' || found?.kind === 'paused') ? found : undefined;
 
   return (
     <div ref={box} className="scheduled-detail">
@@ -148,13 +174,13 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         name={nameOf(task)}
         owner={{ name: owner, ...(avatar ? { avatar } : {}) }}
         ownerLine={t('scheduled.detail.owner', { owner })}
-        ownerNote={t('scheduled.plan.ownerDoes')}
         frequency={whenLabel(task, now, locale) ?? task.when ?? ''}
         nextRun={next}
         // The same id for Pause and Resume: the button stays, and so does focus on it.
         actions={[
-          ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting }] : []),
+          ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting && !starting }] : []),
           ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : onEdit }] : []),
+          ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), onClick: acting ? undefined : onRun, busy: starting }] : []),
         ]}
         more={{
           label: t('scheduled.more'),
@@ -167,6 +193,24 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         problem={
           <>
             {notice}
+            {task.notSaved && <NotSavedBanner name={nameOf(task)} busy={acting} onSave={onSave} />}
+            {problem && <ProblemBanner problem={problem} busy={acting} starting={starting} act={{ resume: onResume, pause: onPause, run: onRun, delete: onDelete }} />}
+            {asking && confirmRun && can.run && (
+              <ConfirmBar
+                key={asking.startedAt}
+                question={runningText(asking.readAt)}
+                confirmLabel={t('scheduled.runAgain')}
+                cancelLabel={t('tab.closeDialog.cancel')}
+                onConfirm={() => {
+                  onRunAgain(asking.startedAt);
+                  toRun();
+                }}
+                onCancel={() => {
+                  onRunCancel();
+                  toRun();
+                }}
+              />
+            )}
             {listed.switchedOn && (
               <Banner actionLabel={t('scheduled.delete.action')} onAction={onDelete}>
                 {t('scheduled.result.switchedOn')}
@@ -183,7 +227,11 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {t(result.reason === 'notSignedIn' ? 'scheduled.notSignedIn' : 'scheduled.readFailed')}
               </Banner>
             )}
-            {error && <Banner tone="danger">{error}</Banner>}
+            {error && (
+              <Banner tone="danger" {...(checksOnClaude(error) ? { actionLabel: openClaude.label, onAction: openClaude.onClick } : {})}>
+                {error}
+              </Banner>
+            )}
             {changes.length > 0 && (
               <Banner
                 // "Pause" is there also when the change cannot be kept.
@@ -202,7 +250,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {t('scheduled.changedOutside')}
               </Banner>
             )}
-            {detail && task.readAt !== null && laterRunsMissing(task, now) && (
+            {!problem && detail && task.readAt !== null && laterRunsMissing(task, now) && (
               <Banner tone="neutral" actionLabel={openClaude.label} onAction={openClaude.onClick}>
                 {staleText(task, now, locale)}
               </Banner>
@@ -248,6 +296,25 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         }
       />
     </div>
+  );
+}
+
+/** The warning of the task's card, with its words and actions; "Open" is where this is. */
+function ProblemBanner({ problem, busy, starting, act }: { problem: ScheduledProblem; busy: boolean; starting: boolean; act: Record<NonNullable<ScheduledProblem['action']>, () => void> }) {
+  const { action, runUrl } = problem;
+  const full = runUrl ? { label: t('scheduled.runs.full'), onClick: () => void api().openExternal(runUrl), busy: false } : null;
+  const own = action ? { label: problemActionLabel(action), onClick: act[action], busy: action === 'run' ? starting : busy && !starting } : null;
+  const [first, second] = [full, own].filter((a) => a !== null);
+  const title = problemTitle(problem.kind, problem);
+  const note = problemNote(problem);
+  return (
+    <Banner
+      {...(note ? { heading: title } : {})}
+      {...(first ? { actionLabel: first.label, onAction: first.onClick, actionBusy: first.busy } : {})}
+      {...(second ? { secondaryLabel: second.label, onSecondary: second.onClick, secondaryBusy: second.busy } : {})}
+    >
+      {note ?? title}
+    </Banner>
   );
 }
 

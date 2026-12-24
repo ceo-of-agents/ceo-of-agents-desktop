@@ -136,7 +136,7 @@ export interface SceneState {
   scheduledAdd?: Record<OrgId, ScheduledAddRead>;
   /** `getScheduledCounts`, per org; none: no tasks. */
   /** What the actions on a scheduled task answer; a missing one succeeds. */
-  scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss', ScheduledActionResult>>;
+  scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
   scheduledCounts?: Record<OrgId, Record<string, number>>;
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
@@ -3326,8 +3326,56 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     detail('scheduled-detail-unsaid', view({}, { connectors: undefined, repositories: undefined, cron: undefined, once: undefined }), [], 1500),
     detail('scheduled-detail-words', view({}, { time: { form: null, blocked: null }, cron: '*/20 * * * *', connectors: ['Chat', 'Pages'], repositories: ['acme/handbook'] }), [], 1600),
   ];
+  // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
+  const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
+  const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };
+  const runScene = (name: string, scheduled: ScheduledViewData, steps: Step[], patch: Partial<SceneState> = {}): Scene =>
+    scene(name, scheduled, steps, { scheduledTasks: { [`${ORG}|a`]: view({}, scheduled.own[0]) }, ...patch });
+  const openRunnable: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }];
+  const unconfirmed: Partial<SceneState> = { scheduledActions: { run: { ok: false, reason: 'unconfirmed', running: false } } };
+  const retry: ScheduledProblem[] = [{ ...problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'), action: 'run' }];
+  const retryScene = (name: string, patch: Partial<SceneState> = {}, steps: Step[] = []): Scene => {
+    const base = problemScene(name, retry, waitingFull.slice(0, 1));
+    return { ...base, state: { ...base.state, ...patch }, steps: [...base.steps, ...steps, { wait: 700 }] };
+  };
+  const runScenes: Scene[] = [
+    runScene('scheduled-run-menu', runnable(), [rowMore('Decisions'), { waitFor: '.ds-menu__item' }]),
+    runScene('scheduled-run-detail', runnable(), openRunnable),
+    runScene('scheduled-run-confirm', runnable(busyRun), [...choose('Decisions', 'Run now'), { waitFor: '.ds-confirm-bar' }]),
+    runScene('scheduled-run-unconfirmed', runnable(), [...choose('Decisions', 'Run now'), { waitFor: '.ds-scheduled__notices .ds-banner' }], unconfirmed),
+    runScene('scheduled-run-unconfirmed-detail', runnable(), [...openRunnable, { click: { selector: '.ds-scheduled-detail button', text: 'Run now' } }, { waitFor: '.ds-scheduled-detail .ds-banner' }], unconfirmed),
+    retryScene('waiting-problems-run'),
+    retryScene('waiting-problems-run-unconfirmed', unconfirmed, [cardButton('Run again'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }]),
+    retryScene('waiting-problems-run-running', { scheduledActions: { run: { ok: false, reason: 'running', running: true, inProgress: { readAt: read } } } }, [cardButton('Run again'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }]),
+  ];
+  const notSaved = () => data({ own: [{ ...ownTasks[0], notSaved: true }, ...ownTasks.slice(1, 3)] });
+  const noAccount: Partial<SceneState> = { scheduledActions: { pause: { ok: false, reason: 'account', running: false }, resume: { ok: false, reason: 'account', running: false } } };
+  const openFirst: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }];
+  const warned = (name: string, problem: Partial<ScheduledProblem>, facts: Partial<ScheduledOwnTask>) => {
+    const own0 = { ...ownTasks[0], ...facts };
+    return scene(name, data({ own: [own0] }), openFirst, { scheduledTasks: { [`${ORG}|a`]: view({ problem: { taskId: 'a', kind: 'failed', key: 'k', owner: 'cos', name: own0.name, ...problem } }, facts) } });
+  };
+  const card = (name: string, problems: ScheduledProblem[], steps: Step[] = [], patch: Partial<SceneState> = {}): Scene => {
+    const base = problemScene(name, problems, waitingFull.slice(0, 1));
+    return { ...base, state: { ...base.state, ...patch }, steps: [...base.steps, ...steps, { wait: 700 }] };
+  };
+  const pausedCard: ScheduledProblem = { ...problem('b', 'paused', 'Post ideas', 'design-brand'), action: 'resume' };
+  const savingScenes: Scene[] = [
+    scene('run2-not-saved-list', notSaved()),
+    scene('run2-not-saved-detail', notSaved(), openFirst, { scheduledTasks: { [`${ORG}|a`]: view({}, { notSaved: true }) } }),
+    card('run2-not-saved-card', [{ ...problem('b', 'paused', 'Post ideas', 'design-brand'), notSaved: true }]),
+    scene('safe-unasked', data(), [...choose('Decisions', 'Pause'), { waitFor: '.ds-banner--danger' }], { scheduledActions: { pause: { ok: true, running: false, recordSaved: true, reason: 'unasked' } } }),
+    scene('safe-altered', data(), [...choose('Decisions', 'Pause'), { waitFor: '.ds-banner--danger' }], { scheduledActions: { pause: { ok: true, running: false, recordSaved: true, reason: 'altered' } } }),
+    scene('run2-account-view', data(), [...choose('Decisions', 'Pause'), { waitFor: '.ds-scheduled__notices .ds-banner' }], noAccount),
+    card('run2-account-card', [pausedCard], [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], noAccount),
+    card('run2-deleted-from-card', [{ ...problem('a', 'switchedOn', 'Decisions from the channel', 'cos'), action: 'delete' }], [cardButton('Delete'), { waitFor: '.ds-dialog' }, confirmDelete, { click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled__notices .ds-banner' }]),
+    warned('run2-detail-failed', { runUrl: 'https://claude.ai/code/session_sample', action: 'run' }, { lastRun: run(10, 8, 'failed') }),
+    warned('run2-detail-paused', { kind: 'paused', action: 'resume' }, { enabled: false, nextRun: undefined, pausedOnClaude: true }),
+  ].flatMap((s) => [s, { ...s, name: `${s.name}-960`, width: 960 }]);
   return [
+    ...savingScenes,
     ...actionScenes,
+    ...runScenes,
     scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
     problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),

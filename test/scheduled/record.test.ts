@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classify } from '../../src/main/hq/watch';
 import { approvedFile, putApproval, readApprovals, type Approval } from '../../src/main/scheduled/approved';
-import { freeSlug, MAX_RECORD_BYTES, orgTasksOf, readRecords, updateRecord, writeNewRecord, type NewRecord } from '../../src/main/scheduled/record';
+import { freeSlug, MAX_RECORD_BYTES, orgTasksOf, readRecords, setRecordState, updateRecord, writeNewRecord, type NewRecord } from '../../src/main/scheduled/record';
 import { taskIdOfLink } from '../../src/shared/scheduled-rules';
 import { recordWhen } from '../../src/shared/scheduled-when';
 
@@ -146,6 +146,42 @@ describe('writing a record', () => {
     put('a.md', 'broken');
     expect(updateRecord(hq, 'a', change)).toBe(false);
     expect(ids()).toEqual([]);
+  });
+
+  it('never names a file as Windows names a device', () => {
+    const reserved = ['con', 'prn', 'aux', 'nul', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [`com${n}`, `lpt${n}`])];
+    for (const name of reserved) {
+      expect(freeSlug(hq, name)).toBe(`${name}-task`);
+      expect(freeSlug(hq, name.toUpperCase())).toBe(`${name}-task`);
+    }
+    expect([freeSlug(hq, 'Console'), freeSlug(hq, 'com10')]).toEqual(['console', 'com10']);
+    put('con-task.md', record('x'));
+    expect(freeSlug(hq, 'Con')).toBe('con-task-2');
+  });
+
+  it('keeps the CRLF endings of a record', () => {
+    const file = () => fs.readFileSync(path.join(folder(), 'a.md'), 'utf8');
+    const lone = /(?<!\r)\n|\r(?!\n)/;
+    const body = '## Instructions\n\nDo it.\nThen stop.\n\n## Results\n\n- kept\n';
+    put('a.md', record('a', '# a comment\nextra: kept\n', body).replace(/\n/g, '\r\n'));
+    expect(setRecordState(hq, 'a', { id: 'a', status: 'paused' })).toBe(true);
+    expect(file()).not.toMatch(lone);
+    expect(file().endsWith(body.replace(/\n/g, '\r\n'))).toBe(true);
+    expect(readRecords(hq).tasks[0]).toMatchObject({ status: 'paused', version: 1 });
+    const change = { id: 'a', approved: '2027-03-02', approval: 'approved in the app', instructions: 'Do it.\nThen stop.' };
+    expect(updateRecord(hq, 'a', change)).toBe(true);
+    expect(file()).not.toMatch(lone);
+    expect(readRecords(hq).tasks[0].version).toBe(1);
+    expect(updateRecord(hq, 'a', { ...change, instructions: 'Do more.\r\nThen\nstop.' })).toBe(true);
+    expect(file()).not.toMatch(lone);
+    expect(file()).toContain('# a comment\r\nextra: kept\r\n');
+    expect(file().endsWith('## Instructions\r\n\r\nDo more.\r\nThen\r\nstop.\r\n\r\n## Results\r\n\r\n- kept\r\n')).toBe(true);
+    expect(readRecords(hq).tasks[0]).toMatchObject({ version: 2, instructions: 'Do more.\nThen\nstop.' });
+    // With no "## Results" yet, the one added has the same endings.
+    put('a.md', record('a', '', '## Instructions\n\nDo it.\n').replace(/\n/g, '\r\n'));
+    expect(updateRecord(hq, 'a', { ...change, instructions: 'Do more.' })).toBe(true);
+    expect(file()).not.toMatch(lone);
+    expect(file().endsWith('Do more.\r\n\r\n## Results\r\n')).toBe(true);
   });
 
   it('says when a task runs, or that the zone is not known', () => {

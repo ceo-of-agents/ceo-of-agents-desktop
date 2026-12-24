@@ -187,6 +187,10 @@ describe('the state to show', () => {
     expect(state({ readAt: null }).kind).toBe('failed');
   });
 
+  it('says that a list with pages left unread may not be complete, and never that it is empty', () => {
+    expect(state({ reason: 'morePages' })).toMatchObject({ kind: 'list', notices: ['We could not read all the tasks on your account. Some that are not part of this org may be missing from this list.'] });
+  });
+
   it('after a failed reading keeps the old rows, says when, and shows no next run', () => {
     const s = state({ own: rows, reason: 'timeout', others: null, readAt: iso(at(9, 18, 20)) });
     expect(s).toMatchObject({ kind: 'failed', checked: 'Last checked yesterday at 18:20', others: null, unread: [] });

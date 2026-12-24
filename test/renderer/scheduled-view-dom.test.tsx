@@ -100,7 +100,7 @@ async function show(data: ScheduledViewData, orgId = `o${++openings}`) {
   await settle();
 }
 
-const RUN_BY = 'Claude runs these tasks, even with this computer off. For the ones of this org, the one in charge explains how they went.';
+const RUN_BY = 'Claude runs these tasks, even with this computer off.';
 const READS = 'To show this list, Claude reads the names and instructions of all the tasks on your account.';
 const ON_OPEN = 'The app checks only when you open this org and this page.';
 
@@ -181,7 +181,7 @@ describe('states', () => {
     // No "Edit" for a task whose time the app does not have a form for.
     expect(items.map((i) => i.textContent)).toEqual(['Pause', 'Delete', 'Open on Claude']);
     await click(items[2]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
   });
 
   it('only outside tasks: the title of the empty state with no body or button, and the group open', async () => {
@@ -543,7 +543,7 @@ describe('one task opened', () => {
     expect(h.textContent).toBe('Morning numbers');
     expect(document.activeElement).toBe(h);
     expect(detailText()).toContain(`In charge: ${first.displayName}`);
-    expect(detailText()).toContain('Prepares the instructions, explains the result, fixes problems.');
+    expect(q('.ds-scheduled-detail__owner')!.parentElement!.textContent).not.toContain('explains the result');
     expect(detailText()).toContain('Next: tomorrow at 09:00');
     expect(detailText()).toContain('This list may be missing some runs.');
     expect(all('.ds-run').map((r) => r.querySelector('.ds-run__status .ds-status-mark__label')!.textContent)).toEqual(['Finished', 'Failed']);
@@ -691,11 +691,30 @@ describe('one task opened', () => {
     getScheduledTask.mockResolvedValue(view_({ matches: false, change: { ...change, token: 't2' } }));
     await click(button('Keep the change'));
     await settle();
-    const said = q('.ds-banner--danger')!.textContent!;
+    // The sentence, without the button a refused task also has.
+    const said = q('.ds-banner--danger')!.textContent!.replace(/Check on Claude$/, '');
     expect(said).toMatch(/^[A-Z].+\.$/);
     expect(said).not.toContain('scheduled.');
     expect(keepScheduledChange).toHaveBeenCalledTimes(1);
     expect(getScheduledTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('a task that cannot be approved as it is offers Check on Claude', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'builtIn' });
+    await click(button('Keep the change'));
+    await settle();
+    openExternal.mockClear();
+    await click([...q('.ds-banner--danger')!.querySelectorAll('button')].find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change that could not be written has no button', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'writeFailed' });
+    await click(button('Keep the change'));
+    await settle();
+    expect(q('.ds-banner--danger button')).toBeNull();
   });
 
   it('loading, then a failure with Try again', async () => {

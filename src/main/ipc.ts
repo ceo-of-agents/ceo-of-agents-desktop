@@ -356,6 +356,11 @@ export function registerIpc(d: IpcDeps): void {
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
   h('pauseScheduledTask', (orgId: unknown, input: unknown) => d.orgs.pauseScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('resumeScheduledTask', (orgId: unknown, input: unknown) => d.orgs.resumeScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('saveScheduledTask', (orgId: unknown, input: unknown) => d.orgs.saveScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('runScheduledTask', (orgId: unknown, input: unknown) => {
+    const seenRunning = field(input, 'seenRunning');
+    return d.orgs.runScheduledTask(text(orgId), { id: field(input, 'id'), ...(seenRunning ? { seenRunning } : {}) });
+  });
   h('setScheduledTime', (orgId: unknown, input: unknown) => {
     const object = (v: unknown, key: string): unknown => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
     const seen = object(input, 'seen');
