@@ -7,6 +7,7 @@ import type { ScheduledActionResult, ScheduledProblem } from '../shared/schedule
 import { t } from '../shared/strings';
 import { api } from './api';
 import { useDsAvatars } from './ds-avatar';
+import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import type { ItemOwnerView } from './item-owner';
 import { useLeavingRows } from './leaving-rows';
 import { useLooksContext } from './look-context';
@@ -60,7 +61,7 @@ function held(problems: ScheduledProblem[], acting: Acting): ScheduledProblem[] 
 
 /**
  * The cards, to put after the org's own in the list, the ref for the element whose pointer or focus holds them, and what goes
- * beside the list: the delete dialog and the polite status.
+ * beside the list: the delete dialog, the choice to share the org and the polite status.
  */
 export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenTask, onDeleted }: Props): { cards: ReactNode[]; ref: (el: HTMLElement | null) => void; extra: ReactNode } {
   // A card the person dismissed or acted on goes at once; one that goes by itself waits while the pointer or the focus is on the section.
@@ -68,6 +69,8 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
   const removedByUser = useCallback((p: ScheduledProblem) => answered.has(idOfProblem(p)), [answered]);
   const [acting, setActing] = useState<Acting>(() => new Map());
   const [deleting, setDeleting] = useState<ScheduledProblem | null>(null);
+  /** The task whose refusal asked for the choice to share the org, while it is being made. */
+  const [choosing, setChoosing] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ problem: ScheduledProblem; ok: boolean } | null>(null);
   /** Cards that stay to tell an alarm, after their problem went. */
   const [kept, setKept] = useState<Acting>(() => new Map());
@@ -196,6 +199,9 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     }
   };
   const actionsOf = (p: ScheduledProblem): WaitingProblemAction[] => {
+    const notice = actions.notices[p.taskId];
+    // Refused for want of the choice: the button for it takes the place of "Open".
+    if (notice?.kind === 'failed' && notice.choose && !actions.alarms[p.taskId]) return [{ id: 'choose', label: t('scheduled.org.choose'), onClick: pressed(p, () => setChoosing(p.taskId)) }, ...offered(p)];
     // A message that says to check on Claude: the button for it takes the place of "Open".
     const open: WaitingProblemAction | null = actions.alarms[p.taskId] || saysCheck(actions.notices[p.taskId])
       ? { id: 'check', label: t('scheduled.checkOnClaude'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)) }
@@ -262,6 +268,21 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
           busy={actions.busy.has(deleting.taskId)}
           onConfirm={() => void run(deleting, () => actions.remove(deleting.taskId, nameOf(deleting)))}
           onCancel={() => setDeleting(null)}
+        />
+      )}
+      {choosing !== null && (
+        <ScheduledChooseOrg
+          orgId={orgId}
+          onClose={() => setChoosing(null)}
+          onChosen={() => {
+            const id = choosing;
+            setChoosing(null);
+            actions.forget(id);
+            // Nothing is resumed or run by itself. The button that opened the dialog is gone: the card takes the focus.
+            setTimeout(() => {
+              if (document.activeElement === document.body) nodes.current.get(id)?.focus();
+            });
+          }}
         />
       )}
     </>

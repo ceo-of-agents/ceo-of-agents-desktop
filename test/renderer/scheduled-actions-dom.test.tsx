@@ -301,6 +301,45 @@ describe('pause and resume', () => {
     expect(status().length).toBeGreaterThan(20);
   });
 
+  const NOT_CHOSEN = 'You have not yet chosen to share this org with Claude.';
+  const orgChoice = () => {
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    Object.assign((window as unknown as { coa: object }).coa, { chooseScheduledOrg, getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' }) });
+    return chooseScheduledOrg;
+  };
+
+  it.each(['list', 'detail'])('a resume refused for want of the choice offers it, and resumes nothing by itself (%s)', async (where) => {
+    resumeScheduledTask.mockResolvedValue(no('orgNotChosen'));
+    const chosen = orgChoice();
+    await open();
+    if (where === 'detail') {
+      await openDetail('Review');
+      await click(detailButton('Resume'));
+    } else await choose('Review', 'Resume');
+    expect(banners().join(' ')).toContain(NOT_CHOSEN);
+    expect(status()).toBe(NOT_CHOSEN);
+    await click(all<HTMLButtonElement>('.ds-banner button').find((b) => b.textContent === 'Choose')!);
+    await click(inDialog('Use the whole org'));
+    expect(chosen).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    expect(banners().join(' ')).not.toContain(NOT_CHOSEN);
+    expect(resumeScheduledTask).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('"Run now" refused for want of the choice says the same', async () => {
+    list = [own('a', 'Numbers', { canRun: true })];
+    runScheduledTask.mockResolvedValue(no('orgNotChosen'));
+    orgChoice();
+    await open();
+    await choose('Numbers', 'Run now');
+    expect(banners().join(' ')).toContain(NOT_CHOSEN);
+    await click(all<HTMLButtonElement>('.ds-banner button').find((b) => b.textContent === 'Choose')!);
+    await click(inDialog('Cancel'));
+    // Closed without a choice: the message stays.
+    expect(banners().join(' ')).toContain(NOT_CHOSEN);
+  });
+
   it('a resume refused because the task changed opens its detail on the banner', async () => {
     resumeScheduledTask.mockResolvedValue(no('changed'));
     getScheduledTask.mockImplementation(async (_o, id) => {

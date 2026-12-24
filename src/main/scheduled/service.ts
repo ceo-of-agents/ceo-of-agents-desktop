@@ -743,12 +743,15 @@ export class ScheduledTasks {
     const problem = this.findProblems(orgId, true).find((p) => p.taskId === id);
     const shownTask = this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other, mark, record);
     const ofOrg = await this.orgTaskOf(orgId, org?.hq, shownTask.repositories, mark, change !== undefined);
+    // What a run would not see, said only of a task that reads the org; local git, no network.
+    const behind = ofOrg.orgRepo && org ? { unsynced: await this.unsynced(org.hq) } : {};
     return {
       ok: true,
       detail: {
         ...(problem ? { problem } : {}),
         task: shownTask,
         ...ofOrg,
+        ...behind,
         canChange: this.canChange(orgId),
         runs: row?.runs ?? (row?.lastRun ? [row.lastRun] : []),
         ...(approvedOn === undefined ? {} : { approvedOn }),
@@ -783,13 +786,13 @@ export class ScheduledTasks {
   }
 
   /** Whether a task approved with the org's repository may still be started: the choice to give it, as things are now. */
-  private async orgHeld(orgId: string, repositories: string[], mark: string): Promise<boolean> {
+  private async orgHeld(orgId: string, repositories: string[], mark: string): Promise<'changed' | 'orgNotChosen' | null> {
     const hq = this.deps.org(orgId)?.hq;
-    if (!this.creates) return true;
-    if (hq === undefined) return false;
+    if (!this.creates) return null;
+    if (hq === undefined) return 'changed';
     const found = await this.orgRepo(hq);
-    if (found.state !== 'ready' || repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase()) return false;
-    return this.orgChosen(orgId, found.name, mark, await this.visibility(found.name));
+    if (found.state !== 'ready' || repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase()) return 'changed';
+    return this.orgChosen(orgId, found.name, mark, await this.visibility(found.name)) ? null : 'orgNotChosen';
   }
 
   private visibility(name: string): Promise<ScheduledOrgVisibility> {

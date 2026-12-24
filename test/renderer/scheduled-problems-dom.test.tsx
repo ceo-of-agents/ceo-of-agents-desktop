@@ -444,3 +444,25 @@ describe('a card whose action did more than asked', () => {
   });
 });
 
+describe('a card refused for want of the choice to share the org', () => {
+  it('says so and offers it; after the choice the message goes and nothing is resumed by itself', async () => {
+    resume.mockResolvedValue({ ok: false, reason: 'orgNotChosen', running: false });
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    Object.assign((window as unknown as { coa: object }).coa, { chooseScheduledOrg, getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' }) });
+    panel([problem('b', 'paused', { action: 'resume' })]);
+    await act(async () => press(button(cardOf('Task b'), 'Resume')));
+    settle();
+    const SAID = 'You have not yet chosen to share this org with Claude.';
+    expect(cardOf('Task b').textContent).toContain(SAID);
+    expect(buttons(cardOf('Task b'))).toEqual(['Choose', 'Resume', 'Dismiss']);
+    await act(async () => press(button(cardOf('Task b'), 'Choose')));
+    const use = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent === 'Use the whole org')!;
+    await act(async () => use.click());
+    settle();
+    expect(chooseScheduledOrg).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(cardOf('Task b').textContent).not.toContain(SAID);
+    expect(buttons(cardOf('Task b'))).toEqual(['Resume', 'Open', 'Dismiss']);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+});
