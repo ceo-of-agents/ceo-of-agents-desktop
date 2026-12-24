@@ -2579,6 +2579,7 @@
   "scheduled.form.required": "Choose a value.",
   "scheduled.form.window": "Choose hours that give at least two runs a day.",
   "scheduled.form.restOnClaude": "Here you can change only the time. For the rest, use Claude.",
+  "scheduled.action.busy": "Asking Claude",
   "scheduled.action.paused": "{name} is paused.",
   "scheduled.action.resumed": "{name} is on again.",
   "scheduled.action.timeSaved": "The new time is saved.",

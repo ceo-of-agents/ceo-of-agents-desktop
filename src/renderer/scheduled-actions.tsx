@@ -277,7 +277,7 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     resume: (task: Named) => toggle(task, 'resume'),
     remove,
     save,
-    dismiss: (task: ScheduledOwnTask) => void dismiss(task),
+    dismiss,
     setTime,
   };
 }
@@ -287,34 +287,37 @@ interface NoticeProps {
   busy: boolean;
   onRetry(): void;
   onCheck(): void;
+  /** Marks the banner in the page, so that the view can bring it into view. */
+  noticeKey?: string;
 }
 
-export function TaskNoticeBanner({ notice, busy, onRetry, onCheck }: NoticeProps) {
+export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, noticeKey }: NoticeProps) {
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: onCheck };
+  const at = { 'data-notice': noticeKey };
   const { name } = notice;
   const text = noticeText(notice);
   switch (notice.kind) {
     case 'deleteFailed':
       return (
-        <Banner tone="danger" role="alert" actionLabel={t('scheduled.tryAgain')} onAction={onRetry} actionBusy={busy}>
+        <Banner {...at} tone="danger" role="alert" actionLabel={t('scheduled.tryAgain')} onAction={onRetry} actionBusy={busy}>
           {text}
         </Banner>
       );
     case 'deleteUnconfirmed':
       return (
-        <Banner tone="danger" role="alert" {...check}>
+        <Banner {...at} tone="danger" role="alert" {...check}>
           {text}
         </Banner>
       );
     case 'unconfirmed':
       return (
-        <Banner tone="neutral" heading={name} {...check}>
+        <Banner {...at} tone="neutral" heading={name} {...check}>
           {text}
         </Banner>
       );
     default:
       return (
-        <Banner tone="neutral" heading={name} {...(saysCheck(notice) ? check : {})}>
+        <Banner {...at} tone="neutral" heading={name} {...(saysCheck(notice) ? check : {})}>
           {text}
         </Banner>
       );
@@ -322,9 +325,9 @@ export function TaskNoticeBanner({ notice, busy, onRetry, onCheck }: NoticeProps
 }
 
 /** A change confirmed on Claude that the org does not say yet. */
-export function NotSavedBanner({ name, busy, onSave }: { name: string; busy: boolean; onSave(): void }) {
+export function NotSavedBanner({ name, busy, onSave, noticeKey }: { name: string; busy: boolean; onSave(): void; noticeKey?: string }) {
   return (
-    <Banner tone="neutral" heading={name} actionLabel={t('scheduled.tryAgain')} onAction={onSave} actionBusy={busy}>
+    <Banner data-notice={noticeKey} tone="neutral" heading={name} actionLabel={t('scheduled.tryAgain')} onAction={onSave} actionBusy={busy}>
       {t('scheduled.action.notSaved')}
     </Banner>
   );

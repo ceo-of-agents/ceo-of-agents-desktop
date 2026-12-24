@@ -862,3 +862,141 @@ describe('what Claude did beside what was asked', () => {
   });
 });
 
+
+describe('an action started from the row menu', () => {
+  const BUSY = 'Asking Claude';
+  const scrolled: { element: HTMLElement; options: unknown }[] = [];
+  let spy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    scrolled.length = 0;
+    spy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element, options) {
+      scrolled.push({ element: this as HTMLElement, options });
+    });
+    list = [own('a', 'Numbers', { canRun: true, lastRun: { startedAt: at(8, 8), status: 'succeeded' } }), own('b', 'Review', off)];
+  });
+  afterEach(() => spy.mockRestore());
+
+  const textMark = (name: string) => rowNamed(name).querySelector('.ds-scheduled-row__mark--text')?.textContent ?? null;
+  const accessible = (name: string) => rowNamed(name).querySelector('.ds-scheduled-row__main')!.getAttribute('aria-label')!;
+  const held = (mock: { mockReturnValue(v: Promise<ScheduledActionResult>): unknown }) => {
+    let answer!: (r: ScheduledActionResult) => void;
+    mock.mockReturnValue(new Promise((r) => (answer = r)));
+    return async (r: ScheduledActionResult) => {
+      await act(async () => answer(r));
+      await settle();
+    };
+  };
+  const working = () => {
+    expect(textMark('Numbers')).toBe(BUSY);
+    expect(rowNamed('Numbers').querySelector('.ds-status-mark')).toBeNull();
+    expect(accessible('Numbers')).toContain(BUSY);
+    expect(accessible('Numbers')).not.toContain('Finished');
+    expect(rowNamed('Review').textContent).not.toContain(BUSY);
+    expect(accessible('Review')).not.toContain(BUSY);
+  };
+  const idle = () => {
+    expect(document.body.textContent).not.toContain(BUSY);
+    for (const row of rows()) expect(row.querySelector('.ds-scheduled-row__main')!.getAttribute('aria-label')).not.toContain(BUSY);
+  };
+
+  it.each([
+    ['Pause', pauseScheduledTask],
+    ['Run now', runScheduledTask],
+  ] as const)('%s: the row says Claude is asked, then no more, on success', async (label, mock) => {
+    const answer = held(mock);
+    await open();
+    await choose('Numbers', label);
+    working();
+    await answer(ok());
+    idle();
+    expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Finished');
+    expect(scrolled).toEqual([]);
+  });
+
+  it.each([
+    ['Pause', pauseScheduledTask, 'unconfirmed', UNCONFIRMED],
+    ['Pause', pauseScheduledTask, 'writeFailed', 'We could not save this in the app. Check the task on Claude.'],
+    ['Run now', runScheduledTask, 'unconfirmed', RUN_UNCONFIRMED],
+    ['Run now', runScheduledTask, 'notStarted', 'The task'],
+  ] as const)('%s not done (%s %s): the row is free again and the message comes into view', async (label, mock, reason, text) => {
+    const answer = held(mock);
+    await open();
+    await choose('Numbers', label);
+    working();
+    expect(scrolled).toEqual([]);
+    await answer(no(reason));
+    idle();
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0].element.classList.contains('ds-banner')).toBe(true);
+    expect(scrolled[0].element.textContent).toContain(text);
+    expect(scrolled[0].options).toEqual({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('a call that fails frees the row too', async () => {
+    pauseScheduledTask.mockRejectedValue(new Error('gone'));
+    await open();
+    await choose('Numbers', 'Pause');
+    idle();
+    expect(scrolled[0].element.textContent).toContain(UNCONFIRMED);
+  });
+
+  it('does not scroll smoothly with reduced motion', async () => {
+    const before = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ ...before(query), matches: query.includes('reduce') })) as never;
+    try {
+      pauseScheduledTask.mockResolvedValue(no('unconfirmed'));
+      await open();
+      await choose('Numbers', 'Pause');
+      expect(scrolled[0].options).toEqual({ block: 'nearest', behavior: 'instant' });
+    } finally {
+      window.matchMedia = before;
+    }
+  });
+
+  it('a new time and a delete say so on the row while they run', async () => {
+    const saved = held(setScheduledTime);
+    await open();
+    await choose('Numbers', 'Edit');
+    await click(inDialog('Save'));
+    working();
+    await saved(no('unconfirmed'));
+    idle();
+    expect(scrolled.at(-1)!.element.textContent).toContain(UNCONFIRMED);
+    const removed = held(deleteScheduledTask);
+    await choose('Numbers', 'Delete');
+    await click(inDialog('Delete'));
+    working();
+    await removed(no('stillOn'));
+    idle();
+    expect(scrolled.at(-1)!.element.textContent).toContain('We could not delete Numbers: it is still on.');
+  });
+
+  it('an action of the detail leaves the rows as they are', async () => {
+    const answer = held(pauseScheduledTask);
+    await open();
+    await openDetail('Numbers');
+    await click(detailButton('Pause'));
+    expect(document.body.textContent).not.toContain(BUSY);
+    await answer(no('unconfirmed'));
+    expect(scrolled).toEqual([]);
+  });
+
+  it('"Remove from this list" asks nothing of Claude, so no row says it does', async () => {
+    list = [done('e1', 'Old one', 1)];
+    const answer = held(dismissScheduledTask);
+    await open();
+    await choose('Old one', 'Remove from this list');
+    expect(document.body.textContent).not.toContain(BUSY);
+    await answer(no('writeFailed'));
+    expect(scrolled.at(-1)!.element.textContent).toContain('We could not save this in the app.');
+  });
+
+  it('another org opened meanwhile shows no busy row', async () => {
+    held(pauseScheduledTask);
+    await open();
+    await choose('Numbers', 'Pause');
+    await act(async () => root.render(<ScheduledView key="o2" orgId="o2" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+    await settle();
+    idle();
+  });
+});
