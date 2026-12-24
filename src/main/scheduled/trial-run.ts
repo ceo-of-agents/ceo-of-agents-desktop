@@ -24,6 +24,7 @@ import { killTree } from '../system/kill-tree';
 import { prepareOrgFolder } from './trial-folder';
 import { trialAllows, type TrialAllow } from './trial-guard';
 import type { TrialSubject } from './plan';
+import { settleAfterExit } from './run';
 import type { TrialOutcome } from './trial-state';
 import { parseTrialAnswer, trialPrompt } from './trial-text';
 import { serverPrefixes, trialTools } from './trial-tools';
@@ -178,6 +179,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
       let kill: NodeJS.Timeout | undefined;
       let poll: NodeJS.Timeout | undefined;
       let loading: NodeJS.Timeout | undefined;
+      let unwait = (): void => undefined;
       /** The `mcp_status` requests sent: any of them may be answered, late. */
       const asked = new Set<string>();
       let prefixes = new Map<string, string>();
@@ -215,6 +217,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         loaded();
         clearTimeout(timer);
         clearTimeout(kill);
+        unwait();
         abort.removeEventListener('abort', stopped);
         // Whatever it started goes with it.
         if (child?.pid) killTree(child.pid, 'SIGKILL');
@@ -350,6 +353,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         done();
       });
       child.on('close', done);
+      unwait = settleAfterExit(child, done);
       child.stdin?.on('error', () => undefined);
       // Left open: the process is stopped once the result is in.
       guarded(() => {

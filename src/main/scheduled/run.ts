@@ -158,6 +158,32 @@ function resultOf(content: unknown, isError: boolean, create: boolean): RunResul
   return { ok: true, raw };
 }
 
+/** How long 'close' has to come once the process has exited. */
+const CLOSE_GRACE_MS = 2_000;
+
+/**
+ * A process that the child started may hold its output open for ever, and then 'close' never comes: a while after 'exit',
+ * `settle` is called anyway and the output is let go. What is already there is still read. Returns what ends the wait.
+ */
+export function settleAfterExit(child: ChildProcess, settle: (code: number | null) => void): () => void {
+  let grace: NodeJS.Timeout | undefined;
+  let last: NodeJS.Immediate | undefined;
+  child.on('exit', (code) => {
+    // One more turn of the loop: after a busy one, the timer can come before the data.
+    grace = setTimeout(() => {
+      last = setImmediate(() => {
+        settle(code);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      });
+    }, CLOSE_GRACE_MS);
+  });
+  return () => {
+    clearTimeout(grace);
+    clearImmediate(last);
+  };
+}
+
 /** Runs the process until the call's result is in, then stops it. Never throws. */
 export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Promise<RunResult> {
   let tmp: string | null = null;
@@ -212,6 +238,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
       let stopping = false;
       let settled = false;
       let kill: NodeJS.Timeout | undefined;
+      let unwait = (): void => undefined;
 
       const signal = (s: NodeJS.Signals) => {
         if (child.pid && killTree(child.pid, s)) return;
@@ -236,6 +263,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
         settled = true;
         clearTimeout(timer);
         clearTimeout(kill);
+        unwait();
         // What was dropped or cut off may have held the call.
         // Nor one the hook let through, seen or not.
         const unsent = once && !allowed && !seen && failure !== 'tooLarge' && !buf.includes(REMOTE_TRIGGER) && !(hook && fs.existsSync(hook.marker));
@@ -312,6 +340,11 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
         done(null);
       });
       child.on('close', (code) => done(code));
+      unwait = settleAfterExit(child, (code) => {
+        // The SIGKILL that was still to come, for what stayed in the group.
+        if (!settled && stopping) signal('SIGKILL');
+        done(code);
+      });
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(scheduledPrompt(call));
     });
