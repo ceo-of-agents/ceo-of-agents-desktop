@@ -151,7 +151,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await broker.stop();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 describe('the plan', () => {
@@ -1174,9 +1175,13 @@ describe('the whole org', () => {
       expect(fs.existsSync(choiceFile())).toBe(false);
     });
 
-    it('records nothing that was not shown, and says when it cannot write', async () => {
+    it('records nothing that was not shown', async () => {
       const service = make(org);
       expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason: 'account' });
+    });
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when it cannot write', async () => {
+      const service = make(org);
       await service.orgAccess('ACME');
       const dir = path.dirname(choiceFile());
       fs.mkdirSync(dir, { recursive: true });

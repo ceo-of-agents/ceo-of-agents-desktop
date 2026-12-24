@@ -114,7 +114,8 @@ afterEach(async () => {
   expect(printed.join('\n')).not.toMatch(/STREAM-MARKER|WHAT-MARKER/);
   vi.restoreAllMocks();
   await broker.stop();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // Started processes may run with their cwd in tmp: Windows frees the folder a moment after they exit (EBUSY), so retry.
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 afterAll(() => fs.rmSync(built, { recursive: true, force: true }));
 
