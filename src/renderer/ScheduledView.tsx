@@ -14,6 +14,7 @@ import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeB
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { useSectionCreate, type SectionCreate } from './scheduled-section';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
@@ -48,9 +49,11 @@ interface Props {
   /** A task deleted from a problem card, said at the top of the list until closed; it takes no focus. */
   deletedByCard?: string;
   onDeletedByCardClose?(): void;
+  /** Creating a task; absent while it is switched off. */
+  create?: SectionCreate;
 }
 
-export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard, deletedByCard, onDeletedByCardClose }: Props) {
+export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard, deletedByCard, onDeletedByCardClose, create }: Props) {
   const [data, setData] = useState<ScheduledViewData | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -207,6 +210,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const others = shown?.others ?? [];
   const showOthers = othersOpen ?? total === 0;
 
+  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
+  // Summaries take the place of an opened task.
+  useEffect(() => {
+    if (creation.showing) setOpenId(null);
+  }, [creation.showing]);
+
   const assign = async (id: string) => {
     if (assignBusy.current) return;
     assignBusy.current = true;
@@ -330,6 +339,10 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       ],
     };
   };
+  const withAgain = (task: OwnRow['task'], menu: ReturnType<typeof rowMenu>) => {
+    const again = creation.againFor(task);
+    return again ? { ...menu, items: [{ id: 'again', label: t('scheduled.again'), onSelect: again }, ...menu.items] } : menu;
+  };
   const ownRow = (r: OwnRow) => {
     const result = actions.notices[r.id]?.kind === 'unconfirmed' ? { tone: 'unknown' as const, text: t('scheduled.result.unconfirmed') } : r.result;
     return (
@@ -346,7 +359,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         nextRun={r.next}
         status={result ? { tone: result.tone, label: result.text } : undefined}
         avatar={avatars[r.owner]}
-        more={rowMenu(r)}
+        more={withAgain(r.task, rowMenu(r))}
       />
     );
   };
@@ -401,14 +414,18 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         label={t('scheduled.title')}
         title={t('scheduled.title')}
         headingRef={heading}
-        backLabel={opened ? t('scheduled.backToList') : t('scheduled.back')}
-        onBack={opened ? () => setOpenId(null) : onBack}
+        backLabel={creation.detail || opened ? t('scheduled.backToList') : t('scheduled.back')}
+        onBack={creation.detail ? creation.back : opened ? () => setOpenId(null) : onBack}
+        newMenu={creation.newMenu}
         detail={
-          opened ? (
+          creation.detail ? (
+            creation.detail
+          ) : opened ? (
             <ScheduledDetailView
               key={opened.id}
               orgId={orgId}
               task={opened}
+              onAgain={creation.againFor(opened)}
               current={state.kind !== 'failed'}
               account={data?.account ?? null}
               owner={ownerName(opened.owner)}
@@ -470,7 +487,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               ]
         }
         notices={
-          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
+          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError || creation.hasNotices) ? (
             <>
               {gone !== null && (
                 <Banner
@@ -503,6 +520,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
                   {assignError.text}
                 </Banner>
               )}
+              {creation.notices}
               {data?.recordUnread && <Banner tone="neutral">{t('scheduled.recordUnread')}</Banner>}
               {data?.otherAccount && <Banner tone="neutral">{t('scheduled.otherAccount')}</Banner>}
               {shown.notices.map((notice, i) => (
@@ -515,7 +533,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         search={total >= SEARCH_FROM && shown ? { label: t('scheduled.search'), value: query, onChange: setQuery } : undefined}
         loading={state.kind === 'loading' ? { label: t('scheduled.loading') } : undefined}
-        empty={state.kind === 'empty' ? { title: state.title! } : undefined}
+        empty={state.kind === 'empty' ? creation.empty(state.title!) : undefined}
         footer={shown && data?.canAdd ? { text: t('scheduled.elsewhere'), linkLabel: t('scheduled.elsewhere.add'), onClick: () => setAdding({ open: true }) } : undefined}
         status={status}
       >

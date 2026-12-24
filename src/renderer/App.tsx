@@ -55,6 +55,8 @@ import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
 import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
+import { useScheduledCreate } from './scheduled-create';
+import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { CloseChatDialog } from './CloseChatDialog';
@@ -80,6 +82,9 @@ export function App() {
   const [mainViews, setMainViews] = useState<MainViews>({});
   // Whether the app has the Scheduled section: until it says so, nothing of the section exists.
   const [scheduledOn, setScheduledOn] = useState(false);
+  // Whether a task can be created from the app (only with the section): until it says so, nothing of it exists.
+  const [createOn, setCreateOn] = useState(false);
+  const scheduledPlans = useScheduledCreate();
   // What had focus when the Scheduled view was opened.
   const scheduledOpener = useRef<HTMLElement | null>(null);
   // What the Scheduled view opens with (from the org chart or an added task), and the card of a task being added.
@@ -263,6 +268,11 @@ export function App() {
   }, [askFix, state.threads, askFixTick]);
 
   const orgSummary = state.orgs.find((o) => o.id === orgId);
+  // The form is of the org on screen: another org closes it (what was typed for a new task is kept).
+  useEffect(() => {
+    if (scheduledPlans.form && scheduledPlans.form.orgId !== orgId) scheduledPlans.closeForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId]);
   const cosName = data?.view?.org.cosName ?? orgSummary?.cosName ?? t('cos.role');
   const tabs = useMemo(() => data?.tabs ?? [], [data?.tabs]);
   // The org's parsed waiting items: the focus view's deck, and what enables its button and menu item.
@@ -335,7 +345,11 @@ export function App() {
     if (!orgId || scheduledOn) return;
     api()
       .getAbout(orgId)
-      .then((about) => about?.scheduledSection && setScheduledOn(true))
+      .then((about) => {
+        if (!about?.scheduledSection) return;
+        setScheduledOn(true);
+        setCreateOn(!!about.scheduledCreate);
+      })
       .catch(() => undefined);
   }, [orgId, scheduledOn]);
   // Back to the chat from a view. Leaving Scheduled returns focus to what opened it, or to the composer if that is gone.
@@ -359,6 +373,7 @@ export function App() {
   };
   const openScheduled = (id: OrgId, start: { owner?: string; task?: string }) => {
     scheduledOpener.current = null;
+    scheduledPlans.leaveSection(id);
     const at = ++scheduledJump.current;
     setScheduledStart((s) => ({ ...s, [id]: { ...start, at } }));
     setMainViews((v) => showView(v, id, 'scheduled'));
@@ -914,6 +929,7 @@ export function App() {
             deletedByCard={scheduledDeleted[orgId]}
             onDeletedByCardClose={() => setScheduledDeleted(({ [orgId]: _closed, ...rest }) => rest)}
             onAddCard={(card, inCharge) => void showAddCard(orgId, card, inCharge)}
+            create={createOn ? { plans: scheduledPlans, onAsk: insertTipPhrase, onOpenTask: (task) => openScheduled(orgId, { task }) } : undefined}
           />
         ) : mainView === 'chart' ? (
           <OrgChartView
@@ -1126,6 +1142,19 @@ export function App() {
           slot={lookModal.slot}
           onClose={() => setLookTarget(null)}
           onSaved={() => dispatch({ type: 'notice', orgId: lookModal.orgId, text: t('looks.toast.saved') })}
+        />
+      )}
+      {createOn && orgId && scheduledPlans.form?.orgId === orgId && (
+        // Taken out of the tree when done, so that focus can go to the summary.
+        <ScheduledForm
+          key={scheduledPlans.form.nonce}
+          orgId={orgId}
+          cosName={cosName}
+          chart={chart}
+          start={scheduledPlans.form.start}
+          onChange={scheduledPlans.typed}
+          onPlanned={scheduledPlans.planned}
+          onClose={scheduledPlans.closeForm}
         />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
