@@ -110,10 +110,10 @@ const capText = (s: string, max: number): string => (s.length > max ? `${s.slice
 
 /**
  * The user messages each assistant reply answers, by the reply's entry id (`ThreadEntry.answers`: the entry ids the thread recorded
- * when the turn ended). User and handoff entries are numbered, from 1 in the order of the thread (a handoff note reaches the model as a
- * message, so it takes a number); only the user ones are listed, each with its number. An unknown id (an entry no longer in the log), a
+ * when the turn ended). User and handoff entries, and the lines that stand for a message of the app's own (`appMessage`), are numbered,
+ * from 1 in the order of the thread (each reaches the model as a message, so it takes a number); only the user ones are listed, each with its number. An unknown id (an entry no longer in the log), a
  * later entry and a repeated id are dropped, and a reply left with no user message (logs from before the field, asides) has no key. When a reply
- * answers exactly one message and no other message (user, assistant, handoff or command) lies between the two, the quote adds nothing and
+ * answers exactly one message and no other message (user, assistant, handoff, command or the app's own) lies between the two, the quote adds nothing and
  * is left out; activity, system and permission lines do not count as in between. Several answered messages are always listed.
  */
 export function answeredMessages(entries: ThreadEntry[]): Map<string, AnsweredMessage[]> {
@@ -125,11 +125,11 @@ export function answeredMessages(entries: ThreadEntry[]): Map<string, AnsweredMe
     if (reply.kind !== 'assistant' || !reply.answers?.length) return;
     const found = [...new Set(reply.answers)]
       .map((id) => index.get(id))
-      .filter((i): i is number => i !== undefined && i < at && (entries[i].kind === 'user' || entries[i].kind === 'handoff'))
+      .filter((i): i is number => i !== undefined && i < at && (entries[i].kind === 'user' || entries[i].kind === 'handoff' || !!entries[i].appMessage))
       .sort((a, b) => a - b);
     const users = found.map((i, k) => ({ i, n: k + 1 })).filter((f) => entries[f.i].kind === 'user');
     if (users.length === 0) return;
-    if (users.length === 1 && !entries.slice(users[0].i + 1, at).some((e) => talk.has(e.kind))) return;
+    if (users.length === 1 && !entries.slice(users[0].i + 1, at).some((e) => talk.has(e.kind) || e.appMessage)) return;
     out.set(
       reply.id,
       users.map(({ i, n }) => {

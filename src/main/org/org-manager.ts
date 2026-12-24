@@ -60,6 +60,7 @@ import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
+import { recordsResults, type ResultsSource } from './results-offer';
 import { orgTasksOf } from '../scheduled/record';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
@@ -208,6 +209,7 @@ export class OrgManager {
         this.emitView(orgId);
       },
       onRead: (orgId) => this.d.emit({ type: 'scheduled', orgId }),
+      onResults: (orgId) => this.rt.get(orgId)?.session?.offerResults(),
     });
   }
 
@@ -404,6 +406,7 @@ export class OrgManager {
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,
       canStart: () => this.canStart(),
+      results: this.resultsSource(orgId),
       emit: this.d.emit,
       onHandoff: (id, persona) => {
         const name = this.summaries().find((s) => s.id === id)?.name ?? '';
@@ -429,6 +432,22 @@ export class OrgManager {
       },
     });
     return r.session;
+  }
+
+  /** The results of scheduled runs for one org's chief of staff: only with a plugin that records them. */
+  private resultsSource(orgId: OrgId): ResultsSource {
+    return {
+      prepare: async () => {
+        await this.scheduled.idle();
+        await this.scheduled.confirmAccount();
+      },
+      next: () => {
+        const plugin = this.rt.get(orgId)?.plugin;
+        return recordsResults(plugin) ? this.scheduled.newResults(orgId) : null;
+      },
+      writable: () => this.scheduled.canRecordResults(orgId),
+      handed: (batch) => this.scheduled.resultsHanded(orgId, batch),
+    };
   }
 
   /** Maps a permission broker thread key back to its org and thread. */

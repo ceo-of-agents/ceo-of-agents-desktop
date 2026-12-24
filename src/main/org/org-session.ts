@@ -38,6 +38,7 @@ import { readInboxNotes, type InboxNote } from '../hq/inbox';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { InboxOffer } from './inbox-offer';
+import { ResultsOffer, RESULTS_TAG, type ResultsSource } from './results-offer';
 import { effortFor, type ReportedModel } from '../../shared/model-list';
 import type { RateLimitInfo } from '../../shared/usage';
 import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
@@ -73,6 +74,8 @@ export interface OrgSessionDeps {
   nodePath: string;
   /** Reason sessions may not start, or null. */
   canStart: () => string | null;
+  /** The finished runs of the org's scheduled tasks to hand to the chief of staff; none without it. */
+  results?: ResultsSource;
   emit: (e: AppEvent) => void;
   /** Called when a department hands over (for a desktop notification). */
   onHandoff?: (orgId: OrgId, persona: string) => void;
@@ -154,6 +157,8 @@ export class OrgSession {
   private readonly tracker: DispatchTracker;
   /** Whether the chief of staff's chat offers to read the waiting inbox/ notes. */
   private readonly inboxOffer: InboxOffer;
+  /** Hands the results of scheduled runs to the chief of staff. */
+  private readonly resultsOffer: ResultsOffer | null;
   /** `cosWorking` as the chief of staff's state was last told after a dispatch change. */
   private toldWorking = false;
   /** The images sent with messages, kept once each under <dataDir>/images (the thread log holds only their ids). */
@@ -211,6 +216,20 @@ export class OrgSession {
       changed: () => this.cos.refreshState(),
       settleMs: deps.inboxSettleMs,
     });
+    this.resultsOffer = deps.results
+      ? new ResultsOffer({
+          source: deps.results,
+          canStart: () => deps.canStart(),
+          working: () => this.cosWorking() || this.cos.commandRunning,
+          // Its own message is one of the unanswered ones; anything else running or waiting comes first.
+          busyBeside: () => this.cos.unansweredCount > 1 || this.cos.turnRunning || this.cos.awaitingReport || this.cos.commandRunning || this.tracker.hasRunningBackground('cos'),
+          continuedDue: () => this.cos.continuedDue,
+          inFlight: () => this.cos.hasTag(RESULTS_TAG),
+          send: (prepare) => this.cos.enqueueChecked(RESULTS_TAG, prepare, { quiet: true }),
+          cosName: () => this.cos.speaker,
+          settleMs: deps.inboxSettleMs,
+        })
+      : null;
     this.cos = new Thread({
       orgId,
       threadId: 'cos',
@@ -239,14 +258,23 @@ export class OrgSession {
       // A background agent lives in the process (or its report is still to come): a quiet restart (a new session, changed model or rules) waits until it ends.
       // A continued session is only for context size, which can wait: any running background agent holds it, however long it has been silent. The stale cutoff of the other renewals only keeps a lost notification from blocking a requested or day-change renewal for ever.
       holdRestart: (kind) => this.tracker.hasRunningBackground('cos', kind === 'continued' ? Infinity : undefined) || this.cos.awaitingReport,
-      onBusyChange: () => deps.onRunningChange?.(),
+      onBusyChange: () => {
+        deps.onRunningChange?.();
+        this.resultsOffer?.check();
+      },
       onConnectors: () => deps.emit({ type: 'connectors', orgId }),
       emit: deps.emit,
     });
     this.cos.onTurnEnd((r) => {
       if (r.sent.some((m) => m.tag === INBOX_TAG)) this.inboxOffer.turnEnded(!r.isError && !r.notStarted);
+      if (r.sent.some((m) => m.tag === RESULTS_TAG)) this.resultsOffer?.turnEnded(!r.isError && !r.notStarted);
     });
     void this.cleanImages();
+  }
+
+  /** There may be results of scheduled runs to hand to the chief of staff: now, or once it is idle. */
+  offerResults(): void {
+    this.resultsOffer?.trigger();
   }
 
   /** The chief of staff has work going: a turn (its own ones too), queued messages, or background work it will report on. */
@@ -1187,6 +1215,7 @@ export class OrgSession {
     for (const th of [this.cos, ...this.tabs.values()]) th.stopCommands();
     await Promise.all([this.cos.stop(), ...[...this.tabs.values()].map((th) => th.stop()), ...this.ending, this.sweeping]);
     this.inboxOffer.dispose();
+    this.resultsOffer?.dispose();
   }
 }
 

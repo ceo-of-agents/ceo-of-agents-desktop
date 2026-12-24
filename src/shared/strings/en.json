@@ -2487,6 +2487,8 @@
   "scheduled.wait.repeat": "It failed three times in a row. You can pause it while you look into it.",
   "scheduled.wait.open": "Open",
   "scheduled.wait.dismiss": "Dismiss",
+  "scheduled.handed.one": "The app gave {cosName} the result of 1 scheduled run to record.",
+  "scheduled.handed.many": "The app gave {cosName} the results of {count} scheduled runs to record.",
   "scheduled.runs": "Runs",
   "scheduled.runs.incomplete": "This list may be missing some runs.",
   "scheduled.runs.unconfirmed": "We cannot confirm it ran at {time}.",
