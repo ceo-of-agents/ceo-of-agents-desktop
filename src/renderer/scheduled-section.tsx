@@ -84,12 +84,17 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
     say('');
     const was = new Date(task.once ?? '');
     const two = (n: number): string => String(n).padStart(2, '0');
-    // What the record states is filled in; connectors and what it knows are chosen again.
+    // What the record states is filled in; connectors and what it knows are chosen again. What it does not state stays so.
     const stated = (value: string | undefined): string => (value === undefined || value === 'none' ? '' : value);
+    const notStated = (value: string | undefined) => (value === undefined ? ('unsaid' as const) : undefined);
+    const readsSaid = notStated(read?.ok ? read.detail.stated.reads : undefined);
+    const updatesSaid = notStated(read?.ok ? read.detail.stated.updates : undefined);
     plans!.openWith(orgId, {
       ...blankForm(),
       reads: stated(read?.ok ? read.detail.stated.reads : undefined),
       updates: stated(read?.ok ? read.detail.stated.updates : undefined),
+      ...(readsSaid ? { readsSaid } : {}),
+      ...(updatesSaid ? { updatesSaid } : {}),
       name: task.name ?? '',
       what: (read?.ok && read.detail.what) || '',
       owner: task.owner,

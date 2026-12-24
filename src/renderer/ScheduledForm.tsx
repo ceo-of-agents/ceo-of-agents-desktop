@@ -51,6 +51,8 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const [owner, setOwner] = useState(start.owner);
   const [reads, setReads] = useState(start.reads);
   const [updates, setUpdates] = useState(start.updates);
+  const [readsSaid, setReadsSaid] = useState(start.readsSaid);
+  const [updatesSaid, setUpdatesSaid] = useState(start.updatesSaid);
   const [onlyMe, setOnlyMe] = useState(start.onlyMe);
   const [connectors, setConnectors] = useState(start.connectors);
   const [chosen, setChosen] = useState(start.knows);
@@ -85,8 +87,8 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const kept = useRef(onChange);
   kept.current = onChange;
   useEffect(
-    () => kept.current({ name, what, owner, time: time.values, reads, updates, onlyMe, connectors, ...(chosen ? { knows: chosen } : {}) }),
-    [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen],
+    () => kept.current({ name, what, owner, time: time.values, reads, updates, onlyMe, connectors, ...(readsSaid ? { readsSaid } : {}), ...(updatesSaid ? { updatesSaid } : {}), ...(chosen ? { knows: chosen } : {}) }),
+    [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen, readsSaid, updatesSaid],
   );
 
   useEffect(() => {
@@ -116,7 +118,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     };
   }, [orgId, inCharge]);
 
-  const places = placesOf({ reads, updates, onlyMe, connectors });
+  const places = placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid });
   const attachable = access?.state === 'ready';
   const knows: Knows = !attachable ? 'instructions' : (chosen ?? (startsWithOrg(places, true) ? 'org' : 'instructions'));
   const orgReason = access ? ORG_REASONS[access.state] : undefined;
@@ -125,6 +127,12 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     set(value);
     setErrors(({ [field]: _old, ...rest }) => rest);
     setFailure('');
+  };
+
+  /** The person's own edit of a place: from here on the field says what it holds. */
+  const editPlace = (field: 'reads' | 'updates', value: string) => {
+    edit(field, field === 'reads' ? setReads : setUpdates)(value);
+    (field === 'reads' ? setReadsSaid : setUpdatesSaid)((said) => (said ? 'edited' : said));
   };
 
   const refused = (error: ScheduledPlanError | undefined, field?: keyof ScheduledPlanInput) => {
@@ -216,10 +224,10 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
             {(control) => <Textarea {...control} rows={6} value={what} onChange={(e) => edit('what', setWhat)(e.target.value)} />}
           </FormField>
           <FormField label={t('scheduled.plan.reads')} hint={t('scheduled.form.readsHint')} error={errors.reads}>
-            {(control) => <TextInput {...control} value={reads} onChange={(e) => edit('reads', setReads)(e.target.value)} />}
+            {(control) => <TextInput {...control} value={reads} onChange={(e) => editPlace('reads', e.target.value)} />}
           </FormField>
           <FormField label={t('scheduled.form.updates')} hint={t('scheduled.form.updatesHint')} error={errors.updates}>
-            {(control) => <TextInput {...control} value={updates} onChange={(e) => edit('updates', setUpdates)(e.target.value)} />}
+            {(control) => <TextInput {...control} value={updates} onChange={(e) => editPlace('updates', e.target.value)} />}
           </FormField>
           {updates.trim() !== '' && (
             <FormField variant="inline" label={t('scheduled.form.onlyMe')}>

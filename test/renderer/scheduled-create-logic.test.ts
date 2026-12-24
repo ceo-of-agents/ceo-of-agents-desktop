@@ -1,6 +1,6 @@
 // The pure rules of creating a task: what each answer means, the words of a summary, when "Schedule again" is offered.
 import { describe, expect, it } from 'vitest';
-import { blockedText, canScheduleAgain, createOutcome, planErrorText } from '../../src/renderer/scheduled-create-logic';
+import { blockedText, canScheduleAgain, createOutcome, placeValuesOf, placesOf, planErrorText } from '../../src/renderer/scheduled-create-logic';
 import { planGroups, whatGroups } from '../../src/renderer/scheduled-detail-logic';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
@@ -131,4 +131,24 @@ it('offers "Schedule again" for a single time that is over, and only then', () =
   expect(canScheduleAgain(task({ once: later, enabled: true }), NOW)).toBe(false);
   expect(canScheduleAgain(task({ cron: '0 9 * * *', enabled: false }), NOW)).toBe(false);
   expect(canScheduleAgain(task({ once: past, enabled: false, readAt: null }), NOW)).toBe(false);
+});
+
+describe('the places of a summary put back in the form', () => {
+  const again = (input: Parameters<typeof placeValuesOf>[0]) => placesOf(placeValuesOf(input));
+
+  it('sends as not stated what was not', () => {
+    expect(again({ connectors: ['c1'] })).toStrictEqual({ connectors: ['c1'] });
+    expect(again({ updates: 'the board', connectors: ['c1'] })).toStrictEqual({ updates: 'the board', connectors: ['c1'] });
+  });
+
+  it('keeps what was stated', () => {
+    expect(again({ reads: '', updates: '', connectors: ['c1'] })).toStrictEqual({ reads: '', updates: '', connectors: ['c1'] });
+    expect(again({ reads: 'a', updates: 'b', onlyMe: true })).toStrictEqual({ reads: 'a', updates: 'b', onlyMe: true });
+  });
+
+  it('does not count "nothing" said with no connector to write to as a word about one picked later', () => {
+    const values = placeValuesOf({ updates: '' });
+    expect(placesOf(values)).toStrictEqual({ updates: '' });
+    expect(placesOf({ ...values, connectors: ['c1'] })).toStrictEqual({ connectors: ['c1'] });
+  });
 });

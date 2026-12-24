@@ -2,6 +2,7 @@
 // Creating a task from the app: the "New" menu, the form, the summary and every answer to a press, the chat's proposals,
 // late switch-offs and "Schedule again". All data is invented.
 import path from 'node:path';
+import { planInputOf, readsOthers, writesShared } from '../../src/shared/scheduled-plan';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1017,6 +1018,49 @@ describe('what a new summary keeps', () => {
     expect(planTask.mock.calls.at(-1)![1]).toEqual(card({}, input).input);
   });
 
+  describe('what a chat proposal did not state', () => {
+    const proposed = { connectors: [DRIVE.id], knows: 'instructions' as const };
+    /** Plans as main does: the input cleaned, and whether it writes where others look read from what was sent. */
+    const asMain = () =>
+      planTask.mockImplementation(async (_orgId: string, raw: unknown) => {
+        const parsed = planInputOf(raw);
+        if (!parsed.ok) return { ok: false, error: parsed.error, field: parsed.field };
+        const shared = writesShared(parsed.input);
+        return { ok: true, card: card({ planId: 'p2', scope: scope({ shared, readsOthers: readsOthers(parsed.input), trial: shared ? 'missing' : 'notNeeded' }) }, parsed.input) };
+      });
+    const open = async () => {
+      await mount();
+      await propose(card({ scope: scope({ shared: true, readsOthers: true, trial: 'missing' }) }, proposed));
+      await settle();
+      asMain();
+      wait();
+      await click(button(t('scheduled.create.change')));
+    };
+    const sent = () => planTask.mock.calls.at(-1)![1] as ScheduledPlanInput;
+
+    it('stays not stated through "Change something", so the trial is still asked for', async () => {
+      await open();
+      await submit();
+      // The new summary is the one on screen.
+      expect(discard.mock.calls).toEqual([['o1', 'p1']]);
+      expect(sent()).not.toHaveProperty('updates');
+      expect(sent()).not.toHaveProperty('reads');
+      expect(primary()!.textContent).toBe(t('scheduled.try'));
+      expect(planCard()!.textContent).toContain(t('scheduled.trial.required', { button: t('scheduled.try') }));
+    });
+
+    it('is stated as nothing only by the person’s own edit that leaves the field empty', async () => {
+      await open();
+      for (const label of [t('scheduled.form.updates'), t('scheduled.plan.reads')]) {
+        await set(field(label), 'x');
+        await set(field(label), '');
+      }
+      await submit();
+      expect(sent()).toMatchObject({ updates: '', reads: '' });
+      expect(primary()!.textContent).toBe(t('scheduled.create.confirm'));
+    });
+  });
+
   it('"Schedule again" fills what the record states, with no connector and nothing chosen of what it knows', async () => {
     const task: ScheduledOwnTask = { id: 'e', name: 'Send the agenda', owner: dep.id, readAt: at(10, 11), once: at(8, 9, 15), enabled: false, endedReason: 'run_once_fired' };
     await mount({ list: data({ own: [task] }) });
@@ -1030,5 +1074,21 @@ describe('what a new summary keeps', () => {
     await submit();
     expect(planTask.mock.calls.at(-1)![1]).toMatchObject({ reads: '', updates: 'the board', knows: 'org' });
     expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('connectors');
+  });
+
+  it('"Schedule again" does not turn what the record does not state into nothing for a task given a connector', async () => {
+    const task: ScheduledOwnTask = { id: 'e', name: 'Send the agenda', owner: dep.id, readAt: at(10, 11), once: at(8, 9, 15), enabled: false, endedReason: 'run_once_fired' };
+    await mount({ list: data({ own: [task] }) });
+    getTask.mockResolvedValue({ ok: true, detail: { task, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: true, what: 'Send it.' } });
+    (window as unknown as { coa: unknown }).coa = new Proxy((window as unknown as { coa: object }).coa, { get: (o, k: string) => (k === 'getScheduledConnectors' ? async () => ({ choices: [DRIVE], complete: true }) : (o as Record<string, unknown>)[k]) });
+    await openSection();
+    await click(button(t('scheduled.more')));
+    await click(button(t('scheduled.again')));
+    await click([...dialog()!.querySelectorAll('input[type="checkbox"]')].at(-1)!);
+    planTask.mockResolvedValue({ ok: true, card: card() });
+    await submit();
+    expect(planTask.mock.calls.at(-1)![1]).toMatchObject({ connectors: [DRIVE.id] });
+    expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('updates');
+    expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('reads');
   });
 });

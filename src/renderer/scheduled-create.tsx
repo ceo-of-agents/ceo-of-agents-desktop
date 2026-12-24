@@ -12,7 +12,7 @@ import { useDsAvatars } from './ds-avatar';
 import { valuesOf } from './ScheduleFields';
 import { actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
-import { blockedText, createOutcome, planErrorText, type Outcome } from './scheduled-create-logic';
+import { blockedText, createOutcome, placeValuesOf, planErrorText, type Outcome } from './scheduled-create-logic';
 import { planGroups } from './scheduled-detail-logic';
 import { ScheduledTrialResult } from './ScheduledTrialCard';
 import { planTrialProps, trialStateOf } from './scheduled-trial-logic';
@@ -219,10 +219,10 @@ export function useScheduledCreate() {
     openChange: (orgId: OrgId, key: number) => {
       const e = find(orgId, key);
       if (!e) return;
-      const { name, what, owner, schedule, reads = '', updates = '', onlyMe = false, connectors = [] } = e.card.input;
+      const { name, what, owner, schedule } = e.card.input;
       // What it knows is kept: without the org it stays without, with it by the person's choice it stays with it.
       const knows = e.card.scope.knows === 'instructions' ? ('instructions' as const) : e.chosen;
-      openForm({ orgId, place: e.place, start: { name, what, owner, time: valuesOf(schedule), reads, updates, onlyMe, connectors, ...(knows ? { knows } : {}) }, isNew: false, replaces: key });
+      openForm({ orgId, place: e.place, start: { name, what, owner, time: valuesOf(schedule), ...placeValuesOf(e.card.input), ...(knows ? { knows } : {}) }, isNew: false, replaces: key });
     },
     typed: (values: FormValues) => {
       if (form?.isNew) drafts.current.set(form.orgId, values);

@@ -5,27 +5,47 @@ import { byClaude, hasEnded, timeIsUp } from '../shared/scheduled-rules';
 import { whenText } from '../shared/scheduled-when';
 import { intlLocale, t } from '../shared/strings';
 
+/**
+ * Of a place a summary or a record did not state: `unsaid` until the person edits the field, then `edited`. Without it the
+ * form's own rule holds. "Not stated" is never turned into "nothing" by opening the form.
+ */
+export type PlaceSaid = 'unsaid' | 'edited';
+
 /** The fields of the form that say where a task reads and writes. */
 export interface PlaceValues {
   reads: string;
   updates: string;
   onlyMe: boolean;
   connectors: string[];
+  readsSaid?: PlaceSaid;
+  updatesSaid?: PlaceSaid;
 }
 
 /**
- * What the form sends of them. `updates` is always stated ('': it updates nothing). An empty `reads` with a connector is not
- * stated, so it counts as reading what others write. "Only I use it" goes only with a place it updates.
+ * What the form sends of them. An empty `updates` states that it updates nothing, unless it is still not stated and there
+ * is a connector it could write to. An empty `reads` with a connector is not stated, so it counts as reading what others
+ * write, unless the person left it empty in place of one that was not stated. "Only I use it" goes only with a place it updates.
  */
-export function placesOf({ reads, updates, onlyMe, connectors }: PlaceValues): ScheduledPlanPlaces {
+export function placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid }: PlaceValues): ScheduledPlanPlaces {
   const read = reads.trim();
   const written = updates.trim();
+  const noReads = !read && (readsSaid === 'unsaid' || (connectors.length > 0 && readsSaid !== 'edited'));
   return {
-    updates: written,
-    ...(!read && connectors.length ? {} : { reads: read }),
+    ...(!written && updatesSaid === 'unsaid' && connectors.length ? {} : { updates: written }),
+    ...(noReads ? {} : { reads: read }),
     ...(onlyMe && written ? { onlyMe: true } : {}),
     ...(connectors.length ? { connectors } : {}),
   };
+}
+
+/**
+ * The same fields, filled from the input of a summary. With no connector an empty `updates` says only that there is nothing
+ * to write to, so it is not stated once one is picked.
+ */
+export function placeValuesOf({ reads, updates, onlyMe = false, connectors = [] }: ScheduledPlanPlaces): PlaceValues {
+  const readsSaid: PlaceSaid | undefined = reads === undefined ? 'unsaid' : reads === '' && connectors.length ? 'edited' : undefined;
+  const unsaidUpdates = updates === undefined || (updates === '' && connectors.length === 0);
+  return { reads: reads ?? '', updates: updates ?? '', onlyMe, connectors, ...(readsSaid ? { readsSaid } : {}), ...(unsaidUpdates ? { updatesSaid: 'unsaid' as const } : {}) };
 }
 
 export const connectorStateText = (state: ScheduledConnectorState, owner: string): string => (state === 'notGiven' ? t('scheduled.connector.notGiven', { owner }) : t(`scheduled.connector.${state}`));
