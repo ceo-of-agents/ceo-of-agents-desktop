@@ -10,9 +10,13 @@ import { useDsAvatars } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { useLeavingRows } from './leaving-rows';
 import { useLooksContext } from './look-context';
-import { actionErrorText, alarmOf, DeleteTaskDialog, noticeText, problemActionLabel, problemNote, problemTitle, saysCheck, useScheduledActions } from './scheduled-actions';
+import { actionErrorText, alarmOf, DeleteTaskDialog, noticeText, problemActionLabel, problemNote, problemTitle, saysCheck, useScheduledActions, type TaskNotice } from './scheduled-actions';
 import { CLAUDE_AI_SCHEDULED_URL } from './ScheduledView';
 import { nameOf } from './scheduled-logic';
+
+/** A card's own words for a run not confirmed: it has no "Run now", and "Run again" is not on it while the attempt is open. */
+const cardNotice = (notice: TaskNotice): string =>
+  notice.kind === 'unconfirmed' && notice.run ? t('scheduled.wait.runUnconfirmed', { button: t('scheduled.checkOnClaude') }) : noticeText(notice);
 
 /** After a card turns to another problem of its task, its buttons ignore presses for this long: a double press is not a second answer. */
 export const SWITCH_GUARD_MS = 500;
@@ -91,7 +95,13 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
       onDeleted?.(name);
     },
     onRemoved: () => undefined,
+    words: cardNotice,
   });
+  useEffect(() => {
+    for (const p of problems) if (p.runAttempt === 'found') actions.runFound(p.taskId);
+    // When a reading brings a new list, not when a notice is set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [problems]);
 
   const items = useMemo(() => {
     const stay = [...kept].filter(([id]) => actions.alarms[id] && !problems.some((p) => p.taskId === id));
@@ -192,6 +202,7 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
       case 'delete':
         return [{ id: 'delete', label, busy, busyLabel: t('scheduled.delete.busy'), onClick: pressed(p, () => setDeleting(p)) }];
       case 'run':
+        if (p.runAttempt === 'open') return [];
         return [{ id: 'again', label, busy, onClick: pressed(p, () => void run(p, () => actions.run(task))) }];
     }
   };
@@ -215,7 +226,7 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     if (alarm) return actionErrorText(alarm.reason);
     // A save that failed again is what the card already says.
     if (p.notSaved) return t('scheduled.action.notSaved');
-    return notice ? noticeText(notice) : problemNote(p);
+    return notice ? cardNotice(notice) : problemNote(p);
   };
 
   const cards = rows.map(({ key, item: p, leaving }) => (

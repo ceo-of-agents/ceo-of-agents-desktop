@@ -2474,6 +2474,7 @@
   "scheduled.wait.switchedOn": "{name}: switched on again on Claude",
   "scheduled.wait.repeat": "It failed three times in a row. You can pause it while you look into it.",
   "scheduled.wait.open": "Open",
+  "scheduled.wait.runUnconfirmed": "This task may have started, but we could not confirm it. Choose “{button}” before you run it again.",
   "scheduled.wait.dismiss": "Dismiss",
   "scheduled.runs": "Runs",
   "scheduled.runs.incomplete": "This list may be missing some runs.",
