@@ -52,8 +52,28 @@ export async function remotes(hq: string, runner: Runner = run): Promise<string[
 /** The addresses of the remotes, for fetch and push. */
 export async function remoteUrls(hq: string, runner: Runner = run): Promise<string[]> {
   const r = await git(hq, ['remote', '-v'], runner);
-  if (r.code !== 0) return [];
-  return [...new Set(r.stdout.split('\n').flatMap((l) => /^\S+\t(.+) \((?:fetch|push)\)\s*$/.exec(l)?.[1] ?? []))];
+  return r.code === 0 ? urlsIn(r.stdout) : [];
+}
+
+const urlsIn = (listed: string): string[] => [...new Set(listed.split('\n').flatMap((l) => /^\S+\t(.+) \((?:fetch|push)\)\s*$/.exec(l)?.[1] ?? []))];
+
+/** As `remoteUrls`, telling a failure apart: null when the remotes cannot be read, none for a folder that is in no repository. */
+export async function readRemoteUrls(hq: string, runner: Runner = run): Promise<string[] | null> {
+  const r = await git(hq, ['remote', '-v'], runner);
+  if (r.code === 0 && !r.error) return urlsIn(r.stdout);
+  return inNoRepository(hq) ? [] : null;
+}
+
+/** Looked for on disk: git says it only in words. */
+function inNoRepository(folder: string): boolean {
+  try {
+    for (let dir = fs.realpathSync(folder); ; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(dir, '.git'))) return false;
+      if (dir === path.dirname(dir)) return true;
+    }
+  } catch {
+    return false;
+  }
 }
 
 export async function upstream(hq: string, runner: Runner = run): Promise<string | null> {

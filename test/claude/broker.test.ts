@@ -49,6 +49,25 @@ describe('handleMessage', () => {
   });
 });
 
+describe('the plan tool, server side', () => {
+  const fwd = async () => ({ behavior: 'allow' });
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_scheduled_task', arguments: { name: 'n' } } };
+
+  it('does not exist without the switch, and never goes the permission way', async () => {
+    let asked = 0;
+    const res = await handleMessage(call, async () => ({ behavior: String(asked++) }));
+    expect(res).toMatchObject({ error: { code: -32602 } });
+    expect(asked).toBe(0);
+  });
+
+  it('is an error when the app cannot be reached, without what was sent', async () => {
+    const res = await handleMessage(call, fwd, async () => {
+      throw new Error('SECRET-ARGS');
+    });
+    expect(res).toMatchObject({ result: { isError: true, content: [{ text: 'Could not reach the app. Nothing was created.' }] } });
+  });
+});
+
 describe('broker + MCP server', () => {
   let broker: PermissionBroker;
   let hq: string;
@@ -111,6 +130,73 @@ describe('broker + MCP server', () => {
     waiters.clear();
     await broker.stop();
     fs.rmSync(hq, { recursive: true, force: true });
+  });
+
+  describe('a chat of an org while creating a scheduled task is on', () => {
+    const connect = async (scheduledChat?: 'cos' | 'department') => {
+      config = JSON.parse(broker.register('cos', { serverScript: bundle, nodePath: process.execPath, cwd: hq, scheduledChat })).mcpServers.coa;
+      await startServer();
+    };
+    const create = { action: 'create', body: { name: 'n' } };
+
+    it.each([create, { action: 'delete' }, { action: 'Create' }, {}, { action: ['list'] }])('is denied %j at once, with no card', async (input) => {
+      await connect('cos');
+      const answer = await call('RemoteTrigger', input);
+      expect(answer).toMatchObject({ behavior: 'deny' });
+      expect(answer.message).toContain('mcp__coa__propose_scheduled_task');
+      expect(answer.message).toContain('Nothing was created');
+      expect(requests).toEqual([]);
+    });
+
+    it('sends a department chat to the chief of staff', async () => {
+      await connect('department');
+      const answer = await call('RemoteTrigger', create);
+      expect(answer.message).toContain("chief of staff's chat");
+      expect(answer.message).not.toContain('propose_scheduled_task');
+      expect(requests).toEqual([]);
+    });
+
+    it('is denied also when the same call is remembered as approved', async () => {
+      // No rule is ever proposed for it, so this memory is planted.
+      (broker as unknown as { approved: Map<string, unknown[]> }).approved.set(hq, [{ toolName: 'RemoteTrigger', input: create, rule: 'RemoteTrigger' }]);
+      await connect('cos');
+      expect((await call('RemoteTrigger', create)).behavior).toBe('deny');
+      expect(requests).toEqual([]);
+    });
+
+    it.each(['list', 'get', 'update', 'run', 'list_runs', 'get_run_log'])('still asks with the card for %s', async (action) => {
+      await connect('cos');
+      const asked = call('RemoteTrigger', { action });
+      const request = await nextRequest();
+      broker.respond(request.requestId, 'allow');
+      expect((await asked).behavior).toBe('allow');
+    });
+
+    it('still lets a deny rule win', async () => {
+      userDeny = ['RemoteTrigger'];
+      await connect('cos');
+      expect((await call('RemoteTrigger', create)).message).toContain('deny rule');
+    });
+
+    it('leaves other tools as they were', async () => {
+      await connect('cos');
+      const asked = call('Bash', { command: 'ls', action: 'create' });
+      broker.respond((await nextRequest()).requestId, 'allow');
+      expect((await asked).behavior).toBe('allow');
+    });
+
+    it('changes nothing with creating off: a create asks with the card', async () => {
+      await connect();
+      const asked = call('RemoteTrigger', create);
+      broker.respond((await nextRequest()).requestId, 'deny');
+      expect((await asked).behavior).toBe('deny');
+    });
+
+    it("leaves the app's own calls to their policy", async () => {
+      config = JSON.parse(broker.register('app', { serverScript: bundle, nodePath: process.execPath, cwd: hq, decide: () => 'allow' })).mcpServers.coa;
+      await startServer();
+      expect((await call('RemoteTrigger', create)).behavior).toBe('allow');
+    });
   });
 
   it('returns the MCP config', () => {
@@ -424,6 +510,73 @@ describe('broker + MCP server', () => {
     const req2 = await nextRequest();
     broker.respond(req2.requestId, 'allow');
     expect((await p2).behavior).toBe('allow');
+  });
+
+  describe('propose_scheduled_task', () => {
+    const PLAN = { name: 'Digest', instructions: 'Summarise.', schedule: { kind: 'daily', at: '09:00' } };
+    const listed = async () => ((await rpc('tools/list')) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
+    const propose = async () => ((await rpc('tools/call', { name: 'propose_scheduled_task', arguments: PLAN })) as { result?: { content: Array<{ text: string }>; isError?: boolean }; error?: unknown });
+    const got: unknown[] = [];
+    const register = (onPlan: (input: unknown) => Promise<{ ok: boolean; message: string }>) => {
+      got.length = 0;
+      config = JSON.parse(broker.register('cos', { serverScript: bundle, nodePath: process.execPath, cwd: hq, onPlan: (i) => (got.push(i), onPlan(i)) })).mcpServers.coa;
+    };
+    const shown = async () => ({ ok: true, message: 'Shown.' });
+
+    it('is absent from a thread with no handler, whose message is refused', async () => {
+      expect(config.env).not.toHaveProperty('COA_PLAN_TOOL');
+      await startServer();
+      expect(await listed()).toEqual(['permission_prompt']);
+      expect((await propose()).error).toBeDefined();
+      // A server given the switch by hand is still refused by the app.
+      proc.kill();
+      config.env.COA_PLAN_TOOL = '1';
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: 'This chat cannot prepare a scheduled task.' }] });
+      expect(requests).toHaveLength(0);
+    });
+
+    it('hands the plan to the handler and asks no permission; permission_prompt is as before', async () => {
+      register(shown);
+      expect(config.env.COA_PLAN_TOOL).toBe('1');
+      await startServer();
+      expect(await listed()).toEqual(['permission_prompt', 'propose_scheduled_task']);
+      const tool = ((await rpc('tools/list')) as { result: { tools: Array<{ inputSchema: { properties: Record<string, unknown>; required: string[] } }> } }).result.tools[1];
+      // Never that only the user uses a place, nor what the task knows.
+      expect(Object.keys(tool.inputSchema.properties)).toEqual(['name', 'instructions', 'schedule', 'in_charge', 'reads', 'updates', 'connectors']);
+      expect(tool.inputSchema.required).toEqual(['name', 'instructions', 'schedule']);
+      expect((await propose()).result).toEqual({ content: [{ type: 'text', text: 'Shown.' }] });
+      expect(got).toEqual([PLAN]);
+      expect(requests).toHaveLength(0);
+      expect(broker.pending('cos')).toHaveLength(0);
+      const p = call('Bash', { command: 'rm x' });
+      broker.respond((await nextRequest()).requestId, 'allow');
+      expect((await p).behavior).toBe('allow');
+    });
+
+    it('refuses an unknown token', async () => {
+      register(shown);
+      await startServer('not-a-token');
+      expect((await propose()).result).toMatchObject({ isError: true });
+      expect(got).toEqual([]);
+      expect(requests).toHaveLength(0);
+    });
+
+    it.each(['mcp__coa__propose_scheduled_task', 'mcp__coa', 'mcp__*', 'mcp__coa__*'])('is refused by the deny rule %s', async (rule) => {
+      register(shown);
+      userDeny = [rule];
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: `Blocked by the deny rule ${rule}.` }] });
+      expect(got).toEqual([]);
+    });
+
+    it('answers a handler that throws with a fixed sentence', async () => {
+      register(async () => {
+        throw new Error('SECRET');
+      });
+      await startServer();
+      expect((await propose()).result).toMatchObject({ isError: true, content: [{ text: 'The app could not prepare the task. Nothing was created.' }] });
+    });
   });
 
   it('denies an unknown token', async () => {

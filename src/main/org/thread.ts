@@ -35,6 +35,8 @@ interface QueueItem {
   entryId?: string;
   /** See `enqueueChecked`: asked right before the message is written. */
   prepare?: () => CheckedMessage | null;
+  /** See `enqueueChecked`. */
+  quiet?: boolean;
 }
 
 /** What a checked message says and shows, decided when it is about to be written. */
@@ -294,6 +296,18 @@ export class Thread {
     return this.unanswered.some((u) => u.item.tag === tag);
   }
 
+  /** The messages sent and not answered yet. */
+  get unansweredCount(): number {
+    return this.unanswered.length;
+  }
+
+  /** The next message from idle would start a continued session: recent messages of the chat would go before its text. */
+  get continuedDue(): boolean {
+    if (this.carriedRecent) return true;
+    if (!this.renewForSize && !this.sessionFull && !openFullStop(this.log.readAll())) return false;
+    return !(this.o.fresh && this.freshDue());
+  }
+
   /** True while a "!" command of this chat runs. */
   get commandRunning(): boolean {
     return this.commands.size > 0;
@@ -454,7 +468,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'appMessage' | 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -481,12 +495,15 @@ export class Thread {
    * A message that is only worth sending if something still holds when it goes out: `prepare` is asked right before it is
    * written to Claude Code (the process may have had to start first) and gives its text and entry, or null to drop it.
    * Its entry is added only then, so a dropped message leaves nothing in the chat.
+   *
+   * `quiet`: a message of the app's own that nobody typed. Its text goes exactly as given (no "!" output, no recent messages
+   * before it), it leaves no line unless it is written, and a failed turn of it offers nothing to send again.
    */
-  enqueueChecked(tag: string, prepare: () => CheckedMessage | null): void {
+  enqueueChecked(tag: string, prepare: () => CheckedMessage | null, { quiet }: { quiet?: boolean } = {}): void {
     if (this.disposed) return;
     const renewal = this.decideFresh();
-    const recent = renewal.recent ?? this.takeCarried();
-    this.unanswered.push({ item: { text: '', kind: 'user', tag, prepare, ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null });
+    const recent = quiet ? undefined : (renewal.recent ?? this.takeCarried());
+    this.unanswered.push({ item: { text: '', kind: 'user', tag, prepare, ...(quiet ? { quiet } : {}), ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null });
     this.emitState();
     void this.flush();
   }
@@ -504,12 +521,15 @@ export class Thread {
     const now = item.prepare();
     if (!now) return false;
     item.prepare = undefined;
-    const shown = this.append(now.display.kind, now.display.author, now.display.text);
+    const shown = this.append(now.display.kind, now.display.author, now.display.text, item.quiet ? { appMessage: true } : undefined);
     item.text = now.display.text;
     item.wire = now.wire;
     item.entryId = shown.id;
-    entry.entryId = shown.id;
-    entry.shownText = now.display.text;
+    // Only what the user sent can be withdrawn and go back into the composer.
+    if (now.display.kind === 'user') {
+      entry.entryId = shown.id;
+      entry.shownText = now.display.text;
+    }
     return true;
   }
 
@@ -719,8 +739,9 @@ export class Thread {
     if (reason) {
       const dropped = this.unanswered.filter((u) => u.uuid === null);
       for (const d of dropped) this.dropUnsent(d);
-      for (const d of dropped) this.show(d);
-      this.append('error', '', reason);
+      const shown = dropped.filter((d) => !d.item.quiet);
+      for (const d of shown) this.show(d);
+      if (shown.length || !dropped.length) this.append('error', '', reason);
       if (dropped.length) this.emitState();
       for (const d of dropped) if (d.item.tag) this.notifyNotStarted(d.item, reason);
       return true;
@@ -768,9 +789,9 @@ export class Thread {
       if (this.disposed) return false;
       this.context.unshift(...context);
       this.dropUnsent(entry);
-      this.show(entry);
+      if (!next.quiet) this.show(entry);
       const msg = String((e as Error).message || e);
-      this.append('error', '', msg);
+      this.append('error', '', msg, next.quiet ? { noRetry: true } : undefined);
       this.emitState();
       if (next.tag) this.notifyNotStarted(next, msg);
       return true;
@@ -785,8 +806,8 @@ export class Thread {
     if (!live) {
       this.context.unshift(...context);
       this.dropUnsent(entry);
-      this.show(entry);
-      this.append('error', '', t('thread.processExited'));
+      if (!next.quiet) this.show(entry);
+      this.append('error', '', t('thread.processExited'), next.quiet ? { noRetry: true } : undefined);
       this.emitState();
       return true;
     }
@@ -795,8 +816,11 @@ export class Thread {
         this.discard(entry);
         return true;
       }
-      addContext();
-      addRecent();
+      if (next.quiet) entry.base = next.wire;
+      else {
+        addContext();
+        addRecent();
+      }
     }
     this.writing = true;
     try {
@@ -1079,10 +1103,11 @@ export class Thread {
 
   /**
    * The error entry of a failed turn (not a full context). `fallback`: the words when the failure has none.
-   * `ownTurn`: see `ThreadEntry.ownTurn`.
+   * `ownTurn`: see `ThreadEntry.ownTurn`. `quiet`: the turn answered only messages of the app's own, so there is nothing to
+   * send again: "Try again" would send the user's earlier message.
    */
-  private appendFailure(r: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'needsUpdate' | 'noRetry' | 'fromStderr'>, fallback: string, ownTurn?: true): void {
-    const own = ownTurn ? { ownTurn } : {};
+  private appendFailure(r: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'needsUpdate' | 'noRetry' | 'fromStderr'>, fallback: string, ownTurn?: true, quiet?: boolean): void {
+    const own = { ...(ownTurn ? { ownTurn } : {}), ...(quiet ? { noRetry: true as const } : {}) };
     if (r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()), own);
@@ -1094,7 +1119,7 @@ export class Thread {
     const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || fallback;
     const model = this.resolvedModel ? modelLabel(this.resolvedModel) : null;
     const update = r.needsUpdate && { model: model ?? t('model.thisModel'), ...r.needsUpdate };
-    this.append('error', '', update ? modelNeedsUpdateText(model, update.required) : msg, { ...(r.noRetry ? { noRetry: true } : {}), ...(update ? { modelUpdate: update } : {}), ...own });
+    this.append('error', '', update ? modelNeedsUpdateText(model, update.required) : msg, { ...(r.noRetry ? { noRetry: true } : {}), ...(update && !quiet ? { modelUpdate: update } : {}), ...own });
   }
 
   /** The first text after the last step ends it, when no tool result said so before. */
@@ -1168,13 +1193,13 @@ export class Thread {
     if (!r.isError) this.sessionFull = false;
     if (contextFull) {
       // The request to send again: the last shown message of this turn. A hand-over has its own way back.
-      const last = [...answered].reverse().find((u) => u.item.entryId && u.item.tag !== 'handover');
+      const last = [...answered].reverse().find((u) => u.item.entryId && u.item.tag !== 'handover' && !u.item.quiet);
       this.appendContextFull(contextFull, last ? { of: last.item.entryId as string, wire: last.base ?? last.item.wire ?? last.item.text, ...(last.item.tag ? { tag: last.item.tag } : {}) } : undefined);
     } else if (interrupted) {
       // The system line says it, no error plate.
       this.interruptedAt = null;
     } else if (r.isError) {
-      this.appendFailure(r, lastLine(s.lastStderr) || t('thread.processExited'));
+      this.appendFailure(r, lastLine(s.lastStderr) || t('thread.processExited'), undefined, answered.every((u) => u.item.quiet));
     } else if (!r.text) {
       this.append('system', '', t('thread.noReply'));
     } else if (r.actionsNotRun) {

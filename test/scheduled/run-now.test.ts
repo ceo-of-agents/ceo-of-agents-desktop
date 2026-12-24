@@ -15,6 +15,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import { laterRunsMissing } from '../../src/renderer/scheduled-logic';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const DEPTS = [{ id: 'mkt', agent: 'mia' }];
@@ -48,7 +49,7 @@ const ATTEMPT = { id: 'a', slug: 'task-a', owner: 'mkt', account: fingerprint('a
 const did = () => readActions(actionsFile(data, 'ACME')).get('a');
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -70,7 +71,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     now: () => time,
     wait: (ms) => Promise.resolve(void waits.push(ms)),
     ...over,
-  });
+  }));
 }
 
 /** The task added through the app: a record and an approval. */
@@ -104,6 +105,7 @@ beforeEach(async () => {
   on({});
 });
 afterEach(async () => {
+  await allIdle();
   await broker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -356,6 +358,55 @@ describe('rule 5: a later reading', () => {
     later(1_000);
     await service.openOrg('ACME');
     expect(did()).toBeUndefined();
+  });
+});
+
+describe('a press made while the screen says that pressing only checks', () => {
+  const onlyCheck = (service: ScheduledTasks) => service.run('ACME', { id: 'a', onlyCheck: true });
+  /** A run that was not confirmed. */
+  const unconfirmed = async () => {
+    const service = await added();
+    on({ run: { never: true } });
+    expect(await run(service)).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    on({});
+    fs.rmSync(callLog);
+    return service;
+  };
+  const shows = () => change({ last_run: { started_at: '2027-03-01T10:00:05Z', status: 'succeeded' } });
+  const sent = () => actions().filter((a) => a === 'run').length;
+
+  it('sends nothing once another reading has found the run; the task says it was found', async () => {
+    const service = await unconfirmed();
+    expect(row(service).runAttempt).toBe('open');
+    shows();
+    later(60_000);
+    await service.openOrg('ACME');
+    expect(row(service).runAttempt).toBe('found');
+    for (const press of [service, make()]) expect(await onlyCheck(press)).toMatchObject({ ok: true });
+    later(RUN_PENDING_MS);
+    expect(await onlyCheck(service)).toMatchObject({ ok: true });
+    expect(sent()).toBe(0);
+  });
+
+  it('without that the next press is a normal one, and it forgets the found run', async () => {
+    const service = await unconfirmed();
+    shows();
+    await service.openOrg('ACME');
+    on({ run: { never: true } });
+    expect(await run(service)).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    expect(sent()).toBe(1);
+    expect(row(service).runAttempt).toBe('open');
+  });
+
+  it('does not block a new request for ever: 10 minutes on with nothing found, it sends', async () => {
+    const service = await unconfirmed();
+    later(RUN_PENDING_MS);
+    expect(row(service).runAttempt).toBeUndefined();
+    await service.openOrg('ACME');
+    expect(row(service).runAttempt).toBeUndefined();
+    fs.rmSync(callLog);
+    expect(await onlyCheck(service)).toMatchObject({ ok: true });
+    expect(sent()).toBe(1);
   });
 });
 

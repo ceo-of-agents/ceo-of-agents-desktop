@@ -18,7 +18,7 @@ describe('parseList', () => {
   });
 
   it('reads an empty list as empty, and anything unreadable as a failure', () => {
-    expect(list('{"data":[]}')).toEqual({ tasks: [], unreadable: 0, more: false });
+    expect(list('{"data":[]}')).toEqual({ tasks: [], settings: new Map(), connections: new Map(), unreadable: 0, more: false });
     for (const raw of ['', 'done', 'HTTP 200\n', '{"data":', '{"data":[{"id":"a"}', 'Here: {"data":[]}', '{"items":[]}', '{"error":{"type":"x"}}', 'HTTP 500\n{"data":[]}', '"text"', '[{"name":"no id"}]']) {
       expect(parseList(raw), raw).toEqual({ ok: false, reason: 'badOutput' });
     }
@@ -111,6 +111,44 @@ describe('parseTask', () => {
     const p = parseTask(JSON.stringify({ ...whole, run_once_at: 'soon', last_run: { started_at: 'yesterday', status: 'x', url: 'https://claude.ai.example.org/s' } }), 'trig_once');
     expect(p.ok && p.value.lastRun).toEqual({ startedAt: undefined, finishedAt: undefined, status: 'x', url: undefined });
     expect(p.ok && p.value.once).toBeUndefined();
+  });
+
+  const facts = (more: object) => {
+    const p = parseTask(JSON.stringify({ id: 'trig_a', ...more }), 'trig_a');
+    if (!p.ok) throw new Error(p.reason);
+    return p.value;
+  };
+  const withSources = (sources: unknown) => facts({ job_config: { ccr: { session_context: { sources } } } });
+  const url = 'https://github.com/example/notes.git';
+
+  it.each([
+    ['absent', undefined, undefined],
+    ['null', null, undefined],
+    ['an empty list', [], []],
+    ['a repository', [{ git_repository: { url } }], ['example/notes']],
+    ['entries with no readable address', [{}, 'x', { git_repository: {} }, { git_repository: { url: 7 } }, { git_repository: { url: '' } }, { git_repository: { url: '  ' } }, { git_repository: { url } }], ['', '', '', '', '', '', 'example/notes']],
+    ['an object', {}, ['']],
+    ['a text', url, ['']],
+  ])('reads sources that are %s, dropping none', (_name, sources, expected) => {
+    expect(withSources(sources).repositories).toEqual(expected);
+  });
+
+  const calendar = [{ name: 'Calendar', url: 'https://mcp.example.com/sse' }];
+  const mail = [{ name: 'Mail', url: 'https://mail.example.com/sse' }];
+
+  it.each([
+    ['the first is empty and the second is not', [], calendar, ['Calendar'], calendar],
+    ['both hold some', mail, calendar, ['Mail', 'Calendar'], [...mail, ...calendar]],
+    ['both hold the same', mail, mail, ['Mail'], mail],
+    ['only the second is a list', 'x', calendar, ['Calendar'], calendar],
+    ['the first is empty and the second absent', [], undefined, [], undefined],
+    ['the first is absent and the second empty', undefined, [], [], undefined],
+    ['neither is a list', 'x', undefined, undefined, undefined],
+  ])('takes the connectors and their fingerprint from one place when %s', (_name, top, inner, names, hashed) => {
+    const read = facts({ mcp_connections: top, job_config: { ccr: { mcp_connections: inner } } });
+    expect(read.connectors).toEqual(names);
+    expect(read.connectorsHash).toBe(hashed && facts({ mcp_connections: hashed }).connectorsHash);
+    expect(read.connectorsHash !== undefined).toBe(hashed !== undefined);
   });
 
   it('refuses an answer about another task', () => {

@@ -214,6 +214,13 @@ describe('answeredMessages', () => {
     expect(answeredMessages(entries).get('a1')?.map((q) => ({ id: q.id, n: q.n }))).toEqual([{ id: 'u1', n: 1 }, { id: 'u2', n: 3 }]);
   });
 
+  it('numbers the app\'s own messages (appMessage) and counts them as in between', () => {
+    const app = e('app', 'system', { appMessage: true });
+    expect(answeredMessages([app, e('u1', 'user'), e('x', 'assistant'), e('a1', 'assistant', { answers: ['app', 'u1'] })]).get('a1')).toMatchObject([{ id: 'u1', n: 2 }]);
+    expect(answeredMessages([e('u1', 'user'), app, e('a1', 'assistant', { answers: ['u1'] })]).get('a1')).toMatchObject([{ id: 'u1', n: 1 }]);
+    expect(answeredMessages([app, e('a1', 'assistant', { answers: ['app'] })]).size).toBe(0);
+  });
+
   it('leaves the quote out when the reply follows its only message', () => {
     expect(answeredMessages([e('u1', 'user'), e('a1', 'assistant', { answers: ['u1'] })]).size).toBe(0);
   });

@@ -24,6 +24,11 @@ export interface ActionHost {
   /** The org's kept rows of this account. */
   rows(orgId: string, context: Context, email: string): Map<string, StoredTask>;
   listed(): Iterable<ScheduledTaskSummary>;
+  /**
+   * Why the org's repository may not be given any more: `changed`, the approved one is not the org's one now; `orgNotChosen`,
+   * the choice to share it no longer holds. Null when it may, and with creating off.
+   */
+  orgHeld(orgId: string, repositories: string[], mark: string): Promise<'changed' | 'orgNotChosen' | null>;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   update(orgId: string, id: string, body: UpdateBody): Promise<RunResult>;
   run(orgId: string, id: string): Promise<RunResult>;
@@ -123,6 +128,17 @@ async function change(h: ActionHost, t: Target, before: ScheduledTask | null, bo
 /** Why the task cannot be started again or moved. */
 const refused = (task: ScheduledTask, now: Date): ScheduledActionError | null => (byClaude(task) ? 'builtIn' : hasEnded(task, now) ? 'ended' : null);
 
+/** A task approved with the org's repository is started only while the choice to give it holds. */
+async function orgRefusal(h: ActionHost, t: Target): Promise<ScheduledActionError | null> {
+  const repositories = t.context.approvals.get(t.id)?.repositories;
+  if (t.record?.knows !== 'org' || !repositories?.length) return null;
+  const why = await h.orgHeld(t.orgId, repositories, t.mark);
+  if (why) return why;
+  // Asking took time.
+  if (!(await h.stillSame(t.account))) return 'account';
+  return h.org(t.orgId)?.closed ? 'closedOrg' : null;
+}
+
 export async function pause(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
@@ -149,6 +165,8 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   if (timeIsUp(before.task, h.now())) return fail('past', t.row);
   const { matches } = compare(t.context.approvals.get(id), t.record, before.row, { now: null, approved: null }, t.context.actions.get(id)?.time);
   if (matches !== true) return fail(matches === false ? 'changed' : 'notComparable', t.row);
+  const shared = await orgRefusal(h, t);
+  if (shared) return fail(shared, t.row);
   const { after, alarm } = await change(h, t, before.task, { enabled: true });
   if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
   if (after.task.enabled !== true) return alarmed(fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row), alarm);
@@ -251,26 +269,33 @@ async function seenRun(h: ActionHost, t: Target, attempt: RunAttempt): Promise<S
   if (!after.task) return after.reason === 'account' ? fail('account', t.row) : null;
   const started = startedBy(after.task.lastRun, attempt);
   if (started === undefined) return null;
-  note(t, { run: undefined, ran: started });
+  // Said by this press itself: nothing on screen says it is unconfirmed.
+  note(t, { run: undefined, runFound: undefined, ran: started });
   return done(t.row, true);
 }
 
 /**
  * "Run now". At most one `run` per press, never sent again by the app: the attempt is written down before the call, and
  * while it is young and unexplained a new press only reads. The outcome comes from reading back, not from the answer.
+ * `onlyCheck`: pressed while the screen said the run is not confirmed; when a reading has found it since, nothing is sent.
  */
-export async function run(h: ActionHost, orgId: string, id: string, seenRunning?: string): Promise<ScheduledActionResult> {
+export async function run(h: ActionHost, orgId: string, id: string, seenRunning?: string, onlyCheck?: true): Promise<ScheduledActionResult> {
   if (h.org(orgId)?.closed) return fail('closedOrg');
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
-  const earlier = t.context.actions.get(id)?.run;
+  const kept = t.context.actions.get(id);
+  if (kept?.runFound) {
+    if (onlyCheck) return done(t.row, true);
+    note(t, { runFound: undefined });
+  }
+  const earlier = kept?.run;
   const pending = !!earlier && attemptPending(earlier, h.now());
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : pending ? 'unconfirmed' : 'readFailed', t.row);
   // An earlier attempt of any age that this reading explains: that is the run, nothing more is sent.
   const explained = earlier && startedBy(before.task.lastRun, earlier);
   if (explained !== undefined) {
-    note(t, { run: undefined, ran: explained });
+    note(t, { run: undefined, runFound: true, ran: explained });
     return done(t.row, true);
   }
   if (pending) return fail('unconfirmed', t.row);
@@ -281,6 +306,8 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
   if (outcomeOf(newest?.status) === 'running' && (newest?.startedAt === undefined || newest.startedAt !== seenRunning)) {
     return { ok: false, reason: 'running', running: true, inProgress: { ...(newest?.startedAt === undefined ? {} : { startedAt: newest.startedAt }), readAt: before.row.readAt } };
   }
+  const shared = await orgRefusal(h, t);
+  if (shared) return fail(shared, t.row);
   const known = before.row.runs?.[0]?.startedAt ?? newest?.startedAt;
   const attempt: RunAttempt = { at: h.now().toISOString(), ...(known === undefined ? {} : { before: known }) };
   if (!note(t, { run: attempt })) return fail('writeFailed', t.row);

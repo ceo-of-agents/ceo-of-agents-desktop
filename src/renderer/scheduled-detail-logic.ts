@@ -2,20 +2,25 @@
 // What is set on Claude is said only when it was read back; what the task is asked to do comes from the org's record.
 import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
+import { REMOVED_TOOLS, type ScheduledPlanCard } from '../shared/scheduled-plan';
+import { connectorStateText } from './scheduled-create-logic';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
-import { intlLocale, t } from '../shared/strings';
-import { wordsOf } from './scheduled-logic';
+import type { HeldReport, RunReport } from '../shared/scheduled-report';
+import { intlLocale, t, tn } from '../shared/strings';
+import { reportMark, wordsOf, type ResultMark } from './scheduled-logic';
 
 export interface RunLine {
   id: string;
   when: string;
-  tone: 'failed' | 'stopped' | 'unknown';
+  tone: ResultMark['tone'];
   label: string;
   /** Set for a run that is not confirmed: it says so and sends to Claude. */
   note?: string;
   /** Claude's page of the run. */
   url?: string;
+  /** What its final message gave: the run's own text. */
+  held?: HeldReport;
 }
 
 /** Day and time, with the year when it is not this one. */
@@ -45,25 +50,29 @@ const unconfirmed = (id: string, at: Date, now: Date, locale: string): RunLine =
 
 function runLine(run: ScheduledRun, readAt: string | null, now: Date, locale: string): RunLine {
   const at = new Date(time(run.startedAt));
-  const id = run.startedAt!;
+  const id = run.session ?? run.startedAt!;
   const line = (tone: RunLine['tone'], label: string): RunLine => {
     const url = claudeLink(run.url);
-    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}) };
+    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}), ...(run.report ? { held: run.report.held } : {}) };
   };
+  // A run that has a session exists: only its state is not known.
+  const unsaid = () => (run.session === undefined ? unconfirmed(id, at, now, locale) : line('unknown', t('scheduled.connector.unknown')));
   switch (outcomeOf(run.status)) {
-    case 'finished':
-      return line('unknown', t('scheduled.result.finished'));
+    case 'finished': {
+      const mark = run.report?.word ? reportMark(run.report.word) : null;
+      return mark ? line(mark.tone, mark.text) : line('unknown', t('scheduled.result.finished'));
+    }
     case 'failed':
       return line('failed', t('scheduled.result.failed'));
     case 'stopped':
       return line('stopped', t('scheduled.result.stopped'));
     case 'running': {
-      if (readAt === null) return unconfirmed(id, at, now, locale);
+      if (readAt === null) return unsaid();
       const read = new Date(readAt);
       return line('unknown', t('scheduled.result.wasRunning', { time: sameDay(read, now) ? formatTime(read, locale) : dayTime(read, now, locale) }));
     }
     default:
-      return unconfirmed(id, at, now, locale);
+      return unsaid();
   }
 }
 
@@ -77,6 +86,41 @@ export function runLines({ task, runs }: ScheduledTaskView, now: Date, locale: s
   return missed === undefined ? [] : [unconfirmed(missed, new Date(time(missed)), now, locale)];
 }
 
+// ---------- what a run reported ----------
+
+/** A date, or a date and time, as the report writes it. With no zone it is read as local. */
+function reportDate(text: string, now: Date, locale: string): string {
+  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+  if (day) return formatDate(new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])), locale);
+  const at = new Date(text);
+  // The format lets through seconds and zones no clock has: those are shown as written.
+  return Number.isNaN(at.getTime()) ? text : dayTime(at, now, locale);
+}
+
+export interface ReportedSection {
+  id: 'read' | 'changed' | 'left' | 'unsure' | 'asks';
+  label: string;
+  items: { id: string; text: string }[];
+  emptyLabel?: string;
+}
+
+/** The counts and lines of a report, all plain text: the place changed is written out, never a link. */
+export function reportSections(report: RunReport, now: Date, locale: string = intlLocale()): ReportedSection[] {
+  const section = (id: ReportedSection['id'], label: string, ...texts: (string | null)[]): ReportedSection => ({
+    id,
+    label,
+    items: texts.filter((x): x is string => x !== null).map((text, i) => ({ id: String(i), text })),
+  });
+  const { read, period, changed, skipped, unsure, where, proposes } = report;
+  return [
+    section('read', t('scheduled.runs.read'), tn('scheduled.report.readFrom', read, { from: reportDate(period.from, now, locale), to: reportDate(period.to, now, locale) })),
+    ...(changed > 0 ? [section('changed', t('scheduled.runs.changed'), tn('scheduled.report.changes', changed), where)] : []),
+    ...(skipped > 0 ? [section('left', t('scheduled.runs.left'), tn('scheduled.report.items', skipped))] : []),
+    { ...section('unsure', t('scheduled.runs.unsure'), unsure > 0 ? tn('scheduled.report.items', unsure) : null), emptyLabel: t('scheduled.nothing') },
+    ...(proposes === null ? [] : [section('asks', t('scheduled.report.asks'), proposes)]),
+  ];
+}
+
 // ---------- what it does ----------
 
 export interface Row {
@@ -87,6 +131,7 @@ export interface Row {
   /** A line with the warning mark. */
   warning?: string;
   lines?: { id: string; text: string; state: string }[];
+  action?: { label: string; accessibleName?: string; onClick(): void };
 }
 export interface Group {
   id: 'set' | 'asked';
@@ -115,7 +160,7 @@ function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Ro
 }
 
 export function whatGroups(detail: ScheduledTaskView, account: string | null, now: Date, locale: string = intlLocale()): Group[] {
-  const { task, matches, stated, approvedAccount } = detail;
+  const { task, matches, stated, approvedAccount, orgRepo } = detail;
   const read = task.readAt !== null;
   const connectors = read ? task.connectors : undefined;
   // The read did not say: it may have some.
@@ -126,7 +171,9 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
   const setNotes: string[] = [];
   if (read) {
     set.push({ id: 'runsOn', label: t('scheduled.plan.runsOn'), value: t('scheduled.plan.runsOnClaude') });
-    if (matches === true && task.repositories?.length === 0) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsInstructions') });
+    // Main says when its one repository is the org's: it is never guessed here.
+    if (orgRepo) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsOrg'), detail: t('scheduled.plan.knowsAsOf'), ...(mayUseConnectors ? { warning: t('scheduled.plan.knowsSharedWarn') } : {}) });
+    else if (matches === true && task.repositories?.length === 0) set.push({ id: 'knows', label: t('scheduled.plan.knows'), value: t('scheduled.plan.knowsInstructions') });
     if (task.repositories?.length) set.push({ id: 'repositories', label: t('scheduled.diff.repositories'), value: task.repositories.map((name) => name || unknown) });
     set.push(whenRow(task, now, locale));
     // Only "none" is proved to hold on Claude; a list of connectors goes with what it is asked.
@@ -148,11 +195,98 @@ export function whatGroups(detail: ScheduledTaskView, account: string | null, no
     const value = stated[key];
     if (value !== undefined) asked.push({ id: key, label: t(label), value });
   }
-  const askedNotes = [t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), t(task.repositories?.length ? 'scheduled.plan.repoRules' : 'scheduled.plan.onlyThese')];
+  const askedNotes = [
+    t(mayUseConnectors ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'),
+    ...(orgRepo ? [t('scheduled.plan.askedNoteOrg'), t('scheduled.plan.orgRules')] : [t(task.repositories?.length ? 'scheduled.plan.repoRules' : 'scheduled.plan.onlyThese')]),
+  ];
 
   return [
     ...(set.length > 0 ? [{ id: 'set' as const, title: t('scheduled.plan.onClaude'), items: set, notes: setNotes }] : []),
     { id: 'asked', title: t('scheduled.plan.asked'), items: asked, notes: askedNotes },
+  ];
+}
+
+interface PlanRows {
+  /** The name of the one in charge. */
+  owner?: string;
+  /** Makes a summary with the other value of what it knows; none: no link. */
+  onChangeKnows?(): void;
+}
+
+/**
+ * The rows of a task that is not created yet, all from the card main made: what is set on Claude, then what it is asked to
+ * do. The row `text` is shown whole, line breaks kept.
+ */
+export function planGroups(card: ScheduledPlanCard, now: Date, locale: string = intlLocale(), { owner = '', onChangeKnows }: PlanRows = {}): Group[] {
+  const { input, scope, stated, account } = card;
+  const task = { ...card.task, owner: input.owner, readAt: now.toISOString() };
+  const org = scope.knows === 'org';
+  const connectors = scope.connectors;
+  const unknown = t('scheduled.connector.unknown');
+  // Others write what it reads and see what it writes.
+  const mixes = scope.shared && scope.readsOthers;
+
+  const knows: Row = {
+    id: 'knows',
+    label: t('scheduled.plan.knows'),
+    ...(org
+      ? { value: t('scheduled.plan.knowsOrg'), detail: t('scheduled.plan.knowsAsOf'), ...(mixes ? { warning: t('scheduled.plan.knowsSharedWarn') } : {}) }
+      : { value: t('scheduled.plan.knowsInstructions'), ...(mixes ? { detail: t('scheduled.plan.knowsShared') } : {}) }),
+    ...(onChangeKnows ? { action: { label: t('scheduled.plan.knowsChange'), accessibleName: t('scheduled.plan.knowsChangeName'), onClick: onChangeKnows } } : {}),
+  };
+  const uses: Row = {
+    id: 'uses',
+    label: t('scheduled.plan.uses'),
+    ...(connectors.length
+      ? {
+          lines: connectors.map((c) => ({ id: c.id, text: c.name, state: connectorStateText(c.state, owner) })),
+          ...(connectors.some((c) => c.state === 'unknown') ? { warning: t('scheduled.connector.unknownWarn') } : {}),
+        }
+      : { value: t('scheduled.plan.usesNone') }),
+  };
+  const set: Row[] = [
+    { id: 'runsOn', label: t('scheduled.plan.runsOn'), value: t('scheduled.plan.runsOnClaude') },
+    knows,
+    ...(task.repositories?.length ? [{ id: 'repositories', label: t('scheduled.diff.repositories'), value: task.repositories.map((name) => name || unknown) }] : []),
+    whenRow(task, now, locale),
+    uses,
+    // Said only when the request itself removes every one of them.
+    ...(Object.values(REMOVED_TOOLS).flat().every((tool) => task.blockedTools?.includes(tool)) ? [{ id: 'tools', label: t('scheduled.diff.tools'), value: t('scheduled.diff.toolsOff') }] : []),
+    ...(account ? [{ id: 'account', label: t('scheduled.plan.account'), value: account }] : []),
+  ];
+
+  /** Not stated, with a connector, is not known; with none there is nothing to say. */
+  const place = (id: 'reads' | 'updates', value: string | undefined, nothing?: string): Row[] => {
+    const said = value === undefined ? (connectors.length ? unknown : undefined) : value || nothing;
+    return said === undefined ? [] : [{ id, label: t(`scheduled.plan.${id}`), value: said }];
+  };
+  const asked: Row[] = [
+    // Slot (c), the report: a row of this group.
+    { id: 'text', label: t('scheduled.create.text'), value: input.what },
+    ...place('reads', input.reads),
+    ...place('updates', input.updates, t('scheduled.plan.noUpdate')),
+    { id: 'never', label: t('scheduled.plan.never'), value: stated.never },
+    { id: 'ifUnsure', label: t('scheduled.plan.unsure'), value: stated.ifUnsure },
+  ];
+
+  return [
+    {
+      id: 'set',
+      title: t('scheduled.plan.onClaude'),
+      items: set,
+      notes: [
+        ...(connectors.length || org ? [t('scheduled.plan.actsAsYou')] : []),
+        ...(connectors.length ? [t('scheduled.plan.othersData')] : []),
+        ...(card.like === undefined ? [] : [t('scheduled.create.like', { like: card.like })]),
+      ],
+    },
+    {
+      id: 'asked',
+      title: t('scheduled.plan.asked'),
+      items: asked,
+      // With a connector, that the others are closed is not proved.
+      notes: [t(connectors.length ? 'scheduled.plan.askedNoteAlt' : 'scheduled.plan.askedNote'), ...(org ? [t('scheduled.plan.askedNoteOrg'), t('scheduled.plan.orgRules')] : [t('scheduled.plan.onlyThese')])],
+    },
   ];
 }
 
@@ -165,7 +299,7 @@ export function approvedText(day: string | undefined, locale: string = intlLocal
 // ---------- what changed ----------
 
 export interface ChangeRow {
-  id: 'instructions' | 'when' | 'connectors' | 'repositories';
+  id: 'instructions' | 'when' | 'connectors' | 'repositories' | 'tools';
   label: string;
   now: string | string[];
   approved: string | string[];
@@ -202,8 +336,9 @@ export function changeRows(change: ScheduledChange, now: Date, locale: string = 
     rows.push({ id: 'connectors', label: t('scheduled.plan.uses'), now: list(change.connectors.now), approved: list(change.connectors.approved), ...(change.connectors.address ? { detail: t('scheduled.diff.address') } : {}) });
   }
   if (change.repositories) {
-    const list = (names: string[]) => (names.length > 0 ? names : t('scheduled.diff.none'));
+    const list = (names: string[]) => (names.length > 0 ? names.map((n) => n || t('scheduled.connector.unknown')) : t('scheduled.diff.none'));
     rows.push({ id: 'repositories', label: t('scheduled.diff.repositories'), now: list(change.repositories.now), approved: list(change.repositories.approved) });
   }
+  if (change.tools) rows.push({ id: 'tools', label: t('scheduled.diff.tools'), now: t('scheduled.diff.toolsOpen'), approved: t('scheduled.diff.toolsOff') });
   return rows;
 }
