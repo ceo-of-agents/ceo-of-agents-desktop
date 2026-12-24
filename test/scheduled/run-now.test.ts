@@ -359,6 +359,55 @@ describe('rule 5: a later reading', () => {
   });
 });
 
+describe('a press made while the screen says that pressing only checks', () => {
+  const onlyCheck = (service: ScheduledTasks) => service.run('ACME', { id: 'a', onlyCheck: true });
+  /** A run that was not confirmed. */
+  const unconfirmed = async () => {
+    const service = await added();
+    on({ run: { never: true } });
+    expect(await run(service)).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    on({});
+    fs.rmSync(callLog);
+    return service;
+  };
+  const shows = () => change({ last_run: { started_at: '2027-03-01T10:00:05Z', status: 'succeeded' } });
+  const sent = () => actions().filter((a) => a === 'run').length;
+
+  it('sends nothing once another reading has found the run; the task says it was found', async () => {
+    const service = await unconfirmed();
+    expect(row(service).runAttempt).toBe('open');
+    shows();
+    later(60_000);
+    await service.openOrg('ACME');
+    expect(row(service).runAttempt).toBe('found');
+    for (const press of [service, make()]) expect(await onlyCheck(press)).toMatchObject({ ok: true });
+    later(RUN_PENDING_MS);
+    expect(await onlyCheck(service)).toMatchObject({ ok: true });
+    expect(sent()).toBe(0);
+  });
+
+  it('without that the next press is a normal one, and it forgets the found run', async () => {
+    const service = await unconfirmed();
+    shows();
+    await service.openOrg('ACME');
+    on({ run: { never: true } });
+    expect(await run(service)).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    expect(sent()).toBe(1);
+    expect(row(service).runAttempt).toBe('open');
+  });
+
+  it('does not block a new request for ever: 10 minutes on with nothing found, it sends', async () => {
+    const service = await unconfirmed();
+    later(RUN_PENDING_MS);
+    expect(row(service).runAttempt).toBeUndefined();
+    await service.openOrg('ACME');
+    expect(row(service).runAttempt).toBeUndefined();
+    fs.rmSync(callLog);
+    expect(await onlyCheck(service)).toMatchObject({ ok: true });
+    expect(sent()).toBe(1);
+  });
+});
+
 describe('rule 6: a run in progress', () => {
   const inProgress = () => added(task({ last_run: ran(1, 'running') }));
 
