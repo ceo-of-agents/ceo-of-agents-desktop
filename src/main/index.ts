@@ -214,7 +214,7 @@ async function main(): Promise<void> {
   orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
   // The first automatic check, once the first requirements check has ended.
   void orgsReady.then(() => updater.start(), () => undefined);
-  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir });
+  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
 
   win = new BrowserWindow({
     width: 1280,
@@ -241,6 +241,7 @@ async function main(): Promise<void> {
   });
   // All state lives in the main process: if the renderer dies, note why and reload it.
   win.webContents.on('render-process-gone', (_e, details) => {
+    safetyNet.interfaceGone();
     const line = `${new Date().toISOString()} renderer gone: ${details.reason} (exit ${details.exitCode})\n`;
     console.error(line.trim());
     try {

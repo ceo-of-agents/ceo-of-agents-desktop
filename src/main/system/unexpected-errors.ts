@@ -162,13 +162,16 @@ export interface SafetyNetDeps {
 
 /**
  * What happens on an unexpected error, by phase. Before the window is up the app cannot go on: one plain box, then
- * exit. After that it goes on, with one notice per run, and one question per run when errors keep coming. While it
+ * exit. After that it goes on, with one question per run when errors keep coming. An error the app goes on from
+ * (after the window is up, or a reported one) owes one notice per run, given once the interface listens. While it
  * quits, errors are only logged. No handler here throws or runs inside itself.
  */
 export class SafetyNet {
   private phase: 'startup' | 'running' | 'quitting' = 'startup';
   private failed = false;
+  private owed = false;
   private noticed = false;
+  private listening = false;
   private asked = false;
   private busy = false;
   private recent: number[] = [];
@@ -186,6 +189,17 @@ export class SafetyNet {
 
   quitting(): void {
     this.phase = 'quitting';
+  }
+
+  /** The interface listens for events now: an owed notice can be given. */
+  interfaceReady(): void {
+    this.listening = true;
+    this.deliver();
+  }
+
+  /** The interface no longer listens: a notice waits for the next `interfaceReady`. */
+  interfaceGone(): void {
+    this.listening = false;
   }
 
   uncaught(error: unknown): void {
@@ -207,7 +221,7 @@ export class SafetyNet {
   report(source: string, error: unknown): void {
     this.once(() => {
       this.d.log(source, error);
-      if (this.phase === 'running' && !this.failed) this.tell();
+      if (this.phase !== 'quitting' && !this.failed) this.tell();
     });
   }
 
@@ -242,7 +256,12 @@ export class SafetyNet {
   }
 
   private tell(): void {
-    if (this.noticed) return;
+    this.owed = true;
+    this.deliver();
+  }
+
+  private deliver(): void {
+    if (!this.owed || this.noticed || !this.listening || this.failed || this.phase === 'quitting') return;
     this.noticed = true;
     attempt(() => this.d.notice(t('unexpected.notice')));
   }

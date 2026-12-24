@@ -203,6 +203,7 @@ describe('SafetyNet', () => {
   it('after startup: the app goes on, with one notice per run for errors and reports', () => {
     const { net, deps } = make();
     net.windowUp();
+    net.interfaceReady();
     net.report('chat-log', boom);
     net.uncaught(boom);
     net.report('session-store', boom);
@@ -213,12 +214,62 @@ describe('SafetyNet', () => {
     expect(deps.showStartupError).not.toHaveBeenCalled();
   });
 
-  it('a report before the window is up is only logged', () => {
+  it('a report during startup does not end the app, and its notice waits for the interface', () => {
     const { net, deps } = make();
     net.report('chat-log', boom);
     expect(deps.log).toHaveBeenCalledTimes(1);
     expect(deps.exit).not.toHaveBeenCalled();
     expect(deps.notice).not.toHaveBeenCalled();
+    net.windowUp();
+    net.interfaceReady();
+    expect(deps.notice).toHaveBeenCalledTimes(1);
+  });
+
+  it('an error after the window is up but before the interface listens is told once, when it does', () => {
+    const { net, deps } = make();
+    net.windowUp();
+    net.uncaught(boom);
+    expect(deps.notice).not.toHaveBeenCalled();
+    net.interfaceReady();
+    net.interfaceReady();
+    expect(deps.notice).toHaveBeenCalledTimes(1);
+    expect(deps.notice).toHaveBeenCalledWith(t('unexpected.notice'));
+  });
+
+  it('an error while the interface is gone is told when it listens again', () => {
+    const { net, deps } = make();
+    net.windowUp();
+    net.interfaceReady();
+    net.interfaceGone();
+    net.uncaught(boom);
+    expect(deps.notice).not.toHaveBeenCalled();
+    net.interfaceReady();
+    expect(deps.notice).toHaveBeenCalledTimes(1);
+    net.interfaceGone();
+    net.uncaught(boom);
+    net.interfaceReady();
+    expect(deps.notice).toHaveBeenCalledTimes(1);
+  });
+
+  it('an owed notice is not given once quitting or after a failed start', () => {
+    const quitting = make();
+    quitting.net.windowUp();
+    quitting.net.uncaught(boom);
+    quitting.net.quitting();
+    quitting.net.interfaceReady();
+    expect(quitting.deps.notice).not.toHaveBeenCalled();
+    const failed = make();
+    failed.net.report('chat-log', boom);
+    failed.net.startFailed(boom);
+    failed.net.interfaceReady();
+    expect(failed.deps.notice).not.toHaveBeenCalled();
+  });
+
+  it('a notice that cannot be given does not escape', () => {
+    const { net } = make({ notice: () => { throw new Error('no'); } });
+    net.windowUp();
+    net.uncaught(boom);
+    expect(() => net.interfaceReady()).not.toThrow();
   });
 
   it('asks once per run after 5 uncaught errors within 60 seconds, and quits only when told to', async () => {
@@ -256,6 +307,7 @@ describe('SafetyNet', () => {
     expect(deps.askQuit).not.toHaveBeenCalled();
     const quiet = make();
     quiet.net.windowUp();
+    quiet.net.interfaceReady();
     quiet.net.rejection(boom);
     expect(quiet.deps.notice).not.toHaveBeenCalled();
     expect(quiet.deps.log).toHaveBeenCalledWith('rejection', boom);
@@ -264,6 +316,7 @@ describe('SafetyNet', () => {
   it('while quitting: log only', () => {
     const { net, deps } = make();
     net.windowUp();
+    net.interfaceReady();
     net.quitting();
     for (let i = 0; i < 6; i++) net.uncaught(boom);
     net.report('chat-log', boom);
