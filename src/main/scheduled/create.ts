@@ -27,7 +27,7 @@ import { factsOf, fingerprint, summaryOf, type StoredTask } from './store';
 /** How far ahead the first run must be: the task is read back before it can start. */
 export const CREATE_LEAD_MS = 5 * 60_000;
 export const MAX_PLANS = 20;
-/** An attempt older than this is given up. */
+/** An attempt older than this is given up, unless its task may still be on. */
 export const CREATION_KEPT_MS = 30 * 24 * 60 * 60_000;
 /** Readings of a task after a change, while it cannot be read. */
 const CREATE_READS = 2;
@@ -430,9 +430,11 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<Set
   for (const attempt of attempts.filter((a) => a.account === mark)) {
     const drop = (): boolean => putCreation(file, attempt.id, undefined);
     /** Keeps the attempt with what came of switching its task off. */
-    const tell = (task: ScheduledTask, state: 'off' | 'on', unasked: boolean): void => {
+    const tell = (task: ScheduledTask, state: 'off' | 'on', unasked: boolean, closed: boolean): void => {
+      const { closed: _before, ...left } = attempt;
       const next: Creation = {
-        ...attempt,
+        ...left,
+        ...(closed ? { closed: true as const } : {}),
         taskId: task.id,
         late: state,
         ...(task.name === undefined ? {} : { lateName: task.name }),
@@ -443,7 +445,7 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<Set
       if (!isDeepStrictEqual(told, lateOf(attempt))) settled.late.push(told);
     };
     // One whose task may still be on is never given up for its age.
-    if (!attempt.late && h.now().getTime() - Date.parse(attempt.at) > CREATION_KEPT_MS) {
+    if (!attempt.late && !(attempt.taskId && !attempt.verified) && h.now().getTime() - Date.parse(attempt.at) > CREATION_KEPT_MS) {
       drop();
       continue;
     }
@@ -462,6 +464,8 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<Set
     const { task } = read;
     // A closed org takes nothing in that reads it: that one only has to be off, however it reads.
     const shut = h.org(orgId)?.closed === true && attempt.repositories.length > 0;
+    // Switched off for the closed org alone when it is as asked but for being on. Off, its next run shows no zone.
+    const closed = !!task && (shut || attempt.closed === true) && asExpected({ ...task, enabled: true }, expectedFrom(attempt), { zone: attempt.zone, guessed: task.enabled !== false && attempt.guessed });
     if (!task) {
       if (read.reason === 'notFound') drop();
     } else if (!shut && asExpected(task, expectedFrom(attempt), attempt)) {
@@ -473,11 +477,11 @@ export async function settleCreations(h: CreateHost, orgId: string): Promise<Set
       // Right once and changed since.
       drop();
     } else if (task.enabled === false) {
-      tell(task, 'off', false);
+      tell(task, 'off', false, closed);
     } else {
       const off = await switchOff(h, orgId, id, account);
       // With another account signed in nothing confirms it: it may still be on.
-      tell(task, off.state === 'off' ? 'off' : 'on', off.unasked);
+      tell(task, off.state === 'off' ? 'off' : 'on', off.unasked, closed);
       if (off.state === 'changed') break;
     }
   }

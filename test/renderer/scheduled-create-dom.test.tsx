@@ -724,6 +724,16 @@ describe('tasks switched off later', () => {
     expect(q('.ds-scheduled .ds-banner:not(.is-leaving)')).toBeNull();
   });
 
+  it.each([
+    ['off', t('scheduled.late.closedOff', { name: NAME })],
+    ['on', t('scheduled.late.closedOn', { name: NAME })],
+  ] as const)('says one switched off for the closed org in its own words (%s)', async (state, text) => {
+    await mount({ list: data({ late: [late({ state, closed: true })] }) });
+    await openSection();
+    expect(q('.ds-scheduled .ds-banner')!.textContent).toContain(text);
+    expect(q('.ds-scheduled .ds-banner')!.textContent).not.toContain('not as you approved it');
+  });
+
   it('keeps it when it cannot be forgotten', async () => {
     await mount({ list: data({ late: [late()] }) });
     await openSection();

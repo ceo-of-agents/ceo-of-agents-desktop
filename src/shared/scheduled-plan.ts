@@ -184,6 +184,8 @@ export interface ScheduledLateCreation {
   state: 'off' | 'on';
   /** A call the app did not ask for was tried while switching it off. */
   unasked?: true;
+  /** It is as approved: switched off only because the org is closed. */
+  closed?: true;
 }
 
 /** A plan as shown: what will be on Claude, derived from the request itself. */

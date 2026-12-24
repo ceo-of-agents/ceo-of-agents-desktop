@@ -154,7 +154,8 @@ function SectionPlans({ onBack, children }: { onBack(): void; children: ReactNod
 function LateBanner({ orgId, late, onOpenClaude, onForgotten }: { orgId: OrgId; late: ScheduledLateCreation; onOpenClaude(): void; onForgotten(): void }) {
   const [busy, setBusy] = useState(false);
   const off = late.state === 'off';
-  const text = t(off ? 'scheduled.late.off' : 'scheduled.late.on', { name: nameOf(late) });
+  const key: StringKey = late.closed ? (off ? 'scheduled.late.closedOff' : 'scheduled.late.closedOn') : off ? 'scheduled.late.off' : 'scheduled.late.on';
+  const text = t(key, { name: nameOf(late) });
   const close = async () => {
     if (busy) return;
     setBusy(true);

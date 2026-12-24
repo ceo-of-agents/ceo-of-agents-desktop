@@ -501,13 +501,30 @@ describe('the attempts left open', () => {
 
   it.each([
     ['not found on Claude', () => seed(), 0],
-    ['too old', () => void (time = new Date(time.getTime() + CREATION_KEPT_MS + 1)), 0],
   ])('drops one that is %s', async (_name, then, left) => {
     await pressed({ create: { saves: { lock: null } }, update: { fail: true } });
     then();
     on({});
     await make().openOrg('ACME');
     expect(attempts()).toHaveLength(left);
+  });
+
+  it('gives up one with no task for its age', async () => {
+    await pressed({ create: { noId: true } });
+    time = new Date(time.getTime() + CREATION_KEPT_MS + 1);
+    on({});
+    await make().openOrg('ACME');
+    expect(attempts()).toEqual([]);
+  });
+
+  it('never gives up for its age one whose task may still be on: it is switched off and told', async () => {
+    await pressed({ create: { saves: { lock: null } }, update: { fail: true } });
+    expect(attempts()).toEqual([expect.objectContaining({ taskId: 'trig_made1' })]);
+    time = new Date(time.getTime() + CREATION_KEPT_MS + 1);
+    on({});
+    await make().openOrg('ACME');
+    expect(cloudNow().tasks.trig_made1.enabled).toBe(false);
+    expect(attempts()).toEqual([expect.objectContaining({ taskId: 'trig_made1', late: 'off' })]);
   });
 });
 
@@ -1565,6 +1582,25 @@ describe('the whole org', () => {
       expect(count('update')).toBe(1);
       expect(records()).toEqual([]);
       expect(attempts()).toEqual([expect.objectContaining({ taskId: 'trig_made1', late: 'off' })]);
+      // Only one that is as approved is told as switched off for the closed org.
+      const asAsked = !('saves' in (behaviour as { create: object }).create);
+      expect(attempts()[0].closed).toBe(asAsked ? true : undefined);
+      expect(service.stored('ACME').late.map((l) => l.closed)).toEqual([asAsked ? true : undefined]);
+    });
+
+    it('keeps why it was switched off, also once the org is open again', async () => {
+      const service = await leftOpen();
+      on({ update: { fail: true } });
+      await service.openSection('ACME', { force: true });
+      expect(service.stored('ACME').late).toEqual([expect.objectContaining({ state: 'on', closed: true })]);
+      closed = false;
+      const now = cloudNow();
+      now.tasks.trig_made1.enabled = false;
+      fs.writeFileSync(cloud, JSON.stringify(now));
+      on({});
+      await service.openSection('ACME', { force: true });
+      expect(attempts()).toEqual([expect.objectContaining({ late: 'off', closed: true })]);
+      expect(records()).toEqual([]);
     });
 
     it('keeps the attempt, to be told, until it reads off and after', async () => {

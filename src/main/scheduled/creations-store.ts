@@ -36,6 +36,8 @@ export interface Creation {
   verified?: boolean;
   /** Not as asked, found after the press: what the switch-off came to. `off` is over and only waits to be dismissed. */
   late?: 'off' | 'on';
+  /** With `late`: it is as approved, and was switched off because the org is closed. */
+  closed?: true;
   /** The task's name, with `late` only. */
   lateName?: string;
   /** A call the app did not ask for was tried while switching it off. */
@@ -43,8 +45,8 @@ export interface Creation {
 }
 
 /** The attempt as it is told to the user; null when there is nothing to tell. */
-export const lateOf = ({ id, late, lateName, unasked }: Creation): ScheduledLateCreation | null =>
-  late ? { key: id, ...(lateName === undefined ? {} : { name: lateName }), state: late, ...(unasked ? { unasked } : {}) } : null;
+export const lateOf = ({ id, late, lateName, unasked, closed }: Creation): ScheduledLateCreation | null =>
+  late ? { key: id, ...(lateName === undefined ? {} : { name: lateName }), state: late, ...(unasked ? { unasked } : {}), ...(closed ? { closed } : {}) } : null;
 
 export const creationsFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-creations.json');
 
@@ -77,6 +79,7 @@ function creationOf(v: unknown): Creation | null {
     verified: v.verified === true ? true : undefined,
     late,
     lateName: late ? str(v.lateName) : undefined,
+    closed: late && v.closed === true ? (true as const) : undefined,
     unasked: late && v.unasked === true ? (true as const) : undefined,
   });
 }

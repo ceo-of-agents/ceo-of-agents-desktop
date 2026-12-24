@@ -2631,6 +2631,8 @@
   "scheduled.new.phrase": "Schedule a task: ...",
   "scheduled.late.off": "{name}: this task was not as you approved it, or could not be checked, so it is switched off on Claude.",
   "scheduled.late.on": "{name}: this task was not as you approved it, or could not be checked, and we could not confirm that it is off.",
+  "scheduled.late.closedOff": "{name}: this org is closed, so the app switched off this task, which reads the org.",
+  "scheduled.late.closedOn": "{name}: this org is closed, and we could not confirm that this task, which reads the org, is off.",
   "scheduled.pause": "Pause",
   "scheduled.runNow": "Run now",
   "scheduled.runAgain": "Run again",
