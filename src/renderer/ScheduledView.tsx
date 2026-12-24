@@ -17,8 +17,8 @@ import { ScheduledDetailView } from './ScheduledDetailView';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
-/** Claude's page of the user's scheduled tasks. A task's own page has no established address. To be checked by hand. */
-export const CLAUDE_AI_SCHEDULED_URL = 'https://claude.ai/scheduled';
+/** Claude's page of the user's scheduled tasks (code.claude.com/docs/en/routines). A task's own page has no established address. */
+export const CLAUDE_AI_SCHEDULED_URL = 'https://claude.ai/code/routines';
 /** How many ended tasks show before "Show all". */
 const ENDED_SHOWN = 3;
 /** From this many tasks of the org there is a search field. */

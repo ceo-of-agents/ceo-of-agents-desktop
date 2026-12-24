@@ -7,7 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
-import { ScheduledView } from '../../src/renderer/ScheduledView';
+import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
 import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -285,7 +285,7 @@ describe('pause and resume', () => {
     expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Not confirmed');
     expect(banners()).toEqual(['NumbersCheck on ClaudeNot confirmed']);
     await click(all('.ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it.each(['off', 'closedOrg', 'notFound', 'builtIn', 'otherAccount', 'account', 'notComparable', 'past', 'ended', 'writeFailed', 'changed'] as const)('has a sentence for %s', async (reason) => {
@@ -442,7 +442,7 @@ describe('edit', () => {
     expect(field('How often')!.value).toBe('daily');
     expect(dialog()!.textContent).toContain('That needs a new approval, which the app cannot give.');
     await click(all<HTMLButtonElement>('[role="dialog"] .ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it.each(['notChanged', 'changed', 'readFailed', 'zoneUnknown', 'badTime'] as const)('stays open on %s with a sentence', async (reason) => {
@@ -533,7 +533,7 @@ describe('delete', () => {
     expect(banner.className).toContain('ds-banner--neutral');
     expect(document.activeElement).toBe(banner);
     await click(all('.ds-banner button')[0]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     await click(all('.ds-banner button')[1]);
     expect(banners()).toEqual([]);
   });
@@ -759,7 +759,7 @@ describe('a message that says to check on Claude', () => {
     await open();
     await choose('Numbers', 'Pause');
     await click(all('.ds-banner button').find((b) => b.textContent === 'Check on Claude')!);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it('has it in the time dialog too', async () => {
@@ -839,7 +839,7 @@ describe('what Claude did beside what was asked', () => {
     expect(status()).toContain(ALTERED);
     expect(status()).not.toContain('is paused');
     await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Check on Claude')!);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     await click(all('.ds-banner--danger button').find((b) => b.textContent === 'Close')!);
     expect(alarm()).toEqual([]);
   });

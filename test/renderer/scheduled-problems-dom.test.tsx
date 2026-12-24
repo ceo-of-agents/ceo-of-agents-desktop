@@ -7,6 +7,7 @@ import { SWITCH_GUARD_MS } from '../../src/renderer/ScheduledProblemCards';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { pendingStore } from '../../src/renderer/pending-send';
 import { countOnYou } from '../../src/shared/waiting';
+import { CLAUDE_AI_SCHEDULED_URL } from '../../src/renderer/ScheduledView';
 import type { ScheduledActionResult, ScheduledProblem, ScheduledProblemKind } from '../../src/shared/scheduled';
 import type { CoaApi, WaitingEntry, WaitingItem } from '../../src/shared/types';
 import { heldOf } from './held';
@@ -349,7 +350,7 @@ describe('"Run again" on a failed run', () => {
     expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     expect(document.activeElement).toBe(cardOf('Task a'));
     act(() => button(cardOf('Task a'), 'Check on Claude').click());
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
 
   it('a run in progress is told as a text, with nothing to answer', async () => {
@@ -427,7 +428,7 @@ describe('a card whose action did more than asked', () => {
     expect(cardOf('Task b').textContent).toContain('Claude changed more than the app asked. Check the task on Claude.');
     expect(buttons(cardOf('Task b'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     press(button(cardOf('Task b'), 'Check on Claude'));
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
     act(() => button(cardOf('Task b'), 'Dismiss').click());
     settle();
     expect(cards()).toHaveLength(0);

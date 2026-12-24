@@ -181,7 +181,7 @@ describe('states', () => {
     // No "Edit" for a task whose time the app does not have a form for.
     expect(items.map((i) => i.textContent)).toEqual(['Pause', 'Delete', 'Open on Claude']);
     await click(items[2]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
   });
 
   it('only outside tasks: the title of the empty state with no body or button, and the group open', async () => {
