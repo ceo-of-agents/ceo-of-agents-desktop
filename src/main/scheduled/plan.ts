@@ -8,6 +8,7 @@ import { isUpdateBody } from './act';
 import { atTime } from './compare';
 import { lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
+import { reportRequest } from './report-request';
 import { fingerprint, isObj } from './store';
 
 export interface ConnectorRef {
@@ -153,7 +154,7 @@ export function instructionsFor(what: string, owner: string): string {
     t('scheduled.text.unsure'),
     t('scheduled.text.noAccess'),
     t('scheduled.text.content'),
-    t('scheduled.text.end'),
+    reportRequest(),
   ];
   return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
 }

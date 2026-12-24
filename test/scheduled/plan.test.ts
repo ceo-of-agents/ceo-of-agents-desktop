@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/main/scheduled/call';
 import { lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
-import { createBody, expectedOf, isCreateBody, NO_SCOPE, type CreateBody } from '../../src/main/scheduled/plan';
+import { createBody, expectedOf, instructionsFor, isCreateBody, NO_SCOPE, type CreateBody } from '../../src/main/scheduled/plan';
+import { reportRequest } from '../../src/main/scheduled/report-request';
+import { MAX_PLAN_WHAT } from '../../src/shared/scheduled-plan';
+import { parseReport, REPORT_KEYS } from '../../src/shared/scheduled-report';
 
 const body = (): CreateBody =>
   createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Do it', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
@@ -48,6 +51,33 @@ describe('the request', () => {
 
   it('says what the task read back must say', () => {
     expect(expectedOf(body())).toMatchObject({ cron: '0 8 * * *', connectors: [], repositories: [], blockedTools: lockFor(NO_SCOPE) });
+  });
+});
+
+describe('the report asked of a run', () => {
+  const lines = reportRequest().split('\n');
+  const open = lines.indexOf('```');
+  const block = lines.slice(open, lines.lastIndexOf('```') + 1);
+
+  it('is the last rule, with every key in order', () => {
+    expect(instructionsFor('Do it', 'Mia').endsWith(reportRequest())).toBe(true);
+    expect(block.slice(2, -1).map((l) => l.split(': ')[0])).toEqual([...REPORT_KEYS]);
+  });
+
+  it('does not read as a report while the placeholders are there', () => {
+    expect(parseReport(block.join('\n'))).toBeNull();
+    expect(parseReport(reportRequest())).toBeNull();
+    expect(parseReport(instructionsFor('Do it', 'Mia'))).toBeNull();
+  });
+
+  it('says what a source that cannot be read is', () => {
+    expect(reportRequest()).toContain('the outcome is failed, never nothing-to-do');
+  });
+
+  it('fits in a request with the longest text and owner', () => {
+    const instructions = instructionsFor('w'.repeat(MAX_PLAN_WHAT), 'o'.repeat(100));
+    const full = createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions, uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
+    expect(isCreateBody(full)).toBe(true);
   });
 });
 
