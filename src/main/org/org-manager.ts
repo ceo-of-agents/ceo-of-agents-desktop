@@ -1096,6 +1096,8 @@ export class OrgManager {
     return proposeTask(input, {
       plan: (plan) => this.scheduledFor(orgId).plan(orgId, plan),
       departments: facts?.ok ? facts.facts.departments.map((d) => d.id) : [],
+      connectors: (owner) => this.scheduledFor(orgId).connectorsFor(orgId, owner),
+      orgAccess: () => this.scheduledFor(orgId).orgAccess(orgId),
       show: (card) => this.d.emit({ type: 'scheduled-plan', orgId, card }),
     });
   }

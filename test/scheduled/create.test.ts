@@ -11,6 +11,8 @@ import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
 import { writeOrgChoice, orgChoiceFile } from '../../src/main/scheduled/org-choice';
 import { creationsFile, putCreation, readCreations, type Creation } from '../../src/main/scheduled/creations-store';
 import { CREATION_KEPT_MS } from '../../src/main/scheduled/create';
+import { proposeTask } from '../../src/main/scheduled/propose';
+import { placesOf, type PlaceValues } from '../../src/renderer/scheduled-create-logic';
 import { createBody, expectedOf, NO_SCOPE, type PlanScope } from '../../src/main/scheduled/plan';
 import { Trials, type TrialOutcome } from '../../src/main/scheduled/trial-state';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
@@ -996,6 +998,78 @@ describe('connectors', () => {
     expect(two.scope.trial).toBe('missing');
     expect(await create(s, two.planId)).toEqual({ ok: false, reason: 'trial' });
     nothingSent();
+  });
+});
+
+describe('a shared task before its trial, from the form and from the chat', () => {
+  const PASS: TrialOutcome = { status: 'passed', report: { read: [], would: [], unsure: [], refused: [] } };
+  const loaded = ['Drive', 'Mail', 'Notes'].map((n) => ({ name: `claude.ai ${n}`, status: 'connected' }));
+  const connectorFacts = (): ConnectorFacts => ({ loaded, forbidden: [], granted: 'all' });
+  const VALUES: PlaceValues = { reads: '', updates: '', onlyMe: false, connectors: [DRIVE.uuid] };
+  /** What the form sends for these fields. */
+  const formInput = (values: Partial<PlaceValues> = {}, more: Partial<ScheduledPlanInput> = {}): ScheduledPlanInput => ({ ...INPUT, ...placesOf({ ...VALUES, updates: 'the board', ...values }), knows: 'instructions', ...more });
+
+  async function held() {
+    seed({ x: existing({ mcp_connections: [DRIVE, MAIL, NOTES].map(connection) }) });
+    const trials = new Trials();
+    const service = await ready({ trials, connectorFacts });
+    const pass = (card: ScheduledPlanCard) =>
+      trials.begin('ACME', { instructions: card.instructions, scope: { connectors: card.scope.connectors.map((c) => [DRIVE, MAIL, NOTES].find((r) => r.uuid === c.id)!), others: [], repository: null }, account: fingerprint('ada@example.com') })!(PASS);
+    return { service, pass };
+  }
+  async function chat(service: ScheduledTasks, more: object = {}): Promise<ScheduledPlanCard> {
+    const cards: ScheduledPlanCard[] = [];
+    const answer = await proposeTask(
+      { name: INPUT.name, instructions: WHAT, schedule: INPUT.schedule, in_charge: 'mkt', connectors: ['drive'], ...more },
+      { plan: (i) => service.plan('ACME', i), departments: ['mkt'], connectors: (o) => service.connectorsFor('ACME', o), orgAccess: () => service.orgAccess('ACME'), show: (c) => cards.push(c) },
+    );
+    expect(answer.ok).toBe(true);
+    return cards[0];
+  }
+  const notCreated = async (service: ScheduledTasks, card: ScheduledPlanCard) => {
+    expect(card.scope).toMatchObject({ shared: true, trial: 'missing' });
+    expect(await create(service, card.planId)).toEqual({ ok: false, reason: 'trial' });
+    expect(count('create')).toBe(0);
+  };
+
+  it('is not created from the form before a pass, and is after one', async () => {
+    const { service, pass } = await held();
+    const card = await planned(service, formInput());
+    await notCreated(service, card);
+    pass(card);
+    expect(await create(service, card.planId)).toMatchObject({ ok: true });
+    expect(count('create')).toBe(1);
+  });
+
+  it.each<[string, object]>([
+    ['nothing about places', {}],
+    ['that only the user uses it', { only_me: true, onlyMe: true, updates: 'the board' }],
+    ['an empty "updates"', { updates: '' }],
+  ])('is not created from the chat saying %s before a pass, and is after one', async (_name, more) => {
+    const { service, pass } = await held();
+    const card = await chat(service, more);
+    expect(card.input).not.toHaveProperty('onlyMe');
+    await notCreated(service, card);
+    pass(card);
+    expect(await create(service, card.planId)).toMatchObject({ ok: true });
+  });
+
+  it.each<[string, ScheduledPlanInput]>([
+    ['another place updated', formInput({ updates: 'the sheet' })],
+    ['one more connector', formInput({ connectors: [DRIVE.uuid, MAIL.uuid] })],
+    ['another connector', formInput({ connectors: [MAIL.uuid] })],
+  ])('asks for a new one with %s', async (_name, input) => {
+    const { service, pass } = await held();
+    pass(await planned(service, formInput()));
+    await notCreated(service, await planned(service, input));
+  });
+
+  it('keeps the pass when only the time and the name change', async () => {
+    const { service, pass } = await held();
+    pass(await planned(service, formInput()));
+    const card = await planned(service, formInput({}, { name: 'Another name', schedule: { kind: 'daily', at: '10:00' } }));
+    expect(card.scope.trial).toBe('passed');
+    expect(await create(service, card.planId)).toMatchObject({ ok: true });
   });
 });
 

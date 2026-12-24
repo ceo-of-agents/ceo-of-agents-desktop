@@ -6,7 +6,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RegisterOptions } from '../../src/main/claude/permissions';
 import { APP_SESSION_PROMPT, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../../src/main/config';
+import { proposeTask, type ProposeHost } from '../../src/main/scheduled/propose';
 import { ScheduledTasks } from '../../src/main/scheduled/service';
+import type { ScheduledConnectorState, ScheduledPlanCard, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import type { AppEvent, Settings } from '../../src/shared/types';
 
@@ -128,7 +130,7 @@ describe('what the app does with a proposal', () => {
     expect(answer.message).toContain('Nothing has been created');
     // No account is known here: the card is blocked, and the model is told.
     expect(answer.message).toContain('the card says why');
-    expect(cards()).toEqual([{ type: 'scheduled-plan', orgId, card: expect.objectContaining({ input: { name: 'Morning digest', what: 'Summarise the notes.', schedule: args.schedule, owner: 'cos' } }) }]);
+    expect(cards()).toEqual([{ type: 'scheduled-plan', orgId, card: expect.objectContaining({ input: { name: 'Morning digest', what: 'Summarise the notes.', schedule: args.schedule, owner: 'cos', updates: '', knows: 'instructions' } }) }]);
     expect((await planTask!({ ...args, in_charge: 'engineering' })).ok).toBe(true);
     expect(cards().at(-1)).toMatchObject({ card: { input: { owner: 'engineering' } } });
     expect(create).not.toHaveBeenCalled();
@@ -152,5 +154,75 @@ describe('what the app does with a proposal', () => {
   it('gives the chats no handler while creating is off', () => {
     expect(manager({ scheduledCreateEnabled: false }).planTask).toBeUndefined();
     expect(manager({ scheduledEnabled: false }).planTask).toBeUndefined();
+  });
+});
+
+describe('what is taken from the model', () => {
+  const base = { name: 'Digest', instructions: 'Summarise.', schedule: { kind: 'daily', at: '09:00' } };
+  const id = (i: number) => `${String(i).padStart(8, '0')}-2222-3333-4444-555555555555`;
+  const choice = (i: number, name: string, state: ScheduledConnectorState = 'ready') => ({ id: id(i), name, state });
+  const CHOICES = [choice(1, 'Drive'), choice(2, 'Team Mail', 'unknown'), choice(3, 'Notes', 'notGiven'), choice(4, 'Twin', 'unclear'), choice(5, 'Twin', 'unclear'), choice(6, 'Odd\u202e\nname')];
+
+  async function propose(more: object, { onGithub = false, choices = CHOICES } = {}) {
+    const inputs: Record<string, unknown>[] = [];
+    const connectors = vi.fn((_owner: string) => ({ choices, complete: true }));
+    const host: ProposeHost = {
+      plan: async (input) => (inputs.push(input as Record<string, unknown>), { ok: true, card: { blocked: [], scope: { trial: 'missing' } } as unknown as ScheduledPlanCard } as ScheduledPlanResult),
+      departments: ['engineering'],
+      connectors,
+      orgAccess: async () => ({ state: onGithub ? 'ready' : 'notOnGithub', account: null }),
+      show: () => undefined,
+    };
+    const answer = await proposeTask({ ...base, ...more }, host);
+    return { answer, input: inputs[0], connectors };
+  }
+
+  it('matches names whatever the case and the space around them, of the one in charge', async () => {
+    const { input, connectors, answer } = await propose({ connectors: [' drive ', 'TEAM MAIL', 'Drive'], in_charge: 'engineering', reads: 'the inbox', updates: 'the board' });
+    expect(connectors).toHaveBeenCalledWith('engineering');
+    expect(input).toMatchObject({ connectors: [id(1), id(2)], reads: 'the inbox', updates: 'the board', owner: 'engineering' });
+    expect(answer.message).toContain('asks for a trial');
+  });
+
+  it.each([
+    ['unknown', ['SECRET-NAME']],
+    ['not given to the role', ['Notes']],
+    ['ambiguous', ['Twin']],
+    ['one unknown among good ones', ['Drive', 'SECRET-NAME']],
+  ])('refuses the whole proposal for a name that is %s, and says which can be used', async (_why, connectors) => {
+    const { answer, input } = await propose({ connectors });
+    expect(input).toBeUndefined();
+    expect(answer).toEqual({ ok: false, message: 'A name in connectors is not one that can be used. The names that can be used: Drive, Team Mail, Odd name. Nothing was created.' });
+  });
+
+  it('refuses more than the limit, and anything that is not of its type', async () => {
+    const many = Array.from({ length: 11 }, (_, i) => choice(i, `C${i}`));
+    expect((await propose({ connectors: many.map((c) => c.name) }, { choices: many })).answer.message).toContain('at most 10');
+    for (const more of [{ connectors: 'Drive' }, { connectors: [1] }, { reads: 3 }, { updates: ['a'] }]) {
+      const { answer, input } = await propose(more);
+      expect([answer.ok, input]).toEqual([false, undefined]);
+      expect(answer.message).toContain('must be');
+    }
+  });
+
+  it('never takes that only the user uses it, nor what the task knows', async () => {
+    const { input } = await propose({ only_me: true, onlyMe: true, knows: 'org', updates: 'the board', reads: 'a channel' }, { onGithub: true });
+    expect(input).not.toHaveProperty('onlyMe');
+    expect(input.knows).toBe('instructions');
+    expect((await propose({ knows: 'instructions' }, { onGithub: true })).input.knows).toBe('org');
+  });
+
+  it.each([undefined, '', '  ', '\u200b'])('with a connector, takes %j as not stated, so it counts as writing where others look', async (value) => {
+    const { input } = await propose({ connectors: ['Drive'], updates: value, reads: value }, { onGithub: true });
+    expect(input).not.toHaveProperty('updates');
+    expect(input).not.toHaveProperty('reads');
+    expect(input.knows).toBe('instructions');
+  });
+
+  it('with no connector, says that a missing "updates" is nothing', async () => {
+    const { input } = await propose({ updates: '' });
+    expect(input).toMatchObject({ updates: '', knows: 'instructions' });
+    expect(input).not.toHaveProperty('connectors');
+    expect(input).not.toHaveProperty('reads');
   });
 });

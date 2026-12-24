@@ -32,7 +32,7 @@ const PLAN = {
       name: { type: 'string', description: 'A short title for the task.' },
       instructions: {
         type: 'string',
-        description: 'What the task is asked to do, complete in itself: it runs without this conversation, with no connectors, web, files or commands.',
+        description: 'What the task is asked to do, complete in itself: it runs without this conversation, with no web, files or commands, and only the connectors named in `connectors`.',
       },
       schedule: {
         type: 'object',
@@ -58,6 +58,13 @@ const PLAN = {
         required: ['kind'],
       },
       in_charge: { type: 'string', description: 'Who is in charge: "cos" (the chief of staff, the default) or a department id.' },
+      reads: { type: 'string', description: 'What it reads that other people may write, such as a channel, a page or a board. Leave it out when you do not know.' },
+      updates: { type: 'string', description: 'What it changes or writes to. Leave it out when you do not know.' },
+      connectors: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'The names of the connectors of the Claude account it needs, exactly as they are named. It can use no other. The card may ask for a trial before the task can be created.',
+      },
     },
     required: ['name', 'instructions', 'schedule'],
   },

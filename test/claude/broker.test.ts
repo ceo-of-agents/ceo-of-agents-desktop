@@ -474,6 +474,10 @@ describe('broker + MCP server', () => {
       expect(config.env.COA_PLAN_TOOL).toBe('1');
       await startServer();
       expect(await listed()).toEqual(['permission_prompt', 'propose_scheduled_task']);
+      const tool = ((await rpc('tools/list')) as { result: { tools: Array<{ inputSchema: { properties: Record<string, unknown>; required: string[] } }> } }).result.tools[1];
+      // Never that only the user uses a place, nor what the task knows.
+      expect(Object.keys(tool.inputSchema.properties)).toEqual(['name', 'instructions', 'schedule', 'in_charge', 'reads', 'updates', 'connectors']);
+      expect(tool.inputSchema.required).toEqual(['name', 'instructions', 'schedule']);
       expect((await propose()).result).toEqual({ content: [{ type: 'text', text: 'Shown.' }] });
       expect(got).toEqual([PLAN]);
       expect(requests).toHaveLength(0);
