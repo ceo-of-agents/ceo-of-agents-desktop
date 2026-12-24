@@ -4,7 +4,8 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
 import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
-import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
+import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, ScheduledConnectors } from '../../src/shared/scheduled-plan';
+import type { TrialState } from '../../src/shared/scheduled-trial';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import type {
@@ -137,8 +138,8 @@ export interface SceneState {
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
   /** `getScheduledCounts`, per org; none: no tasks. */
   scheduledCounts?: Record<OrgId, Record<string, number>>;
-  /** Creating is on; what `planScheduledTask` and `createScheduledTask` answer (none: switched off). */
-  scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult };
+  /** Creating is on; what `planScheduledTask` and `createScheduledTask` answer (none: switched off), the connectors offered, the trial known and what trying gives. */
+  scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult; connectors?: ScheduledConnectors; trial?: TrialState; tried?: TrialState };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
@@ -3481,6 +3482,14 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
       steps: [...steps, { wait: 700 }],
     }));
   const answer = (create: ScheduledCreateResult): SceneState['scheduledCreate'] => ({ plan: { ok: true, card: card() }, create });
+  const drive = { id: '11111111-2222-3333-4444-555555555555', name: 'Drive', state: 'unknown' as const };
+  const connectors: ScheduledConnectors = { choices: [drive, { id: '22222222-2222-3333-4444-555555555555', name: 'Mail', state: 'missing' }], complete: true };
+  /** One that reads what others write and writes where they look. */
+  const sharedCard = card({ scope: { knows: 'instructions', shared: true, readsOthers: true, trial: 'missing', connectors: [drive] } }, 'Board update');
+  sharedCard.input = { ...sharedCard.input, reads: 'The team channel', updates: 'The team board', connectors: [drive.id], knows: 'instructions' };
+  const trial = (status: TrialState['status']): TrialState => ({ fingerprint: 'f', needed: true, status, canCreate: status === 'passed' });
+  const passed: TrialState = { ...trial('passed'), report: { read: ['12 messages of the team channel'], would: ['Add two lines to the board'], unsure: [], refused: [] } };
+  const shared = (patch: Partial<NonNullable<SceneState['scheduledCreate']>>): SceneState['scheduledCreate'] => ({ plan: { ok: true, card: sharedCard }, connectors, ...patch });
   const empty = data({ own: [] });
   return [
     ...scene('form', [...form, ...filled]),
@@ -3493,6 +3502,10 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     ...scene('unconfirmed', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner' }], answer({ ok: false, reason: 'unconfirmed' })),
     ...scene('not-switched-off', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner--danger' }], answer({ ok: false, reason: 'notSwitchedOff', id: 'x', alarm: 'unasked' })),
     ...scene('refused', [...summary, ...press, { waitFor: '.scheduled-plan .ds-banner--danger' }, toEnd], answer({ ok: false, reason: 'refused' })),
+    ...scene('form-places', [...form, ...filled, { click: { selector: '.scheduled-connectors label', text: 'Drive' } }], shared({})),
+    ...scene('card-needs-trial', [...summary, toEnd], shared({ trial: trial('none') })),
+    ...scene('card-tried', summary, shared({ trial: passed })),
+    ...scene('card-cannot-be-tried', summary, shared({ trial: { ...trial('impossible'), silent: ['Drive'] } })),
     ...scene('waiting', [...summary, { click: { selector: '.ds-scheduled button', text: 'All scheduled tasks' } }]),
     ...scene('chat', [{ wait: 500 }, { emit: { type: 'scheduled-plan', orgId: ORG, card: card() } }, { waitFor: '.ds-schedule-plan' }]),
     ...scene('empty', [...section, { waitFor: '.ds-scheduled__empty' }], {}, empty),
