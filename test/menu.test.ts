@@ -102,7 +102,7 @@ describe('application menu', () => {
   it('the Mac File menu has no Exit item', () => {
     const file = buildMenuTemplate(vi.fn(), true).find((m) => m.label === 'File')?.submenu as Array<{ role?: string }>;
     expect(file.some((i) => i.role === 'quit')).toBe(false);
-    expect(file).toHaveLength(3);
+    expect(file).toHaveLength(4);
   });
   it('View > Timeline is Cmd+J (Ctrl+J elsewhere), sends the toggle-timeline event and no other item uses that key', () => {
     for (const mac of [true, false]) {
@@ -154,9 +154,16 @@ describe('application menu', () => {
     }
   });
 
-  it('with the section off, as shipped, no item and no shortcut exist', () => {
+  it('as shipped, the section is on: File has Scheduled', () => {
     for (const mac of [true, false]) {
-      const all = JSON.stringify(buildMenuTemplate(vi.fn(), mac));
+      const items = buildMenuTemplate(vi.fn(), mac).find((m) => m.label === 'File')!.submenu as Array<{ label?: string; accelerator?: string }>;
+      expect(items.find((i) => i.label === 'Scheduled')).toMatchObject({ accelerator: 'CmdOrCtrl+Shift+S' });
+    }
+  });
+
+  it('with the section off, no item and no shortcut exist', () => {
+    for (const mac of [true, false]) {
+      const all = JSON.stringify(buildMenuTemplate(vi.fn(), mac, false, () => undefined, false, false));
       expect(all).not.toContain('Scheduled');
       expect(all).not.toContain('CmdOrCtrl+Shift+S');
     }

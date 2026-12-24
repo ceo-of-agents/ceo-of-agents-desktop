@@ -193,7 +193,6 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         name={nameOf(task)}
         owner={{ name: owner, ...(avatar ? { avatar } : {}) }}
         ownerLine={t('scheduled.detail.owner', { owner })}
-        ownerNote={t('scheduled.plan.ownerDoes')}
         frequency={whenLabel(task, now, locale) ?? task.when ?? ''}
         nextRun={next}
         // The same id for Pause and Resume: the button stays, and so does focus on it.
