@@ -11,7 +11,7 @@ import { api } from './api';
 import { checkValues, formFrom, REPEATING, ScheduleFields, plainValues, tomorrow, useScheduleFields, type Field, type TimeValues } from './ScheduleFields';
 import { ScheduledConnectDialog } from './ScheduledConnectDialog';
 import { ScheduledConnectorPicker } from './ScheduledConnectorPicker';
-import { placesOf, planErrorText, type PlaceValues } from './scheduled-create-logic';
+import { placesOf, planErrorText, saidOfUpdates, type PlaceValues } from './scheduled-create-logic';
 
 type Knows = NonNullable<ScheduledPlanInput['knows']>;
 
@@ -37,8 +37,8 @@ interface Props {
   chart: OrgChart | null;
   start: FormValues;
   onChange(values: FormValues): void;
-  /** `chosen`: what the person said it knows, when the summary says the same. */
-  onPlanned(card: ScheduledPlanCard, chosen?: Knows): void;
+  /** `chosen`: what the person said it knows, when the summary says the same. `nothingWith`: as in `PlaceValues`. */
+  onPlanned(card: ScheduledPlanCard, chosen?: Knows, nothingWith?: string[]): void;
   onClose(): void;
 }
 
@@ -53,6 +53,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const [updates, setUpdates] = useState(start.updates);
   const [readsSaid, setReadsSaid] = useState(start.readsSaid);
   const [updatesSaid, setUpdatesSaid] = useState(start.updatesSaid);
+  const [nothingWith, setNothingWith] = useState(start.nothingWith);
   const [onlyMe, setOnlyMe] = useState(start.onlyMe);
   const [connectors, setConnectors] = useState(start.connectors);
   const [chosen, setChosen] = useState(start.knows);
@@ -87,8 +88,8 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const kept = useRef(onChange);
   kept.current = onChange;
   useEffect(
-    () => kept.current({ name, what, owner, time: time.values, reads, updates, onlyMe, connectors, ...(readsSaid ? { readsSaid } : {}), ...(updatesSaid ? { updatesSaid } : {}), ...(chosen ? { knows: chosen } : {}) }),
-    [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen, readsSaid, updatesSaid],
+    () => kept.current({ name, what, owner, time: time.values, reads, updates, onlyMe, connectors, ...(readsSaid ? { readsSaid } : {}), ...(updatesSaid ? { updatesSaid } : {}), ...(nothingWith ? { nothingWith } : {}), ...(chosen ? { knows: chosen } : {}) }),
+    [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen, readsSaid, updatesSaid, nothingWith],
   );
 
   useEffect(() => {
@@ -118,7 +119,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     };
   }, [orgId, inCharge]);
 
-  const places = placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid });
+  const places = placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid: saidOfUpdates({ updatesSaid, nothingWith, connectors }, offered?.choices) });
   const attachable = access?.state === 'ready';
   const knows: Knows = !attachable ? 'instructions' : (chosen ?? (startsWithOrg(places, true) ? 'org' : 'instructions'));
   const orgReason = access ? ORG_REASONS[access.state] : undefined;
@@ -133,6 +134,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const editPlace = (field: 'reads' | 'updates', value: string) => {
     edit(field, field === 'reads' ? setReads : setUpdates)(value);
     (field === 'reads' ? setReadsSaid : setUpdatesSaid)((said) => (said ? 'edited' : said));
+    if (field === 'updates') setNothingWith(undefined);
   };
 
   const refused = (error: ScheduledPlanError | undefined, field?: keyof ScheduledPlanInput) => {
@@ -164,7 +166,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
       return;
     }
     setBusy(false);
-    if (result?.ok) onPlanned(result.card, chosen === knows ? chosen : undefined);
+    if (result?.ok) onPlanned(result.card, chosen === knows ? chosen : undefined, nothingWith);
     else refused(result?.error, result?.field);
   };
 

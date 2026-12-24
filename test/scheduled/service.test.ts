@@ -8,7 +8,7 @@ import { BACKFILL_DENIED_TOOLS } from '../../src/main/chapters/run';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { actionsFile, putAction } from '../../src/main/scheduled/actions-store';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { resultsText } from '../../src/main/scheduled/results';
+import { RESULTS_SUMMARY, resultsText } from '../../src/main/scheduled/results';
 import { resultsFile } from '../../src/main/scheduled/results-store';
 import { orgTasksOf, readRecords, writeNewRecord } from '../../src/main/scheduled/record';
 import { readReports, reportsFile } from '../../src/main/scheduled/reports-store';
@@ -809,6 +809,15 @@ describe('what changed since it was approved', () => {
     return detailOf(service, 'trig_a');
   };
 
+  it('gives the connectors the record names, not those of the reading', async () => {
+    const service = await added('trig_a', approved);
+    expect((await detailOf(service, 'trig_a')).stated.connectors).toEqual(['mail']);
+    const [name] = hqFiles().filter((f) => fs.readFileSync(path.join(hq(), f), 'utf8').includes('task_id: trig_a'));
+    const at = path.join(hq(), name);
+    fs.writeFileSync(at, fs.readFileSync(at, 'utf8').replace(/connectors:(.*\n( {2}- .*\n)*)/, 'connectors: [Drive]\n'));
+    expect((await detailOf(service, 'trig_a')).stated.connectors).toEqual(['Drive']);
+  });
+
   it('is nothing for the same task, with no process', async () => {
     const service = await added('trig_a', approved);
     const detail = await detailOf(service, 'trig_a');
@@ -1274,8 +1283,8 @@ describe('what the runs reported', () => {
       expect(logsAsked()).toEqual(['cse_1', 'cse_2', 'cse_3']);
       expect(told).toBe(1);
       expect(sent(service)).toEqual(['cse_1', 'cse_2', 'cse_3']);
-      expect(service.newResults('ACME')!.runs[0]).toMatchObject({ task_id: 'trig_a', state: 'succeeded', report: { summary: 'REPORT-SUMMARY' } });
-      expect(resultsText(service.newResults('ACME')!.runs)).not.toMatch(/TITLE|Weekly list|Do it/);
+      expect(service.newResults('ACME')!.runs[0]).toMatchObject({ task_id: 'trig_a', state: 'succeeded', report: { summary: RESULTS_SUMMARY } });
+      expect(resultsText(service.newResults('ACME')!.runs)).not.toMatch(/TITLE|Weekly list|Do it|REPORT-SUMMARY/);
       expect(output.join('')).not.toContain('REPORT-SUMMARY');
       expect(fs.readFileSync(file, 'utf8')).toBe(before);
     });

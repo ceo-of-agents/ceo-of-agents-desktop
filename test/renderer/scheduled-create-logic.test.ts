@@ -1,6 +1,6 @@
 // The pure rules of creating a task: what each answer means, the words of a summary, when "Schedule again" is offered.
 import { describe, expect, it } from 'vitest';
-import { blockedText, canScheduleAgain, createOutcome, placeValuesOf, placesOf, planErrorText } from '../../src/renderer/scheduled-create-logic';
+import { blockedText, canScheduleAgain, createOutcome, placeValuesOf, placesOf, planErrorText, saidOfUpdates, updatesNothingOf } from '../../src/renderer/scheduled-create-logic';
 import { planGroups, whatGroups } from '../../src/renderer/scheduled-detail-logic';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
@@ -150,5 +150,35 @@ describe('the places of a summary put back in the form', () => {
     const values = placeValuesOf({ updates: '' });
     expect(placesOf(values)).toStrictEqual({ updates: '' });
     expect(placesOf({ ...values, connectors: ['c1'] })).toStrictEqual({ connectors: ['c1'] });
+  });
+});
+
+describe('"updates nothing" taken from a record', () => {
+  const choices = [{ id: 'c1', name: 'Drive' }, { id: 'c2', name: 'Mail' }, { id: 'c3', name: 'Board' }];
+  const values = (connectors: string[], recorded: string[] | undefined = ['Drive', 'Mail']) => ({ reads: '', updates: '', onlyMe: false, connectors, ...updatesNothingOf(recorded) });
+  const sent = (v: ReturnType<typeof values>, offered = choices) => placesOf({ ...v, updatesSaid: saidOfUpdates(v, offered) });
+
+  it('holds for the same connectors, in any order', () => {
+    expect(sent(values(['c2', 'c1']))).toMatchObject({ updates: '' });
+    expect(sent(values(['c1'], ['drive']))).toMatchObject({ updates: '' });
+  });
+
+  it.each([['another one', ['c1', 'c3']], ['some of them', ['c1']], ['one more', ['c1', 'c2', 'c3']]])('is not stated with %s', (_what, ids) => {
+    expect(sent(values(ids))).not.toHaveProperty('updates');
+  });
+
+  it('is not stated where the record does not say its connectors, or a picked one has no known name', () => {
+    expect(sent(values(['c1'], undefined))).not.toHaveProperty('updates');
+    expect(sent(values(['c1', 'c2']), [])).not.toHaveProperty('updates');
+  });
+
+  it('is sent as nothing with no connector picked', () => {
+    expect(sent(values([]))).toStrictEqual({ reads: '', updates: '' });
+    expect(sent(values([], undefined))).toStrictEqual({ reads: '', updates: '' });
+  });
+
+  it('is left behind by the person’s own edit: the field says what it holds', () => {
+    const { nothingWith: _gone, ...edited } = values(['c3']);
+    expect(sent(edited)).toMatchObject({ updates: '' });
   });
 });

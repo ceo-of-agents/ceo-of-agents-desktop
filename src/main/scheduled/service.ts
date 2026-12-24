@@ -22,6 +22,7 @@ import type {
   ScheduledTask,
   ScheduledTaskFacts,
   ScheduledTaskSummary,
+  ScheduledTaskView,
   ScheduledTaskViewResult,
   ScheduledTimeInfo,
   ScheduledTimeInput,
@@ -1099,9 +1100,10 @@ export class ScheduledTasks {
     // Only what was shown whole can be approved.
     const token = change && row && mark && row.instructionsHash && !(change.instructions && change.instructions.now === null) ? tokenOf(mark, row) : null;
     const approvedOn = approval?.approvedOn ?? record?.approved;
-    const stated = Object.fromEntries(
+    const stated: ScheduledTaskView['stated'] = Object.fromEntries(
       (['reads', 'updates', 'never', 'ifUnsure'] as const).flatMap((k) => (record?.[k] === undefined || record[k] === NOT_STATED ? [] : [[k, record[k]]])),
     );
+    if (record?.connectors) stated.connectors = record.connectors;
     const problem = this.findProblems(orgId, true).find((p) => p.taskId === id);
     const shownTask = this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other, mark, record);
     const ofOrg = await this.orgTaskOf(orgId, org?.hq, shownTask.repositories, mark, change !== undefined);

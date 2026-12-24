@@ -1091,4 +1091,52 @@ describe('what a new summary keeps', () => {
     expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('updates');
     expect(planTask.mock.calls.at(-1)![1]).not.toHaveProperty('reads');
   });
+
+  describe('"Schedule again" on a task recorded as updating nothing', () => {
+    const MAIL = { id: '99999999-2222-3333-4444-555555555555', name: 'Mail', state: 'unknown' as const };
+    const open = async () => {
+      const task: ScheduledOwnTask = { id: 'e', name: 'Send the agenda', owner: dep.id, readAt: at(10, 11), once: at(8, 9, 15), enabled: false, endedReason: 'run_once_fired' };
+      await mount({ list: data({ own: [task] }) });
+      getTask.mockResolvedValue({ ok: true, detail: { task, runs: [], approvedAccount: 'same', stated: { updates: 'none', connectors: ['Drive'] }, matches: true, canChange: true, what: 'Send it.' } });
+      (window as unknown as { coa: unknown }).coa = new Proxy((window as unknown as { coa: object }).coa, { get: (o, k: string) => (k === 'getScheduledConnectors' ? async () => ({ choices: [DRIVE, MAIL], complete: true }) : (o as Record<string, unknown>)[k]) });
+      await openSection();
+      await click(button(t('scheduled.more')));
+      await click(button(t('scheduled.again')));
+      planTask.mockResolvedValue({ ok: true, card: card() });
+    };
+    const tick = (name: string) => click([...dialog()!.querySelectorAll('label')].find((l) => l.textContent!.startsWith(name))!.control!);
+    const sent = () => planTask.mock.calls.at(-1)![1] as ScheduledPlanInput;
+
+    it('says it for the same connector', async () => {
+      await open();
+      await tick('Drive');
+      await submit();
+      expect(sent()).toMatchObject({ updates: '', connectors: [DRIVE.id] });
+    });
+
+    it('does not say it for another connector, so it counts as writing where others look', async () => {
+      await open();
+      await tick('Mail');
+      await submit();
+      expect(sent()).toMatchObject({ connectors: [MAIL.id] });
+      expect(sent()).not.toHaveProperty('updates');
+      expect(writesShared(sent())).toBe(true);
+    });
+
+    it('does not say it for another one picked after "Change something"', async () => {
+      await open();
+      await tick('Drive');
+      planTask.mockImplementation(async (_orgId, input) => ({ ok: true, card: card({ planId: 'p2' }, input) }));
+      await submit();
+      expect(sent()).toMatchObject({ updates: '' });
+      await click(button(t('scheduled.create.change')));
+      await tick('Drive');
+      await tick('Mail');
+      await submit();
+      expect(planTask).toHaveBeenCalledTimes(2);
+      expect(sent()).toMatchObject({ connectors: [MAIL.id] });
+      expect(sent()).not.toHaveProperty('updates');
+      expect(writesShared(sent())).toBe(true);
+    });
+  });
 });

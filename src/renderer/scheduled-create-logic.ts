@@ -19,6 +19,21 @@ export interface PlaceValues {
   connectors: string[];
   readsSaid?: PlaceSaid;
   updatesSaid?: PlaceSaid;
+  /** "Updates nothing" was taken from a record, said of these connector names: it holds for no others (`saidOfUpdates`). */
+  nothingWith?: string[];
+}
+
+/** A record's "updates nothing", as the form takes it. With its connectors not known, it is a word about none. */
+export const updatesNothingOf = (recorded: string[] | undefined): Pick<PlaceValues, 'updatesSaid' | 'nothingWith'> => (recorded ? { nothingWith: recorded } : { updatesSaid: 'unsaid' });
+
+/**
+ * `updatesSaid` as it holds for the picked connectors: not stated once they are not the ones "updates nothing" was said of,
+ * by name. One whose name is not known (the choices are not read) is another one.
+ */
+export function saidOfUpdates({ updatesSaid, nothingWith, connectors }: Pick<PlaceValues, 'updatesSaid' | 'nothingWith' | 'connectors'>, choices: readonly { id: string; name: string }[] = []): PlaceSaid | undefined {
+  if (!nothingWith) return updatesSaid;
+  const key = (names: (string | undefined)[]): string => JSON.stringify(names.map((n) => n?.toLowerCase() ?? null).sort());
+  return key(connectors.map((id) => choices.find((c) => c.id === id)?.name)) === key(nothingWith) ? updatesSaid : 'unsaid';
 }
 
 /**

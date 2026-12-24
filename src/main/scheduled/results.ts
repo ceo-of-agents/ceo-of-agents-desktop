@@ -1,5 +1,6 @@
 // Which finished runs of the org's tasks go to the chief of staff, and the message that carries them (`scheduled-results/1`, a
-// format the plugin owns). Only fields: never a final message, a title or a name. Pure.
+// format the plugin owns). Only fields: never a final message, a title or a name, and fixed sentences in place of a report's
+// free text. Pure.
 import type { ScheduledRun } from '../../shared/scheduled';
 import { reportOf, REPORT_NONE } from '../../shared/scheduled-report';
 import { outcomeOf, type RunOutcome } from '../../shared/scheduled-rules';
@@ -15,6 +16,12 @@ export const RESULTS_SCHEMA = 'scheduled-results/1';
 export const MAX_RESULTS = 10;
 /** After this many app runs that could not read its log, a run goes with no report. */
 export const FAILED_READINGS = 3;
+/**
+ * What goes in place of a report's `summary` and `proposes`: that chat can run commands, and a run may repeat what it read.
+ * Until the results are recorded in a locked run.
+ */
+export const RESULTS_SUMMARY = "The run's own words are not passed on here. They are in this task's detail in the app, and on Claude.";
+export const RESULTS_PROPOSES = "The run proposes something. Its own words are in this task's detail in the app, and on Claude.";
 
 const RUN_ID = /^[A-Za-z0-9._:-]+$/;
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -100,8 +107,8 @@ const STATES: Partial<Record<RunOutcome, ResultRun['state']>> = { finished: 'suc
 function reportFields(held: ReportRun['held']): ResultRun['report'] {
   const report = held.kind === 'report' ? reportOf(held.report) : null;
   if (!report) return null;
-  const { outcome, read, period, changed, skipped, unsure, marker, where, proposes, summary } = report;
-  return { outcome, read, period: `${period.from} to ${period.to}`, changed, skipped, unsure, marker, where: where ?? REPORT_NONE, proposes: proposes ?? REPORT_NONE, summary };
+  const { outcome, read, period, changed, skipped, unsure, marker, where, proposes } = report;
+  return { outcome, read, period: `${period.from} to ${period.to}`, changed, skipped, unsure, marker, where: where ?? REPORT_NONE, proposes: proposes === null ? REPORT_NONE : RESULTS_PROPOSES, summary: RESULTS_SUMMARY };
 }
 
 export interface ReadState {

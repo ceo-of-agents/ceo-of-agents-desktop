@@ -12,7 +12,7 @@ import { plainValues, tomorrow } from './ScheduleFields';
 import { useEscapeBack } from './use-escape-back';
 import { actionErrorText } from './scheduled-actions';
 import { ScheduledPlans, type ScheduledCreation } from './scheduled-create';
-import { canScheduleAgain } from './scheduled-create-logic';
+import { canScheduleAgain, updatesNothingOf } from './scheduled-create-logic';
 import { nameOf } from './scheduled-logic';
 
 /** Examples of the empty state. One is added only when it works with what a task can be given. */
@@ -89,12 +89,15 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
     const notStated = (value: string | undefined) => (value === undefined ? ('unsaid' as const) : undefined);
     const readsSaid = notStated(read?.ok ? read.detail.stated.reads : undefined);
     const updatesSaid = notStated(read?.ok ? read.detail.stated.updates : undefined);
+    // "Updates nothing" was said of the record's connectors: it is not carried to others.
+    const nothing = read?.ok && read.detail.stated.updates === 'none' ? updatesNothingOf(read.detail.stated.connectors) : {};
     plans!.openWith(orgId, {
       ...blankForm(),
       reads: stated(read?.ok ? read.detail.stated.reads : undefined),
       updates: stated(read?.ok ? read.detail.stated.updates : undefined),
       ...(readsSaid ? { readsSaid } : {}),
       ...(updatesSaid ? { updatesSaid } : {}),
+      ...nothing,
       name: task.name ?? '',
       what: (read?.ok && read.detail.what) || '',
       owner: task.owner,

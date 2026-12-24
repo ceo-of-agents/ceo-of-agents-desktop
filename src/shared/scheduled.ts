@@ -236,7 +236,8 @@ export interface ScheduledTaskView {
   approvedOn?: string;
   approvedAccount: 'same' | 'other' | 'unknown';
   /** What the record states; a value it does not know is left out. */
-  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
+  /** `connectors`: the names the record gives, not those of the latest reading. */
+  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string; connectors?: string[] };
   /** The record's text, only when it is the approved one (or the app never approved this task). */
   instructions?: string;
   /** Its one repository is the org's (creating on only). `orgChosen`, with a change: whether giving it was chosen. */
