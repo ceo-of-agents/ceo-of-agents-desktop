@@ -110,7 +110,7 @@ The models and effort levels of the picker come from Claude Code itself, never f
 
 ## Reading scheduled tasks
 
-`src/main/scheduled/`. `SCHEDULED_SECTION` (`config.ts`) is `false`: the service starts no process. The only changes made on Claude are those of "Acting on a task" below. IPC `getScheduled(orgId, force?)` gives `ScheduledViewData` (no instructions, no hash); the renderer learns the section is on from `AboutInfo.scheduledSection`. The callers are the Scheduled view and, for the counts, the org chart.
+`src/main/scheduled/`. `SCHEDULED_SECTION` (`config.ts`) is `true`; set to `false`, the service starts no process. The only changes made on Claude are those of "Acting on a task" below. IPC `getScheduled(orgId, force?)` gives `ScheduledViewData` (no instructions, no hash); the renderer learns the section is on from `AboutInfo.scheduledSection`. The callers are the Scheduled view and, for the counts, the org chart.
 
 - A task is the org's only when the org's record names its id: `company/scheduled/<slug>.md` in the hq (`record.ts`). The app reads and writes the record (keeping its line endings; no file name Windows reserves) and never commits it. A record that cannot be read or is half written never counts as empty: nothing is added and the list says so (`recordUnread`, `canAdd`).
 - Adding and keeping a change (`readForAdd`, `add`, `keepChange`): the approval is kept in the app's own data (`approved.ts`, fingerprints only), and the token stands for exactly what was shown (`compare.ts`). The account is checked again after a single reading; nothing is saved when it changed or is unknown.
