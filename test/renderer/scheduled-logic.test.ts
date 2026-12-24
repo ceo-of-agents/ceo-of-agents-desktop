@@ -66,7 +66,7 @@ describe('the last run', () => {
   const mark = (more: Partial<ScheduledOwnTask>) => resultOf(task('x', more), NOW, L);
 
   it('turns the status into a word that claims no more than it says', () => {
-    for (const s of ['succeeded', 'Success', 'completed']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Finished', tone: 'unknown' });
+    for (const s of ['succeeded', 'Success', 'completed']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Finished', tone: 'unknown', plain: true });
     for (const s of ['failed', 'error']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Failed', tone: 'failed' });
     for (const s of ['cancelled', 'canceled']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Stopped', tone: 'stopped' });
     for (const s of ['running', 'in progress', 'in_progress']) expect(mark({ ...ran(at(10, 9), s), readAt: iso(at(10, 9, 5)) })).toEqual({ text: 'Was running at 09:05', tone: 'unknown' });

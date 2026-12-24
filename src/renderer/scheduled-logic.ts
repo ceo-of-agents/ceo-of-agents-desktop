@@ -49,6 +49,8 @@ export function whenLabel(task: ScheduledTaskFacts & { time?: ScheduledTimeInfo 
 export interface ResultMark {
   text: string;
   tone: 'failed' | 'stopped' | 'unknown' | 'action' | 'fine';
+  /** Known, but with no word on how it went: said in plain text, with no mark. */
+  plain?: true;
 }
 
 /** The word a run's report gives it. Only a report gives one. */
@@ -99,7 +101,7 @@ function lastResult(task: ScheduledTaskFacts & { readAt: string | null }, now: D
   switch (outcomeOf(task.lastRun.status)) {
     case 'finished': {
       const word = task.lastRun.report?.word;
-      return word ? reportMark(word) : { text: t('scheduled.result.finished'), tone: 'unknown' };
+      return word ? reportMark(word) : { text: t('scheduled.result.finished'), tone: 'unknown', plain: true };
     }
     case 'failed':
       return { text: t('scheduled.result.failed'), tone: 'failed' };

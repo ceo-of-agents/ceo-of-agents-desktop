@@ -1,14 +1,11 @@
 // The tools removed from every task the app creates. The list says what is removed, not what is left: a tool Claude adds
 // later is open to a task until it is added here. Pure.
+import { REMOVED_TOOLS } from '../../shared/scheduled-plan';
 import { toolPrefix } from '../hq/forbidden-connectors';
 import type { ConnectorRef, PlanScope } from './plan';
 
 const GROUPS = {
-  shell: ['Bash', 'PowerShell', 'Monitor', 'REPL'],
-  files: ['Edit', 'Write', 'NotebookEdit', 'EnterWorktree', 'ExitWorktree'],
-  web: ['WebFetch', 'WebSearch'],
-  publishing: ['Artifact', 'ShareOnboardingGuide', 'CodeHost'],
-  messages: ['SendMessage', 'SendUserFile', 'PushNotification'],
+  ...REMOVED_TOOLS,
   others: ['Agent', 'Workflow', 'RemoteTrigger', 'CronCreate', 'CronDelete', 'ScheduleWakeup'],
 } as const;
 

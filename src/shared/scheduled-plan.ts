@@ -190,11 +190,21 @@ export interface ScheduledLateCreation {
   closed?: true;
 }
 
+/** The tools every task the app creates is set not to have, by what they do (see `scheduled.diff.toolsOff`). */
+export const REMOVED_TOOLS = {
+  shell: ['Bash', 'PowerShell', 'Monitor', 'REPL'],
+  files: ['Edit', 'Write', 'NotebookEdit', 'EnterWorktree', 'ExitWorktree'],
+  web: ['WebFetch', 'WebSearch'],
+  publishing: ['Artifact', 'ShareOnboardingGuide', 'CodeHost'],
+  messages: ['SendMessage', 'SendUserFile', 'PushNotification'],
+} as const;
+
 /** A plan as shown: what will be on Claude, derived from the request itself. */
 export interface ScheduledPlanCard {
   planId: string;
   input: ScheduledPlanInput;
-  task: ScheduledTaskFacts & { time?: ScheduledTimeInfo };
+  /** `blockedTools`: what the request itself removes. */
+  task: ScheduledTaskFacts & { time?: ScheduledTimeInfo; blockedTools?: string[] };
   stated: { never: string; ifUnsure: string };
   /** What was asked about what it knows and touches; `repository` only when one is attached. */
   scope: { knows: 'instructions' | 'org'; repository?: string; org?: { repository: string; visibility: ScheduledOrgVisibility; chosen: boolean; unsynced: boolean | null }; shared: boolean; readsOthers: boolean; trial: 'notNeeded' | 'missing' | 'passed'; connectors: ScheduledConnectorChoice[] };

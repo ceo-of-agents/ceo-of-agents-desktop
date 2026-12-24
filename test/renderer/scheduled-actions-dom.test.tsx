@@ -976,7 +976,9 @@ describe('an action started from the row menu', () => {
     working();
     await answer(ok());
     idle();
-    expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Finished');
+    // Finished is a plain word, with no mark.
+    expect(rowNamed('Numbers').querySelector('.ds-scheduled-row__mark--text')!.textContent).toBe('Finished');
+    expect(rowNamed('Numbers').querySelector('.ds-status-mark')).toBeNull();
     expect(scrolled).toEqual([]);
   });
 

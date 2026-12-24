@@ -2,7 +2,7 @@
 // What is set on Claude is said only when it was read back; what the task is asked to do comes from the org's record.
 import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
-import type { ScheduledPlanCard } from '../shared/scheduled-plan';
+import { REMOVED_TOOLS, type ScheduledPlanCard } from '../shared/scheduled-plan';
 import { connectorStateText } from './scheduled-create-logic';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
@@ -250,6 +250,8 @@ export function planGroups(card: ScheduledPlanCard, now: Date, locale: string = 
     ...(task.repositories?.length ? [{ id: 'repositories', label: t('scheduled.diff.repositories'), value: task.repositories.map((name) => name || unknown) }] : []),
     whenRow(task, now, locale),
     uses,
+    // Said only when the request itself removes every one of them.
+    ...(Object.values(REMOVED_TOOLS).flat().every((tool) => task.blockedTools?.includes(tool)) ? [{ id: 'tools', label: t('scheduled.diff.tools'), value: t('scheduled.diff.toolsOff') }] : []),
     ...(account ? [{ id: 'account', label: t('scheduled.plan.account'), value: account }] : []),
   ];
 

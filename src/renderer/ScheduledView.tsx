@@ -406,8 +406,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, working ?? result?.text].filter(Boolean).join(', ')}
         frequency={r.frequency}
         nextRun={r.next}
-        status={result && !working ? { tone: result.tone, label: result.text } : undefined}
-        statusText={working}
+        status={result && !working && !('plain' in result) ? { tone: result.tone, label: result.text } : undefined}
+        statusText={working ?? (result && 'plain' in result ? result.text : undefined)}
         avatar={avatars[r.owner]}
         more={withAgain(r.task, rowMenu(r))}
       />

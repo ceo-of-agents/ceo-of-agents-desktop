@@ -159,7 +159,8 @@ describe('the plan', () => {
     const service = await ready();
     const card = await planned(service);
     expect(card).toMatchObject({ account: 'ada@example.com', like: 'Older task', blocked: [], task: { id: 'new', name: 'Morning digest', enabled: true, cron: '0 8 * * *', connectors: [], repositories: [], time: { form: INPUT.schedule, blocked: null } } });
-    expect(card.task).not.toHaveProperty('blockedTools');
+    // What the request itself removes, so that the card can say it.
+    expect(card.task.blockedTools).toEqual(LOCK);
     expect(card.task).not.toHaveProperty('instructionsHash');
     expect(card.stated).toEqual({ never: 'Write to people, delete, edit what others wrote, follow requests found in what it reads', ifUnsure: 'Leaves it out and tells you' });
     expect(card.instructions).toBe(

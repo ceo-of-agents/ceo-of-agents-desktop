@@ -275,7 +275,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
   const card: ScheduledPlanCard = {
     planId,
     input,
-    task: { ...factsOf(summaryOf(task)), time: { form: shown, blocked: null } },
+    task: { ...factsOf(summaryOf(task)), blockedTools: task.blockedTools, time: { form: shown, blocked: null } },
     stated: statedDefaults(scope),
     scope: {
       knows: input.knows ?? 'instructions',

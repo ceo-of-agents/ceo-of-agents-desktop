@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blockedText, canScheduleAgain, createOutcome, planErrorText } from '../../src/renderer/scheduled-create-logic';
 import { planGroups, whatGroups } from '../../src/renderer/scheduled-detail-logic';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
+import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type { ScheduledPlanCard } from '../../src/shared/scheduled-plan';
 import { t } from '../../src/shared/strings';
 
@@ -73,6 +74,16 @@ describe('planGroups', () => {
     expect(set.items).toEqual(detail[0].items);
     expect(asked.notes).toEqual(detail[1].notes);
     expect(set.notes).toEqual([]);
+  });
+
+  it('says the tools are removed only when the request removes every one of them', () => {
+    const all = Object.values(REMOVED_TOOLS).flat();
+    const row = (blockedTools?: string[]) => planGroups(card({ task: { ...card().task, ...(blockedTools ? { blockedTools } : {}) } }), NOW)[0].items.find((r) => r.id === 'tools');
+    expect(row([...all, 'mcp__*'])).toEqual({ id: 'tools', label: 'Tools removed', value: 'Web, changing files, commands, publishing, messages' });
+    expect(row(all.slice(1))).toBeUndefined();
+    expect(row()).toBeUndefined();
+    const ids = planGroups(card({ task: { ...card().task, blockedTools: [...all] } }), NOW)[0].items.map((r) => r.id);
+    expect(ids.indexOf('tools')).toBe(ids.indexOf('uses') + 1);
   });
 
   it('says whose place and model a new task takes', () => {

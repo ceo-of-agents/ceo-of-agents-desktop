@@ -136,9 +136,10 @@ describe('states', () => {
     expect(text()).toContain('On your Claude account sam@example.com');
     expect(text()).toMatch(/Checked at 11:00/);
     expect(groups()).toEqual(['On', 'Paused', 'Ended', 'On this account, not part of this org2']);
-    // A run Claude calls succeeded says that it finished, with the neutral mark: never that it was done.
+    // A run Claude calls succeeded says that it finished, in plain words with no mark: never that it was done.
     const morning = rowNamed('Morning numbers');
-    expect(morning.querySelector('.ds-status-mark--unknown')?.textContent).toContain('Finished');
+    expect(morning.querySelector('.ds-scheduled-row__mark--text')?.textContent).toBe('Finished');
+    expect(morning.querySelector('.ds-status-mark')).toBeNull();
     expect(morning.textContent).toContain('Next: tomorrow at 09:00');
     expect(morning.querySelector('.ds-avatar')).not.toBeNull();
     expect(rowNamed('Weekly review').textContent).not.toContain('Next:');
