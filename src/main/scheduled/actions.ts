@@ -251,26 +251,33 @@ async function seenRun(h: ActionHost, t: Target, attempt: RunAttempt): Promise<S
   if (!after.task) return after.reason === 'account' ? fail('account', t.row) : null;
   const started = startedBy(after.task.lastRun, attempt);
   if (started === undefined) return null;
-  note(t, { run: undefined, ran: started });
+  // Said by this press itself: nothing on screen says it is unconfirmed.
+  note(t, { run: undefined, runFound: undefined, ran: started });
   return done(t.row, true);
 }
 
 /**
  * "Run now". At most one `run` per press, never sent again by the app: the attempt is written down before the call, and
  * while it is young and unexplained a new press only reads. The outcome comes from reading back, not from the answer.
+ * `onlyCheck`: pressed while the screen said the run is not confirmed; when a reading has found it since, nothing is sent.
  */
-export async function run(h: ActionHost, orgId: string, id: string, seenRunning?: string): Promise<ScheduledActionResult> {
+export async function run(h: ActionHost, orgId: string, id: string, seenRunning?: string, onlyCheck?: true): Promise<ScheduledActionResult> {
   if (h.org(orgId)?.closed) return fail('closedOrg');
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
-  const earlier = t.context.actions.get(id)?.run;
+  const kept = t.context.actions.get(id);
+  if (kept?.runFound) {
+    if (onlyCheck) return done(t.row, true);
+    note(t, { runFound: undefined });
+  }
+  const earlier = kept?.run;
   const pending = !!earlier && attemptPending(earlier, h.now());
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : pending ? 'unconfirmed' : 'readFailed', t.row);
   // An earlier attempt of any age that this reading explains: that is the run, nothing more is sent.
   const explained = earlier && startedBy(before.task.lastRun, earlier);
   if (explained !== undefined) {
-    note(t, { run: undefined, ran: explained });
+    note(t, { run: undefined, runFound: true, ran: explained });
     return done(t.row, true);
   }
   if (pending) return fail('unconfirmed', t.row);

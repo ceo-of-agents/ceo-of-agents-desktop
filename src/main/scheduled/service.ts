@@ -38,7 +38,7 @@ import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
 import { runRefusal } from './act';
 import * as actions from './actions';
-import { actionsFile, isHidden, putAction, readActions, type TaskAction } from './actions-store';
+import { actionsFile, isHidden, putAction, readActions, runAttemptOf, type TaskAction } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
@@ -608,6 +608,8 @@ export class ScheduledTasks {
     const done = context.actions.get(ref.id);
     if (done?.switchedOn && row?.enabled !== false) task.switchedOn = true;
     if (done?.unsaved) task.notSaved = true;
+    const attempt = runAttemptOf(done, this.now());
+    if (attempt) task.runAttempt = attempt;
     if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
     return task;
   }
@@ -843,11 +845,11 @@ export class ScheduledTasks {
   }
 
   /** "Run now". `seenRunning`: the start of the run in progress the user confirmed running beside. */
-  run(orgId: string, { id, seenRunning }: { id: string; seenRunning?: string }): Promise<ScheduledActionResult> {
+  run(orgId: string, { id, seenRunning, onlyCheck }: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult> {
     const key = `${orgId}\n${id}`;
     const under = this.running.get(key);
     if (under) return under;
-    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning)).finally(() => this.running.delete(key));
+    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning, onlyCheck)).finally(() => this.running.delete(key));
     this.running.set(key, next);
     return next;
   }
@@ -980,7 +982,7 @@ export class ScheduledTasks {
     // Added again: what the app had done to it before says nothing now, but for a run it asked for and has not seen.
     const actionsPath = actionsFile(this.deps.dataDir, orgId);
     const did = this.unwritten.get(orgId)?.get(id) ?? readActions(actionsPath).get(id);
-    putAction(actionsPath, id, did?.run ? { id, slug, owner, account: did.account, run: did.run } : undefined);
+    putAction(actionsPath, id, did?.run || did?.runFound ? { id, slug, owner, account: did.account, run: did.run, runFound: did.runFound } : undefined);
     this.unwritten.get(orgId)?.delete(id);
     this.unsavedCards.get(orgId)?.delete(id);
     this.keep(orgId, id, owner, account, summary);

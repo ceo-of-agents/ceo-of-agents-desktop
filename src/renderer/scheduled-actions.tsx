@@ -131,9 +131,11 @@ interface Options {
   onChanged(id: string): void;
   onDeleted(id: string, name: string): void;
   onRemoved(id: string): void;
+  /** How a notice is said, where its words are not `noticeText`'s. */
+  words?(notice: TaskNotice): string;
 }
 
-export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onDeleted, onRemoved }: Options) {
+export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onDeleted, onRemoved, words = noticeText }: Options) {
   const sending = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notices, setNotices] = useState<Record<string, TaskNotice>>({});
@@ -180,7 +182,7 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
   const unconfirmed = (id: string, name: string, run?: true) => {
     const notice: TaskNotice = { name, kind: 'unconfirmed', ...(run ? { run } : {}) };
     note(id, notice);
-    say(noticeText(notice));
+    say(words(notice));
   };
 
   const toggle = async (task: Named, to: 'pause' | 'resume'): Promise<ScheduledActionResult | null> => {
@@ -211,7 +213,10 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     const name = nameOf(task);
     if (sending.current.has(id)) return null;
     setStarting((s) => new Set(s).add(id));
-    const result = await send(id, name, () => api().runScheduledTask(orgId, { id, ...(seenRunning === undefined ? {} : { seenRunning }) }));
+    // Pressed under "not confirmed": the run may have been found since, and then nothing more is sent.
+    const shown = notices[id];
+    const onlyCheck = shown?.kind === 'unconfirmed' && shown.run ? { onlyCheck: true as const } : {};
+    const result = await send(id, name, () => api().runScheduledTask(orgId, { id, ...(seenRunning === undefined ? {} : { seenRunning }), ...onlyCheck }));
     if (alive.current) setStarting((s) => new Set([...s].filter((x) => x !== id)));
     if (!result || alarmOf(result)) return result;
     if (result.ok) say(t('scheduled.action.runStarted', { name }));
@@ -273,6 +278,14 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     /** "Check now" reads everything again: what was said of earlier actions is out of date. */
     clear: () => setNotices({}),
     forget: (id: string) => note(id, null),
+    /** A reading found the run that "not confirmed" was about. */
+    runFound: (id: string) =>
+      setNotices((all) => {
+        const notice = all[id];
+        if (notice?.kind !== 'unconfirmed' || !notice.run) return all;
+        const { [id]: _old, ...rest } = all;
+        return rest;
+      }),
     pause: (task: Named) => toggle(task, 'pause'),
     resume: (task: Named) => toggle(task, 'resume'),
     remove,

@@ -1022,7 +1022,7 @@ export class OrgManager {
     return this.acted(orgId, this.scheduledFor(orgId).saveTask(orgId, input));
   }
 
-  runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string }): Promise<ScheduledActionResult> {
+  runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult> {
     return this.acted(orgId, this.scheduledFor(orgId).run(orgId, input));
   }
 

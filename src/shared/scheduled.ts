@@ -94,7 +94,14 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   canRun?: true;
   /** A change confirmed on Claude is not saved in the org yet. */
   notSaved?: true;
+  runAttempt?: RunAttemptState;
 };
+
+/**
+ * The last "Run now". `open`: not confirmed and still inside its 10 minutes; `found`: a later reading found the run. Absent
+ * otherwise; a next normal press forgets it.
+ */
+export type RunAttemptState = 'open' | 'found';
 
 export interface ScheduledTimeInfo {
   /** The form filled in with the task's time; null when it is not one of the form's shapes or cannot be told. */
@@ -255,6 +262,8 @@ export interface ScheduledProblem {
   running?: true;
   /** What was done on Claude from this card is not saved yet: it offers only to save. */
   notSaved?: true;
+  /** Of a failed run: see `ScheduledOwnTask.runAttempt`. */
+  runAttempt?: RunAttemptState;
 }
 
 /** What names one problem: a dismissal carries it back. */

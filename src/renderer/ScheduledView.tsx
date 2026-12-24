@@ -140,6 +140,11 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       setFocusOn(next ? { row: next, button: '.ds-scheduled-row__main' } : list.length > 1 ? { ended: true } : { heading: true });
     },
   });
+  useEffect(() => {
+    for (const task of data?.own ?? []) if (task.runAttempt === 'found') actions.runFound(task.id);
+    // When a reading brings new tasks, not when a notice is set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
   /** The ended rows as they were when "Remove from this list" was pressed. */
   const endedBefore = useRef<string[]>([]);
   /** Stands for a task in the page, to give a row the focus: the id itself is never put there. */
