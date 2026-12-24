@@ -348,6 +348,23 @@ describe('trying a plan', () => {
     expect(service.trial('ACME', 'p')).toMatchObject({ status: 'none', canCreate: false });
   });
 
+  it('says whether what would be tried has passed', async () => {
+    const { service } = make();
+    const subject = { instructions: WHAT, scope: scope(), account: fingerprint(ADA.email!.toLowerCase()) };
+    expect(service.trialPassed('ACME', subject)).toBe(false);
+    await service.tryPlan('ACME', 'p');
+    expect(service.trialPassed('ACME', subject)).toBe(true);
+    for (const other of [
+      { ...subject, instructions: 'Something else.' },
+      { ...subject, scope: scope({ connectors: [MAIL] }) },
+      { ...subject, scope: scope({ connectors: [NOTES, MAIL] }) },
+      { ...subject, scope: scope({ repository: 'acme/app' }) },
+      { ...subject, account: fingerprint(BOB.email!) },
+    ])
+      expect(service.trialPassed('ACME', other)).toBe(false);
+    expect(service.trialPassed('OTHER', subject)).toBe(false);
+  });
+
   it('asks none of a task nobody shares, with no connector unless one was added', async () => {
     set({ calls: [], answer: ANSWER });
     const { service } = make();

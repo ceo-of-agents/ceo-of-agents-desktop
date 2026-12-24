@@ -1032,6 +1032,11 @@ export class ScheduledTasks {
     return 'status' in t ? t : this.trials.state(orgId, t.subject, t.shared);
   }
 
+  /** For whoever creates a task that writes in a shared place: whether what would be tried lets it be created. No process. */
+  trialPassed(orgId: string, subject: TrialSubject): boolean {
+    return this.trials.state(orgId, subject, true).canCreate;
+  }
+
   /** The choice to create without a trial, only when one was found impossible. */
   skipTrial(orgId: string, planId: string): TrialState {
     const t = this.tried(orgId, planId);
