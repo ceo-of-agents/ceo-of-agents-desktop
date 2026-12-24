@@ -104,7 +104,7 @@ async function show(data: ScheduledViewData, orgId = `o${++openings}`) {
   await settle();
 }
 
-const RUN_BY = 'Claude runs these tasks, even with this computer off.';
+const RUN_BY = 'Claude runs these tasks, even with this computer off. Open one to see what its runs reported, when the app can read it.';
 const READS = 'To show this list, Claude reads the names and instructions of all the tasks on your account.';
 const ON_OPEN = 'The app checks only when you open this org and this page.';
 
