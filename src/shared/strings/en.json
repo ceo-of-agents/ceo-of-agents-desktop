@@ -2607,6 +2607,8 @@
   "scheduled.action.error.unasked": "Claude tried something the app did not ask for. Check your tasks on Claude.",
   "scheduled.action.error.altered": "Claude changed more than the app asked. Check the task on Claude.",
   "scheduled.action.error.notStarted": "The task did not start and nothing was changed.",
+  "scheduled.action.error.unconfirmed": "We could not confirm this change. Check the task on Claude.",
+  "scheduled.action.error.run.unconfirmed": "This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.",
   "scheduled.action.error.run.changed": "This task is not as you approved it, so it was not started.",
   "scheduled.action.error.run.notComparable": "We could not compare this task with what you approved, so it was not started.",
   "scheduled.action.error.run.writeFailed": "We could not save this in the app, so the task was not started.",

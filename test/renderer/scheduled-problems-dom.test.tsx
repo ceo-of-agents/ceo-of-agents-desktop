@@ -211,7 +211,7 @@ describe('the buttons that act on the task', () => {
     await click(button(cardOf('Task a'), 'Resume'));
     await click(button(cardOf('Task b'), 'Pause'));
     expect(body('Task a')).toBe('This task is not as you approved it, so it was not resumed.');
-    expect(body('Task b')).toBe('Not confirmed');
+    expect(body('Task b')).toBe('We could not confirm this change. Check the task on Claude.');
     expect(cards()).toHaveLength(4);
   });
 
@@ -346,7 +346,9 @@ describe('"Run again" on a failed run', () => {
     await go(again());
     // Main offers nothing more while the attempt is unresolved.
     panel([{ ...failed, action: undefined }]);
-    expect(cardOf('Task a').textContent).toContain('Not confirmed');
+    const sentence = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
+    expect(cardOf('Task a').textContent).toContain(sentence);
+    expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(sentence);
     expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     expect(document.activeElement).toBe(cardOf('Task a'));
     act(() => button(cardOf('Task a'), 'Check on Claude').click());

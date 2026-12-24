@@ -37,8 +37,8 @@ export const runningNow = (task: ScheduledOwnTask): boolean => outcomeOf(task.la
 
 /** Why an action did not happen. */
 export const actionErrorText = (reason: ScheduledActionError): string =>
-  // `stillOn` and `unconfirmed` have their own words, which name the task: they are not expected here.
-  t(`scheduled.action.error.${reason === 'stillOn' || reason === 'unconfirmed' ? 'account' : reason}`);
+  // `stillOn` has its own words, which name the task: it is not expected here.
+  t(`scheduled.action.error.${reason === 'stillOn' ? 'account' : reason}`);
 
 export const runningText = (readAt: string): string => t('scheduled.runAgain.warnRunning', { time: readTime(readAt, new Date()) });
 
@@ -89,7 +89,7 @@ export function noticeText(notice: TaskNotice): string {
     case 'deleteUnconfirmed':
       return t('scheduled.delete.unconfirmed', { name });
     case 'unconfirmed':
-      return t('scheduled.result.unconfirmed');
+      return t(notice.run ? 'scheduled.action.error.run.unconfirmed' : 'scheduled.action.error.unconfirmed');
     case 'running':
       return t('scheduled.pause.running');
     case 'failed':
@@ -103,7 +103,7 @@ export function saysCheck(notice: TaskNotice | undefined): boolean {
   if (notice.kind === 'unconfirmed' || notice.kind === 'deleteUnconfirmed') return true;
   return notice.kind === 'failed' && checksOnClaude(notice.text);
 }
-export const checksOnClaude = (text: string): boolean => [actionErrorText('account'), actionErrorText('writeFailed'), t('scheduled.keep.refused')].includes(text);
+export const checksOnClaude = (text: string): boolean => [actionErrorText('account'), actionErrorText('writeFailed'), actionErrorText('unconfirmed'), t('scheduled.keep.refused')].includes(text);
 
 /** The words of a problem, on its card and in the detail. */
 export function problemTitle(kind: ScheduledProblemKind, task: { name?: string }): string {
@@ -178,8 +178,9 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
   };
 
   const unconfirmed = (id: string, name: string, run?: true) => {
-    note(id, { name, kind: 'unconfirmed', ...(run ? { run } : {}) });
-    say(t('scheduled.result.unconfirmed'));
+    const notice: TaskNotice = { name, kind: 'unconfirmed', ...(run ? { run } : {}) };
+    note(id, notice);
+    say(noticeText(notice));
   };
 
   const toggle = async (task: Named, to: 'pause' | 'resume'): Promise<ScheduledActionResult | null> => {

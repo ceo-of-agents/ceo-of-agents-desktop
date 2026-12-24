@@ -29,6 +29,8 @@ const own = (id: string, name: string, facts: Partial<ScheduledOwnTask> = {}): S
   ...facts,
 });
 const off = { enabled: false, nextRun: undefined } as const;
+const UNCONFIRMED = 'We could not confirm this change. Check the task on Claude.';
+const RUN_UNCONFIRMED = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
 const done = (id: string, name: string, day: number): ScheduledOwnTask =>
   own(id, name, { ...off, cron: undefined, once: at(day, 9), lastRun: { startedAt: at(day, 9), status: 'succeeded' }, time: { form: null, blocked: 'ended' } });
 const tasks = (): ScheduledOwnTask[] => [own('a', 'Numbers'), own('b', 'Review', off), done('e1', 'Old one', 1), done('e2', 'Old two', 2)];
@@ -283,7 +285,8 @@ describe('pause and resume', () => {
     await choose('Numbers', 'Pause');
     expect(groupOf('Numbers')).toBe('On');
     expect(rowNamed('Numbers').querySelector('.ds-status-mark')!.textContent).toContain('Not confirmed');
-    expect(banners()).toEqual(['NumbersCheck on ClaudeNot confirmed']);
+    expect(banners()).toEqual([`NumbersCheck on Claude${UNCONFIRMED}`]);
+    expect(status()).toBe(UNCONFIRMED);
     await click(all('.ds-banner button')[0]);
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
   });
@@ -457,7 +460,8 @@ describe('edit', () => {
     await edit();
     await click(inDialog('Save'));
     expect(dialog()).toBeNull();
-    expect(banners()).toEqual(['NumbersCheck on ClaudeNot confirmed']);
+    expect(banners()).toEqual([`NumbersCheck on Claude${UNCONFIRMED}`]);
+    expect(status()).toBe(UNCONFIRMED);
   });
 
   it('busy while saving: one request, and it cannot be cancelled', async () => {
@@ -699,7 +703,8 @@ describe('Run now', () => {
     runScheduledTask.mockResolvedValue(no('unconfirmed'));
     await open();
     await choose('Numbers', 'Run now');
-    expect(banners().join()).toContain('Not confirmed');
+    expect(banners()).toEqual([`NumbersCheck on Claude${RUN_UNCONFIRMED}`]);
+    expect(status()).toBe(RUN_UNCONFIRMED);
     expect(all('.ds-banner button').map((b) => b.textContent)).toEqual(['Check on Claude']);
     expect(rowNamed('Numbers').textContent).toContain('Not confirmed');
   });
