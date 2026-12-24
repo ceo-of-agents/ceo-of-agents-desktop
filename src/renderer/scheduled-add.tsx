@@ -182,7 +182,6 @@ function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, on
         label: t('scheduled.plan.owner'),
         name: nameFor(owner),
         avatar: avatars[owner],
-        note: t('scheduled.plan.ownerDoes'),
         select: { value: owner, options: owners.map((id) => ({ value: id, label: nameFor(id) })), onChange: onOwner },
       }}
       groups={groups}

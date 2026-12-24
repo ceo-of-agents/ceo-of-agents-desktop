@@ -47,11 +47,11 @@ export const APP_SESSION_PROMPT =
   `[ceo-of-agents] app session (app ${APP_VERSION}): this chat runs inside the CEO of Agents desktop app. Write pending items as [title](coa:item/<code>) and decisions as [summary](coa:decision/<number>). Open a reply with [title](coa:chapter/<slug>) when the topic changes: a chapter link goes only on the first line of a reply, alone in its paragraph, never further down, and never in place of a quote line. Only when one reply answers two or more messages you received since your last reply, put a line [a few words of that message](coa:quote/<n>) on its own line directly above the part that answers it, n being that message's number in the order the messages were sent, from 1, a handoff note counting as a message; for example: [the login bug](coa:quote/1), the answer to it, then [the price question](coa:quote/2), the answer to it. Every answered message gets its quote line, and two quote lines never sit together. The user cannot type slash commands here. A message the user starts with ! runs as a shell command in the hq folder after the user confirms. The app restarts chats itself: the Update button in the top bar updates the plugin and restarts the chats, Settings > Apply now restarts them after a settings change, and Chat > New Session starts a fresh session. Connectors are listed in Settings > Connectors. A department chat opens from the org chart (Open chat). Never ask the user to restart Claude Code or to run /plugin, /mcp or claude --agent.`;
 
 /**
- * The Scheduled section (the user's cloud scheduled tasks) as a whole. Off: its reader (`scheduled/service.ts`) starts no
- * process, and the renderer learns it is off from `AboutInfo.scheduledSection`. It stays off until the reader has been
- * checked against the real service.
+ * The Scheduled section (the user's cloud scheduled tasks) as a whole. On. Set to false, its reader
+ * (`scheduled/service.ts`) starts no process, and the renderer learns it is off from `AboutInfo.scheduledSection`.
+ * The reader has not been checked against the real service: what fails must fail safely and visibly.
  */
-export const SCHEDULED_SECTION: boolean = false;
+export const SCHEDULED_SECTION: boolean = true;
 
 /** Creating a scheduled task from the app. It has effect only with the section on; off until it has been reviewed. */
 export const SCHEDULED_CREATE: boolean = false;
