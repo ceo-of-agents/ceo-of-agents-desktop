@@ -241,7 +241,7 @@ function Entry(p: EntryProps) {
   const stand = dropped ? 'dropped' : (outcome?.stand ?? 'card');
 
   // Read before the page changes: whether what is about to leave held the focus.
-  const shape = `${stand} ${outcome?.primary ?? ''}`;
+  const shape = `${stand} ${outcome ? (outcome.primary ?? 'none') : 'create'}`;
   const was = useRef({ shape, held: false });
   if (was.current.shape !== shape) was.current = { shape, held: !!box.current?.contains(document.activeElement) };
   useEffect(() => {

@@ -1,0 +1,95 @@
+// The pure rules of creating a task: what each answer means, the words of a summary, when "Schedule again" is offered.
+import { describe, expect, it } from 'vitest';
+import { blockedText, canScheduleAgain, createOutcome, planErrorText } from '../../src/renderer/scheduled-create-logic';
+import { planGroups, whatGroups } from '../../src/renderer/scheduled-detail-logic';
+import type { ScheduledOwnTask } from '../../src/shared/scheduled';
+import type { ScheduledPlanCard } from '../../src/shared/scheduled-plan';
+import { t } from '../../src/shared/strings';
+
+const NOW = new Date(2027, 2, 10, 12, 0);
+const ok = { ok: true, id: 't1', name: 'Morning brief', recordSaved: true, once: false };
+
+describe('createOutcome', () => {
+  it('says the first run of a repeating task, the run of a single one, and neither when not known', () => {
+    const run = new Date(2027, 2, 11, 8, 30).toISOString();
+    expect(createOutcome({ ...ok, firstRun: run }, 'Morning brief', NOW, 'en-GB').text).toBe('Created: Morning brief. First run tomorrow at 08:30');
+    expect(createOutcome({ ...ok, once: true, firstRun: run }, 'Morning brief', NOW, 'en-GB').text).toBe('Created: Morning brief. It runs tomorrow at 08:30');
+    expect(createOutcome(ok, 'Morning brief', NOW).text).toBe('Created: Morning brief.');
+    expect(createOutcome({ ...ok, firstRun: 'soon' }, 'Morning brief', NOW).text).toBe('Created: Morning brief.');
+  });
+
+  it('takes anything that is not an answer as one that may have reached Claude', () => {
+    for (const answer of [null, undefined, 'x', {}, { ok: true }, { ok: false }, { ok: false, reason: 'somethingNew' }]) {
+      expect(createOutcome(answer, 'A', NOW)).toMatchObject({ stand: 'banner', primary: null, change: false, check: true, sticky: true, text: t('scheduled.create.unconfirmed') });
+    }
+  });
+
+  it('never offers to send again what may exist', () => {
+    for (const reason of ['unconfirmed', 'switchedOff', 'notSwitchedOff']) expect(createOutcome({ ok: false, reason }, 'A', NOW)).toMatchObject({ primary: null, check: true, sticky: true });
+    expect(createOutcome({ ...ok, recordSaved: false }, 'A', NOW)).toMatchObject({ primary: null, check: true, sticky: true });
+  });
+
+  it('names the button that is the way out with the label of that button', () => {
+    for (const reason of ['past', 'tooSoon', 'badOwner', 'blocked']) expect(createOutcome({ ok: false, reason }, 'A', NOW).text).toContain(t('scheduled.create.change'));
+    for (const reason of ['expired', 'account']) expect(createOutcome({ ok: false, reason }, 'A', NOW).text).toContain(t('scheduled.create.again'));
+  });
+
+  it('keeps an unasked call on any answer', () => {
+    expect(createOutcome({ ...ok, alarm: 'unasked' }, 'A', NOW).unasked).toBe(true);
+    expect(createOutcome({ ok: false, reason: 'refused', alarm: 'unasked' }, 'A', NOW).unasked).toBe(true);
+  });
+});
+
+it('says why a summary could not be made', () => {
+  expect(planErrorText('tooLong', 'name')).toBe('Keep it within 100 characters.');
+  expect(planErrorText('tooLong', 'what')).toBe('Keep it within 4000 characters.');
+  expect(planErrorText('missing', 'name')).toBe(t('scheduled.form.nameMissing'));
+  expect(planErrorText(undefined)).toBe(t('scheduled.form.failed'));
+});
+
+const card = (patch: Partial<ScheduledPlanCard> = {}): ScheduledPlanCard => ({
+  planId: 'p1',
+  input: { name: 'Morning brief', what: 'Line one\nLine two', schedule: { kind: 'weekdays', at: '08:30' }, owner: 'cos' },
+  task: { id: 'p1', name: 'Morning brief', cron: '30 8 * * 1-5', enabled: true, connectors: [], repositories: [], time: { form: { kind: 'weekdays', at: '08:30' }, blocked: null } },
+  stated: { never: 'Never write to people', ifUnsure: 'Say so' },
+  instructions: 'All of it',
+  account: 'sam@example.com',
+  blocked: [],
+  ...patch,
+});
+
+describe('planGroups', () => {
+  it('has the rows of an opened task, with the text asked for first', () => {
+    const [set, asked] = planGroups(card(), NOW, 'en-GB');
+    expect(set.items.map((r) => r.id)).toEqual(['runsOn', 'knows', 'when', 'uses', 'account']);
+    expect(asked.items.map((r) => r.id)).toEqual(['text', 'never', 'ifUnsure']);
+    expect(asked.items[0].value).toBe('Line one\nLine two');
+    const detail = whatGroups({ task: { ...card().task, owner: 'cos', readAt: NOW.toISOString() }, runs: [], approvedAccount: 'same', stated: card().stated, matches: true, canChange: false }, 'sam@example.com', NOW, 'en-GB');
+    expect(set.items).toEqual(detail[0].items);
+    expect(asked.notes).toEqual(detail[1].notes);
+    expect(set.notes).toEqual([]);
+  });
+
+  it('says whose place and model a new task takes', () => {
+    expect(planGroups(card({ like: 'Weekly review' }), NOW)[0].notes).toEqual(['Runs in the same place and with the same model as “Weekly review”.']);
+  });
+});
+
+it('has words for each thing in the way', () => {
+  expect(blockedText(card())).toBeUndefined();
+  expect(blockedText(card({ blocked: ['noEnvironment'] }))).toContain(t('scheduled.refresh'));
+  expect(blockedText(card({ blocked: ['listUnread'] }))).toBe(t('scheduled.create.listUnread'));
+  expect(blockedText(card({ blocked: ['unknownAccount'] }))).toBe(t('scheduled.create.unknownAccount'));
+});
+
+it('offers "Schedule again" for a single time that is over, and only then', () => {
+  const past = new Date(2027, 2, 8, 9, 0).toISOString();
+  const later = new Date(2027, 2, 12, 9, 0).toISOString();
+  const task = (patch: Partial<ScheduledOwnTask>): ScheduledOwnTask => ({ id: 'a', owner: 'cos', readAt: past, ...patch });
+  expect(canScheduleAgain(task({ once: past, enabled: false, endedReason: 'run_once_fired' }), NOW)).toBe(true);
+  expect(canScheduleAgain(task({ once: past, enabled: false }), NOW)).toBe(true);
+  expect(canScheduleAgain(task({ once: later, enabled: false }), NOW)).toBe(false);
+  expect(canScheduleAgain(task({ once: later, enabled: true }), NOW)).toBe(false);
+  expect(canScheduleAgain(task({ cron: '0 9 * * *', enabled: false }), NOW)).toBe(false);
+  expect(canScheduleAgain(task({ once: past, enabled: false, readAt: null }), NOW)).toBe(false);
+});
