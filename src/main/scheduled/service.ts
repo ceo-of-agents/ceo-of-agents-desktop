@@ -202,7 +202,8 @@ export class ScheduledTasks {
     return this.deps.enabled ?? SCHEDULED_SECTION;
   }
 
-  private get creates(): boolean {
+  /** Whether a task can be created from the app. */
+  get creates(): boolean {
     return this.enabled && (this.deps.createEnabled ?? SCHEDULED_CREATE);
   }
 

@@ -65,6 +65,7 @@ import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { proposeTask } from '../scheduled/propose';
 
 interface OrgRuntime {
   session: OrgSession | null;
@@ -109,6 +110,9 @@ export interface OrgManagerDeps {
   runner?: Runner;
   /** Where a failed cleanup is noted. */
   log?: (line: string) => void;
+  /** `SCHEDULED_SECTION` and `SCHEDULED_CREATE` unless a test says otherwise. */
+  scheduledEnabled?: boolean;
+  scheduledCreateEnabled?: boolean;
 }
 
 /** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
@@ -177,6 +181,8 @@ export class OrgManager {
       changed: (orgId, models) => d.emit({ type: 'models', orgId, models }),
     });
     this.scheduled = new ScheduledTasks({
+      enabled: d.scheduledEnabled,
+      createEnabled: d.scheduledCreateEnabled,
       dataDir: d.dataDir,
       broker: d.broker,
       serverScript: d.serverScript,
@@ -402,6 +408,7 @@ export class OrgManager {
       broker: this.d.broker,
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,
+      planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
       emit: this.d.emit,
       onHandoff: (id, persona) => {
@@ -1037,6 +1044,17 @@ export class OrgManager {
 
   planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
     return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  /** The chief of staff's `propose_scheduled_task`: the card goes to the chat, and only the user's press there creates. */
+  private proposeScheduledTask(orgId: OrgId, input: unknown): Promise<{ ok: boolean; message: string }> {
+    const hq = this.hqPathOf(orgId);
+    const facts = hq === null ? null : readOrgFacts(hq);
+    return proposeTask(input, {
+      plan: (plan) => this.scheduledFor(orgId).plan(orgId, plan),
+      departments: facts?.ok ? facts.facts.departments.map((d) => d.id) : [],
+      show: (card) => this.d.emit({ type: 'scheduled-plan', orgId, card }),
+    });
   }
 
   dismissScheduledCreation(orgId: OrgId, key: string): boolean {

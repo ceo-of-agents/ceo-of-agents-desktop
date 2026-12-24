@@ -293,6 +293,7 @@
   "activity.search": "Searching the hq",
   "activity.web": "Looking it up online",
   "activity.todo": "Planning the steps",
+  "activity.proposeTask": "Preparing a scheduled task",
   "activity.agentDept": "Briefing {persona}",
   "activity.agentHelper": "Handing a task to a helper",
   "activity.skill.session-start": "Starting the session",

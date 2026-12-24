@@ -25,6 +25,8 @@ export interface ClaudeArgsOptions {
    * flag (not variadic), placed right after `--append-system-prompt`; Claude Code appends both.
    */
   appendSystemPromptFile?: string | null;
+  /** A sentence added after `APP_SESSION_PROMPT`. The same for every process of a chat, or it would restart. */
+  appPromptExtra?: string | null;
   /** Rules Claude Code must refuse (from the hq's permissions.deny). */
   disallowedTools?: string[];
 }
@@ -65,7 +67,7 @@ export function buildClaudeArgs(o: ClaudeArgsOptions): string[] {
     '--include-partial-messages',
     // Always the same text, so it never makes a running session look out of date.
     '--append-system-prompt',
-    APP_SESSION_PROMPT,
+    o.appPromptExtra ? `${APP_SESSION_PROMPT} ${o.appPromptExtra}` : APP_SESSION_PROMPT,
     ...(o.appendSystemPromptFile ? ['--append-system-prompt-file', o.appendSystemPromptFile] : []),
     '--permission-mode',
     o.permissionMode,

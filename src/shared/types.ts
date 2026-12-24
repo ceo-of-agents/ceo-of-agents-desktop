@@ -2,7 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
-import type { ScheduledCreateResult, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -1011,6 +1011,8 @@ export type AppEvent =
   | { type: 'chapters'; orgId: OrgId }
   /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
   | { type: 'scheduled'; orgId: OrgId }
+  /** The chief of staff's chat proposed a scheduled task: nothing is created until `createScheduledTask` with `card.planId`. */
+  | { type: 'scheduled-plan'; orgId: OrgId; card: ScheduledPlanCard }
   /** A reading of the org's model list ended. */
   | { type: 'models'; orgId: OrgId; models: ModelListState }
   /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
