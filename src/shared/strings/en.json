@@ -2386,7 +2386,7 @@
   "scheduled.refresh": "Check now",
   "scheduled.tryAgain": "Try again",
   "scheduled.checksOnOpen": "The app checks only when you open this org and this page.",
-  "scheduled.runBy": "Claude runs these tasks, even with this computer off. Open one to see what its runs reported, when the app can read it.",
+  "scheduled.runBy": "Claude runs these tasks, even with this computer off. The page of a task of this org shows what its runs reported, when the app can read it.",
   "scheduled.other.explain": "To show this list, Claude reads the names and instructions of all the tasks on your account.",
   "scheduled.group.on": "On",
   "scheduled.group.paused": "Paused",
