@@ -996,8 +996,12 @@ export class ScheduledTasks {
     return this.queued(orgId, () => planTask(this.createHost(), this.plans, orgId, input));
   }
 
+  /** A trial of this plan that is under way ends with it. */
   discardPlan(orgId: string, planId: string): void {
-    if (this.plans.get(planId)?.orgId === orgId) this.plans.delete(planId);
+    const plan = this.plans.get(planId);
+    if (plan?.orgId !== orgId) return;
+    this.endTrial(orgId, trialOf(plan)?.subject);
+    this.plans.delete(planId);
   }
 
   /** Creates the task of a plan, on the user's press: at most one `create` per press. */
@@ -1038,12 +1042,16 @@ export class ScheduledTasks {
 
   stopTrial(orgId: string, planId: string): TrialState {
     const t = this.tried(orgId, planId);
-    const running = this.trying.get(orgId);
-    if (!('status' in t) && running?.fingerprint === trialFingerprint(t.subject)) {
-      running.end?.({ status: 'failed', failure: 'stopped' });
-      running.abort.abort();
-    }
+    if (!('status' in t)) this.endTrial(orgId, t.subject);
     return this.trial(orgId, planId);
+  }
+
+  /** Stops the trial under way in an org, and its process, when it is of this subject. */
+  private endTrial(orgId: string, subject: TrialSubject | undefined): void {
+    const running = this.trying.get(orgId);
+    if (!subject || running?.fingerprint !== trialFingerprint(subject)) return;
+    running.end?.({ status: 'failed', failure: 'stopped' });
+    running.abort.abort();
   }
 
   /**

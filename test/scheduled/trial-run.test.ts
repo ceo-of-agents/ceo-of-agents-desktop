@@ -379,6 +379,24 @@ describe('trying a plan', () => {
     expect(await running).toMatchObject({ status: 'failed', failure: 'stopped' });
   });
 
+  it('stops the trial of a discarded plan, and its process; another plan is left', async () => {
+    set({ ...BASE, mode: 'hang' });
+    const { service, plan } = make();
+    plan('other', { body: body('Something else.') });
+    const running = service.tryPlan('ACME', 'p');
+    await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 20_000 });
+    const [{ pid }] = started();
+    service.discardPlan('ACME', 'other');
+    service.discardPlan('OTHER', 'p');
+    expect(service.trial('ACME', 'p')).toMatchObject({ status: 'running' });
+    expect(alive(pid)).toBe(true);
+    service.discardPlan('ACME', 'p');
+    expect(await running).toMatchObject({ status: 'failed', failure: 'expired' });
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
+    plan('p');
+    expect(service.trial('ACME', 'p')).toMatchObject({ status: 'failed', failure: 'stopped', canCreate: false });
+  });
+
   it('goes on without one only when it cannot be tried', async () => {
     set({ ...BASE, servers: [server('Notes', NOTES.url, [])] });
     const { service } = make();
