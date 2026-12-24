@@ -5,6 +5,8 @@
 // A record that could not be read whole (`whole: false`) never counts as empty: nothing kept is deleted for it.
 // The account's list is one in-memory object for the whole app, gone when the signed-in account changes. The account is looked
 // up again after every reading: what one account answered is never saved or shown under another.
+// What the runs reported (`reports-store.ts`) is read when a task's detail asks, and for the last finished run after the
+// section is opened. It is the run's own text: kept and shown, never sent into a prompt, a log or an error.
 import type {
   AddError,
   OrgTaskRef,
@@ -55,11 +57,14 @@ import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSett
 import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
+import { NEAR_RUN_MS, reported, sameRun, withFound, withRun } from './kept-runs';
+import { pruneReports, putReports, readReports, reportsFile, type ReportRun } from './reports-store';
+import { parseLog, parseRuns } from './run-log';
 import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
 import { runTrial, TRIAL_DEFAULT_MODEL, type TrialRunOptions } from './trial-run';
 import { trialFingerprint, Trials, type TrialOutcome } from './trial-state';
 import { saveUnsaved } from './unsaved';
-import { factsOf, fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
+import { factsOf, fingerprint, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
 export const MAX_PAGES = 10;
 /** A reading younger than this is not read again unless forced. */
@@ -69,6 +74,9 @@ const APPROVAL_KEPT = 'approved in the app';
 const APPROVAL_CREATED = 'created in the app';
 /** An ended task whose final result was never found is read for this long. */
 const UNCONFIRMED_MS = 3 * 24 * 60 * 60_000;
+/** Logs read for one opening of a task's detail, and tasks looked at after one opening of the section. */
+export const DETAIL_LOGS = 3;
+export const SECTION_TASKS = 5;
 
 export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' | 'hqPaths' | 'spawn'> {
   /** `SCHEDULED_SECTION` unless a test says otherwise. */
@@ -108,6 +116,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   trials?: Trials;
   /** The bundled hook of a trial and its time limits, where a test says otherwise. */
   trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
+  /** Something new is kept of the runs of the org's tasks. */
+  onRead?: (orgId: string) => void;
 }
 
 export interface ScheduledOrg {
@@ -136,13 +146,6 @@ const refsById = (refs: readonly OrgTaskRef[]): Map<string, OrgTaskRef> => new M
 
 /** The account's mark on what is kept; undefined when its email is not known. */
 const markOf = (email: string | null): string | undefined => (email === null ? undefined : fingerprint(email.toLowerCase()));
-
-/** `run` among `runs`, which are kept newest first; the newer facts of the same run win. A run with no start is not one to keep. */
-function withRun(runs: ScheduledRun[], run: ScheduledRun | undefined): ScheduledRun[] {
-  if (run?.startedAt === undefined) return runs;
-  const same = runs.find((r) => r.startedAt === run.startedAt);
-  return [{ ...same, ...run }, ...runs.filter((r) => r !== same)].sort((a, b) => Date.parse(b.startedAt!) - Date.parse(a.startedAt!)).slice(0, MAX_RUNS);
-}
 
 const isFinal = (task: ScheduledTaskSummary): boolean => {
   const outcome = outcomeOf(task.lastRun?.status);
@@ -240,6 +243,10 @@ export class ScheduledTasks {
   private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
   private readonly trials: Trials;
   private readonly trying = new Map<string, Trying>();
+  /** The sessions whose report could not be read, and the last runs already looked for. In memory, of the account signed in. */
+  private readonly unreadLogs = new Set<string>();
+  private readonly looked = new Set<string>();
+  private collecting: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: ScheduledDeps) {
     this.trials = deps.trials ?? new Trials();
@@ -280,6 +287,8 @@ export class ScheduledTasks {
     this.connections.clear();
     for (const { end, abort } of this.trying.values()) if (end) abort.abort();
     for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
+    this.unreadLogs.clear();
+    this.looked.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -442,7 +451,120 @@ export class ScheduledTasks {
     };
     const next = this.queued(orgId, work).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
+    // Behind the view, which does not wait for it.
+    void next.then(
+      ({ reason }) => {
+        if (reason === null || reason === 'morePages') this.collect(orgId, opts.force === true);
+      },
+      () => undefined,
+    );
     return next;
+  }
+
+  /** When what runs after an opening of the section has ended. */
+  idle(): Promise<void> {
+    return this.collecting;
+  }
+
+  /** The report of the last finished run of each of the org's tasks, where none is held: one process at a time. */
+  private collect(orgId: string, again: boolean): void {
+    if (!this.enabled) return;
+    const work = async () => {
+      if (again) this.looked.clear();
+      let tasks = 0;
+      for (const id of this.context(orgId).refs.keys()) {
+        if (tasks >= SECTION_TASKS) return;
+        // Queued one task at a time, so that what the user presses does not wait for all of them.
+        if (await this.queued(orgId, () => this.readRuns(orgId, id, 'last'))) tasks++;
+      }
+    };
+    this.collecting = this.collecting.then(work).catch(() => undefined);
+  }
+
+  /** A task's detail was opened: its list of runs, then the logs of the newest ended runs with no report held. */
+  async reports(orgId: string, id: string): Promise<void> {
+    if (!this.enabled) return;
+    await this.queued(orgId, () => this.readRuns(orgId, id, 'detail'));
+  }
+
+  private heldRuns(orgId: string, id: string, mark: string | undefined): ReportRun[] {
+    const entry = readReports(reportsFile(this.deps.dataDir, orgId)).get(id);
+    return entry && entry.account === mark ? entry.runs : [];
+  }
+
+  /**
+   * Reads the runs of one of the org's tasks and their reports: of the newest ones for its detail, of the last one only when
+   * collecting (`last`). Only with the account the task was read with, looked up again after every call. True when a process ran.
+   */
+  private async readRuns(orgId: string, id: string, what: 'detail' | 'last'): Promise<boolean> {
+    const context = this.context(orgId);
+    if (!context.refs.has(id)) return false;
+    const account = await this.account();
+    const mark = markOf(account.email);
+    if (account.signedOut || mark === undefined || elsewhere(context.approvals.get(id), mark)) return false;
+    const { rows, save } = this.load(orgId, context, account.email);
+    const row = rows.get(id);
+    if (!row || row.gone) return false;
+    let held = this.heldRuns(orgId, id, mark);
+    let runs = row.runs ?? withRun([], row.lastRun);
+    const last = what === 'last' ? row.lastRun : undefined;
+    if (what === 'last') {
+      if (last?.startedAt === undefined || outcomeOf(last.status) !== 'finished') return false;
+      const session = sameRun(runs, last)?.session;
+      const near = (h: ReportRun) => Math.abs(Date.parse(h.startedAt ?? '') - Date.parse(last.startedAt!)) <= NEAR_RUN_MS;
+      if (held.some((h) => h.session === session || near(h))) return false;
+      const key = `${orgId}\n${id}\n${last.startedAt}`;
+      if (this.looked.has(key)) return false;
+      this.looked.add(key);
+    }
+    const listed = await this.call(orgId, { action: 'list_runs', id });
+    if (!(await this.stillSame(account))) return true;
+    const found = listed.ok ? parseRuns(listed.raw, id) : null;
+    if (!found) return true;
+    let changed = false;
+    const keepRuns = (next: ScheduledRun[]) => {
+      if (JSON.stringify(next) === JSON.stringify(runs)) return;
+      runs = next;
+      rows.set(id, { ...row, runs });
+      save();
+      changed = true;
+    };
+    keepRuns(withFound(runs, found.runs));
+    const target = last && sameRun(runs, last)?.session;
+    const sessions = runs
+      .filter((r) => outcomeOf(r.status) !== 'running' && (what === 'detail' || r.session === target))
+      .map((r) => r.session)
+      .filter((s): s is string => s !== undefined && !held.some((h) => h.session === s))
+      .slice(0, DETAIL_LOGS);
+    for (const session of sessions) {
+      const read = await this.call(orgId, { action: 'get_run_log', session });
+      if (!(await this.stillSame(account))) return true;
+      const log = read.ok ? parseLog(read.raw, session) : null;
+      const run = runs.find((r) => r.session === session)!;
+      if (log?.ended && outcomeOf(run.status) === undefined) keepRuns(runs.map((r) => (r === run ? { ...r, status: log.ended === 'success' ? 'succeeded' : 'failed' } : r)));
+      if (!log || log.held.kind === 'unread') {
+        changed ||= !this.unreadLogs.has(session);
+        this.unreadLogs.add(session);
+      } else {
+        held = [{ session, startedAt: run.startedAt, at: this.now().toISOString(), held: log.held }, ...held];
+        putReports(reportsFile(this.deps.dataDir, orgId), id, { id, account: mark, runs: held });
+        this.unreadLogs.delete(session);
+        changed = true;
+      }
+      // What failed for one would fail for the next.
+      if (!read.ok && read.reason !== 'notFound' && read.reason !== 'tooLarge') break;
+    }
+    if (changed) this.deps.onRead?.(orgId);
+    return true;
+  }
+
+  /** Drops the reports of tasks the org no longer names (a record read whole), and of deleted ones. */
+  private dropReports(orgId: string, { whole, refs, actions: done }: Context): void {
+    const file = reportsFile(this.deps.dataDir, orgId);
+    if (!fs.existsSync(file)) return;
+    const held = readReports(file);
+    const kept = pruneReports(held, whole ? refs.keys() : [...held.keys()].filter((id) => !isHidden(done.get(id))));
+    for (const id of held.keys()) if (!kept.has(id)) putReports(file, id, undefined);
   }
 
   /** The same from memory, disk and the record only: no process. */
@@ -493,7 +615,9 @@ export class ScheduledTasks {
    * The org's stored tasks, without those read from another account. A whole record with no task has no file (unless
    * `readOnly`, nothing is removed). While the record is not whole, the other entries of the file stay as written.
    */
-  private load(orgId: string, { whole, refs }: Context, email: string | null, readOnly = false) {
+  private load(orgId: string, context: Context, email: string | null, readOnly = false) {
+    const { whole, refs } = context;
+    if (!readOnly) this.dropReports(orgId, context);
     const file = scheduledFile(this.deps.dataDir, orgId);
     let ids = new Set(refs.keys());
     if (ids.size === 0 && whole && !readOnly) writeStore(file, { schema: STORE_SCHEMA, tasks: [] }, ids);
@@ -646,6 +770,7 @@ export class ScheduledTasks {
     if (row) {
       const { gone: _gone, runs: _runs, pausedOutside, readAt, ...facts } = row;
       task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
+      if (task.lastRun) task.lastRun = this.shownLast(orgId, ref.id, task.lastRun, row.runs ?? [], mark);
       if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
@@ -661,6 +786,19 @@ export class ScheduledTasks {
     if (done?.unsaved) task.notSaved = true;
     if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
     return task;
+  }
+
+  /** The last run as the task gave it, with what is known of the same run among the kept ones. */
+  private shownLast(orgId: string, id: string, last: ScheduledRun, runs: ScheduledRun[], mark: string | undefined): ScheduledRun {
+    const kept = sameRun(runs, last);
+    if (kept?.session === undefined) return last;
+    const status = outcomeOf(last.status) === undefined ? (kept.status ?? last.status) : last.status;
+    return reported({ ...last, session: kept.session, ...(status === undefined ? {} : { status }) }, this.heldRuns(orgId, id, mark), this.unreadLogs);
+  }
+
+  private shownRuns(orgId: string, id: string, runs: ScheduledRun[], mark: string | undefined): ScheduledRun[] {
+    const held = this.heldRuns(orgId, id, mark);
+    return runs.map((run) => reported(run, held, this.unreadLogs));
   }
 
   private timeInfo(orgId: string, row: StoredTask, zone: Zone | null, other: boolean): ScheduledTimeInfo | undefined {
@@ -780,7 +918,7 @@ export class ScheduledTasks {
         task: shownTask,
         ...ofOrg,
         canChange: this.canChange(orgId),
-        runs: row?.runs ?? (row?.lastRun ? [row.lastRun] : []),
+        runs: this.shownRuns(orgId, id, row?.runs ?? (row?.lastRun ? [row.lastRun] : []), mark),
         ...(approvedOn === undefined ? {} : { approvedOn }),
         approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
         stated,

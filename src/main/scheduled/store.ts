@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ScheduledRun, ScheduledTask, ScheduledTaskFacts, ScheduledTaskSummary } from '../../shared/scheduled';
+import { isSessionId } from '../../shared/scheduled-rules';
 import { readJsonFile, writeFileAtomic } from '../skills/safe-fs';
 
 export const STORE_SCHEMA = 'scheduled/1';
@@ -55,7 +56,7 @@ export const blockedToolsOf = (v: unknown): string[] | undefined => (Array.isArr
 
 function runOf(v: unknown): ScheduledRun | undefined {
   if (!isObj(v)) return undefined;
-  return defined({ startedAt: str(v.startedAt), finishedAt: str(v.finishedAt), status: str(v.status), url: str(v.url) });
+  return defined({ startedAt: str(v.startedAt), finishedAt: str(v.finishedAt), status: str(v.status), url: str(v.url), session: isSessionId(v.session) ? v.session : undefined });
 }
 
 export const isHash = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);

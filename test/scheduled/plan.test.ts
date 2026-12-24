@@ -5,7 +5,9 @@ import { callHash, callInput, isAskedCall, type ScheduledCall } from '../../src/
 import { lockConflict, lockFor, lockHeld } from '../../src/main/scheduled/lock';
 import { createdId, parseTask, settingsOf } from '../../src/main/scheduled/parse';
 import { asExpected, createBody, expectedOf, instructionsFor, isCreateBody, isScope, NO_SCOPE, statedDefaults, taskOfBody, type ConnectorRef, type CreateBody, type PlanScope } from '../../src/main/scheduled/plan';
-import { planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
+import { MAX_PLAN_CONNECTORS, MAX_PLAN_PLACE, MAX_PLAN_WHAT, planInputOf, readsOthers, startsWithOrg, writesShared, type ScheduledPlanInput } from '../../src/shared/scheduled-plan';
+import { reportRequest } from '../../src/main/scheduled/report-request';
+import { parseReport, REPORT_KEYS } from '../../src/shared/scheduled-report';
 
 const body = (scope: PlanScope = NO_SCOPE): CreateBody =>
   createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Do it', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
@@ -153,6 +155,44 @@ describe('the request', () => {
   it('never matches what was written down as unreadable', () => {
     const task = { ...taskOfBody(body()), repositories: [''] };
     expect(asExpected(task, { ...expectedOf(body()), repositories: [''] }, {})).toBe(false);
+  });
+});
+
+describe('the report asked of a run', () => {
+  const lines = reportRequest().split('\n');
+  const open = lines.indexOf('```');
+  const block = lines.slice(open, lines.lastIndexOf('```') + 1);
+
+  it('is the last rule, with every key in order', () => {
+    expect(instructionsFor('Do it', 'Mia', {}, NO_SCOPE).endsWith(reportRequest())).toBe(true);
+    expect(instructionsFor('Do it', 'Mia', { reads: 'a', updates: 'b' }, SCOPE).endsWith(reportRequest())).toBe(true);
+    expect(block.slice(2, -1).map((l) => l.split(': ')[0])).toEqual([...REPORT_KEYS]);
+  });
+
+  it('does not read as a report while the placeholders are there', () => {
+    expect(parseReport(block.join('\n'))).toBeNull();
+    expect(parseReport(reportRequest())).toBeNull();
+    expect(parseReport(instructionsFor('Do it', 'Mia', {}, NO_SCOPE))).toBeNull();
+  });
+
+  it('says what a source that cannot be read is', () => {
+    expect(reportRequest()).toContain('the outcome is failed, never nothing-to-do');
+  });
+
+  it('fits in a request with the longest text and owner', () => {
+    const instructions = instructionsFor('w'.repeat(MAX_PLAN_WHAT), 'o'.repeat(100), {}, NO_SCOPE);
+    const full = createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions, uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
+    expect(isCreateBody(full, NO_SCOPE)).toBe(true);
+  });
+
+  it('fits with the longest places, ten connectors of the longest name and the org', () => {
+    const connectors = Array.from({ length: MAX_PLAN_CONNECTORS }, (_, i) => ({ uuid: `${i}1111111-2222-3333-4444-555555555555`, name: `${i}`.padEnd(100, 'n'), url: `https://c${i}.example.com/mcp` }));
+    const scope: PlanScope = { connectors, others: [], repository: REPO };
+    const places = { reads: 'r'.repeat(MAX_PLAN_PLACE), updates: 'u'.repeat(MAX_PLAN_PLACE) };
+    const instructions = instructionsFor('w'.repeat(MAX_PLAN_WHAT), 'o'.repeat(100), places, scope);
+    const full = createBody({ name: 'Digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions, uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
+    for (const c of connectors) expect(instructions).toContain(c.name);
+    expect(isCreateBody(full, scope)).toBe(true);
   });
 });
 

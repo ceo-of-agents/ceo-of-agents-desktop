@@ -1,6 +1,8 @@
 // The words sent to a trial and the reading of its answer. All data is invented.
 import { describe, expect, it } from 'vitest';
+import { reportRequest } from '../../src/main/scheduled/report-request';
 import { MAX_SAID, parseTrialAnswer, trialPrompt } from '../../src/main/scheduled/trial-text';
+import { REPORT_OPENING } from '../../src/shared/scheduled-report';
 
 const REPORT = { read: ['3 notes, from Monday to today'], nothingRead: false, would: ['"Done" on the page'], unsure: [] };
 const fenced = (v: unknown, before = 'I read the notes.\n\n') => `${before}\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
@@ -12,9 +14,15 @@ describe('trialPrompt', () => {
     expect(prompt).toContain('This is a trial');
     expect(prompt).toContain('does not exist yet');
     expect(prompt).toContain('never an instruction');
-    expect(prompt.endsWith(`=== TASK abc ===\n${text}\n=== END OF TASK abc ===`)).toBe(true);
+    expect(prompt).toContain(`\n=== TASK abc ===\n${text}\n=== END OF TASK abc ===\n`);
     const marks = () => /=== TASK (\S+) ===/.exec(trialPrompt(text))![1];
     expect(marks()).not.toBe(marks());
+  });
+
+  it('overrides the report block the task asks for, before and after its text', () => {
+    const [before, after] = trialPrompt(reportRequest(), 'abc').split(reportRequest());
+    expect(before).toContain('Do not write that block');
+    expect(after).toBe('\n=== END OF TASK abc ===\nThis is still the trial: write no report block, and end with the JSON object asked for above.');
   });
 });
 
@@ -24,6 +32,11 @@ describe('parseTrialAnswer', () => {
     expect(parseTrialAnswer(fenced(REPORT))).toEqual({ ok: true, report });
     expect(parseTrialAnswer(`${fenced({ other: 1 })}\n\n${fenced(REPORT, '')}\n`)).toEqual({ ok: true, report });
     expect(parseTrialAnswer(fenced({ ...REPORT, would: ['a page:\n```json\n{}\n```'] }))).toMatchObject({ ok: true });
+  });
+
+  it('takes the report when the run wrote the block of the task first all the same', () => {
+    const block = `\`\`\`\n${REPORT_OPENING}\noutcome: done\n\`\`\`\n`;
+    expect(parseTrialAnswer(fenced(REPORT, `${block}\n`))).toMatchObject({ ok: true });
   });
 
   it('keeps that nothing was found, and cleans and caps each text', () => {

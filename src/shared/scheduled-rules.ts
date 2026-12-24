@@ -1,6 +1,9 @@
 // What a scheduled task's facts mean, shared by the reader (main) and the view (renderer). Pure.
 import type { ScheduledTaskFacts } from './scheduled';
 
+/** The id of a run's session, as it can be sent back. */
+export const isSessionId = (v: unknown): v is string => typeof v === 'string' && /^(cse|session)_[A-Za-z0-9_-]{1,100}$/.test(v);
+
 /** `kind` values taken to mark a task made by Claude itself. Not proved: the service's own word is not established. */
 const BUILT_IN_KINDS = ['built_in', 'builtin', 'built-in', 'system'];
 export const byClaude = (task: ScheduledTaskFacts): boolean => BUILT_IN_KINDS.includes(task.kind?.toLowerCase() ?? '');

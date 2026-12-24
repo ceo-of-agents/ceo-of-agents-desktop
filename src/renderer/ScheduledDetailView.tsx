@@ -1,7 +1,7 @@
 // One of the org's tasks, opened inside the Scheduled view. "Keep the change" approves the task as it is now; the actions
 // on the task itself are the view's (`scheduled-actions.tsx`). Every text of the task is data: plain text, never markdown or a link of its own.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Banner, ConfirmBar, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton } from '@ceo-of-agents/design-system';
+import { Banner, ConfirmBar, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton, type RunDetail, type RunLink } from '@ceo-of-agents/design-system';
 import type { AddError, ScheduledProblem, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
 import { hasEnded } from '../shared/scheduled-rules';
 import { intlLocale, t } from '../shared/strings';
@@ -9,7 +9,7 @@ import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
 import { ScheduledChooseOrg } from './ScheduledConnectDialog';
-import { approvedText, changeRows, runLines, whatGroups, type ChangeRow } from './scheduled-detail-logic';
+import { approvedText, changeRows, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
 
@@ -105,6 +105,25 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);
+
+  // Once per opening, after the first read: what the runs reported. Nothing waits for it.
+  const asked = useRef(false);
+  const [reading, setReading] = useState(false);
+  const read = result?.ok === true;
+  useEffect(() => {
+    if (!read || asked.current) return;
+    asked.current = true;
+    setReading(true);
+    void (async () => {
+      try {
+        await api().getScheduledReports(orgId, listed.id);
+      } catch {
+        // the rows stay as they are
+      }
+      if (alive.current) setReading(false);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read]);
 
   // Escape goes back to the list. A menu or dialog stops it before the document; the view's own listener is on the window.
   const back = useRef(onBack);
@@ -271,6 +290,11 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {staleText(task, now, locale)}
               </Banner>
             )}
+            {reading && (
+              <p className="scheduled-line" role="status">
+                {t('scheduled.report.reading')}
+              </p>
+            )}
           </>
         }
         runs={
@@ -286,15 +310,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                     when={r.when}
                     status={{ tone: r.tone, label: r.label }}
                     externalHint={t('scheduled.opensBrowser')}
-                    run={{
-                      kind: 'closed',
-                      note: r.note,
-                      link: r.note
-                        ? openClaude
-                        : r.url
-                          ? { label: t('scheduled.runs.full'), href: r.url, onClick: openRun(r.url) }
-                          : undefined,
-                    }}
+                    run={runDetail(r, openClaude, now, locale)}
                   />
                 )),
               }
@@ -344,6 +360,21 @@ function ProblemBanner({ problem, busy, starting, act }: { problem: ScheduledPro
       {note ?? title}
     </Banner>
   );
+}
+
+/** What opens under a run. Every text of the run is plain text. */
+function runDetail(r: RunLine, openClaude: RunLink, now: Date, locale: string): RunDetail {
+  if (r.note) return { kind: 'closed', note: r.note, link: openClaude };
+  const full: RunLink | undefined = r.url ? { label: t('scheduled.runs.full'), href: r.url, onClick: openRun(r.url) } : undefined;
+  const { held } = r;
+  if (!held) return { kind: 'closed', link: full };
+  if (held.kind === 'unread') return { kind: 'closed', note: t('scheduled.report.unreadable'), link: full ?? openClaude };
+  const opened = { heading: t('scheduled.runs.reported'), links: full ? [full] : [] };
+  if (held.kind === 'report') return { ...opened, kind: 'report', summary: held.report.summary, sections: reportSections(held.report, now, locale) };
+  if (!held.cut) return { ...opened, kind: 'quote', text: held.text };
+  // The line names a link, so there is always one.
+  const link = full ?? openClaude;
+  return { ...opened, kind: 'quote', text: held.text, links: [link], recorded: { text: t('scheduled.report.cut', { link: link.label }) } };
 }
 
 /** The window opens nothing by itself: the address goes to main, which lets only claude.ai through. */

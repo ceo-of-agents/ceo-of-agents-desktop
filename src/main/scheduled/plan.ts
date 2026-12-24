@@ -11,6 +11,7 @@ import { atTime } from './compare';
 import { isRef, type ConnectorRef } from './connectors';
 import { lockConflict, lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
+import { reportRequest } from './report-request';
 import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
 
 export type { ConnectorRef };
@@ -199,7 +200,7 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
     access,
     ...(org ? [t('scheduled.text.orgFirst')] : []),
     t('scheduled.text.content'),
-    t('scheduled.text.end'),
+    reportRequest(),
   ];
   return `${what}\n\n---\n${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
 }

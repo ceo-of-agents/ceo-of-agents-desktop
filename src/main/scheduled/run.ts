@@ -1,4 +1,4 @@
-// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list`, `get`, `create`, `update` or `run`) and hands back the
+// One short, separate Claude Code process that makes exactly one `RemoteTrigger` call (`list`, `get`, `list_runs`, `get_run_log`, `create`, `update` or `run`) and hands back the
 // tool's own result, never the model's words. Same hardening as `chapters/run.ts`: a fresh temporary folder outside every hq,
 // no settings from any scope, nothing saved, CLAUDE.md files and auto memory off, the prompt on stdin.
 // Three barriers keep it to that one call:
@@ -18,6 +18,7 @@ import path from 'node:path';
 import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import { PERMISSION_TOOL } from '../../shared/remote-trigger-name';
 import type { ScheduledFailure } from '../../shared/scheduled';
+import { isSessionId } from '../../shared/scheduled-rules';
 import { backfillEnv, BACKFILL_DENIED_TOOLS } from '../chapters/run';
 import { withAskRules } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
@@ -169,7 +170,12 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
   try {
     if (call.action === 'list') {
       if (call.cursor !== undefined && !isCursor(call.cursor)) return never('other');
-    } else if (call.action === 'create' ? !isCreateBody(call.body, call.scope) : !isTaskId(call.id)) return never('other');
+    } else if (call.action === 'create') {
+      if (!isCreateBody(call.body, call.scope)) return never('other');
+    } else if (call.action === 'get_run_log') {
+      if (!isSessionId(call.session)) return never('other');
+    } else if (!isTaskId(call.id)) return never('other');
+    if (call.action === 'list_runs' && call.cursor !== undefined && !isCursor(call.cursor)) return never('other');
     if (call.action === 'update' && !isUpdateBody(call.body)) return never('other');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return never('unsafeFolder');
