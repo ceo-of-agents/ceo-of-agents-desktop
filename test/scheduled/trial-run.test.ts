@@ -414,12 +414,11 @@ describe('trying a plan', () => {
     expect(service.trial('ACME', 'p')).toMatchObject({ status: 'failed', failure: 'stopped', canCreate: false });
   });
 
-  it('goes on without one only when it cannot be tried', async () => {
+  it('does not let a shared task that cannot be tried be created', async () => {
     set({ ...BASE, servers: [server('Notes', NOTES.url, [])] });
     const { service } = make();
-    expect(service.skipTrial('ACME', 'p')).toMatchObject({ status: 'none', canCreate: false });
     expect(await service.tryPlan('ACME', 'p')).toMatchObject({ status: 'impossible', silent: ['Notes'], canCreate: false });
-    expect(service.skipTrial('ACME', 'p')).toMatchObject({ status: 'impossible', skipped: true, canCreate: true });
+    expect(service.trial('ACME', 'p')).toMatchObject({ status: 'impossible', canCreate: false });
   });
 
   it('drops the trial when the account changes while it runs', async () => {

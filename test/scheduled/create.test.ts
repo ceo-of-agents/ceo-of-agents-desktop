@@ -750,13 +750,11 @@ describe('a task that writes where others look', () => {
     await refused(service, card.planId);
   });
 
-  it('is refused when it cannot be tried, until the user chooses to go on without', async () => {
+  it('is refused when it cannot be tried', async () => {
     const { trials, service } = await held();
     const card = await planned(service, input);
     tried(trials, card, { status: 'impossible', silent: ['Notes'] });
     await refused(service, card.planId);
-    expect(service.skipTrial('ACME', card.planId)).toMatchObject({ status: 'impossible', canCreate: true });
-    expect(await create(service, card.planId)).toMatchObject({ ok: true });
   });
 });
 

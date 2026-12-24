@@ -1265,8 +1265,6 @@ export interface CoaApi {
   /** Tries the plan on this computer with reading tools only; answers when the trial has ended. */
   tryScheduledPlan(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
   stopScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
-  /** Chooses to create without a trial, for a plan found impossible to try. */
-  skipScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
   /** Forgets a late switch-off that was told (`ScheduledViewData.late`); only one with state `off`. False when nothing was removed. */
   dismissScheduledCreation(orgId: OrgId, key: string): Promise<boolean>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */

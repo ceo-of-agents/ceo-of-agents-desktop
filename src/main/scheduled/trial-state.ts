@@ -15,7 +15,7 @@ export function trialFingerprint({ instructions, scope, account }: TrialSubject)
 
 export type TrialOutcome = { status: 'passed'; report: TrialReport } | { status: 'failed'; failure: TrialFailure; said?: string } | { status: 'impossible'; silent: string[] };
 
-type Held = { status: 'running' } | (TrialOutcome & { skipped?: true });
+type Held = { status: 'running' } | TrialOutcome;
 
 export class Trials {
   /** By org, then by fingerprint, the oldest begun first. */
@@ -27,7 +27,7 @@ export class Trials {
     const key = trialFingerprint(subject);
     const held: Held | { status: 'none' } = this.orgs.get(orgId)?.get(key) ?? { status: 'none' };
     const needed = this.policy === 'required' && shared;
-    const canCreate = !needed || held.status === 'passed' || (held.status === 'impossible' && held.skipped === true);
+    const canCreate = !needed || held.status === 'passed';
     return { ...held, fingerprint: key, needed, canCreate };
   }
 
@@ -49,14 +49,6 @@ export class Trials {
       const now = this.orgs.get(orgId);
       if (now?.get(key) === running) now.set(key, { ...outcome });
     };
-  }
-
-  /** The choice to create without a trial, only when one was found impossible. */
-  skip(orgId: string, subject: TrialSubject): boolean {
-    const held = this.orgs.get(orgId)?.get(trialFingerprint(subject));
-    if (held?.status !== 'impossible') return false;
-    held.skipped = true;
-    return true;
   }
 
   forget(orgId: string): void {

@@ -1128,10 +1128,6 @@ export class OrgManager {
     return this.scheduledFor(orgId).stopTrial(orgId, planId);
   }
 
-  skipScheduledTrial(orgId: OrgId, { planId }: { planId: string }): TrialState {
-    return this.scheduledFor(orgId).skipTrial(orgId, planId);
-  }
-
   dismissScheduledProblem(orgId: OrgId, input: { taskId: string; kind: string; key: string }): boolean {
     return this.scheduledFor(orgId).dismiss(orgId, input);
   }

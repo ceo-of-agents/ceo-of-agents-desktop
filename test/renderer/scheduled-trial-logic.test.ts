@@ -12,7 +12,7 @@ const FAILURES = Object.keys({
 } satisfies Record<TrialFailure, 1>) as TrialFailure[];
 
 const state = (status: TrialStatus, needed: boolean, more: Partial<TrialState> = {}): TrialState => ({ fingerprint: 'f', needed, status, canCreate: !needed || status === 'passed', ...more });
-const actions = () => ({ create: vi.fn(), tryIt: vi.fn(), confirmSkip: vi.fn() });
+const actions = () => ({ create: vi.fn(), tryIt: vi.fn() });
 const props = (s: TrialState, on = actions()) => planTrialProps(s, on, { label: 'Create task' });
 
 describe('planTrialProps', () => {
@@ -23,7 +23,7 @@ describe('planTrialProps', () => {
       expect([p.primary?.label, p.secondary?.label, p.blocked, p.primary?.blockedReason, p.secondary?.blockedReason]).toEqual(['Create task', 'Try it first', undefined, undefined, undefined]);
       p.primary?.onClick?.();
       p.secondary?.onClick?.();
-      expect([on.create.mock.calls.length, on.tryIt.mock.calls.length, on.confirmSkip.mock.calls.length]).toEqual([1, 1, 0]);
+      expect([on.create.mock.calls.length, on.tryIt.mock.calls.length]).toEqual([1, 1]);
     }
   });
 
@@ -45,18 +45,14 @@ describe('planTrialProps', () => {
     expect(free.secondary).toEqual({ label: 'Try it first', blockedReason: 'Trying it on this computer' });
   });
 
-  it('asks before creating what cannot be tried, only when needed and not yet chosen', () => {
-    for (const [s, called] of [
-      [state('impossible', true), 'confirmSkip'],
-      [state('impossible', true, { canCreate: true, skipped: true }), 'create'],
-      [state('impossible', false), 'create'],
-    ] as const) {
-      const on = actions();
-      const p = props(s, on);
-      expect([p.primary?.label, p.secondary, p.blocked]).toEqual(['Create task', undefined, undefined]);
-      p.primary?.onClick?.();
-      expect(Object.entries(on).filter(([, f]) => f.mock.calls.length).map(([k]) => k)).toEqual([called]);
-    }
+  it('blocks what cannot be tried when a trial is needed, with no way on', () => {
+    const on = actions();
+    const needed = props(state('impossible', true), on);
+    expect([needed.primary, needed.secondary, needed.blocked]).toEqual([undefined, undefined, { label: 'Create task', reason: t('scheduled.trial.unavailable') }]);
+    const free = props(state('impossible', false), on);
+    expect([free.primary?.label, free.secondary, free.blocked]).toEqual(['Create task', undefined, undefined]);
+    free.primary?.onClick?.();
+    expect([on.create.mock.calls.length, on.tryIt.mock.calls.length]).toEqual([1, 0]);
   });
 
   it('never lets a needed task with no pass be created', () => {

@@ -7,14 +7,13 @@ import { t } from '../shared/strings';
 export interface TrialActions {
   create(): void;
   tryIt(): void;
-  /** Asks before creating a task that cannot be tried. */
-  confirmSkip(): void;
 }
 
 /** The parts of the plan card that depend on the trial. `state.canCreate` alone says whether the task can be created. */
 export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean }): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
   const make = (onClick: () => void) => ({ label: create.label, onClick, busy: create.busy });
-  if (state.status === 'impossible') return { primary: make(state.canCreate ? () => on.create() : () => on.confirmSkip()) };
+  // Nothing to try it with: a shared task that cannot be tried cannot be created.
+  if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: t('scheduled.trial.unavailable') } };
   const tryLabel = t('scheduled.try');
   const tryIt = { label: tryLabel, onClick: () => on.tryIt() };
   const running = state.status === 'running';

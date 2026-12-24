@@ -77,18 +77,8 @@ describe('the state', () => {
       expect(reached(status, new Trials('offered')).state('org', subject, true)).toMatchObject({ status, needed: false, canCreate: true });
   });
 
-  it('skips only an impossible trial, until a new one begins', () => {
-    for (const status of ['none', 'running', 'passed', 'failed'] as const) {
-      const trials = reached(status);
-      expect(trials.skip('org', subject)).toBe(false);
-      expect(trials.state('org', subject, true).skipped).toBeUndefined();
-    }
-    const trials = reached('impossible');
-    expect(trials.skip('org', subject)).toBe(true);
-    expect(trials.state('org', subject, true)).toMatchObject({ status: 'impossible', skipped: true, canCreate: true });
-    trials.begin('org', subject);
-    expect(trials.state('org', subject, true)).toMatchObject({ status: 'running', canCreate: false });
-    expect(trials.state('org', subject, true).skipped).toBeUndefined();
+  it('never lets a needed one that cannot be tried be created', () => {
+    expect(reached('impossible').state('org', subject, true)).toMatchObject({ status: 'impossible', needed: true, canCreate: false });
   });
 
   it('runs one trial of a plan at a time, and a new one drops the earlier pass', () => {

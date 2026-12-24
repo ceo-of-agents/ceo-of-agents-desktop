@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchedulePlanCard } from '@ceo-of-agents/design-system';
-import { ScheduledTrialResult, SkipTrialDialog } from '../../src/renderer/ScheduledTrialCard';
+import { ScheduledTrialResult } from '../../src/renderer/ScheduledTrialCard';
 import { failureText, planTrialProps } from '../../src/renderer/scheduled-trial-logic';
 import type { TrialFailure, TrialState, TrialStatus } from '../../src/shared/scheduled-trial';
 
@@ -23,7 +23,7 @@ const state = (status: TrialStatus, needed: boolean, more: Partial<TrialState> =
 
 let host: HTMLDivElement;
 let root: Root;
-const on = { create: vi.fn(), tryIt: vi.fn(), confirmSkip: vi.fn() };
+const on = { create: vi.fn(), tryIt: vi.fn() };
 const onStop = vi.fn();
 const onAgain = vi.fn();
 
@@ -55,7 +55,6 @@ describe('the plan card’s buttons', () => {
         card(s);
         for (const b of buttons().filter((x) => x.textContent === 'Create task')) act(() => b.click());
         expect(on.create.mock.calls.length, `${status} ${needed}`).toBe(s.canCreate ? 1 : 0);
-        expect(on.confirmSkip.mock.calls.length, `${status} ${needed}`).toBe(status === 'impossible' && needed ? 1 : 0);
         expect(names().includes('Try it first'), `${status} ${needed}`).toBe(status !== 'impossible');
       }
     }
@@ -155,27 +154,5 @@ describe('what the trial says', () => {
     result(state('failed', true, { failure: 'stopped' }));
     expect(document.activeElement).toBe(host.querySelector('.scheduled-trial'));
     elsewhere.remove();
-  });
-});
-
-describe('creating without a trial', () => {
-  const dialog = (open: boolean, busy = false) => act(() => root.render(<SkipTrialDialog open={open} busy={busy} onConfirm={on.create} onCancel={onStop} />));
-  const shown = () => document.querySelector('[role="alertdialog"]');
-  const inDialog = (name: string) => [...shown()!.querySelectorAll('button')].find((b) => b.textContent === name)!;
-
-  it('asks, with the same words as the card, and answers', () => {
-    dialog(false);
-    expect(shown()).toBeNull();
-    dialog(true);
-    expect(shown()!.textContent).toContain('Create without a trial?');
-    expect(shown()!.textContent).toContain('It cannot be tried without changing something, and others use what it writes in.');
-    act(() => inDialog('Create task').click());
-    act(() => inDialog('Cancel').click());
-    expect([on.create.mock.calls.length, onStop.mock.calls.length]).toEqual([1, 1]);
-  });
-
-  it('cannot be cancelled while it is being created', () => {
-    dialog(true, true);
-    expect(inDialog('Cancel').disabled).toBe(true);
   });
 });

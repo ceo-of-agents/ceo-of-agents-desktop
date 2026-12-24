@@ -1558,14 +1558,6 @@ export class ScheduledTasks {
     return this.trials.state(orgId, subject, true).canCreate;
   }
 
-  /** The choice to create without a trial, only when one was found impossible. */
-  skipTrial(orgId: string, planId: string): TrialState {
-    const t = this.tried(orgId, planId);
-    if ('status' in t) return t;
-    this.trials.skip(orgId, t.subject);
-    return this.trials.state(orgId, t.subject, t.shared);
-  }
-
   stopTrial(orgId: string, planId: string): TrialState {
     const t = this.tried(orgId, planId);
     if (!('status' in t)) this.endTrial(orgId, t.subject);

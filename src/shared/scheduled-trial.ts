@@ -50,10 +50,8 @@ export interface TrialState {
   /** The task writes in a shared place and trials are compulsory: it cannot be created without one. */
   needed: boolean;
   status: TrialStatus;
-  /** The one question for whoever creates: true only when none is needed, one of this very plan passed, or it was found impossible and the user chose to go on without. */
+  /** The one question for whoever creates: true only when none is needed or one of this very plan passed. */
   canCreate: boolean;
-  /** With `impossible`: the user chose to create without a trial. */
-  skipped?: true;
   report?: TrialReport;
   /** With `failed`. */
   failure?: TrialFailure;

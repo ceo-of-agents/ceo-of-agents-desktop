@@ -2791,8 +2791,6 @@
   "scheduled.trial.unavailable": "This cannot be tried without changing something",
   "scheduled.trial.silent": "These connectors do not say which of their tools only read: {names}",
   "scheduled.trial.said": "What it said",
-  "scheduled.trial.skipTitle": "Create without a trial?",
-  "scheduled.trial.skipBody": "It cannot be tried without changing something, and others use what it writes in.",
   "scheduled.trial.failed.off": "Scheduled tasks are switched off in this app, so it was not tried.",
   "scheduled.trial.failed.expired": "This plan is out of date. Ask for it again in the chat.",
   "scheduled.trial.failed.closedOrg": "This org is closed, so it was not tried. Reopen the org first.",
