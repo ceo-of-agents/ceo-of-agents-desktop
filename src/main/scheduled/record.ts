@@ -182,6 +182,10 @@ export interface NewRecord {
   connectors?: string[];
   approved: string;
   instructions: string;
+  /** Undefined: added from a task that was there already, which states nothing. */
+  approval?: string;
+  never?: string;
+  ifUnsure?: string;
 }
 
 const APPROVAL_ADDED = 'added in the app';
@@ -225,12 +229,12 @@ export function recordText(input: NewRecord): string {
     timezone: input.timezone,
     reads: NOT_STATED,
     updates: NOT_STATED,
-    never: NOT_STATED,
-    if_unsure: NOT_STATED,
+    never: input.never ?? NOT_STATED,
+    if_unsure: input.ifUnsure ?? NOT_STATED,
     knows: 'instructions',
     connectors: connectorsValue(input.connectors),
     approved: input.approved,
-    approval: APPROVAL_ADDED,
+    approval: input.approval ?? APPROVAL_ADDED,
     instructions_version: 1,
     last_recorded_run: 'none',
   });

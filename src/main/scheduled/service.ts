@@ -29,10 +29,11 @@ import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
+import type { ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
-import { SCHEDULED_SECTION } from '../config';
+import { SCHEDULED_CREATE, SCHEDULED_SECTION } from '../config';
 import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
 import { runRefusal } from './act';
@@ -43,25 +44,29 @@ import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
+import { createTask, planTask, settleCreations, type CreateHost, type Plans } from './create';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
-import { isTaskId, parseList, parseTask } from './parse';
+import { isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
-import { isCursor, runScheduledCall, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
+import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
 import { saveUnsaved } from './unsaved';
-import { fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
+import { factsOf, fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
 export const MAX_PAGES = 10;
 /** A reading younger than this is not read again unless forced. */
 export const FRESH_MS = 10 * 60_000;
 /** `approval` of a record whose change was kept. */
 const APPROVAL_KEPT = 'approved in the app';
+const APPROVAL_CREATED = 'created in the app';
 /** An ended task whose final result was never found is read for this long. */
 const UNCONFIRMED_MS = 3 * 24 * 60 * 60_000;
 
 export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' | 'hqPaths' | 'spawn'> {
   /** `SCHEDULED_SECTION` unless a test says otherwise. */
   enabled?: boolean;
+  /** `SCHEDULED_CREATE` unless a test says otherwise; only with `enabled`. */
+  createEnabled?: boolean;
   dataDir: string;
   /** The tasks the org's record names as its own, and whether the record was read whole. */
   orgTasks: (orgId: string) => { whole: boolean; refs: readonly OrgTaskRef[] };
@@ -88,7 +93,9 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
 export interface ScheduledOrg {
   hq: string;
   closed: boolean;
-  departments: readonly { id: string; agent: string }[];
+  /** The names the instructions of a new task are written with; the agent's name without one. */
+  cosName?: string;
+  departments: readonly { id: string; agent: string; displayName?: string }[];
 }
 
 /** The account's list: fingerprints in place of the instructions. */
@@ -106,8 +113,6 @@ interface ListResult {
 }
 
 const refsById = (refs: readonly OrgTaskRef[]): Map<string, OrgTaskRef> => new Map(refs.filter((r) => isTaskId(r.id)).map((r) => [r.id, r]));
-
-const factsOf = ({ instructionsHash: _hash, textHash: _text, connectorsHash: _addresses, ...task }: ScheduledTaskSummary): ScheduledTaskFacts => task;
 
 /** The account's mark on what is kept; undefined when its email is not known. */
 const markOf = (email: string | null): string | undefined => (email === null ? undefined : fingerprint(email.toLowerCase()));
@@ -182,11 +187,21 @@ export class ScheduledTasks {
   private signedIn: string | null = null;
   /** Each org's problems as last given out, to tell only real changes. */
   private readonly told = new Map<string, string>();
+  /** What a new task can take from those read, by task id. In memory, of the account signed in. */
+  private readonly settings = new Map<string, RunSettings>();
+  /** The plans shown and not yet created. */
+  private readonly plans: Plans = new Map();
+  /** "Create" under way, per plan: a second press shares it. */
+  private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
 
   constructor(private readonly deps: ScheduledDeps) {}
 
   private get enabled(): boolean {
     return this.deps.enabled ?? SCHEDULED_SECTION;
+  }
+
+  private get creates(): boolean {
+    return this.enabled && (this.deps.createEnabled ?? SCHEDULED_CREATE);
   }
 
   private now(): Date {
@@ -196,9 +211,10 @@ export class ScheduledTasks {
   private call(orgId: string, call: ScheduledCall): Promise<RunResult> {
     const d = this.deps;
     const claudePath = d.claudePath();
-    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' ? { unsent: true as const } : {}) });
+    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' || call.action === 'create' ? { unsent: true as const } : {}) });
+    const model = call.action === 'create' ? SCHEDULED_CREATE_MODEL : SCHEDULED_DEFAULT_MODEL;
     return runScheduledCall(
-      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || SCHEDULED_DEFAULT_MODEL, hqPaths: d.hqPaths() },
+      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
       call,
     );
   }
@@ -211,6 +227,7 @@ export class ScheduledTasks {
     this.followed.clear();
     this.failed.clear();
     this.reasons.clear();
+    this.settings.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -364,7 +381,12 @@ export class ScheduledTasks {
   openSection(orgId: string, opts: { force?: boolean } = {}): Promise<ScheduledViewData> {
     const running = this.sections.get(orgId);
     if (running) return running;
-    const next = this.queued(orgId, () => this.section(orgId, opts.force === true)).finally(() => this.sections.delete(orgId));
+    const work = async () => {
+      const view = await this.section(orgId, opts.force === true);
+      // What was settled is in the org now: shown from what is held.
+      return (await this.settle(orgId)) ? this.stored(orgId) : view;
+    };
+    const next = this.queued(orgId, work).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
     return next;
   }
@@ -403,7 +425,11 @@ export class ScheduledTasks {
     if (!this.enabled) return Promise.resolve();
     const running = this.openings.get(orgId);
     if (running) return running;
-    const next = this.queued(orgId, () => this.readOwn(orgId)).finally(() => this.openings.delete(orgId));
+    const work = async () => {
+      await this.readOwn(orgId);
+      await this.settle(orgId);
+    };
+    const next = this.queued(orgId, work).finally(() => this.openings.delete(orgId));
     this.openings.set(orgId, next);
     return next;
   }
@@ -841,7 +867,7 @@ export class ScheduledTasks {
   }
 
   private approvalFor(id: string, slug: string, owner: string, mark: string, task: ScheduledTask, summary: ScheduledTaskSummary): Approval {
-    const { name, cron, once, connectors, connectorsHash, repositories } = task;
+    const { name, cron, once, connectors, connectorsHash, repositories, blockedTools } = task;
     return {
       id,
       slug,
@@ -856,6 +882,7 @@ export class ScheduledTasks {
       ...(connectors === undefined ? {} : { connectors }),
       ...(connectorsHash === undefined ? {} : { connectorsHash }),
       ...(repositories === undefined ? {} : { repositories }),
+      ...(blockedTools === undefined ? {} : { blockedTools }),
     };
   }
 
@@ -889,6 +916,17 @@ export class ScheduledTasks {
     // The record may have changed while the task was read.
     const after = this.cannotAdd(orgId, id, owner);
     if (after) return failure(after);
+    const error = this.recordTask(orgId, { owner, mark, task, summary, account });
+    return error ? failure(error) : { ok: true };
+  }
+
+  /** Writes a task just read into the org as its own: approval, record and kept row. Why it could not be, or null. */
+  private recordTask(
+    orgId: string,
+    { owner, mark, task, summary, account }: { owner: string; mark: string; task: ScheduledTask; summary: ScheduledTaskSummary; account: ClaudeAccount },
+    extra: Pick<NewRecord, 'approval' | 'never' | 'ifUnsure'> = {},
+  ): AddError | null {
+    const { id } = task;
     const org = this.deps.org(orgId)!;
     const now = this.now();
     const when = recordWhen(task, now);
@@ -902,16 +940,17 @@ export class ScheduledTasks {
       ...(task.connectors === undefined ? {} : { connectors: task.connectors }),
       approved: localDay(now),
       instructions: task.instructions!,
+      ...extra,
     };
-    if (!fitsRecord(recordText(record))) return failure('cut');
+    if (!fitsRecord(recordText(record))) return 'cut';
     const slug = freeSlug(org.hq, task.name);
-    if (slug === null) return failure('writeFailed');
+    if (slug === null) return 'writeFailed';
     const file = approvedFile(this.deps.dataDir, orgId);
     const previous = readApprovals(file).get(id);
-    if (!putApproval(file, id, this.approvalFor(id, slug, owner, mark, task, summary))) return failure('writeFailed');
+    if (!putApproval(file, id, this.approvalFor(id, slug, owner, mark, task, summary))) return 'writeFailed';
     if (writeNewRecord(org.hq, record) === null) {
       putApproval(file, id, previous);
-      return failure('writeFailed');
+      return 'writeFailed';
     }
     // Added again: what the app had done to it before says nothing now, but for a run it asked for and has not seen.
     const actionsPath = actionsFile(this.deps.dataDir, orgId);
@@ -920,7 +959,67 @@ export class ScheduledTasks {
     this.unwritten.get(orgId)?.delete(id);
     this.unsavedCards.get(orgId)?.delete(id);
     this.keep(orgId, id, owner, account, summary);
-    return { ok: true };
+    return null;
+  }
+
+  /** What a new task would be, to be shown before it is created. Creates nothing. */
+  plan(orgId: string, input: unknown): Promise<ScheduledPlanResult> {
+    if (!this.creates) return Promise.resolve({ ok: false, error: 'off' });
+    return this.queued(orgId, () => planTask(this.createHost(), this.plans, orgId, input));
+  }
+
+  discardPlan(orgId: string, planId: string): void {
+    if (this.plans.get(planId)?.orgId === orgId) this.plans.delete(planId);
+  }
+
+  /** Creates the task of a plan, on the user's press: at most one `create` per press. */
+  create(orgId: string, { planId }: { planId: string }): Promise<ScheduledCreateResult> {
+    if (!this.creates) return Promise.resolve({ ok: false, reason: 'off' });
+    const key = `${orgId}\n${planId}`;
+    const under = this.creating.get(key);
+    if (under) return under;
+    const work = () => this.queued(orgId, () => createTask(this.createHost(), this.plans, orgId, planId));
+    const next = this.adding.then(work, work).finally(() => this.creating.delete(key));
+    this.adding = next.catch(() => undefined);
+    this.creating.set(key, next);
+    return next;
+  }
+
+  /** Ends the attempts of creating that were left open. True when a task joined the org. */
+  private async settle(orgId: string): Promise<boolean> {
+    if (!this.creates) return false;
+    try {
+      return await settleCreations(this.createHost(), orgId);
+    } catch {
+      // the next opening tries again
+      return false;
+    }
+  }
+
+  private createHost(): CreateHost {
+    return {
+      dataDir: this.deps.dataDir,
+      now: () => this.now(),
+      wait: this.deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      org: (o) => this.deps.org(o),
+      account: () => this.account(),
+      stillSame: (account) => this.stillSame(account),
+      context: (o) => this.context(o),
+      claimed: (o) => this.claimed(o),
+      rows: (o, context, email) => this.load(o, context, email, true).rows,
+      listing: () => this.listing,
+      settings: (id) => this.settings.get(id),
+      read: (o, id) => this.read(o, id),
+      create: (o, body) => this.call(o, { action: 'create', body }),
+      switchOff: (o, id) => this.call(o, { action: 'update', id, body: { enabled: false } }),
+      record: (o, { owner, task, account, mark, stated }) => {
+        if (this.cannotAdd(o, task.id, owner)) return false;
+        const summary = summaryOf(task);
+        if (this.recordTask(o, { owner, mark, task, summary, account }, { approval: APPROVAL_CREATED, ...stated })) return false;
+        this.listing?.tasks.set(task.id, summary);
+        return true;
+      },
+    };
   }
 
   /** Approves a task of the org as it is now and brings its record up to date. */
@@ -988,6 +1087,7 @@ export class ScheduledTasks {
     const started = this.now();
     const previous = this.listing;
     const tasks = new Map<string, ScheduledTaskSummary>();
+    const settings: [string, RunSettings][] = [];
     const seen = new Set<string>();
     let unreadable = 0;
     let pages = 0;
@@ -1006,6 +1106,7 @@ export class ScheduledTasks {
       }
       pages++;
       for (const t of page.value.tasks) tasks.set(t.id, summaryOf(t));
+      settings.push(...page.value.settings);
       unreadable += page.value.unreadable;
       if (!page.value.more) break;
       const next = page.value.nextCursor;
@@ -1016,6 +1117,7 @@ export class ScheduledTasks {
       seen.add(next);
       cursor = next;
     }
+    if (epoch === this.epoch) for (const [id, run] of settings) this.settings.set(id, run);
     // Nothing was read, or a partial reading after a whole one: the earlier reading stands.
     if (pages === 0 || (reason !== null && previous?.complete)) return { listing: previous, reason };
     const listing: Listing = { tasks, readAt: started.toISOString(), complete: reason === null, unreadable };
@@ -1027,8 +1129,11 @@ export class ScheduledTasks {
   async read(orgId: string, id: string): Promise<ScheduledDetail> {
     if (!this.enabled) return { task: null, reason: 'off' };
     if (!isTaskId(id)) return { task: null, reason: 'notFound' };
+    const epoch = this.epoch;
     const r = await this.call(orgId, { action: 'get', id });
     if (!r.ok) return { task: null, reason: r.reason };
+    const run = settingsOf(r.raw, id);
+    if (run && epoch === this.epoch) this.settings.set(id, run);
     const task = parseTask(r.raw, id);
     return task.ok ? { task: task.value, reason: null } : { task: null, reason: task.reason };
   }

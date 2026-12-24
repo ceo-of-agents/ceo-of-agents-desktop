@@ -1,0 +1,339 @@
+// Creating a task: a plan is made and shown, then at most one `create` per press of exactly that plan, read back. A task that
+// is not what was asked, or cannot be checked, is switched off. An attempt is written down before the request and stays
+// until what came of it is known (`settleCreations`): the request of a plan is never sent a second time on its own.
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { line } from '../../shared/remote-trigger';
+import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
+import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
+import { planInputOf, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { byClaude } from '../../shared/scheduled-rules';
+import { parseCron, planned } from '../../shared/scheduled-when';
+import { COS_ROLE } from '../../shared/skills';
+import type { ClaudeAccount } from '../skills/account';
+import { RUN_READ_WAIT_MS, runAtText } from './act';
+import { isHidden } from './actions-store';
+import { elsewhere } from './approved';
+import { creationsFile, putCreation, readCreations, type Creation } from './creations-store';
+import { createdId, type RunSettings } from './parse';
+import { asExpected, createBody, expectedOf, instructionsFor, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected } from './plan';
+import type { Context } from './readings';
+import type { RunResult } from './run';
+import type { ScheduledOrg } from './service';
+import { factsOf, fingerprint, summaryOf, type StoredTask } from './store';
+
+/** How far ahead the first run must be: the task is read back before it can start. */
+export const CREATE_LEAD_MS = 5 * 60_000;
+export const MAX_PLANS = 20;
+/** An attempt older than this is given up. */
+export const CREATION_KEPT_MS = 30 * 24 * 60 * 60_000;
+/** Readings of a task after a change, while it cannot be read. */
+const CREATE_READS = 2;
+/** How many tasks are read for where a new one runs. */
+const OWN_READS = 3;
+const LISTED_READS = 2;
+
+/** What creating needs of the service. */
+export interface CreateHost {
+  dataDir: string;
+  now(): Date;
+  wait(ms: number): Promise<void>;
+  org(orgId: string): ScheduledOrg | null;
+  account(): Promise<ClaudeAccount>;
+  stillSame(account: ClaudeAccount): Promise<boolean>;
+  context(orgId: string): Context;
+  /** The tasks other orgs name. */
+  claimed(orgId: string): ReadonlyMap<string, string>;
+  /** The org's kept rows. */
+  rows(orgId: string, context: Context, email: string | null): Map<string, StoredTask>;
+  /** The account's list as held; never read for this. */
+  listing(): { tasks: ReadonlyMap<string, ScheduledTaskSummary>; complete: boolean } | null;
+  settings(id: string): RunSettings | undefined;
+  read(orgId: string, id: string): Promise<ScheduledDetail>;
+  create(orgId: string, body: CreateBody): Promise<RunResult>;
+  switchOff(orgId: string, id: string): Promise<RunResult>;
+  /** Takes a task read back into the org. False when it cannot be written. */
+  record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: { never: string; ifUnsure: string } }): boolean;
+}
+
+export interface Plan {
+  orgId: string;
+  owner: string;
+  /** None for a plan with something in its way: it is never sent. */
+  body?: CreateBody;
+  /** Fingerprint of the account it was made for. */
+  mark?: string;
+  zone?: Zone;
+  guessed?: true;
+}
+
+export type Plans = Map<string, Plan>;
+
+const emailOf = (account: ClaudeAccount): string | null => (account.signedOut ? null : account.email);
+const markOf = (email: string): string => fingerprint(email.toLowerCase());
+const isOwner = (org: ScheduledOrg, owner: string): boolean => owner === COS_ROLE || org.departments.some((d) => d.id === owner);
+
+function ownerName(org: ScheduledOrg, owner: string): string {
+  const department = org.departments.find((d) => d.id === owner);
+  const name = department ? department.displayName || department.agent : org.cosName || owner;
+  return line(name, 100).text;
+}
+
+/** The form as its expression says it: the last run of a window is the last step in it. */
+const normal = (form: ScheduleForm): ScheduleForm => (form.kind === 'hours' ? { ...form, to: form.from + Math.floor((form.to - form.from) / form.every) * form.every } : form);
+
+/** Why the first run of this time is too close, or null. With a `guessed` zone, under either reading. */
+function tooClose(time: { cron?: string; once?: string }, zone: Zone | undefined, guessed: boolean, now: Date): 'past' | 'tooSoon' | null {
+  const soon = now.getTime() + CREATE_LEAD_MS;
+  if (time.once !== undefined) {
+    const at = Date.parse(time.once);
+    return at <= now.getTime() ? 'past' : at < soon ? 'tooSoon' : null;
+  }
+  const cron = parseCron(time.cron ?? '');
+  const zones: Zone[] = guessed || !zone ? ['utc', 'local'] : [zone];
+  return cron && zones.some((z) => planned(cron, z, now.getTime(), soon, 1).length > 0) ? 'tooSoon' : null;
+}
+
+/**
+ * Where a new task runs and with which model, taken from a task that is there: the org's own first, then the listed ones not
+ * made by Claude. A few are read by id when none is known; the list is never read. Null when the account changed meanwhile.
+ */
+async function likeness(h: CreateHost, orgId: string, context: Context, account: ClaudeAccount, mark: string): Promise<{ run?: RunSettings; like?: string } | null> {
+  const listed = h.listing()?.tasks;
+  const rows = h.rows(orgId, context, account.email);
+  const names = new Map<string, string | undefined>();
+  const own = [...context.refs.values()].filter((ref) => {
+    const task = rows.get(ref.id) ?? listed?.get(ref.id);
+    names.set(ref.id, ref.name ?? task?.name);
+    return !elsewhere(context.approvals.get(ref.id), mark) && !rows.get(ref.id)?.gone && !(task && byClaude(task));
+  });
+  const others = [...(listed?.values() ?? [])].filter((t) => !context.refs.has(t.id) && !byClaude(t));
+  for (const t of others) names.set(t.id, t.name);
+  const found = (id: string): { run: RunSettings; like?: string } | undefined => {
+    const run = h.settings(id);
+    const like = names.get(id);
+    return run && { run, ...(like === undefined ? {} : { like }) };
+  };
+  const known = [...own, ...others].map((t) => found(t.id)).find((f) => f !== undefined);
+  if (known) return known;
+  for (const { id } of [...own.slice(0, OWN_READS), ...others.slice(0, LISTED_READS)]) {
+    const read = await h.read(orgId, id);
+    if (!(await h.stillSame(account))) return null;
+    if (!read.task || byClaude(read.task)) continue;
+    names.set(id, names.get(id) ?? read.task.name);
+    const f = found(id);
+    if (f) return f;
+  }
+  return {};
+}
+
+export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: unknown): Promise<ScheduledPlanResult> {
+  const org = h.org(orgId);
+  if (org?.closed) return { ok: false, error: 'closedOrg' };
+  const context = h.context(orgId);
+  if (!org || !context.whole) return { ok: false, error: 'recordUnread' };
+  const parsed = planInputOf(raw);
+  if (!parsed.ok) return parsed;
+  const { input } = parsed;
+  if (!isOwner(org, input.owner)) return { ok: false, error: 'badOwner', field: 'owner' };
+  const account = await h.account();
+  const email = emailOf(account);
+  const now = h.now();
+  const no = (error: 'badTime' | 'past' | 'tooSoon'): ScheduledPlanResult => ({ ok: false, error, field: 'schedule' });
+
+  const form = input.schedule;
+  let time: CreateTime;
+  let zone: Zone = 'utc';
+  let guessed = false;
+  if (form.kind === 'once') {
+    const at = onceAt(form);
+    if (!at) return no('badTime');
+    time = { run_once_at: runAtText(at) };
+  } else {
+    const known = zoneOf([...h.rows(orgId, context, email).values(), ...(h.listing()?.tasks.values() ?? [])], now);
+    // Assumed when nothing shows it: the reading back then has to prove it.
+    guessed = known === null;
+    zone = known ?? 'utc';
+    const cron = cronOf(form, zone, now);
+    if (cron === null) return no('badTime');
+    time = { cron_expression: cron };
+  }
+  const when = 'cron_expression' in time ? { cron: time.cron_expression } : { once: time.run_once_at };
+  const close = tooClose(when, zone, guessed, now);
+  if (close) return no(close);
+  const shown = formOf(when, zone, now);
+  if (!shown || !isDeepStrictEqual(shown, normal(form))) return no('badTime');
+
+  const blocked: ScheduledPlanBlock[] = [];
+  let taken: { run?: RunSettings; like?: string } | null = null;
+  if (email !== null) taken = await likeness(h, orgId, context, account, markOf(email));
+  if (!taken) blocked.push('unknownAccount');
+  else if (!taken.run) blocked.push(h.listing()?.complete ? 'noEnvironment' : 'listUnread');
+
+  const body = createBody({
+    name: input.name,
+    time,
+    // A blocked plan has no environment: this request is only read for what it says, and dropped.
+    environment: taken?.run?.environment ?? 'none',
+    ...(taken?.run?.model === undefined ? {} : { model: taken.run.model }),
+    instructions: instructionsFor(input.what, ownerName(org, input.owner)),
+    uuid: randomUUID(),
+    scope: NO_SCOPE,
+  });
+  const task = taskOfBody(body);
+  const planId = randomUUID();
+  plans.set(planId, { orgId, owner: input.owner, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }) });
+  for (const id of plans.keys()) {
+    if (plans.size <= MAX_PLANS) break;
+    plans.delete(id);
+  }
+  const card: ScheduledPlanCard = {
+    planId,
+    input,
+    task: { ...factsOf(summaryOf(task)), time: { form: shown, blocked: null } },
+    stated: statedDefaults(),
+    instructions: task.instructions!,
+    account: email,
+    ...(taken?.like === undefined ? {} : { like: taken.like }),
+    blocked,
+  };
+  return { ok: true, card };
+}
+
+/** The task as it is after a change: read again while it cannot be. `changed`: the account is not the same any more. */
+async function readBack(h: CreateHost, orgId: string, id: string, account: ClaudeAccount): Promise<ScheduledDetail | 'changed'> {
+  for (let i = 1; ; i++) {
+    const read = await h.read(orgId, id);
+    if (!(await h.stillSame(account))) return 'changed';
+    if (read.task || read.reason === 'notFound' || i >= CREATE_READS) return read;
+    await h.wait(RUN_READ_WAIT_MS);
+  }
+}
+
+/** One `update` to off, and off only when a reading says so. */
+async function switchOff(h: CreateHost, orgId: string, id: string, account: ClaudeAccount): Promise<{ state: 'off' | 'on' | 'changed'; unasked: boolean }> {
+  const sent = await h.switchOff(orgId, id);
+  const unasked = !sent.ok && sent.reason === 'unexpectedCall';
+  if (!(await h.stillSame(account))) return { state: 'changed', unasked };
+  const read = await readBack(h, orgId, id, account);
+  return { state: read === 'changed' ? 'changed' : read.task?.enabled === false ? 'off' : 'on', unasked };
+}
+
+export async function createTask(h: CreateHost, plans: Plans, orgId: string, planId: string): Promise<ScheduledCreateResult> {
+  let alarm: { alarm?: 'unasked' } = {};
+  const fail = (reason: ScheduledCreateError): ScheduledCreateResult => ({ ok: false, reason, ...alarm });
+  const org = h.org(orgId);
+  if (org?.closed) return fail('closedOrg');
+  const context = h.context(orgId);
+  if (!org || !context.whole) return fail('recordUnread');
+  const file = creationsFile(h.dataDir, orgId);
+  const plan = plans.get(planId);
+  // Sent before, then forgotten by a restart: "make it again" would send it twice.
+  if (!plan || plan.orgId !== orgId) return fail(readCreations(file).has(planId) ? 'unconfirmed' : 'expired');
+  const { owner, body, zone, guessed } = plan;
+  if (!isOwner(org, owner)) return fail('badOwner');
+  if (!body) return fail('blocked');
+  const account = await h.account();
+  const email = emailOf(account);
+  if (email === null || markOf(email) !== plan.mark) return fail('account');
+  const want = expectedOf(body);
+  const close = tooClose(want, zone, guessed === true, h.now());
+  if (close) return fail(close);
+  if (readCreations(file).has(planId)) return fail('unconfirmed');
+  const { connectors: _connectors, repositories: _repositories, ...facts } = want;
+  const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...facts, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
+  if (!putCreation(file, planId, attempt)) return fail('writeFailed');
+  // A new task has an id nothing had before: an answer naming one of these says nothing about it.
+  const before = new Set([...context.refs.keys(), ...h.claimed(orgId).keys(), ...(h.listing()?.tasks.keys() ?? [])]);
+
+  const sent = await h.create(orgId, body);
+  if (!sent.ok && sent.reason === 'unexpectedCall') alarm = { alarm: 'unasked' };
+  if (!(await h.stillSame(account))) return fail('unconfirmed');
+  if (!sent.ok && (sent.unsent || sent.refused)) {
+    putCreation(file, planId, undefined);
+    return fail(sent.unsent ? 'notSent' : 'refused');
+  }
+  const id = sent.raw === undefined ? null : createdId(sent.raw);
+  if (id === null || before.has(id)) return fail('unconfirmed');
+  putCreation(file, planId, { ...attempt, taskId: id });
+
+  const read = await readBack(h, orgId, id, account);
+  if (read === 'changed') return fail('unconfirmed');
+  const { task } = read;
+  if (task && asExpected(task, want, attempt)) {
+    const saved = h.record(orgId, { owner, task, account, mark: attempt.account, stated: statedDefaults() });
+    plans.delete(planId);
+    putCreation(file, planId, saved ? undefined : { ...attempt, taskId: id, verified: true });
+    const firstRun = task.once ?? task.nextRun;
+    return { ok: true, id, name: task.name!, recordSaved: saved, once: task.once !== undefined, ...(firstRun === undefined ? {} : { firstRun }), ...alarm };
+  }
+  const off = await switchOff(h, orgId, id, account);
+  if (off.unasked) alarm = { alarm: 'unasked' };
+  if (off.state === 'changed') return fail('unconfirmed');
+  if (off.state === 'on') return fail('notSwitchedOff');
+  plans.delete(planId);
+  putCreation(file, planId, undefined);
+  return fail('switchedOff');
+}
+
+/** What an attempt asked for, from what was written down of it. */
+const expectedFrom = ({ nameHash, instructionsHash, cron, once, blockedTools }: Creation): Expected => ({
+  nameHash,
+  instructionsHash,
+  ...(cron === undefined ? {} : { cron }),
+  ...(once === undefined ? {} : { once }),
+  connectors: NO_SCOPE.connectors.map((c) => c.name),
+  repositories: NO_SCOPE.repository === null ? [] : [NO_SCOPE.repository],
+  blockedTools,
+});
+
+/**
+ * Ends what was left open for this account: a task found as asked joins the org, one that was never read as asked and is not
+ * is switched off. With no attempt nothing is asked of anyone. True when a task joined the org.
+ */
+export async function settleCreations(h: CreateHost, orgId: string): Promise<boolean> {
+  const file = creationsFile(h.dataDir, orgId);
+  const attempts = [...readCreations(file).values()];
+  if (attempts.length === 0) return false;
+  const account = await h.account();
+  const email = emailOf(account);
+  if (email === null) return false;
+  const mark = markOf(email);
+  let joined = false;
+  for (const attempt of attempts.filter((a) => a.account === mark)) {
+    const drop = (): boolean => putCreation(file, attempt.id, undefined);
+    if (h.now().getTime() - Date.parse(attempt.at) > CREATION_KEPT_MS) {
+      drop();
+      continue;
+    }
+    const context = h.context(orgId);
+    const claimed = h.claimed(orgId);
+    // Already an org's, or taken off the list: nothing left to do for it.
+    const taken = (id: string): boolean => context.refs.has(id) || claimed.has(id) || isHidden(context.actions.get(id));
+    const id = attempt.taskId ?? [...(h.listing()?.tasks.values() ?? [])].find((t) => t.instructionsHash === attempt.instructionsHash && !taken(t.id))?.id;
+    if (id === undefined) continue;
+    if (taken(id)) {
+      drop();
+      continue;
+    }
+    const read = await readBack(h, orgId, id, account);
+    if (read === 'changed') break;
+    const { task } = read;
+    if (!task) {
+      if (read.reason === 'notFound') drop();
+    } else if (asExpected(task, expectedFrom(attempt), attempt)) {
+      if (h.record(orgId, { owner: attempt.owner, task, account, mark, stated: statedDefaults() })) {
+        joined = true;
+        drop();
+      } else putCreation(file, attempt.id, { ...attempt, taskId: id, verified: true });
+    } else if (attempt.verified || task.enabled === false) {
+      // Right once and changed since, or off already.
+      drop();
+    } else {
+      const off = await switchOff(h, orgId, id, account);
+      if (off.state === 'changed') break;
+      if (off.state === 'off') drop();
+    }
+  }
+  return joined;
+}

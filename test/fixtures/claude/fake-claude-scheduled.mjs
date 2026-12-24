@@ -19,6 +19,12 @@
 //   ignore: the update answers OK and changes nothing; also: fields the update changes besides (undefined with `drop: [keys]`)
 //   next: the next_run_at of a task given a new time; fail / failAfterUpdate on `get`: the reading fails (always / after an update)
 //   afterUpdate on `get`: the raw result text once an update was made
+// `create` goes through the hook and the gate and makes the task of the allowed body under `trig_made1`, `trig_made2`..., listed in
+// `made` in FAKE_DATA, with a `next_run_at` taken from the body (`zone: 'local'`: the expression read in local time). Variants:
+//   alter: "name" | "lock" | "connectors" | "key" | "sameString" | "string"; second: the same call again ("after": after the result)
+//   fail: an error, nothing made; refuse: HTTP 400, nothing made; applyThenFail: made, then an error; thenHang: made, then silence
+//   noId: the answer names no task; link: its id only in a link; saves: what is stored instead of what was asked
+//   (top-level fields of the task, `null` to lose one; `lock`: the tools removed, or null; `text`: the instructions)
 // `run` starts a run when the gate allowed it: each one is added to `runs` in FAKE_DATA and is the task's new `last_run`, begun
 // at FAKE_NOW (or `at`), with `status` (default "running"). Its variants:
 //   alter: "id" | "body" | "key"; second: the same call a second time
@@ -91,10 +97,6 @@ const readData = () => JSON.parse(fs.readFileSync(process.env.FAKE_DATA, 'utf8')
 function apply(input, run) {
   const { next } = run;
   const data = readData();
-  if (input.action === 'create') {
-    data.tasks.made = { id: 'made', ...input.body };
-    return void fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));
-  }
   const task = data.tasks[input.trigger_id];
   if (!task) return;
   const body = typeof input.body === 'string' ? JSON.parse(input.body) : input.body;
@@ -117,6 +119,7 @@ function altered(input, how) {
   if (how === 'sameString') out.body = JSON.stringify(out.body);
   if (how === 'body') out.body = {};
   if (how === 'key') out.name = 'Renamed';
+  if (how === 'lock') out.body.job_config.ccr.session_context.disallowed_tools = [];
   if (how === 'create') return { action: 'create', body: { name: 'New' } };
   return out;
 }
@@ -144,10 +147,67 @@ function reading(id) {
   fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));
 }
 
+/** The first time of a five-field expression after `from`; day of month and of week are never both set by the app. */
+function nextRun(cron, from, local) {
+  const field = (text, min, max) => (v) =>
+    text.split(',').some((part) => {
+      const [range, step = '1'] = part.split('/');
+      const [a, b] = range === '*' ? [min, max] : range.split('-').map(Number);
+      return v >= a && v <= (b ?? a) && (v - a) % Number(step) === 0;
+    });
+  const f = cron.split(' ');
+  const [min, hour, day, month, week] = [field(f[0], 0, 59), field(f[1], 0, 23), field(f[2], 1, 31), field(f[3], 1, 12), field(f[4], 0, 6)];
+  for (let at = Math.floor(from / 60_000 + 1) * 60_000; at < from + 400 * 86_400_000; at += 60_000) {
+    const d = new Date(at);
+    const get = (name) => d[local ? `get${name}` : `getUTC${name}`]();
+    if (min(get('Minutes')) && hour(get('Hours')) && day(get('Date')) && month(get('Month') + 1) && week(get('Day'))) return d.toISOString().replace('.000Z', 'Z');
+  }
+}
+
+/** The task of an allowed `create`, as stored. */
+function create(input, run) {
+  const data = readData();
+  const body = typeof input.body === 'string' ? JSON.parse(input.body) : input.body;
+  const id = `trig_made${(data.made?.length ?? 0) + 1}`;
+  const task = { id, mcp_connections: [], ...structuredClone(body) };
+  task.next_run_at = body.run_once_at ?? nextRun(body.cron_expression, Date.parse(process.env.FAKE_NOW), run.zone === 'local');
+  const { lock, text, ...saves } = run.saves ?? {};
+  Object.assign(task, saves);
+  if (lock === null) delete task.job_config.ccr.session_context.disallowed_tools;
+  else if (lock) task.job_config.ccr.session_context.disallowed_tools = lock;
+  if (text !== undefined) task.job_config.ccr.events[0].data.message.content = text;
+  data.made = [...(data.made ?? []), id];
+  data.tasks[id] = task;
+  fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));
+  return task;
+}
+
 const failed = (id) => answer(id, 'HTTP 500\n{}', true);
 const text = (id, value) => answer(id, [{ type: 'text', text: `HTTP 200\n${JSON.stringify(value)}` }]);
 
 async function fromData(asked, run) {
+  if (asked.action === 'create') {
+    let i = 0;
+    let made;
+    const call = async (input) => {
+      if ((await gate('RemoteTrigger', input, run)) && !run.fail && !run.refuse) made = create(input, run);
+      emit(use(`t${i++}`, 'RemoteTrigger', input));
+    };
+    await call(altered(asked, run.alter));
+    if (run.second === true) await call(asked);
+    if (run.thenHang) return void (await wait(30_000));
+    const result = run.refuse
+      ? answer('t0', 'HTTP 400\n{}', true)
+      : run.fail || run.applyThenFail || !made
+        ? failed('t0')
+        : run.link
+          ? answer('t0', [{ type: 'text', text: `HTTP 200\nCreated: https://claude.ai/code/scheduled/${made.id}.` }])
+          : text('t0', { trigger: run.noId ? { name: made.name } : made });
+    if (run.second !== 'after') return void emit(result);
+    // In one write: the second call is there before the app can stop the process.
+    process.stdout.write(`${JSON.stringify(result)}\n${JSON.stringify(use('t1', 'RemoteTrigger', asked))}\n`);
+    return void (await wait(30_000));
+  }
   if (asked.action === 'update') {
     let i = 0;
     for (const input of [altered(asked, run.alter), ...(run.second ? [altered(asked, 'time')] : [])]) {
