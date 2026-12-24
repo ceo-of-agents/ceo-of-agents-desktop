@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import type { ScheduledAddCard } from '../shared/scheduled';
+import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import { t } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
 import { requestTimelineToggle } from './timeline-shortcut';
@@ -55,7 +56,7 @@ import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
 import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
-import { useScheduledCreate } from './scheduled-create';
+import { ScheduledPlans, useScheduledCreate } from './scheduled-create';
 import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
@@ -739,6 +740,22 @@ export function App() {
     setInsertRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1, selStart: ins.selStart, selEnd: ins.selEnd }));
   };
 
+  // The chief of staff's chat proposed a task: the summary waits at the end of its thread, whatever is on screen.
+  const onPlanProposed = useRef<(id: OrgId, card: ScheduledPlanCard) => void>(() => undefined);
+  onPlanProposed.current = (id, card) => {
+    if (!createOn) return;
+    scheduledPlans.fromChat(id, card);
+    const onScreen = id === orgId && mainView === 'chat' && current === 'cos' && mainShowsThread && !settingsOpen && !skillsOpen && !createOpen;
+    if (!onScreen) dispatch({ type: 'notice', orgId: id, text: t('scheduled.plan.ready', { name: card.input.name }), openChat: true });
+  };
+  useEffect(
+    () =>
+      api().onEvent((e) => {
+        if (e.type === 'scheduled-plan') onPlanProposed.current(e.orgId, e.card);
+      }),
+    [],
+  );
+
   const addOrg = async () => {
     const org = await api().openOrgDialog();
     if (org) {
@@ -808,6 +825,8 @@ export function App() {
     const tab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
     const key = threadKey(orgId, threadId);
     const addEntry = scheduledOn ? scheduledAdd.entryFor(orgId, threadId) : undefined;
+    const proposed = createOn && !tab ? scheduledPlans.entries(orgId, 'cos') : [];
+    const noOtherCard = permissionsFor(state, orgId, threadId).length === 0;
     topBar = (
       <>
         <TopBar
@@ -979,24 +998,41 @@ export function App() {
           tabStatus={tab?.status ?? null}
           persona={tab?.persona ?? ''}
           permissions={permissionsFor(state, orgId, threadId)}
-          appCard={addEntry && (
-            <ScheduledAddView
-              orgId={orgId}
-              orgName={stripMarkdown(orgSummary.name)}
-              cosName={cosName}
-              chart={chart}
-              entry={addEntry}
-              last={permissionsFor(state, orgId, threadId).length === 0}
-              onConfirm={() => scheduledAdd.confirm(orgId)}
-              onDismiss={() => {
-                scheduledAdd.discard(orgId);
-                setFocusNonce((n) => n + 1);
-              }}
-              onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
-              onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
-              onOpen={(task) => openScheduled(orgId, { task })}
-              onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
-            />
+          appCard={(addEntry || proposed.length > 0) && (
+            <>
+              {addEntry && (
+                <ScheduledAddView
+                  orgId={orgId}
+                  orgName={stripMarkdown(orgSummary.name)}
+                  cosName={cosName}
+                  chart={chart}
+                  entry={addEntry}
+                  last={noOtherCard && !proposed.some((e) => !e.dropped && e.outcome?.stand == null)}
+                  onConfirm={() => scheduledAdd.confirm(orgId)}
+                  onDismiss={() => {
+                    scheduledAdd.discard(orgId);
+                    setFocusNonce((n) => n + 1);
+                  }}
+                  onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
+                  onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
+                  onOpen={(task) => openScheduled(orgId, { task })}
+                  onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
+                />
+              )}
+              {proposed.length > 0 && (
+                <ScheduledPlans
+                  orgId={orgId}
+                  cosName={cosName}
+                  chart={chart}
+                  plans={scheduledPlans}
+                  place="cos"
+                  last={noOtherCard}
+                  onOpen={(task) => openScheduled(orgId, { task })}
+                  onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
+                  onClosed={() => setFocusNonce((n) => n + 1)}
+                />
+              )}
+            </>
           )}
           reply={tab ? null : replyTargets[orgId] ?? null}
           onClearReply={() => setReplyTargets((r) => ({ ...r, [orgId]: null }))}
