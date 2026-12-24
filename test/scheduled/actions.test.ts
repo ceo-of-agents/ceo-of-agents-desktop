@@ -103,6 +103,8 @@ async function detail(service: ScheduledTasks, id: string) {
 async function again(service: ScheduledTasks): Promise<void> {
   later(60);
   await service.openOrg('ACME');
+  // The new finished runs are collected behind the opening.
+  await service.idle();
 }
 
 // Every change starts several processes (the fake and the hook): slow on a busy machine.

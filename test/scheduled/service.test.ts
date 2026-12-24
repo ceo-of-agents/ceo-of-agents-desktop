@@ -6,8 +6,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKFILL_DENIED_TOOLS } from '../../src/main/chapters/run';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
+import { actionsFile, putAction } from '../../src/main/scheduled/actions-store';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
+import { resultsText } from '../../src/main/scheduled/results';
+import { resultsFile } from '../../src/main/scheduled/results-store';
+import { orgTasksOf, readRecords, writeNewRecord } from '../../src/main/scheduled/record';
 import { readReports, reportsFile } from '../../src/main/scheduled/reports-store';
 import { isAskedCall, runScheduledCall, scheduledArgs } from '../../src/main/scheduled/run';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
@@ -1242,5 +1245,102 @@ describe('what the runs reported', () => {
     play({ attempt: [{ input }, { input }] });
     const r = await runScheduledCall({ spawn: (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script } }), claudePath: FAKE, model: 'haiku', broker, serverScript: '/app/x.js', nodePath: process.execPath, hqPaths: [], timeoutMs: 15_000 }, { action: 'get_run_log', session: 'cse_a' });
     expect(r).toEqual({ ok: false, reason: 'unexpectedCall' });
+  });
+
+  describe('handed to the chief of staff', () => {
+    let told: number;
+    const hq = () => path.join(tmp, 'hq');
+    const history = [3, 2, 1].map((n) => ran(n, 'succeeded'));
+    const logs = Object.fromEntries(history.map((r) => [r.id, said(report())]));
+    const last = lastOf('succeeded', 3);
+    const handedService = (over: Partial<ScheduledDeps> = {}) => reading({ onResults: () => void told++, ...over });
+    const open = async (service: ScheduledTasks) => {
+      await service.openOrg('ACME');
+      await service.idle();
+    };
+    const sent = (service: ScheduledTasks) => service.newResults('ACME')?.runs.map((r) => r.run_id) ?? null;
+
+    beforeEach(() => {
+      told = 0;
+      writeNewRecord(hq(), { id: 'trig_a', name: 'Weekly list', owner: 'cos', status: 'on', timezone: 'UTC', approved: '2027-02-01', instructions: 'Do it.' });
+      world(history, logs, last);
+    });
+
+    it('collects the new finished runs of an org just opened and offers them, oldest first, without writing the org', async () => {
+      const service = handedService();
+      const file = path.join(hq(), 'company', 'scheduled', fs.readdirSync(path.join(hq(), 'company', 'scheduled'))[0]);
+      const before = fs.readFileSync(file, 'utf8');
+      await open(service);
+      expect(logsAsked()).toEqual(['cse_1', 'cse_2', 'cse_3']);
+      expect(told).toBe(1);
+      expect(sent(service)).toEqual(['cse_1', 'cse_2', 'cse_3']);
+      expect(service.newResults('ACME')!.runs[0]).toMatchObject({ task_id: 'trig_a', state: 'succeeded', report: { summary: 'REPORT-SUMMARY' } });
+      expect(resultsText(service.newResults('ACME')!.runs)).not.toMatch(/TITLE|Weekly list|Do it/);
+      expect(output.join('')).not.toContain('REPORT-SUMMARY');
+      expect(fs.readFileSync(file, 'utf8')).toBe(before);
+    });
+
+    it('does not offer again what was handed, also after a restart', async () => {
+      const service = handedService();
+      await open(service);
+      expect(service.canRecordResults('ACME')).toBe(true);
+      service.resultsHanded('ACME', service.newResults('ACME')!);
+      expect(sent(service)).toBeNull();
+      const again = handedService();
+      await open(again);
+      expect(sent(again)).toBeNull();
+      expect(fs.readFileSync(resultsFile(data, 'ACME'), 'utf8')).not.toContain('REPORT-SUMMARY');
+    });
+
+    it('does not offer a run the record already holds', async () => {
+      const dir = path.join(hq(), 'company', 'scheduled');
+      const file = path.join(dir, fs.readdirSync(dir)[0]);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('last_recorded_run: none', 'last_recorded_run: cse_2'));
+      const service = handedService();
+      await open(service);
+      expect(sent(service)).toEqual(['cse_3']);
+    });
+
+    it('gives nothing for another account, a closed org, a task with no record or one taken off the list', async () => {
+      let closed = false;
+      const service = handedService({ org: () => ({ hq: hq(), closed, departments: [] }) });
+      await open(service);
+      closed = true;
+      expect(sent(service)).toBeNull();
+      closed = false;
+      account = { signedOut: false, email: 'bob@example.com' };
+      await service.confirmAccount();
+      expect(sent(service)).toBeNull();
+      account = { signedOut: false, email: 'ada@example.com' };
+      await service.confirmAccount();
+      expect(sent(service)).toHaveLength(3);
+      const action = { id: 'trig_a', slug: 'weekly-list', owner: 'cos', account: 'a'.repeat(64), deletedAt: time.toISOString() };
+      expect(putAction(actionsFile(data, 'ACME'), 'trig_a', action)).toBe(true);
+      expect(sent(service)).toBeNull();
+      fs.rmSync(actionsFile(data, 'ACME'));
+      fs.rmSync(path.join(hq(), 'company'), { recursive: true });
+      expect(sent(service)).toBeNull();
+    });
+
+    it('reads no log of a closed org', async () => {
+      const service = handedService({ org: () => ({ hq: hq(), closed: true, departments: [] }) });
+      await open(service);
+      expect(logsAsked()).toEqual([]);
+      expect(sent(service)).toBeNull();
+    });
+
+    it('sends a run whose log cannot be read with no report after three app runs', async () => {
+      world([ran(1, 'succeeded')], { cse_1: [[RUN_AT, 'user', 'Run it.']] }, lastOf('succeeded', 1));
+      for (const attempt of [1, 2]) {
+        const service = handedService();
+        await open(service);
+        // A second reading in the same app run counts nothing more.
+        await service.reports('ACME', 'trig_a');
+        expect([attempt, sent(service)]).toEqual([attempt, null]);
+      }
+      const third = handedService();
+      await open(third);
+      expect(third.newResults('ACME')!.runs).toMatchObject([{ run_id: 'cse_1', state: 'succeeded', report: null }]);
+    });
   });
 });
