@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Skills in the org chart in a real DOM: the count label under every role (a button with its accessible name), the description of
+// Skills in the org chart in a real DOM: the count label under every role (a button with its accessible name), the name of
 // the treeitem, the "Show skills" switch and its announcement, the pills as one group with a roving tab stop, the arrow keys, the
 // menu by keyboard, hover and focus highlighting, and the density pills.
 import { act } from 'react';
@@ -93,11 +93,12 @@ describe('the count label under every role', () => {
     expect(onOpenRole).toHaveBeenLastCalledWith('cos');
   });
 
-  it('the treeitem gets aria-description with the count', () => {
+  it('the treeitem is named by its visible text, the count included, with no description', () => {
     mount();
-    expect(node('engineering').getAttribute('aria-description')).toBe('2 skills');
-    expect(node('design-brand').getAttribute('aria-description')).toBe('1 skill');
-    expect(node('cos').getAttribute('aria-description')).toBe('1 skill');
+    for (const [id, name] of [['cos', 'Ada, Chief of staff, Opus, 1 skill.'], ['engineering', 'Max, Engineering, Opus, 2 skills.'], ['design-brand', 'Lena, Design and brand, Opus, 1 skill.']]) {
+      expect(node(id).getAttribute('aria-label')).toBe(name);
+      expect(node(id).getAttribute('aria-description')).toBeNull();
+    }
   });
 
   it('a department whose agent file is missing still shows the count from the record', () => {
