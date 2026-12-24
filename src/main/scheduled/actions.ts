@@ -24,8 +24,11 @@ export interface ActionHost {
   /** The org's kept rows of this account. */
   rows(orgId: string, context: Context, email: string): Map<string, StoredTask>;
   listed(): Iterable<ScheduledTaskSummary>;
-  /** Whether the choice to give the org's repository still holds; true with creating off. */
-  orgHeld(orgId: string, repositories: string[], mark: string): Promise<boolean>;
+  /**
+   * Why the org's repository may not be given any more: `changed`, the approved one is not the org's one now; `orgNotChosen`,
+   * the choice to share it no longer holds. Null when it may, and with creating off.
+   */
+  orgHeld(orgId: string, repositories: string[], mark: string): Promise<'changed' | 'orgNotChosen' | null>;
   read(orgId: string, id: string): Promise<ScheduledDetail>;
   update(orgId: string, id: string, body: UpdateBody): Promise<RunResult>;
   run(orgId: string, id: string): Promise<RunResult>;
@@ -129,7 +132,8 @@ const refused = (task: ScheduledTask, now: Date): ScheduledActionError | null =>
 async function orgRefusal(h: ActionHost, t: Target): Promise<ScheduledActionError | null> {
   const repositories = t.context.approvals.get(t.id)?.repositories;
   if (t.record?.knows !== 'org' || !repositories?.length) return null;
-  if (!(await h.orgHeld(t.orgId, repositories, t.mark))) return 'changed';
+  const why = await h.orgHeld(t.orgId, repositories, t.mark);
+  if (why) return why;
   // Asking took time.
   if (!(await h.stillSame(t.account))) return 'account';
   return h.org(t.orgId)?.closed ? 'closedOrg' : null;

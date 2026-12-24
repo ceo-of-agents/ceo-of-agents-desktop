@@ -15,6 +15,7 @@ import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeB
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
@@ -137,6 +138,20 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       setFocusOn(next ? { row: next, button: '.ds-scheduled-row__main' } : list.length > 1 ? { ended: true } : { heading: true });
     },
   });
+  /** The task whose refusal asked for the choice to share the org, while it is being made. */
+  const [choosing, setChoosing] = useState<string | null>(null);
+  /** After the choice the banner goes; nothing is resumed or run by itself. */
+  const chosen = (id: string) => {
+    setChoosing(null);
+    actions.forget(id);
+    setVersion((n) => n + 1);
+    // The button that opened the dialog went with the banner.
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      const area = heading.current?.closest('.ds-scheduled');
+      (area?.querySelector<HTMLElement>(`.scheduled-detail h2, [data-row="${rowKey(id)}"] .ds-scheduled-row__main`) ?? heading.current)?.focus();
+    });
+  };
   /** The ended rows as they were when "Remove from this list" was pressed. */
   const endedBefore = useRef<string[]>([]);
   /** Stands for a task in the page, to give a row the focus: the id itself is never put there. */
@@ -391,7 +406,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
             {actionErrorText(alarm.reason)}
           </Banner>
         )}
-        {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} />}
+        {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} onChoose={() => setChoosing(id)} />}
       </Fragment>
     );
   };
@@ -598,6 +613,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       {deleting && (
         <DeleteTaskDialog name={deleting.name} running={deleting.running} busy={actions.busy.has(deleting.id)} onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)} />
       )}
+      {choosing !== null && <ScheduledChooseOrg orgId={orgId} onClose={() => setChoosing(null)} onChosen={() => chosen(choosing)} />}
       {adding && (
         <ScheduledAddDialog
           orgId={orgId}

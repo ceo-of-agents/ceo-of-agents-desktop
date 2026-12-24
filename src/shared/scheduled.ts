@@ -120,6 +120,8 @@ export type ScheduledActionError =
   | 'changed'
   /** It cannot be compared with what was approved. */
   | 'notComparable'
+  /** It reads the org, and the choice to share the org no longer holds. */
+  | 'orgNotChosen'
   | 'past'
   | 'ended'
   | 'notEnded'
@@ -222,6 +224,8 @@ export interface ScheduledTaskView {
   /** Its one repository is the org's (creating on only). `orgChosen`, with a change: whether giving it was chosen. */
   orgRepo?: true;
   orgChosen?: boolean;
+  /** With `orgRepo`: the org has changes GitHub may not have; null when that cannot be told. */
+  unsynced?: boolean | null;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;

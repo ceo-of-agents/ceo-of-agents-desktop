@@ -8,7 +8,7 @@ import { intlLocale, t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
-import { ScheduledChooseOrg } from './ScheduledConnectDialog';
+import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { approvedText, changeRows, runLines, whatGroups, type ChangeRow } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
@@ -163,6 +163,23 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     }
   };
 
+  /** "Sync now", then the task is read again. A failed sync leaves the line as it was. */
+  const syncing = useRef(false);
+  const sync = async () => {
+    if (syncing.current) return;
+    syncing.current = true;
+    await api()
+      .sync(orgId)
+      .catch(() => undefined);
+    await load();
+    syncing.current = false;
+    // The line, with its button, may be gone.
+    if (alive.current)
+      setTimeout(() => {
+        if (document.activeElement === document.body) heading();
+      });
+  };
+
   const now = new Date();
   const locale = intlLocale();
   const detail = result?.ok ? result.detail : last.current?.detail;
@@ -271,6 +288,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {staleText(task, now, locale)}
               </Banner>
             )}
+            <ScheduledSyncLine unsynced={detail?.unsynced} onSync={() => void sync()} />
           </>
         }
         runs={

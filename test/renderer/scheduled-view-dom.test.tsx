@@ -615,6 +615,31 @@ describe('one task opened', () => {
     expect(keepScheduledChange).toHaveBeenCalledWith(expect.any(String), { id: 'a', token: 't1' });
   });
 
+  it('a task with the org says what is not synced; "Sync now" syncs and reads it again', async () => {
+    const sync = vi.fn(async (_org: string) => undefined as void);
+    Object.assign((window as unknown as { coa: object }).coa, { sync });
+    const SAID = 'Some changes are not synced yet: the next run will not see them.';
+    await open(view_({ orgRepo: true, unsynced: true }, { repositories: ['example/notes'] }));
+    expect(detailText()).toContain(SAID);
+    // A sync that fails says nothing new: the line stays.
+    sync.mockRejectedValueOnce(new Error('offline'));
+    await click(button('Sync now'));
+    await settle();
+    expect(detailText().split(SAID)).toHaveLength(2);
+    getScheduledTask.mockClear();
+    getScheduledTask.mockResolvedValue(view_({ orgRepo: true, unsynced: false }, { repositories: ['example/notes'] }));
+    await click(button('Sync now'));
+    await settle();
+    expect(sync).toHaveBeenLastCalledWith(expect.any(String));
+    expect(getScheduledTask).toHaveBeenCalled();
+    expect(detailText()).not.toContain(SAID);
+  });
+
+  it.each([null, undefined, false])('says nothing of syncing when that is %s', async (unsynced) => {
+    await open(view_({ orgRepo: true, unsynced }, { repositories: ['example/notes'] }));
+    expect(detailText()).not.toContain('not synced');
+  });
+
   it('a change refused for want of the choice says so once, with the way to choose', async () => {
     await open(view_({ matches: false, change: { token: 't1', instructions: { now: 'New', approved: 'Old' } } }));
     keepScheduledChange.mockResolvedValue({ ok: false, error: 'orgNotChosen' });

@@ -1412,25 +1412,44 @@ describe('the whole org', () => {
       return service;
     };
     const bobChose = () => writeOrgChoice(choiceFile(), { repository: 'example/notes', account: fingerprint('bob@example.com'), at: time.toISOString(), visibility: 'private' });
-    const lost: [string, () => unknown][] = [
-      ['it turned public', () => (seen = 'public')],
-      ['the org is on another repository', () => (urls = ['https://github.com/example/other'])],
-      ['the choice is of another account', bobChose],
-      ['the remotes cannot be read', () => remoteUrls.mockResolvedValueOnce(null as never)],
+    // `changed` only when the approved repository is not the org's one; else it is the choice that no longer holds.
+    const lost: [string, () => unknown, string][] = [
+      ['it turned public', () => (seen = 'public'), 'orgNotChosen'],
+      ['the org is on another repository', () => (urls = ['https://github.com/example/other']), 'changed'],
+      ['the org is on two repositories', () => (urls = [...urls, 'https://github.com/example/other']), 'changed'],
+      ['the choice is of another account', bobChose, 'orgNotChosen'],
+      ['the choice is gone', () => fs.rmSync(choiceFile()), 'orgNotChosen'],
+      ['the remotes cannot be read', () => remoteUrls.mockResolvedValueOnce(null as never), 'changed'],
     ];
 
-    it.each(lost)('does not resume it when %s', async (_name, change) => {
+    it.each(lost)('does not resume it when %s', async (_name, change, reason) => {
       const service = await paused();
       change();
-      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'changed' });
+      expect(await service.resume('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason });
       expect(count('update')).toBe(0);
     });
 
-    it.each(lost)('does not run it when %s', async (_name, change) => {
+    it.each(lost)('does not run it when %s', async (_name, change, reason) => {
       const service = await made1();
       change();
-      expect(await service.run('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason: 'changed' });
+      expect(await service.run('ACME', { id: 'trig_made1' })).toMatchObject({ ok: false, reason });
       expect(count('run')).toBe(0);
+    });
+
+    it('says in the detail whether the org has changes a run would not see, only of a task that reads it', async () => {
+      const service = await made1();
+      const detail = async () => {
+        const view = await service.detail('ACME', 'trig_made1');
+        if (!view.ok) throw new Error(view.reason);
+        return view.detail;
+      };
+      expect(await detail()).toMatchObject({ orgRepo: true, unsynced: true });
+      unsynced.mockResolvedValueOnce(null);
+      expect(await detail()).toMatchObject({ unsynced: null });
+      unsynced.mockClear();
+      urls = ['https://github.com/example/other'];
+      expect(await detail()).not.toHaveProperty('unsynced');
+      expect(unsynced).not.toHaveBeenCalled();
     });
 
     it('resumes it while nothing says the choice is gone', async () => {

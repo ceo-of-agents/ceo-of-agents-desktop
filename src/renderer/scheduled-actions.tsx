@@ -38,7 +38,7 @@ export const runningNow = (task: ScheduledOwnTask): boolean => outcomeOf(task.la
 /** Why an action did not happen. */
 export const actionErrorText = (reason: ScheduledActionError): string =>
   // `stillOn` has its own words, which name the task: it is not expected here.
-  t(`scheduled.action.error.${reason === 'stillOn' ? 'account' : reason}`);
+  reason === 'orgNotChosen' ? t('scheduled.org.notChosen') : t(`scheduled.action.error.${reason === 'stillOn' ? 'account' : reason}`);
 
 export const runningText = (readAt: string): string => t('scheduled.runAgain.warnRunning', { time: readTime(readAt, new Date()) });
 
@@ -49,7 +49,8 @@ export type TaskNotice = { name: string } & (
   /** `run`: of "Run now". */
   | { kind: 'unconfirmed'; run?: true }
   | { kind: 'running' | 'deleteFailed' | 'deleteUnconfirmed' }
-  | { kind: 'failed'; text: string }
+  /** `choose`: refused for want of the choice to share the org; said with the way to make it. */
+  | { kind: 'failed'; text: string; choose?: true }
 );
 
 export interface TaskAlarm {
@@ -173,7 +174,7 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
   };
 
   const failed = (id: string, name: string, reason: ScheduledActionError, text = actionErrorText(reason)) => {
-    note(id, { name, kind: 'failed', text });
+    note(id, { name, kind: 'failed', text, ...(reason === 'orgNotChosen' ? { choose: true } : {}) });
     say(text);
   };
 
@@ -287,11 +288,13 @@ interface NoticeProps {
   busy: boolean;
   onRetry(): void;
   onCheck(): void;
+  /** Opens the choice to share the org. */
+  onChoose(): void;
   /** Marks the banner in the page, so that the view can bring it into view. */
   noticeKey?: string;
 }
 
-export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, noticeKey }: NoticeProps) {
+export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, onChoose, noticeKey }: NoticeProps) {
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: onCheck };
   const at = { 'data-notice': noticeKey };
   const { name } = notice;
@@ -317,7 +320,7 @@ export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, noticeKey }: 
       );
     default:
       return (
-        <Banner {...at} tone="neutral" heading={name} {...(saysCheck(notice) ? check : {})}>
+        <Banner {...at} tone="neutral" heading={name} {...(notice.kind === 'failed' && notice.choose ? { actionLabel: t('scheduled.org.choose'), onAction: onChoose } : saysCheck(notice) ? check : {})}>
           {text}
         </Banner>
       );
