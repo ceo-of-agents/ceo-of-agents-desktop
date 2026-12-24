@@ -2785,7 +2785,6 @@
   "scheduled.action.error.writeFailed": "We could not save this in the app. Check the task on Claude.",
   "scheduled.create": "Create task",
   "scheduled.try": "Try it first",
-  "scheduled.nothing": "Nothing",
   "scheduled.trial.title": "Trial: only reading tools were allowed",
   "scheduled.trial.running": "Trying it on this computer",
   "scheduled.trial.runningNote": "Only reading tools are allowed. This can take a while.",

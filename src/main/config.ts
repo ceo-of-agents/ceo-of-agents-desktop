@@ -61,8 +61,12 @@ export const SCHEDULED_DEPARTMENT_PROMPT = "Scheduled tasks (recurring, or to ru
  */
 export const SCHEDULED_SECTION: boolean = true;
 
-/** Creating a scheduled task from the app. It has effect only with the section on; off until it has been reviewed. */
-export const SCHEDULED_CREATE: boolean = false;
+/**
+ * Creating a scheduled task from the app. On; it has effect only with the section on. Set to false, nothing of it is
+ * offered, and the renderer learns it is off from `AboutInfo.scheduledCreate`.
+ * Creating has not been checked against the real service: what fails must fail safely and visibly.
+ */
+export const SCHEDULED_CREATE: boolean = true;
 
 /** Whether a task that writes in a shared place needs a trial before it is created. */
 export const SCHEDULED_TRIAL: 'required' | 'offered' = 'required';

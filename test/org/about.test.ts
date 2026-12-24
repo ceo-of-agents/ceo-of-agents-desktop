@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildAbout } from '../../src/main/org/about';
 import type { PluginStatus, PrereqStatus } from '../../src/shared/types';
 
-const section = vi.hoisted(() => ({ on: true }));
+const section = vi.hoisted(() => ({ on: true, create: true }));
 vi.mock('../../src/main/config', () => ({
   get SCHEDULED_SECTION() {
     return section.on;
   },
-  SCHEDULED_CREATE: false,
+  get SCHEDULED_CREATE() {
+    return section.create;
+  },
 }));
 
 const plugin = { installed: '1.4.0', latest: '1.5.0', source: 'installed', bundledVersion: '1.3.0' } as PluginStatus;
@@ -26,7 +28,7 @@ describe('buildAbout', () => {
       frameworkVersion: '1.3.0',
       hqPath: '/tmp/hq',
       scheduledSection: true,
-      scheduledCreate: false,
+      scheduledCreate: true,
     });
   });
 
@@ -42,16 +44,27 @@ describe('buildAbout', () => {
       frameworkVersion: null,
       hqPath: '/tmp/hq',
       scheduledSection: true,
-      scheduledCreate: false,
+      scheduledCreate: true,
     });
   });
 
-  it('says when the Scheduled section is off', () => {
+  const about = () => buildAbout({ appVersion: '0.3.0', prereq: null, plugin: null, frameworkVersion: null, hqPath: '/tmp/hq' });
+
+  it('says when the Scheduled section is off, and then creating is too', () => {
     section.on = false;
     try {
-      expect(buildAbout({ appVersion: '0.3.0', prereq: null, plugin: null, frameworkVersion: null, hqPath: '/tmp/hq' }).scheduledSection).toBe(false);
+      expect(about()).toMatchObject({ scheduledSection: false, scheduledCreate: false });
     } finally {
       section.on = true;
+    }
+  });
+
+  it('says when creating is off', () => {
+    section.create = false;
+    try {
+      expect(about()).toMatchObject({ scheduledSection: true, scheduledCreate: false });
+    } finally {
+      section.create = true;
     }
   });
 

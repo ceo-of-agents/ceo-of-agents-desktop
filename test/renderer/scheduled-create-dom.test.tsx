@@ -495,7 +495,7 @@ describe('the summary', () => {
     expect(plans()[0].textContent).toContain('Created: Morning brief.');
   });
 
-  it('"Make it again" plans with the same input and waits for a new press', async () => {
+  it('"Redo the summary" plans with the same input and waits for a new press', async () => {
     await mount();
     await summary();
     create.mockResolvedValue({ ok: false, reason: 'expired' });

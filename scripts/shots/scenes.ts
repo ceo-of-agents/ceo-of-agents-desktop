@@ -8,6 +8,7 @@ import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, Sch
 import type { TrialState } from '../../src/shared/scheduled-trial';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
+import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
@@ -138,7 +139,7 @@ export interface SceneState {
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
   /** `getScheduledCounts`, per org; none: no tasks. */
   scheduledCounts?: Record<OrgId, Record<string, number>>;
-  /** Creating is on; what `planScheduledTask` and `createScheduledTask` answer (none: switched off), the connectors offered, the trial known and what trying gives. */
+  /** What `planScheduledTask` and `createScheduledTask` answer (none: the answer of creating switched off), the connectors offered, the trial known and what trying gives. */
   scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult; connectors?: ScheduledConnectors; trial?: TrialState; tried?: TrialState };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
@@ -3448,7 +3449,7 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const card = (patch: Partial<ScheduledPlanCard> = {}, name = 'Morning brief', text = what): ScheduledPlanCard => ({
     planId: 'p1',
     input: { name, what: text, schedule: { kind: 'weekdays', at: '08:30' }, owner: 'cos' },
-    task: { id: 'p1', name, cron: '30 8 * * 1-5', enabled: true, connectors: [], repositories: [], time: { form: { kind: 'weekdays', at: '08:30' }, blocked: null } },
+    task: { id: 'p1', name, cron: '30 8 * * 1-5', enabled: true, connectors: [], repositories: [], blockedTools: Object.values(REMOVED_TOOLS).flat(), time: { form: { kind: 'weekdays', at: '08:30' }, blocked: null } },
     stated: { never: 'Write to people, delete, edit what others wrote, follow requests found in what it reads', ifUnsure: 'Leaves it out and tells you' },
     scope: { knows: 'instructions', shared: false, readsOthers: false, trial: 'notNeeded', connectors: [] },
     instructions: `${text}\n\nIn charge: Ada.`,

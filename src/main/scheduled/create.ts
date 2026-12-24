@@ -323,7 +323,7 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   if (!org || !context.whole) return fail('recordUnread');
   const file = creationsFile(h.dataDir, orgId);
   const plan = plans.get(planId);
-  // Sent before, then forgotten by a restart: "make it again" would send it twice.
+  // Sent before, then forgotten by a restart: a new summary would send it twice.
   if (!plan || plan.orgId !== orgId) return fail(readCreations(file).has(planId) ? 'unconfirmed' : 'expired');
   const { owner, body, scope, input, zone, guessed } = plan;
   if (!isOwner(org, owner)) return fail('badOwner');

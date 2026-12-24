@@ -170,7 +170,7 @@ export function useScheduledCreate() {
   };
 
   /**
-   * "Check now" (the account is read first), "Make it again", and another value of what it knows: a new summary, a new press.
+   * "Check now" (the account is read first), "Redo the summary", and another value of what it knows: a new summary, a new press.
    * `change`: what differs from the input, always a choice of the person. `button`: what was pressed, named if it fails.
    */
   const remake = async (orgId: OrgId, key: number, check: boolean, focused: () => boolean, change?: Pick<ScheduledPlanInput, 'knows'>, button = t(check ? 'scheduled.refresh' : 'scheduled.create.again')) => {

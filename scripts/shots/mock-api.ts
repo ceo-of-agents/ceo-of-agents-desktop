@@ -40,7 +40,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
     pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
     scheduledSection: s.scheduled?.[orgId] !== undefined,
-    scheduledCreate: s.scheduledCreate !== undefined,
+    // Creating is on wherever the section is.
+    scheduledCreate: s.scheduledCreate !== undefined || s.scheduled?.[orgId] !== undefined,
   });
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
