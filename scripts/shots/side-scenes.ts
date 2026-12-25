@@ -129,7 +129,7 @@ export function sideScenes(h: TimelineHelpers): Scene[] {
     problem('c', 'changed', { name: 'Check_of_the_reports_still_without_an_answer_from_the_operations_group' }),
     problem('d', 'switchedOn', { action: 'delete' }),
   ];
-  const nothingRead: ScheduledViewData = { account: 'sam@example.com', own: [], others: null, readAt: null, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true };
+  const nothingRead: ScheduledViewData = { account: 'sam@example.com', own: [], others: null, readAt: null, reason: null, unreadable: 0, gone: [], late: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true };
   const withProblems = state({ scheduled: { [h.org]: nothingRead } });
   withProblems.views = { [h.org]: { ...view, waiting: (view.waiting as WaitingEntry[]).slice(0, 1), scheduledProblems: problems } };
   const oneLess: AppEvent = { type: 'org-view', orgId: h.org, view: { ...view, waiting: (view.waiting as WaitingEntry[]).slice(1) } };
