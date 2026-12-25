@@ -6,6 +6,7 @@ import { composeDescription } from '../../src/shared/skills-edit';
 import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
 import { SETUP_DATA_SAMPLE } from './setup-sample';
+import type { TrialState } from '../../src/shared/scheduled-trial';
 
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
@@ -39,10 +40,13 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     appVersion: '0.1.0', claudeVersion: s.prereq.claude.version, claudeRange: s.prereq.claude.range, pluginInstalled: s.prereq.plugin?.installed ?? null,
     pluginLatest: s.prereq.plugin?.latest ?? null, pluginSource: s.prereq.plugin?.source ?? null, pluginBundled: s.prereq.plugin?.bundledVersion ?? null, frameworkVersion: view(orgId)?.frameworkVersion ?? null, hqPath: `/tmp/${orgId}-hq`,
     scheduledSection: s.scheduled?.[orgId] !== undefined,
+    // Creating is on wherever the section is.
+    scheduledCreate: s.scheduledCreate !== undefined || s.scheduled?.[orgId] !== undefined,
   });
 
+  const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
   const scheduledOf = (orgId: string) =>
-    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false };
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false };
 
   const api: MockApi = {
     emit: (event) => {
@@ -116,6 +120,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getScheduledStored: (orgId) => Promise.resolve(scheduledOf(orgId)),
     getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
     getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
+    getScheduledReports: done,
     readScheduledForAdd: (orgId) => Promise.resolve(s.scheduledAdd?.[orgId] ?? { kind: 'notLink' as const }),
     addScheduledTask: () => Promise.resolve({ ok: true as const }),
     keepScheduledChange: () => Promise.resolve({ ok: true as const }),
@@ -132,6 +137,17 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     },
     dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
     dismissScheduledProblem: () => Promise.resolve(true),
+    planScheduledTask: () => Promise.resolve(s.scheduledCreate?.plan ?? { ok: false as const, error: 'off' as const }),
+    createScheduledTask: () => Promise.resolve(s.scheduledCreate?.create ?? { ok: false as const, reason: 'off' as const }),
+    discardScheduledPlan: done,
+    getScheduledConnectors: () => Promise.resolve(s.scheduledCreate?.connectors ?? { choices: [], complete: false }),
+    getScheduledOrgAccess: (orgId) => Promise.resolve(s.scheduledOrgAccess?.[orgId] ?? { state: 'off' as const, account: null }),
+    chooseScheduledOrg: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
+    // A plan never tried, as main answers it: nothing shows above the card.
+    getScheduledTrial: () => Promise.resolve(s.scheduledCreate?.trial ?? { fingerprint: '', needed: false, canCreate: true, status: 'none' }),
+    tryScheduledPlan: () => Promise.resolve(s.scheduledCreate?.tried ?? noTrial),
+    stopScheduledTrial: () => Promise.resolve(noTrial),
+    dismissScheduledCreation: () => Promise.resolve(true),
     saveScheduledTask: () => Promise.resolve(true),
     addConnector: () => Promise.resolve({ ok: true, restart: 'done' }),
     removeConnector: () => Promise.resolve({ ok: true, restart: 'done' }),

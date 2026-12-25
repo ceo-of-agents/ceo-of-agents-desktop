@@ -14,6 +14,7 @@ import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const SECRET = 'INSTRUCTION-TEXT-ONLY-IN-THE-TASK';
@@ -52,7 +53,7 @@ const recordText = (id: string) => fs.readFileSync(record(id), 'utf8');
 const done = () => readActions(actionsFile(data, 'ACME'));
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -76,7 +77,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     timeoutMs: 15_000,
     now: () => time,
     ...over,
-  });
+  }));
 }
 const closed = () => make({ org: () => ({ hq: hq(), closed: true, departments: DEPTS }) });
 
@@ -103,6 +104,8 @@ async function detail(service: ScheduledTasks, id: string) {
 async function again(service: ScheduledTasks): Promise<void> {
   later(60);
   await service.openOrg('ACME');
+  // The new finished runs are collected behind the opening.
+  await service.idle();
 }
 
 // Every change starts several processes (the fake and the hook): slow on a busy machine.
@@ -124,6 +127,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
+  await allIdle();
   await broker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });

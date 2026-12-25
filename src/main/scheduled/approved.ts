@@ -3,7 +3,7 @@
 // An approval is not deleted when its record is missing or unreadable: a git checkout can hide a record for a moment.
 import path from 'node:path';
 import { keyedFile } from './keyed';
-import { defined, isHash, isObj, str, strs } from './store';
+import { blockedToolsOf, defined, isHash, isObj, str, strs } from './store';
 
 export const APPROVED_SCHEMA = 'scheduled-approved/1';
 
@@ -26,6 +26,8 @@ export interface Approval {
   /** See `ScheduledTask.connectorsHash`. */
   connectorsHash?: string;
   repositories?: string[];
+  /** The tools removed from the task, when the reading said. */
+  blockedTools?: string[];
 }
 
 export const approvedFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-approved.json');
@@ -38,7 +40,7 @@ function approvalOf(v: unknown): Approval | null {
   const [id, slug, owner, approvedOn] = [str(v.id), str(v.slug), str(v.owner), str(v.approvedOn)];
   const { account, instructionsHash, textHash } = v;
   if (!id || !slug || !owner || !approvedOn || !isHash(account) || !isHash(instructionsHash) || !isHash(textHash)) return null;
-  return defined({ id, slug, owner, name: str(v.name), approvedOn, account, instructionsHash, textHash, cron: str(v.cron), once: str(v.once), connectors: strs(v.connectors), connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined, repositories: strs(v.repositories) });
+  return defined({ id, slug, owner, name: str(v.name), approvedOn, account, instructionsHash, textHash, cron: str(v.cron), once: str(v.once), connectors: strs(v.connectors), connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined, repositories: strs(v.repositories), blockedTools: blockedToolsOf(v.blockedTools) });
 }
 
 const approvals = keyedFile(APPROVED_SCHEMA, approvalOf);

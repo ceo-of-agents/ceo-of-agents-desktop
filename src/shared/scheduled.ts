@@ -2,6 +2,8 @@
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
+import type { HeldReport, ReportWord } from './scheduled-report';
+import type { ScheduledLateCreation } from './scheduled-plan';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -10,6 +12,13 @@ export interface ScheduledRun {
   status?: string;
   /** Only an https address on claude.ai. */
   url?: string;
+  /** The run's session on Claude, once the list of the task's runs gave it. */
+  session?: string;
+  /**
+   * What the run's final message gave, added when shown and never written with the run. `word` only for a finished run with
+   * a report. `held` is the run's own text: data, shown as plain text.
+   */
+  report?: { word: ReportWord | null; held: HeldReport };
 }
 
 export interface ScheduledTask {
@@ -34,6 +43,8 @@ export interface ScheduledTask {
   /** SHA-256 of the connectors' names with their addresses; undefined when an address is not given. Never sent to the renderer. */
   connectorsHash?: string;
   repositories?: string[];
+  /** The tools removed from the task; undefined when the answer does not say. Never sent to the renderer. */
+  blockedTools?: string[];
   endedReason?: string;
   kind?: string;
 }
@@ -71,7 +82,7 @@ export interface OrgTaskRef {
 }
 
 /** A task as the renderer gets it in a list: no instructions, no fingerprint. */
-export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash'>;
+export type ScheduledTaskFacts = Omit<ScheduledTask, 'instructions' | 'instructionsCut' | 'instructionsHash' | 'connectorsHash' | 'blockedTools'>;
 
 export type ScheduledOwnTask = ScheduledTaskFacts & {
   owner: string;
@@ -91,7 +102,14 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   canRun?: true;
   /** A change confirmed on Claude is not saved in the org yet. */
   notSaved?: true;
+  runAttempt?: RunAttemptState;
 };
+
+/**
+ * The last "Run now". `open`: not confirmed and still inside its 10 minutes; `found`: a later reading found the run. Absent
+ * otherwise; a next normal press forgets it.
+ */
+export type RunAttemptState = 'open' | 'found';
 
 export interface ScheduledTimeInfo {
   /** The form filled in with the task's time; null when it is not one of the form's shapes or cannot be told. */
@@ -118,6 +136,8 @@ export type ScheduledActionError =
   | 'changed'
   /** It cannot be compared with what was approved. */
   | 'notComparable'
+  /** It reads the org, and the choice to share the org no longer holds. */
+  | 'orgNotChosen'
   | 'past'
   | 'ended'
   | 'notEnded'
@@ -190,6 +210,8 @@ export interface ScheduledViewData {
   recordUnread: boolean;
   /** Resume and a new time are possible: the org is open and the section is on. Pause and delete do not need it. */
   canChange: boolean;
+  /** Attempts to create a task that ended after the press and have to be told (empty while creating is off). */
+  late: ScheduledLateCreation[];
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
@@ -203,6 +225,8 @@ export interface ScheduledChange {
   /** `address`: the same names, another address behind one of them. */
   connectors?: { now: string[]; approved: string[]; address?: true };
   repositories?: { now: string[]; approved: string[] };
+  /** The tools removed from it are not the approved ones, or the reading does not say. */
+  tools?: true;
 }
 
 /** One of the org's tasks, with what was approved. */
@@ -212,9 +236,17 @@ export interface ScheduledTaskView {
   approvedOn?: string;
   approvedAccount: 'same' | 'other' | 'unknown';
   /** What the record states; a value it does not know is left out. */
-  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string };
+  /** `connectors`: the names the record gives, not those of the latest reading. */
+  stated: { reads?: string; updates?: string; never?: string; ifUnsure?: string; connectors?: string[] };
   /** The record's text, only when it is the approved one (or the app never approved this task). */
   instructions?: string;
+  /** Its one repository is the org's (creating on only). `orgChosen`, with a change: whether giving it was chosen. */
+  orgRepo?: true;
+  orgChosen?: boolean;
+  /** With `orgRepo`: the org has changes GitHub may not have; null when that cannot be told. */
+  unsynced?: boolean | null;
+  /** The text asked for, without the app's rules: what "Schedule again" starts from. */
+  what?: string;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;
@@ -246,6 +278,8 @@ export interface ScheduledProblem {
   running?: true;
   /** What was done on Claude from this card is not saved yet: it offers only to save. */
   notSaved?: true;
+  /** Of a failed run: see `ScheduledOwnTask.runAttempt`. */
+  runAttempt?: RunAttemptState;
 }
 
 /** What names one problem: a dismissal carries it back. */
@@ -258,6 +292,8 @@ export type AddError =
   | 'exists'
   | 'otherOrg'
   | 'orgRepo'
+  /** It reads the org, and giving it the org was not chosen. */
+  | 'orgNotChosen'
   | 'builtIn'
   | 'cut'
   | 'noInstructions'
@@ -273,6 +309,8 @@ export interface ScheduledAddCard {
   account: string | null;
   /** It works on the org's own repository. */
   orgRepo: boolean;
+  /** Only when it can be added with it (its one repository, creating on): whether that was chosen. */
+  orgChosen?: boolean;
 }
 
 export type ScheduledAddSource = { id: string } | { link: string };

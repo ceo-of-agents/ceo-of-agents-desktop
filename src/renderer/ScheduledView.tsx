@@ -15,6 +15,8 @@ import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeB
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { ScheduledChooseOrg } from './ScheduledConnectDialog';
+import { useSectionCreate, type SectionCreate } from './scheduled-section';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
@@ -29,7 +31,7 @@ const openClaude = () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL);
 const openItem = () => ({ id: 'open', label: t('scheduled.openOnClaude'), onSelect: openClaude });
 const moreMenu = () => ({ label: t('scheduled.more'), items: [openItem()] });
 /** A reading that did not even reach the app: what was shown stays, as a failed reading. */
-const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, ...old, reason: 'other' });
+const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], ...old, reason: 'other' });
 
 /** `from`: not before the list is another than this one. */
 type FocusOn = ({ row: string; button: string } | { ended: true } | { heading: true }) & { from?: ScheduledViewData | null };
@@ -49,9 +51,11 @@ interface Props {
   /** A task deleted from a problem card, said at the top of the list until closed; it takes no focus. */
   deletedByCard?: string;
   onDeletedByCardClose?(): void;
+  /** Creating a task; absent while it is switched off. */
+  create?: SectionCreate;
 }
 
-export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard, deletedByCard, onDeletedByCardClose }: Props) {
+export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = '', initialTask, onAddCard, deletedByCard, onDeletedByCardClose, create }: Props) {
   const [data, setData] = useState<ScheduledViewData | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -137,6 +141,25 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       setFocusOn(next ? { row: next, button: '.ds-scheduled-row__main' } : list.length > 1 ? { ended: true } : { heading: true });
     },
   });
+  /** The task whose refusal asked for the choice to share the org, while it is being made. */
+  const [choosing, setChoosing] = useState<string | null>(null);
+  /** After the choice the banner goes; nothing is resumed or run by itself. */
+  const chosen = (id: string) => {
+    setChoosing(null);
+    actions.forget(id);
+    setVersion((n) => n + 1);
+    // The button that opened the dialog went with the banner.
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      const area = heading.current?.closest('.ds-scheduled');
+      (area?.querySelector<HTMLElement>(`.scheduled-detail h2, [data-row="${rowKey(id)}"] .ds-scheduled-row__main`) ?? heading.current)?.focus();
+    });
+  };
+  useEffect(() => {
+    for (const task of data?.own ?? []) if (task.runAttempt === 'found') actions.runFound(task.id);
+    // When a reading brings new tasks, not when a notice is set.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
   /** The ended rows as they were when "Remove from this list" was pressed. */
   const endedBefore = useRef<string[]>([]);
   /** Stands for a task in the page, to give a row the focus: the id itself is never put there. */
@@ -211,6 +234,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const unread = matching(shown?.unread ?? []);
   const others = shown?.others ?? [];
   const showOthers = othersOpen ?? total === 0;
+
+  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
+  // Summaries take the place of an opened task.
+  useEffect(() => {
+    if (creation.showing) setOpenId(null);
+  }, [creation.showing]);
 
   const assign = async (id: string) => {
     if (assignBusy.current) return;
@@ -357,6 +386,10 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       ],
     };
   };
+  const withAgain = (task: OwnRow['task'], menu: ReturnType<typeof rowMenu>) => {
+    const again = creation.againFor(task);
+    return again ? { ...menu, items: [{ id: 'again', label: t('scheduled.again'), onSelect: again }, ...menu.items] } : menu;
+  };
   const ownRow = (r: OwnRow) => {
     const result = actions.notices[r.id]?.kind === 'unconfirmed' ? { tone: 'unknown' as const, text: t('scheduled.result.unconfirmed') } : r.result;
     // While Claude is asked, plain words take the place of the mark.
@@ -373,10 +406,10 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         openLabel={[nameOf(r), t('scheduled.detail.owner', { owner: ownerName(r.owner) }), r.frequency, r.next, working ?? result?.text].filter(Boolean).join(', ')}
         frequency={r.frequency}
         nextRun={r.next}
-        status={result && !working ? { tone: result.tone, label: result.text } : undefined}
-        statusText={working}
+        status={result && !working && !('plain' in result) ? { tone: result.tone, label: result.text } : undefined}
+        statusText={working ?? (result && 'plain' in result ? result.text : undefined)}
         avatar={avatars[r.owner]}
-        more={rowMenu(r)}
+        more={withAgain(r.task, rowMenu(r))}
       />
     );
   };
@@ -391,7 +424,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
             {actionErrorText(alarm.reason)}
           </Banner>
         )}
-        {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} />}
+        {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => void actions.remove(id, notice.name)} onCheck={openClaude} onChoose={() => setChoosing(id)} />}
       </Fragment>
     );
   };
@@ -431,14 +464,18 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         label={t('scheduled.title')}
         title={t('scheduled.title')}
         headingRef={heading}
-        backLabel={opened ? t('scheduled.backToList') : t('scheduled.back')}
-        onBack={opened ? () => setOpenId(null) : onBack}
+        backLabel={creation.detail || opened ? t('scheduled.backToList') : t('scheduled.back')}
+        onBack={creation.detail ? creation.back : opened ? () => setOpenId(null) : onBack}
+        newMenu={creation.newMenu}
         detail={
-          opened ? (
+          creation.detail ? (
+            creation.detail
+          ) : opened ? (
             <ScheduledDetailView
               key={opened.id}
               orgId={orgId}
               task={opened}
+              onAgain={creation.againFor(opened)}
               current={state.kind !== 'failed'}
               account={data?.account ?? null}
               owner={ownerName(opened.owner)}
@@ -500,7 +537,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               ]
         }
         notices={
-          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError) ? (
+          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError || creation.hasNotices) ? (
             <>
               {gone !== null && (
                 <Banner
@@ -533,6 +570,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
                   {assignError.text}
                 </Banner>
               )}
+              {creation.notices}
               {data?.recordUnread && <Banner tone="neutral">{t('scheduled.recordUnread')}</Banner>}
               {data?.otherAccount && <Banner tone="neutral">{t('scheduled.otherAccount')}</Banner>}
               {shown.notices.map((notice, i) => (
@@ -545,7 +583,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         search={total >= SEARCH_FROM && shown ? { label: t('scheduled.search'), value: query, onChange: setQuery } : undefined}
         loading={state.kind === 'loading' ? { label: t('scheduled.loading') } : undefined}
-        empty={state.kind === 'empty' ? { title: state.title! } : undefined}
+        empty={state.kind === 'empty' ? creation.empty(state.title!) : undefined}
         footer={shown && data?.canAdd ? { text: t('scheduled.elsewhere'), linkLabel: t('scheduled.elsewhere.add'), onClick: () => setAdding({ open: true }) } : undefined}
         status={status}
       >
@@ -598,6 +636,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       {deleting && (
         <DeleteTaskDialog name={deleting.name} running={deleting.running} busy={actions.busy.has(deleting.id)} onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)} />
       )}
+      {choosing !== null && <ScheduledChooseOrg orgId={orgId} onClose={() => setChoosing(null)} onChosen={() => chosen(choosing)} />}
       {adding && (
         <ScheduledAddDialog
           orgId={orgId}

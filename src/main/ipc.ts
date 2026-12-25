@@ -357,6 +357,7 @@ export function registerIpc(d: IpcDeps): void {
   h('getScheduledStored', (orgId: unknown) => d.orgs.getScheduledStored(text(orgId)));
   h('getScheduledCounts', (orgId: unknown) => d.orgs.getScheduledCounts(text(orgId)));
   h('getScheduledTask', (orgId: unknown, id: unknown) => d.orgs.getScheduledTask(text(orgId), text(id)));
+  h('getScheduledReports', (orgId: unknown, id: unknown) => d.orgs.getScheduledReports(text(orgId), text(id)));
   h('readScheduledForAdd', (orgId: unknown, source: unknown) => d.orgs.readScheduledForAdd(text(orgId), field(source, 'link') ? { link: field(source, 'link') } : { id: field(source, 'id') }));
   h('addScheduledTask', (orgId: unknown, input: unknown) => d.orgs.addScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token'), owner: field(input, 'owner') }));
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
@@ -365,7 +366,10 @@ export function registerIpc(d: IpcDeps): void {
   h('saveScheduledTask', (orgId: unknown, input: unknown) => d.orgs.saveScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('runScheduledTask', (orgId: unknown, input: unknown) => {
     const seenRunning = field(input, 'seenRunning');
-    return d.orgs.runScheduledTask(text(orgId), { id: field(input, 'id'), ...(seenRunning ? { seenRunning } : {}) });
+    const onlyCheck = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).onlyCheck : undefined;
+    // Anything else is not the app's screen: a press that was meant only to check must never start a run.
+    if (onlyCheck !== undefined && onlyCheck !== true) return { ok: false, reason: 'notStarted', running: false };
+    return d.orgs.runScheduledTask(text(orgId), { id: field(input, 'id'), ...(seenRunning ? { seenRunning } : {}), ...(onlyCheck ? { onlyCheck } : {}) });
   });
   h('setScheduledTime', (orgId: unknown, input: unknown) => {
     const object = (v: unknown, key: string): unknown => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
@@ -378,6 +382,16 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('deleteScheduledTask', (orgId: unknown, input: unknown) => d.orgs.deleteScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('dismissScheduledTask', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('planScheduledTask', (orgId: unknown, input: unknown) => d.orgs.planScheduledTask(text(orgId), input));
+  h('createScheduledTask', (orgId: unknown, input: unknown) => d.orgs.createScheduledTask(text(orgId), { planId: field(input, 'planId') }));
+  h('getScheduledConnectors', (orgId: unknown, owner: unknown) => d.orgs.getScheduledConnectors(text(orgId), text(owner)));
+  h('getScheduledOrgAccess', (orgId: unknown) => d.orgs.getScheduledOrgAccess(text(orgId)));
+  h('chooseScheduledOrg', (orgId: unknown, input: unknown) => d.orgs.chooseScheduledOrg(text(orgId), { repository: field(input, 'repository'), visibility: field(input, 'visibility') }));
+  h('discardScheduledPlan', (orgId: unknown, planId: unknown) => d.orgs.discardScheduledPlan(text(orgId), text(planId)));
+  h('getScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.getScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
+  h('tryScheduledPlan', (orgId: unknown, input: unknown) => d.orgs.tryScheduledPlan(text(orgId), { planId: field(input, 'planId') }));
+  h('stopScheduledTrial', (orgId: unknown, input: unknown) => d.orgs.stopScheduledTrial(text(orgId), { planId: field(input, 'planId') }));
+  h('dismissScheduledCreation', (orgId: unknown, key: unknown) => d.orgs.dismissScheduledCreation(text(orgId), text(key)));
   h('dismissScheduledProblem', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledProblem(text(orgId), { taskId: field(input, 'taskId'), kind: field(input, 'kind'), key: field(input, 'key') }));
   h('getDispatches', (orgId: OrgId) => d.orgs.getDispatches(orgId));
   h('ackDispatches', (orgId: OrgId, ids: string[]) => {

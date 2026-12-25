@@ -38,7 +38,7 @@ export const runningNow = (task: ScheduledOwnTask): boolean => outcomeOf(task.la
 /** Why an action did not happen. */
 export const actionErrorText = (reason: ScheduledActionError): string =>
   // `stillOn` has its own words, which name the task: it is not expected here.
-  t(`scheduled.action.error.${reason === 'stillOn' ? 'account' : reason}`);
+  reason === 'orgNotChosen' ? t('scheduled.org.notChosen') : t(`scheduled.action.error.${reason === 'stillOn' ? 'account' : reason}`);
 
 export const runningText = (readAt: string): string => t('scheduled.runAgain.warnRunning', { time: readTime(readAt, new Date()) });
 
@@ -49,7 +49,8 @@ export type TaskNotice = { name: string } & (
   /** `run`: of "Run now". */
   | { kind: 'unconfirmed'; run?: true }
   | { kind: 'running' | 'deleteFailed' | 'deleteUnconfirmed' }
-  | { kind: 'failed'; text: string }
+  /** `choose`: refused for want of the choice to share the org; said with the way to make it. */
+  | { kind: 'failed'; text: string; choose?: true }
 );
 
 export interface TaskAlarm {
@@ -131,9 +132,11 @@ interface Options {
   onChanged(id: string): void;
   onDeleted(id: string, name: string): void;
   onRemoved(id: string): void;
+  /** How a notice is said, where its words are not `noticeText`'s. */
+  words?(notice: TaskNotice): string;
 }
 
-export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onDeleted, onRemoved }: Options) {
+export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onDeleted, onRemoved, words = noticeText }: Options) {
   const sending = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [notices, setNotices] = useState<Record<string, TaskNotice>>({});
@@ -173,14 +176,14 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
   };
 
   const failed = (id: string, name: string, reason: ScheduledActionError, text = actionErrorText(reason)) => {
-    note(id, { name, kind: 'failed', text });
+    note(id, { name, kind: 'failed', text, ...(reason === 'orgNotChosen' ? { choose: true } : {}) });
     say(text);
   };
 
   const unconfirmed = (id: string, name: string, run?: true) => {
     const notice: TaskNotice = { name, kind: 'unconfirmed', ...(run ? { run } : {}) };
     note(id, notice);
-    say(noticeText(notice));
+    say(words(notice));
   };
 
   const toggle = async (task: Named, to: 'pause' | 'resume'): Promise<ScheduledActionResult | null> => {
@@ -211,7 +214,10 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     const name = nameOf(task);
     if (sending.current.has(id)) return null;
     setStarting((s) => new Set(s).add(id));
-    const result = await send(id, name, () => api().runScheduledTask(orgId, { id, ...(seenRunning === undefined ? {} : { seenRunning }) }));
+    // Pressed under "not confirmed": the run may have been found since, and then nothing more is sent.
+    const shown = notices[id];
+    const onlyCheck = shown?.kind === 'unconfirmed' && shown.run ? { onlyCheck: true as const } : {};
+    const result = await send(id, name, () => api().runScheduledTask(orgId, { id, ...(seenRunning === undefined ? {} : { seenRunning }), ...onlyCheck }));
     if (alive.current) setStarting((s) => new Set([...s].filter((x) => x !== id)));
     if (!result || alarmOf(result)) return result;
     if (result.ok) say(t('scheduled.action.runStarted', { name }));
@@ -273,6 +279,14 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     /** "Check now" reads everything again: what was said of earlier actions is out of date. */
     clear: () => setNotices({}),
     forget: (id: string) => note(id, null),
+    /** A reading found the run that "not confirmed" was about. */
+    runFound: (id: string) =>
+      setNotices((all) => {
+        const notice = all[id];
+        if (notice?.kind !== 'unconfirmed' || !notice.run) return all;
+        const { [id]: _old, ...rest } = all;
+        return rest;
+      }),
     pause: (task: Named) => toggle(task, 'pause'),
     resume: (task: Named) => toggle(task, 'resume'),
     remove,
@@ -287,11 +301,13 @@ interface NoticeProps {
   busy: boolean;
   onRetry(): void;
   onCheck(): void;
+  /** Opens the choice to share the org. */
+  onChoose(): void;
   /** Marks the banner in the page, so that the view can bring it into view. */
   noticeKey?: string;
 }
 
-export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, noticeKey }: NoticeProps) {
+export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, onChoose, noticeKey }: NoticeProps) {
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: onCheck };
   const at = { 'data-notice': noticeKey };
   const { name } = notice;
@@ -317,7 +333,7 @@ export function TaskNoticeBanner({ notice, busy, onRetry, onCheck, noticeKey }: 
       );
     default:
       return (
-        <Banner {...at} tone="neutral" heading={name} {...(saysCheck(notice) ? check : {})}>
+        <Banner {...at} tone="neutral" heading={name} {...(notice.kind === 'failed' && notice.choose ? { actionLabel: t('scheduled.org.choose'), onAction: onChoose } : saysCheck(notice) ? check : {})}>
           {text}
         </Banner>
       );
