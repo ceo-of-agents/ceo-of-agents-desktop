@@ -228,7 +228,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
           <FormField label={t('scheduled.plan.reads')} hint={t('scheduled.form.readsHint')} error={errors.reads}>
             {(control) => <TextInput {...control} value={reads} onChange={(e) => editPlace('reads', e.target.value)} />}
           </FormField>
-          <FormField label={t('scheduled.form.updates')} hint={t('scheduled.form.updatesHint')} error={errors.updates}>
+          <FormField label={t('scheduled.form.updates')} hint={t(places.updates === undefined ? 'scheduled.form.updatesHintUnstated' : 'scheduled.form.updatesHint')} error={errors.updates}>
             {(control) => <TextInput {...control} value={updates} onChange={(e) => editPlace('updates', e.target.value)} />}
           </FormField>
           {updates.trim() !== '' && (
