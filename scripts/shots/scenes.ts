@@ -11,7 +11,7 @@ import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
-  DecisionRecord,
+  DecisionRecord, PictureView,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,6 +25,7 @@ import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/sh
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
+import { pictureScenes } from './picture-scenes';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
@@ -110,6 +111,11 @@ export type Step =
   | { sampleStop: string };
 
 export interface SceneState {
+  /** `getPictures`, keyed `${threadId}|${entryId}`; `getPicture`, keyed `${entryId}|${n}`. */
+  pictures?: Record<string, PictureView[]>;
+  pictureData?: Record<string, string>;
+  /** Replaces `pictures` for a key once its `pictures-changed` event is sent. */
+  picturesLater?: Record<string, PictureView[]>;
   orgs: OrgSummary[];
   activeOrgId: OrgId | null;
   views: Record<OrgId, OrgView>;
@@ -2747,6 +2753,7 @@ export function buildScenes(): Scene[] {
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...pictureScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----
   {

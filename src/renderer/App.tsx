@@ -47,7 +47,7 @@ import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
 import type { Department } from '../shared/types';
-import { Toasts } from './Toasts';
+import { TOAST_MS, Toasts } from './Toasts';
 import { SkillsView } from './skills/SkillsView';
 import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
 import type { SkillsTarget } from './skills/role-panel-logic';
@@ -1048,6 +1048,7 @@ export function App() {
           onInsertDone={() => setInsertRequest(null)}
           pendingWork={!!tab?.pendingWork}
           onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
+          onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
           onSetSettings={(patch) => changeSettings(orgId, patch)}
           onOpenSettings={() => openSettings(orgId)}
           onOpenScheduled={!tab && scheduledOn ? () => openScheduled(orgId, {}) : undefined}

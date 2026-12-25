@@ -2,6 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
 import { describe, expect, it } from 'vitest';
 import { hideOpenPicture, pictureKey, pictureRefs, remarkPictures } from '../../src/shared/pictures';
 
@@ -169,5 +171,16 @@ describe('hideOpenPicture', () => {
       expect(hideOpenPicture(text), text).toBe(text);
     }
     expect(hideOpenPicture('```\ncode\n```\n![a](x')).toBe('```\ncode\n```\n');
+  });
+});
+
+describe('remarkPictures with the list of the whole answer', () => {
+  it('numbers and limits a part by that list', () => {
+    const part = '![b](b.png)\n\n![over](over.png)';
+    const refs = pictureRefs('![a](a.png)\n\n![b](b.png)');
+    const tree = unified().use(remarkParse).use(remarkGfm).parse(part) as unknown as { children: Array<{ type: string; data?: { hProperties?: Record<string, string> } }> };
+    remarkPictures({ refs })(tree);
+    expect(tree.children.map((c) => c.type)).toEqual(['picture-group', 'paragraph']);
+    expect(JSON.parse(tree.children[0].data!.hProperties!.refkeys)).toEqual([pictureKey(refs[1])]);
   });
 });

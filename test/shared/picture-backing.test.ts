@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pictureBacking } from '../../src/shared/picture-backing';
+import { tokens } from '@ceo-of-agents/design-system/tokens';
+import { BACKING_DARK, BACKING_LIGHT, pictureBacking } from '../../src/shared/picture-backing';
 
 /** A 10 x 10 sample: `count` pixels of one colour, the rest of another. */
 function sample(rest: number[], count = 0, pixel: number[] = []) {
@@ -25,5 +26,12 @@ describe('pictureBacking', () => {
   it('takes dark on a tie, also for a picture with nothing visible', () => {
     expect(pictureBacking(sample(CLEAR))).toBe('dark');
     expect(pictureBacking(sample(CLEAR, 30, [0, 0, 0, 3]))).toBe('dark');
+  });
+});
+
+describe('the two backings', () => {
+  it('are the design system’s colours', () => {
+    expect(BACKING_DARK).toBe(tokens.color.picture['backing-dark'].value);
+    expect(BACKING_LIGHT).toBe(tokens.color.picture['backing-light'].value);
   });
 });

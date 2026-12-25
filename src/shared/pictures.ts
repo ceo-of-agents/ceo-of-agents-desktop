@@ -153,12 +153,13 @@ function group(node: MdNode, refs: ReadonlyMap<string, PictureRef>): void {
 
 /**
  * A remark plugin: each run of adjacent paragraphs that hold only pictures becomes one `picture-group` element, and each picture inside
- * other text a `picture-link`. It goes before the streaming caret's plugin.
+ * other text a `picture-link`. It goes before the streaming caret's plugin. An answer drawn in parts gives `refs`, the list of the whole
+ * answer (`pictureRefs`): a part parsed alone would number and limit only its own.
  */
-export function remarkPictures() {
+export function remarkPictures(options: { refs?: readonly PictureRef[] } = {}) {
   return (tree: unknown) => {
     const root = tree as MdNode;
-    group(root, new Map(collect(root).map((ref) => [pictureKey(ref), ref])));
+    group(root, new Map((options.refs ?? collect(root)).map((ref) => [pictureKey(ref), ref])));
   };
 }
 

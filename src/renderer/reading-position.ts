@@ -10,6 +10,20 @@ import { createReadingAnchor, type ReadingAnchor } from '@ceo-of-agents/design-s
 /** The virtual list of a scroll box, when it has one. */
 const lists = new WeakMap<HTMLElement, () => void>();
 
+/** The anchors of the boxes away from their end. */
+const holds = new Set<{ capture(): void; restore(): void }>();
+
+/**
+ * For content that changes height above the reader (a picture arriving, #272): call `captureReading` before the change and `restoreReading`
+ * in the layout effect that follows it. Left to itself the anchor meets the change one frame later and takes the new place as the reader's.
+ */
+export function captureReading(): void {
+  for (const h of holds) h.capture();
+}
+export function restoreReading(): void {
+  for (const h of holds) h.restore();
+}
+
 /**
  * The window y where reading starts: the bottom of the sticky topic line over the box (the chief of staff chat), else the
  * box's own top (department chats have no topic line).
@@ -54,11 +68,15 @@ export function useReadingPosition(boxRef: RefObject<HTMLElement | null>, pinned
     if (!box || pinned) return;
     const made = createReadingAnchor(box, { top: () => readingEdge(box) });
     anchor.current = made;
+    // `follow` tells stick-to-bottom where the box is now, so a correction is not read as the reader scrolling.
+    const hold = { capture: () => made.capture(), restore: () => void (made.restore() && follow()) };
+    holds.add(hold);
     return () => {
+      holds.delete(hold);
       made.dispose();
       anchor.current = null;
     };
-  }, [boxRef, pinned]);
+  }, [boxRef, pinned, follow]);
 }
 
 /**

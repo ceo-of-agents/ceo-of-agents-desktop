@@ -50,6 +50,11 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
 
   const api: MockApi = {
     emit: (event) => {
+      if (event.type === 'pictures-changed') {
+        const key = `${event.threadId}|${event.entryId}`;
+        const later = s.picturesLater?.[key];
+        if (later && s.pictures) s.pictures[key] = later;
+      }
       for (const l of [...listeners]) l(event);
     },
     listOrgs: () => (s.hang?.listOrgs ? never() : Promise.resolve({ orgs: s.orgs, activeOrgId: s.activeOrgId })),
@@ -68,8 +73,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     continueAfterFull: () => Promise.resolve(null),
     getImage: (_orgId, id) => Promise.resolve(s.images?.[id] ?? null),
     openFile: () => Promise.resolve(true),
-    getPictures: () => Promise.resolve([]),
-    getPicture: () => Promise.resolve(null),
+    getPictures: (_orgId, threadId, entryId) => Promise.resolve(s.pictures?.[`${threadId}|${entryId}`] ?? []),
+    getPicture: (_orgId, _threadId, entryId, n) => Promise.resolve(s.pictureData?.[`${entryId}|${n}`] ?? null),
     saveAnswerPicture: () => Promise.resolve({ status: 'cancelled' as const }),
     revealPicture: () => Promise.resolve(false),
     revealSaved: () => Promise.resolve(false),
