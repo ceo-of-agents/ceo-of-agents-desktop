@@ -137,6 +137,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-handingover` | Lena's tab selected while she hands over: spinner and name in the tab, "Handing over to Ada" in the head bar |
 | `focus-button`, `focus-waiting`, `focus-tab`, `focus-org` | Keyboard focus ring (focus-visible) on the head "Hand over" button, a waiting card's Approve, the first tab and the org tile. Real Tab key events (`sendInputEvent`) from the start of the page until the target has focus |
 | `hover-waiting` | Real mouse move over a waiting card's Approve button |
+| `thread-sent-images` | Sent messages with one image, several, a file, an image with no text, a long text and a quote; `-edges.json` holds the right edges of the attachments, the bubble and the message column. Run also with `SHOTS_WIDTH=960` |
 | `org-chart` | The live org chart (opened from the top bar's Network button, side panel open): this org's shape, You, Ada working with one handoff waiting (her node shows the handoff, the higher status), Max working, Lena with a handoff waiting for Ada, the `app-look.yaml` icons and colours, the legend. The live marks are computed by the renderer from the scene's tabs and threads |
 | `org-chart-0` | No departments: the dashed stem and the "No departments yet" placeholder, the shorter first legend line |
 | `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open and closed: the package chart wraps its rows by itself, with the legend below |

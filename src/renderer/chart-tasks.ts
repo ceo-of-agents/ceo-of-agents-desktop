@@ -70,9 +70,11 @@ export function chartTasks(data: ScheduledViewData | null, problems: readonly Sc
     return { owner: row.owner, item };
   });
   for (const role of roles) {
-    // What needs attention first; the order of the section (next run, then name) holds within each half.
+    // Failed first, then "Check this", then the rest; the order of the section (next run, then name) holds within each.
     const list = items.filter((x) => x.owner === role).map((x) => x.item);
-    if (list.length > 0) of.set(role, [...list.filter((x) => x.problem), ...list.filter((x) => !x.problem)]);
+    const rank = (x: ChartTask): number => (x.problem ? (x.problem.tone === 'failed' ? 0 : 1) : 2);
+    // The sort is stable, so the section's order stays within a rank.
+    if (list.length > 0) of.set(role, list.sort((a, b) => rank(a) - rank(b)));
   }
   return { of };
 }

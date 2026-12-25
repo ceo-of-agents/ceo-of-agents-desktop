@@ -123,12 +123,12 @@ export interface OrgManagerDeps {
   scheduledCreateEnabled?: boolean;
 }
 
-/** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
 /** `org.status: closed` in the hq's org.yaml. */
 const isClosed = (hq: string): boolean => {
   const f = readOrgFacts(hq);
   return f.ok && f.facts.closed;
 };
+/** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
 const backfillModeOf = (m: unknown): BackfillMode => (m === 'redo' || m === 'lines' ? m : 'find');
 
 export class OrgManager {

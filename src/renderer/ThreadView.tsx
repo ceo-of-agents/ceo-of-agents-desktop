@@ -1434,7 +1434,7 @@ export function ThreadView(p: Props) {
     void api()
       .askHeldNote(p.orgId, id)
       .then((res) => {
-        if (!res.ok && res.reason !== 'closed') setImgError(res.reason === 'gone' ? t('cos.held.gone') : t('prereq.banner.title'));
+        if (!res.ok) setImgError(res.reason === 'gone' ? t('cos.held.gone') : res.reason === 'closed' ? t('cos.held.closed') : t('prereq.banner.title'));
       })
       .catch((e: unknown) => setImgError(ipcErrorText(e)));
   };

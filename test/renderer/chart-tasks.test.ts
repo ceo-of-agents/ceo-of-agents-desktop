@@ -37,16 +37,21 @@ describe('which tasks show', () => {
 });
 
 describe('order', () => {
-  it('those that need attention first, then by next run, then by name; no next run goes last', () => {
+  it('failed first, then "Check this", then the rest, each by next run then name; no next run goes last', () => {
     const own = [
       task('later', { nextRun: at(12, 8, 30) }),
       task('none', { nextRun: undefined }),
       task('b', { name: 'Beta' }),
       task('a', { name: 'Alpha' }),
       task('failed', { nextRun: at(20, 8, 30) }),
-      task('check', { nextRun: at(19, 8, 30), lastRun: { status: 'succeeded', report: { word: 'check', held: null as never } } }),
+      task('failed-b', { name: 'Beta failed', nextRun: at(18, 8, 30) }),
+      task('failed-a', { name: 'Alpha failed', nextRun: at(18, 8, 30) }),
+      // Sooner than every failed one, and still after them.
+      task('check', { nextRun: at(15, 8, 30), lastRun: { status: 'succeeded', report: { word: 'check', held: null as never } } }),
+      task('changed', { nextRun: at(16, 8, 30) }),
     ];
-    expect(list(data(own), [problem('failed', 'failed')]).map((x) => x.id)).toEqual(['check', 'failed', 'a', 'b', 'later', 'none']);
+    const problems = [problem('failed', 'failed'), problem('failed-a', 'failed'), problem('failed-b', 'failed'), problem('changed', 'changed')];
+    expect(list(data(own), problems).map((x) => x.id)).toEqual(['failed-a', 'failed-b', 'failed', 'check', 'changed', 'a', 'b', 'later', 'none']);
   });
 });
 

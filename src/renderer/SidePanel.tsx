@@ -51,9 +51,9 @@ interface Props {
   onAnswer(code: string | null, text?: string): void;
   /** Starts a chat with the department, or focuses its open one. */
   onChat(agent: string): void;
-  /** Opens the department's Skills panel. */
   /** The clock of a department row: the Scheduled section filtered by it. Absent while the section is off. */
   onOpenSchedule?(departmentId: string): void;
+  /** Opens the department's Skills panel. */
   onOpenSkills?(departmentId: string): void;
   /** Opens the Org chart view (in place of the thread). */
   onOpenChart(): void;

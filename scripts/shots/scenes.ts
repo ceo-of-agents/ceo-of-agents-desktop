@@ -858,6 +858,34 @@ export function buildScenes(): Scene[] {
     steps: [{ waitFor: '.msg-images.grid img' }, { wait: 300 }],
   });
 
+  // Sent attachments beside their text: the right edges of the attachments, the bubble and the column (`-edges.json`).
+  {
+    const id = (c: string): string => c.repeat(64);
+    const img = (c: string) => ({ id: id(c), mediaType: 'image/png' as const });
+    const png = (w: number, h: number, rgb: [number, number, number]): string => `data:image/png;base64,${pngBase64(w, h, rgb)}`;
+    const long = 'This is the welcome screen as it stands today. Please look at the spacing between the heading and the button, at the contrast of the second line, and at how the picture sits next to the text on a narrow window. Then tell me what you would change first.';
+    const edges = `(() => { const r = (e) => e ? Math.round(e.getBoundingClientRect().right * 10) / 10 : null; return { window: window.innerWidth, sidePanel: document.querySelector('.side-panel')?.getBoundingClientRect().width ?? 0, messages: [...document.querySelectorAll('.ds-chat-message--you')].map((m) => ({ text: (m.querySelector('.ds-chat-message__bubble')?.textContent ?? '').slice(0, 40), column: r(m.querySelector('.ds-chat-message__col')), bubble: r(m.querySelector('.ds-chat-message__bubble')), quote: r(m.querySelector('.ds-reply-quotes')), attachments: [...m.querySelectorAll('.ds-attachment-list')].map((l) => ({ list: r(l), rightmostItem: Math.max(...[...l.querySelectorAll('.ds-image-attachment, .ds-attachment')].map(r)) })) })) }; })()`;
+    scenes.push({
+      name: 'thread-sent-images',
+      height: 1900,
+      state: base(
+        cosThread({
+          entries: [
+            entry('s1', 'user', 'One picture, short text.', 9 * MIN, { images: [img('a')] }),
+            entry('s2', 'user', 'Several pictures to compare.', 8 * MIN, { images: [img('a'), img('b'), img('c')] }),
+            entry('s3', 'user', 'The brief, as a file.', 7 * MIN, { files: [{ id: id('f'), name: 'launch-brief.pdf', size: 48_000, kind: 'pdf' }] }),
+            entry('s4', 'user', '', 6 * MIN, { images: [img('b')] }),
+            entry('s5', 'user', long, 5 * MIN, { images: [img('a')] }),
+            entry('s6', 'assistant', 'The heading is one step too large. The rest follows the grid.', 4 * MIN),
+            entry('s7', 'user', 'Like this one?', 3 * MIN, { images: [img('c')], quote: { entryId: 's6', author: 'Ada', time: ago(4 * MIN), text: 'The heading is one step too large.' } }),
+          ],
+        }),
+        { images: { [id('a')]: png(320, 200, [52, 211, 153]), [id('b')]: png(240, 320, [167, 139, 250]), [id('c')]: png(300, 300, [56, 189, 248]) } },
+      ),
+      steps: [{ waitFor: '.ds-image-attachment--message img' }, { wait: 800 }, { measure: { as: 'edges', script: edges } }],
+    });
+  }
+
   scenes.push({
     name: 'thread-handoff',
     state: thread(cosThread({
