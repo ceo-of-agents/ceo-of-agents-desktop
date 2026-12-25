@@ -834,7 +834,7 @@ export function canRunCheck(item: Pick<SkillItem, 'skill' | 'source'>): boolean 
 export const checkErrorText = (reason: string): string => t(`skills.checkErr.${reason}`);
 
 /** Why a download, an unpacking or a folder import was refused, in plain words. */
-export const importReasonText = (reason: string): string => t(`skills.dl.${reason}`);
+export const importReasonText = (reason: string): string => t(`skills.dl.${reason}`, { discover: t('skills.tab.discover') });
 
 const ACCOUNT_ORDER: AccountProblem[] = ['name', 'description', 'keys'];
 /** The account rules a skill breaks, as one line (empty for none). */

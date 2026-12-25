@@ -29,7 +29,7 @@ interface FieldProps {
 /** The question's help line, with "One per line." for a list; empty when the strings have none. */
 function helpText(q: string, own: string | undefined, list: boolean | undefined): string {
   if (own) return '';
-  return [t(helpKey(q)), list ? t('createOrg.onePerLine') : ''].filter((x) => x !== '' && x !== helpKey(q)).join(' ');
+  return [t(helpKey(q), { later: t('createOrg.later') }), list ? t('createOrg.onePerLine') : ''].filter((x) => x !== '' && x !== helpKey(q)).join(' ');
 }
 
 /** A question: its label, the help line under the control and the error line (the page marks the first invalid field with `data-invalid`). */

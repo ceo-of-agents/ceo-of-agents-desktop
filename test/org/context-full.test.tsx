@@ -179,7 +179,7 @@ describe('continuing in the same chat', () => {
     await say(th, 'BIG file please');
     held = true;
     const before = entries(th).length;
-    expect(th.continueAfterFull(plate(th).id)).toBe(t('thread.contextFull.held'));
+    expect(th.continueAfterFull(plate(th).id)).toBe(t('thread.contextFull.held', { continue: t('thread.contextFull.continue') }));
     expect(entries(th)).toHaveLength(before);
     expect(writes()).toHaveLength(1);
   });

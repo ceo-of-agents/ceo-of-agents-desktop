@@ -140,7 +140,7 @@ async function main(): Promise<void> {
     claudeStatus: () => orgs.lastPrereq()?.claude ?? null,
     // The wizard's process is in the ledger too: stopped when the app ends, whatever way.
     spawner: (cmd, args, opts) => trackedSpawner(ledger, spawnProcess, { orgId: SETUP_ORG_ID, hqPath: String(opts.cwd ?? '') })(cmd, args, opts),
-    canStart: () => orgs.canStart(),
+    canStart: () => orgs.canStart({ checkAgain: false }),
     userAddon,
     addFromFolder: (dir) => orgs.addFromFolder(dir),
     onRunningChange: () => guard?.changed(),

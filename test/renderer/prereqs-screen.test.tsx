@@ -36,7 +36,7 @@ describe('failed add-on row in the wizard', () => {
   for (const [code, key] of [['missing', 'req.plugin.installFailed'], ['unreadable', 'req.plugin.unreadable'], ['check', 'req.plugin.check']] as const) {
     it(`${code}: message, Try again, Copy details, raw error only inside the fold`, () => {
       const out = draw(code);
-      expect(out).toContain(t(key).replace(/'/g, '&#x27;'));
+      expect(out).toContain(t(key, { retry: t('prereq.plugin.tryAgain') }).replace(/'/g, '&#x27;'));
       expect(out).toContain('>Try again</button>');
       expect(out).toContain('>Copy details</button>');
       expect(out).toContain('<span>Show details</span></summary>');
@@ -54,14 +54,14 @@ describe('git license problem', () => {
   it('the Get ready row shows the license text and the command', () => {
     const out = renderToStaticMarkup(<Prereqs orgId={null} prereq={license} signIn={{ running: false, url: null, error: null }} pluginAction={null} pluginReady={null} onRecheck={noop} />);
     expect(out).toContain('sudo xcodebuild -license accept');
-    expect(out).toContain(t('req.git.license').replace(/'/g, '&#x27;'));
+    expect(out).toContain(t('req.git.license', { check: t('prereq.checkAgain') }).replace(/'/g, '&#x27;'));
   });
   it('the banner shows the same text and Check again', () => {
     const good = { ...none, claude: { found: true, path: '/c', version: '2.1.330', supported: true, range: '' }, signedIn: true };
     const out = renderToStaticMarkup(<PrereqBanner orgId="A" prereq={{ ...good, git: license.git }} signIn={{ running: false, url: null, error: null }} pluginAction={null} onRecheck={noop} />);
     expect(out).toContain('role="alert"');
     expect(out).toContain(t('prereq.banner.title'));
-    expect(out).toContain(t('req.git.license').replace(/'/g, '&#x27;'));
+    expect(out).toContain(t('req.git.license', { check: t('prereq.checkAgain') }).replace(/'/g, '&#x27;'));
     expect(out).toContain('sudo xcodebuild -license accept');
     expect(out).toContain(t('prereq.checkAgain'));
   });

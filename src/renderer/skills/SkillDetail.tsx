@@ -293,7 +293,7 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
     try {
       const r = await api().connectSkill({ orgId, roleId, sourceId: item.source.id, name: item.folder });
       if (!r.ok) {
-        onNotify(r.reason === 'clash' || r.reason === 'large' ? t('skills.suggest.useDialog') : reasonText(r.reason));
+        onNotify(r.reason === 'clash' || r.reason === 'large' ? t('skills.suggest.useDialog', { connect: t('skills.connect') }) : reasonText(r.reason));
         return;
       }
       onNotify(t('skills.connected.toast', { skill: skill.name, role: names.role, org: names.org }), {
@@ -337,7 +337,7 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const connectPrimary = connectable && !blocked;
   const checkByLine = (by: string, date: string) => t(by === 'user' ? 'skills.check.by.user' : 'skills.check.by.app', { date: date.slice(0, 10) });
   const markers = forkMarkers(item.copy?.fork);
-  const problemAction = problems.length > 0 && item.source.kind === 'personal' ? { label: t('skills.problems.fixAccount'), run: openAccount } : problems.length > 0 && item.source.orgId ? { label: t('skills.problems.askFix'), run: () => void sendToCos(item.source.orgId!, t('cos.msg.skillFix', { skill: `\`${item.folder}\`` })) } : null;
+  const problemAction = problems.length > 0 && item.source.kind === 'personal' ? { label: t('skills.problems.fixAccount'), run: openAccount } : problems.length > 0 && item.source.orgId ? { label: t('skills.problems.askFix'), run: () => void sendToCos(item.source.orgId!, t('cos.msg.skillFix', { skill: `\`${item.folder}\``, skills: t('sidebar.skills') })) } : null;
 
   return (
     <>
