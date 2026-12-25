@@ -30,7 +30,7 @@ export function planTrialProps(state: TrialState, on: TrialActions, create: { la
   const running = state.status === 'running';
   if (!state.canCreate) {
     return {
-      primary: { ...tryIt, busy: running },
+      primary: { ...tryIt, busy: running, busyLabel: t('scheduled.trying') },
       blocked: { label: create.label, reason: running ? t('scheduled.trial.wait') : t('scheduled.trial.required', { button: tryLabel }) },
     };
   }

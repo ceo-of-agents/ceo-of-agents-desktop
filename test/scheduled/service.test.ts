@@ -17,6 +17,7 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import { readStore, scheduledFile } from '../../src/main/scheduled/store';
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { OrgTaskRef } from '../../src/shared/scheduled';
+import type { Spawner } from '../../src/main/system/exec';
 import { SCHEDULED_SECTION } from '../../src/main/config';
 import { groupsOf } from '../../src/renderer/scheduled-logic';
 import { localTimeZone } from '../../src/shared/format';
@@ -63,6 +64,9 @@ const alive = (pid: number) => {
   }
 };
 
+/** The fake, with this test's log and script. */
+const spawnFake: Spawner = (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script } });
+
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
   return remember(new ScheduledTasks({
     enabled: true,
@@ -82,7 +86,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     nodePath: process.execPath,
     spawn: () => (cmd, args, opts) => {
       spawned++;
-      return spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script } });
+      return spawnFake(cmd, args, opts);
     },
     tmpRoot: path.join(tmp, 'tmpbase'),
     timeoutMs: 15_000,
@@ -428,8 +432,16 @@ describe('failures', () => {
   }, 30_000);
 
   it('times out and stops the process', async () => {
-    expect(await reason({ mode: 'hang' }, { timeoutMs: 1_000 })).toBe('timeout');
-    expect(alive(runs()[0].pid!)).toBe(false);
+    // The pid comes from the child: the fake may be stopped before it writes its log.
+    let pid: number | undefined;
+    const spawnSeen: Spawner = (cmd, args, opts) => {
+      const child = spawnFake(cmd, args, opts);
+      pid = child.pid;
+      return child;
+    };
+    expect(await reason({ mode: 'hang' }, { timeoutMs: 1_000, spawn: () => spawnSeen })).toBe('timeout');
+    expect(pid).toBeDefined();
+    expect(alive(pid!)).toBe(false);
   });
 
   it('fails on too much output instead of cutting it', async () => {
