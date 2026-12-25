@@ -31,7 +31,7 @@ const SEARCH_FROM = 10;
 const openClaude = () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL);
 const openItem = () => ({ id: 'open', label: t('scheduled.openOnClaude'), onSelect: openClaude });
 /** A reading that did not even reach the app: what was shown stays, as a failed reading. */
-const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], ...old, reason: 'other' });
+const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], unrecorded: { count: 0, busy: false }, ...old, reason: 'other' });
 
 /** `from`: not before the list is another than this one. */
 type FocusOn = ({ row: string; button: string } | { ended: true } | { heading: true }) & { from?: ScheduledViewData | null };
@@ -214,7 +214,31 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** "Try again" on the results not recorded is under way: the banner stays as it was, with its button, until it ends. */
+  const [retried, setRetried] = useState<number | null>(null);
+  const retrying = useRef(false);
+  const waitingText = (count: number) => t(count === 1 ? 'scheduled.record.waitingOne' : 'scheduled.record.waitingMany', { count });
+  const record = async (count: number) => {
+    if (retrying.current) return;
+    retrying.current = true;
+    setRetried(count);
+    setStatus('');
+    const done = await api()
+      .recordScheduledResults(orgId)
+      .catch(() => false);
+    await readStored();
+    retrying.current = false;
+    if (!alive.current) return;
+    setRetried(null);
+    if (!done) return setStatus(waitingText(last.current?.unrecorded.count || count));
+    // The button goes with the banner.
+    setTimeout(() => {
+      if (document.activeElement === document.body) heading.current?.focus();
+    });
+  };
+
   const state = scheduledState(data, new Date());
+  const unrecorded = retried ?? data?.unrecorded.count ?? 0;
   const shown = state.kind === 'list' || state.kind === 'empty' || state.kind === 'failed' ? state : null;
 
   // Who is in charge: a department of the chart, else the chief of staff.
@@ -582,7 +606,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               ]
         }
         notices={
-          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || data?.recordUnread || data?.otherAccount || assignError || creation.hasNotices) ? (
+          shown && (gone !== null || unsaved.length > 0 || noticed.length > 0 || state.kind === 'failed' || shown.notices.length > 0 || unrecorded > 0 || data?.recordUnread || data?.otherAccount || assignError || creation.hasNotices) ? (
             <>
               {gone !== null && (
                 <Banner
@@ -613,6 +637,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               {assignError && (
                 <Banner tone="neutral" {...(assignError.retry ? { actionLabel: t('scheduled.tryAgain'), onAction: () => void assign(assignError.id), actionBusy: assigning !== null } : {})}>
                   {assignError.text}
+                </Banner>
+              )}
+              {unrecorded > 0 && (
+                // A closed org records nothing: no button there.
+                <Banner tone="neutral" {...(data?.canChange ? { actionLabel: t('scheduled.tryAgain'), onAction: () => void record(unrecorded), actionBusy: retried !== null || data.unrecorded.busy } : {})}>
+                  {waitingText(unrecorded)}
                 </Banner>
               )}
               {creation.notices}

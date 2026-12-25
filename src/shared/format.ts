@@ -68,3 +68,16 @@ export function formatNumber(n: number, locale: string = intlLocale()): string {
 export function localTimeZone(): string {
   return new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
+
+/** `YYYY-MM-DD HH:MM` in a time zone, UTC when it is not one. For what is written in an org's files, never for the screen. */
+export function stampIn(d: Date, timeZone: string | undefined): string {
+  const options = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat('en-CA', { ...options, timeZone: timeZone || 'UTC' });
+  } catch {
+    format = new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'UTC' });
+  }
+  const at = Object.fromEntries(format.formatToParts(d).map((p) => [p.type, p.value]));
+  return `${at.year}-${at.month}-${at.day} ${at.hour}:${at.minute}`;
+}

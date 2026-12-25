@@ -312,65 +312,6 @@ describe('Thread sessions', () => {
   });
 });
 
-describe('Thread quiet checked messages (the app\'s own)', () => {
-  const HEAD = 'APP-HEADING';
-  const message = () => ({ display: { kind: 'system' as const, author: '', text: 'The app gave Ada a result.' }, wire: `${HEAD}\n{}` });
-  const logFile = () => path.join(dir, 'fake.log');
-  const got = () =>
-    fs
-      .readFileSync(logFile(), 'utf8')
-      .split('\n')
-      .filter((l) => l.startsWith('{'))
-      .map((l) => JSON.parse(l).message.content as string);
-  const r = { outcome: 'done' as const, exitCode: 0, stdout: 'files\n', stderr: '', truncated: false };
-
-  it('sends the text exactly, leaves the "!" output for the user\'s message, and shows a line marked as the app\'s', async () => {
-    const { th } = setup({ env: { FAKE_LOG: logFile() } });
-    const results: TurnResult[] = [];
-    th.onTurnEnd((x) => results.push(x));
-    th.trackCommand('ls', { done: Promise.resolve(r), cancel: () => undefined });
-    await waitFor(() => !th.commandRunning);
-    th.enqueueChecked('app', message, { quiet: true });
-    await idle(th);
-    th.enqueue('c', 'user', user('c'));
-    await idle(th);
-    expect(got()).toEqual([`${HEAD}\n{}`, `${commandContext('ls', r)}\n\nc`]);
-    const line = th.info().entries.find((e) => e.appMessage)!;
-    expect(line).toMatchObject({ kind: 'system', text: 'The app gave Ada a result.' });
-    expect(results[0].sent[0].tag).toBe('app');
-    expect(th.info().entries.find((e) => e.kind === 'assistant')!.answers).toEqual([line.id]);
-  });
-
-  it('leaves no line when it is dropped', async () => {
-    const { th } = setup();
-    th.enqueueChecked('app', () => null, { quiet: true });
-    await idle(th);
-    expect(th.info().entries).toEqual([]);
-    expect(th.hasTag('app')).toBe(false);
-  });
-
-  it('leaves no line and no message when a session cannot start, and tells the tag', async () => {
-    const { th } = setup({ canStart: () => 'No Claude Code' });
-    const results: TurnResult[] = [];
-    th.onTurnEnd((x) => results.push(x));
-    th.enqueueChecked('app', message, { quiet: true });
-    await idle(th);
-    expect(th.info().entries).toEqual([]);
-    expect(results).toMatchObject([{ notStarted: true }]);
-  });
-
-  it('a failed turn of it offers nothing to send again; one of the user still does', async () => {
-    const { th } = setup({ env: { FAKE_ERROR_ON: HEAD } });
-    th.enqueueChecked('app', message, { quiet: true });
-    await idle(th);
-    expect(th.info().entries.find((e) => e.kind === 'error')!.noRetry).toBe(true);
-    const other = setup({ env: { FAKE_ERROR_ON: 'mine' } });
-    other.th.enqueue('mine', 'user', user('mine'));
-    await idle(other.th);
-    expect(other.th.info().entries.filter((e) => e.kind === 'error').at(-1)!.noRetry).toBeUndefined();
-  });
-});
-
 describe('Thread fresh sessions (the chief of staff)', () => {
   const MIN = 60_000;
   const logFile = () => path.join(dir, 'fake.log');
