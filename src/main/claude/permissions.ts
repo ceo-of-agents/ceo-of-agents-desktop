@@ -14,6 +14,7 @@ import type { PermissionDecision } from '../../shared/types';
 import { updateHqLocalSettings } from './local-settings';
 import { artifactSummary } from './artifact-actions';
 import { EDIT_TOOLS, editPath, isDenied, readHqPermissionRules, relPath, requestHasShortName, ruleFor, validateRule } from './rules';
+import { reportError } from '../system/unexpected-errors';
 
 export { ruleFor };
 
@@ -160,6 +161,8 @@ export class PermissionBroker extends EventEmitter {
       server.once('error', reject);
       server.listen(socketPath, () => {
         server.off('error', reject);
+        // A later error on the listening server must not end the app.
+        server.on('error', (err) => reportError('permission-server', err));
         try {
           if (!isPipe(socketPath)) fs.chmodSync(socketPath, 0o600);
         } catch {

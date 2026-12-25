@@ -35,6 +35,14 @@ describe('registerIpc ready', () => {
     expect(summaries).not.toHaveBeenCalled();
   });
 
+  it('takes the request for the orgs as the sign that the interface listens', async () => {
+    const interfaceReady = vi.fn();
+    registerIpc({ interfaceReady, win: () => null, orgs: { summaries: () => [], defaultOrgId: () => null } as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never });
+    expect(interfaceReady).not.toHaveBeenCalled();
+    await handlers.get('listOrgs')!({});
+    expect(interfaceReady).toHaveBeenCalledTimes(1);
+  });
+
   it('a handler that fails once the orgs are ready keeps its own error', async () => {
     registerIpc({ ready: Promise.resolve(), win: () => null, orgs: { summaries: () => { throw new Error('own'); }, defaultOrgId: () => null } as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never });
     await expect(handlers.get('listOrgs')!({}) as Promise<unknown>).rejects.toThrow('own');

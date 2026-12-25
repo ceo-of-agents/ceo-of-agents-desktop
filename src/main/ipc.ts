@@ -55,6 +55,8 @@ export interface IpcDeps {
   appUpdate: AppUpdater;
   /** The app-wide interface language. */
   uiLanguage?: UiLanguageStore;
+  /** The interface listens for events from now on. */
+  interfaceReady?: () => void;
   /** The app's data folder (`<userData>`), for the Skills backend's own files. Without it (and without `skills`) the skills methods are not registered. */
   userDataDir?: string;
   /** The Skills backend; made from `userDataDir` when not given (tests inject one on temp folders). */
@@ -98,7 +100,11 @@ export function registerIpc(d: IpcDeps): void {
     return d.ready ? d.ready.then(() => run(...args), () => { throw new Error(START_FAILED); }) : run(...args);
   });
 
-  h('listOrgs', () => ({ orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() }));
+  // The interface asks for the orgs right after it subscribes to events (App.tsx, same effect), so from here an event reaches it.
+  h('listOrgs', () => {
+    d.interfaceReady?.();
+    return { orgs: d.orgs.summaries(), activeOrgId: d.orgs.defaultOrgId() };
+  });
   h('openOrgDialog', async () => {
     const w = d.win();
     const r = w ? await dialog.showOpenDialog(w, { properties: ['openDirectory'] }) : await dialog.showOpenDialog({ properties: ['openDirectory'] });
