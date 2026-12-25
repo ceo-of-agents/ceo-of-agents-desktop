@@ -1112,8 +1112,10 @@ describe('the tasks of no org', () => {
     expect([button.textContent, button.getAttribute('aria-label')]).toEqual(['Reading', 'Reading, Press']);
     expect(state('Press')).toEqual(['true', 'true', null]);
     expect(state('Radio')).toEqual([null, 'true', null]);
-    expect(rowNamed('Press').querySelector('.ds-status-mark')!.textContent).toContain('Asking Claude');
-    expect(rowNamed('Press').textContent).not.toContain('Last run');
+    // The button alone shows the reading: the row keeps its last run, here with the mark of what is not known.
+    expect(button.querySelector('.ds-spinner, [class*="spinner"]')).not.toBeNull();
+    expect(rowNamed('Press').querySelector('.ds-status-mark')!.textContent).toContain('later runs not confirmed');
+    expect(rowNamed('Press').textContent).not.toContain('Asking Claude');
     await click(button);
     await click(assignOf('Radio'));
     expect(readScheduledForAdd.mock.calls).toEqual([['o1', { id: 'trig_press' }]]);

@@ -2,7 +2,7 @@
 // the data when the view opens (and on "Check now", and from what the app already holds when the org's record changes) and
 // maps `scheduledState` to the package's props. A row of the org opens its detail and offers its actions
 // (`scheduled-actions.tsx`); any other only opens Claude. The view is mounted per org, so a late answer for another org or a closed view is dropped.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
 import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
@@ -319,18 +319,6 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     if (deleted !== null) deletedBanner.current?.focus();
   }, [deleted]);
 
-  // The package's row has no busy state for its Assign button yet, so it is set on the button. Never `disabled`: focus stays.
-  useLayoutEffect(() => {
-    for (const row of heading.current?.closest('.ds-scheduled')?.querySelectorAll<HTMLElement>('[data-other]') ?? []) {
-      const button = row.querySelector('.ds-scheduled-row__actions > .ds-button');
-      const { assign: state } = row.dataset;
-      if (state) button?.setAttribute('aria-disabled', 'true');
-      else button?.removeAttribute('aria-disabled');
-      if (state === 'busy') button?.setAttribute('aria-busy', 'true');
-      else button?.removeAttribute('aria-busy');
-    }
-  });
-
   /** A run in progress is confirmed first, in the detail; `seen`: the start of the one the yes is for. */
   const runTask = async (task: OwnRow['task'], seen?: string) => {
     const { id, lastRun, readAt } = task;
@@ -494,19 +482,17 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     const reading = assigning === r.id;
     const working = asking.has(r.id) ? t('scheduled.action.busy') : undefined;
     // Later runs not confirmed carries the mark of what is not known; a plain last run is a plain line.
-    const status = reading ? { tone: 'syncing' as const, label: t('scheduled.action.busy') } : !working && r.laterMissing ? { tone: 'unknown' as const, label: r.lastRun! } : undefined;
+    const status = !working && r.laterMissing ? { tone: 'unknown' as const, label: r.lastRun! } : undefined;
     return (
       <ScheduledRow
         key={r.id}
         data-row={rowKey(r.id)}
-        data-other=""
-        data-assign={reading ? 'busy' : assigning !== null || actions.busy.has(r.id) ? 'off' : undefined}
         name={nameOf(r)}
         frequency={r.frequency}
         nextRun={r.next}
         status={status}
         statusText={working}
-        lastRunText={reading || working || r.laterMissing ? undefined : r.lastRun}
+        lastRunText={working || r.laterMissing ? undefined : r.lastRun}
         assign={
           data?.canAdd && !r.byClaude
             ? {
@@ -514,6 +500,9 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
                 // The name starts with the word on the button.
                 ariaLabel: reading ? [t('scheduled.add.reading'), nameOf(r)].join(', ') : t('scheduled.assign.name', { name: nameOf(r) }),
                 onClick: () => void assign(r.id),
+                busy: reading,
+                // One task is read at a time: every Assign waits, and keeps its focus.
+                disabled: assigning !== null || actions.busy.has(r.id),
               }
             : undefined
         }

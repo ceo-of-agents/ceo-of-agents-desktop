@@ -195,7 +195,7 @@ export function Usage({ usage }: { usage: PlanUsage | null }) {
   const rows = note ? [...v.rows, note] : v.rows;
   return (
     <UsageChip
-      windows={v.chips.map((c) => ({ id: c.key, text: c.text, tone: TONES[c.level] }))}
+      windows={v.chips.map((c) => ({ id: c.key, text: c.text, shortText: c.shortText, tone: TONES[c.level] }))}
       unknownText={t('usage.unknown')}
       label={v.aria}
       tooltip={
