@@ -37,7 +37,9 @@ function writeIco(file, images) {
 
 if (process.versions.electron) {
   // Electron main process.
-  const { app, BrowserWindow } = await import('electron');
+  const { app, BrowserWindow, dialog } = await import('electron');
+  // First: from here on, nothing this script does can open a dialog.
+  createRequire(import.meta.url)('./shots/guard.cjs').guardMainProcess({ app, dialog });
   const { readFileSync, writeFileSync: write } = await import('node:fs');
   app.dock?.hide();
   app.whenReady().then(async () => {

@@ -1,10 +1,9 @@
-import { RunningWorkSheet } from '@ceo-of-agents/design-system';
+import { Chip, ProcessLineList, RunningWorkSheet } from '@ceo-of-agents/design-system';
 import type { Dispatch } from '../shared/types';
 import { t } from '../shared/strings';
 import { formatDuration } from '../shared/duration';
 import { dispatchElapsedMs, dispatchQuietText, isLive } from './dispatch-logic';
-import { HelperList, QuietNote } from './HelperList';
-import { modelName } from './org-chart-logic';
+import { helperItem, isHelperRun, kindOf, modelsOf, stateLabelOf } from './process-lines';
 import { useNow } from './useDispatchAck';
 
 interface Props {
@@ -14,8 +13,8 @@ interface Props {
   onClose(): void;
 }
 
-/** Who runs the task: a department's persona, a helper's agent name; a sub-agent of a department chat says whose it is. */
-export const dispatchWho = (d: Dispatch): string => (d.by ? `${d.by.name} ${t('dispatch.subAgent', { agent: d.agent })}` : d.name);
+/** Who runs the task: a department's persona, a helper's kind (its name when it is another kind); a sub-agent of a department chat says whose it is. */
+export const dispatchWho = (d: Dispatch): string => (d.by ? `${d.by.name} ${t('dispatch.subAgent', { agent: d.agent })}` : d.departmentId === null ? kindOf(d.agent).kindLabel : d.name);
 
 /** The full view of one running-work line (a helper or a department task), over the whole window (the design system's `RunningWorkSheet`). Only data the app has. */
 export function DispatchFocus({ open, dispatch: d, onClose }: Props) {
@@ -24,7 +23,8 @@ export function DispatchFocus({ open, dispatch: d, onClose }: Props) {
   const latest = d.state === 'running' ? (d.latest ?? '').replace(/\s+/g, ' ').trim() : '';
   const elapsed = dispatchElapsedMs(d, now);
   const quiet = dispatchQuietText(d, now);
-  const model = d.by ? modelName(d.model) : '';
+  const model = isHelperRun(d) ? modelsOf(d).fullModel : undefined;
+  const state = stateLabelOf(d);
   return (
     <RunningWorkSheet
       open={open}
@@ -38,9 +38,11 @@ export function DispatchFocus({ open, dispatch: d, onClose }: Props) {
       facts={[
         { term: t('dispatch.focus.who'), value: dispatchWho(d) },
         ...(model ? [{ term: t('dispatch.focus.model'), value: model }] : []),
-        { term: t('dispatch.focus.state'), value: quiet === null ? t(`dispatch.state.${d.state}`) : <>{t(`dispatch.state.${d.state}`)}<QuietNote text={quiet} /></> },
+        { term: t('dispatch.focus.state'), value: quiet === null ? state : <>{state}<div><Chip tone="warning" icon="alert">{quiet}</Chip></div></> },
         ...(elapsed !== null ? [{ term: t('dispatch.focus.elapsed'), value: formatDuration(elapsed) }] : []),
-        ...(d.helpers?.length ? [{ term: t('dispatch.focus.helpers'), value: <HelperList dispatch={d} now={now} /> }] : []),
+        ...(d.helpers?.length
+          ? [{ term: t('dispatch.focus.helpers'), value: <ProcessLineList label={t('dispatch.helper.listLabel', { name: d.name })} items={d.helpers.map((h) => helperItem(h, d.agent, now))} showKind="full" /> }]
+          : []),
       ]}
     />
   );

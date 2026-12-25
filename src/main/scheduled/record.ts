@@ -178,7 +178,7 @@ export function orgTasksOf(hq: string, departments: readonly { id: string; agent
   const { whole, tasks } = readRecords(hq);
   return {
     whole,
-    refs: tasks.map((r) => ({ id: r.id, owner: roleOfOwner(r.owner, departments), ...(r.name === undefined ? {} : { name: r.name }), ...(r.when === undefined || r.when === NOT_STATED ? {} : { when: r.when }) })),
+    refs: tasks.map((r) => ({ id: r.id, owner: roleOfOwner(r.owner, departments), ...(r.name === undefined ? {} : { name: r.name }), ...(r.when === undefined || r.when === NOT_STATED ? {} : { when: r.when }), ...(r.status === 'paused' || r.status === 'ended' ? { status: r.status } : {}) })),
   };
 }
 

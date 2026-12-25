@@ -32,10 +32,10 @@ import type {
 } from '../../shared/scheduled';
 import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
-import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
 import { MAX_PLAN_WHAT, writesShared, type ScheduledConnectors, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgAccess, type ScheduledOrgChoiceResult, type ScheduledOrgVisibility, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
+import type { ScheduledTrialRun, ScheduledTrialRunState } from '../../shared/types';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -60,7 +60,7 @@ import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo }
 import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
-import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
+import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { NEAR_RUN_MS, reported, sameRun, withFound, withRun } from './kept-runs';
 import { pruneReports, putReports, readReports, reportsFile, type ReportRun } from './reports-store';
 import { MAX_RESULTS, oldestFirst, readyRuns, recorded, runsToLook, sinceOf, type ResultRun, type ResultsBatch, type TaskRuns } from './results';
@@ -124,6 +124,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   trials?: Trials;
   /** The bundled hook of a trial and its time limits, where a test says otherwise. */
   trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
+  /** A trial has begun, or ended: once each for every trial that began. */
+  onTrial?: (orgId: string, trial: ScheduledTrialRun) => void;
   /** Something new is kept of the runs of the org's tasks. */
   onRead?: (orgId: string) => void;
   /** A reading has ended whole and there may be runs to record in the org. */
@@ -204,8 +206,13 @@ interface Trying {
   abort: AbortController;
   /** Set once the account was looked up: from then on a change of account stops it. */
   end?: (outcome: TrialOutcome) => void;
+  /** What is shown of it, once it has begun. */
+  run?: ScheduledTrialRun;
   done: Promise<TrialState>;
 }
+
+/** How a trial ended, as its line says it. */
+const runState = (outcome: TrialOutcome): ScheduledTrialRunState => (outcome.status === 'failed' && outcome.failure === 'stopped' ? 'stopped' : outcome.status);
 
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
@@ -259,6 +266,8 @@ export class ScheduledTasks {
   private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
   private readonly trials: Trials;
   private readonly trying = new Map<string, Trying>();
+  /** Makes the id of each trial that begins its own. */
+  private trialRuns = 0;
   /** The sessions whose report could not be read, and the last runs already looked for. In memory, of the account signed in. */
   private readonly unreadLogs = new Set<string>();
   private readonly looked = new Set<string>();
@@ -306,7 +315,12 @@ export class ScheduledTasks {
     this.reasons.clear();
     this.settings.clear();
     this.connections.clear();
-    for (const { end, abort } of this.trying.values()) if (end) abort.abort();
+    for (const [orgId, trying] of this.trying) {
+      if (!trying.end) continue;
+      trying.abort.abort();
+      // What was held of it goes below: nothing else would say that it ended.
+      this.trialOver(orgId, trying, 'failed');
+    }
     for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
     this.unreadLogs.clear();
     this.looked.clear();
@@ -760,26 +774,6 @@ export class ScheduledTasks {
     return this.view(orgId, context, rows, { listing: this.listing, reason: this.reasons.get(orgId) ?? null }, this.email);
   }
 
-  /** Tasks that are on or paused per role, from the record. No process. */
-  counts(orgId: string): Record<string, number> {
-    const out = dict<number>();
-    if (!this.enabled) return out;
-    const org = this.deps.org(orgId);
-    if (!org) return out;
-    const now = this.now();
-    const done = readActions(actionsFile(this.deps.dataDir, orgId));
-    const tasks = readRecords(org.hq).tasks.filter((t) => (t.status === 'on' || t.status === 'paused') && !isHidden(done.get(t.id)));
-    // A one-time task that has run since its record was written is not one any more.
-    const kept = new Map(readStore(scheduledFile(this.deps.dataDir, orgId), new Set(tasks.map((t) => t.id)))?.tasks.map((t) => [t.id, t]));
-    for (const task of tasks) {
-      const row = kept.get(task.id);
-      if (row && hasEnded(row, now)) continue;
-      const role = roleOfOwner(task.owner, org.departments);
-      out[role] = (out[role] ?? 0) + 1;
-    }
-    return out;
-  }
-
   /** The org was opened: only its own tasks, by id, never the list. No recorded task, no process at all. */
   openOrg(orgId: string): Promise<void> {
     if (!this.enabled) return Promise.resolve();
@@ -967,7 +961,7 @@ export class ScheduledTasks {
     } else {
       const cron = ref.cron ?? approval?.cron;
       const once = ref.once ?? approval?.once;
-      task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), readAt: null };
+      task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), ...(ref.status ? { recordStatus: ref.status } : {}), readAt: null };
     }
     if (name !== undefined) task.name = name;
     const done = context.actions.get(ref.id);
@@ -1630,6 +1624,19 @@ export class ScheduledTasks {
     return this.trial(orgId, planId);
   }
 
+  /** The trial under way in an org, for a window that was not there when it began. */
+  currentTrial(orgId: string): ScheduledTrialRun | null {
+    const run = this.trying.get(orgId)?.run;
+    return run?.state === 'running' ? run : null;
+  }
+
+  /** Says once that a trial that began has ended. */
+  private trialOver(orgId: string, trying: Trying, state: ScheduledTrialRunState): void {
+    if (trying.run?.state !== 'running') return;
+    trying.run = { ...trying.run, state, endedAt: this.now().toISOString() };
+    this.deps.onTrial?.(orgId, trying.run);
+  }
+
   /** Stops the trial under way in an org, and its process, when it is of this subject. */
   private endTrial(orgId: string, subject: TrialSubject | undefined): void {
     const running = this.trying.get(orgId);
@@ -1656,7 +1663,11 @@ export class ScheduledTasks {
           trying.end?.({ status: 'failed', failure: 'commandFailed' });
           return noTrial('commandFailed');
         })
-        .finally(() => this.trying.delete(orgId));
+        .finally(() => {
+          // A path that ended nothing: the line must not stay working.
+          this.trialOver(orgId, trying, 'failed');
+          this.trying.delete(orgId);
+        });
       return trying.done;
     } catch {
       return Promise.resolve(noTrial('commandFailed'));
@@ -1669,7 +1680,13 @@ export class ScheduledTasks {
     if (markOf(account.email) !== subject.account) return another();
     const end = this.trials.begin(orgId, subject);
     if (!end) return this.trials.state(orgId, subject, shared);
-    trying.end = end;
+    trying.end = (outcome) => {
+      end(outcome);
+      this.trialOver(orgId, trying, runState(outcome));
+    };
+    const { name, owner } = plan.input;
+    trying.run = { id: `trial:${planId}:${++this.trialRuns}`, planId, name, owner, state: 'running', startedAt: this.now().toISOString() };
+    this.deps.onTrial?.(orgId, trying.run);
     const d = this.deps;
     const claudePath = d.claudePath();
     const outcome: TrialOutcome = claudePath
@@ -1680,8 +1697,11 @@ export class ScheduledTasks {
         )
       : { status: 'failed', failure: 'commandFailed' };
     // What ran under another account says nothing about this one.
-    if (!(await this.stillSame(account))) return another();
-    end(outcome);
+    if (!(await this.stillSame(account))) {
+      this.trialOver(orgId, trying, 'failed');
+      return another();
+    }
+    trying.end(outcome);
     return this.trial(orgId, planId);
   }
 

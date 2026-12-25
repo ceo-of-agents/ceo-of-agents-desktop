@@ -6,6 +6,10 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { localesEsbuildPlugin } from '../locales-plugin.mjs';
 
+// A reader that goes away (EPIPE) must not end this script while the build or Electron is running.
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
 const args = process.argv.slice(2);
 const noBuild = args.includes('--no-build');
 const scenes = args.filter((a) => !a.startsWith('--'));

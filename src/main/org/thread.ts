@@ -480,7 +480,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'heldNote' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -495,11 +495,11 @@ export class Thread {
    * Sends a message at once (written to Claude Code as soon as the process is there). `display` is the entry shown in the thread (null to show nothing); `images` are the attachments
    * sent to Claude Code and `refs` the same images as stored (the log holds only the refs).
    */
-  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf; quote?: MessageQuote } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
+  enqueue(text: string, kind: QueueKind, display: { kind: ThreadEntryKind; author: string; text: string; earlierNote?: boolean; departmentId?: string; resumeOf?: ResumeOf; heldNote?: string; quote?: MessageQuote } | null, tag?: string, images?: { send: ImageAttachment[]; refs: ThreadImageRef[] }, files?: { refs: ThreadFileRef[]; wire: string; documents?: DocumentAttachment[] }): void {
     if (this.disposed) return;
     const renewal = this.decideFresh();
     const recent = renewal.recent ?? this.takeCarried();
-    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}), ...(display.quote ? { quote: display.quote } : {}) }) : null;
+    const shown = display ? this.append(display.kind, display.author, display.text, { ...(images?.refs.length ? { images: images.refs } : {}), ...(files?.refs.length ? { files: files.refs } : {}), ...(display.earlierNote ? { earlierNote: true } : {}), ...(display.departmentId ? { departmentId: display.departmentId } : {}), ...(display.resumeOf ? { resumeOf: display.resumeOf } : {}), ...(display.heldNote ? { heldNote: display.heldNote } : {}), ...(display.quote ? { quote: display.quote } : {}) }) : null;
     this.unanswered.push({ item: { text, kind, tag, ...(shown ? { entryId: shown.id } : {}), images: images?.send.length ? images.send : undefined, ...(files?.refs.length ? { wire: files.wire } : {}), ...(files?.documents?.length ? { documents: files.documents } : {}), ...(recent ? { recent } : {}), ...(renewal.full ? { saveAsked: true } : {}) }, uuid: null, ...(shown && display?.kind === 'user' ? { entryId: shown.id, shownText: display.text } : {}) });
     this.emitState();
     void this.flush();

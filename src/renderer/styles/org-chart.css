@@ -1,2 +1,7 @@
 /* The org chart view: the design system's chart (nodes, edges, skills layer, legend, banners) scrolls inside the centre column. */
 .oc-view { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+
+/* The running work in a node's tooltip (WorkLines): the lines of the side panel, one group per run. */
+.work-lines { display: flex; flex-direction: column; gap: var(--space-12); min-width: 0; padding-block: var(--space-4); text-align: start; }
+.work-lines__run { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.work-lines__under { padding-inline-start: calc(var(--size-icon-16) + var(--space-8)); }

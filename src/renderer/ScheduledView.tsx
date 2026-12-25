@@ -2,7 +2,7 @@
 // the data when the view opens (and on "Check now", and from what the app already holds when the org's record changes) and
 // maps `scheduledState` to the package's props. A row of the org opens its detail and offers its actions
 // (`scheduled-actions.tsx`); any other only opens Claude. The view is mounted per org, so a late answer for another org or a closed view is dropped.
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
 import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
@@ -244,22 +244,27 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   // Who is in charge: a department of the chart, else the chief of staff.
   const departmentOf = (id: string) => chart?.departments.find((d) => d.id === id);
   const ownerName = (id: string) => departmentOf(id)?.displayName ?? cosName;
-  const owners = [...new Set(data?.own.map((x) => x.owner) ?? [])];
+  // The owner the view was opened with (a clock, "Show all") is listed also when it has no task, or is the only one.
+  const owners = [...new Set([...(data?.own.map((x) => x.owner) ?? []), ...(initialOwner ? [initialOwner] : [])])];
   const subjects = chart ? owners.map((id) => ownerSubject(id, chart, cosName)) : [];
   const avatars: Record<string, PersonAvatar> = useDsAvatars(orgId, subjects);
 
   const total = data?.own.length ?? 0;
-  const inCharge = owners.length > 1 && owners.includes(owner) ? owner : '';
+  const filterShown = owners.length > 1 || !!initialOwner;
+  const inCharge = filterShown && owners.includes(owner) ? owner : '';
   const searched = total >= SEARCH_FROM ? query.trim().toLowerCase() : '';
   const matching = (rows: OwnRow[]) => rows.filter((r) => (!inCharge || r.owner === inCharge) && (!searched || nameOf(r).toLowerCase().includes(searched)));
   const on = matching(shown?.groups.on ?? []);
   const paused = matching(shown?.groups.paused ?? []);
   const ended = matching(shown?.groups.ended ?? []);
   const unread = matching(shown?.unread ?? []);
+  // Nothing of this owner's: said only on a good reading of a whole record, never for one that failed or was not read.
+  const ownerEmpty =
+    !!inCharge && !data?.recordUnread && (shown?.kind === 'list' || shown?.kind === 'empty') && ![shown.groups.on, shown.groups.paused, shown.groups.ended, shown.unread].some((rows) => rows.some((r) => r.owner === inCharge));
   const others = shown?.others ?? [];
   const showOthers = othersOpen ?? total === 0;
 
-  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
+  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, ownerEmpty: ownerEmpty ? { id: inCharge, name: ownerName(inCharge) } : undefined, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
   // Summaries take the place of an opened task.
   useEffect(() => {
     if (creation.showing) setOpenId(null);
@@ -318,18 +323,6 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   useEffect(() => {
     if (deleted !== null) deletedBanner.current?.focus();
   }, [deleted]);
-
-  // The package's row has no busy state for its Assign button yet, so it is set on the button. Never `disabled`: focus stays.
-  useLayoutEffect(() => {
-    for (const row of heading.current?.closest('.ds-scheduled')?.querySelectorAll<HTMLElement>('[data-other]') ?? []) {
-      const button = row.querySelector('.ds-scheduled-row__actions > .ds-button');
-      const { assign: state } = row.dataset;
-      if (state) button?.setAttribute('aria-disabled', 'true');
-      else button?.removeAttribute('aria-disabled');
-      if (state === 'busy') button?.setAttribute('aria-busy', 'true');
-      else button?.removeAttribute('aria-busy');
-    }
-  });
 
   /** A run in progress is confirmed first, in the detail; `seen`: the start of the one the yes is for. */
   const runTask = async (task: OwnRow['task'], seen?: string) => {
@@ -494,19 +487,17 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     const reading = assigning === r.id;
     const working = asking.has(r.id) ? t('scheduled.action.busy') : undefined;
     // Later runs not confirmed carries the mark of what is not known; a plain last run is a plain line.
-    const status = reading ? { tone: 'syncing' as const, label: t('scheduled.action.busy') } : !working && r.laterMissing ? { tone: 'unknown' as const, label: r.lastRun! } : undefined;
+    const status = !working && r.laterMissing ? { tone: 'unknown' as const, label: r.lastRun! } : undefined;
     return (
       <ScheduledRow
         key={r.id}
         data-row={rowKey(r.id)}
-        data-other=""
-        data-assign={reading ? 'busy' : assigning !== null || actions.busy.has(r.id) ? 'off' : undefined}
         name={nameOf(r)}
         frequency={r.frequency}
         nextRun={r.next}
         status={status}
         statusText={working}
-        lastRunText={reading || working || r.laterMissing ? undefined : r.lastRun}
+        lastRunText={working || r.laterMissing ? undefined : r.lastRun}
         assign={
           data?.canAdd && !r.byClaude
             ? {
@@ -514,6 +505,9 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
                 // The name starts with the word on the button.
                 ariaLabel: reading ? [t('scheduled.add.reading'), nameOf(r)].join(', ') : t('scheduled.assign.name', { name: nameOf(r) }),
                 onClick: () => void assign(r.id),
+                busy: reading,
+                // One task is read at a time: every Assign waits, and keeps its focus.
+                disabled: assigning !== null || actions.busy.has(r.id),
               }
             : undefined
         }
@@ -573,7 +567,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         accountLine={shown && data?.account ? t('scheduled.account', { email: data.account }) : undefined}
         filter={
-          shown && owners.length > 1 ? (
+          shown && filterShown ? (
             <Select size="sm" aria-label={t('scheduled.filter.name')} value={inCharge} onChange={(e) => setOwner(e.target.value)}>
               <option value="">{t('scheduled.filter.all')}</option>
               {owners.map((id) => (
@@ -658,12 +652,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         search={total >= SEARCH_FROM && shown ? { label: t('scheduled.search'), value: query, onChange: setQuery } : undefined}
         loading={state.kind === 'loading' ? { label: t('scheduled.loading') } : undefined}
-        empty={state.kind === 'empty' ? creation.empty(state.title!) : undefined}
+        empty={ownerEmpty ? creation.empty(t('scheduled.empty.owner', { owner: ownerName(inCharge) })) : state.kind === 'empty' ? creation.empty(state.title!) : undefined}
         footer={shown && data?.canAdd ? { text: t('scheduled.elsewhere'), linkLabel: t('scheduled.elsewhere.add'), onClick: () => setAdding({ open: true }) } : undefined}
         status={status}
       >
         {answered && <EmptyState variant="error" headingLevel={3} title={answered.title} />}
-        {searched && on.length + paused.length + ended.length + unread.length === 0 ? <p className="scheduled-none">{t('scheduled.search.none')}</p> : null}
+        {searched && !ownerEmpty && on.length + paused.length + ended.length + unread.length === 0 ? <p className="scheduled-none">{t('scheduled.search.none')}</p> : null}
         {on.length > 0 && <ScheduledGroup label={t('scheduled.group.on')}>{on.map(ownRow)}</ScheduledGroup>}
         {paused.length > 0 && <ScheduledGroup label={t('scheduled.group.paused')}>{paused.map(ownRow)}</ScheduledGroup>}
         {ended.length > 0 && (

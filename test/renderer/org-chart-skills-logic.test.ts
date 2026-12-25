@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assignedMarkers,
   chartSkills,
-  countLabelName,
+  skillProblemText,
   cosBadgeText,
   countText,
   listText,
   moreName,
-  nodeDescription,
   planPills,
   MAX_OWN_SKILLS,
   OWN_SHOWN,
@@ -70,14 +69,13 @@ describe('the count label', () => {
     expect(roleSummary(roleSkills('x', 'X', [assigned('a', { fork: { ...fork, adapted: true } })])).marker).toEqual({ kind: 'adapted', count: 1 });
     expect(roleSummary(undefined)).toEqual({ count: 0, marker: null });
   });
-  it('the accessible name of the spec: "3 skills for Design and brand, one needs a check. Open skills."', () => {
-    expect(countLabelName('Design and brand', { count: 3, marker: { kind: 'needsCheck', count: 1 } })).toBe('3 skills for Design and brand, one needs a check. Open skills.');
-    expect(countLabelName('Design and brand', { count: 3, marker: { kind: 'needsCheck', count: 2 } })).toBe('3 skills for Design and brand, 2 need a check. Open skills.');
-    expect(countLabelName('Engineering', { count: 1, marker: { kind: 'changed', count: 1 } })).toBe('1 skill for Engineering, the original of one changed. Open skills.');
-    expect(countLabelName('Engineering', { count: 0, marker: null })).toBe('No skills for Engineering. Open skills.');
-  });
-  it('the treeitem description is the count', () => {
-    expect(nodeDescription({ count: 3, marker: null })).toBe('3 skills');
+  it('warns for a check before tools, and for nothing else', () => {
+    expect(skillProblemText({ count: 3, marker: { kind: 'needsCheck', count: 1 } })).toBe('1 skill needs a check');
+    expect(skillProblemText({ count: 3, marker: { kind: 'needsCheck', count: 2 } })).toBe('2 skills need a check');
+    expect(skillProblemText({ count: 3, marker: { kind: 'needsTools', count: 1 } })).toBe('1 skill needs tools');
+    expect(skillProblemText({ count: 3, marker: { kind: 'needsTools', count: 4 } })).toBe('4 skills need tools');
+    for (const kind of ['changed', 'adapted'] as const) expect(skillProblemText({ count: 1, marker: { kind, count: 1 } })).toBeUndefined();
+    expect(skillProblemText({ count: 0, marker: null })).toBeUndefined();
   });
 });
 

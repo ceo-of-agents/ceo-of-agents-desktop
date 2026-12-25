@@ -34,9 +34,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const panel = (orgId: string, departments: Department[], extra: { unreadable?: boolean; onChat?: (a: string) => void } = {}) => (
+const panel = (orgId: string, departments: Department[], extra: { unreadable?: boolean; onChat?: (a: string) => void; onOpenSchedule?: (id: string) => void; onOpenSkills?: (id: string) => void } = {}) => (
   <LooksContext.Provider value={{ orgId, openLook: noop }}>
-    <SidePanel orgId={orgId} cosName="Ada" waiting={[]} departments={departments} orgUnreadable={extra.unreadable} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={extra.onChat ?? noop} onOpenChart={noop} held={heldOf(orgId, departments, looksFor(departments))} revealWaiting={0} />
+    <SidePanel orgId={orgId} cosName="Ada" waiting={[]} departments={departments} orgUnreadable={extra.unreadable} tabs={[]} busyTabIds={[]} cosBusy={false} cosTurnStartedAt={null} onAnswer={noop} onChat={extra.onChat ?? noop} onOpenChart={noop} onOpenSchedule={extra.onOpenSchedule} onOpenSkills={extra.onOpenSkills} held={heldOf(orgId, departments, looksFor(departments))} revealWaiting={0} />
   </LooksContext.Provider>
 );
 const render = (node: React.ReactNode) => act(() => root.render(node));
@@ -77,11 +77,34 @@ describe('department rows', () => {
     expect(host.querySelector('.ds-dept-row')).toBeNull();
   });
 
+  it('shows the three icons at rest, in the order scheduled, skills, chat, each on the latest handler', () => {
+    const calls: string[] = [];
+    const handlers = (n: string) => ({ onOpenSchedule: (id: string) => calls.push(`${n}:schedule:${id}`), onOpenSkills: (id: string) => calls.push(`${n}:skills:${id}`), onChat: (a: string) => calls.push(`${n}:chat:${a}`) });
+    render(panel('one', [dept('a', 'Max')], handlers('first')));
+    render(panel('one', [dept('a', 'Max')], handlers('second')));
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>('.ds-dept-row button[aria-label*=": "]')].filter((b) => !b.getAttribute('aria-label')!.startsWith('Change look'));
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Scheduled: Max', 'Skills: Max', 'Chat: Max']);
+    expect(buttons.map((b) => b.textContent)).toEqual(['', '', '']);
+    for (const b of buttons) act(() => b.click());
+    expect(calls).toEqual(['second:schedule:a', 'second:skills:a', 'second:chat:a']);
+  });
+
+  it('draws the clock again when the section goes on or off, and no number on it', () => {
+    const deps = [dept('a', 'Max')];
+    const clock = () => host.querySelector('.ds-dept-row button[aria-label="Scheduled: Max"]');
+    render(panel('one', deps));
+    expect(clock()).toBeNull();
+    render(panel('one', deps, { onOpenSchedule: () => undefined }));
+    expect(clock()!.textContent).toBe('');
+    render(panel('one', deps));
+    expect(clock()).toBeNull();
+  });
+
   it('a click on Chat reaches the latest handler', () => {
     const calls: string[] = [];
     render(panel('one', [dept('a', 'Max')], { onChat: (a) => calls.push(`first:${a}`) }));
     render(panel('one', [dept('a', 'Max')], { onChat: (a) => calls.push(`second:${a}`) }));
-    act(() => [...host.querySelectorAll<HTMLButtonElement>('.ds-dept-row button')].find((b) => b.textContent === 'Chat')!.click());
+    act(() => host.querySelector<HTMLButtonElement>('.ds-dept-row button[aria-label="Chat: Max"]')!.click());
     expect(calls).toEqual(['second:a']);
   });
 });

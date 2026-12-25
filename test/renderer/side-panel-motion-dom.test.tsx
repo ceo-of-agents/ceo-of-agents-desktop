@@ -60,12 +60,23 @@ describe('the lines of a department', () => {
     expect(lines()).toEqual([b, c]);
   });
 
+  it('the focus of the last line that goes moves to the fallback it was given', () => {
+    const head = document.createElement('button');
+    document.body.appendChild(head);
+    const list = (x: Dispatch[]) => <DepartmentDispatches dispatches={x} name="Max" cosName="Ada" fallbackFocus={{ current: head }} />;
+    render(list([d('a')]));
+    act(() => host.querySelector<HTMLButtonElement>('.ds-dispatch-row__button')!.focus());
+    render(list([]));
+    expect(document.activeElement).toBe(head);
+    head.remove();
+  });
+
   it('a helper line that goes closes its space before it leaves the page', () => {
     render(panel([d('a', { helpers: [helper, { ...helper, id: 'h2' }] })]));
     render(panel([d('a', { helpers: [helper] })]));
-    expect(host.querySelectorAll('.helper-list__item.ds-list-leave')).toHaveLength(1);
+    expect(host.querySelectorAll('.ds-process-list__item.ds-list-leave')).toHaveLength(1);
     pass();
-    expect(host.querySelectorAll('.helper-list__item')).toHaveLength(1);
+    expect(host.querySelectorAll('.ds-process-list__item')).toHaveLength(1);
   });
 });
 
@@ -87,7 +98,7 @@ describe('the helpers block of the chief of staff', () => {
     pointer('.ds-helpers', 'pointerenter');
     render(block([]));
     pass();
-    expect(described()).toEqual(['Working: Task h']);
+    expect(described()).toEqual(['Task h']);
     pointer('.ds-helpers', 'pointerleave');
     pass();
     expect(host.querySelector('.ds-helpers')).toBeNull();
@@ -101,9 +112,9 @@ describe('the helpers block of the chief of staff', () => {
     ]));
     pass(2100);
     pass(1000);
-    expect(described()).toEqual(['Done: Task b']);
+    expect(described()).toEqual(['Task b']);
     pass(2400); // 5.5 s: not due yet
-    expect(described()).toEqual(['Done: Task b']);
+    expect(described()).toEqual(['Task b']);
     pass(600);
     pass();
     expect(host.querySelector('.ds-helpers')).toBeNull();
@@ -127,10 +138,10 @@ describe('ended tasks under a department row', () => {
     act(() => void host.querySelector(rows)!.parentElement!.dispatchEvent(new Event('pointerenter')));
     render(side({ dispatches: [d('b', { startedAt: at(90) })] }));
     pass();
-    expect(described()).toEqual(['Working: Task a', 'Working: Task b']);
+    expect(described()).toEqual(['Task a', 'Task b']);
     act(() => void host.querySelector(rows)!.parentElement!.dispatchEvent(new Event('pointerleave')));
     pass();
-    expect(described()).toEqual(['Working: Task b']);
+    expect(described()).toEqual(['Task b']);
   });
 
   it('one that ends soon after another waits for the next group', () => {
@@ -139,10 +150,10 @@ describe('ended tasks under a department row', () => {
     pass(500);
     render(side({ dispatches: [d('c', { startedAt: at(80) })] }));
     pass(500);
-    expect(described()).toEqual(['Working: Task b', 'Working: Task c']);
+    expect(described()).toEqual(['Task b', 'Task c']);
     pass();
     pass(); // its own movement ends
-    expect(described()).toEqual(['Working: Task c']);
+    expect(described()).toEqual(['Task c']);
   });
 });
 

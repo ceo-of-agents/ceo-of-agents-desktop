@@ -150,6 +150,8 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('continueAfterFull', (orgId: OrgId, threadId: ThreadId, entryId: string) => continueAfterFull(d, orgId, threadId, entryId));
   h('askInbox', (orgId: OrgId) => d.orgs.session(orgId).askInbox());
+  h('readHeldNote', (orgId: OrgId, id: unknown) => d.orgs.session(orgId).readHeldNote(id));
+  h('askHeldNote', (orgId: OrgId, id: unknown) => d.orgs.session(orgId).askHeldNote(id));
   h('withdrawQueued', (orgId: OrgId, threadId: ThreadId) => d.orgs.session(orgId).withdrawQueued(threadId));
   h('getOrgIcon', (orgId: OrgId) => {
     const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;
@@ -420,7 +422,6 @@ export function registerIpc(d: IpcDeps): void {
   const text = (v: unknown): string => (typeof v === 'string' ? v : '');
   const field = (v: unknown, key: string): string => text(typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
   h('getScheduledStored', (orgId: unknown) => d.orgs.getScheduledStored(text(orgId)));
-  h('getScheduledCounts', (orgId: unknown) => d.orgs.getScheduledCounts(text(orgId)));
   h('getScheduledTask', (orgId: unknown, id: unknown) => d.orgs.getScheduledTask(text(orgId), text(id)));
   h('getScheduledReports', (orgId: unknown, id: unknown) => d.orgs.getScheduledReports(text(orgId), text(id)));
   h('recordScheduledResults', (orgId: unknown) => d.orgs.recordScheduledResults(text(orgId)));

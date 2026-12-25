@@ -7,6 +7,7 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 - `main.cjs` calls `app.dock?.hide()` first thing: no Dock icon.
 - Every window is `new BrowserWindow({ show: false, webPreferences: { offscreen: true, ... } })`: it is rendered to a buffer and captured with `capturePage()`; it is never shown, never takes focus. The window is destroyed after each scene.
 - `userData` is a throwaway temp folder, so nothing of the real app (settings, localStorage) is read or written.
+- No error dialog either: `guard.cjs` (first thing in `main.cjs`) ignores a closed output (`EPIPE`), turns an uncaught error into a `FAIL` line and exit code 1, and ends Electron when `shoot.mjs` is gone. A new script with an Electron main process calls it first.
 - Do not replace this with Playwright's Electron driver (`scripts/live/`): it opens visible windows.
 
 ## Run
@@ -54,6 +55,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | Scene | Shows |
 |---|---|
 | `running-work-helpers`, `-narrow`, `-view`, `-chart` | A department task with two helpers of its own, one flagged as possibly stuck: side panel (also at 960 px), full view, org chart tooltip |
+| `process-panel`, `process-states` (each also `-256`, `-300`, `-420`, the panel's width), `process-tooltip`, `process-sheet`, `-sheet-helper`, `process-chart`, `-tip`, `-tip-cos`, `-tip-helpers` | The lines of running work: four runs with two helpers each and the chief of staff's own, every state, the sheet, the chart with the helpers of each kind, its legend and tooltips |
 | `rail-many-orgs` | 16 orgs in the rail: the list scrolls under the "My orgs" header, the app identity corner stays pinned above Settings |
 | `rail-many-orgs-dense`, `rail-many-orgs-dense-end` | 24 orgs in a 640 px window, some with waiting badges, one busy: the list scrolls on its own and fades out above the divider (no scrollbar); `-end` is scrolled to the last tile, fully opaque, the "+" above the divider |
 | `rail-org-icon` | Org with its own icon (`company/icon.png`) in the rail, replacing the initials; the other orgs keep theirs |
@@ -137,6 +139,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-handingover` | Lena's tab selected while she hands over: spinner and name in the tab, "Handing over to Ada" in the head bar |
 | `focus-button`, `focus-waiting`, `focus-tab`, `focus-org` | Keyboard focus ring (focus-visible) on the head "Hand over" button, a waiting card's Approve, the first tab and the org tile. Real Tab key events (`sendInputEvent`) from the start of the page until the target has focus |
 | `hover-waiting` | Real mouse move over a waiting card's Approve button |
+| `thread-sent-images` | Sent messages with one image, several, a file, an image with no text, a long text and a quote; `-edges.json` holds the right edges of the attachments, the bubble and the message column. Run also with `SHOTS_WIDTH=960` |
 | `org-chart` | The live org chart (opened from the top bar's Network button, side panel open): this org's shape, You, Ada working with one handoff waiting (her node shows the handoff, the higher status), Max working, Lena with a handoff waiting for Ada, the `app-look.yaml` icons and colours, the legend. The live marks are computed by the renderer from the scene's tabs and threads |
 | `org-chart-0` | No departments: the dashed stem and the "No departments yet" placeholder, the shorter first legend line |
 | `org-chart-8-panel`, `org-chart-8-nopanel` | 8 departments, side panel open and closed: the package chart wraps its rows by itself, with the legend below |
@@ -152,7 +155,8 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `org-chart-focus` | Keyboard focus on Max's node (real Tab, then ArrowDown): the focus ring, the tooltip, the `···` button |
 | `waiting-problems`, `-long`, `-only` | Problem cards of scheduled tasks in "Waiting on you": failed, paused and changed after one item of the org; long Italian names and a task with no name; problem cards alone. Run at 1280 and, with `SHOTS_WIDTH=960`, at 960 px |
 | `scheduled-list`, `-outside`, `-empty`, `-loading`, `-failed`, `-unavailable`, `-italian` | The Scheduled view (opened from the top bar's clock button, side panel open, page clock fixed, invented tasks): every group with the other tasks open; only tasks outside the org; nothing at all; the first reading; a failed reading with old rows and a task that left the account; not available on the account; long Italian names, long frequencies and the search field. Run with `SHOTS_WIDTH=960` for the narrow window |
-| `scheduled-assign`, `scheduled-add-dialog`, `-add-error`, `scheduled-add-card`, `-card-end`, `-card-blocked`, `scheduled-added`, `scheduled-org-chart` | Adding a task of the account: the list's "Assign" and last line, the add-by-link dialog (empty, wrong link), the card in the chief of staff's chat (top, buttons, blocked), the line after adding, and the count in a node menu of the org chart |
+| `scheduled-assign`, `scheduled-add-dialog`, `-add-error`, `scheduled-add-card`, `-card-end`, `-card-blocked`, `scheduled-added`, `scheduled-org-chart` | Adding a task of the account: the list's "Assign" and last line, the add-by-link dialog (empty, wrong link), the card in the chief of staff's chat (top, buttons, blocked), the line after adding, and the node menu of the org chart |
+| `scheduled-rows`, `-rows-narrow`, `scheduled-empty-owner`, `scheduled-chart-tasks`, `-hover`, `scheduled-chart-none`, `-failed-reading`, `org-chart-tasks-skills-hidden`, `-shown` | The three icons on department rows, the section opened from a clock with no task, the tasks under the chart's nodes (with a `fits` measure: sideways overflow and node places) and beside "Show skills" |
 | `scheduled-menu-*`, `scheduled-edit-*`, `scheduled-delete-*`, `scheduled-pause-unconfirmed`, `scheduled-switched-on`, `-detail`, `scheduled-detail-unsaid`, `-words` | Acting on a task: the row menus (on, paused, ended), the time dialog (weekly, every few hours, once with a past time, more runs refused), the delete confirm, its banner and its failure, a pause not confirmed, a task switched on again, and the lines for what Claude did not say or what words cannot say. Run with `SHOTS_WIDTH=960` for the narrow window |
 | `tabs` | CoS tab plus Max running, Lena handing over; running tab selected |
 | `tab-close-dialog`, `tab-close-dialog-busy` | The x on Max's tab (not handed over): the close dialog with "Hand over to Ada" (focused), "Close without handover" and "Cancel"; the busy variant adds "Its current reply will be stopped." |

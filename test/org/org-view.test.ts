@@ -66,3 +66,15 @@ describe('the side panel agrees with the org chart when org.yaml cannot be read'
     expect(m.view(id)!.departments.map((d) => d.persona)).toEqual(['Max', 'Zed']);
   });
 });
+
+describe('a closed org', () => {
+  it('is said by `org.status: closed` alone; otherwise the view has no such field', () => {
+    const m = make();
+    const id = m.registry.add(hq).id;
+    expect(m.view(id)).not.toHaveProperty('closed');
+    fs.writeFileSync(path.join(hq, 'org.yaml'), GOOD.replace('name: X}', 'name: X, status: closed}'));
+    expect(m.view(id)!.closed).toBe(true);
+    fs.writeFileSync(path.join(hq, 'org.yaml'), GOOD.replace('name: X}', 'name: X, status: active}'));
+    expect(m.view(id)).not.toHaveProperty('closed');
+  });
+});

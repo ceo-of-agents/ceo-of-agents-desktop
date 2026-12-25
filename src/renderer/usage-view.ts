@@ -6,6 +6,8 @@ export interface UsageChip {
   key: string;
   /** "Session 13%, 2 h 5 min"; no countdown when the reset time is unknown or has passed ("Session ?%"). */
   text: string;
+  /** The same without the countdown ("Session 13%"), for a narrow top bar; absent when `text` has no countdown. */
+  shortText?: string;
   level: UsageLevel;
 }
 
@@ -55,7 +57,9 @@ export function usageView(usage: PlanUsage | null, now: Date = new Date(), refre
     if (passed(w.resetsAt)) return { key: w.key, text: t('usage.chip', { window, percent: percent(null) }), level: 'ok' };
     const ms = timeOf(w.resetsAt);
     const vars = { window, percent: percent(w.utilization) };
-    return { key: w.key, text: ms === null ? t('usage.chip', vars) : t('usage.chip.in', { ...vars, in: span(ms - nowMs) }), level: usageLevel(w) };
+    const short = t('usage.chip', vars);
+    if (ms === null) return { key: w.key, text: short, level: usageLevel(w) };
+    return { key: w.key, text: t('usage.chip.in', { ...vars, in: span(ms - nowMs) }), shortText: short, level: usageLevel(w) };
   });
   const rows = usage.windows.map((w) => {
     const vars = { window: windowLabel(w.key), percent: percent(w.utilization), time: resetTime(w.resetsAt, now) };

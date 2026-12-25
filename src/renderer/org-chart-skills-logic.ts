@@ -1,5 +1,5 @@
 // What the org chart says about skills (spec 11.1, 11.4, 11.5): the skills of an org as pills (each one once, with the roles that use it
-// and its markers), the count label under a role, accessible names and descriptions, and what a hover or focus lights up.
+// and its markers), the count and the warning of a role, accessible names and descriptions, and what a hover or focus lights up.
 // Pure: no React, no window.coa.
 import { COS_ROLE, parseRef } from '../shared/skills';
 import type { AssignedSkill, OrgSkills, RoleSkills } from '../shared/skills-api';
@@ -73,7 +73,7 @@ function rank(order: readonly string[], id: string): number {
   return i < 0 ? order.length : i;
 }
 
-// ---- the count label under a role (11.1) ----
+// ---- the skills of a role: its count and its warning (11.1) ----
 
 export interface RoleSummary {
   count: number;
@@ -94,15 +94,11 @@ export function roleSummary(role: RoleSkills | null | undefined): RoleSummary {
 /** "3 skills", "1 skill", "No skills" (assigned skills only). */
 export const countText = (n: number): string => (n === 0 ? t('skills.chart.none') : tn('skills.count', n));
 
-const markerPhrase = (m: { kind: SkillMarker; count: number }): string => tn(`skills.chart.note.${m.kind}`, m.count);
-
-/** "3 skills for Design and brand, one needs a check. Open skills." */
-export function countLabelName(name: string, s: RoleSummary): string {
-  return t('skills.chart.label', { count: countText(s.count), name, note: s.marker ? t('skills.chart.label.note', { text: markerPhrase(s.marker) }) : '' });
+/** The warning line of a node: a check comes before tools. "The original changed" and "Adapted" are not warnings. */
+export function skillProblemText(s: RoleSummary): string | undefined {
+  const m = s.marker;
+  return m && (m.kind === 'needsCheck' || m.kind === 'needsTools') ? tn(`orgchart.skills.${m.kind}`, m.count) : undefined;
 }
-
-/** The treeitem's `aria-description`: "3 skills". */
-export const nodeDescription = (s: RoleSummary): string => countText(s.count);
 
 // ---- pills: names, descriptions, tooltip (11.5) ----
 

@@ -3,8 +3,7 @@ import type {
   AppUpdateStatus,
   ClaudeUpdateStatus,
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
-  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem,
-} from '../shared/types';
+  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem, ScheduledTrialRun } from '../shared/types';
 import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
@@ -335,6 +334,10 @@ export interface OrgData {
   settingsPending: boolean;
   /** The chief of staff's dispatches: running ones and ended ones the user has not seen yet. */
   dispatches: Dispatch[];
+  /** Scheduled tasks on trial: running ones and ended ones whose summary the user has not seen yet. */
+  trials?: ScheduledTrialRun[];
+  /** Ids of the trials whose line went: a view read before their end must not bring one back. */
+  goneTrials?: string[];
 }
 
 /** What a toast's button does. Only one kind so far: focus the org's chief of staff thread. */
@@ -384,6 +387,7 @@ export type Action =
   | { type: 'tab-upsert'; tab: TabInfo }
   | { type: 'settings-pending'; orgId: OrgId; pending: boolean }
   | { type: 'notice-dismiss'; id: number }
+  | { type: 'trial-gone'; orgId: OrgId; id: string }
   /** A toast with a button that runs a function (the Skills view's Undo): renderer only, never sent by the main process. */
   | { type: 'notice-run'; text: string; label: string; run(): void; durationMs: number };
 
@@ -408,6 +412,14 @@ function patchOrg(s: AppState, orgId: OrgId, patch: Partial<OrgData>): AppState 
   return { ...s, orgData: { ...s.orgData, [orgId]: { ...(s.orgData[orgId] ?? emptyOrgData()), ...patch } } };
 }
 
+/** `latest`: from the event that reports a change; a view only fills in a trial the window has not heard of. */
+function withTrial(s: AppState, orgId: OrgId, trial: ScheduledTrialRun, latest: boolean): AppState {
+  if (s.orgData[orgId]?.goneTrials?.includes(trial.id)) return s;
+  const all = s.orgData[orgId]?.trials ?? [];
+  if (!all.some((x) => x.id === trial.id)) return patchOrg(s, orgId, { trials: [...all, trial] });
+  return latest ? patchOrg(s, orgId, { trials: all.map((x) => (x.id === trial.id ? trial : x)) }) : s;
+}
+
 function stubThread(orgId: OrgId, threadId: ThreadId): ThreadInfo {
   return { orgId, threadId, busy: false, handoffsWaiting: 0, title: '', speaker: '', entries: [], streaming: '' };
 }
@@ -423,8 +435,14 @@ export function reducer(s: AppState, a: Action): AppState {
       return { ...s, loaded: true, orgs: a.orgs, activeOrgId: a.activeOrgId };
     case 'set-active':
       return { ...s, activeOrgId: a.orgId };
-    case 'org-view':
-      return patchOrg(s, a.orgId, { view: a.view });
+    case 'org-view': {
+      const next = patchOrg(s, a.orgId, { view: a.view });
+      return a.view.scheduledTrial ? withTrial(next, a.orgId, a.view.scheduledTrial, false) : next;
+    }
+    case 'scheduled-trial':
+      return withTrial(s, a.orgId, a.trial, true);
+    case 'trial-gone':
+      return patchOrg(s, a.orgId, { trials: (s.orgData[a.orgId]?.trials ?? []).filter((x) => x.id !== a.id), goneTrials: [...(s.orgData[a.orgId]?.goneTrials ?? []), a.id] });
     case 'org-chart':
       return patchOrg(s, a.orgId, { chart: a.chart });
     case 'tabs':
@@ -456,7 +474,7 @@ export function reducer(s: AppState, a: Action): AppState {
         handoffsWaiting: a.state.handoffsWaiting,
         handoffTabs: a.state.handoffTabs,
         // Only the chief of staff's state carries them.
-        ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? 0 } : {}),
+        ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? [] } : {}),
         activity: a.state.activity ?? null,
         reportPending: !!a.state.reportPending,
         ticks: nextTicks(old.ticks, a.state.messageStates),
