@@ -18,6 +18,7 @@ import { childEnv, type Runner, type Spawner } from '../system/exec';
 import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
+import { checkAgainVars } from '../../shared/button-labels';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
@@ -165,7 +166,7 @@ export class SetupManager {
     const status = this.d.claudeStatus?.() ?? null;
     if (status?.found && !status.supported) return { error: claudeUnsupportedText(status), code: 'claude' };
     const claude = this.d.claudePath() ?? (status?.found ? status.path : null);
-    return claude ? { claude } : { error: t('claude.missing'), code: 'claude' };
+    return claude ? { claude } : { error: t('claude.missing', checkAgainVars()), code: 'claude' };
   }
 
   /**
@@ -209,7 +210,7 @@ export class SetupManager {
   private async runInstall(): Promise<SetupPluginInstall> {
     try {
       const c = this.resolveClaude();
-      if (!('claude' in c)) return { ok: false, offline: false, error: t('claude.missing'), detail: null };
+      if (!('claude' in c)) return { ok: false, offline: false, error: t('claude.missing', checkAgainVars()), detail: null };
       // Record the install only when the list shows no user-scope copy before it: a copy the user already had is never ours to remove.
       const existed = await hasUserScopeCopy(c.claude, os.tmpdir(), this.d.runner).catch(() => null);
       const res = await installPlugin(c.claude, os.tmpdir(), this.d.runner, 'user');
@@ -260,7 +261,7 @@ export class SetupManager {
     const blocked = this.d.canStart();
     if (blocked) return { error: blocked };
     const claudePath = this.d.claudePath();
-    if (!claudePath) return { error: t('claude.missing') };
+    if (!claudePath) return { error: t('claude.missing.noCheck') };
     const check = checkSetupFolder(folder);
     if (check.missing) return { error: t('setup.err.folderMissing') };
     if (check.symlink) return { error: t('setup.err.folderSymlink') };

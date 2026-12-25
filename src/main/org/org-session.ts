@@ -36,6 +36,7 @@ import { ThreadRunStore, resolveRun } from './thread-run';
 import { DEFAULTS, EFFORTS, isModel } from '../settings';
 import { changedSince, findInboxNote, inboxSnapshot, noteTitle, ownInboxNote, ownsNote, turnWrittenNotes, writtenSince, type NoteOwner } from './handoff';
 import { readInboxNotes, type InboxNote } from '../hq/inbox';
+import { checkAgainVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { InboxOffer } from './inbox-offer';
@@ -981,7 +982,7 @@ export class OrgSession {
 
   private makeSession(threadId: ThreadId, resumeId: string | null, agent: string | null): ClaudeSession {
     const claudePath = this.deps.claudePath();
-    if (!claudePath) throw new Error(t('claude.missing'));
+    if (!claudePath) throw new Error(t('claude.missing', checkAgainVars()));
     const mcpConfigJson = this.deps.broker.register(threadKey(this.orgId, threadId), {
       serverScript: this.deps.serverScript,
       nodePath: this.deps.nodePath,

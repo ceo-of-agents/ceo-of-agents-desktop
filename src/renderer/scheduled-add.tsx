@@ -152,7 +152,7 @@ function AddedLine({ id, text, onOpen }: Props & { id: string; text: string }) {
   return (
     <div ref={box}>
       <SystemLine>
-        {text} <LinkButton onClick={() => onOpen(id)}>{t('scheduled.openInSection')}</LinkButton>
+        {text} <LinkButton onClick={() => onOpen(id)}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
       </SystemLine>
     </div>
   );

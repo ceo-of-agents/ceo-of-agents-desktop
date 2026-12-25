@@ -10,7 +10,7 @@ export function appTips(): Tip[] {
       since: null,
       pending: false,
       when: { org_icon_missing: true },
-      text: t('tips.app.orgIcon.text'),
+      text: t('tips.app.orgIcon.text', { settings: t('sidebar.settings'), general: t('settings.section.general') }),
       phrase: t('tips.app.orgIcon.phrase'),
       translations: {},
     },

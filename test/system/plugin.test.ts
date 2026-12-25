@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bundledPluginStatus, PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, isOfflineFailure, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
+import { pluginErrorVars } from '../../src/shared/button-labels';
 import { t } from '../../src/shared/strings';
 import type { Runner } from '../../src/main/system/exec';
 import { fail, fixture, mockRunner, ok } from './helpers';
@@ -181,8 +182,8 @@ describe('installPlugin / updatePlugin', () => {
     ['install', fixture('marketplace-list.json')],
   ] as const)('a failed %s gives the text of the place that shows it', async (step, list) => {
     const { runner } = mockRunner((l) => (l.includes('marketplace list') ? ok(list) : fail('boom')));
-    expect((await installPlugin('/c', dir, runner)).error).toBe(`${t(`plugin.err.${step}`)}\nboom`);
-    expect((await installPlugin('/c', dir, runner, 'project', 'topBar')).error).toBe(`${t(`plugin.err.${step}.topBar`)}\nboom`);
+    expect((await installPlugin('/c', dir, runner)).error).toBe(`${t(`plugin.err.${step}`, pluginErrorVars('setup'))}\nboom`);
+    expect((await installPlugin('/c', dir, runner, 'project', 'topBar')).error).toBe(`${t(`plugin.err.${step}.topBar`, pluginErrorVars('topBar'))}\nboom`);
   });
   it('isOfflineFailure matches no-connection wording only', () => {
     for (const s of ['getaddrinfo ENOTFOUND github.com', 'EAI_AGAIN', 'Could not resolve host: x', 'Network is unreachable', 'connect ECONNREFUSED 1.2.3.4:443', 'ETIMEDOUT', 'Connection timed out', 'Failed to connect to github.com port 443', 'TypeError: fetch failed']) expect(isOfflineFailure(s), s).toBe(true);

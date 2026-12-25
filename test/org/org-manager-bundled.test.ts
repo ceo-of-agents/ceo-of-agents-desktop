@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEV } from '../../src/main/config';
 import type { AppEvent, PluginActionState, PluginStatus, PrereqStatus } from '../../src/shared/types';
+import { pluginErrorVars } from '../../src/shared/button-labels';
 import { t } from '../../src/shared/strings';
 import { waitFor } from './helpers';
 
@@ -171,7 +172,7 @@ describe('background install of the bundled plugin', () => {
     const real = await vi.importActual<typeof import('../../src/main/system/plugin')>('../../src/main/system/plugin');
     const offline = async () => ({ code: 1, stdout: '', stderr: 'boom', error: null });
     mocks.installPlugin.mockImplementation((claude: string, hq: string, _runner: unknown, scope?: 'project' | 'user', shownIn?: 'setup' | 'topBar') => real.installPlugin(claude, hq, offline, scope, shownIn));
-    const text = `${t('plugin.err.addSource.topBar')}\nboom`;
+    const text = `${t('plugin.err.addSource.topBar', pluginErrorVars('topBar'))}\nboom`;
     await manager.refreshPrereqs(orgId);
     await waitFor(() => actions().some((a) => !a.running));
     expect(actions().at(-1)?.error).toBe(text);
@@ -183,7 +184,7 @@ describe('background install of the bundled plugin', () => {
     mocks.installPlugin.mockResolvedValue({ ok: false, error: null });
     await manager.refreshPrereqs(orgId);
     await waitFor(() => actions().some((a) => !a.running));
-    expect(actions().at(-1)?.error).toBe(t('plugin.err.install.topBar'));
+    expect(actions().at(-1)?.error).toBe(t('plugin.err.install.topBar', pluginErrorVars('topBar')));
   });
   it('the manual retry runs through installPlugin without restarting sessions while the bundled copy is in use', async () => {
     mocks.installPlugin.mockResolvedValueOnce({ ok: false, error: 'offline' });
