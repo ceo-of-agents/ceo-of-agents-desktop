@@ -16,7 +16,7 @@ This file owns the repo's technical facts. Keep it current when the stack, comma
 - `npm start`: build and launch the app.
 - `npm test`: unit tests.
 - `npm run fetch-plugin`: fetch the plugin at the version in `plugin-pin.json` into `build/plugin/ceo-of-agents` (git-ignored; `scripts/fetch-plugin.mjs`; the package scripts call it). Needs git and network.
-- `npm run package:mac`: build `out/CEO of Agents.app` (ad-hoc signed only) and `out/CEO of Agents-<version>.dmg` (unsigned). Local build, nothing is published. Needs the Electron binary (`node node_modules/electron/install.js` if `node_modules/electron/dist` is missing).
+- `npm run package:mac`: build `out/CEO of Agents.app` (ad-hoc signed only) and `out/CEO of Agents-<version>.dmg` (unsigned). Local build, nothing is published. Needs the Electron binary (`node node_modules/electron/install.js` if `node_modules/electron/dist` is missing). `npm run package:mac -- --test` builds `out/CEO of Agents Test.app` with its own bundle id, so macOS keeps its folder permissions apart from the installed app's; it still uses the installed app's data, and does not start while that app runs, unless `COA_USER_DATA` is set.
 - `npm run package:win` (Windows only): build `out/win-unpacked/` and `out/CEO-of-Agents-<version>-Setup.exe` (NSIS installer, unsigned). Needs the Electron binary and NSIS (`makensis` on PATH or in `%ProgramFiles(x86)%\NSIS`; `choco install nsis`).
 - The "Release" workflow (`.github/workflows/release.yml`) and the "Windows build" workflow (`.github/workflows/build-windows.yml`) run the same builds in CI; see "Release flow".
 - `npm run lint`: eslint and type check.
