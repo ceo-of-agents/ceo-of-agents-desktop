@@ -24,6 +24,7 @@ import { withAskRules } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
+import { makeTempFolder, removeTempFolder } from '../system/temp-folders';
 import { isUpdateBody } from './act';
 import { callHash, isAskedCall, callInput, type HookCall, type ScheduledCall } from './call';
 import { isTaskId, statusOf } from './parse';
@@ -111,6 +112,8 @@ export interface RunOptions {
   tmpRoot?: string;
   hqPaths: readonly string[];
   timeoutMs?: number;
+  /** Told when the temporary folder cannot be removed; console.error without it. */
+  log?: (line: string) => void;
 }
 
 type Obj = Record<string, unknown>;
@@ -184,7 +187,7 @@ export function settleAfterExit(child: ChildProcess, settle: (code: number | nul
   };
 }
 
-/** Runs the process until the call's result is in, then stops it. Never throws. */
+/** Runs the process until the call's result is in, then stops it. Never throws. A folder still held is removed after the answer. */
 export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Promise<RunResult> {
   let tmp: string | null = null;
   const key = `scheduled:${randomUUID()}`;
@@ -205,7 +208,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
     if (call.action === 'update' && !isUpdateBody(call.body)) return never('other');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return never('unsafeFolder');
-    const cwd = (tmp = fs.mkdtempSync(path.join(base, 'coa-scheduled-')));
+    const cwd = (tmp = makeTempFolder(base, 'scheduled'));
     const hook: Hook | undefined =
       call.action === 'update' || call.action === 'run' || call.action === 'create'
         ? { nodePath: o.nodePath, script: o.hookScript ?? path.join(path.dirname(o.serverScript), HOOK_FILE), call: call.action === 'create' ? { action: 'create', hash: callHash(callInput(call))! } : call, marker: path.join(cwd, 'asked-call') }
@@ -352,12 +355,6 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
     return never('commandFailed');
   } finally {
     o.broker.unregister(key);
-    if (tmp) {
-      try {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      } catch {
-        // nothing to clean
-      }
-    }
+    if (tmp) await removeTempFolder(tmp, { log: o.log });
   }
 }

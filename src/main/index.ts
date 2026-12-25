@@ -3,6 +3,7 @@
 import { safetyNet } from './system/install-safety-net';
 import { app, BrowserWindow, dialog, net, Notification, powerMonitor } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { tokens } from '@ceo-of-agents/design-system/tokens';
 import { armShowFallback, hasFocus, settleStartup } from './startup';
@@ -12,6 +13,7 @@ import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { spawnProcess } from './system/exec';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
+import { sweepTempFolders } from './system/temp-folders';
 import { findLatest } from './system/claude-latest';
 import { readUpdatePolicy } from './system/claude-update-policy';
 import { ClaudeUpdater } from './system/claude-updater';
@@ -279,6 +281,8 @@ async function main(): Promise<void> {
   } finally {
     stopFallback();
   }
+  // What calls and trials of earlier runs left in the temp folder; behind the start, which never waits for it.
+  void sweepTempFolders(os.tmpdir(), Date.now(), { log: logLine });
 
   // Department chats that have not handed over: hand over or close quietly (true: go on, false: the user cancelled).
   const handoverCheck = async (): Promise<boolean> =>

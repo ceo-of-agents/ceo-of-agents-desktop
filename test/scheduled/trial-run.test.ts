@@ -127,6 +127,8 @@ describe('a trial', () => {
     const [first] = started();
     expect(first.env).toEqual({ mds: '1', memory: '1' });
     expect(path.basename(first.cwd)).toBe('work');
+    expect(path.basename(path.dirname(first.cwd))).toMatch(new RegExp(`^coa-trial-${process.pid}-[A-Za-z0-9]{6}$`));
+    expect(fs.existsSync(path.dirname(first.cwd))).toBe(false);
     expect(first.inside).toEqual([]);
     expect(first.argv).not.toContain('--strict-mcp-config');
     expect(first.argv).not.toContain(WHAT);

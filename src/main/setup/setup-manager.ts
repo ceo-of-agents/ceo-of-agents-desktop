@@ -24,6 +24,7 @@ import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
 import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
 import { installPlugin, invalidatePluginList } from '../system/plugin';
+import { isAlive } from '../system/temp-folders';
 import { hasUserScopeCopy, type UserAddonRecord } from '../system/user-addon';
 import { findPluginDir, readSetupData } from './plugin-data';
 
@@ -78,19 +79,6 @@ interface Run {
 const ANSWERS_DIR = /^coa-setup-(?:(\d+)-)?[A-Za-z0-9]{6}$/;
 /** A folder with no owner in its name may be in use by an older app that is running a setup: a day is far longer than a setup takes. */
 export const OWNERLESS_ANSWERS_DIR_AGE_MS = 24 * 60 * 60 * 1000;
-
-/**
- * True unless no process has this pid (a process of another user answers EPERM: it is alive). A pid the system has given to
- * another process only keeps the folder until a later start.
- */
-function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
-}
 
 /**
  * Deletes answers folders a crashed or killed app left in the temp folder: only folders of these exact name shapes, owned by this

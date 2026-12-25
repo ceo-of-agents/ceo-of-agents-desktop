@@ -21,6 +21,7 @@ import { withAskRules } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
+import { makeTempFolder, removeTempFolder } from '../system/temp-folders';
 import { prepareOrgFolder } from './trial-folder';
 import { trialAllows, type TrialAllow } from './trial-guard';
 import type { TrialSubject } from './plan';
@@ -61,6 +62,8 @@ export interface TrialRunOptions {
   timeoutMs?: number;
   connectorsMs?: number;
   statusEveryMs?: number;
+  /** Told when the temporary folder cannot be removed; console.error without it. */
+  log?: (line: string) => void;
 }
 
 export interface TrialInput {
@@ -129,7 +132,7 @@ function noted(log: string): string[] {
 
 const failed = (failure: TrialFailure): TrialOutcome => ({ status: 'failed', failure });
 
-/** Never throws. The process is gone, and its folder with it, when this answers. */
+/** Never throws. The process is gone when this answers, and its folder with it, unless something holds it: then it is removed later. */
 export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: AbortSignal): Promise<TrialOutcome> {
   const { instructions, scope } = input.subject;
   const key = `trial:${randomUUID()}`;
@@ -139,7 +142,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
     if (abort.aborted) return failed('stopped');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return failed('unsafeFolder');
-    tmp = fs.mkdtempSync(path.join(base, 'coa-trial-'));
+    tmp = makeTempFolder(base, 'trial');
     const cwd = path.join(tmp, 'work');
     const files: TrialFiles = { allow: path.join(tmp, 'allow.json'), log: path.join(tmp, 'hook.log') };
     const folder = scope.repository !== null;
@@ -367,12 +370,6 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
     return failed('commandFailed');
   } finally {
     o.broker.unregister(key);
-    if (tmp) {
-      try {
-        fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
-      } catch {
-        // nothing to clean
-      }
-    }
+    if (tmp) await removeTempFolder(tmp, { log: o.log });
   }
 }
