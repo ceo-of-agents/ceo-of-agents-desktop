@@ -14,14 +14,19 @@ import { INBOX_SETTLE_MS } from './inbox-offer';
 export const recordsResults = (plugin: PluginStatus | null | undefined): boolean =>
   plugin?.state === 'ok' && !!plugin.installed && !!parseVersion(plugin.installed) && compareVersions(plugin.installed, SCHEDULED_RESULTS_PLUGIN_VERSION) >= 0;
 
-/** Writes, for the runs that can still go, and gives the ones now in the org. Synchronous. */
-export type Commit = (still: ResultsBatch) => ResultRun[];
+/**
+ * Writes, for the runs that can still go, and gives the ones now in the org; `stop` when the process or its answer failed,
+ * so that no other is started in this attempt. Synchronous.
+ */
+export type Commit = (still: ResultsBatch) => { done: ResultRun[]; stop: boolean };
+
+const keyOf = (run: ResultRun): string => `${run.task_id}\n${run.run_id}`;
 
 export interface ResultsSource {
   /** Ends what is being read and looks the account up. */
   prepare(): Promise<void>;
-  /** What can go now; null when nothing is new or this org takes none. No process. */
-  next(): ResultsBatch | null;
+  /** What can go now, leaving out the tasks in `skip`; null when nothing is new or this org takes none. No process. */
+  next(skip?: ReadonlySet<string>): ResultsBatch | null;
   /** How many runs can go now. */
   waiting(): number;
   /** Whether it can be kept that they were recorded. */
@@ -46,17 +51,17 @@ export function resultsSource({ orgId, scheduled, gated, hq, run, now = () => ne
       await scheduled.idle();
       await scheduled.confirmAccount();
     },
-    next: () => (gated() ? scheduled.newResults(orgId) : null),
+    next: (skip) => (gated() ? scheduled.newResults(orgId, skip) : null),
     waiting: () => (gated() ? scheduled.waitingResults(orgId) : 0),
     writable: () => scheduled.canRecordResults(orgId),
     draft: async (batch, signal) => {
       const folder = hq();
-      if (folder === null) return () => [];
+      if (folder === null) return () => ({ done: [], stop: true });
       const draft = await draftBatch(folder, batch.runs, (prompt) => run(folder, prompt, signal));
       return (still) => {
         const done = writeDraft(folder, draft, still.runs, now());
         if (done.length) scheduled.resultsRecorded(orgId, done, still.since);
-        return done;
+        return { done, stop: draft.blocked.size > 0 };
       };
     },
   };
@@ -168,12 +173,21 @@ export class ResultsRecorder {
 
   private async loop(): Promise<void> {
     const { source } = this.o;
+    // Tasks with a run that was not recorded in this attempt: left out of its later batches, so that they hold no other back.
+    const skip = new Set<string>();
+    let started = false;
     while (this.wanted) {
       if (!(await this.idle()) || this.o.canStart() !== null) break;
       await source.prepare();
       if (!(await this.idle())) return;
       this.wanted = false;
-      const batch = source.writable() ? source.next() : null;
+      if (!started) this.failed = false;
+      started = true;
+      if (!source.writable()) {
+        if (source.waiting() > 0) this.failed = true;
+        return;
+      }
+      const batch = source.next(skip);
       if (!batch) return;
       this.o.changed?.();
       const commit = await source.draft(batch, this.abort.signal);
@@ -181,16 +195,22 @@ export class ResultsRecorder {
       await source.prepare();
       if (!(await this.idle())) return;
       // Asked again right before the writing: the account, the org and the tasks may not be what they were.
-      const still = source.next();
+      const still = source.next(skip);
       if (!still) return;
-      const asked = new Set(batch.runs.map((r) => `${r.task_id}\n${r.run_id}`));
-      const runs = still.runs.filter((r) => asked.has(`${r.task_id}\n${r.run_id}`));
+      const asked = new Set(batch.runs.map(keyOf));
+      const runs = still.runs.filter((r) => asked.has(keyOf(r)));
       if (runs.length === 0) return;
-      const done = commit({ runs, since: still.since });
-      this.failed = done.length < runs.length;
-      if (done.length === 0) break;
-      this.o.recorded(done);
-      if (source.next()) this.wanted = true;
+      const { done, stop } = commit({ runs, since: still.since });
+      const written = new Set(done.map(keyOf));
+      for (const run of runs) {
+        if (written.has(keyOf(run))) continue;
+        this.failed = true;
+        skip.add(run.task_id);
+      }
+      if (done.length) this.o.recorded(done);
+      if (stop) break;
+      // Each round recorded something or left a task out, so this ends.
+      if (source.next(skip)) this.wanted = true;
     }
     this.wanted = false;
   }

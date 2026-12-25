@@ -601,10 +601,12 @@ export class ScheduledTasks {
     }
   }
 
-  /** The next runs to record of an open org, from what is kept, or null. No process, never throws. */
-  newResults(orgId: string): ResultsBatch | null {
+  /** The next runs to record of an open org, from what is kept, or null; the tasks in `skip` are left out. No process, never throws. */
+  newResults(orgId: string, skip?: ReadonlySet<string>): ResultsBatch | null {
     try {
-      const { runs, since } = this.ready(orgId);
+      const ready = this.ready(orgId);
+      const { since } = ready;
+      const runs = skip ? ready.runs.filter((r) => !skip.has(r.task_id)) : ready.runs;
       return runs.length ? { runs: runs.slice(0, MAX_RESULTS), since } : null;
     } catch {
       return null;

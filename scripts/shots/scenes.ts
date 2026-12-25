@@ -3350,6 +3350,11 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const openAll: Step[] = [0, 1, 2].map((index) => ({ click: { selector: '.ds-run__toggle', index } }));
   reportScenes.push(detail('scheduled-report-all', allRuns, openAll, 2400));
   reportScenes.push(...reportScenes.map((x) => ({ ...x, name: `${x.name}-960`, width: 960 })));
+  // Results in the org: a run recorded there, and some that are not yet.
+  const recordedRun = view({ runs: [{ ...run(10, 8), url: sample, session: 'cse_sample', recorded: { at: at(10, 9) }, report: { word: 'done', held: report } }] });
+  reportScenes.push(detail('scheduled-report-recorded', recordedRun, openReport, 1600), scene('scheduled-not-recorded', data({ unrecorded: { count: 2, busy: false } }), [{ waitFor: '.ds-scheduled__notices .ds-banner' }]));
+  const recordedLine = entry('rec', 'system', t('scheduled.record.one'), MIN, { action: 'openScheduled' });
+  reportScenes.push({ name: 'thread-scheduled-recorded', now, state: base(cosThread({ entries: [...finishedTurn, recordedLine] }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting: waitingFull.slice(0, 2) }), steps: [{ waitFor: '.thread-body p button' }] });
   // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
   const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
   const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };

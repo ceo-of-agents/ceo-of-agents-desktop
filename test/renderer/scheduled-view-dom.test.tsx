@@ -932,12 +932,108 @@ describe('what a run reported', () => {
   });
 });
 
+describe('results in the org', () => {
+  const url = 'https://claude.ai/code/session_1';
+  const api_ = () => (window as unknown as { coa: Record<string, unknown> }).coa;
+  const ran = (facts: Partial<ScheduledTaskView['runs'][number]> = {}) => ({ startedAt: at(10, 9), status: 'succeeded', url, session: 'cse_1', recorded: { at: at(10, 10) }, ...facts });
+  const show_ = (run: ScheduledTaskView['runs'][number]) => open(view_({ runs: [run] }, { lastRun: run }));
+  const unfold = () => click(q('.ds-run__toggle')!);
+  const quote = (cut?: true): HeldReport => ({ kind: 'quote', text: 'Words.', ...(cut ? { cut } : {}) });
+
+  it('says a run is recorded, with when, and opens the note; a failure to open is said', async () => {
+    const openScheduledNote = vi.fn(async () => true);
+    api_().openScheduledNote = openScheduledNote;
+    await show_(ran({ report: { word: null, held: quote() } }));
+    await unfold();
+    expect(q('.ds-run__recorded')!.textContent).toMatch(/^Recorded in the org 10 Mar.*10:00( AM)?Open the note$/);
+    await click(button('Open the note'));
+    expect(openScheduledNote).toHaveBeenCalledWith(expect.any(String), 'a');
+    expect(detailText()).not.toContain('could not be opened');
+    openScheduledNote.mockResolvedValue(false);
+    await click(button('Open the note'));
+    await settle();
+    expect(detailText()).toContain('The note could not be opened.');
+    expect(all('[role="status"]').some((x) => x.textContent === 'The note could not be opened.')).toBe(true);
+  });
+
+  it('keeps the line of a cut quote beside it, and says it with no time', async () => {
+    await show_(ran({ recorded: {}, report: { word: null, held: quote(true) } }));
+    await unfold();
+    expect(q('.ds-run__recorded')!.textContent).toBe('Only part of it is shown. For the rest, choose “Open the full run”. Recorded in the orgOpen the note');
+  });
+
+  it('says it on a row that does not open, with the note when there is no link to the run', async () => {
+    await show_(ran({ recorded: {} }));
+    expect(q('.ds-run')!.textContent).toContain('Recorded in the org');
+    expect(q<HTMLAnchorElement>('.ds-run a')!.href).toBe(url);
+    await show_(ran({ url: undefined, recorded: {} }));
+    expect(q('.ds-run button')!.textContent).toBe('Open the note');
+  });
+
+  it('says nothing of a run that is not recorded', async () => {
+    await show_(ran({ recorded: undefined, report: { word: null, held: quote() } }));
+    await unfold();
+    expect(detailText()).not.toContain('Recorded in the org');
+  });
+
+  const waiting = (count: number, busy = false) => full({ unrecorded: { count, busy } });
+  const banner = () => all('.ds-banner').find((b) => b.textContent!.includes('recorded in the org yet'));
+  const tryAgain = () => banner()!.querySelector('button')!;
+
+  it('says how many results are not recorded, and nothing when all are', async () => {
+    await show(waiting(1));
+    expect(banner()!.textContent).toContain('1 result is not recorded in the org yet.');
+    await show(waiting(3));
+    expect(banner()!.textContent).toContain('3 results are not recorded in the org yet.');
+    await show(waiting(0));
+    expect(banner()).toBeUndefined();
+  });
+
+  it('has no button in a closed org, and a busy one while an attempt runs', async () => {
+    await show({ ...waiting(2), canChange: false });
+    expect(banner()!.querySelector('button')).toBeNull();
+    const record = vi.fn(async () => true);
+    api_().recordScheduledResults = record;
+    await show(waiting(2, true));
+    await click(tryAgain());
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('keeps the banner and its focus while trying again, once, and says a failure', async () => {
+    let end = (_done: boolean) => undefined as void;
+    const record = vi.fn(() => new Promise<boolean>((resolve) => (end = resolve)));
+    api_().recordScheduledResults = record;
+    await show(waiting(2));
+    getScheduledStored.mockResolvedValue(waiting(0, true));
+    tryAgain().focus();
+    await click(tryAgain());
+    await emit(`o${openings}`);
+    await settle();
+    await click(tryAgain());
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(banner()!.textContent).toContain('2 results');
+    expect(document.activeElement).toBe(tryAgain());
+    getScheduledStored.mockResolvedValue(waiting(2));
+    await act(async () => end(false));
+    await settle();
+    expect(banner()).toBeTruthy();
+    expect(document.activeElement).toBe(tryAgain());
+    expect(all('[role="status"]').some((x) => x.textContent === '2 results are not recorded in the org yet.')).toBe(true);
+    getScheduledStored.mockResolvedValue(waiting(0));
+    await click(tryAgain());
+    await act(async () => end(true));
+    await settle();
+    expect(banner()).toBeUndefined();
+    expect(document.activeElement).toBe(q('.ds-scheduled h1, .ds-scheduled h2'));
+  });
+});
+
 describe('in the app', () => {
   const org: OrgSummary = { id: 'o1', path: '/hq', name: 'Acme', cosName: 'Ada', waitingCount: 0, lastOpened: null, available: true, iconStamp: null };
   const orgView: OrgView = { org, departments: chart.departments.map((d) => ({ id: d.id, agent: d.agent, persona: d.displayName, role: d.displayName })), waiting: [], frameworkVersion: null, codePrefix: 'ACM', scheduledProblems: [] };
   const listeners = new Set<(e: AppEvent) => void>();
 
-  async function mount(on: boolean) {
+  async function mount(on: boolean, more: Record<string, unknown> = {}) {
     getScheduled.mockResolvedValue(full());
     listeners.clear();
     const known: Record<string, unknown> = {
@@ -952,6 +1048,7 @@ describe('in the app', () => {
       getScheduled,
       openExternal,
       getScheduledTask,
+      ...more,
     };
     (window as unknown as { coa: unknown }).coa = new Proxy(known, { get: (t, k: string) => t[k] ?? (async () => null) });
     await act(async () => root.render(<App />));
@@ -967,6 +1064,22 @@ describe('in the app', () => {
   };
   const toggle = () => q<HTMLButtonElement>('button[aria-label="Open scheduled tasks"]');
   const open = () => !!q('.ds-scheduled');
+
+  it('the line that says results were recorded opens the section; with the section off it is only a line', async () => {
+    const line = { id: 'e1', kind: 'system', author: '', text: '1 result recorded in the org', time: NOW.toISOString(), action: 'openScheduled' };
+    const thread = { orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, activity: null, model: 'opus', effort: 'high', runChoice: { model: null, effort: null }, runDefaults: { model: 'opus', effort: 'high' }, modelTiers: ['opus'], permissionMode: 'default', title: 'Ada', speaker: 'Ada', entries: [line], streaming: '' };
+    const link = () => all('button').find((b) => b.textContent === 'Open in Scheduled');
+    const stubbed = { getThread: async () => thread, getModels: async () => ({ models: null, loading: true }) };
+    await mount(false, stubbed);
+    expect(document.body.textContent).toContain(line.text);
+    expect(link()).toBeUndefined();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(true, stubbed);
+    await click(link()!);
+    await settle();
+    expect(open()).toBe(true);
+  });
 
   it('with the section off there is no toggle, the menu command does nothing and nothing is asked', async () => {
     await mount(false);

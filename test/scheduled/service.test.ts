@@ -1291,6 +1291,13 @@ describe('what the runs reported', () => {
       expect(fs.readFileSync(file, 'utf8')).toBe(before);
     });
 
+    it('leaves out the tasks asked to be left out', async () => {
+      const service = handedService();
+      await open(service);
+      expect(service.newResults('ACME', new Set(['trig_a']))).toBeNull();
+      expect(service.newResults('ACME', new Set(['trig_b']))!.runs).toHaveLength(3);
+    });
+
     it('does not offer again what was recorded, also after a restart', async () => {
       const service = handedService();
       await open(service);

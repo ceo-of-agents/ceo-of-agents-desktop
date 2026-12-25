@@ -2500,6 +2500,7 @@
   "scheduled.record.on": "Recorded in the org {when}",
   "scheduled.record.done": "Recorded in the org",
   "scheduled.record.open": "Open the note",
+  "scheduled.record.openFailed": "The note could not be opened.",
   "scheduled.record.waitingOne": "1 result is not recorded in the org yet.",
   "scheduled.record.waitingMany": "{count} results are not recorded in the org yet.",
   "scheduled.record.openSection": "Open in Scheduled",

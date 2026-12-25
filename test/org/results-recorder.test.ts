@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INBOX_SETTLE_MS } from '../../src/main/org/inbox-offer';
 import { OrgSession } from '../../src/main/org/org-session';
 import { recordsResults, ResultsRecorder, type Commit, type ResultsSource } from '../../src/main/org/results-recorder';
-import type { ResultRun, ResultsBatch } from '../../src/main/scheduled/results';
+import { MAX_RESULTS, type ResultRun, type ResultsBatch } from '../../src/main/scheduled/results';
 import type { PluginStatus } from '../../src/shared/types';
 
-const run = (n: number): ResultRun => ({ task_id: 'trig_a', run_id: `cse_${n}`, started_at: `2027-02-1${n}T07:00:00.000Z`, state: 'succeeded', report: null });
-const batchOf = (...ns: number[]): ResultsBatch => ({ runs: ns.map(run), since: {} });
+const run = (n: number, task = 'trig_a'): ResultRun => ({ task_id: task, run_id: `cse_${n}`, started_at: `2027-02-1${n}T07:00:00.000Z`, state: 'succeeded', report: null });
+const batchOf = (...ns: number[]): ResultsBatch => ({ runs: ns.map((n) => run(n)), since: {} });
 
 function make() {
   const chat = {
@@ -21,6 +21,12 @@ function make() {
     /** The runs ready now. */
     ready: [1] as number[],
     records: true,
+    /** The task of a run, when not the first one. */
+    tasks: {} as Record<number, string>,
+    /** Tasks whose record cannot be written. */
+    broken: new Set<string>(),
+    /** The locked process or its answer fails. */
+    blocked: false,
     drafts: [] as Array<{ batch: ResultsBatch; signal: AbortSignal; end: () => void }>,
     held: false,
     committed: [] as string[][],
@@ -29,16 +35,20 @@ function make() {
   };
   const source: ResultsSource = {
     prepare: () => chat.prepare(),
-    next: () => (chat.ready.length ? batchOf(...chat.ready) : null),
+    // As the real one: at most ten, oldest first, the tasks in `skip` left out before the cut.
+    next: (skip) => {
+      const runs = chat.ready.map((n) => run(n, chat.tasks[n])).filter((r) => !skip?.has(r.task_id));
+      return runs.length ? { runs: runs.slice(0, MAX_RESULTS), since: {} } : null;
+    },
     waiting: () => chat.ready.length,
     writable: () => chat.writable,
     draft: (batch, signal) =>
       new Promise<Commit>((resolve) => {
         const commit: Commit = (still) => {
           chat.committed.push(still.runs.map((r) => r.run_id));
-          if (!chat.records) return [];
-          chat.ready = chat.ready.filter((n) => !still.runs.some((r) => r.run_id === `cse_${n}`));
-          return still.runs;
+          const done = chat.records && !chat.blocked ? still.runs.filter((r) => !chat.broken.has(r.task_id)) : [];
+          chat.ready = chat.ready.filter((n) => !done.some((r) => r.run_id === `cse_${n}`));
+          return { done, stop: chat.blocked };
         };
         const end = () => resolve(commit);
         chat.drafts.push({ batch, signal, end });
@@ -159,6 +169,68 @@ describe('ResultsRecorder', () => {
     }
   });
 
+  it('says the results are not recorded when runs wait and it cannot be kept', async () => {
+    const { chat, recorder } = make();
+    chat.writable = false;
+    await expect(recorder.now()).resolves.toBe(false);
+    expect([recorder.state(), chat.drafts.length]).toEqual([{ count: 1, busy: false }, 0]);
+    chat.writable = true;
+    const again = recorder.now();
+    await tick();
+    await expect(again).resolves.toBe(true);
+    expect([recorder.state().count, chat.lines]).toEqual([0, [['cse_1']]]);
+  });
+
+  it('stays failed when a later batch is recorded, and clears at an attempt with nothing left', async () => {
+    const { chat, recorder } = make();
+    // Ten runs of the broken task fill the first batch; the other task comes in the next one, and is recorded.
+    chat.ready = Array.from({ length: 11 }, (_, i) => i + 1);
+    chat.tasks = { 11: 'trig_b' };
+    chat.broken.add('trig_a');
+    recorder.trigger();
+    await tick();
+    expect(chat.lines).toEqual([['cse_11']]);
+    expect(recorder.state()).toEqual({ count: 10, busy: false });
+    chat.ready = [];
+    recorder.trigger();
+    await tick(INBOX_SETTLE_MS);
+    chat.ready = [3];
+    expect(recorder.state().count).toBe(0);
+  });
+
+  it('goes on with the other tasks when ten runs of one can never be recorded', async () => {
+    const { chat, recorder } = make();
+    chat.ready = Array.from({ length: 12 }, (_, i) => i + 1);
+    chat.tasks = { 11: 'trig_b', 12: 'trig_c' };
+    chat.broken.add('trig_a');
+    recorder.trigger();
+    await tick();
+    expect(chat.drafts.map((d) => [...new Set(d.batch.runs.map((r) => r.task_id))])).toEqual([['trig_a'], ['trig_b', 'trig_c']]);
+    expect(chat.lines).toEqual([['cse_11', 'cse_12']]);
+    expect(recorder.state()).toEqual({ count: 10, busy: false });
+    // The next attempt leaves nothing out.
+    chat.broken.clear();
+    const again = recorder.now();
+    await tick();
+    await expect(again).resolves.toBe(true);
+  });
+
+  it('starts one process only when it fails, and records everything once when tried again after', async () => {
+    const { chat, recorder } = make();
+    chat.ready = Array.from({ length: 12 }, (_, i) => i + 1);
+    chat.tasks = { 11: 'trig_b', 12: 'trig_c' };
+    chat.blocked = true;
+    recorder.trigger();
+    await tick(INBOX_SETTLE_MS);
+    expect([chat.drafts.length, chat.lines.length, recorder.state().count]).toEqual([1, 0, 12]);
+    chat.blocked = false;
+    const again = recorder.now();
+    await tick();
+    await expect(again).resolves.toBe(true);
+    expect(chat.lines.flat()).toEqual(Array.from({ length: 12 }, (_, i) => `cse_${i + 1}`));
+    expect(recorder.state()).toEqual({ count: 0, busy: false });
+  });
+
   it('stops the process on dispose and writes nothing after', async () => {
     const { chat, recorder } = make();
     chat.held = true;
@@ -187,7 +259,7 @@ describe('the chat of the chief of staff', () => {
       draft: () =>
         Promise.resolve((still) => {
           ready = batchOf();
-          return still.runs;
+          return { done: still.runs, stop: false };
         }),
     };
     const spawned = vi.fn();
