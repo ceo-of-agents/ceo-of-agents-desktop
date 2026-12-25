@@ -24,8 +24,8 @@ describe('usageView', () => {
   it('one chip per window with its level, reset times in the rows', () => {
     const v = usageView(usage, now);
     expect(v.chips).toEqual([
-      { key: 'five_hour', text: 'Session 13%, 5 h', level: 'ok' },
-      { key: 'seven_day', text: 'Week 89%, 47 h', level: 'warn' },
+      { key: 'five_hour', text: 'Session 13%, 5 h', shortText: 'Session 13%', level: 'ok' },
+      { key: 'seven_day', text: 'Week 89%, 47 h', shortText: 'Week 89%', level: 'warn' },
       // unknown reset time: no countdown
       { key: 'seven_day_opus', text: 'Opus 100%', level: 'full' },
     ]);
@@ -64,6 +64,11 @@ describe('usageView', () => {
     expect(v.rows[0]).toBe(`5-hour window: 13% used, resets at ${resetTime(u.windows[0].resetsAt, now)} (in 2 h 5 min)`);
     expect(v.rows[2]).toBe('Weekly Sonnet limit: 20% used, resets at an unknown time');
     expect(v.aria).toBe(`Plan usage: ${v.rows.slice(0, 3).join('; ')}`);
+  });
+  it('a chip with a countdown also has a short text without it, for a narrow top bar', () => {
+    expect(usageView(usage, now).chips.map((c) => c.shortText)).toEqual(['Session 13%', 'Week 89%', undefined]);
+    // a passed reset and an unknown one have no countdown to drop
+    expect(usageView(usage, new Date(2026, 10, 18, 15, 30)).chips[0].shortText).toBeUndefined();
   });
   it('says when a refresh runs', () => {
     expect(usageView(usage, now, true).rows.at(-1)).toBe('Refreshing…');

@@ -123,6 +123,11 @@ export interface OrgManagerDeps {
   scheduledCreateEnabled?: boolean;
 }
 
+/** `org.status: closed` in the hq's org.yaml. */
+const isClosed = (hq: string): boolean => {
+  const f = readOrgFacts(hq);
+  return f.ok && f.facts.closed;
+};
 /** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
 const backfillModeOf = (m: unknown): BackfillMode => (m === 'redo' || m === 'lines' ? m : 'find');
 
@@ -356,7 +361,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -1028,10 +1033,6 @@ export class OrgManager {
 
   getScheduledStored(orgId: OrgId): ScheduledViewData {
     return this.scheduledFor(orgId).stored(orgId);
-  }
-
-  getScheduledCounts(orgId: OrgId): Record<string, number> {
-    return this.scheduledFor(orgId).counts(orgId);
   }
 
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult> {

@@ -156,11 +156,12 @@ export const writtenSince = (ms: number) => (_name: string, mtimeMs: number): bo
 
 const NOTE_HEAD_BYTES = 8192;
 
-/** The first 8 KB of a file as text, null when it cannot be read. */
+/** The first 8 KB of a file as text, null when it cannot be read (a link included). */
 export function readHead(file: string): string | null {
   let fd: number | null = null;
   try {
-    fd = fs.openSync(file, 'r');
+    // Callers have checked for a regular file: a link or a FIFO swapped in since must not be followed or hang the app.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
     const buf = Buffer.alloc(NOTE_HEAD_BYTES);
     const n = fs.readSync(fd, buf, 0, NOTE_HEAD_BYTES, 0);
     return buf.subarray(0, n).toString('utf8');
@@ -212,11 +213,32 @@ export function findInboxNote(hqPath: string, owner: NoteOwner, isCandidate: (na
   return best ? `inbox/${best.name}` : null;
 }
 
-/** A short title: the first line of "## Ask or finding", else the first heading, else the file name. */
-export function noteTitle(note: string, notePath: string): string {
-  const body = note.replace(/^---\n[\s\S]*?\n---\n?/, '');
+/** The title a note states: its `title` field, else the first line of "## Ask or finding", else its first heading; null when it has none. */
+export function noteOwnTitle(note: string): string | null {
+  const text = note.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const field = frontmatterValue(text, 'title');
+  // A YAML block marker is not a title.
+  if (field !== null && !/^[>|][-+]?$/.test(field)) return field;
+  const body = text.replace(/^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/, '');
   const ask = body.match(/^## Ask or finding\s*\n+([^\n]+)/m);
   const heading = body.match(/^#{1,3} (.+)$/m);
-  const raw = (ask?.[1] ?? heading?.[1] ?? path.basename(notePath, '.md')).trim();
+  return (ask?.[1] ?? heading?.[1])?.trim() || null;
+}
+
+/** A short title: what the note states (`noteOwnTitle`), else the file name. */
+export function noteTitle(note: string, notePath: string): string {
+  const raw = noteOwnTitle(note) ?? path.basename(notePath, '.md').trim();
   return raw.length > 100 ? raw.slice(0, 97) + '...' : raw;
+}
+
+/** The day a note was set aside (`held_since`, else `date`) as YYYY-MM-DD; null when neither is a real date. */
+export function noteSince(note: string): string | null {
+  for (const key of ['held_since', 'date']) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T\s])/.exec(frontmatterValue(note, key) ?? '');
+    if (!m) continue;
+    const day = `${m[1]}-${m[2]}-${m[3]}`;
+    const d = new Date(`${day}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime()) && d.toISOString().startsWith(day)) return day;
+  }
+  return null;
 }

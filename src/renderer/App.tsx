@@ -906,6 +906,7 @@ export function App() {
         onOpenScheduled={(task) => openScheduled(orgId, { task })}
         onScheduledDeleted={(task) => setScheduledDeleted((d) => ({ ...d, [orgId]: task }))}
         onChat={(agent) => void chat(agent)}
+        onOpenSchedule={scheduledOn ? (owner) => openScheduled(orgId, { owner }) : undefined}
         onOpenChart={() => setMainViews((v) => showView(v, orgId, 'chart'))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
         held={heldDepartments}
@@ -956,7 +957,7 @@ export function App() {
           />
         ) : mainView === 'chart' ? (
           <OrgChartView
-            scheduledFor={scheduledOn ? { orgId, onOpen: (owner) => openScheduled(orgId, { owner }) } : undefined}
+            scheduledFor={scheduledOn ? { orgId, problems: view?.scheduledProblems ?? [], onOpen: (owner) => openScheduled(orgId, { owner }), onOpenTask: (owner, task) => openScheduled(orgId, { owner, task }) } : undefined}
             onBack={() => {
               setMainViews((v) => closeView(v, orgId));
               focusStrip();
@@ -1058,6 +1059,7 @@ export function App() {
           rightPanelOpen={!panelHidden}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
+          closed={!!view?.closed}
         />
         </ItemCodeContext.Provider>
         )}

@@ -93,7 +93,7 @@ const ask = async () => {
 };
 const draw = () => {
   const th = thread();
-  view.render(createElement(InboxBanner, { notes: th?.inbox ?? [], held: th?.inboxHeld ?? 0, cosName: 'Ada', disabled: false, busy: !!th?.busy, onAsk: ask }));
+  view.render(createElement(InboxBanner, { notes: th?.inbox ?? [], cosName: 'Ada', disabled: false, busy: !!th?.busy, onAsk: ask }));
 };
 const redraw = () => act(() => draw());
 const button = () => {
@@ -505,15 +505,16 @@ describe('inbox banner: restart, other sources, leftovers, failures', () => {
     expectShown('after the failed start');
   });
 
-  it('notes on hold: the quiet label stays, busy or not, with no button', async () => {
+  it('notes on hold: no banner, and the list stays with the state, busy or not', async () => {
     note(NOTE_A, 'engineering', 'hold: true\n');
     cosEnv = { FAKE_GATE: flag('turn') };
     start();
-    expect(host.textContent).toBe('1 handoff note on hold');
+    expect(host.textContent).toBe('');
+    expect(thread().inboxHeld).toHaveLength(1);
     org.send('cos', 'work');
     await waitFor(() => sent().length === 1);
     expectHidden('during the turn');
-    expect(host.textContent).toBe('1 handoff note on hold');
+    expect(thread().inboxHeld).toHaveLength(1);
     release('turn');
   });
 });

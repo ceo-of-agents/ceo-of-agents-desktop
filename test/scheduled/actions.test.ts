@@ -515,14 +515,14 @@ describe('the problem cards beside the app’s own actions', () => {
 });
 
 describe('delete', () => {
-  it('turns off, reads back and takes the task off the list, the counts and the others', async () => {
+  it('turns off, reads back and takes the task off the list and the others', async () => {
     const service = await added(task('a'));
     expect(await service.remove('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: true, running: false });
     expect(actions()).toEqual(['get', 'update', 'get']);
     expect(recordText('a')).toContain('status: removed');
     const view = await service.openSection('ACME', { force: true });
     expect([view.own, view.others]).toEqual([[], []]);
-    expect({ ...service.counts('ACME') }).toEqual({});
+    expect(service.stored('ACME').own).toEqual([]);
   });
 
   it('sends no update for a task already off, and takes one not found as deleted', async () => {
@@ -550,7 +550,6 @@ describe('delete', () => {
     try {
       expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: true, recordSaved: false });
       expect(service.stored('ACME').own).toEqual([]);
-      expect({ ...service.counts('ACME') }).toEqual({});
     } finally {
       fs.chmodSync(path.dirname(record('a')), 0o700);
     }

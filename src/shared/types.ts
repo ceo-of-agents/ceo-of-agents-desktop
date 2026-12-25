@@ -150,6 +150,8 @@ export interface OrgView {
   codePrefix: string;
   /** org.yaml cannot be read and no earlier good read is known (the panel says so; the chart shows the error plate). While an earlier good read is known, `departments` is that one, as in the chart. */
   orgUnreadable?: boolean;
+  /** `org.status: closed` in org.yaml. */
+  closed?: boolean;
   /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
   scheduledProblems: ScheduledProblem[];
 }
@@ -366,6 +368,8 @@ export interface ThreadEntry {
   departmentId?: string;
   /** User entries sent with `resumeChapter`: the chapter the message continues. The entry's text is only what the user typed; the chief of staff got the resume message (`resumeWireText`). */
   resumeOf?: ResumeOf;
+  /** User entries that ask about a note set aside (`askHeldNote`): its id. The entry's text is only the question, so "Try again" asks through the same path. */
+  heldNote?: string;
   /** User entries that quote another message: the quote shows above the text; Claude Code got both (`quotedWireText`, `resumeWireText`). Absent on older logs. */
   quote?: MessageQuote;
 }
@@ -441,9 +445,27 @@ export interface ThreadState {
    * not owned by an open or handing-over chat, while the chief of staff is idle (see `main/org/inbox-offer.ts`).
    */
   inbox?: InboxPendingNote[];
-  /** How many notes in inbox/ are on hold (`hold: true`): they are not in `inbox` and do not call for the chief of staff. */
-  inboxHeld?: number;
+  /** The notes in inbox/ on hold (`hold: true`), oldest first (CoS thread only): not in `inbox`, they do not call for the chief of staff. */
+  inboxHeld?: HeldNoteInfo[];
 }
+
+/** A note set aside, as listed. Its text is read with `readHeldNote`. */
+export interface HeldNoteInfo {
+  /** Opaque: never a path. */
+  id: string;
+  /** What the note states as its title; null when it has none. */
+  title: string | null;
+  /** "Persona (Role)" for a department of the org, else the note's `from`; null when unknown. */
+  from: string | null;
+  /** YYYY-MM-DD the note states (`held_since`, else `date`); null when neither. */
+  since: string | null;
+}
+
+/** The text of a note set aside, without its frontmatter. `cut`: only the first part of a long note. `gone`: no longer on hold. */
+export type HeldNoteText = { kind: 'ready'; text: string; cut?: boolean } | { kind: 'empty' } | { kind: 'unreadable' } | { kind: 'gone' };
+
+/** Whether the question about a note set aside was sent. */
+export type HeldNoteAskResult = { ok: true } | { ok: false; reason: 'gone' | 'closed' | 'blocked' };
 
 /** One unprocessed handoff note in inbox/: its path relative to the hq and the department it is from (persona when known, else its `from`; null when unknown). */
 export interface InboxPendingNote {
@@ -1066,6 +1088,10 @@ export interface CoaApi {
    * with none left (or other work going) nothing is sent and nothing appears in the chat.
    */
   askInbox(orgId: OrgId): Promise<void>;
+  /** The text of a note set aside, by the id in `ThreadState.inboxHeld`. Read only; the main process finds the file among the notes on hold now. */
+  readHeldNote(orgId: OrgId, id: string): Promise<HeldNoteText>;
+  /** Asks the chief of staff where a note set aside stands: sent like a typed message, the thread shows only the question. */
+  askHeldNote(orgId: OrgId, id: string): Promise<HeldNoteAskResult>;
   /** An image of a thread entry as a `data:` URL, or null when the id is not valid or the file is gone. */
   getImage(orgId: OrgId, id: string): Promise<string | null>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
@@ -1220,8 +1246,6 @@ export interface CoaApi {
   getScheduled(orgId: OrgId, force?: boolean): Promise<ScheduledViewData>;
   /** The same data from what the app already holds and the org's record: starts no process. */
   getScheduledStored(orgId: OrgId): Promise<ScheduledViewData>;
-  /** Tasks that are on or paused per role id, from the org's record only. */
-  getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
   /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
   /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */

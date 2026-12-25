@@ -456,7 +456,7 @@ export function reducer(s: AppState, a: Action): AppState {
         handoffsWaiting: a.state.handoffsWaiting,
         handoffTabs: a.state.handoffTabs,
         // Only the chief of staff's state carries them.
-        ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? 0 } : {}),
+        ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? [] } : {}),
         activity: a.state.activity ?? null,
         reportPending: !!a.state.reportPending,
         ticks: nextTicks(old.ticks, a.state.messageStates),

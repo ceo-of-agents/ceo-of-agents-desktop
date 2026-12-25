@@ -2,22 +2,10 @@
 
 import { defaultUrlTransform } from 'react-markdown';
 import { parseChapterHref } from '../shared/chapters';
+import { escapeRe, findItemCodes, type CodeMatch } from '../shared/item-codes';
 import type { WaitingItem } from '../shared/types';
 
-export interface CodeMatch {
-  start: number;
-  end: number;
-  code: string;
-}
-
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-/** The pending-item codes of the org with this prefix in `text`: exact prefix, case-sensitive, not glued to a letter, digit, `_` or `-` before it, nor to a letter, digit or `_` after it, nor followed by `-` and a letter or digit (a trailing hyphen or dash is fine). */
-export function findItemCodes(text: string, prefix: string): CodeMatch[] {
-  if (!prefix || !text.includes(prefix)) return [];
-  const re = new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(prefix)}-[ADT]\\d+(?![A-Za-z0-9_]|-[A-Za-z0-9])`, 'g');
-  return Array.from(text.matchAll(re), (m) => ({ start: m.index, end: m.index + m[0].length, code: m[0] }));
-}
+export { findItemCodes, type CodeMatch };
 
 /** A node of the Markdown tree (mdast), as far as this transform needs it. */
 interface MdNode {

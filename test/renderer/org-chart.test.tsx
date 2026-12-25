@@ -36,7 +36,9 @@ describe('OrgChart', () => {
   });
 
   it('the accessible name carries the scheduled line a node shows, with no description beside it', () => {
-    const h = html({ scheduled: { counts: { engineering: 2 }, onOpen: noop } });
+    const own = ['a', 'b'].map((id) => ({ id, name: `Task ${id}`, owner: 'engineering', readAt: null, when: 'daily' }));
+    const data = { account: null, own, others: null, readAt: null, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false } };
+    const h = html({ scheduled: { data, problems: [], onOpen: noop, onOpenTask: noop } });
     expect(h).toContain('aria-label="Max, Engineering, Opus, Working, 2 scheduled. Helpers: reader, worker, Sonnet."');
     expect(h).not.toMatch(/role="treeitem"[^>]*aria-description/);
   });
@@ -152,8 +154,8 @@ describe('skills the chief of staff also uses', () => {
     expect(h).toContain(`aria-description="${legend}"`);
     expect(h).not.toContain('ds-org-pill__badge');
     expect(h).not.toContain(`<span>${legend}</span>`);
-    expect(h).toContain('data-skills-for="engineering"');
-    expect(h).toContain('aria-label="2 skills for Max. Open skills."');
+    expect(h).toContain('aria-label="Skills: Max"');
+    expect(h).toMatch(/aria-label="Max, Engineering, Opus, Working, 2 skills\./);
   });
 
   it('no note with skills hidden, or when the chief of staff uses no skill', () => {

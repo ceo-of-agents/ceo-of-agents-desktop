@@ -4,6 +4,7 @@ import { useRef, useState, type ComponentProps, type MutableRefObject, type Reac
 import { Banner, LinkButton, type ScheduledArea } from '@ceo-of-agents/design-system';
 import type { ScheduledOwnTask, ScheduledViewData } from '../shared/scheduled';
 import type { ScheduledLateCreation } from '../shared/scheduled-plan';
+import { COS_ROLE } from '../shared/skills';
 import { t, type StringKey } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
@@ -34,6 +35,8 @@ interface Options {
   data: ScheduledViewData | null;
   /** The view shows tasks, or that there are none. */
   shown: 'list' | 'empty' | 'failed' | null;
+  /** The list is filtered by someone with no task: the empty state is theirs, and "New" is only there, set to them. */
+  ownerEmpty?: { id: string; name: string };
   alive: MutableRefObject<boolean>;
   say(text: string): void;
   onOpenClaude(): void;
@@ -44,19 +47,20 @@ interface Options {
 
 type Area = ComponentProps<typeof ScheduledArea>;
 
-export function useSectionCreate({ create, orgId, cosName, chart, data, shown, alive, say, onOpenClaude, readStored, onGone }: Options) {
+export function useSectionCreate({ create, orgId, cosName, chart, data, shown, ownerEmpty, alive, say, onOpenClaude, readStored, onGone }: Options) {
   const reading = useRef(false);
   const plans = create?.plans;
   const offered = !!create && !!shown && !!data?.canAdd;
   const showing = !!plans?.sectionOpen(orgId);
   const entries = plans?.entries(orgId, 'section') ?? [];
 
-  const menu = () => ({
+  /** With `owner`, the form opens with them chosen and the phrase names them; the chat stays the chief of staff's, who prepares tasks. */
+  const menu = (owner?: { id: string; name: string }) => ({
     label: t('scheduled.new.action'),
     menuLabel: t('scheduled.new.menu'),
     items: [
-      { id: 'ask', label: t('scheduled.new.ask'), description: t('scheduled.new.askHint', { cosName }), onSelect: () => create!.onAsk(t('scheduled.new.phrase')) },
-      { id: 'form', label: t('scheduled.new.form'), description: t('scheduled.new.formHint'), onSelect: () => plans!.openNew(orgId) },
+      { id: 'ask', label: t('scheduled.new.ask'), description: t('scheduled.new.askHint', { cosName }), onSelect: () => create!.onAsk(owner && owner.id !== COS_ROLE ? t('scheduled.new.phraseFor', { owner: owner.name }) : t('scheduled.new.phrase')) },
+      { id: 'form', label: t('scheduled.new.form'), description: t('scheduled.new.formHint'), onSelect: () => (owner ? plans!.openWith(orgId, { ...blankForm(), owner: owner.id }) : plans!.openNew(orgId)) },
     ],
   });
 
@@ -66,9 +70,9 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
       id: x.id,
       label: t(x.label),
       description: t(x.what),
-      onClick: () => plans!.openWith(orgId, { ...blankForm(), name: t(x.label), what: t(x.what) }),
+      onClick: () => plans!.openWith(orgId, { ...blankForm(), name: t(x.label), what: t(x.what), ...(ownerEmpty ? { owner: ownerEmpty.id } : {}) }),
     }));
-    return { title, body: t('scheduled.empty.body'), action: menu(), ...(examples.length ? { examples } : {}) };
+    return { title, body: t('scheduled.empty.body'), action: menu(ownerEmpty), ...(examples.length ? { examples } : {}) };
   };
 
   /** The form opens filled from the task; what the app cannot read of it is left empty. */
@@ -138,7 +142,7 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, a
     showing,
     back,
     detail,
-    newMenu: offered && shown !== 'empty' ? menu() : undefined,
+    newMenu: offered && shown !== 'empty' && !ownerEmpty ? menu() : undefined,
     empty,
     againFor,
     hasNotices: !!pending || late.length > 0,

@@ -51,6 +51,8 @@ interface Props {
   onAnswer(code: string | null, text?: string): void;
   /** Starts a chat with the department, or focuses its open one. */
   onChat(agent: string): void;
+  /** The clock of a department row: the Scheduled section filtered by it. Absent while the section is off. */
+  onOpenSchedule?(departmentId: string): void;
   /** Opens the department's Skills panel. */
   onOpenSkills?(departmentId: string): void;
   /** Opens the Org chart view (in place of the thread). */
@@ -211,7 +213,9 @@ interface DepartmentRowsProps {
   cosName: string;
   canOpenSkills: boolean;
   canOpenLook: boolean;
+  canOpenSchedule: boolean;
   onChat(agent: string): void;
+  onOpenSchedule(departmentId: string): void;
   onOpenSkills(departmentId: string): void;
   onOpenLook(departmentId: string): void;
   onOpenDispatch?(d: Dispatch): void;
@@ -230,7 +234,7 @@ const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
  * shows rows present at mount without an entrance, so none enters, leaves or glides one by one); within an org, a longer or
  * shorter list adds or removes rows at the end.
  */
-const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, onChat, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
+const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, canOpenSchedule, onChat, onOpenSchedule, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
   return (
     <DepartmentList label={t('departments.title')}>
       {departments.flatMap((d, i) => {
@@ -244,13 +248,14 @@ const DepartmentRows = memo(function DepartmentRows({ departments, avatars, work
             avatar={avatars[d.id]}
             working={working.includes(d.id)}
             workingLabel={t('departments.running')}
+            scheduleLabel={canOpenSchedule ? t('departments.scheduled', { name: persona }) : undefined}
+            onSchedule={canOpenSchedule ? () => onOpenSchedule(d.id) : undefined}
             skillsLabel={canOpenSkills ? t('skills.panel.sidePanel', { name: persona }) : undefined}
             onLookClick={canOpenLook ? () => onOpenLook(d.id) : undefined}
             lookLabel={t('thread.avatar.openLook', { name: persona })}
             onSkills={canOpenSkills ? () => onOpenSkills(d.id) : undefined}
-            chatLabel={t('departments.chat')}
+            chatLabel={t('departments.chatWith', { name: persona })}
             onChat={() => onChat(d.agent)}
-            actionsAlwaysVisible
           />
         );
         return lines.length === 0
@@ -259,9 +264,9 @@ const DepartmentRows = memo(function DepartmentRows({ departments, avatars, work
       })}
     </DepartmentList>
   );
-}, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.onOpenDispatch === b.onOpenDispatch);
+}, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.canOpenSchedule === b.canOpenSchedule && a.onOpenDispatch === b.onOpenDispatch);
 
-function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSchedule, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSchedule' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
   const { open, toggle } = useContext(PanelContext);
   const { openLook } = useLooksContext();
   // `shown` is held by App across an org switch (see side-departments.ts): the previous org's rows stay until the next org's are all resolved.
@@ -274,10 +279,11 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
   if (!sameAvatars(kept.current, avatarsNow)) kept.current = avatarsNow;
   const avatars = kept.current;
   // Callbacks that never change identity, so the memoised rows are not rebuilt by them.
-  const latest = useRef({ onChat, onOpenSkills, openLook, onOpenDispatch });
-  latest.current = { onChat, onOpenSkills, openLook, onOpenDispatch };
+  const latest = useRef({ onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch });
+  latest.current = { onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch };
   const stable = useRef({
     chat: (agent: string) => latest.current.onChat(agent),
+    schedule: (id: string) => latest.current.onOpenSchedule?.(id),
     skills: (id: string) => latest.current.onOpenSkills?.(id),
     look: (id: string) => latest.current.openLook?.({ kind: 'department', id }),
     dispatch: (d: Dispatch) => latest.current.onOpenDispatch?.(d),
@@ -306,7 +312,9 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
         cosName={cosName}
         canOpenSkills={!!onOpenSkills}
         canOpenLook={!!openLook}
+        canOpenSchedule={!!onOpenSchedule}
         onChat={stable.chat}
+        onOpenSchedule={stable.schedule}
         onOpenSkills={stable.skills}
         onOpenLook={stable.look}
         onOpenDispatch={stable.dispatch}
@@ -403,6 +411,7 @@ export function SidePanel(p: Props) {
           dispatches={p.dispatches}
           cosName={p.cosName}
           onChat={p.onChat}
+          onOpenSchedule={p.onOpenSchedule}
           onOpenSkills={p.onOpenSkills}
           onOpenChart={p.onOpenChart}
           onOpenDispatch={p.onOpenDispatch}

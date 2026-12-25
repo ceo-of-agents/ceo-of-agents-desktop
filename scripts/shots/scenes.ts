@@ -12,6 +12,7 @@ import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
+  HeldNoteText,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -141,11 +142,8 @@ export interface SceneState {
   scheduledAdd?: Record<OrgId, ScheduledAddRead>;
   /** `getScheduledOrgAccess`, per org; none: off. */
   scheduledOrgAccess?: Record<OrgId, ScheduledOrgAccess>;
-  /** `getScheduledCounts`, per org; none: no tasks. */
   /** What the actions on a scheduled task answer; a missing one succeeds. */
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
-  /** `getScheduledCounts`, per org; none: no tasks. */
-  scheduledCounts?: Record<OrgId, Record<string, number>>;
   /** What `planScheduledTask` and `createScheduledTask` answer (none: the answer of creating switched off), the connectors offered, the trial known and what trying gives. */
   scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult; connectors?: ScheduledConnectors; trial?: TrialState; tried?: TrialState };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
@@ -170,6 +168,8 @@ export interface SceneState {
   chapters?: ChaptersInfo;
   /** The decision record `readDecision` returns (shots of the record dialog). */
   decisionRecord?: DecisionRecord;
+  /** The texts of the notes set aside, by id (`readHeldNote`). */
+  heldNotes?: Record<string, HeldNoteText>;
   /** A picture (data: URL) returned for every look picture (hand-test shots). */
   lookPictureUrl?: string;
   /** `getLooks(orgId)` per org (the CEO's picture set in another org); none: null. */
@@ -857,6 +857,34 @@ export function buildScenes(): Scene[] {
     ),
     steps: [{ waitFor: '.msg-images.grid img' }, { wait: 300 }],
   });
+
+  // Sent attachments beside their text: the right edges of the attachments, the bubble and the column (`-edges.json`).
+  {
+    const id = (c: string): string => c.repeat(64);
+    const img = (c: string) => ({ id: id(c), mediaType: 'image/png' as const });
+    const png = (w: number, h: number, rgb: [number, number, number]): string => `data:image/png;base64,${pngBase64(w, h, rgb)}`;
+    const long = 'This is the welcome screen as it stands today. Please look at the spacing between the heading and the button, at the contrast of the second line, and at how the picture sits next to the text on a narrow window. Then tell me what you would change first.';
+    const edges = `(() => { const r = (e) => e ? Math.round(e.getBoundingClientRect().right * 10) / 10 : null; return { window: window.innerWidth, sidePanel: document.querySelector('.side-panel')?.getBoundingClientRect().width ?? 0, messages: [...document.querySelectorAll('.ds-chat-message--you')].map((m) => ({ text: (m.querySelector('.ds-chat-message__bubble')?.textContent ?? '').slice(0, 40), column: r(m.querySelector('.ds-chat-message__col')), bubble: r(m.querySelector('.ds-chat-message__bubble')), quote: r(m.querySelector('.ds-reply-quotes')), attachments: [...m.querySelectorAll('.ds-attachment-list')].map((l) => ({ list: r(l), rightmostItem: Math.max(...[...l.querySelectorAll('.ds-image-attachment, .ds-attachment')].map(r)) })) })) }; })()`;
+    scenes.push({
+      name: 'thread-sent-images',
+      height: 1900,
+      state: base(
+        cosThread({
+          entries: [
+            entry('s1', 'user', 'One picture, short text.', 9 * MIN, { images: [img('a')] }),
+            entry('s2', 'user', 'Several pictures to compare.', 8 * MIN, { images: [img('a'), img('b'), img('c')] }),
+            entry('s3', 'user', 'The brief, as a file.', 7 * MIN, { files: [{ id: id('f'), name: 'launch-brief.pdf', size: 48_000, kind: 'pdf' }] }),
+            entry('s4', 'user', '', 6 * MIN, { images: [img('b')] }),
+            entry('s5', 'user', long, 5 * MIN, { images: [img('a')] }),
+            entry('s6', 'assistant', 'The heading is one step too large. The rest follows the grid.', 4 * MIN),
+            entry('s7', 'user', 'Like this one?', 3 * MIN, { images: [img('c')], quote: { entryId: 's6', author: 'Ada', time: ago(4 * MIN), text: 'The heading is one step too large.' } }),
+          ],
+        }),
+        { images: { [id('a')]: png(320, 200, [52, 211, 153]), [id('b')]: png(240, 320, [167, 139, 250]), [id('c')]: png(300, 300, [56, 189, 248]) } },
+      ),
+      steps: [{ waitFor: '.ds-image-attachment--message img' }, { wait: 800 }, { measure: { as: 'edges', script: edges } }],
+    });
+  }
 
   scenes.push({
     name: 'thread-handoff',
@@ -2593,6 +2621,16 @@ export function buildScenes(): Scene[] {
       state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments, waiting: waitingFull.slice(0, 2) }),
       steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: '.ds-org-pill' }, { wait: 500 }],
     });
+    // With tasks too: shown with the skills hidden (and the warning line), gone while the skills are shown.
+    const task = { id: 't', name: 'Weekly numbers', owner: 'engineering', readAt: null, when: 'Every Monday at 09:00' };
+    const scheduled: ScheduledViewData = { account: null, own: [task, { ...task, id: 'u', name: 'Morning brief', owner: 'cos' }], others: null, readAt: null, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false } };
+    for (const show of [false, true]) {
+      scenes.push({
+        name: `org-chart-tasks-skills-${show ? 'shown' : 'hidden'}`,
+        state: base(cosThread({ entries: finishedTurn }), { skills: { ...own, orgs: { [ORG]: withSkills } }, settings: { ...settingsBase, chartShowSkills: show }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } }, scheduled: { [ORG]: scheduled } }, { departments, waiting: waitingFull.slice(0, 2) }),
+        steps: [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { waitFor: show ? '.ds-org-pill' : '.ds-org-task' }, { wait: 700 }],
+      });
+    }
   }
 
   // The role skills panel with about 30 available skills (generic names): the dialog must fit the window and scroll inside.
@@ -3265,6 +3303,31 @@ export function buildScenes(): Scene[] {
   scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
   scenes.push(...createScenes(chartOf([max, lena]), noLive));
 
+  // ---- notes set aside: the line above the message box and its dialog ----
+  {
+    const set = [
+      { id: 'n1', title: 'The price page still shows last year\u2019s plan', from: 'Max (Engineering)', since: '2026-10-28' },
+      { id: 'n2', title: 'Welcome email: a shorter first line', from: 'Lena (Marketing)', since: '2026-11-04' },
+      { id: 'n3', title: 'Backups are not checked after they are made', from: 'Max (Engineering)', since: null },
+    ];
+    const text = '## Ask or finding\n\nThe price page lists the old plan.\n\n## Where it stands\n\n- The new copy is written.\n- It waits for the next release.\n\nNothing is needed from you today.';
+    const held = (name: string, count: number, steps: Step[], waiting = false): Scene => ({
+      name,
+      state: {
+        ...base(cosThread({ entries: finishedTurn, inboxHeld: set.slice(0, count), ...(waiting ? { inbox: [{ path: 'inbox/2026-11-10-max-checklist.md', name: 'Max', stamp: '1-1' }] } : {}) })),
+        heldNotes: Object.fromEntries(set.map((n) => [n.id, { kind: 'ready' as const, text }])),
+      },
+      steps,
+    });
+    const openLine: Step[] = [{ click: { selector: '.ds-inbox-held button' } }, { waitFor: '.ds-held-notes' }, { wait: 600 }];
+    scenes.push(
+      held('held-line', 1, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }]),
+      held('held-line-waiting', 3, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }], true),
+      held('held-dialog-one', 1, [...openLine, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 300 }]),
+      held('held-dialog-three', 3, [...openLine, { click: { selector: '.ds-held-notes__row > summary', index: 0 } }, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 600 }]),
+    );
+  }
+
   return scenes;
 }
 
@@ -3456,7 +3519,43 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     warned('run2-detail-failed', { runUrl: 'https://claude.ai/code/session_sample', action: 'run' }, { lastRun: run(10, 8, 'failed') }),
     warned('run2-detail-paused', { kind: 'paused', action: 'resume' }, { enabled: false, nextRun: undefined, pausedOnClaude: true }),
   ].flatMap((s) => [s, { ...s, name: `${s.name}-960`, width: 960 }]);
+  // The tasks under the nodes and the three icons: the chief of staff with three, one department with more (one failed, one to check), one with none.
+  const chartData = data({
+    own: [
+      own('a', 'Decisions from the channel', { owner: 'cos', lastRun: run(10, 8) }),
+      own('b', 'Morning brief', { owner: 'cos', cron: '0 8 * * *', nextRun: at(11, 8) }),
+      own('c', 'Verifica delle segnalazioni ancora senza risposta del gruppo operativo', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: undefined, readAt: null, when: 'Every 3 hours on weekdays, from 09:00 to 21:00' }),
+      own('d', 'Weekly numbers', { cron: '0 9 * * 1', nextRun: at(15, 9), lastRun: run(8, 9, 'failed') }),
+      own('e', 'Late items on the board', { cron: '0 */3 * * *', nextRun: at(10, 15), lastRun: { ...run(10, 9), report: { word: 'check', held: { kind: 'unread' } } } }),
+      own('f', 'Send the agenda', { cron: undefined, once: at(11, 17), nextRun: at(11, 17) }),
+      own('g', 'Release notes draft', {}),
+      own('h', 'Open pull requests', { cron: '30 17 * * *', nextRun: at(10, 17, 30) }),
+    ],
+  });
+  const chartProblems = [problem('d', 'failed', 'Weekly numbers', 'engineering')];
+  const openChartStep: Step[] = [{ click: { selector: sel.chartToggle } }, { waitFor: '.ds-org-node' }, { wait: 700 }];
+  const fits: Step = { measure: { as: 'fits', script: `(() => { const v = document.querySelector('.ds-org-chart'); const tops = [...document.querySelectorAll('.ds-org-node[data-node-id]')].map((n) => [n.dataset.nodeId, Math.round(n.getBoundingClientRect().left), Math.round(n.getBoundingClientRect().top)]); return { sideways: [document.documentElement, v].map((e) => e.scrollWidth - e.clientWidth), nodes: tops }; })()` } };
+  const chartScene = (name: string, scheduled: ScheduledViewData, steps: Step[] = [], problems: ScheduledProblem[] = chartProblems, height = 900): Scene => ({
+    name,
+    now,
+    height,
+    state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: scheduled } }, { departments, waiting: waitingFull.slice(0, 1), scheduledProblems: problems }),
+    steps: [...openChartStep, ...steps, fits],
+  });
+  const chartScenes: Scene[] = [
+    chartScene('scheduled-chart-tasks', chartData),
+    chartScene('scheduled-chart-tasks-hover', chartData, [{ hover: { selector: '.ds-org-task', text: 'Weekly numbers' } }, { wait: 900 }]),
+    chartScene('scheduled-chart-none', data({ own: [] }), [], []),
+    chartScene('scheduled-chart-failed-reading', { ...chartData, reason: 'timeout' }, [], []),
+  ];
+  const rowScenes: Scene[] = [
+    { name: 'scheduled-rows', now, state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting: waitingFull.slice(0, 1) }), steps: [{ waitFor: '.ds-dept-row button[aria-label="Scheduled: Lena"]' }, { wait: 700 }] },
+    // The panel at its narrowest: the three stay in sight and the name is cut.
+    { name: 'scheduled-rows-narrow', now, storage: { 'coa.sideWidth': '256' }, state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting: waitingFull.slice(0, 1) }), steps: [{ waitFor: '.ds-dept-row button[aria-label="Scheduled: Lena"]' }, { wait: 700 }] },
+    { name: 'scheduled-empty-owner', now, state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data({ own: ownTasks.filter((x) => x.owner !== 'design-brand'), others: [] }) } }, { departments, waiting: waitingFull.slice(0, 1) }), steps: [{ waitFor: '.ds-dept-row button[aria-label="Scheduled: Lena"]' }, { click: { selector: '.ds-dept-row button[aria-label="Scheduled: Lena"]' } }, { waitFor: '.ds-scheduled .ds-empty' }, { wait: 700 }] },
+  ];
   return [
+    ...rowScenes,
     ...savingScenes,
     ...actionScenes,
     ...reportScenes, ...runScenes,
@@ -3467,7 +3566,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     actingScene('waiting-problems-actions'),
     actingScene('waiting-problems-delete', [cardButton('Delete'), { waitFor: '.ds-dialog' }]),
     actingScene('waiting-problems-error', [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], { scheduledActions: { resume: { ok: false, reason: 'changed', running: false } } }),
-    scene('scheduled-org-chart-nodes', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: '.ds-org-node' }, { wait: 500 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
+    ...chartScenes,
     scene('scheduled-paused-words', data(), [{ click: { selector: '.ds-scheduled-row__main', text: 'Post ideas' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }], { scheduledTasks: { [`${ORG}|d`]: view({}, ownTasks[3]) } }, 1300),
     scene('scheduled-add-dialog', data(), openAdd),
     scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
@@ -3480,7 +3579,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),
-    scene('scheduled-org-chart', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { click: { selector: '.ds-org-node[data-node-id="engineering"] ~ button, [data-node-id="engineering"] + * button, button[aria-label="More about Max"]' } }, { wait: 300 }], { scheduledCounts: { [ORG]: { engineering: 2, 'design-brand': 1, cos: 3 } } }),
+    scene('scheduled-org-chart', data(), [{ click: { selector: sel.chartToggle } }, { waitFor: sel.orgChart }, { click: { selector: 'button[aria-label="More about Max"]' } }, { wait: 300 }]),
     scene('scheduled-list', data(), [openOthers], {}, 1200),
     scene('scheduled-unread', data({ unreadable: 2, own: [own('n', 'x', { name: undefined, lastRun: run(10, 8) }), ...ownTasks.slice(0, 3)], otherOrgs: [{ org: 'BOLT', count: 1 }], gone: [null] }), [{ waitFor: '.ds-banner' }], {}, 1000),
     scene('scheduled-record-unread', data({ recordUnread: true, canAdd: false, own: ownTasks.slice(0, 2) }), [{ waitFor: '.ds-banner' }]),

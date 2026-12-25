@@ -62,6 +62,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getThread: (orgId, threadId) => Promise.resolve(s.threads[`${orgId}|${threadId}`] ?? stub(orgId, threadId)),
     send: done,
     askInbox: done,
+    readHeldNote: (_org, id) => Promise.resolve(s.heldNotes?.[id] ?? { kind: 'gone' }),
+    askHeldNote: () => Promise.resolve({ ok: true }),
     runCommand: () => Promise.resolve(false),
     cancelCommand: done,
     withdrawQueued: () => Promise.resolve(null),
@@ -118,7 +120,6 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getScheduled: (orgId) =>
       s.hang?.getScheduled ? never() : Promise.resolve(scheduledOf(orgId)),
     getScheduledStored: (orgId) => Promise.resolve(scheduledOf(orgId)),
-    getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
     getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
     getScheduledReports: done,
     recordScheduledResults: () => Promise.resolve(true),
