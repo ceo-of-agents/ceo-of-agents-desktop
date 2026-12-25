@@ -187,3 +187,57 @@ export function timelineSample(lang: Lang): TimelineSample {
   };
   return { entries, chapters };
 }
+
+// ---------- the topic action scenes: the same sample plus a few topics of their own (the scenes above keep their data) ----------
+
+// Both are as long as a chapter marker allows (80 characters at most).
+export const LONG_TITLE = 'Moving the support mailbox, billing address and old exports to the new workspace';
+const LONG_NOTE_TITLE = 'Which old notes, photos and attachments come over when a tester joins us again';
+
+/** The sample with: a long title this week, one in the week of 9 November, and "Office move", a topic with a card and no message. */
+export function topicActionsSample(): TimelineSample {
+  const { entries, chapters } = timelineSample('en');
+  const say = (id: string, day: string, minutes: number, text: string): ThreadEntry => ({ id, kind: 'assistant', author: 'Ada', text, time: iso(day, minutes) });
+  const added = [
+    say('x-notes', '2026-11-14', 500, `[${LONG_NOTE_TITLE}](coa:chapter/old-notes)\n\nOnly the notes of the last year come over; the rest stays in the export.`),
+    say('x-move', '2026-12-10', 240, `[${LONG_TITLE}](coa:chapter/account-move)\n\nThe inbox moves first, the billing address after the next invoice run.`),
+  ];
+  const card = (slug: string, title: string, day: string, line: string, resumedFrom?: string): ThreadCard => ({
+    slug, title, schema: 'thread/2', theme: '', opened: day, updated: day, source: 'chat', summary: `${title}: notes of the last talk.`, whereItStands: line, stillOpen: ['Pick a date.'], branches: '', links: [], words: 40, problems: [], line, lineAsOf: day, ...(resumedFrom ? { resumedFrom } : {}),
+  });
+  return {
+    entries: [...entries, ...added].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0)),
+    chapters: {
+      ...chapters,
+      cards: [
+        ...chapters.cards,
+        card('office-move', 'Office move', '2026-12-09', 'Waiting for the new lease.'),
+        card('account-move', LONG_TITLE, '2026-12-10', 'The inbox moves first; the billing address is still open.', 'office-move'),
+        card('old-notes', LONG_NOTE_TITLE, '2026-11-14', 'One year of notes comes over.'),
+      ],
+    },
+  };
+}
+
+/** The same, ending with a reply that names topics inside sentences and in a list. */
+export function topicLinksSample(): TimelineSample {
+  const sample = topicActionsSample();
+  const text = [
+    'We settled the [Beta price](coa:chapter/beta-price) before anyone wrote the [Landing page structure](coa:chapter/landing-structure), so the price block follows it.',
+    `The [Office move](coa:chapter/office-move) has no messages here, the [Old budget](coa:chapter/old-budget) is not a topic I know, and [${LONG_TITLE}](coa:chapter/account-move) is the one to plan next.`,
+    'Still open:\n\n- The [Sync bug](coa:chapter/sync-bug) needs two testers to confirm.\n- The offer in [Offer to the designer](coa:chapter/designer-offer) waits for your go.\n- A plain item with no topic, for the line height.',
+  ].join('\n\n');
+  return { ...sample, entries: [...sample.entries, { id: 'x-links', kind: 'assistant', author: 'Ada', text, time: iso('2026-12-10', 320) }] };
+}
+
+/** A short chat with no topic at all. */
+export function noTopicsSample(): TimelineSample {
+  const { chapters } = timelineSample('en');
+  return {
+    entries: [
+      { id: 'n1', kind: 'user', author: 'You', text: 'Can you look at the export button?', time: iso('2026-12-10', 200) },
+      { id: 'n2', kind: 'assistant', author: 'Ada', text: 'Yes. I will ask Max to check it today.', time: iso('2026-12-10', 202) },
+    ],
+    chapters: { ...chapters, cards: [], backfillChapters: [], periods: { summaries: {}, problems: [] } },
+  };
+}

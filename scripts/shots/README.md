@@ -189,6 +189,10 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `timeline-it-content` | Italian chat content with the app's English labels: Italian topic titles, lines and written summaries as written; "Timeline", "This week", "November", "Nov" and "and 3 more topics" in English |
 | `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
 | `timeline-department` | A department chat: no column, no sticky line |
+| `timeline-topic-actions-1280`, `timeline-topic-actions-960` | The two actions on topic rows (docked at 1280, floating at 960): a long title cut at two lines, "Office move" with no message ("Not in this chat"), a "Picked up from" that works and one that does not; at 960 `-thisweek` and then the week of 9-15 Nov nested in its month |
+| `timeline-topic-details-960`, `timeline-topic-details-unavailable` | The topic details dialog over the floating panel: a topic of this week, and the one with no messages here |
+| `chat-topic-links-1280`, `chat-topic-links-960` | A reply with topic links inside sentences and in a list: available, unavailable, unknown (plain text), a long title that wraps |
+| `timeline-empty` | The panel open on a chat with no topics |
 | `rail` | Three orgs in the rail, second active with badge 3, third unavailable |
 | `chat-ticks-1280`, `chat-ticks-960` | Sent messages with delivery ticks (two taken in, one queued with "Stop and replace") while a turn runs |
 | `chat-attachments-1280`, `chat-attachments-960` | Composer with a video, an audio and a PDF chip (file kind icons) and the "videos are not read natively" note |
