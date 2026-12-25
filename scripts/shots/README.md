@@ -7,6 +7,7 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 - `main.cjs` calls `app.dock?.hide()` first thing: no Dock icon.
 - Every window is `new BrowserWindow({ show: false, webPreferences: { offscreen: true, ... } })`: it is rendered to a buffer and captured with `capturePage()`; it is never shown, never takes focus. The window is destroyed after each scene.
 - `userData` is a throwaway temp folder, so nothing of the real app (settings, localStorage) is read or written.
+- No error dialog either: `guard.cjs` (first thing in `main.cjs`) ignores a closed output (`EPIPE`), turns an uncaught error into a `FAIL` line and exit code 1, and ends Electron when `shoot.mjs` is gone. A new script with an Electron main process calls it first.
 - Do not replace this with Playwright's Electron driver (`scripts/live/`): it opens visible windows.
 
 ## Run
