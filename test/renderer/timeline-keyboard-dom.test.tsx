@@ -32,7 +32,7 @@ const chat = [
 let ORG = 'o0';
 let orgSeq = 0;
 const noop = () => undefined;
-let onSet: ReturnType<typeof vi.fn>;
+let onSet: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
 let slot: HTMLDivElement;
 const props = (extra: Record<string, unknown> = {}) => ({
   orgId: ORG, threadId: 'cos' as const, title: 'Ada', thread: { entries: chat, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo,
