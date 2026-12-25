@@ -3,7 +3,7 @@
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
 import type { HeldReport, ReportWord } from './scheduled-report';
-import type { ScheduledLateCreation } from './scheduled-plan';
+import type { ScheduledLateCreation, ScheduledOwnerRules } from './scheduled-plan';
 
 export interface ScheduledRun {
   /** RFC 3339, as given. */
@@ -259,6 +259,8 @@ export interface ScheduledTaskView {
   unsynced?: boolean | null;
   /** The text asked for, without the app's rules: what "Schedule again" starts from. */
   what?: string;
+  /** For a department's task whose text is known: see `ScheduledOwnerRules`. */
+  ownerRules?: ScheduledOwnerRules;
   /** Null: cannot be compared. */
   matches: boolean | null;
   change?: ScheduledChange;

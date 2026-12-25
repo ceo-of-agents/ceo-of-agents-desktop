@@ -127,6 +127,8 @@ describe('a trial', () => {
     const [first] = started();
     expect(first.env).toEqual({ mds: '1', memory: '1' });
     expect(path.basename(first.cwd)).toBe('work');
+    expect(path.basename(path.dirname(first.cwd))).toMatch(new RegExp(`^coa-trial-${process.pid}-[A-Za-z0-9]{6}$`));
+    expect(fs.existsSync(path.dirname(first.cwd))).toBe(false);
     expect(first.inside).toEqual([]);
     expect(first.argv).not.toContain('--strict-mcp-config');
     expect(first.argv).not.toContain(WHAT);
@@ -297,6 +299,65 @@ describe('a trial', () => {
   });
 });
 
+describe('a trial of a task that works by the rules of a department', () => {
+  const role = { agent: '.claude/agents/mia.md', charter: 'departments/mkt/charter.md' };
+  const read = (file: string, more: object = {}) => ({ tool: 'Read', input: { file_path: `$CWD/${file}` }, ...more });
+  const both = [read(role.agent), read(role.charter)];
+  const rules = (over: Partial<PlanScope> = {}, hasRole = true) =>
+    runTrial(options(), { subject: { instructions: WHAT, scope: scope({ connectors: [], repository: 'acme/hq', ...over }), account: 'a', ...(hasRole ? { role } : {}) }, hq: hq() }, new AbortController().signal);
+  const commit = (...files: string[]) => {
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args], { cwd: hq() });
+    git('init', '-q');
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(path.join(hq(), file)), { recursive: true });
+      fs.writeFileSync(path.join(hq(), file), 'rules');
+    }
+    git('add', '.');
+    git('commit', '-qm', 'first', '--allow-empty');
+  };
+
+  it('passes once both files were read, and says so in its message', async () => {
+    commit(role.agent, role.charter);
+    set({ calls: both, answer: ANSWER });
+    expect(await rules()).toMatchObject({ status: 'passed' });
+    expect(messages()[0].message).toContain(`Read ${role.agent} and ${role.charter} first`);
+  });
+
+  it.each<[string, object[]]>([
+    ['one only', [read(role.agent)]],
+    ['one of them with an error', [read(role.agent), read(role.charter, { fails: true })]],
+    ['none', []],
+    ['one twice', [read(role.agent), read(role.agent)]],
+  ])('does not count with %s', async (_name, calls) => {
+    commit(role.agent, role.charter);
+    set({ calls, answer: ANSWER });
+    expect(await rules()).toEqual({ status: 'failed', failure: 'rulesUnread' });
+  });
+
+  it('starts no process when a file is not in the copy', async () => {
+    commit(role.agent);
+    fs.mkdirSync(path.join(hq(), 'departments', 'mkt'), { recursive: true });
+    fs.writeFileSync(path.join(hq(), role.charter), 'not committed');
+    expect(await rules()).toEqual({ status: 'failed', failure: 'rulesUnread' });
+    expect(started()).toEqual([]);
+  });
+
+  it('with a connector, does not count its own rules as reading', async () => {
+    commit(role.agent, role.charter);
+    set({ ...BASE, calls: [...both, ...both] });
+    expect(await rules({ connectors: [NOTES] })).toEqual({ status: 'failed', failure: 'noReading' });
+    set({ ...BASE, calls: [...both, call('ro_true')] });
+    expect(await rules({ connectors: [NOTES] })).toMatchObject({ status: 'passed' });
+  });
+
+  it('asks nothing of the kind without a role', async () => {
+    commit(role.agent, role.charter);
+    set({ calls: [read(role.agent)], answer: ANSWER });
+    expect(await rules({}, false)).toMatchObject({ status: 'passed' });
+    expect(messages()[0].message).not.toContain('with the Read tool');
+  });
+});
+
 describe('trying a plan', () => {
   const ADA: ClaudeAccount = { signedOut: false, email: 'ada@example.com' };
   const BOB: ClaudeAccount = { signedOut: false, email: 'bob@example.com' };
@@ -348,6 +409,14 @@ describe('trying a plan', () => {
     expect(service.trial('ACME', 'q')).toMatchObject({ status: 'passed', canCreate: true });
     plan('p', { body: body('Something else.') });
     expect(service.trial('ACME', 'p')).toMatchObject({ status: 'none', canCreate: false });
+  });
+
+  it('is tried with the rules of its department', async () => {
+    const { service, plan } = make();
+    plan('p', { role: { agent: '.claude/agents/mia.md', charter: 'departments/mkt/charter.md' } });
+    // The plan has no org, so no copy could hold them.
+    expect(await service.tryPlan('ACME', 'p')).toMatchObject({ status: 'failed', failure: 'rulesUnread' });
+    expect(started()).toEqual([]);
   });
 
   it('says whether what would be tried has passed', async () => {

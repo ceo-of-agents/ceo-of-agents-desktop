@@ -36,6 +36,8 @@ export type TrialFailure =
   | 'connectorMissing'
   /** It has connectors or the org, and no reading call worked. */
   | 'noReading'
+  /** The files of the department in charge are not in the org's copy, or were not both read. */
+  | 'rulesUnread'
   /** Its account of what it did could not be read. */
   | 'unreadable'
   /** A tool that is not allowed gave an answer, or the guard did not work. */

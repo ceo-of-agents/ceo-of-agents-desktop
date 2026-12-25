@@ -186,6 +186,7 @@ describe('list and get', () => {
     expect(Object.keys(JSON.parse(run.argv![run.argv!.indexOf('--mcp-config') + 1]).mcpServers)).toEqual(['coa']);
     expect(run.env).toEqual({ mds: '1', memory: '1' });
     expect(run.prompt).toContain('{"action":"list"}');
+    expect(path.basename(run.cwd!)).toMatch(new RegExp(`^coa-scheduled-${process.pid}-[A-Za-z0-9]{6}$`));
     expect(fs.existsSync(run.cwd!)).toBe(false);
     expect(alive(run.pid!)).toBe(false);
     expect(decisions().map((d) => d.decision)).toEqual(['allow']);

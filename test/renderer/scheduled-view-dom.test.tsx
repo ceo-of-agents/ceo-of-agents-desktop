@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The read-only Scheduled view: each state, the groups, what a row can do, keyboard and focus, and its wiring in App
 // (nothing of it exists while the section is off). All data is invented.
+import { t } from '../../src/shared/strings';
 import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -541,6 +542,16 @@ const labels = () => all('.ds-scheduled-detail .ds-fact-list__row > dt').map((d)
 const esc = () => act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
 
 describe('one task opened', () => {
+  it.each(['read', 'notKnown', 'before', 'asIs'] as const)('says under the one in charge what the task knows of that department: %s', async (ownerRules) => {
+    await open(view_({ ownerRules }));
+    expect(detailText()).toContain(t(`scheduled.owner.${ownerRules}`, { owner: first.displayName }));
+  });
+
+  it('says nothing of it with no word from the app', async () => {
+    await open(view_());
+    for (const rules of ['read', 'notKnown', 'before', 'asIs']) expect(detailText()).not.toContain(t(`scheduled.owner.${rules}`, { owner: first.displayName }));
+  });
+
   it('head, runs and what it does; the heading has the focus and only the actions that exist are offered', async () => {
     await open(view_());
     expect(getScheduledTask).toHaveBeenCalledWith(expect.any(String), 'a');
