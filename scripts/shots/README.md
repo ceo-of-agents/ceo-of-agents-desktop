@@ -85,7 +85,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-image` | A user message with an image above its text in the CoS thread, and one whose image is not in the store ("Image not available") |
 | `composer-images-three` | Three 96 px thumbnails in the composer box, each with its remove button |
 | `composer-lightbox` | The second of three composer images open in the lightbox: previous/next buttons and the "2 of 3" counter |
-| `thread-images-grid` | A user message with four images as 140 px tiles in two columns |
+| `thread-images-grid` | A user message with four images as 96 px tiles in one row |
 | `thread-handoff` | Handoff card followed by the CoS reply |
 | `panel-waiting` | "Waiting on you": one item of each kind (ok high, do, decide with options a/b/c, decide without, untagged, unparsed) |
 | `panel-waiting-groups` | "Waiting on you" with parent and child items: a high parent collapsed with "3 items below", a `{wait}` group heading (GROUP chip, no buttons) with "1 item below", a plain item; the header counts the asks, children included, the heading left out |

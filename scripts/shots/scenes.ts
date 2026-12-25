@@ -835,16 +835,16 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'composer-images-three',
     state: thread(cosThread({ entries: finishedTurn })),
-    steps: [{ files: { event: 'paste', selector: sel.composer, items: threeImages } }, { waitFor: '.thumb' }, { wait: 200 }],
+    steps: [{ files: { event: 'paste', selector: sel.composer, items: threeImages } }, { waitFor: '.ds-image-attachment img' }, { wait: 200 }],
   });
   scenes.push({
     name: 'composer-lightbox',
     state: thread(cosThread({ entries: finishedTurn })),
     steps: [
       { files: { event: 'paste', selector: sel.composer, items: threeImages } },
-      { waitFor: '.thumb-open' },
-      { click: { selector: '.thumb-open', index: 1 } },
-      { waitFor: '.lightbox-count' },
+      { waitFor: '.ds-image-attachment__open' },
+      { click: { selector: '.ds-image-attachment__open', index: 1 } },
+      { waitFor: '.ds-lightbox__counter' },
       { wait: 300 },
     ],
   });
