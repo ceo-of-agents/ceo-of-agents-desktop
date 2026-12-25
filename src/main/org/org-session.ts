@@ -22,7 +22,7 @@ import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors
 import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
 import { agentEffort, agentModel } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
-import { ALLOWED_TOOLS, appSessionEnv, DEV, PLUGIN_ID, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV, PICTURES_PROMPT, PLUGIN_ID, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../config';
 import { PLAN_TOOL } from '../../shared/remote-trigger-name';
 import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type RoleSessionSkills } from '../skills/session-prompt';
 import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
@@ -48,6 +48,12 @@ import type { RateLimitInfo } from '../../shared/usage';
 import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
 import { quotedWireText } from '../../shared/chapters';
 import { readQuote } from '../../shared/quote';
+import { AnswerPictures } from '../pictures/answer-pictures';
+import type { PictureDrawer } from '../pictures/draw';
+import { excludePictures } from '../pictures/git-exclude';
+import { sweepPictures } from '../pictures/picture-cleanup';
+import { PictureStore } from '../pictures/picture-store';
+import { readRepoPaths } from '../pictures/repo-paths';
 
 export interface OrgSessionDeps {
   claudePath: () => string | null;
@@ -73,6 +79,8 @@ export interface OrgSessionDeps {
   broker: PermissionBroker;
   /** Given only while a task can be created from the app: the chief of staff's chat then hands plans to it. */
   planTask?: (input: unknown) => Promise<{ ok: boolean; message: string }>;
+  /** Draws the pictures of answers. Without it answers keep no pictures and the chats are not told to make any. */
+  pictureDrawer?: () => PictureDrawer;
   /** Grace period of the image clean-up in ms (default 10 minutes; tests). */
   imageGraceMs?: number;
   /** Bundled MCP permission server and the Node runtime that runs it (Electron as Node). */
@@ -171,6 +179,9 @@ export class OrgSession {
   private toldWorking = false;
   /** The images sent with messages, kept once each under <dataDir>/images (the thread log holds only their ids). */
   private readonly images: ImageStore;
+  /** The pictures of answers, copied under <dataDir>/pictures; null without a drawer. */
+  readonly pictures: AnswerPictures | null;
+  private readonly pictureStore: PictureStore;
   /** The other files sent with messages, kept once each under <dataDir>/files (the agent opens the copies by path; the thread log holds only their ids). */
   private readonly files: FileStore;
   /** The inbox/ snapshot (name to mtime) taken when each department chat's latest turn started, by tab id. */
@@ -194,6 +205,16 @@ export class OrgSession {
     this.choices = new ThreadRunStore(dataDir);
     this.images = new ImageStore(path.join(dataDir, 'images'));
     this.files = new FileStore(path.join(dataDir, 'files'));
+    this.pictureStore = new PictureStore(path.join(dataDir, 'pictures'));
+    this.pictures = deps.pictureDrawer
+      ? new AnswerPictures({
+          hqPath,
+          repoPaths: () => readRepoPaths(hqPath),
+          store: this.pictureStore,
+          drawer: deps.pictureDrawer,
+          changed: (threadId, entryId) => deps.emit({ type: 'pictures-changed', orgId, threadId, entryId }),
+        })
+      : null;
     this.records = readTabs(this.tabsFile);
     this.tracker = new DispatchTracker({
       file: path.join(dataDir, 'dispatches.json'),
@@ -242,6 +263,7 @@ export class OrgSession {
       cwd: this.hqPath,
       logFile: path.join(dataDir, 'cos.jsonl'),
       makeSession: (resumeId) => this.makeSession('cos', resumeId, null),
+      pictures: this.pictures?.forThread('cos'),
       beforeStart: deps.pluginReady,
       sessions: {
         get: () => this.sessions.get('cos'),
@@ -272,7 +294,12 @@ export class OrgSession {
     this.cos.onTurnEnd((r) => {
       if (r.sent.some((m) => m.tag === INBOX_TAG)) this.inboxOffer.turnEnded(!r.isError && !r.notStarted);
     });
+    this.pictures?.settle('cos', this.cos.entries());
     void this.cleanImages();
+    // Best effort, and awaited by `stopAll` like the chats that are ending.
+    const excluded = excludePictures(hqPath);
+    this.ending.add(excluded);
+    void excluded.finally(() => this.ending.delete(excluded));
   }
 
   /** There may be results of scheduled runs to record: now, or once the chief of staff's chat is idle. */
@@ -325,7 +352,7 @@ export class OrgSession {
   }
 
   /**
-   * Deletes the stored images and files that no visible thread (the chief of staff's, or an open department chat) references and
+   * Deletes the stored images, files and answer pictures that no visible thread (the chief of staff's, or an open department chat) references and
    * that are older than the grace period. Runs in the background, one at a time, and never throws: a failure is logged.
    * Resolves when this run is done (tests wait for it).
    */
@@ -336,6 +363,8 @@ export class OrgSession {
         const logs = async () => visibleLogFiles(this.dataDir, new Set(this.records.filter((r) => r.status === 'closed').map((r) => r.tabId)));
         await sweepImages(path.join(this.dataDir, 'images'), async () => referencedImageIds(await logs()), { graceMs, isInUse: (id) => this.images.usedWithin(id, graceMs) });
         await sweepFiles(this.files.dir, async () => referencedFileIds(await logs()), { graceMs, isInUse: (id) => this.files.usedWithin(id, graceMs) });
+        // Last: it stops at a log or a record it cannot read, which must not hold back the two above.
+        await sweepPictures(path.join(this.dataDir, 'pictures'), logs, { graceMs, isInUse: (id) => this.pictureStore.usedWithin(id, graceMs) || !!this.pictures?.inUse(id) });
       } catch (e) {
         console.error('could not clean up the stored images', e);
       }
@@ -707,6 +736,7 @@ export class OrgSession {
   /** The one way a department chat ends (close and hand-over alike). Returns when its process has exited. */
   private endTab(rec: TabInfo, th: Thread | null, passNote: boolean): Promise<void> {
     const key: ThreadId = `tab:${rec.tabId}`;
+    this.pictures?.closeThread(key); // nothing more is copied for a chat that is gone
     // The process goes first: a failing write below must never leave it running. A turn in flight is cut off at once
     // (SIGTERM, then SIGKILL); an idle process just gets its stdin closed.
     const stopped = th ? th.dispose(th.busy ? 0 : undefined) : Promise.resolve();
@@ -923,6 +953,7 @@ export class OrgSession {
       cwd: this.hqPath,
       logFile: path.join(this.dataDir, 'tabs', `${tabId}.jsonl`),
       makeSession: (resumeId) => this.makeSession(key, resumeId, rec.agent),
+      pictures: this.pictures?.forThread(key),
       attachments: (e) => this.storedAttachments(e),
       beforeStart: this.deps.pluginReady,
       sessions: {
@@ -960,6 +991,7 @@ export class OrgSession {
       this.trySaveTabs();
     }
     this.tabs.set(tabId, th);
+    this.pictures?.settle(key, th.entries());
     return th;
   }
 
@@ -1035,7 +1067,8 @@ export class OrgSession {
       agent,
       agentsJson,
       appendSystemPromptFile: skillsFile,
-      appPromptExtra: this.deps.planTask ? (agent === null ? SCHEDULED_COS_PROMPT : SCHEDULED_DEPARTMENT_PROMPT) : null,
+      appPromptExtra:
+        [this.deps.planTask ? (agent === null ? SCHEDULED_COS_PROMPT : SCHEDULED_DEPARTMENT_PROMPT) : null, this.pictures ? PICTURES_PROMPT : null].filter(Boolean).join(' ') || null,
       model: run.model,
       effort: run.effort,
       pluginDir,
@@ -1236,6 +1269,8 @@ export class OrgSession {
   async stopAll(): Promise<void> {
     // First: nothing is recorded once the org is being stopped.
     this.recorder?.dispose();
+    // Before the chats stop: what is not final yet is settled when the chat loads again.
+    this.pictures?.dispose();
     for (const h of this.handoverTimers.values()) clearTimeout(h);
     this.handoverTimers.clear();
     for (const th of [this.cos, ...this.tabs.values()]) th.stopCommands();

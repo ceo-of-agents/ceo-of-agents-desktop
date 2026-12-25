@@ -24,6 +24,8 @@ import { QuitCoordinator } from './quit';
 import { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
+import { createElectronDrawer } from './pictures/draw-window';
+import type { PictureDrawer } from './pictures/draw';
 import { registerIpc } from './ipc';
 import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
@@ -113,7 +115,10 @@ async function main(): Promise<void> {
   };
   // Filled in below: the orgs tell it when the installed Claude Code may have changed.
   let claudeUpdate: ClaudeUpdater | null = null;
+  // Made at the first picture, once for every org.
+  let drawer: PictureDrawer | null = null;
   const orgs = new OrgManager({
+    pictureDrawer: () => (drawer ??= createElectronDrawer()),
     onPrereq: () => claudeUpdate?.prereqChanged(),
     dataDir,
     settings,

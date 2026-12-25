@@ -17,6 +17,7 @@ import { limitReachedText, type RateLimitInfo } from '../../shared/usage';
 import { continuationText, cutRecent, recentMessages, type RecentMessage } from './continuation';
 import { isContextFullText } from '../claude/result-outcome';
 import { describeDetail, describeTool, isAppTool } from '../claude/activity';
+import type { ThreadPictures } from '../pictures/answer-pictures';
 
 export type QueueKind = 'user' | 'handoff';
 
@@ -123,6 +124,8 @@ export interface ThreadOptions {
   /** Folder the session runs in (the hq); tool paths are shown relative to it. */
   cwd?: string;
   logFile: string;
+  /** Told of the answers as they are written, to keep their pictures (not in the setup chat). */
+  pictures?: ThreadPictures;
   /** Builds a new process; `resumeId` is null for a fresh session. */
   makeSession: (resumeId: string | null) => ClaudeSession;
   /** Awaited at the start of every session start, before the restart check: what the next process needs is known by then (the plugin copy to load). */
@@ -444,6 +447,10 @@ export class Thread {
     return { startedAt: this.turn.startedAt.toISOString(), current: this.turn.current, steps: this.turn.steps.length };
   }
 
+  entries(): ThreadEntry[] {
+    return this.log.readAll();
+  }
+
   info(): ThreadInfo {
     return { ...this.state(), title: this.title, speaker: this.speaker, entries: this.log.readAll(), streaming: this.streaming };
   }
@@ -477,6 +484,8 @@ export class Thread {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
+    // Before the log and the window: the record of its pictures is there when either asks.
+    if (kind === 'assistant' && this.o.pictures?.take(entry.id, text)) entry.pictures = true;
     this.save(entry);
     this.o.emit({ type: 'thread-entry', orgId: this.orgId, threadId: this.threadId, entry });
     return entry;
@@ -654,6 +663,7 @@ export class Thread {
     await this.stopSession(graceMs);
     this.turn = null;
     this.streaming = '';
+    if (!this.disposed) this.o.pictures?.turnEnded();
     this.emitState();
   }
 
@@ -991,6 +1001,7 @@ export class Thread {
       this.streaming += text;
       this.endLastStep();
       this.o.emit({ type: 'thread-delta', orgId: this.orgId, threadId: this.threadId, text });
+      this.o.pictures?.streamed(this.streaming);
     });
     s.on('tool', (name: string, input: unknown, id?: string) => {
       if (this.session !== s || this.savingBeforeRenew) return;
@@ -1036,6 +1047,9 @@ export class Thread {
       // What the error bar shows is not repeated as a message (as for a turn end).
       const reply = (this.o.noErrorBar ? undefined : failure?.withoutError) ?? a;
       if (reply.text) this.appendReply(reply);
+      else this.o.pictures?.dropLive();
+      // With no message of ours in flight, its turn is over.
+      if (!this.busy) this.o.pictures?.turnEnded();
       // A turn of Claude Code's own that filled the context: nothing of the user's to send again, so no button.
       if (a.contextFull) this.appendContextFull(a.contextFull);
       else {
@@ -1137,6 +1151,7 @@ export class Thread {
     // A stale --resume id (session gone): start fresh and send the same messages again, once.
     if (r.isError && this.resumedWith && this.turnsInSession === 1 && /no conversation found|session.*not found/i.test(r.resultText)) {
       this.forgetStored();
+      this.o.pictures?.dropLive();
       // No flush may start a process while this one is being replaced (it would be an orphan).
       const hadFlush = this.flushing;
       this.flushing = true;
@@ -1206,6 +1221,7 @@ export class Thread {
     } else if (r.actionsNotRun) {
       this.append('system', '', t('thread.actionsNotRun'));
     }
+    this.o.pictures?.turnEnded();
     const { uuids: _uuids, ...rest } = r;
     const result: TurnResult = { ...rest, tools: this.tools, subTools: this.subTools, sent: answered.map((u) => u.item) };
     for (const u of answered) this.unanswered.splice(this.unanswered.indexOf(u), 1);
