@@ -40,6 +40,7 @@ describe('planTrialProps', () => {
   it('while it runs: busy and blocked when needed, else creating stays possible', () => {
     const needed = props(state('running', true));
     expect([needed.primary?.label, needed.primary?.busy, needed.blocked?.reason]).toEqual(['Try it first', true, t('scheduled.trial.wait')]);
+    expect(needed.primary?.busyLabel).toBe('Trying it');
     const free = props(state('running', false));
     expect([free.primary?.label, free.primary?.busy, free.primary?.blockedReason, free.blocked]).toEqual(['Create task', undefined, undefined, undefined]);
     expect(free.secondary).toEqual({ label: 'Try it first', blockedReason: 'Trying it on this computer' });
