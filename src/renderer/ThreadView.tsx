@@ -71,6 +71,7 @@ import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
 import { Timeline } from './Timeline';
 import { jumpToRow } from './jump-scroll';
+import { useReadingPosition, useVirtualReading } from './reading-position';
 import { READING_OFFSET, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
 import { useTimelineShortcut } from './timeline-shortcut';
@@ -627,7 +628,9 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
 /** Only the rows near the viewport are in the DOM; each sits in an absolutely placed box that the virtualizer measures. */
 function VirtualRows(p: MessageListProps) {
   const { rows } = p;
+  const reading = useVirtualReading(p.scrollEl);
   const virt = useVirtualizer({
+    rangeExtractor: reading.rangeExtractor,
     count: rows.length,
     getScrollElement: () => p.scrollEl,
     estimateSize: (i) => estimateRow(rows[i]),
@@ -637,6 +640,7 @@ function VirtualRows(p: MessageListProps) {
     initialOffset: () => (p.scrollEl ? p.scrollEl.scrollTop : rows.reduce((n, r) => n + estimateRow(r), 0)),
     getItemKey: (i) => rowKey(rows[i]),
   });
+  reading.bind(virt);
   // A jump was asked: the row may not be in the DOM, so its place comes from the virtualizer's measurements until it is rendered.
   const listRef = useRef<HTMLDivElement>(null);
   const revealNonce = p.reveal?.nonce;
@@ -814,6 +818,8 @@ interface Props {
   avatars?: ChatAvatars;
   /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
   timelineSlot?: HTMLElement | null;
+  /** Whether the timeline panel is open and docked now (false when this view goes). */
+  onTimelineDocked?: (docked: boolean) => void;
   /** Where the Hand over button of a department chat is drawn (the end of the tab strip row); in the thread's own head when absent. */
   headSlot?: HTMLElement | null;
   /** A requirement fails (the prerequisite banner is shown): the composer cannot send until it is fixed. */
@@ -871,6 +877,13 @@ export function ThreadView(p: Props) {
   const onSetSettings = p.onSetSettings;
   const timeline = useTimelinePanel({ saved: p.timelineSaved, rightPanelOpen: p.rightPanelOpen ?? false, persist: (open) => onSetSettings({ timelineOpen: open }) });
   useTimelineShortcut(timeline.toggle, p.isCos);
+  // The shell keeps the docked panel's width free when it sizes the side panel: told before paint.
+  const dockedOpen = p.isCos && timeline.open && timeline.mode === 'docked';
+  const onTimelineDocked = p.onTimelineDocked;
+  useLayoutEffect(() => {
+    onTimelineDocked?.(dockedOpen);
+    return () => onTimelineDocked?.(false);
+  }, [onTimelineDocked, dockedOpen]);
   const rows = baseRows;
   const [cardSlug, setCardSlug] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -982,6 +995,9 @@ export function ThreadView(p: Props) {
     const newContent = prev.threadId === now.threadId && (now.entries > prev.entries || now.permissions > prev.permissions || now.streaming > prev.streaming);
     act((m) => stick.onContentChange(m, { newContent }));
   }, [act, stick, p.threadId, entries.length, streamingText, thread?.busy, permissions.length]);
+
+  // A width change keeps the reader's place. Above the observer below: see reading-position.ts.
+  useReadingPosition(bodyRef, view.pinned, reflow);
 
   // Growth the list above does not see: inside the last message (a re-rendered Markdown block), the live line showing up after its
   // delay, folds opening, the window resizing. The content box and the scroll box both report their size.

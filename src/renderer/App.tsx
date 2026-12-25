@@ -29,6 +29,7 @@ import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } fr
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
+import { useSideResize } from './side-width';
 import { shownOrgId, useHeldDepartments } from './side-departments';
 import { useTip } from './TipCard';
 import { phraseInsertion } from './tip-logic';
@@ -98,6 +99,9 @@ export function App() {
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
+  // The side panel's chosen width, and whether the timeline takes its own room beside the chat now.
+  const sideResize = useSideResize();
+  const [timelineDocked, setTimelineDocked] = useState(false);
   // The end of the tab strip row: the department chat's Hand over button is drawn here (ThreadView portals into it).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
   // A clicked tip: the selection to apply in the chief of staff's box once it is shown (ThreadView focuses it and clears the request).
@@ -1049,6 +1053,7 @@ export function App() {
           onOpenScheduled={!tab && scheduledOn ? () => openScheduled(orgId, {}) : undefined}
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
+          onTimelineDocked={setTimelineDocked}
           headSlot={headSlot}
           rightPanelOpen={!panelHidden}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
@@ -1091,6 +1096,9 @@ export function App() {
         timeline={timeline}
         // The timeline decides for itself between its docked and floating look: the frame only holds its place.
         timelineMode="docked"
+        timelineOpen={timelineDocked}
+        // No handle while the skeletons show; they already take the saved width.
+        sideResize={{ ...sideResize, disabled: !topBarShown }}
         side={side}
         sideOpen={sideOpen}
       >

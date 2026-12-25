@@ -13,6 +13,7 @@ import {
   type UsageTone,
 } from '@ceo-of-agents/design-system';
 import type { AppUpdateStatus, ClaudeUpdateStatus, HealthStatus, PlanUsage, PluginActionState, PluginStatus } from '../shared/types';
+import { panelShortcutText } from './panel-logic';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
 import { commandBox } from './command-box';
@@ -367,6 +368,7 @@ export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = 
       orgChart={{ label: t('orgchart.open'), icon: <Icon name="org-chart" size={16} />, pressed: chartOpen, onClick: onToggleChart }}
       sidePanel={{
         label: t(panelHidden ? 'panel.show' : 'panel.hide'),
+        shortcut: panelShortcutText(),
         icon: <Icon name="side-panel" size={16} />,
         expanded: !panelHidden,
         controls: 'side-panel',

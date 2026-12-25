@@ -5,6 +5,7 @@ import { formatDayMonth, monthName } from '../shared/format';
 import { t, tn } from '../shared/strings';
 import { stripMarkdown } from './markdown-safety';
 import { prereqChecks, waitingButtons, type KeyValueStorage, type PrereqId } from './logic';
+import { isMac } from './platform';
 
 // ---------- whole-panel collapse ----------
 
@@ -30,15 +31,26 @@ export function savePanelHidden(storage: KeyValueStorage, orgId: OrgId, hidden: 
 /** The subset of a keyboard event the shortcut check reads. */
 export interface KeyLike {
   code: string;
+  key: string;
   metaKey: boolean;
   altKey: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
 }
 
-/** Cmd+Option+S. Matched on the physical key (`code`), because Option+S types another character (`key` is "ss" on a Mac). */
-export function isPanelShortcut(e: KeyLike): boolean {
-  return e.code === 'KeyS' && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+/**
+ * Cmd+Option+S on macOS, Ctrl+Shift+B elsewhere (Ctrl+Shift+S is the menu's Scheduled item, and Ctrl+Alt is what AltGr
+ * sends while typing). On a Mac the physical key (`code`) is matched, because Option+S types another character (`key` is
+ * "ß"); elsewhere the letter (`key`) is matched, so it is right on non-QWERTY layouts.
+ */
+export function isPanelShortcut(e: KeyLike, mac: boolean = isMac()): boolean {
+  if (mac) return e.code === 'KeyS' && e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey;
+  return e.key.toLowerCase() === 'b' && e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey;
+}
+
+/** The shortcut as the panel button's tooltip writes it. */
+export function panelShortcutText(mac: boolean = isMac()): string {
+  return t(mac ? 'panel.shortcutMac' : 'panel.shortcutOther');
 }
 
 // ---------- waiting items ----------

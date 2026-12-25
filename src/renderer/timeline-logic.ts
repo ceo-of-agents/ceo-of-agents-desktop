@@ -1,26 +1,20 @@
-// Pure helpers of the chat timeline column and panel: the docked/overlay rule, the reference widths, the open chain of a topic,
+// Pure helpers of the chat timeline column and panel: the docked/overlay rule, the open chain of a topic,
 // the default open rows. No React, no window: tested in test/renderer/timeline-logic.test.ts.
+import { sideLayout } from '@ceo-of-agents/design-system';
 import type { TimelineNode } from '../shared/timeline';
 
-/** Widths in px: the app rail, the side panel, the closed column, the open panel and the narrowest chat that may stay beside the docked panel and the column. */
+/** Width of the app rail in px: the shell's body, which the width rule measures, is the window minus it. */
 export const APP_RAIL_W = 72;
-export const SIDE_PANEL_W = 300;
-export const TIMELINE_RAIL_W = 72;
-export const TIMELINE_PANEL_W = 360;
-export const CHAT_MIN_W = 560;
 
 export type TimelineMode = 'docked' | 'overlay';
 
-/** Docked when the chat keeps at least `CHAT_MIN_W` beside the open panel; else the panel floats over the chat. */
+/**
+ * Docked when the chat keeps its width beside the open panel; else the panel floats over the chat. The rule is the design
+ * system's `sideLayout`, the one that sizes the side panel: it counts the side panel at its default width, so dragging it
+ * never docks or floats the timeline.
+ */
 export function timelineMode(windowWidth: number, rightPanelOpen: boolean): TimelineMode {
-  const available = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0);
-  return available - TIMELINE_RAIL_W - TIMELINE_PANEL_W >= CHAT_MIN_W ? 'docked' : 'overlay';
-}
-
-/** The width of the chat column. The column always takes its width and stays beside the panel; a docked open panel takes its own width on top. */
-export function chatWidth(windowWidth: number, rightPanelOpen: boolean, panelOpen: boolean, mode: TimelineMode): number {
-  const beside = windowWidth - APP_RAIL_W - (rightPanelOpen ? SIDE_PANEL_W : 0) - TIMELINE_RAIL_W;
-  return beside - (panelOpen && mode === 'docked' ? TIMELINE_PANEL_W : 0);
+  return sideLayout({ bodyWidth: windowWidth - APP_RAIL_W, savedWidth: null, timelineOpen: false, sideOpen: rightPanelOpen }).timelineDocks ? 'docked' : 'overlay';
 }
 
 /** What a press on the column means. Only a date button acts: the empty part of the column does nothing (the toggle has its own handler). */
