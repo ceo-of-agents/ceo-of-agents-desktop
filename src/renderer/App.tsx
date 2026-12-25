@@ -214,18 +214,20 @@ export function App() {
 
   // One path for every settings write (Settings modal and the composer footer): a failure, for example an hq
   // settings.local.json that is not valid JSON, shows a toast naming the file and the reason; nothing else changes.
-  const changeSettings = (id: OrgId, patch: SettingsPatch) => {
+  // Resolves to whether the write happened.
+  const changeSettings = (id: OrgId, patch: SettingsPatch): Promise<boolean> =>
     api()
       .setSettings(id, patch)
       .then((settings) => {
         dispatch({ type: 'settings', orgId: id, settings });
         if (affectsSessions(patch)) dispatch({ type: 'settings-pending', orgId: id, pending: true });
+        return true;
       })
       .catch((e: unknown) => {
         const org = state.orgs.find((o) => o.id === id)?.name ?? id;
         dispatch({ type: 'notice', orgId: id, text: t('notice.settingsFailed', { org, file: settingsTarget(patch), reason: ipcReason(e) }) });
+        return false;
       });
-  };
 
   // A toast of the Skills view or the role panel: with an Undo it stays 8 seconds.
   const notifySkills: Notify = (text, undo) => dispatch(undo ? { type: 'notice-run', text, label: undo.label, run: undo.run, durationMs: UNDO_TOAST_MS } : { type: 'notice', orgId: null, text });

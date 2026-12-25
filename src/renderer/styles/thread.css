@@ -120,6 +120,10 @@
 .task-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .task-text[hidden] { display: none; }
 
+/* The chevron of the footer's mode button: muted like the model picker's, and disabled with its button. */
+.mode-menu-chevron { color: var(--color-text-muted); }
+button:disabled > .mode-menu-chevron { color: var(--color-text-disabled); }
+
 /* The pictures an answer names (#272): the room around them; how they look is the package's. */
 .md-pictures { margin-block: var(--space-12); }
 .md-pictures:first-child { margin-block-start: 0; }
