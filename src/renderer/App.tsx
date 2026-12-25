@@ -1046,6 +1046,7 @@ export function App() {
           onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
           onSetSettings={(patch) => changeSettings(orgId, patch)}
           onOpenSettings={() => openSettings(orgId)}
+          onOpenScheduled={!tab && scheduledOn ? () => openScheduled(orgId, {}) : undefined}
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
           headSlot={headSlot}
