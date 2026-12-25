@@ -54,6 +54,28 @@ describe('Thread when a write fails', () => {
     expect(reports).toContain('session-store');
   });
 
+  it('sends the messages again when a stale session id cannot be cleared', async () => {
+    const factory = fakeFactory(dir, (n) => ({ FAKE_STALE_RESUME: '1', FAKE_SID: `S${n}` }));
+    const { th, entries } = setup({ makeSession: factory.makeSession, sessions: { get: () => ({ sessionId: 'GONE', day: '2026-01-01' }), set: () => undefined, clear: full } });
+    await send(th);
+    expect(factory.resumeIds).toEqual(['GONE', null]);
+    expect(entries()).toContain('assistant');
+    expect(reports).toContain('session-store');
+  });
+
+  it('renews a chat with a full context when its stored session id cannot be cleared', async () => {
+    const factory = fakeFactory(dir, { FAKE_FULL: JSON.stringify({ on: 'one', once: path.join(dir, 'full-once'), form: 'result' }) });
+    const { th, entries } = setup({ makeSession: factory.makeSession, sessions: { get: () => ({ sessionId: 'OLD', day: '2026-01-01' }), set: () => undefined, clear: full } });
+    await send(th);
+    const stopped = th.info().entries.at(-1)!;
+    expect(stopped.action).toBe('continue');
+    expect(th.continueAfterFull(stopped.id)).toBeNull();
+    await waitFor(() => !th.busy);
+    expect(factory.resumeIds).toHaveLength(2);
+    expect(entries()).toEqual(expect.arrayContaining(['session', 'assistant']));
+    expect(reports).toContain('session-store');
+  });
+
   it('goes on and still shows the entries when the chat log cannot be written', async () => {
     // The log's folder is a file.
     fs.writeFileSync(path.join(dir, 'blocked'), '');

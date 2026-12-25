@@ -477,6 +477,15 @@ export class Thread {
     }
   }
 
+  /** Forgets the stored session id. A write that fails (full disk, permissions) is reported and the chat goes on. */
+  private forgetStored(): void {
+    try {
+      this.o.sessions?.clear();
+    } catch (e) {
+      reportError('session-store', e);
+    }
+  }
+
   /** Adds an entry to the log and tells the renderer. */
   append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'appMessage' | 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
@@ -596,7 +605,7 @@ export class Thread {
     this.sessionFull = false;
     this.newSessionHeldNoted = false;
     // A chat that resumes its stored session (a department) forgets it.
-    if (!this.o.fresh) this.o.sessions?.clear();
+    if (!this.o.fresh) this.forgetStored();
     this.appendDivider(continued);
   }
 
@@ -1149,7 +1158,7 @@ export class Thread {
     this.streaming = '';
     // A stale --resume id (session gone): start fresh and send the same messages again, once.
     if (r.isError && this.resumedWith && this.turnsInSession === 1 && /no conversation found|session.*not found/i.test(r.resultText)) {
-      this.o.sessions?.clear();
+      this.forgetStored();
       // No flush may start a process while this one is being replaced (it would be an orphan).
       const hadFlush = this.flushing;
       this.flushing = true;
