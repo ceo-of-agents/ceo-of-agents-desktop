@@ -3251,7 +3251,7 @@ export function buildScenes(): Scene[] {
         state: base(cosThread({ entries: finishedTurn }), {
           prereq: { ...prereqOk, plugin: { ...prereqOk.plugin!, source: 'bundled', installed: '0.28.0', latest: null, latestCheckFailed: true } },
           usage: { status: 'allowed', limitType: 'five_hour', resetsAt: chipWindows[0].resetsAt, at: new Date().toISOString(), windows: chipWindows.slice(0, chips) },
-          scheduled: { [ORG]: { account: null, own: [], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false } },
+          scheduled: { [ORG]: { account: null, own: [], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false, unrecorded: { count: 0, busy: false } } },
         }),
         events: [{ type: 'plugin-action', orgId: ORG, state: warningAction }],
         steps: [

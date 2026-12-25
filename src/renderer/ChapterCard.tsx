@@ -6,7 +6,7 @@ import { shortDate } from './chapter-logic';
 import { InlineMarkdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 
-/** The detail card of a chapter: title, dates, summary, where it stands and what is still open, with Resume and Show in chat. A card with problems lists them quietly. */
+/** The details of a topic: title, dates, summary, where it stands and what is still open, with Go to chat (unavailable, with the reason, when the topic has no messages here) and Resume. A card with problems lists them quietly. */
 export function ChapterCard({ chapter, onClose, onResume, onShow }: { chapter: Chapter | null; onClose(): void; onResume(c: Chapter): void; onShow(c: Chapter): void }) {
   // The card keeps its words while it fades out, after the chapter is gone.
   const last = useRef<Chapter | null>(null);
@@ -23,7 +23,7 @@ export function ChapterCard({ chapter, onClose, onResume, onShow }: { chapter: C
     <ChapterCardDialog
       open={chapter !== null}
       onClose={onClose}
-      title={shown ? shown.title : t('chapters.card.label')}
+      title={shown ? shown.title : t('topic.label')}
       closeLabel={t('chapters.card.close')}
       meta={meta}
       summary={summary ? <InlineMarkdown text={summary} noLinks /> : t('chapters.card.noDetails')}
@@ -33,7 +33,8 @@ export function ChapterCard({ chapter, onClose, onResume, onShow }: { chapter: C
       stillOpen={stillOpen.map(stripMarkdown)}
       problemsLabel={t('chapters.card.problems')}
       problems={card?.problems.map((p) => t(`chapters.problem.${p}`))}
-      showLabel={shown && shown.startEntryId !== null ? t('chapters.card.show') : undefined}
+      showLabel={t('topic.goTo')}
+      showDisabledReason={shown && shown.startEntryId === null ? t('topic.notHere') : undefined}
       onShow={() => shown && onShow(shown)}
       resumeLabel={t('chapters.card.resume')}
       onResume={() => shown && onResume(shown)}

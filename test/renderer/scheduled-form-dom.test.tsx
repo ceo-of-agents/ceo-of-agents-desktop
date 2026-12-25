@@ -83,6 +83,23 @@ afterEach(() => {
 });
 
 describe('what it reads and updates', () => {
+  it('says that an empty Updates needs a trial only where it is not stated', async () => {
+    // As "Schedule again" opens a record that does not say what it updates.
+    await show({ updatesSaid: 'unsaid' });
+    const shown = () => [form().textContent!.includes(t('scheduled.form.updatesHint')), form().textContent!.includes(t('scheduled.form.updatesHintUnstated'))];
+    // With no connector there is nothing it could write to.
+    expect(shown()).toEqual([true, false]);
+    await press(choice('Drive'));
+    expect(shown()).toEqual([false, true]);
+    await type(t('scheduled.form.updates'), 'the board');
+    expect(shown()).toEqual([true, false]);
+    // Emptied by the person, it states "nothing".
+    await type(t('scheduled.form.updates'), '');
+    expect(shown()).toEqual([true, false]);
+    await submit();
+    expect(sent()).toMatchObject({ updates: '' });
+  });
+
   it('states that it updates nothing when left empty, and offers "Only I use it" only with a place', async () => {
     await show();
     expect(form().textContent).toContain(t('scheduled.form.readsHint'));

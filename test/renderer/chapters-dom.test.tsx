@@ -29,7 +29,7 @@ const divider = session('e4', 4);
 const nowUser = user('e5', 'Now the new work', 5);
 const betaMarker = bot('e6', '[Beta topic](coa:chapter/beta)\n\nWork on beta. See [Alpha topic](coa:chapter/alpha).', 6);
 const chat = [earlier, alphaMarker, alphaMore, divider, nowUser, betaMarker];
-// The same chat without the message that starts alpha: its card has no messages here, so a link to it opens the card (a topic with messages is jumped to instead).
+// The same chat without the message that starts alpha: its card has no messages here, so a link to it cannot be gone to; its details still open.
 const orphanAlpha = chat.filter((e) => e !== alphaMarker);
 
 // Each test gets its own org, so drafts never leak between tests.
@@ -106,6 +106,14 @@ const click = (el: Element | null) => act(async () => { (el as HTMLElement).clic
 const key = (target: Element | Document, k: string) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
 const type = (text: string) => act(async () => { draftText.set(`${ORG}|cos`, text); });
 const text = (el: Element | null) => el?.textContent ?? '';
+/** The text a reader sees: without tooltips, hidden notes, status regions and the word joiner of a topic link. */
+const seen = (el: Element | null) => {
+  const copy = el!.cloneNode(true) as Element;
+  copy.querySelectorAll('[hidden], [role="status"]').forEach((n) => n.remove());
+  return text(copy).replace(/\u2060/g, '');
+};
+/** The "Read the details" button of the link to alpha in a message. */
+const details = () => $<HTMLButtonElement>('.ds-markdown button[aria-label="Read the details: Alpha topic"]');
 
 describe('marker rows and references', () => {
   it('shows a marker row above a chapter start and not its link as text', async () => {
@@ -118,15 +126,18 @@ describe('marker rows and references', () => {
     expect(row.contains(marker)).toBe(true);
     const body = row.querySelector('.ds-markdown')!;
     expect(text(body)).toContain('Work on beta.');
-    expect(text(body.querySelector('p'))).toBe('Work on beta. See Alpha topic.');
+    expect(seen(body.querySelector('p'))).toBe('Work on beta. See Alpha topic.');
     expect(body.querySelector('a')).toBeNull();
   });
 
-  it('renders a reference to a topic with no messages here as a button that opens its card, and Esc or X closes it with focus back on the link', async () => {
+  it('renders a reference to a topic with no messages here as an unavailable link whose details open its card, and Esc or X closes it with focus back on the button', async () => {
     await mount(orphanAlpha);
-    const ref = $<HTMLButtonElement>('button.chapter-ref')!;
-    expect(ref.tagName).toBe('BUTTON');
-    expect(ref.textContent).toBe('Alpha topic');
+    const link = $<HTMLElement>('.ds-topic-link__link')!;
+    expect(link.textContent).toBe('Alpha topic');
+    expect(link.getAttribute('aria-disabled')).toBe('true');
+    await click(link);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const ref = details()!;
     ref.focus();
     await click(ref);
     const dialog = document.querySelector('[role="dialog"]')!;
@@ -135,8 +146,10 @@ describe('marker rows and references', () => {
     expect(text(dialog)).toContain('Summary of alpha.');
     expect(text(dialog)).toContain('Done and filed.');
     expect(text(dialog)).toContain('One loose end');
-    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Resume']));
-    expect(text(dialog)).not.toContain('Show in chat');
+    expect(Array.from(dialog.querySelectorAll('button')).map((b) => b.textContent || b.getAttribute('aria-label'))).toEqual(expect.arrayContaining(['Close', 'Resume', 'Go to chat']));
+    const go = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Go to chat')!;
+    expect(go.getAttribute('aria-disabled')).toBe('true');
+    expect(text(dialog)).toContain('Not in this chat');
     await click(dialog.querySelector('button[aria-label="Close"]'));
     await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -147,18 +160,18 @@ describe('marker rows and references', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('says so quietly when a referenced chapter is not known', async () => {
+  it('shows a reference to a chapter that is not known as plain text', async () => {
     await mount([user('x1', 'hi', 1), bot('x2', 'See [Ghost](coa:chapter/ghost).', 2)]);
-    await click($('button.chapter-ref'));
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(text($('.ds-composer__error'))).toContain('Ghost');
+    const p = $('.row-wrap[data-entry-id="x2"] .ds-markdown p')!;
+    expect(p.textContent).toBe('See Ghost.');
+    expect(p.querySelector('button, [role="link"], a')).toBeNull();
   });
 
   it('shows a card with problems quietly', async () => {
     coa.getChapters.mockResolvedValue(info({ cards: [card('alpha', 'closed', { problems: ['badDate'] }), card('beta', 'open')] }));
     await mount(orphanAlpha);
     await flush();
-    await click($('button.chapter-ref'));
+    await click(details());
     expect(text(document.querySelector('.ds-chapter-card'))).toContain('missing or invalid date');
   });
 });
@@ -225,7 +238,7 @@ describe('resume', () => {
   it('Resume on the card focuses the composer with a removable chip; the send goes through resumeChapter, and nothing is sent while the box is empty', async () => {
     await mount(orphanAlpha);
     await flush();
-    await click($('button.chapter-ref'));
+    await click(details());
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
     const chip = $('.ds-composer__chip--resume')!;
     expect(text(chip)).toContain('Resuming: Alpha topic');
@@ -240,7 +253,7 @@ describe('resume', () => {
   it('a plain send still uses send, and the chip can be removed', async () => {
     await mount(orphanAlpha);
     await flush();
-    await click($('button.chapter-ref'));
+    await click(details());
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
     await click($('.ds-composer__chip--resume button'));
     expect($('.ds-composer__chip--resume')).toBeNull();
@@ -254,7 +267,7 @@ describe('resume', () => {
     coa.resumeChapter.mockResolvedValue({ ok: false, reason: 'badSlug' });
     await mount(orphanAlpha);
     await flush();
-    await click($('button.chapter-ref'));
+    await click(details());
     await click(Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === 'Resume') as HTMLElement);
     await type('Back please');
     await click($('button[aria-label="Send"]'));

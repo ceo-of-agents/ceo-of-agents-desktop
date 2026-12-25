@@ -1,7 +1,8 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import {
   Button,
-  LinkButton,
+  EmptyState,
+  PickedUpRow,
   Timeline as TimelineList,
   TimelineHit,
   TimelinePanel,
@@ -18,6 +19,7 @@ import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, 
 import type { ThreadEntry } from '../shared/types';
 import type { BackfillPass } from './chapter-logic';
 import { isMac } from './platform';
+import { isModalOpen } from './timeline-shortcut';
 import { FOCUSABLE, trapIndex } from './ui/hooks';
 import { autoOpenChild, chainFor, defaultOpenIds, openStateOf, railPress } from './timeline-logic';
 import type { TimelinePanel as PanelState } from './useTimelinePanel';
@@ -28,9 +30,9 @@ export const TIMELINE_SEARCH_SELECTOR = '[role="region"] input[type="search"]';
 /** What the arrow keys visit: the search box and everything in the list and the passes (not the header or the clear button). */
 const PANEL_ITEMS = 'input[type="search"], .ds-tl-panel__body button, .ds-tl-panel__passes button';
 
-/** The items the arrow keys visit in the panel, in DOM order: the search box, the period buttons, the topics, the links, the "more" and pass buttons. Those inside a closed period are skipped. */
+/** The items Up and Down visit in the panel, in DOM order: the search box, the period buttons, the topics, the links, the "more" and pass buttons. Those inside a closed period are skipped, and so are a row's action buttons (Left and Right reach them). */
 function visibleItems(panel: HTMLElement): HTMLElement[] {
-  return Array.from(panel.querySelectorAll<HTMLElement>(PANEL_ITEMS)).filter((el) => !el.closest('[inert], [hidden]'));
+  return Array.from(panel.querySelectorAll<HTMLElement>(PANEL_ITEMS)).filter((el) => !el.closest('[inert], [hidden], .ds-timeline-topic-actions'));
 }
 
 /** The period button that heads the period holding `el` (its parent in the tree), or null at the top level. */
@@ -58,8 +60,10 @@ interface Props {
   /** The slug of the topic the reader is looking at (from the scroll position of the chat). Marks its rows and tells where the open panel scrolls. */
   inViewSlug: string | null;
   panel: PanelState;
-  /** A topic row or a "picked up from" link was clicked: ThreadView scrolls the chat to the topic (or opens its card when it has no messages here). */
+  /** A topic row, its chat button or a "picked up from" link was pressed: ThreadView scrolls the chat to the topic (a search hit with no message opens its card instead). */
   onJump(topic: TopicData): void;
+  /** A topic's details button: ThreadView opens its card. The panel stays as it is. */
+  onDetails(topic: TopicData): void;
   /** The passes over the earlier chat that apply now (see `backfillPasses`), offered as quiet buttons under the tree; none by default. */
   passes?: readonly BackfillPass[];
   /** A pass button was clicked: ThreadView opens the dialog on that pass (it shows the estimate first and starts nothing). */
@@ -76,8 +80,12 @@ interface RowsCtx {
   /** `focusId`: the first topic the click reveals; focus goes there, the button having done its job. */
   showMore(nodeId: string, focusId?: string): void;
   onJump(topic: TopicData): void;
+  onDetails(topic: TopicData): void;
   locale: TimelineLocale;
 }
+
+/** Why a topic cannot be gone to, when it cannot. */
+const notHere = (topic: TopicData): string | undefined => (topic.startEntryId === null ? t('topic.notHere') : undefined);
 
 /** A topic: its row, and under it (when it picks up an earlier topic) the link to that one. */
 function topicRows(topic: TopicData, ctx: RowsCtx): ReactNode[] {
@@ -92,15 +100,30 @@ function topicRows(topic: TopicData, ctx: RowsCtx): ReactNode[] {
       here={ctx.inViewSlug === topic.id}
       data-topic-id={topic.id}
       data-fk={`t:${topic.id}`}
+      actions={{
+        onDetails: () => ctx.onDetails(topic),
+        detailsLabel: t('topic.detailsOf', { title: topic.title }),
+        detailsTooltip: t('topic.details'),
+        goToChatLabel: t('topic.goToOf', { title: topic.title }),
+        goToChatTooltip: t('topic.goTo'),
+      }}
+      unavailableReason={notHere(topic)}
       onClick={() => ctx.onJump(topic)}
     />,
   ];
   if (earlier) {
     rows.push(
       <li key={`r-${topic.id}`} className="tl-resumed">
-        <LinkButton type="button" data-fk={`r:${topic.id}`} aria-label={t('timeline.resumedFromAria', { title: earlier.title })} onClick={() => ctx.onJump(earlier)}>
-          {t('timeline.resumedFrom', { title: earlier.title })}
-        </LinkButton>
+        <PickedUpRow
+          // The row takes no other attribute: the key that restores focus is set on its button.
+          ref={(el) => {
+            if (el) el.dataset.fk = `r:${topic.id}`;
+          }}
+          label={t('timeline.resumedFrom', { title: earlier.title })}
+          ariaLabel={t('timeline.resumedFromAria', { title: earlier.title })}
+          unavailableReason={notHere(earlier)}
+          onClick={() => ctx.onJump(earlier)}
+        />
       </li>,
     );
   }
@@ -191,7 +214,7 @@ function PeriodRow({ node, parent, ctx }: { node: TimelineNode; parent: Timeline
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
  * The search box sits between the header and the list; its results replace the tree.
  */
-export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, passes = [], onPass }: Props) {
+export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, onDetails, passes = [], onPass }: Props) {
   useUiLanguage(); // memoized: re-render when the interface language changes
   const panelId = useId();
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
@@ -309,7 +332,8 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
   useEffect(() => {
     if (!panelOpen || mode !== 'overlay') return;
     const onDown = (e: MouseEvent) => {
-      if (dockRef.current?.contains(e.target as Node)) return;
+      // A press in a dialog (a topic's details) or on its scrim leaves the panel open behind it.
+      if (dockRef.current?.contains(e.target as Node) || isModalOpen()) return;
       skipRestore.current = true;
       setTimeout(() => (skipRestore.current = false), 0);
       closePanel();
@@ -324,12 +348,17 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
         // Focus in a dialog opened from the panel (or anywhere else outside it) is not ours to move.
         const now = document.activeElement;
         if (now && now !== document.body && !el.contains(now)) return;
-        const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => !x.closest('[inert], [hidden]'));
+        // The list is one Tab stop: its other buttons carry tabindex -1.
+        const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.tabIndex >= 0 && !x.closest('[inert], [hidden]'));
         if (items.length === 0) {
           e.preventDefault();
           return;
         }
-        const idx = items.indexOf(document.activeElement as HTMLElement);
+        const idx = items.indexOf(now as HTMLElement);
+        // From a button that is no Tab stop (a row's action) the browser goes on by itself, as long as a stop lies that way.
+        const side = e.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+        const between = idx < 0 && !!now && el.contains(now) && items.some((x) => now.compareDocumentPosition(x) & side);
+        if (between) return;
         if (idx < 0 || (e.shiftKey ? idx === 0 : idx === items.length - 1)) {
           e.preventDefault();
           items[trapIndex(items.length, idx, e.shiftKey)].focus();
@@ -463,7 +492,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
     [st],
   );
 
-  const ctx: RowsCtx = { locale, open: st.open, more: st.more, chain: chainSet, inViewSlug, topicsById, toggle, showMore, onJump: jump };
+  const ctx: RowsCtx = { locale, open: st.open, more: st.more, chain: chainSet, inViewSlug, topicsById, toggle, showMore, onJump: jump, onDetails };
   const shortcut = shortcutText(isMac() ? 'darwin' : 'other');
   const railPeriods = useMemo<TimelineRailPeriod[]>(
     () =>
@@ -531,6 +560,8 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
                   </Button>
                 )}
               </>
+            ) : nodes.length === 0 ? (
+              <EmptyState title={t('topic.none')} />
             ) : (
               <TimelineList>
                 {nodes.map((n) => (
