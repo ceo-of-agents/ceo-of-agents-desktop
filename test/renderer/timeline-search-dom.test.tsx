@@ -30,7 +30,7 @@ const chat = [
 let ORG = 'o0';
 let orgSeq = 0;
 const noop = () => undefined;
-let onSet: ReturnType<typeof vi.fn>;
+let onSet: ReturnType<typeof vi.fn<(...args: unknown[]) => void>>;
 let slot: HTMLDivElement;
 const props = (extra: Record<string, unknown> = {}) => ({
   orgId: ORG, threadId: 'cos' as const, title: 'Ada', thread: { entries: chat, streaming: '', busy: false, speaker: 'Ada', title: 'Ada (Chief of Staff)' } as unknown as ThreadInfo,
@@ -218,6 +218,8 @@ describe('column tooltip', () => {
   });
   it('shows on a keyboard focus and hides on blur', async () => {
     await mount();
+    // Reached with the keyboard: jsdom gives :focus-visible only after a key press.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     await act(async () => { btn().focus(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
     expect(tipOf(btn()).hasAttribute('hidden')).toBe(false);

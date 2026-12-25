@@ -392,7 +392,7 @@ async function shoot(scene) {
     }
     await sleep(BOOT_MS);
     if (scene.record) await wc.executeJavaScript(cursorInstallScript(...(scene.record.cursorStart ?? [1260, 800])));
-    if (scene.record?.hideToasts) await wc.insertCSS('.toasts { display: none !important; }');
+    if (scene.record?.hideToasts) await wc.insertCSS('.ds-toast-stack { display: none !important; }');
     const width = scene.width ?? WIDTH;
     const height = scene.height ?? HEIGHT;
     for (const step of scene.steps) await runStep(wc, step);

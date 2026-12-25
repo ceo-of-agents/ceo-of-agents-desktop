@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await Promise.all(orgs.splice(0).map((o) => o.stopAll()));
-  fs.rmSync(root, { recursive: true, force: true });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function open(reply = TEXT, extra: Partial<OrgSessionDeps> = {}) {

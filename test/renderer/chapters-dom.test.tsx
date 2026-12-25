@@ -181,6 +181,8 @@ describe('session divider', () => {
     await mount(chat);
     const label = $<HTMLElement>('.ds-chat-day__label[tabindex]')!;
     expect(label.textContent).toMatch(/^New session, /);
+    // Reached with the keyboard: jsdom gives :focus-visible only after a key press.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     await act(async () => { label.focus(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
     const tip = document.body.querySelector('[role="tooltip"]:not([hidden])')!;

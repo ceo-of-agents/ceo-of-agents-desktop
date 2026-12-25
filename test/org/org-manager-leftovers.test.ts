@@ -35,9 +35,9 @@ beforeEach(() => {
   file = path.join(root, 'claude-processes.json');
   events = [];
 });
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function setup(alive: Set<number>) {

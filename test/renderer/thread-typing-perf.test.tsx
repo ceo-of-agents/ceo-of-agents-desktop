@@ -124,18 +124,35 @@ describe('a long chat', () => {
     act(() => root.unmount());
   });
 
-  it('leaves a reader who scrolled up where they are when a message arrives', async () => {
+  // The row at the top edge of the view and how far above the edge it starts: what the reader sees. scrollTop alone is not it,
+  // since the virtualizer moves it together with the rows when it measures some above the view.
+  const atTopEdge = () => {
+    const top = bodyOf().scrollTop;
+    const rows = Array.from(host.querySelectorAll<HTMLElement>('.vlist > .vrow'), (n) => ({
+      id: n.querySelector<HTMLElement>('[data-entry-id]')?.dataset.entryId,
+      offset: parseFloat(n.style.transform.slice('translateY('.length)) - top,
+    }));
+    return rows.filter((r) => r.offset <= 0).sort((a, b) => b.offset - a.offset)[0]!;
+  };
+
+  // The virtualizer calls the scroll over 150 ms after the last scroll event. Mounting sends one, so on a slow machine that
+  // can happen before the event below: the rows are then measured as they appear and scrollTop is no longer 9000.
+  it.each([0, 200])('leaves a reader who scrolled up where they are when a message arrives (scroll event %i ms late)', async (late) => {
     const { root, show } = await mount();
     const body = bodyOf();
     body.scrollTop = 9000;
+    if (late) await act(async () => { await new Promise((r) => setTimeout(r, late)); });
     await act(async () => { body.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true })); });
     await act(async () => { body.dispatchEvent(new Event('scroll')); });
     await settle();
     expect(host.textContent).not.toContain('Answer 499.');
     expect(host.textContent).toMatch(/Answer [1-9]\d\./);
+    const before = atTopEdge();
     await show(withEntry(1));
     await settle();
-    expect(body.scrollTop).toBe(9000);
+    const after = atTopEdge();
+    expect(after.id).toBe(before.id);
+    expect(Math.abs(after.offset - before.offset)).toBeLessThanOrEqual(1);
     expect(host.textContent).not.toContain('Fresh answer 0');
     act(() => root.unmount());
   });
