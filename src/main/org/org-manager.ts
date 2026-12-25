@@ -1073,6 +1073,10 @@ export class OrgManager {
     return this.acted(orgId, this.scheduledFor(orgId).remove(orgId, input));
   }
 
+  deleteOtherScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).removeOther(orgId, input));
+  }
+
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
     return this.acted(orgId, this.scheduledFor(orgId).dismissEnded(orgId, input));
   }

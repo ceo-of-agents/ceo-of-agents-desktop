@@ -135,6 +135,12 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
       if (answer.ok && held) s.scheduled![orgId] = { ...held, own: held.own.filter((x) => x.id !== id) };
       return Promise.resolve(answer);
     },
+    deleteOtherScheduledTask: (orgId, { id }) => {
+      const answer = s.scheduledActions?.delete ?? { ok: true as const, running: false, recordSaved: true };
+      const held = s.scheduled?.[orgId];
+      if (answer.ok && held?.others) s.scheduled![orgId] = { ...held, others: held.others.filter((x) => x.id !== id) };
+      return Promise.resolve(answer);
+    },
     dismissScheduledTask: () => Promise.resolve(s.scheduledActions?.dismiss ?? { ok: true as const, running: false, recordSaved: true }),
     dismissScheduledProblem: () => Promise.resolve(true),
     planScheduledTask: () => Promise.resolve(s.scheduledCreate?.plan ?? { ok: false as const, error: 'off' as const }),

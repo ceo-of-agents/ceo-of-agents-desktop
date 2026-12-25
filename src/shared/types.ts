@@ -1246,6 +1246,8 @@ export interface CoaApi {
   setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
   /** Turns it off and, only once read back off, takes it off the list. */
   deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Turns off a task of the account that is no org's, read back; nothing of it is written. */
+  deleteOtherScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** Takes an ended task off the list; asks nothing of Claude. */
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** What a new task would be, to be shown before creating it. Creates nothing; `input` is checked again in main. */

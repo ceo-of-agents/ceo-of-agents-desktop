@@ -444,7 +444,7 @@ describe('what an action from a card leaves to do', () => {
     press(button(cardOf('Task a'), 'Delete'));
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent === 'Delete')!;
     await act(async () => confirm.click());
-    expect(deletedCard.mock.calls).toEqual([['Task a']]);
+    expect(deletedCard.mock.calls).toEqual([[{ id: 'a', name: 'Task a' }]]);
   });
 });
 

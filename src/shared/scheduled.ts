@@ -161,6 +161,10 @@ export type ScheduledActionError =
   | 'running'
   /** The call certainly never went out. */
   | 'notStarted'
+  /** Delete of a task of no org: it is one of an org of this app now. */
+  | 'inOrg'
+  /** The same: the record of an org was not read whole, so it may be one of them. */
+  | 'orgsUnread'
   | ScheduledAlarm;
 
 /**

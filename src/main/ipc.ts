@@ -375,6 +375,7 @@ export function registerIpc(d: IpcDeps): void {
     });
   });
   h('deleteScheduledTask', (orgId: unknown, input: unknown) => d.orgs.deleteScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('deleteOtherScheduledTask', (orgId: unknown, input: unknown) => d.orgs.deleteOtherScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('dismissScheduledTask', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('planScheduledTask', (orgId: unknown, input: unknown) => d.orgs.planScheduledTask(text(orgId), input));
   h('createScheduledTask', (orgId: unknown, input: unknown) => d.orgs.createScheduledTask(text(orgId), { planId: field(input, 'planId') }));

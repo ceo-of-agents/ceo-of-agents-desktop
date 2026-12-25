@@ -24,6 +24,14 @@ export function taskIdOfLink(link: string): string | null {
   return ids.length === 1 ? ids[0] : null;
 }
 
+/** Claude's page of the user's scheduled tasks (code.claude.com/docs/en/routines). */
+export const SCHEDULED_LIST_URL = 'https://claude.ai/code/routines';
+/** A task's own page, at the address Claude Code itself prints (not in the docs, not opened by hand); else the list. */
+export function taskPage(id: string): string {
+  const url = `${SCHEDULED_LIST_URL}/${id}`;
+  return taskIdOfLink(url) === id ? url : SCHEDULED_LIST_URL;
+}
+
 /** How late a run may start before its planned time counts as passed. */
 export const LATE_MS = 60 * 60_000;
 

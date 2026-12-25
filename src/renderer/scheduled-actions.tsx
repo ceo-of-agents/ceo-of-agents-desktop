@@ -48,7 +48,9 @@ const RUN_ERRORS: ScheduledActionError[] = ['readFailed', 'changed', 'notCompara
 export type TaskNotice = { name: string } & (
   /** `run`: of "Run now". */
   | { kind: 'unconfirmed'; run?: true }
-  | { kind: 'running' | 'deleteFailed' | 'deleteUnconfirmed' }
+  | { kind: 'running' | 'deleteUnconfirmed' }
+  /** `other`: of a task of no org, so "Try again" asks the same. */
+  | { kind: 'deleteFailed'; other?: true }
   /** `choose`: refused for want of the choice to share the org; said with the way to make it. */
   | { kind: 'failed'; text: string; choose?: true }
 );
@@ -130,7 +132,7 @@ interface Options {
   say(text: string): void;
   /** Resume was refused because the task is not the one approved. */
   onChanged(id: string): void;
-  onDeleted(id: string, name: string): void;
+  onDeleted(id: string, name: string, other?: true): void;
   onRemoved(id: string): void;
   /** How a notice is said, where its words are not `noticeText`'s. */
   words?(notice: TaskNotice): string;
@@ -228,17 +230,17 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     return result;
   };
 
-  /** Null: not sent, or nobody left to tell. */
-  const remove = async (id: string, name: string): Promise<ScheduledActionResult | null> => {
-    const result = await send(id, name, () => api().deleteScheduledTask(orgId, { id }));
+  /** `other`: a task of no org. Null: not sent, or nobody left to tell. */
+  const remove = async (id: string, name: string, other?: true): Promise<ScheduledActionResult | null> => {
+    const result = await send(id, name, () => api()[other ? 'deleteOtherScheduledTask' : 'deleteScheduledTask'](orgId, { id }));
     if (!result) return null;
     if (result.ok) {
-      onDeleted(id, name);
+      onDeleted(id, name, other);
       // Said last, over "deleted".
       const alarm = alarmOf(result);
       if (alarm) say(actionErrorText(alarm));
     } else if (alarmOf(result)) return result;
-    else if (result.reason === 'stillOn') note(id, { name, kind: 'deleteFailed' });
+    else if (result.reason === 'stillOn') note(id, { name, kind: 'deleteFailed', ...(other ? { other } : {}) });
     else if (result.reason === 'unconfirmed') note(id, { name, kind: 'deleteUnconfirmed' });
     else failed(id, name, result.reason);
     return result;
@@ -354,12 +356,14 @@ interface DeleteDialogProps {
   /** The last reading found a run in progress. */
   running: boolean;
   busy: boolean;
+  /** A task of no org. */
+  other?: boolean;
   onConfirm(): void;
   onCancel(): void;
 }
 
 /** The one confirmation before a task is deleted, from the view and from a problem card. */
-export function DeleteTaskDialog({ name, running, busy, onConfirm, onCancel }: DeleteDialogProps) {
+export function DeleteTaskDialog({ name, running, busy, other, onConfirm, onCancel }: DeleteDialogProps) {
   return (
     <ConfirmDialog
       open
@@ -372,7 +376,7 @@ export function DeleteTaskDialog({ name, running, busy, onConfirm, onCancel }: D
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      {t('scheduled.delete.body')}
+      {t(other ? 'scheduled.delete.other.body' : 'scheduled.delete.body')}
       {running ? ` ${t('scheduled.pause.running')}` : ''}
     </ConfirmDialog>
   );
