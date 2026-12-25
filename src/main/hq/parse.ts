@@ -16,6 +16,7 @@ export interface ParsedOrg {
   cosName: string;
   frameworkVersion: string | null;
   chatLanguage: string;
+  filesLanguage: string;
   departments: ParsedDepartment[];
   /** models.cos, models.departments and models.tiers of org.yaml. */
   models: ParsedModels;
@@ -38,7 +39,7 @@ function obj(v: unknown): Record<string, unknown> {
 }
 
 export function emptyOrg(): ParsedOrg {
-  return { id: '', name: '', cosName: DEFAULT_COS, frameworkVersion: null, chatLanguage: '', departments: [], models: { cos: null, departments: null, tiers: [] } };
+  return { id: '', name: '', cosName: DEFAULT_COS, frameworkVersion: null, chatLanguage: '', filesLanguage: '', departments: [], models: { cos: null, departments: null, tiers: [] } };
 }
 
 /** True when org.yaml is valid YAML with a mapping at the top (what `parseOrgYaml` silently turns into an empty org when it is not). */
@@ -83,6 +84,7 @@ export function parseOrgYaml(text: string): ParsedOrg {
     cosName: str(obj(root.cos).display_name) || DEFAULT_COS,
     frameworkVersion: str(root.framework_version) || null,
     chatLanguage: str(obj(root.language).chat),
+    filesLanguage: str(obj(root.language).files),
     departments,
     models: {
       cos: str(models.cos) || null,

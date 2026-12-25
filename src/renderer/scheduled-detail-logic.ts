@@ -21,6 +21,8 @@ export interface RunLine {
   url?: string;
   /** What its final message gave: the run's own text. */
   held?: HeldReport;
+  /** The org's record holds the run; `when`: when the app recorded it, if it did. */
+  recorded?: { when?: string };
 }
 
 /** Day and time, with the year when it is not this one. */
@@ -53,7 +55,9 @@ function runLine(run: ScheduledRun, readAt: string | null, now: Date, locale: st
   const id = run.session ?? run.startedAt!;
   const line = (tone: RunLine['tone'], label: string): RunLine => {
     const url = claudeLink(run.url);
-    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}), ...(run.report ? { held: run.report.held } : {}) };
+    const kept = run.recorded?.at;
+    const recorded = run.recorded ? { recorded: kept ? { when: dayTime(new Date(kept), now, locale) } : {} } : {};
+    return { id, when: dayTime(at, now, locale), tone, label, ...(url ? { url } : {}), ...(run.report ? { held: run.report.held } : {}), ...recorded };
   };
   // A run that has a session exists: only its state is not known.
   const unsaid = () => (run.session === undefined ? unconfirmed(id, at, now, locale) : line('unknown', t('scheduled.connector.unknown')));

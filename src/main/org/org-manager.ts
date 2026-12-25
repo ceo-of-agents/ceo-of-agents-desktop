@@ -1,4 +1,7 @@
 // The app's org list and everything per org that is not a chat: watchers, prerequisites, plugin, hq health, auto push.
+import { runRecorder } from '../scheduled/recorder-run';
+import { readRecords, RECORD_DIR } from '../scheduled/record';
+import { resolveHqPath } from '../skills/safe-fs';
 import { readClaudeAiTurnedOff } from '../claude/local-settings';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,7 +64,7 @@ import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
-import { recordsResults, type ResultsSource } from './results-offer';
+import { recordsResults, resultsSource, type ResultsSource } from './results-recorder';
 import { orgTasksOf } from '../scheduled/record';
 import { connectorFactsOf } from '../scheduled/connector-facts';
 import { NO_FACTS } from '../scheduled/connectors';
@@ -226,7 +229,8 @@ export class OrgManager {
         this.emitView(orgId);
       },
       onRead: (orgId) => this.d.emit({ type: 'scheduled', orgId }),
-      onResults: (orgId) => this.rt.get(orgId)?.session?.offerResults(),
+      onResults: (orgId) => this.rt.get(orgId)?.session?.recordResults(),
+      unrecorded: (orgId) => this.rt.get(orgId)?.session?.unrecorded() ?? { count: 0, busy: false },
     });
   }
 
@@ -425,6 +429,7 @@ export class OrgManager {
       planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
       results: this.resultsSource(orgId),
+      onRecording: () => this.d.emit({ type: 'scheduled', orgId }),
       emit: this.d.emit,
       onHandoff: (id, persona) => {
         const name = this.summaries().find((s) => s.id === id)?.name ?? '';
@@ -452,20 +457,20 @@ export class OrgManager {
     return r.session;
   }
 
-  /** The results of scheduled runs for one org's chief of staff: only with a plugin that records them. */
+  /** The results of scheduled runs of one org: only with a plugin that accepts what the app records. */
   private resultsSource(orgId: OrgId): ResultsSource {
-    return {
-      prepare: async () => {
-        await this.scheduled.idle();
-        await this.scheduled.confirmAccount();
+    return resultsSource({
+      orgId,
+      scheduled: this.scheduled,
+      gated: () => recordsResults(this.rt.get(orgId)?.plugin),
+      hq: () => this.hqPathOf(orgId),
+      run: (hq, prompt, signal) => {
+        const claudePath = this.claudeBinary();
+        if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed' });
+        const spawn = this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: hq }) : spawnProcess;
+        return runRecorder({ spawn, claudePath, model: DEV.model ?? undefined, hqPaths: this.registry.list().map((e) => e.path), signal }, prompt);
       },
-      next: () => {
-        const plugin = this.rt.get(orgId)?.plugin;
-        return recordsResults(plugin) ? this.scheduled.newResults(orgId) : null;
-      },
-      writable: () => this.scheduled.canRecordResults(orgId),
-      handed: (batch) => this.scheduled.resultsHanded(orgId, batch),
-    };
+    });
   }
 
   /** Maps a permission broker thread key back to its org and thread. */
@@ -1034,6 +1039,18 @@ export class OrgManager {
 
   getScheduledReports(orgId: OrgId, id: string): Promise<void> {
     return this.scheduledFor(orgId).reports(orgId, id);
+  }
+
+  recordScheduledResults(orgId: OrgId): Promise<boolean> {
+    return this.session(orgId).recordResultsNow();
+  }
+
+  /** The record of one of the org's tasks, when it is a plain file. */
+  scheduledNotePath(orgId: OrgId, id: string): string | null {
+    const hq = this.hqPathOf(orgId);
+    const record = hq === null ? undefined : readRecords(hq).tasks.find((x) => x.id === id);
+    const file = record && resolveHqPath(hq!, [...RECORD_DIR, `${record.slug}.md`]);
+    return file && file.exists && fs.lstatSync(file.abs).isFile() ? file.abs : null;
   }
 
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead> {

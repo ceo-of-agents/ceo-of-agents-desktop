@@ -24,6 +24,7 @@ import {
   Select,
   SelectionAction,
   SystemLine,
+  LinkButton,
   ThreadEmpty,
   ThreadHead,
   Tooltip,
@@ -254,6 +255,8 @@ interface EntryProps {
   modelLive?: { claudeUpdate: ClaudeUpdateStatus | null; canRetry: boolean };
   /** "Continue here" under a "context full" error. */
   onContinue?(): void;
+  /** See `Props.onOpenScheduled`. */
+  onOpenScheduled?(): void;
   avatars?: ChatAvatars;
   /** Topics start in this message (chief of staff chat): its text is drawn in parts, with their dividers between them. */
   topics?: TopicLayout;
@@ -386,7 +389,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, avatars, topics, onReply, replyBlocked, quoteSource, quoteText, modelLive }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, onOpenScheduled, avatars, topics, onReply, replyBlocked, quoteSource, quoteText, modelLive }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -455,6 +458,12 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
       );
     case 'system':
       if (isProcessExited(entry)) return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
+      if (entry.action === 'openScheduled' && onOpenScheduled)
+        return (
+          <SystemLine>
+            {entry.text} <LinkButton onClick={onOpenScheduled}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
+          </SystemLine>
+        );
       return <SystemLine>{entry.text}</SystemLine>;
     case 'session':
       return <DayDivider label={t('chapters.session.label', { date: sessionDate(entry) })} tabStop tooltip={sessionDividerLabel(entry)} />;
@@ -545,6 +554,8 @@ interface MessageListProps {
   /** "Continue here" is offered (the chat can be written to and is idle). */
   canContinue: boolean;
   onContinue(entryId: string): void;
+  /** See `Props.onOpenScheduled`. */
+  onOpenScheduled?(): void;
   /** The ticks of the messages sent in this run, by entry id. */
   ticks: Record<string, MessageState> | undefined;
   /** "Stop and replace" is offered (the thread says so); the click asks first. */
@@ -606,6 +617,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         onAskNote={p.onAskNote}
         modelLive={r.entry.id === p.lastId ? { claudeUpdate: p.claudeUpdate, canRetry: p.retryOffered && !r.entry.ownTurn } : undefined}
         onContinue={() => p.onContinue(r.entry.id)}
+        onOpenScheduled={p.onOpenScheduled}
         avatars={p.avatars}
         topics={topics}
       />
@@ -798,6 +810,8 @@ interface Props {
   onHandOver(): void;
   /** Opens this org's Settings (the permission card links to it). */
   onOpenSettings(): void;
+  /** Opens this org's Scheduled section, from the line that says results were recorded (chief of staff chat, section on). */
+  onOpenScheduled?(): void;
   /** Writes an org setting (the footer's mode select); App handles a failure with a toast. */
   onSetSettings(patch: SettingsPatch): void;
   /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
@@ -1381,6 +1395,9 @@ export function ThreadView(p: Props) {
   const onAskNote = useCallback(() => latest.current.askNote(), []);
   const onContinue = useCallback((entryId: string) => latest.current.continueHere(entryId), []);
   const onStart = useCallback(() => inputRef.current?.focus(), []);
+  const openScheduled = useRef(p.onOpenScheduled);
+  openScheduled.current = p.onOpenScheduled;
+  const onOpenScheduled = useCallback(() => openScheduled.current?.(), []);
   const isFresh = useCallback((id: string) => baseline.current !== null && !baseline.current.has(id), []);
   const fillDraft = (text: string) => {
     draftText.set(draftKey, text);
@@ -1534,6 +1551,7 @@ export function ThreadView(p: Props) {
               onRetry={onRetry}
               onStart={onStart}
               onAskNote={onAskNote}
+              onOpenScheduled={p.onOpenScheduled && onOpenScheduled}
               scrollEl={bodyEl}
               avatars={p.avatars}
             />

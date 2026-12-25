@@ -10,7 +10,7 @@ import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, Schedul
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
-  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
 } from '../../src/shared/types';
 import fs from 'node:fs';
@@ -3215,6 +3215,53 @@ export function buildScenes(): Scene[] {
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
 
+  // A long add-on warning (the background install failed): the top bar closed and with Details open, with 2 and 3 usage chips, the Scheduled toggle shown.
+  const warningAction: PluginActionState = {
+    running: false, action: 'install', background: true,
+    error: t('plugin.err.install.topBar', { retry: t('plugin.retry') }),
+    detail: 'Cloning into \'ceo-of-agents\'...\nfatal: unable to access \'https://github.com/ceo-of-agents/ceo-of-agents.git/\': Could not resolve host: github.com\nError: Failed to add marketplace: the repository could not be cloned (exit code 128).\nCheck your network connection or proxy settings, then try again.',
+  };
+  const windowOf = (key: 'five_hour' | 'seven_day' | 'seven_day_opus', utilization: number) => ({ key, utilization, resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), status: 'allowed' as const });
+  const chipWindows = [windowOf('five_hour', 0.18), windowOf('seven_day', 0.42), windowOf('seven_day_opus', 0.64)];
+  const measureBar = (as: string): Step => ({ measure: { as, script: `(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1), height: +r.height.toFixed(1) }; };
+    const size = (e) => e && { visible: e.clientWidth, needed: e.scrollWidth, text: e.textContent };
+    const inside = (b) => b.left >= 0 && b.right <= innerWidth;
+    const bar = document.querySelector('.ds-topbar');
+    const panel = document.querySelector('.ds-topbar__panel');
+    const message = panel && panel.querySelector('.ds-topbar__panel-message');
+    const alert = bar.querySelector('[role="alert"] > .ds-topbar__message') || bar.querySelector('[role="alert"]');
+    const controls = [...bar.querySelectorAll('button, summary')].filter((e) => e.getBoundingClientRect().width > 0 && !(panel && panel.contains(e))).map((e) => {
+      const b = box(e);
+      const at = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      return { name: e.getAttribute('aria-label') || e.textContent.trim(), left: b.left, right: b.right, inside: inside(b), hittable: !!at && e.contains(at) };
+    });
+    const pr = panel && panel.checkVisibility() ? box(panel) : null;
+    return {
+      window: innerWidth, barHeight: box(bar).height, sideways: document.documentElement.scrollWidth > innerWidth,
+      title: size(bar.querySelector('.ds-topbar__title')), message: size(alert), controls,
+      panel: pr && { ...pr, inside: inside(pr) && pr.top >= 0 && pr.bottom <= innerHeight, message: message ? message.textContent : null, pre: panel.querySelector('pre')?.textContent ?? null },
+    };
+  })()` } });
+  for (const width of [960, 1100, 1280]) {
+    for (const chips of [2, 3]) {
+      scenes.push({
+        name: `topbar-warning-${width}-${chips}chips`,
+        width,
+        state: base(cosThread({ entries: finishedTurn }), {
+          prereq: { ...prereqOk, plugin: { ...prereqOk.plugin!, source: 'bundled', installed: '0.28.0', latest: null, latestCheckFailed: true } },
+          usage: { status: 'allowed', limitType: 'five_hour', resetsAt: chipWindows[0].resetsAt, at: new Date().toISOString(), windows: chipWindows.slice(0, chips) },
+          scheduled: { [ORG]: { account: null, own: [], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false } },
+        }),
+        events: [{ type: 'plugin-action', orgId: ORG, state: warningAction }],
+        steps: [
+          { waitFor: '.ds-topbar [role="alert"]' }, { wait: 500 }, measureBar('closed'), { snap: 'closed' },
+          { click: { selector: '.ds-topbar button, .ds-topbar summary', text: t('plugin.details') } }, { waitFor: '.ds-topbar details[open] .ds-topbar__panel' }, { wait: 500 }, measureBar('open'), { snap: 'open' },
+        ],
+      });
+    }
+  }
+
   scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
   scenes.push(...createScenes(chartOf([max, lena]), noLive));
 
@@ -3245,7 +3292,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
     { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
   ];
-  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch });
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false }, ...patch });
   const italian = [
     own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
     own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
@@ -3358,6 +3405,11 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const openAll: Step[] = [0, 1, 2].map((index) => ({ click: { selector: '.ds-run__toggle', index } }));
   reportScenes.push(detail('scheduled-report-all', allRuns, openAll, 2400));
   reportScenes.push(...reportScenes.map((x) => ({ ...x, name: `${x.name}-960`, width: 960 })));
+  // Results in the org: a run recorded there, and some that are not yet.
+  const recordedRun = view({ runs: [{ ...run(10, 8), url: sample, session: 'cse_sample', recorded: { at: at(10, 9) }, report: { word: 'done', held: report } }] });
+  reportScenes.push(detail('scheduled-report-recorded', recordedRun, openReport, 1600), scene('scheduled-not-recorded', data({ unrecorded: { count: 2, busy: false } }), [{ waitFor: '.ds-scheduled__notices .ds-banner' }]));
+  const recordedLine = entry('rec', 'system', t('scheduled.record.one'), MIN, { action: 'openScheduled' });
+  reportScenes.push({ name: 'thread-scheduled-recorded', now, state: base(cosThread({ entries: [...finishedTurn, recordedLine] }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting: waitingFull.slice(0, 2) }), steps: [{ waitFor: '.thread-body p button' }] });
   // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
   const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
   const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };
@@ -3459,7 +3511,7 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
     account: 'sam@example.com',
     own: [{ id: 'a', name: 'Weekly numbers', owner: 'engineering', readAt: at(10, 11, 58), cron: '0 9 * * 1', enabled: true, nextRun: at(15, 9), time: { form: { kind: 'weekly', day: 1, at: '09:00' }, blocked: null } }],
-    others: [], readAt: at(10, 11, 58), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch,
+    others: [], readAt: at(10, 11, 58), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false }, ...patch,
   });
   const what = 'Read what I paste about the open questions and write five lines:\n\n- what was decided\n- what is still waiting, and on whom\n\nLeave out anything you are not sure about.';
   const card = (patch: Partial<ScheduledPlanCard> = {}, name = 'Morning brief', text = what): ScheduledPlanCard => ({
