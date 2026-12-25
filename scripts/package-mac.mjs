@@ -7,8 +7,10 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, write
 import { join } from 'node:path';
 import { ensurePlugin } from './fetch-plugin.mjs';
 
-const APP_NAME = 'CEO of Agents';
-const BUNDLE_ID = 'io.github.iamgiolaga.ceo-of-agents';
+// --test: its own name and bundle id, so macOS does not confuse a local test build with the installed app (both ad-hoc signed).
+const TEST = process.argv.includes('--test');
+const APP_NAME = TEST ? 'CEO of Agents Test' : 'CEO of Agents';
+const BUNDLE_ID = TEST ? 'io.github.iamgiolaga.ceo-of-agents.test' : 'io.github.iamgiolaga.ceo-of-agents';
 const ICON_SOURCE = 'assets/icon/icon.icns';
 
 const sh = (cmd, args, stdio = 'inherit') => execFileSync(cmd, args, { stdio });
