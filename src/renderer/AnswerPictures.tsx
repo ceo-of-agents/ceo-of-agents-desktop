@@ -134,14 +134,14 @@ function useTile(): (ref: PictureRef) => PictureTileProps & { id: string } {
     if (view.status === 'making') return { ...tile, status: 'making', makingLabel: t('pictures.making') };
     if (view.status === 'problem') return problem(view.problem ?? 'unreadable');
     if (slot.tile === null) return problem('copyGone');
-    const size = { width: view.width, height: view.height, scalable: view.scalable };
+    // The backing goes with the size: the tile keeps the room around the picture while it loads, so it does not grow when it arrives.
+    const size = { width: view.width, height: view.height, scalable: view.scalable, backing: view.backing ?? undefined };
     if (slot.tile === undefined) return { ...tile, ...size, status: 'loading', loadingLabel: live ? undefined : t('images.loading', { name }) };
     return {
       ...tile,
       ...size,
       status: 'ready',
       src: slot.tile,
-      backing: view.backing ?? undefined,
       openLabel: t('images.open', { name }),
       onOpen: () => chat.open(at, id, document.activeElement as HTMLElement | null),
       // A live text has no entry to save from yet.
