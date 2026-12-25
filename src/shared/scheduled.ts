@@ -81,6 +81,8 @@ export interface OrgTaskRef {
   once?: string;
   /** When it runs, in the record's words. */
   when?: string;
+  /** What the record says of a task that is not on; absent for one that is. */
+  status?: 'paused' | 'ended';
 }
 
 /** A task as the renderer gets it in a list: no instructions, no fingerprint. */
@@ -94,6 +96,8 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   stale?: true;
   /** The record's words for when it runs; only when `cron` and `once` are not known. */
   when?: string;
+  /** The record says it is not on; only for a task known from the record alone (a reading says it otherwise). */
+  recordStatus?: 'paused' | 'ended';
   /** It was on, is now off, and neither the app nor the record turned it off. */
   pausedOnClaude?: true;
   /** Deleted in the app, and found on again. */

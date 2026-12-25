@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Adding a task of the account to the org: "Assign", the add-by-link dialog, the card at the end of a chat and the org
-// chart's count. Keyboard, focus, late answers and what never leaves the card. All data is invented.
+// Adding a task of the account to the org: "Assign", the add-by-link dialog, the card at the end of a chat, the org
+// chart's tasks and icons, and the section opened from them. Keyboard, focus, late answers and what never leaves the card. All data is invented.
 import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { App } from '../../src/renderer/App';
 import { draftText } from '../../src/renderer/draft-text';
+import { threadKey } from '../../src/renderer/logic';
 import type { ScheduledAddCard, ScheduledAddRead, ScheduledViewData, ScheduledWriteResult } from '../../src/shared/scheduled';
 import type { AppEvent, OrgSummary, OrgView, ThreadInfo } from '../../src/shared/types';
 
@@ -61,7 +62,7 @@ const thread = (orgId: string, threadId: string): ThreadInfo => ({ orgId, thread
 const getScheduled = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();
 const read = vi.fn<(orgId: string, source: { id?: string; link?: string }) => Promise<ScheduledAddRead>>();
 const add = vi.fn<(orgId: string, input: { id: string; token: string; owner: string }) => Promise<ScheduledWriteResult>>();
-const counts = vi.fn<(orgId: string) => Promise<Record<string, number>>>();
+const stored = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();
 const startTab = vi.fn(async (orgId: string, agent: string) => ({ tabId: `tab-${agent}`, orgId, agent, persona: dep.displayName, role: 'Role', status: 'open', pendingWork: false }));
 /** Every call that could carry text to an agent or into a chat. */
 const outward = vi.fn();
@@ -105,8 +106,9 @@ const added = () => q('.scheduled-add .ds-chat-sysline');
 const footer = () => button('Add it with its link.');
 const addButton = () => button('Add to Acme');
 
-async function mount({ on = true, list = data() }: { on?: boolean; list?: ScheduledViewData } = {}) {
+async function mount({ on = true, create = false, list = data() }: { on?: boolean; create?: boolean; list?: ScheduledViewData } = {}) {
   getScheduled.mockResolvedValue(list);
+  stored.mockResolvedValue(list);
   const known: Record<string, unknown> = {
     listOrgs: async () => ({ orgs: [org, org2], activeOrgId: 'o1' }),
     activateOrg: async (id: string) => viewOf(id === 'o1' ? org : org2),
@@ -116,12 +118,11 @@ async function mount({ on = true, list = data() }: { on?: boolean; list?: Schedu
     listTabs: async () => [],
     getDispatches: async () => [],
     getTips: async () => null,
-    getAbout: async () => ({ scheduledSection: on }),
+    getAbout: async () => ({ scheduledSection: on, scheduledCreate: create }),
     onEvent: (fn: (e: AppEvent) => void) => (listeners.add(fn), () => listeners.delete(fn)),
     getScheduled,
-    getScheduledStored: getScheduled,
+    getScheduledStored: stored,
     getScheduledTask: async () => ({ ok: false, reason: 'notFound' }),
-    getScheduledCounts: counts,
     readScheduledForAdd: read,
     addScheduledTask: add,
     startTab,
@@ -164,10 +165,9 @@ beforeEach(() => {
   listeners.clear();
   logs.length = 0;
   for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logs.push(args));
-  for (const fn of [getScheduled, read, add, counts, outward]) fn.mockReset();
+  for (const fn of [getScheduled, read, add, stored, outward]) fn.mockReset();
   startTab.mockClear();
   add.mockResolvedValue({ ok: true });
-  counts.mockResolvedValue({ [dep.id]: 2, cos: 1 });
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -585,47 +585,104 @@ describe('the org chart', () => {
     return all('[role="menuitem"]');
   };
   const openChart = () => click(button('Open org chart'));
+  const tasks = () => all('.ds-org-task');
+  const inCharge = () => q<HTMLSelectElement>('select[aria-label="In charge"]')!;
+  const withCos = () => data({ own: [...data().own, { id: 'z', name: 'Inbox sweep', owner: 'cos', readAt: at(10, 11), cron: '0 8 * * *', enabled: true }] });
 
-  it('has the count in the node menu, which opens Scheduled filtered by that owner; no line at zero', async () => {
+  it('has "Scheduled" with no number in the node menu, first, then Skills and the chat; it opens the section filtered by that owner', async () => {
     await mount();
     await openChart();
-    expect(counts).toHaveBeenCalledWith('o1');
     const menu = await items(dep.id);
-    const entry = menu.find((m) => m.textContent === '2 scheduled')!;
-    expect(entry).toBeTruthy();
-    await click(entry);
-    expect(q<HTMLSelectElement>('select[aria-label="In charge"]')!.value).toBe(dep.id);
-    await openChart();
-    expect((await items(dep2.id)).map((m) => m.textContent).join()).not.toContain('scheduled');
-    await esc();
-    expect((await items('cos')).map((m) => m.textContent)).toContain('1 scheduled');
+    expect(menu.map((m) => m.textContent).slice(0, 3)).toEqual(['Scheduled', 'Skills', 'Open chat']);
+    await click(menu[0]);
+    expect(inCharge().value).toBe(dep.id);
   });
 
-  it('shows the count as a link under the node, once, and no line at zero', async () => {
-    await mount();
-    await click(button('Open org chart'));
-    const link = (id: string) => Array.from(node(id).querySelectorAll('button')).find((b) => b.textContent === '2 scheduled' || b.textContent === '1 scheduled');
-    expect(link(dep.id)!.textContent).toBe('2 scheduled');
-    expect(link('cos')!.textContent).toBe('1 scheduled');
-    expect(link(dep2.id)).toBeUndefined();
-    await click(link(dep.id)!);
-    expect(view()).not.toBeNull();
+  it('draws the tasks from what the app holds, starting no reading; a press opens the task and Back the list of its owner', async () => {
+    await mount({ list: withCos() });
+    await openChart();
+    expect(getScheduled).not.toHaveBeenCalled();
+    expect(stored).toHaveBeenCalledWith('o1');
+    expect(tasks().map((x) => x.querySelector('.ds-org-task__name')?.textContent)).toEqual(['Inbox sweep', 'Morning numbers', 'Weekly review']);
+    expect(node('cos').getAttribute('aria-label')).toContain('1 scheduled');
+    expect(node(dep.id).getAttribute('aria-label')).toContain('1 scheduled');
+    expect(view()).toBeNull();
+    await click(tasks()[1]);
+    expect(view()!.querySelector('h2')).not.toBeNull();
+    await click(button('All scheduled tasks'));
+    expect(inCharge().value).toBe(dep.id);
+    expect(view()!.textContent).not.toContain('Weekly review');
   });
-  it('counts again when the record changes', async () => {
+
+  it('reads again when the record changes', async () => {
     await mount();
     await openChart();
-    counts.mockResolvedValue({ [dep.id]: 3 });
+    stored.mockResolvedValue(withCos());
     await emit({ type: 'scheduled', orgId: 'o1' });
-    expect((await items(dep.id)).map((m) => m.textContent)).toContain('3 scheduled');
+    expect(tasks()).toHaveLength(3);
   });
 
-  it('with the section off nothing of it shows and nothing is asked', async () => {
+  it('with the section off there is no clock and no task, and nothing is asked', async () => {
     await mount({ on: false });
     await openChart();
-    expect((await items(dep.id)).map((m) => m.textContent).join()).not.toContain('scheduled');
-    expect(counts).not.toHaveBeenCalled();
-    expect(read).not.toHaveBeenCalled();
-    expect(plan()).toBeNull();
-    expect(footer()).toBeUndefined();
+    expect((await items(dep.id)).map((m) => m.textContent).join()).not.toContain('Scheduled');
+    expect(all('button[aria-label^="Scheduled: "]')).toHaveLength(0);
+    expect(tasks()).toHaveLength(0);
+    expect(stored).not.toHaveBeenCalled();
+  });
+});
+
+describe('the section opened from a clock', () => {
+  const clock = () => button(`Scheduled: ${dep2.displayName}`);
+  const none = () => data({ own: [data().own[0]] });
+  const inCharge = () => q<HTMLSelectElement>('select[aria-label="In charge"]')!;
+  const openEmptyMenu = () => click(button('New'));
+  const menuItem = (text: string) => all('[role="menuitem"]').find((m) => m.textContent!.startsWith(text))!;
+
+  it('keeps an owner with no task, also with one owner only: listed, its empty state, one "New" and nobody else\'s task', async () => {
+    await mount({ list: none(), create: true });
+    await click(clock());
+    expect(inCharge().value).toBe(dep2.id);
+    expect([...inCharge().options].map((o) => o.value)).toEqual(['', dep.id, dep2.id]);
+    expect(view()!.textContent).toContain(`Nothing scheduled for ${dep2.displayName}`);
+    expect(view()!.textContent).toContain('Ask for something you do every day or every week.');
+    expect(view()!.textContent).not.toContain('Morning numbers');
+    expect(all('.ds-scheduled button').filter((b) => b.textContent === 'New')).toHaveLength(1);
+  });
+
+  it('"Ask in chat" keeps the chat of the chief of staff and names the owner in the phrase, unsent', async () => {
+    await mount({ list: none(), create: true });
+    await click(clock());
+    await openEmptyMenu();
+    await click(menuItem('Ask in chat'));
+    expect(draftText.get(threadKey('o1', 'cos'))).toContain(`Schedule a task for ${dep2.displayName}:`);
+    expect(startTab).not.toHaveBeenCalled();
+    expect(outward).not.toHaveBeenCalled();
+  });
+
+  it('"Fill in the form" opens the form with that owner chosen', async () => {
+    await mount({ list: none(), create: true });
+    await click(clock());
+    await openEmptyMenu();
+    await click(menuItem('Fill in the form'));
+    expect(all<HTMLSelectElement>('[role="dialog"] select').some((s) => s.value === dep2.id)).toBe(true);
+  });
+
+  it.each([
+    ['a failed reading', { reason: 'commandFailed' as const }],
+    ['not signed in', { reason: 'notSignedIn' as const, own: [] }],
+    ['not available', { reason: 'unavailable' as const, own: [] }],
+  ])('never says nothing is scheduled after %s', async (_name, patch) => {
+    await mount({ create: true, list: data({ own: [data().own[0]], ...patch }) });
+    await click(clock());
+    expect(view()!.textContent).not.toContain('Nothing scheduled');
+  });
+
+  it('in a closed org says only the title', async () => {
+    await mount({ create: true, list: data({ own: [data().own[0]], canAdd: false, canChange: false }) });
+    await click(clock());
+    expect(view()!.textContent).toContain(`Nothing scheduled for ${dep2.displayName}`);
+    expect(view()!.textContent).not.toContain('Ask for something you do');
+    expect(all('.ds-scheduled button').filter((b) => b.textContent === 'New')).toHaveLength(0);
   });
 });

@@ -355,7 +355,6 @@ export function registerIpc(d: IpcDeps): void {
   const text = (v: unknown): string => (typeof v === 'string' ? v : '');
   const field = (v: unknown, key: string): string => text(typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : undefined);
   h('getScheduledStored', (orgId: unknown) => d.orgs.getScheduledStored(text(orgId)));
-  h('getScheduledCounts', (orgId: unknown) => d.orgs.getScheduledCounts(text(orgId)));
   h('getScheduledTask', (orgId: unknown, id: unknown) => d.orgs.getScheduledTask(text(orgId), text(id)));
   h('getScheduledReports', (orgId: unknown, id: unknown) => d.orgs.getScheduledReports(text(orgId), text(id)));
   h('recordScheduledResults', (orgId: unknown) => d.orgs.recordScheduledResults(text(orgId)));

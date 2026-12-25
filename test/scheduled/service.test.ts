@@ -919,17 +919,17 @@ describe('what changed since it was approved', () => {
 });
 
 describe('without a process', () => {
-  it('counts the tasks per role and answers from what is kept', async () => {
+  it('says what the record holds of each task and answers from what is kept', async () => {
     writeRecord('a');
     writeRecord('b');
     writeRecord('c');
     fs.writeFileSync(recordPath('b'), fs.readFileSync(recordPath('b'), 'utf8').replace('"on"', 'paused').replace('owner: mia', 'owner: constructor'));
     fs.writeFileSync(recordPath('c'), fs.readFileSync(recordPath('c'), 'utf8').replace('"on"', 'ended'));
     const service = real();
-    expect({ ...service.counts('ACME') }).toEqual({ mkt: 1, constructor: 1 });
-    expect(service.stored('ACME')).toMatchObject({ account: null, others: null, canAdd: true, own: [{ id: 'a', when: 'daily', readAt: null }, { id: 'b' }, { id: 'c' }] });
+    expect(service.stored('ACME')).toMatchObject({ account: null, others: null, canAdd: true, own: [{ id: 'a', owner: 'mkt', when: 'daily', readAt: null }, { id: 'b', owner: 'constructor', recordStatus: 'paused' }, { id: 'c', recordStatus: 'ended' }] });
+    // A task the record says is on carries no status.
+    expect(service.stored('ACME').own[0]).not.toHaveProperty('recordStatus');
     const off = real({ enabled: false });
-    expect({ ...off.counts('ACME') }).toEqual({});
     expect(off.stored('ACME')).toMatchObject({ reason: 'off', own: [], canAdd: false });
     expect(await off.detail('ACME', 'a')).toEqual({ ok: false, reason: 'off' });
     expect(await off.readForAdd('ACME', { id: 'z' })).toEqual({ kind: 'failed', reason: 'off' });

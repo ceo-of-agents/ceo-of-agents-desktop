@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { ScheduledViewData } from '../shared/scheduled';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
-import { OrgChart, type OrgChartProps } from './OrgChart';
+import { OrgChart, type ChartScheduledProps, type OrgChartProps } from './OrgChart';
 import { toggleMessage } from './org-chart-skills-logic';
 
 /** How many different skills the org's roles use (what "Show skills" draws). */
@@ -11,23 +12,23 @@ export const distinctSkills = (org: NonNullable<OrgChartProps['skills']>['org'])
  * The Org chart as a view in place of the thread: the design system's chart with its "Back to chat" and the "Show skills" switch
  * (off by default, remembered per org). The view reads the org's skills again when it opens and says what the switch did.
  */
-export function OrgChartView({ onBack, scheduledFor, ...chart }: Omit<OrgChartProps, 'scheduled'> & { onBack(): void; scheduledFor?: { orgId: OrgId; onOpen(owner: string): void } }) {
+export function OrgChartView({ onBack, scheduledFor, ...chart }: Omit<OrgChartProps, 'scheduled'> & { onBack(): void; scheduledFor?: { orgId: OrgId } & Omit<ChartScheduledProps, 'data'> }) {
   const scheduledOrg = scheduledFor?.orgId;
-  // The tasks of the org by who is in charge, from its record: no process. Kept with their org.
-  const [counts, setCounts] = useState<{ orgId: OrgId; of: Record<string, number> } | null>(null);
+  // The tasks of the org as the app holds them: no process, so opening the chart reads nothing from Claude. Kept with their org.
+  const [read, setRead] = useState<{ orgId: OrgId; data: ScheduledViewData } | null>(null);
   useEffect(() => {
     if (!scheduledOrg) return;
     let alive = true;
     let latest = 0;
-    const read = () => {
+    const load = () => {
       const mine = ++latest;
       api()
-        .getScheduledCounts(scheduledOrg)
-        .then((of) => alive && mine === latest && setCounts({ orgId: scheduledOrg, of }))
+        .getScheduledStored(scheduledOrg)
+        .then((data) => alive && mine === latest && setRead({ orgId: scheduledOrg, data }))
         .catch(() => undefined);
     };
-    read();
-    const off = api().onEvent((e) => e.type === 'scheduled' && e.orgId === scheduledOrg && read());
+    load();
+    const off = api().onEvent((e) => e.type === 'scheduled' && e.orgId === scheduledOrg && load());
     return () => {
       alive = false;
       off();
@@ -51,6 +52,8 @@ export function OrgChartView({ onBack, scheduledFor, ...chart }: Omit<OrgChartPr
         },
       }
     : undefined;
-  const scheduled = scheduledFor && counts?.orgId === scheduledOrg ? { counts: counts!.of, onOpen: scheduledFor.onOpen } : undefined;
+  const scheduled = scheduledFor
+    ? { data: read && read.orgId === scheduledFor.orgId ? read.data : null, problems: scheduledFor.problems, onOpen: scheduledFor.onOpen, onOpenTask: scheduledFor.onOpenTask }
+    : undefined;
   return <OrgChart {...chart} skills={skills} scheduled={scheduled} onBack={onBack} skillsStatus={message} />;
 }

@@ -1220,8 +1220,6 @@ export interface CoaApi {
   getScheduled(orgId: OrgId, force?: boolean): Promise<ScheduledViewData>;
   /** The same data from what the app already holds and the org's record: starts no process. */
   getScheduledStored(orgId: OrgId): Promise<ScheduledViewData>;
-  /** Tasks that are on or paused per role id, from the org's record only. */
-  getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
   /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
   /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */

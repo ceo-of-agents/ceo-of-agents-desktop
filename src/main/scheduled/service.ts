@@ -32,7 +32,6 @@ import type {
 } from '../../shared/scheduled';
 import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
-import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
 import { MAX_PLAN_WHAT, writesShared, type ScheduledConnectors, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgAccess, type ScheduledOrgChoiceResult, type ScheduledOrgVisibility, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
@@ -60,7 +59,7 @@ import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo }
 import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
-import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
+import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { NEAR_RUN_MS, reported, sameRun, withFound, withRun } from './kept-runs';
 import { pruneReports, putReports, readReports, reportsFile, type ReportRun } from './reports-store';
 import { MAX_RESULTS, oldestFirst, readyRuns, recorded, runsToLook, sinceOf, type ResultRun, type ResultsBatch, type TaskRuns } from './results';
@@ -760,26 +759,6 @@ export class ScheduledTasks {
     return this.view(orgId, context, rows, { listing: this.listing, reason: this.reasons.get(orgId) ?? null }, this.email);
   }
 
-  /** Tasks that are on or paused per role, from the record. No process. */
-  counts(orgId: string): Record<string, number> {
-    const out = dict<number>();
-    if (!this.enabled) return out;
-    const org = this.deps.org(orgId);
-    if (!org) return out;
-    const now = this.now();
-    const done = readActions(actionsFile(this.deps.dataDir, orgId));
-    const tasks = readRecords(org.hq).tasks.filter((t) => (t.status === 'on' || t.status === 'paused') && !isHidden(done.get(t.id)));
-    // A one-time task that has run since its record was written is not one any more.
-    const kept = new Map(readStore(scheduledFile(this.deps.dataDir, orgId), new Set(tasks.map((t) => t.id)))?.tasks.map((t) => [t.id, t]));
-    for (const task of tasks) {
-      const row = kept.get(task.id);
-      if (row && hasEnded(row, now)) continue;
-      const role = roleOfOwner(task.owner, org.departments);
-      out[role] = (out[role] ?? 0) + 1;
-    }
-    return out;
-  }
-
   /** The org was opened: only its own tasks, by id, never the list. No recorded task, no process at all. */
   openOrg(orgId: string): Promise<void> {
     if (!this.enabled) return Promise.resolve();
@@ -967,7 +946,7 @@ export class ScheduledTasks {
     } else {
       const cron = ref.cron ?? approval?.cron;
       const once = ref.once ?? approval?.once;
-      task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), readAt: null };
+      task = { id: ref.id, owner: ref.owner, ...(cron === undefined ? {} : { cron }), ...(once === undefined ? {} : { once }), ...(ref.status ? { recordStatus: ref.status } : {}), readAt: null };
     }
     if (name !== undefined) task.name = name;
     const done = context.actions.get(ref.id);

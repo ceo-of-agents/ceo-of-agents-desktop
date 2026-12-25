@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Skills in the org chart in a real DOM: the count label under every role (a button with its accessible name), the name of
+// Skills in the org chart in a real DOM: the book and the warning of every role, the name of
 // the treeitem, the "Show skills" switch and its announcement, the pills as one group with a roving tab stop, the arrow keys, the
 // menu by keyboard, hover and focus highlighting, and the density pills.
 import { act } from 'react';
@@ -47,7 +47,8 @@ const q = <T extends HTMLElement = HTMLElement>(sel: string): T => host.querySel
 const qa = (sel: string): HTMLElement[] => Array.from(host.querySelectorAll<HTMLElement>(sel));
 const pills = (): HTMLElement[] => qa('.ds-org-pill:not([data-more-key])');
 const pillNamed = (name: string): HTMLElement => pills().find((p) => p.querySelector('.ds-org-pill__name')?.textContent === name)!;
-const countOf = (role: string): HTMLElement => q(`[data-skills-for="${role}"] button`);
+const bookOf = (role: string): HTMLButtonElement => q(`[role="treeitem"][data-node-id="${role}"] button[aria-label^="Skills: "]`);
+const books = (): HTMLElement[] => qa('[role="treeitem"] button[aria-label^="Skills: "]');
 const node = (id: string): HTMLElement => q(`[role="treeitem"][data-node-id="${id}"]`);
 const click = (el: Element) => act(() => void (el as HTMLElement).click());
 
@@ -68,53 +69,55 @@ afterEach(() => {
   delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
 });
 
-describe('the count label under every role', () => {
-  it('"N skills" for the chief of staff and each department, a button with the accessible name', () => {
+describe('the skills button and warning of every role', () => {
+  it('a book named "Skills: {name}" on the chief of staff and each department, no count button, the count in the node name and a warning where a skill needs one', () => {
     mount();
-    expect(qa('[data-skills-for]')).toHaveLength(3);
-    expect(countOf('cos').getAttribute('aria-label')).toBe('1 skill for Ada. Open skills.');
-    expect(countOf('engineering').getAttribute('aria-label')).toBe('2 skills for Max, one needs tools or plugin files. Open skills.');
-    expect(countOf('design-brand').getAttribute('aria-label')).toBe('1 skill for Lena, one needs a check. Open skills.');
-    expect(countOf('design-brand').textContent).toBe('1 skill');
+    expect(books().map((b) => b.getAttribute('aria-label'))).toEqual(['Skills: Ada', 'Skills: Max', 'Skills: Lena']);
+    expect(qa('[role="treeitem"] button').map((b) => b.textContent)).not.toContain('2 skills');
+    expect(node('engineering').textContent).toContain('1 skill needs tools');
+    expect(node('design-brand').textContent).toContain('1 skill needs a check');
+    expect(node('cos').textContent).not.toContain('need');
   });
 
-  it('says "No skills" when nothing is assigned, and counts assigned skills only', () => {
+  it('counts assigned skills only, "No skills" when nothing is assigned', () => {
     mount({ org: orgSkills('ACME', { roles: [roleSkills('cos', 'Ada'), roleSkills('engineering', 'Max'), roleSkills('design-brand', 'Lena')], unassigned: ['loose-one'] }) });
-    expect(countOf('engineering').textContent).toBe('No skills');
-    expect(countOf('engineering').getAttribute('aria-label')).toBe('No skills for Max. Open skills.');
+    expect(node('engineering').getAttribute('aria-label')).toBe('Max, Engineering, Opus, No skills.');
+    expect(bookOf('engineering')).toBeTruthy();
   });
 
-  it('is shown whether or not "Show skills" is on, and opens the role panel', () => {
+  it('is there whether or not "Show skills" is on, opens the role panel and does not press the node', () => {
     mount({ show: false });
     expect(pills()).toHaveLength(0);
-    click(countOf('design-brand'));
+    click(bookOf('design-brand'));
     expect(onOpenRole).toHaveBeenCalledWith('design-brand');
-    click(countOf('cos'));
+    click(bookOf('cos'));
     expect(onOpenRole).toHaveBeenLastCalledWith('cos');
   });
 
   it('the treeitem is named by its visible text, the count included, with no description', () => {
     mount();
-    for (const [id, name] of [['cos', 'Ada, Chief of staff, Opus, 1 skill.'], ['engineering', 'Max, Engineering, Opus, 2 skills.'], ['design-brand', 'Lena, Design and brand, Opus, 1 skill.']]) {
+    for (const [id, name] of [['cos', 'Ada, Chief of staff, Opus, 1 skill.'], ['engineering', 'Max, Engineering, Opus, 1 skill needs tools, 2 skills.'], ['design-brand', 'Lena, Design and brand, Opus, 1 skill needs a check, 1 skill.']]) {
       expect(node(id).getAttribute('aria-label')).toBe(name);
       expect(node(id).getAttribute('aria-description')).toBeNull();
     }
   });
 
-  it('a department whose agent file is missing still shows the count from the record', () => {
+  it('a department whose agent file is missing has no chat button, and keeps the book and the warning', () => {
     const chart = chartFor();
     chart.departments[1] = { ...chart.departments[1], agentFile: { found: false, name: null, model: null } };
     mount({}, chart);
-    expect(countOf('design-brand').textContent).toBe('1 skill');
+    expect(Array.from(node('design-brand').querySelectorAll('button[aria-label*=": "]')).map((b) => b.getAttribute('aria-label'))).toEqual(['Skills: Lena']);
+    expect(node('design-brand').textContent).toContain('1 skill needs a check');
   });
 
-  it('no labels while the skills of the org are loading, and none at all without the skills prop', () => {
+  it('the book stays while the skills of the org load (no warning yet); without the skills prop there is none', () => {
     mount({ org: null });
-    expect(qa('[data-skills-for]')).toHaveLength(0);
+    expect(books()).toHaveLength(3);
+    expect(host.textContent).not.toContain('needs');
     const p = props();
     delete p.skills;
     act(() => root.render(<OrgChartView {...p} />));
-    expect(qa('[data-skills-for]')).toHaveLength(0);
+    expect(books()).toHaveLength(0);
     expect(host.querySelector('[role="switch"]')).toBeNull();
   });
 });
@@ -210,7 +213,7 @@ describe('the pills', () => {
 
   it('without the org skills read, no node shows skills', () => {
     mount({ org: null });
-    expect(qa('[data-skills-for]')).toHaveLength(0);
+    expect(pills()).toHaveLength(0);
   });
 });
 

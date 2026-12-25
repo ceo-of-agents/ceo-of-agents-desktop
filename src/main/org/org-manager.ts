@@ -1029,10 +1029,6 @@ export class OrgManager {
     return this.scheduledFor(orgId).stored(orgId);
   }
 
-  getScheduledCounts(orgId: OrgId): Record<string, number> {
-    return this.scheduledFor(orgId).counts(orgId);
-  }
-
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult> {
     return this.scheduledFor(orgId).detail(orgId, id);
   }

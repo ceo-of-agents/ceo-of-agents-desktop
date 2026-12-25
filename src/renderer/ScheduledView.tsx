@@ -244,22 +244,27 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   // Who is in charge: a department of the chart, else the chief of staff.
   const departmentOf = (id: string) => chart?.departments.find((d) => d.id === id);
   const ownerName = (id: string) => departmentOf(id)?.displayName ?? cosName;
-  const owners = [...new Set(data?.own.map((x) => x.owner) ?? [])];
+  // The owner the view was opened with (a clock, "Show all") is listed also when it has no task, or is the only one.
+  const owners = [...new Set([...(data?.own.map((x) => x.owner) ?? []), ...(initialOwner ? [initialOwner] : [])])];
   const subjects = chart ? owners.map((id) => ownerSubject(id, chart, cosName)) : [];
   const avatars: Record<string, PersonAvatar> = useDsAvatars(orgId, subjects);
 
   const total = data?.own.length ?? 0;
-  const inCharge = owners.length > 1 && owners.includes(owner) ? owner : '';
+  const filterShown = owners.length > 1 || !!initialOwner;
+  const inCharge = filterShown && owners.includes(owner) ? owner : '';
   const searched = total >= SEARCH_FROM ? query.trim().toLowerCase() : '';
   const matching = (rows: OwnRow[]) => rows.filter((r) => (!inCharge || r.owner === inCharge) && (!searched || nameOf(r).toLowerCase().includes(searched)));
   const on = matching(shown?.groups.on ?? []);
   const paused = matching(shown?.groups.paused ?? []);
   const ended = matching(shown?.groups.ended ?? []);
   const unread = matching(shown?.unread ?? []);
+  // Nothing of this owner's: said only on a good reading of a whole record, never for one that failed or was not read.
+  const ownerEmpty =
+    !!inCharge && !data?.recordUnread && (shown?.kind === 'list' || shown?.kind === 'empty') && ![shown.groups.on, shown.groups.paused, shown.groups.ended, shown.unread].some((rows) => rows.some((r) => r.owner === inCharge));
   const others = shown?.others ?? [];
   const showOthers = othersOpen ?? total === 0;
 
-  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
+  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, ownerEmpty: ownerEmpty ? { id: inCharge, name: ownerName(inCharge) } : undefined, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
   // Summaries take the place of an opened task.
   useEffect(() => {
     if (creation.showing) setOpenId(null);
@@ -562,7 +567,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         accountLine={shown && data?.account ? t('scheduled.account', { email: data.account }) : undefined}
         filter={
-          shown && owners.length > 1 ? (
+          shown && filterShown ? (
             <Select size="sm" aria-label={t('scheduled.filter.name')} value={inCharge} onChange={(e) => setOwner(e.target.value)}>
               <option value="">{t('scheduled.filter.all')}</option>
               {owners.map((id) => (
@@ -647,12 +652,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         }
         search={total >= SEARCH_FROM && shown ? { label: t('scheduled.search'), value: query, onChange: setQuery } : undefined}
         loading={state.kind === 'loading' ? { label: t('scheduled.loading') } : undefined}
-        empty={state.kind === 'empty' ? creation.empty(state.title!) : undefined}
+        empty={ownerEmpty ? creation.empty(t('scheduled.empty.owner', { owner: ownerName(inCharge) })) : state.kind === 'empty' ? creation.empty(state.title!) : undefined}
         footer={shown && data?.canAdd ? { text: t('scheduled.elsewhere'), linkLabel: t('scheduled.elsewhere.add'), onClick: () => setAdding({ open: true }) } : undefined}
         status={status}
       >
         {answered && <EmptyState variant="error" headingLevel={3} title={answered.title} />}
-        {searched && on.length + paused.length + ended.length + unread.length === 0 ? <p className="scheduled-none">{t('scheduled.search.none')}</p> : null}
+        {searched && !ownerEmpty && on.length + paused.length + ended.length + unread.length === 0 ? <p className="scheduled-none">{t('scheduled.search.none')}</p> : null}
         {on.length > 0 && <ScheduledGroup label={t('scheduled.group.on')}>{on.map(ownRow)}</ScheduledGroup>}
         {paused.length > 0 && <ScheduledGroup label={t('scheduled.group.paused')}>{paused.map(ownRow)}</ScheduledGroup>}
         {ended.length > 0 && (
