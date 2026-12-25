@@ -23,7 +23,7 @@
     "node": ">=20"
   },
   "dependencies": {
-    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#1d2b3d9719915d601ca5335f96d833f5f311b2c2",
+    "@ceo-of-agents/design-system": "github:ceo-of-agents/design-system#d45e528d464449b24923f9bed25343486551917d",
     "@tanstack/react-virtual": "^3.14.28",
     "fflate": "^0.8.3",
     "lucide-react": "^1.74.0",
@@ -31,6 +31,8 @@
     "react-dom": "^18.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
     "yaml": "^2.9.1"
   },
   "devDependencies": {

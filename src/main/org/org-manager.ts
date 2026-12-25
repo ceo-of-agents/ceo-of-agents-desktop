@@ -31,6 +31,7 @@ import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
+import type { PictureDrawer } from '../pictures/draw';
 import { OrgSession, threadKey } from './org-session';
 import type { GuardScope, RunningItem } from './run-guard';
 import { runOrgUpdate } from './update-org';
@@ -98,6 +99,8 @@ export interface OrgManagerDeps {
   broker: PermissionBroker;
   serverScript: string;
   nodePath: string;
+  /** See `OrgSessionDeps.pictureDrawer`. */
+  pictureDrawer?: () => PictureDrawer;
   emit: (e: AppEvent) => void;
   notify?: (title: string, body: string) => void;
   /** How often a wait for the chief of staff checks that the org and message are still there (ms, default 1000). */
@@ -434,6 +437,7 @@ export class OrgManager {
       broker: this.d.broker,
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,
+      pictureDrawer: this.d.pictureDrawer,
       planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
       results: this.resultsSource(orgId),

@@ -5,16 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { IMAGE_EXT, IMAGE_TYPES, hasImageMagic } from '../../shared/images';
 import type { ImageAttachment, ThreadImageRef } from '../../shared/types';
+import { keepFile, RecentUse } from './store-file';
 
 /** An image id: the sha256 of the file's bytes, 64 lowercase hex characters. Nothing else reaches the file system. */
 export const IMAGE_ID = /^[0-9a-f]{64}$/;
 
-/** How long `usedWithin` remembers an id (ms); older entries are dropped. Longer than any clean-up grace period in use. */
-const RECENT_KEEP_MS = 60 * 60 * 1000;
-
 export class ImageStore {
-  /** The ids this process stored (or stored again) and when (ms): the clean-up skips them even if the file's time could not be refreshed. */
-  private readonly recent = new Map<string, number>();
+  private readonly recent = new RecentUse();
 
   constructor(private readonly dir: string) {}
 
@@ -28,31 +25,14 @@ export class ImageStore {
     const id = createHash('sha256').update(bytes).digest('hex');
     const file = path.join(this.dir, `${id}.${IMAGE_EXT[img.mediaType]}`);
     const nowMs = Date.now();
-    this.markUsed(id, nowMs);
-    try {
-      const now = new Date(nowMs);
-      fs.utimesSync(file, now, now);
-    } catch (e) {
-      // Missing: write it. Any other failure: the file is there, only its time is not refreshed (`usedWithin` covers it).
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        fs.mkdirSync(this.dir, { recursive: true });
-        const tmp = `${file}.${process.pid}.tmp`;
-        fs.writeFileSync(tmp, bytes);
-        fs.renameSync(tmp, file);
-      }
-    }
+    this.recent.mark(id, nowMs);
+    keepFile(file, bytes, nowMs);
     return { id, mediaType: img.mediaType };
   }
 
   /** True when this process stored the image less than `withinMs` before `now`. */
   usedWithin(id: string, withinMs: number, now: number = Date.now()): boolean {
-    const at = this.recent.get(id);
-    return at !== undefined && now - at < withinMs;
-  }
-
-  private markUsed(id: string, now: number): void {
-    for (const [other, at] of this.recent) if (now - at >= RECENT_KEEP_MS) this.recent.delete(other);
-    this.recent.set(id, now);
+    return this.recent.within(id, withinMs, now);
   }
 
   /** The image as a `data:` URL, or null when the id is not 64 hex characters, the file is missing or unreadable or its bytes do not match its type. Never throws. */

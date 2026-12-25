@@ -4,8 +4,10 @@ import remarkGfm from 'remark-gfm';
 import { LinkButton, MarkdownBody, StreamingCaret, TopicLink } from '@ceo-of-agents/design-system';
 import { parseChapterHref } from '../shared/chapters';
 import { api } from './api';
+import { PictureGroupElement, PictureLinkElement, PictureRefsContext } from './AnswerPictures';
 import { CopyButton } from './CopyButton';
 import { codeBlockText } from './copy-logic';
+import { PICTURE_GROUP_ELEMENT, PICTURE_LINK_ELEMENT, remarkPictures } from '../shared/pictures';
 import { coaUrlTransform, ITEM_CODE_ELEMENT, parseCoaHref, remarkItemCodes } from './item-codes';
 import { imageText, linkTitle, safeHref } from './markdown-safety';
 import { t } from '../shared/strings';
@@ -15,7 +17,7 @@ import { hastText, keepCellWhole } from './table-cells';
 import { Check } from './icons';
 
 // No rehype-raw: raw HTML in a message is shown as text, never run. Links open in the browser (https only);
-// images are never loaded from the network.
+// images are never loaded from the network. The pictures an agent's answer names (#272) are drawn from the app's copies (`AnswerPictures.tsx`).
 function DefaultLink({ href, children }: { href?: string; children?: ReactNode }) {
   const safe = safeHref(href);
   if (!safe) return <span>{children}</span>;
@@ -33,7 +35,11 @@ function DefaultLink({ href, children }: { href?: string; children?: ReactNode }
   );
 }
 
+/** The elements of `remarkPictures`, for the answers that carry it. */
+const pictureComponents = { [PICTURE_GROUP_ELEMENT]: PictureGroupElement, [PICTURE_LINK_ELEMENT]: PictureLinkElement };
+
 export const components: Components = {
+  ...pictureComponents,
   a: DefaultLink,
   img({ src, alt }) {
     const safe = safeHref(src);
@@ -150,7 +156,13 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false, caret 
   const titles = useRef(codes?.titles);
   titles.current = codes?.titles;
   const active = !!codes;
-  const plugins = useMemo(() => [remarkGfm, ...(prefix ? [[remarkItemCodes, { prefix }] as never] : []), ...(caret ? [remarkStreamCaret] : [])], [prefix, caret]);
+  // Only agents' answers that have pictures are given their references.
+  const answerRefs = useContext(PictureRefsContext);
+  const pictures = itemCodes ? answerRefs : null;
+  const plugins = useMemo(
+    () => [remarkGfm, ...(prefix ? [[remarkItemCodes, { prefix }] as never] : []), ...(pictures ? [[remarkPictures, { refs: pictures }] as never] : []), ...(caret ? [remarkStreamCaret] : [])],
+    [prefix, pictures, caret],
+  );
   const comps = useMemo<Components>(
     () =>
       active

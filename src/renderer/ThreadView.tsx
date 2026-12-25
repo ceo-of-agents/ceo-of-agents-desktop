@@ -47,6 +47,8 @@ import { api } from './api';
 import { ComposerFileItems, MessageFiles, hasVideo, videoHintText } from './ComposerFiles';
 import { ComposerThumbItems, MessageImages } from './ComposerImages';
 import { ImageLightbox } from './ImageLightbox';
+import { AnswerPictures, PictureChatContext, PictureViewer, type PictureChat, type PictureToast, type PictureViewing } from './AnswerPictures';
+import { hideOpenPicture } from '../shared/pictures';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
 import { draftBytes, draftFiles, readAttachment, splitFiles, type DraftFile } from './composer-files';
@@ -444,7 +446,13 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
             </>
           }
         >
-          {body}
+          {entry.pictures ? (
+            <AnswerPictures entryId={entry.id} text={entry.text} agent={stripMarkdown(entry.author || speaker)} fresh={fresh}>
+              {body}
+            </AnswerPictures>
+          ) : (
+            body
+          )}
         </ChatMessage>
       );
     }
@@ -811,6 +819,8 @@ interface Props {
   onOpenSettings(): void;
   /** Opens this org's Scheduled section, from the line that says results were recorded (chief of staff chat, section on). */
   onOpenScheduled?(): void;
+  /** Shows a toast (a picture saved, or not). */
+  onToast?(toast: PictureToast): void;
   /** Writes an org setting (the footer's mode select); App handles a failure with a toast. */
   onSetSettings(patch: SettingsPatch): void;
   /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
@@ -851,7 +861,7 @@ export function ThreadView(p: Props) {
   const baseRows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
   // The reply being written: markers already in the text show as plain quotes (it answers no known messages yet).
-  const streamText = thread?.streaming;
+  const streamText = useMemo(() => hideOpenPicture(thread?.streaming ?? ''), [thread?.streaming]);
   const streamPlaced = useMemo(() => {
     const split = streamText ? splitQuoteMarkers(streamText) : null;
     return split && split.sections.length > 0 ? placeQuotes(split, undefined) : null;
@@ -1415,6 +1425,33 @@ export function ThreadView(p: Props) {
   openScheduled.current = p.onOpenScheduled;
   const onOpenScheduled = useCallback(() => openScheduled.current?.(), []);
   const isFresh = useCallback((id: string) => baseline.current !== null && !baseline.current.has(id), []);
+  // ----- the pictures of answers (#272) -----
+  const [viewing, setViewing] = useState<PictureViewing | null>(null);
+  // A sentence about a picture goes after what is in the box, on its own line, and is never sent from here.
+  const askAbout = (sentence: string) => {
+    const typed = draftText.get(draftKey);
+    draftText.set(draftKey, typed.trim() ? `${typed}${typed.endsWith('\n') ? '' : '\n'}${sentence}` : sentence);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+  const pictureLatest = useRef({ ask: askAbout, toast: p.onToast });
+  pictureLatest.current = { ask: askAbout, toast: p.onToast };
+  // Stable while the chat can or cannot be written to: the message list reads it past its memo.
+  const pictureChat = useMemo<PictureChat>(
+    () => ({
+      orgId: p.orgId,
+      threadId: p.threadId,
+      ...(canWrite ? { ask: (sentence: string) => pictureLatest.current.ask(sentence) } : {}),
+      open: (at, key, opener) => setViewing({ at, key, opener, open: true }),
+      toast: (toast) => pictureLatest.current.toast?.(toast),
+    }),
+    [p.orgId, p.threadId, canWrite],
+  );
+  const pictureFallback = useCallback(() => inputRef.current, []);
+
   const fillDraft = (text: string) => {
     draftText.set(draftKey, text);
     inputRef.current?.focus();
@@ -1491,6 +1528,7 @@ export function ThreadView(p: Props) {
 
   return (
     <ItemCodeContext.Provider value={chapterCtx}>
+    <PictureChatContext.Provider value={pictureChat}>
     <section className="thread">
     <ComposerDropZone canWrite={canWrite} onDropFiles={addFiles}>
       {showHead && (() => {
@@ -1614,7 +1652,9 @@ export function ThreadView(p: Props) {
                   }
                 >
                   {thread.streaming ? (
-                    streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} caret /> : <Body text={thread.streaming} caret />
+                    <AnswerPictures entryId="live" text={streamText} agent={speaker}>
+                      {streamPlaced ? <QuotedSections placed={streamPlaced} onGo={noGo} caret /> : <Body text={streamText} caret />}
+                    </AnswerPictures>
                   ) : null}
                 </ChatMessage>
               </div>
@@ -1793,8 +1833,10 @@ export function ThreadView(p: Props) {
           <BackfillDialog orgId={p.orgId} cosName={p.cosName} open={dialogOpen} onClose={() => setDialogOpen(false)} pass={dialogPass} busy={chInfo?.backfill.status === 'running'} />
         </>
       )}
+      {viewing && <PictureViewer viewing={viewing} chat={pictureChat} onChange={setViewing} fallback={pictureFallback} />}
     </ComposerDropZone>
     </section>
+    </PictureChatContext.Provider>
     </ItemCodeContext.Provider>
   );
 }

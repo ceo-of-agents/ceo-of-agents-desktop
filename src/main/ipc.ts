@@ -1,5 +1,10 @@
 // IPC handlers: one ipcMain.handle per CoaApi method (see src/preload.ts and src/shared/types.ts).
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { ENTRY_ID } from './pictures/picture-store';
+import { MAX_PICTURES } from '../shared/pictures';
 import { scheduleFormOf } from '../shared/scheduled-form';
 import type { PermissionBroker } from './claude/permissions';
 import type { OrgManager } from './org/org-manager';
@@ -28,10 +33,13 @@ import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, L
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
-import type { AppEvent, EffortLevel, MessageQuote, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
+import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 /** What a request gets when the app could not finish loading its orgs. */
 export const START_FAILED = 'The app could not finish starting.';
+
+/** How many saved copies can still be shown in their folder. */
+const MAX_SAVED_TOKENS = 20;
 
 export interface IpcDeps {
   /** Settles when the orgs are loaded: every handler waits for it, so the window can load before that. */
@@ -270,6 +278,63 @@ export function registerIpc(d: IpcDeps): void {
     h('addDiscoveredSkill', (key: string) => skills.addDiscoveredSkill(key));
   }
   h('getImage', (orgId: OrgId, id: string) => d.orgs.session(orgId).getImage(id));
+  // ---- Pictures of answers (#272). The renderer sends the org, the chat, the entry and the picture's number, never a path.
+  const picture = (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown = 1) => {
+    if (typeof orgId !== 'string' || typeof threadId !== 'string' || typeof entryId !== 'string') return null;
+    if (!(entryId === 'live' || ENTRY_ID.test(entryId)) || !Number.isInteger(n) || (n as number) < 1 || (n as number) > MAX_PICTURES) return null;
+    const session = d.orgs.session(orgId);
+    // A closed or unknown chat has none.
+    return (threadId === 'cos' || threadId.startsWith('tab:')) && session.thread(threadId as ThreadId) ? { pictures: session.pictures, threadId: threadId as ThreadId, entryId, n: n as number } : null;
+  };
+  /** The copies saved in this run, by a random token the renderer gets instead of the path. */
+  const saved = new Map<string, string>();
+  h('getPictures', (orgId: unknown, threadId: unknown, entryId: unknown) => {
+    const p = picture(orgId, threadId, entryId);
+    return p?.pictures?.views(p.threadId, p.entryId) ?? [];
+  });
+  h('getPicture', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown, variant: unknown) => {
+    const p = picture(orgId, threadId, entryId, n);
+    return (variant === 'tile' || variant === 'full' ? p?.pictures?.data(p.threadId, p.entryId, p.n, variant) : null) ?? null;
+  });
+  h('saveAnswerPicture', async (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown): Promise<PictureSaveResult> => {
+    const p = entryId === 'live' ? null : picture(orgId, threadId, entryId, n);
+    const source = p?.pictures?.saveSource(p.threadId, p.entryId, p.n);
+    if (!source) return { status: 'failed' };
+    try {
+      const opts = { defaultPath: path.join(app.getPath('downloads'), source.name) };
+      const w = d.win();
+      const r = w && !w.isDestroyed() ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts);
+      if (r.canceled || !r.filePath) return { status: 'cancelled' };
+      // Through a new file and a rename: a link at the chosen name is replaced, never written through.
+      const tmp = path.join(path.dirname(r.filePath), `.coa-save-${randomUUID()}.tmp`);
+      try {
+        fs.writeFileSync(tmp, source.bytes, { flag: 'wx' });
+        fs.renameSync(tmp, r.filePath);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+      const token = randomUUID();
+      saved.set(token, r.filePath);
+      if (saved.size > MAX_SAVED_TOKENS) saved.delete(saved.keys().next().value as string);
+      return { status: 'saved', name: path.basename(r.filePath), token };
+    } catch (e) {
+      console.error('could not save a picture', e);
+      return { status: 'failed' };
+    }
+  });
+  h('revealPicture', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown) => {
+    const p = entryId === 'live' ? null : picture(orgId, threadId, entryId, n);
+    const file = p?.pictures?.revealTarget(p.threadId, p.entryId, p.n);
+    if (!file) return false;
+    shell.showItemInFolder(file);
+    return true;
+  });
+  h('revealSaved', (token: unknown) => {
+    const file = typeof token === 'string' ? saved.get(token) : undefined;
+    if (!file || !fs.existsSync(file)) return false;
+    shell.showItemInFolder(file);
+    return true;
+  });
   // Opens the app's own stored copy of a sent file in the system's default app. The renderer sends an id and a name, never a path.
   h('openFile', async (orgId: OrgId, file: { id: string; name: string }) => {
     const target = d.orgs.session(orgId).attachedFilePath(file);

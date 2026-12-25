@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
+import { PICTURES_PROMPT } from '../../src/main/config';
 import type { Runner, Spawner } from '../../src/main/system/exec';
 import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
@@ -273,6 +274,7 @@ describe('SetupManager', () => {
     const args = JSON.parse((logged().split('\n').find((l) => l.startsWith('ARGS ')) as string).slice(5)) as string[];
     // Read access to the answers folder by a rule, not `--add-dir` (which would allow writes there too).
     expect(args).not.toContain('--add-dir');
+    expect(args.join(' ')).not.toContain(PICTURES_PROMPT); // the setup chat shows no pictures
     expect(args.slice(args.indexOf('--allowedTools') + 1)).toEqual(expect.arrayContaining(readRules(path.dirname(file))));
     expect(readRules(path.dirname(file))[0]).toMatch(/^Read\(\/\/.*\/\*\*\)$/);
     expect(args[args.indexOf('--plugin-dir') + 1]).toBe(PLUGIN);

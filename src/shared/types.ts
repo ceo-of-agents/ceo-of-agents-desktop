@@ -333,6 +333,35 @@ export interface ResumeQuoteInput extends MessageQuote {
   selection?: boolean;
 }
 
+/** A picture of an agent's answer (#272): being made, its copy ready, or why it cannot be shown. */
+export type PictureStatus = 'making' | 'ready' | 'problem';
+export type PictureProblem = 'missing' | 'unreadable' | 'tooBig' | 'type' | 'outside' | 'copyGone';
+
+/** What the window knows of one picture. No path: `src` is the text the answer already holds. */
+export interface PictureView {
+  /** 1-based, in document order: how the other picture methods name it. */
+  n: number;
+  /** Its number among the pictures that stand alone; null when there is only one, and for the others. */
+  number: number | null;
+  src: string;
+  alt: string;
+  title: string;
+  name: string;
+  /** It stands alone somewhere in the answer. */
+  block: boolean;
+  status: PictureStatus;
+  problem?: PictureProblem;
+  /** Size, kind and backing, only when ready. */
+  width?: number;
+  height?: number;
+  scalable?: boolean;
+  backing?: 'dark' | 'light' | null;
+  /** The file is still there, inside the allowed folders: it can be shown in its folder. */
+  hasFile: boolean;
+}
+
+export type PictureSaveResult = { status: 'saved'; name: string; token: string } | { status: 'cancelled' } | { status: 'failed' };
+
 export interface ThreadEntry {
   id: string;
   kind: ThreadEntryKind;
@@ -354,6 +383,8 @@ export interface ThreadEntry {
   blockStarts?: number[];
   /** Assistant and activity entries: the resolved model id the turn ran on (from the init message). */
   model?: string;
+  /** Assistant entries whose text names pictures: the app keeps copies of them (see `CoaApi.getPictures`). Absent on older logs. */
+  pictures?: true;
   /** User entries: the images sent with the message (stored once in the app's image store, never in the log). */
   images?: ThreadImageRef[];
   /** User entries: the other files sent with the message (stored once in the app's file store, never in the log). */
@@ -1030,6 +1061,8 @@ export type AppEvent =
   | { type: 'org-view'; orgId: OrgId; view: OrgView }
   | { type: 'thread-entry'; orgId: OrgId; threadId: ThreadId; entry: ThreadEntry }
   | { type: 'thread-delta'; orgId: OrgId; threadId: ThreadId; text: string }
+  /** The pictures of an entry (or of the text being streamed, `live`) changed: ask with `getPictures`. */
+  | { type: 'pictures-changed'; orgId: OrgId; threadId: ThreadId; entryId: string }
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
@@ -1117,6 +1150,16 @@ export interface CoaApi {
   askHeldNote(orgId: OrgId, id: string): Promise<HeldNoteAskResult>;
   /** An image of a thread entry as a `data:` URL, or null when the id is not valid or the file is gone. */
   getImage(orgId: OrgId, id: string): Promise<string | null>;
+  /** The pictures of an answer's entry, or of the text being streamed (`live`). */
+  getPictures(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<PictureView[]>;
+  /** A picture's copy as a `data:` URL (PNG, JPEG or WebP, never SVG), or null when there is none. */
+  getPicture(orgId: OrgId, threadId: ThreadId, entryId: string, n: number, variant: 'tile' | 'full'): Promise<string | null>;
+  /** The system's save dialog for the original file as it was in that answer. `token` is for `revealSaved`. */
+  saveAnswerPicture(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<PictureSaveResult>;
+  /** Shows the picture's file, as it is now, in the file manager; false when it is gone or not allowed. */
+  revealPicture(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
+  /** Shows a copy saved by `saveAnswerPicture` in the file manager. */
+  revealSaved(token: string): Promise<boolean>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
   openFile(orgId: OrgId, file: { id: string; name: string }): Promise<boolean>;
   /** The org's icon (`company/icon.png` in its hq) as a `data:` URL, or null when there is none or it is not usable. */
