@@ -31,7 +31,7 @@ const openClaude = () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL);
 const openItem = () => ({ id: 'open', label: t('scheduled.openOnClaude'), onSelect: openClaude });
 const moreMenu = () => ({ label: t('scheduled.more'), items: [openItem()] });
 /** A reading that did not even reach the app: what was shown stays, as a failed reading. */
-const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], ...old, reason: 'other' });
+const failedReading = (old: ScheduledViewData | null): ScheduledViewData => ({ account: null, own: [], others: null, readAt: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], unrecorded: { count: 0, busy: false }, ...old, reason: 'other' });
 
 /** `from`: not before the list is another than this one. */
 type FocusOn = ({ row: string; button: string } | { ended: true } | { heading: true }) & { from?: ScheduledViewData | null };

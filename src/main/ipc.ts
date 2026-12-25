@@ -352,6 +352,12 @@ export function registerIpc(d: IpcDeps): void {
   h('getScheduledCounts', (orgId: unknown) => d.orgs.getScheduledCounts(text(orgId)));
   h('getScheduledTask', (orgId: unknown, id: unknown) => d.orgs.getScheduledTask(text(orgId), text(id)));
   h('getScheduledReports', (orgId: unknown, id: unknown) => d.orgs.getScheduledReports(text(orgId), text(id)));
+  h('recordScheduledResults', (orgId: unknown) => d.orgs.recordScheduledResults(text(orgId)));
+  // The renderer sends the task's id: the path is the app's own.
+  h('openScheduledNote', async (orgId: unknown, id: unknown) => {
+    const file = d.orgs.scheduledNotePath(text(orgId), text(id));
+    return file !== null && (await shell.openPath(file)) === '';
+  });
   h('readScheduledForAdd', (orgId: unknown, source: unknown) => d.orgs.readScheduledForAdd(text(orgId), field(source, 'link') ? { link: field(source, 'link') } : { id: field(source, 'id') }));
   h('addScheduledTask', (orgId: unknown, input: unknown) => d.orgs.addScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token'), owner: field(input, 'owner') }));
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));

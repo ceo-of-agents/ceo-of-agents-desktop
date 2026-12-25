@@ -8,12 +8,15 @@ import { line, multiline, MAX_INSTRUCTIONS } from '../../shared/remote-trigger';
 import type { OrgTaskRef } from '../../shared/scheduled';
 import { readHqText, writeHqText, resolveHqPath } from '../skills/safe-fs';
 import { isTaskId } from './parse';
+import { recorded } from './results';
 import { isObj } from './store';
 
 export const RECORD_DIR = ['company', 'scheduled'] as const;
 export const RECORD_SCHEMA = 'scheduled/1';
 export const MAX_RECORD_BYTES = 256 * 1024;
 export const MAX_RECORDS = 500;
+/** Lines kept under `## Results`. */
+export const MAX_RESULT_LINES = 30;
 /** What a record says for a value the app does not know. */
 export const NOT_STATED = 'see the instructions';
 /** The title of a record for a task with no name. Read back, it is no name. */
@@ -76,7 +79,7 @@ const one = (v: unknown, max = 500): string | undefined => (typeof v === 'string
 
 const statusOf = (v: unknown): RecordStatus | null => (v === true || v === 'on' ? 'on' : v === 'paused' || v === 'ended' || v === 'removed' ? v : null);
 
-function parseRecord(slug: string, text: string): OrgRecord | null {
+export function parseRecord(slug: string, text: string): OrgRecord | null {
   const parts = split(text);
   const at = parts && section(parts.body);
   if (!parts || !at) return null;
@@ -342,4 +345,51 @@ export function setRecordState(hq: string, slug: string, change: { id: string; s
   } catch {
     return false;
   }
+}
+
+export interface NewResults {
+  /** The id the record must have. */
+  id: string;
+  /** The runs to add, oldest first, each with its line. */
+  runs: ReadonlyArray<{ run: { session: string; url?: string; startedAt: string }; line: string }>;
+  /** The one-time task has ended and these hold its last run. */
+  ended?: boolean;
+}
+
+/**
+ * The record with these runs at the top of its results, newest first, and everything else as written; a run it holds already
+ * is not added. Null when it is not the record expected.
+ */
+export function withResults(slug: string, text: string, change: NewResults): string | null {
+  const now = parseRecord(slug, text);
+  const parts = split(text);
+  const at = parts && section(parts.body);
+  if (!now || !parts || !at || now.id !== change.id || now.status === 'removed') return null;
+  const fresh = change.runs.filter(({ run }) => !recorded(now, run)).reverse();
+  if (fresh.length === 0 && !(change.ended && now.status !== 'ended')) return text;
+  const eol = eolOf(text);
+  let front = text.slice(0, text.length - parts.body.length);
+  const set = (key: string, value: string): void => {
+    const line = new RegExp(`^${key}:[^\\r\\n]*`, 'm');
+    front = line.test(front) ? front.replace(line, () => `${key}: ${value}`) : front.replace(/(\r?\n)---[ \t]*(\r?\n)?$/, (end) => `${eol}${key}: ${value}${end}`);
+  };
+  let body = parts.body;
+  if (fresh.length > 0) {
+    const newest = fresh[0].run.session;
+    set('last_recorded_run', /^[A-Za-z][A-Za-z0-9._-]*$/.test(newest) ? newest : JSON.stringify(newest));
+    const head = body.slice(0, at.to);
+    const rest = at.results ? body.slice(at.to) : `## Results${eol}`;
+    const lines = rest.split(/(?<=\n)/);
+    const heading = lines.shift()!.replace(/\r?\n$/, '');
+    while (lines.length > 0 && !lines[0].trim()) lines.shift();
+    let count = fresh.length;
+    const kept = lines.filter((l) => !l.startsWith('- ') || ++count <= MAX_RESULT_LINES);
+    const added = fresh.slice(0, MAX_RESULT_LINES).map((r) => `${r.line}${eol}`);
+    const before = at.results || head.endsWith('\n') ? head : `${head}${eol}${eol}`;
+    body = `${before}${heading}${eol}${eol}${added.join('')}${kept.join('')}`;
+  }
+  if (change.ended) set('status', 'ended');
+  const next = front + body;
+  const read = parseRecord(slug, next);
+  return read && read.id === change.id && fitsRecord(next) && (!change.ended || read.status === 'ended') ? next : null;
 }

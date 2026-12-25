@@ -46,7 +46,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
   const scheduledOf = (orgId: string) =>
-    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false };
+    s.scheduled?.[orgId] ?? { account: null, own: [], others: null, readAt: null, reason: 'off' as const, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false, unrecorded: { count: 0, busy: false } };
 
   const api: MockApi = {
     emit: (event) => {
@@ -121,6 +121,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getScheduledCounts: (orgId) => Promise.resolve(s.scheduledCounts?.[orgId] ?? {}),
     getScheduledTask: (orgId, id) => Promise.resolve(s.scheduledTasks?.[`${orgId}|${id}`] ?? { ok: false as const, reason: 'notFound' as const }),
     getScheduledReports: done,
+    recordScheduledResults: () => Promise.resolve(true),
+    openScheduledNote: () => Promise.resolve(true),
     readScheduledForAdd: (orgId) => Promise.resolve(s.scheduledAdd?.[orgId] ?? { kind: 'notLink' as const }),
     addScheduledTask: () => Promise.resolve({ ok: true as const }),
     keepScheduledChange: () => Promise.resolve({ ok: true as const }),

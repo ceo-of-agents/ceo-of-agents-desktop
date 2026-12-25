@@ -37,7 +37,7 @@ const tasks = (): ScheduledOwnTask[] => [own('a', 'Numbers'), own('b', 'Review',
 
 let list: ScheduledOwnTask[];
 let canChange: boolean;
-const data = (): ScheduledViewData => ({ account: 'sam@example.com', own: list, others: [], readAt: at(10, 11), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange });
+const data = (): ScheduledViewData => ({ account: 'sam@example.com', own: list, others: [], readAt: at(10, 11), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], unrecorded: { count: 0, busy: false }, canChange });
 const patch = (id: string, facts: Partial<ScheduledOwnTask>) => void (list = list.map((x) => (x.id === id ? { ...x, ...facts } : x)));
 const drop = (id: string) => void (list = list.filter((x) => x.id !== id));
 

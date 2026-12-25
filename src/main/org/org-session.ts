@@ -1,5 +1,7 @@
 // Supervisor for one org: the CoS thread, department tabs, the handoff queue. Each org has its own processes
 // and files; nothing is shared between orgs except the app's permission broker (which keys every request by thread).
+import { formatDate } from '../../shared/format';
+import type { ResultRun } from '../scheduled/results';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -39,7 +41,7 @@ import { readInboxNotes, type InboxNote } from '../hq/inbox';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
 import { InboxOffer } from './inbox-offer';
-import { ResultsOffer, RESULTS_TAG, type ResultsSource } from './results-offer';
+import { ResultsRecorder, type ResultsSource } from './results-recorder';
 import { effortFor, type ReportedModel } from '../../shared/model-list';
 import type { RateLimitInfo } from '../../shared/usage';
 import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
@@ -79,6 +81,8 @@ export interface OrgSessionDeps {
   canStart: () => string | null;
   /** The finished runs of the org's scheduled tasks to hand to the chief of staff; none without it. */
   results?: ResultsSource;
+  /** What `unrecorded` gives is not what it was. */
+  onRecording?: () => void;
   emit: (e: AppEvent) => void;
   /** Called when a department hands over (for a desktop notification). */
   onHandoff?: (orgId: OrgId, persona: string) => void;
@@ -160,8 +164,8 @@ export class OrgSession {
   private readonly tracker: DispatchTracker;
   /** Whether the chief of staff's chat offers to read the waiting inbox/ notes. */
   private readonly inboxOffer: InboxOffer;
-  /** Hands the results of scheduled runs to the chief of staff. */
-  private readonly resultsOffer: ResultsOffer | null;
+  /** Records the results of scheduled runs in the org. */
+  private readonly recorder: ResultsRecorder | null;
   /** `cosWorking` as the chief of staff's state was last told after a dispatch change. */
   private toldWorking = false;
   /** The images sent with messages, kept once each under <dataDir>/images (the thread log holds only their ids). */
@@ -219,17 +223,13 @@ export class OrgSession {
       changed: () => this.cos.refreshState(),
       settleMs: deps.inboxSettleMs,
     });
-    this.resultsOffer = deps.results
-      ? new ResultsOffer({
+    this.recorder = deps.results
+      ? new ResultsRecorder({
           source: deps.results,
           canStart: () => deps.canStart(),
           working: () => this.cosWorking() || this.cos.commandRunning,
-          // Its own message is one of the unanswered ones; anything else running or waiting comes first.
-          busyBeside: () => this.cos.unansweredCount > 1 || this.cos.turnRunning || this.cos.awaitingReport || this.cos.commandRunning || this.tracker.hasRunningBackground('cos'),
-          continuedDue: () => this.cos.continuedDue,
-          inFlight: () => this.cos.hasTag(RESULTS_TAG),
-          send: (prepare) => this.cos.enqueueChecked(RESULTS_TAG, prepare, { quiet: true }),
-          cosName: () => this.cos.speaker,
+          recorded: (runs) => this.showRecorded(runs),
+          changed: () => deps.onRecording?.(),
           settleMs: deps.inboxSettleMs,
         })
       : null;
@@ -263,21 +263,36 @@ export class OrgSession {
       holdRestart: (kind) => this.tracker.hasRunningBackground('cos', kind === 'continued' ? Infinity : undefined) || this.cos.awaitingReport,
       onBusyChange: () => {
         deps.onRunningChange?.();
-        this.resultsOffer?.check();
+        this.recorder?.check();
       },
       onConnectors: () => deps.emit({ type: 'connectors', orgId }),
       emit: deps.emit,
     });
     this.cos.onTurnEnd((r) => {
       if (r.sent.some((m) => m.tag === INBOX_TAG)) this.inboxOffer.turnEnded(!r.isError && !r.notStarted);
-      if (r.sent.some((m) => m.tag === RESULTS_TAG)) this.resultsOffer?.turnEnded(!r.isError && !r.notStarted);
     });
     void this.cleanImages();
   }
 
-  /** There may be results of scheduled runs to hand to the chief of staff: now, or once it is idle. */
-  offerResults(): void {
-    this.resultsOffer?.trigger();
+  /** There may be results of scheduled runs to record: now, or once the chief of staff's chat is idle. */
+  recordResults(): void {
+    this.recorder?.trigger();
+  }
+
+  /** "Try again". True when nothing is left unrecorded; false at once when it cannot start now. */
+  recordResultsNow(): Promise<boolean> {
+    return this.recorder?.now() ?? Promise.resolve(false);
+  }
+
+  unrecorded(): { count: number; busy: boolean } {
+    return this.recorder?.state() ?? { count: 0, busy: false };
+  }
+
+  /** The line that says results were recorded. Only shown: nothing goes to Claude Code. */
+  private showRecorded(runs: readonly ResultRun[]): void {
+    const days = runs.map((r) => Date.parse(r.started_at)).sort((a, b) => a - b);
+    const text = t(runs.length === 1 ? 'scheduled.record.one' : 'scheduled.record.many', { count: runs.length, from: formatDate(new Date(days[0])), to: formatDate(new Date(days[days.length - 1])) });
+    this.cos.append('system', '', text, { action: 'openScheduled' });
   }
 
   /** The chief of staff has work going: a turn (its own ones too), queued messages, or background work it will report on. */
@@ -1218,12 +1233,13 @@ export class OrgSession {
   }
 
   async stopAll(): Promise<void> {
+    // First: nothing is recorded once the org is being stopped.
+    this.recorder?.dispose();
     for (const h of this.handoverTimers.values()) clearTimeout(h);
     this.handoverTimers.clear();
     for (const th of [this.cos, ...this.tabs.values()]) th.stopCommands();
     await Promise.all([this.cos.stop(), ...[...this.tabs.values()].map((th) => th.stop()), ...this.ending, this.sweeping]);
     this.inboxOffer.dispose();
-    this.resultsOffer?.dispose();
   }
 }
 

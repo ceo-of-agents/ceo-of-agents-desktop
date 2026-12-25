@@ -116,7 +116,7 @@ export function slugify(v: string): string {
   return cut(s, 60).replace(/-+$/g, '');
 }
 
-function jsonObjectIn(text: string): Record<string, unknown> | null {
+export function jsonObjectIn(text: string): Record<string, unknown> | null {
   const tries: string[] = [text.trim()];
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
   if (fence) tries.push(fence[1].trim());

@@ -7,7 +7,7 @@
 // up again after every reading: what one account answered is never saved or shown under another.
 // What the runs reported (`reports-store.ts`) is read when a task's detail asks, and for the last finished run after the
 // section is opened. It is the run's own text: kept and shown, never sent into a prompt, a log or an error. Only the fields of a
-// valid report go, as data, to the chief of staff's chat (`results.ts`).
+// valid report are chosen for the org's record (`results.ts`); `recorder.ts` writes them.
 import type {
   AddError,
   OrgTaskRef,
@@ -62,7 +62,7 @@ import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
 import { NEAR_RUN_MS, reported, sameRun, withFound, withRun } from './kept-runs';
 import { pruneReports, putReports, readReports, reportsFile, type ReportRun } from './reports-store';
-import { MAX_RESULTS, oldestFirst, readyRuns, runsToLook, sinceOf, type ResultsBatch, type TaskRuns } from './results';
+import { MAX_RESULTS, oldestFirst, readyRuns, recorded, runsToLook, sinceOf, type ResultRun, type ResultsBatch, type TaskRuns } from './results';
 import { canWriteHanded, MAX_HANDED, putHanded, readHanded, resultsFile, type HandedTask } from './results-store';
 import { parseLog, parseRuns } from './run-log';
 import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
@@ -125,8 +125,10 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
   /** Something new is kept of the runs of the org's tasks. */
   onRead?: (orgId: string) => void;
-  /** A reading has ended whole and there may be runs to hand to the chief of staff. */
+  /** A reading has ended whole and there may be runs to record in the org. */
   onResults?: (orgId: string) => void;
+  /** See `ScheduledViewData.unrecorded`. */
+  unrecorded?: (orgId: string) => ScheduledViewData['unrecorded'];
 }
 
 export interface ScheduledOrg {
@@ -508,7 +510,7 @@ export class ScheduledTasks {
     this.offer(orgId, before);
   }
 
-  /** Once what is being read has ended: tells that there are runs to hand over, when some are new since `before` (or whatever there is, with none). */
+  /** Once what is being read has ended: tells that there are runs to record, when some are new since `before` (or whatever there is, with none). */
   private offer(orgId: string, before?: ReadonlySet<string>): void {
     if (!this.enabled) return;
     this.collecting = this.collecting
@@ -518,7 +520,7 @@ export class ScheduledTasks {
       .catch(() => undefined);
   }
 
-  /** The reports of the new finished runs of an org just opened, oldest first, so that they can be handed over. */
+  /** The reports of the new finished runs of an org just opened, oldest first, so that they can be recorded. */
   private collectNew(orgId: string): void {
     const work = async () => {
       if (this.deps.org(orgId)?.closed !== false) return;
@@ -571,12 +573,12 @@ export class ScheduledTasks {
     return records.flatMap((record) => {
       const row = rows.get(record.id);
       if (!row || row.gone || isHidden(context.actions.get(record.id)) || elsewhere(context.approvals.get(record.id), mark)) return [];
-      const task: TaskRuns = { record, runs: row.runs ?? withRun([], row.lastRun), handed: this.handedOf(orgId, record.id, file) };
+      const task: TaskRuns = { record, runs: row.runs ?? withRun([], row.lastRun), handed: this.handedOf(orgId, record.id, file), ended: hasEnded(row, this.now()) };
       return [{ task, held: this.heldRuns(orgId, record.id, mark) }];
     });
   }
 
-  /** Every run that can be handed over now, oldest first, and where each task's started. */
+  /** Every run that can be recorded now, oldest first, and where each task's started. */
   private ready(orgId: string): ResultsBatch {
     const since: Record<string, string> = {};
     const runs = this.taskRuns(orgId).flatMap(({ task, held }) => {
@@ -595,7 +597,7 @@ export class ScheduledTasks {
     }
   }
 
-  /** The next runs to hand to the chief of staff of an open org, from what is kept, or null. No process, never throws. */
+  /** The next runs to record of an open org, from what is kept, or null. No process, never throws. */
   newResults(orgId: string): ResultsBatch | null {
     try {
       const { runs, since } = this.ready(orgId);
@@ -605,7 +607,12 @@ export class ScheduledTasks {
     }
   }
 
-  /** Looks the account up, so that what was read under another one is not handed over. */
+  /** How many runs can be recorded now. Never throws. */
+  waitingResults(orgId: string): number {
+    return this.readyIds(orgId).size;
+  }
+
+  /** Looks the account up, so that what was read under another one is not recorded. */
   async confirmAccount(): Promise<void> {
     await this.account();
   }
@@ -614,17 +621,20 @@ export class ScheduledTasks {
     return canWriteHanded(resultsFile(this.deps.dataDir, orgId));
   }
 
-  /** The runs of a message Claude Code answered. */
-  resultsHanded(orgId: string, batch: ResultsBatch): void {
+  /** Runs that are now in the org's record. */
+  resultsRecorded(orgId: string, runs: readonly ResultRun[], sinceByTask: ResultsBatch['since']): void {
     try {
       const file = resultsFile(this.deps.dataDir, orgId);
       const held = readHanded(file);
-      for (const id of new Set(batch.runs.map((r) => r.task_id))) {
-        const sessions = batch.runs.filter((r) => r.task_id === id).map((r) => r.run_id);
+      for (const id of new Set(runs.map((r) => r.task_id))) {
+        const sessions = runs.filter((r) => r.task_id === id).map((r) => r.run_id);
         const old = this.handedOf(orgId, id, held) ?? { id, handed: [], failed: {} };
-        const since = old.since ?? (old.handed.length ? undefined : batch.since[id]);
+        const since = old.since ?? (old.handed.length ? undefined : sinceByTask[id]);
         const failed = Object.fromEntries(Object.entries(old.failed).filter(([s]) => !sessions.includes(s)));
-        this.saveHanded(orgId, { id, handed: [...old.handed, ...sessions].slice(-MAX_HANDED), failed, ...(since === undefined ? {} : { since }) });
+        const handed = [...old.handed, ...sessions].slice(-MAX_HANDED);
+        const now = this.now().toISOString();
+        const at = Object.fromEntries(Object.entries({ ...old.at, ...Object.fromEntries(sessions.map((x) => [x, now])) }).filter(([x]) => handed.includes(x)));
+        this.saveHanded(orgId, { id, handed, failed, at, ...(since === undefined ? {} : { since }) });
       }
       const org = this.deps.org(orgId);
       const records = org ? readRecords(org.hq) : null;
@@ -943,7 +953,7 @@ export class ScheduledTasks {
     if (row) {
       const { gone: _gone, runs: _runs, pausedOutside, readAt, ...facts } = row;
       task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
-      if (task.lastRun) task.lastRun = this.shownLast(orgId, ref.id, task.lastRun, row.runs ?? [], mark);
+      if (task.lastRun) task.lastRun = this.recordedRuns(orgId, record, [this.shownLast(orgId, ref.id, task.lastRun, row.runs ?? [], mark)])[0];
       if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
@@ -974,6 +984,17 @@ export class ScheduledTasks {
   private shownRuns(orgId: string, id: string, runs: ScheduledRun[], mark: string | undefined): ScheduledRun[] {
     const held = this.heldRuns(orgId, id, mark);
     return runs.map((run) => reported(run, held, this.unreadLogs));
+  }
+
+  /** `runs`, saying which ones the org's record holds. */
+  private recordedRuns(orgId: string, record: OrgRecord | undefined, runs: ScheduledRun[]): ScheduledRun[] {
+    if (!record) return runs;
+    const at = this.handedOf(orgId, record.id)?.at;
+    return runs.map((run) => {
+      if (!recorded(record, run)) return run;
+      const when = run.session === undefined ? undefined : at?.[run.session];
+      return { ...run, recorded: when ? { at: when } : {} };
+    });
   }
 
   private timeInfo(orgId: string, row: StoredTask, zone: Zone | null, other: boolean): ScheduledTimeInfo | undefined {
@@ -1042,6 +1063,7 @@ export class ScheduledTasks {
       recordUnread: !whole,
       canChange: this.canChange(orgId),
       late: this.lateCreations(orgId, mark),
+      unrecorded: this.deps.unrecorded?.(orgId) ?? { count: 0, busy: false },
     };
   }
 
@@ -1117,7 +1139,7 @@ export class ScheduledTasks {
         ...ofOrg,
         ...behind,
         canChange: this.canChange(orgId),
-        runs: this.shownRuns(orgId, id, row?.runs ?? (row?.lastRun ? [row.lastRun] : []), mark),
+        runs: this.recordedRuns(orgId, record, this.shownRuns(orgId, id, row?.runs ?? (row?.lastRun ? [row.lastRun] : []), mark)),
         ...(approvedOn === undefined ? {} : { approvedOn }),
         approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
         stated,

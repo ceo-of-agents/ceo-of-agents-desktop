@@ -123,6 +123,7 @@ describe('parseOrgYaml', () => {
       cosName: 'Ada',
       frameworkVersion: '0.13.0',
       chatLanguage: 'it',
+      filesLanguage: 'en',
     });
     expect(o.departments).toEqual([
       { id: 'engineering', agent: 'max', displayName: 'Max', fromCatalog: 'engineering', model: 'opus' },

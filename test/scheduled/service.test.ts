@@ -6,9 +6,9 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BACKFILL_DENIED_TOOLS } from '../../src/main/chapters/run';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
+import { resultsSource, ResultsRecorder } from '../../src/main/org/results-recorder';
 import { actionsFile, putAction } from '../../src/main/scheduled/actions-store';
 import { approvedFile, readApprovals } from '../../src/main/scheduled/approved';
-import { RESULTS_SUMMARY, resultsText } from '../../src/main/scheduled/results';
 import { resultsFile } from '../../src/main/scheduled/results-store';
 import { orgTasksOf, readRecords, writeNewRecord } from '../../src/main/scheduled/record';
 import { readReports, reportsFile } from '../../src/main/scheduled/reports-store';
@@ -142,7 +142,7 @@ describe('the section switch', () => {
     record = own('a');
     play({ result: page([one('a')]) });
     const service = make({ enabled: false });
-    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [] });
+    expect(await service.openSection('ACME', { force: true })).toEqual({ account: null, own: [{ id: 'a', owner: 'mkt', readAt: null }], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: false, late: [], unrecorded: { count: 0, busy: false } });
     await service.openOrg('ACME');
     expect(await service.read('ACME', 'a')).toEqual({ task: null, reason: 'off' });
     expect(spawned).toBe(0);
@@ -1258,7 +1258,7 @@ describe('what the runs reported', () => {
     expect(r).toEqual({ ok: false, reason: 'unexpectedCall' });
   });
 
-  describe('handed to the chief of staff', () => {
+  describe('to record in the org', () => {
     let told: number;
     const hq = () => path.join(tmp, 'hq');
     const history = [3, 2, 1].map((n) => ran(n, 'succeeded'));
@@ -1285,22 +1285,70 @@ describe('what the runs reported', () => {
       expect(logsAsked()).toEqual(['cse_1', 'cse_2', 'cse_3']);
       expect(told).toBe(1);
       expect(sent(service)).toEqual(['cse_1', 'cse_2', 'cse_3']);
-      expect(service.newResults('ACME')!.runs[0]).toMatchObject({ task_id: 'trig_a', state: 'succeeded', report: { summary: RESULTS_SUMMARY } });
-      expect(resultsText(service.newResults('ACME')!.runs)).not.toMatch(/TITLE|Weekly list|Do it|REPORT-SUMMARY/);
+      expect(service.newResults('ACME')!.runs[0]).toMatchObject({ task_id: 'trig_a', state: 'succeeded', report: { summary: expect.stringContaining('REPORT-SUMMARY') } });
+      expect(service.waitingResults('ACME')).toBe(3);
       expect(output.join('')).not.toContain('REPORT-SUMMARY');
       expect(fs.readFileSync(file, 'utf8')).toBe(before);
     });
 
-    it('does not offer again what was handed, also after a restart', async () => {
+    it('does not offer again what was recorded, also after a restart', async () => {
       const service = handedService();
       await open(service);
       expect(service.canRecordResults('ACME')).toBe(true);
-      service.resultsHanded('ACME', service.newResults('ACME')!);
+      const batch = service.newResults('ACME')!;
+      service.resultsRecorded('ACME', batch.runs, batch.since);
       expect(sent(service)).toBeNull();
       const again = handedService();
       await open(again);
       expect(sent(again)).toBeNull();
       expect(fs.readFileSync(resultsFile(data, 'ACME'), 'utf8')).not.toContain('REPORT-SUMMARY');
+    });
+
+    /** The recorder over this service, with a function for the locked process. */
+    const recorderOver = (service: ScheduledTasks, during: () => void | Promise<void> = () => undefined, lines: number[] = []) =>
+      new ResultsRecorder({
+        source: resultsSource({
+          orgId: 'ACME',
+          scheduled: service,
+          gated: () => true,
+          hq,
+          run: async (_hq, prompt) => {
+            await during();
+            const data = JSON.parse(prompt.split('<runs-data>\n')[1].split('\n</runs-data>')[0]) as { runs: { n: number }[] };
+            return { ok: true, text: JSON.stringify({ runs: data.runs.map(({ n }) => ({ n, line: 'It did its work.' })), tasks: [] }) };
+          },
+          now: () => time,
+        }),
+        canStart: () => null,
+        working: () => false,
+        recorded: (done) => void lines.push(done.length),
+      });
+    const noteFile = () => path.join(hq(), 'company', 'scheduled', 'weekly-list.md');
+
+    it('records them in the org, says so on the shown runs and offers them no more', async () => {
+      const service = handedService();
+      await open(service);
+      const lines: number[] = [];
+      await expect(recorderOver(service, undefined, lines).now()).resolves.toBe(true);
+      expect(lines).toEqual([3]);
+      expect(fs.readFileSync(noteFile(), 'utf8')).toMatch(/last_recorded_run: cse_3[\s\S]*session_3[\s\S]*session_2[\s\S]*session_1/);
+      expect(sent(service)).toBeNull();
+      const detail = await service.detail('ACME', 'trig_a');
+      expect(detail.ok && detail.detail.runs.map((r) => r.recorded)).toEqual(Array(3).fill({ at: time.toISOString() }));
+    });
+
+    it.each([
+      ['the org is closed', (close: () => void) => close()],
+      ['the account changes', () => void (account = { signedOut: false, email: 'bob@example.com' })],
+    ])('writes nothing when %s while the runs are worded', async (_name, change) => {
+      let closed = false;
+      const service = handedService({ org: () => ({ hq: hq(), closed, departments: [] }) });
+      await open(service);
+      const before = fs.readFileSync(noteFile(), 'utf8');
+      const lines: number[] = [];
+      await recorderOver(service, () => change(() => (closed = true)), lines).now();
+      expect(lines).toEqual([]);
+      expect(fs.readFileSync(noteFile(), 'utf8')).toBe(before);
     });
 
     it('does not offer a run the record already holds', async () => {

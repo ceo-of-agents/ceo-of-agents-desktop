@@ -19,6 +19,8 @@ export interface ScheduledRun {
    * a report. `held` is the run's own text: data, shown as plain text.
    */
   report?: { word: ReportWord | null; held: HeldReport };
+  /** Added when shown: the org's record holds the run. `at`: when the app recorded it, if it did. */
+  recorded?: { at?: string };
 }
 
 export interface ScheduledTask {
@@ -212,6 +214,8 @@ export interface ScheduledViewData {
   canChange: boolean;
   /** Attempts to create a task that ended after the press and have to be told (empty while creating is off). */
   late: ScheduledLateCreation[];
+  /** Results the app could not record in the org (`count` above 0 only after a failed attempt), and whether it is at it. */
+  unrecorded: { count: number; busy: boolean };
 }
 
 export type ScheduledDetail = { task: ScheduledTask; reason: null } | { task: null; reason: ScheduledFailure };
