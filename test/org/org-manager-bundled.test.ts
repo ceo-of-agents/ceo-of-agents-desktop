@@ -59,7 +59,7 @@ beforeEach(async () => {
 afterEach(() => {
   DEV.pluginDir = null;
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 describe('bundled plugin status and folder', () => {

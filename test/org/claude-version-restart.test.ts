@@ -49,7 +49,7 @@ beforeEach(() => {
 afterEach(async () => {
   fs.writeFileSync(gate, '');
   await org.stopAll();
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const replies = () => org.cos.info().entries.filter((e) => e.kind === 'assistant').length;

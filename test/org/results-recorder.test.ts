@@ -273,7 +273,7 @@ describe('the chat of the chief of staff', () => {
     expect(JSON.stringify(entries)).not.toContain('MARKER');
     expect([send.mock.calls.length, enqueue.mock.calls.length, spawned.mock.calls.length]).toEqual([0, 0, 0]);
     await org.stopAll();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 });
 

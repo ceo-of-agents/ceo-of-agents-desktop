@@ -81,7 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   if (oldConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = oldConfigDir;
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 describe('connected skills in chat processes', () => {
