@@ -50,7 +50,7 @@ interface Props {
   /** Opens the task in the Scheduled view. */
   onOpenTask?(taskId: string): void;
   /** A task was deleted from a card: the Scheduled view says it. */
-  onDeleted?(name: string): void;
+  onDeleted?(task: { id: string; name: string }): void;
 }
 
 type Acting = ReadonlyMap<string, { problem: ScheduledProblem; at: number }>;
@@ -93,9 +93,9 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
     refresh: () => Promise.resolve(),
     say: setSaid,
     onChanged: () => undefined,
-    onDeleted: (_id, name) => {
+    onDeleted: (id, name) => {
       setSaid(t('scheduled.delete.done', { name }));
-      onDeleted?.(name);
+      onDeleted?.({ id, name });
     },
     onRemoved: () => undefined,
     words: cardNotice,
