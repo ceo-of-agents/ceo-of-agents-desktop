@@ -6,7 +6,7 @@
 //   SHOTS_WIDTH   window width for scenes that set none (default 1280)
 //   REDUCED=1     emulate prefers-reduced-motion: reduce (files get a "-reduced" suffix)
 //   (a scene may set `now` (the page clock, set by preload.ts) and `storage` (localStorage entries, set here); see scenes.ts)
-//   SHOTS_SCALE   device scale factor (default 1; the shared media screenshots use 2). An offscreen window ignores the
+//   SHOTS_SCALE   device scale factor, 1 to 6 (default 1; the shared media screenshots use 2). An offscreen window ignores the
 //                 Chromium scale switch, so a scale above 1 is set with the DevTools device metrics override and the
 //                 frames are taken with Page.captureScreenshot (see grab).
 //   SHOTS_WIDTH   window width in CSS px (default 1280); when set, the files get a "-<width>" suffix (name-960.png)
@@ -21,7 +21,7 @@ const path = require('node:path');
 
 app.dock?.hide();
 const SCALE = Number(process.env.SHOTS_SCALE || '1');
-if (!(SCALE >= 1 && SCALE <= 3)) throw new Error('SHOTS_SCALE must be a number from 1 to 3');
+if (!(SCALE >= 1 && SCALE <= 6)) throw new Error('SHOTS_SCALE must be a number from 1 to 6');
 if (process.env.SHOTS_DISABLE_GPU !== '0') app.commandLine.appendSwitch('disable-gpu');
 
 const WIDTH = Number(process.env.SHOTS_WIDTH || '1280');
@@ -269,8 +269,14 @@ const samplerScript = (as, script, maxMs) => `(() => {
 /** Runs one scene step in the page (see the Step type in scenes.ts). */
 async function runStep(wc, step) {
   if (step.snap) {
-    const image = await grab(wc);
-    fs.writeFileSync(path.join(out, `${currentScene}-${step.snap}${fileSuffix()}.png`), image.toPNG());
+    let png;
+    if (step.clip) {
+      // A region of the window in CSS px, at the device scale factor.
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+      const shot = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', clip: { scale: 1, ...step.clip } });
+      png = Buffer.from(shot.data, 'base64');
+    } else png = (await grab(wc)).toPNG();
+    fs.writeFileSync(path.join(out, `${currentScene}-${step.snap}${fileSuffix()}.png`), png);
     return;
   }
   if (step.measure) {

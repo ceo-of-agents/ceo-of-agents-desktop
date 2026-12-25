@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../../node_modules/@ceo-of-agents/design-system/fonts.css">
+<link rel="stylesheet" href="../../../node_modules/@ceo-of-agents/design-system/dist/tokens.css">
+<link rel="stylesheet" href="../../../node_modules/@ceo-of-agents/design-system/dist/styles.css">
+<style>
+  /* The stage is 1200 x 1200 page px: twice the 600 px GIF. Every value here is a token, or a token times a number. */
+  html, body { width: 1200px; height: 1200px; overflow: hidden; background: var(--color-bg-page); }
+  #app, #card, #lockup, #border { position: absolute; left: 0; top: 0; width: 1200px; height: 1200px; }
+  #border { box-sizing: border-box; border: calc(var(--border-width-hairline) * 2) solid var(--color-border-edge); }
+  /* Clock and pointer live in one stage-sized SVG, moved with transform attributes: no cached layer, so every frame is painted anew. */
+  #overlay { position: absolute; left: 0; top: 0; }
+  #clock { color: var(--color-text-secondary); }
+  #clock svg { width: var(--size-icon-16); height: var(--size-icon-16); }
+  #pointer svg { width: var(--size-hit-min); height: var(--size-hit-min); fill: var(--color-text-primary); stroke: var(--color-bg-page); paint-order: stroke; stroke-width: calc(var(--stroke-icon) * 24 / 20 * 2); }
+  #card { display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--color-text-primary); }
+  #card .line { font: var(--font-title-l); letter-spacing: var(--tracking-title-l); white-space: nowrap; zoom: 5; }
+  #card .accent { color: var(--color-live-fg); }
+  /* Lockup: mark 96 px at 600 output (size 48 x 2), wordmark font x 3, gap 1.5 x the top node (124 of the mark's 584 units). */
+  #lockup { display: flex; align-items: center; justify-content: center; }
+  #lockup .mark { width: calc(var(--size-logo-mark-welcome) * 4); height: calc(var(--size-logo-mark-welcome) * 4); }
+  #lockup .mark svg { width: 100%; height: 100%; display: block; }
+  #lockup .gap { width: calc(var(--size-logo-mark-welcome) * 4 * 124 / 584 * 1.5); }
+  #lockup .wordmark { font: var(--font-wordmark); letter-spacing: var(--tracking-wordmark); color: var(--color-text-primary); white-space: nowrap; zoom: 6; }
+</style>
+</head>
+<body>
+<canvas id="app" width="1200" height="1200"></canvas>
+<svg id="overlay" width="1200" height="1200"><g id="clock"></g><g id="pointer"></g></svg>
+<div id="card"><div class="rise"><div class="line"><span class="accent">Scheduled</span> tasks</div></div><div class="rise"><div class="line">have arrived!</div></div></div>
+<div id="lockup"><div class="mark"></div><div class="gap"></div><div class="wordmark">ceo-of-agents</div></div>
+<div id="border"></div>
+<script src="page.js"></script>
+</body>
+</html>

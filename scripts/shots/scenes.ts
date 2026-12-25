@@ -105,8 +105,8 @@ export type Step =
   /** Sends one more event to the renderer, at this point of the steps (the scene's `events` all go out 500 ms after boot). */
   | { emit: AppEvent }
   | { wait: number }
-  /** Writes a PNG of the window now: `<scene>-<label>.png` (frames of a motion). */
-  | { snap: string }
+  /** Writes a PNG of the window now: `<scene>-<label>.png` (frames of a motion); `clip` takes only that region (CSS px), `scale` times the device scale factor. */
+  | { snap: string; clip?: { x: number; y: number; width: number; height: number; scale?: number } }
   /** Evaluates `script` in the page and writes the JSON result to `<scene>-<as>.json`. */
   | { measure: { as: string; script: string } }
   /** Samples an expression on every animation frame from now on (see `sampleStop`). */
@@ -2175,6 +2175,10 @@ export function buildScenes(): Scene[] {
       steps: [{ click: { selector: sel.focusOpen } }, { waitFor: sel.focusSheet }, { wait: 500 }],
     });
 
+    // Announcement GIF of the Scheduled section: an org at work (department chats open, side panel open, timeline), nothing
+    // waiting or running. `chat-before` is the chat of an app without the section, so the top bar has no clock.
+    scenes.push(...scheduledGifScenes(mediaState, chartOf([max, lena, chartDept('legal', 'nora', 'Nora', { workers: [], look: lookOf('scale', 'lime') })])));
+
     // M3: a running turn waiting on a permission card.
     scenes.push({
       name: 'media-permission', ...MEDIA,
@@ -3666,6 +3670,153 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene('scheduled-failed', data({ reason: 'timeout', readAt: at(9, 18, 20), others: null, gone: ['Old weekly report'] }), [{ waitFor: '.ds-banner' }]),
     scene('scheduled-unavailable', data({ reason: 'unavailable', account: null, own: [], others: null, readAt: null }), [{ waitFor: '.ds-empty' }]),
     scene('scheduled-italian', data({ own: italian }), [{ waitFor: '.ds-scheduled-row' }], {}, 1100),
+  ];
+}
+
+/**
+ * The stills of the Scheduled announcement (see scheduled-gif/): the chat without and with the section, and the list, of one
+ * org at work (same tabs, side panel, rail and timeline in all three), in a 960 x 880 window, with top-right crops. Ada has a
+ * picture (scheduled-gif/ada-avatar.png, an invented cartoon face), so the app draws it in chat and in the list.
+ */
+function scheduledGifScenes(
+  mediaState: (info: ThreadInfo, patch?: Partial<SceneState>, viewPatch?: Partial<OrgView>) => SceneState,
+  chart: OrgChart,
+): Scene[] {
+  const now = '2027-03-08T09:12:00';
+  const at = (day: number, hour: number, minute = 0, month = 2): string => new Date(2027, month, day, hour, minute).toISOString();
+  const depts: Department[] = [
+    { id: 'engineering', agent: 'max', persona: 'Max', role: 'Engineering' },
+    { id: 'design-brand', agent: 'lena', persona: 'Lena', role: 'Design' },
+    { id: 'legal', agent: 'nora', persona: 'Nora', role: 'Legal' },
+  ];
+  const own = (id: string, name: string, owner: string, cron: string, form: NonNullable<NonNullable<ScheduledOwnTask['time']>['form']>, nextRun: string, lastRun: NonNullable<ScheduledOwnTask['lastRun']>): ScheduledOwnTask => ({
+    id, name, owner, readAt: at(8, 9, 10), cron, enabled: true, nextRun, time: { form, blocked: null }, lastRun,
+  });
+  const ran = (startedAt: string, word: ReportWord): NonNullable<ScheduledOwnTask['lastRun']> => ({ startedAt, status: 'succeeded', report: { word, held: { kind: 'unread' } } });
+  // One role each, every name saying how the task repeats. The Monday brief ran at 09:00 and was done at the last reading (09:10).
+  const tasks = [
+    own('a', 'Monday brief', 'cos', '0 9 * * 1', { kind: 'weekly', day: 1, at: '09:00' }, at(15, 9), ran(at(8, 9), 'done')),
+    own('b', 'Daily pull request check', 'engineering', '30 8 * * *', { kind: 'daily', at: '08:30' }, at(9, 8, 30), ran(at(8, 8, 30), 'nothing')),
+    own('c', 'Weekly design review', 'design-brand', '0 10 * * 3', { kind: 'weekly', day: 3, at: '10:00' }, at(10, 10), ran(at(3, 10), 'check')),
+    own('d', 'Monthly privacy review', 'legal', '0 11 1 * *', { kind: 'monthly', day: 1, at: '11:00' }, at(1, 11, 0, 3), ran(at(1, 11), 'done')),
+  ];
+  const scheduled: ScheduledViewData = { account: 'sam@example.com', own: tasks, others: [], readAt: at(8, 9, 10), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false } };
+  const reply = [
+    'Yes. I gave the work to the departments:',
+    '',
+    '- Max builds the welcome screen',
+    '- Lena checks the design',
+    '- Nora reviews the privacy text',
+    '',
+    'I will tell you when it is ready to ship.',
+  ].join('\n');
+  const say = (id: string, kind: 'user' | 'assistant', text: string, time: string): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time });
+  // Short enough not to scroll: this week's card and today's exchange. The topic starts at the card; January and February are
+  // in the timeline from their cards.
+  const entries: ThreadEntry[] = [
+    { id: 'h1', kind: 'handoff', author: '', text: 'Two welcome screen sketches', time: at(5, 17, 0), departmentId: 'design-brand' },
+    say('u1', 'user', 'Can we launch the welcome screen this week?', at(8, 9, 11)),
+    say('r1', 'assistant', reply, at(8, 9, 11)),
+  ];
+  const card = (slug: string, title: string, day: string, line: string): ThreadCard => ({
+    slug, title, schema: 'thread/2', theme: '', opened: day, updated: day, source: 'chat', summary: '', whereItStands: '', stillOpen: [], branches: '', links: [], words: 0, problems: [], line, lineAsOf: day,
+  });
+  const chapters: ChaptersInfo = {
+    cards: [
+      card('website', 'Website refresh', '2027-01-14', 'The new site structure is agreed.'),
+      card('pricing', 'Pricing page', '2027-02-10', 'Live since February.'),
+      card('welcome', 'Welcome screen', '2027-03-08', 'Launch planned for this week.'),
+    ],
+    backfillChapters: [{ slug: 'welcome', title: 'Welcome screen', startEntryId: 'h1', source: 'backfill' }],
+    backfill: { status: 'none', mode: 'find', cap: '30d', fromEntryId: null, cursorEntryId: null, chunksDone: 0, chunksTotal: 0, startedAt: null, finishedAt: null, error: null },
+    dismissed: true,
+    periods: { summaries: {}, problems: [] },
+  };
+  // Ada's picture, resolved as the app resolves a stored one.
+  const picture = `data:image/png;base64,${fs.readFileSync(path.join(__dirname, '../../scripts/shots/scheduled-gif/ada-avatar.png')).toString('base64')}`;
+  const cosLook = resolveLook({ subject: 'cos', name: 'Ada', entry: { picture: true }, roleDefault: chart.looks!.cos.roleDefault, picture: { exists: true, valid: true, stamp: '1-1' } });
+  const pictured: OrgChart = { ...chart, looks: { ...chart.looks!, cos: { ...chart.looks!.cos, resolved: cosLook } } };
+  const state = (withSection: boolean): SceneState => {
+    const cos = cosThread({ entries });
+    const s = mediaState(
+      cos,
+      {
+        charts: { [ORG]: { chart: pictured, live: { cos: { busy: false, handoffsWaiting: 0 }, departments: {} } } },
+        tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering'), tab('t2', 'lena', 'Lena', 'Design')] },
+        threads: {
+          [`${ORG}|cos`]: cos,
+          [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering'),
+          [`${ORG}|tab:t2`]: tabThread('t2', 'Lena', 'Design'),
+        },
+        ...(withSection ? { scheduled: { [ORG]: scheduled } } : {}),
+      },
+      { departments: depts, waiting: [] },
+    );
+    const hours = (n: number): string => new Date(new Date(now).getTime() + n * 3_600_000).toISOString();
+    return {
+      ...s,
+      lookPictureUrl: picture,
+      chapters,
+      usage: {
+        status: 'allowed', limitType: 'five_hour', resetsAt: hours(2), at: hours(0),
+        windows: [
+          { key: 'five_hour', utilization: 0.18, resetsAt: hours(2), status: 'allowed' },
+          { key: 'seven_day', utilization: 0.42, resetsAt: hours(76), status: 'allowed' },
+        ],
+      },
+    };
+  };
+  const measureScript = `(() => {
+    const n = (v) => Math.round(v * 100) / 100;
+    const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: n(b.left), y: n(b.top), w: n(b.width), h: n(b.height), r: n(b.right), b: n(b.bottom) }; };
+    const name = (e) => e.getAttribute('aria-label') || e.className.baseVal || e.className || e.tagName;
+    const all = (s) => [...document.querySelectorAll(s)];
+    const texts = (root) => [...root.querySelectorAll('*')].filter((p) => [...p.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim())).map((p) => { const range = document.createRange(); range.selectNodeContents(p); const b = range.getBoundingClientRect(); return { text: p.textContent.trim().slice(0, 60), x: n(b.left), y: n(b.top), r: n(b.right) }; });
+    const bar = document.querySelector('.ds-topbar');
+    const truncated = all('body *').filter((e) => { const s = getComputedStyle(e); if (e.clientWidth <= 1 || e.getClientRects().length === 0) return false; const wide = e.scrollWidth > e.clientWidth + 1 && s.overflowX !== 'visible'; const tall = s.webkitLineClamp && s.webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 1; return wide || tall; }).map((e) => ({ el: name(e), text: (e.textContent || '').slice(0, 60), ellipsis: getComputedStyle(e).textOverflow === 'ellipsis', over: e.scrollWidth - e.clientWidth }));
+    return {
+      window: { w: innerWidth, h: innerHeight },
+      topbar: r(bar),
+      topbarItems: [...bar.querySelectorAll('h1, h2, .ds-topbar__title, button, .ds-topbar__plugin, .ds-topbar__right > *')].map((e) => ({ name: name(e), text: (e.textContent || '').trim().slice(0, 40), rect: r(e), svg: r(e.querySelector('svg')) })),
+      tabs: all('[role="tab"]').map((e) => ({ text: e.textContent.trim(), rect: r(e), selected: e.getAttribute('aria-selected') })),
+      sidePanel: r(document.querySelector('.side-panel')),
+      sections: all('.side-panel .ds-section-head__toggle').map((e) => ({ text: e.textContent.trim(), rect: r(e) })),
+      departmentRows: all('.ds-dept-row').map((e) => ({ text: e.innerText, rect: r(e), texts: texts(e) })),
+      timelineRail: all('.ds-tl-rail__period').map((e) => ({ name: name(e), text: e.textContent.trim(), rect: r(e) })),
+      rail: all('.ds-org-rail button').map((e) => ({ name: name(e), rect: r(e) })),
+      scrollers: all('body *').filter((e) => /(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && e.clientHeight > 0).map((e) => ({ el: name(e), over: e.scrollHeight - e.clientHeight, rect: r(e) })),
+      avatars: all('.ds-avatar').map((e) => ({ rect: r(e), img: !!e.querySelector('img') })),
+      marks: all('.ds-scheduled-row__mark').map((e) => ({ cls: name(e), text: e.textContent.trim(), rect: r(e), color: getComputedStyle(e).color })),
+      thread: document.querySelector('.thread-body') ? { rect: r(document.querySelector('.thread-body')), texts: texts(document.querySelector('.thread-body')) } : null,
+      composer: r(document.querySelector('.ds-composer__input')),
+      scheduled: r(document.querySelector('.ds-scheduled')),
+      rows: all('.ds-scheduled-row').map((e) => ({ rect: r(e), texts: texts(e) })),
+      truncated,
+      toasts: all('.ds-toast').length,
+    };
+  })()`;
+  const measure = (as: string): Step => ({ measure: { as, script: measureScript } });
+  const clockClass = (cls: string, on: boolean): Step => ({ measure: { as: 'class', script: `(() => document.querySelector(${JSON.stringify(sel.scheduledToggle)}).classList.toggle('${cls}', ${on}))()` } });
+  const crop = (label: string): Step => ({ snap: label, clip: { x: 960 - 288, y: 0, width: 288, height: 192, scale: 25 / 3 / 6 } });
+  const scene = (name: string, withSection: boolean, steps: Step[]): Scene => ({
+    name,
+    now, width: 960, height: 880,
+    state: state(withSection),
+    steps: [{ waitFor: '.thread-body li' }, ...steps],
+  });
+  return [
+    scene('media-scheduled-chat', true, [
+      { waitFor: sel.scheduledToggle }, { wait: 900 }, measure('measure'), crop('tr'),
+      clockClass('is-hover', true), { wait: 500 }, measure('measure-hover'), crop('tr-hover'), clockClass('is-hover', false),
+      clockClass('is-pressed', true), { wait: 500 }, measure('measure-pressed'), crop('tr-pressed'), clockClass('is-pressed', false),
+      { wait: 500 },
+    ]),
+    scene('media-scheduled-chat-before', false, [{ wait: 900 }, measure('measure'), crop('tr')]),
+    scene('media-scheduled-list', true, [
+      { click: { selector: sel.scheduledToggle } }, { waitFor: '.ds-scheduled-row' }, { wait: 900 },
+      { measure: { as: 'blur', script: `(() => { document.activeElement && document.activeElement.blur(); return true; })()` } },
+      { wait: 500 }, measure('measure'), crop('tr'),
+    ]),
   ];
 }
 

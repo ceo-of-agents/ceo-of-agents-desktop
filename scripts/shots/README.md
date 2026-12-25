@@ -54,6 +54,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 
 | Scene | Shows |
 |---|---|
+| `media-scheduled-chat`, `-chat-before`, `-list` | Stills of the Scheduled announcement clip, 960 x 880: one org at work, the chat with and without the clock in the top bar, and the list of four recurring tasks; the chief of staff has a picture (`scheduled-gif/ada-avatar.png`). Run them with `SHOTS_SCALE=6` (the limit is 6); their `snap` steps use `clip` (a region in CSS px, with its own `scale` on top of the device scale) for sharp top-right crops. `scheduled-gif/render.mjs` turns them into the GIF and MP4 (see its header) |
 | `running-work-helpers`, `-narrow`, `-view`, `-chart` | A department task with two helpers of its own, one flagged as possibly stuck: side panel (also at 960 px), full view, org chart tooltip |
 | `process-panel`, `process-states` (each also `-256`, `-300`, `-420`, the panel's width), `process-tooltip`, `process-sheet`, `-sheet-helper`, `process-chart`, `-tip`, `-tip-cos`, `-tip-helpers` | The lines of running work: four runs with two helpers each and the chief of staff's own, every state, the sheet, the chart with the helpers of each kind, its legend and tooltips |
 | `rail-many-orgs` | 16 orgs in the rail: the list scrolls under the "My orgs" header, the app identity corner stays pinned above Settings |
