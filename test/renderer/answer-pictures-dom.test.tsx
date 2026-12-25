@@ -5,6 +5,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ThreadView } from '../../src/renderer/ThreadView';
+import { Toasts } from '../../src/renderer/Toasts';
 import { draftText } from '../../src/renderer/draft-text';
 import { resetPictures } from '../../src/renderer/picture-store';
 import { pictureRefs } from '../../src/shared/pictures';
@@ -35,6 +36,7 @@ beforeEach(() => {
   resetPictures();
   draftText.delete('o1|tab:1');
   lists = {};
+  withRegion = false;
   listeners = [];
   calls = [];
   toasts.length = 0;
@@ -67,15 +69,27 @@ afterEach(() => {
 
 const entry = (id: string, text: string, patch: Partial<ThreadEntry> = {}): ThreadEntry => ({ id, kind: 'assistant', author: 'Max', text, time: '2026-01-05T10:00:00Z', pictures: true, ...patch });
 
+/** When set, the chat's notices are drawn by the app's own toast region, beside it as in the app. */
+let withRegion = false;
+
 async function show(entries: ThreadEntry[], patch: Partial<ThreadInfo> = {}, tabStatus: 'open' | 'handing-over' = 'open') {
   const thread = { entries, streaming: '', busy: false, speaker: 'Max', title: 'Max', ...patch } as unknown as ThreadInfo;
   await act(async () =>
     root.render(
-      <ThreadView
-        orgId="o1" threadId="tab:1" title="Max" thread={thread} speakerFallback="Max" isCos={false} cosName="Ada" tabStatus={tabStatus} persona="Max"
-        permissions={[]} reply={null} focusNonce={0} onClearReply={() => undefined} onRestoreReply={() => undefined}
-        pendingWork={false} onHandOver={() => undefined} onOpenSettings={() => undefined} onSetSettings={() => undefined} onToast={(toast) => toasts.push(toast)}
-      />,
+      <>
+        <ThreadView
+          orgId="o1" threadId="tab:1" title="Max" thread={thread} speakerFallback="Max" isCos={false} cosName="Ada" tabStatus={tabStatus} persona="Max"
+          permissions={[]} reply={null} focusNonce={0} onClearReply={() => undefined} onRestoreReply={() => undefined}
+          pendingWork={false} onHandOver={() => undefined} onOpenSettings={() => undefined} onSetSettings={() => undefined} onToast={(toast) => toasts.push(toast)}
+        />
+        {withRegion && (
+          <Toasts
+            notices={toasts.map((x, i) => ({ id: i + 1, orgId: null, text: x.text, ...(x.action ? { action: { kind: 'run' as const, ...x.action } } : {}) }))}
+            onDone={() => undefined}
+            onAction={(n) => (n.action?.kind === 'run' ? n.action.run() : undefined)}
+          />
+        )}
+      </>,
     ),
   );
   await act(async () => new Promise((r) => setTimeout(r, 0)));
@@ -189,6 +203,13 @@ describe('the states of a picture', () => {
     expect(tiles()[0].querySelectorAll('button')).toHaveLength(0);
   });
 
+  it('a tile still loading keeps the room of the backing', async () => {
+    const answer = window.coa;
+    window.coa = new Proxy(answer, { get: (c, n: string) => (n === 'getPicture' ? () => new Promise(() => undefined) : c[n as keyof typeof c]) });
+    await one(ref('logo.svg'), { 1: { backing: 'light' } });
+    expect([...tiles()[0].classList]).toEqual(expect.arrayContaining(['ds-picture--loading', 'ds-picture--backed']));
+  });
+
   it('a picture being made has its name and no action', async () => {
     await one(ref('x.png'), { 1: { status: 'making' } });
     expect(tiles()[0].textContent).toContain(t('pictures.making'));
@@ -229,6 +250,22 @@ describe('the menu and the full screen', () => {
     await open();
     await press(item(t('pictures.save')));
     expect(toasts[1]).toEqual({ text: t('pictures.saveFailed') });
+  });
+
+  it('the Saved notice can be pressed over the full screen, which stays open', async () => {
+    withRegion = true;
+    await one(ref('orders.svg'));
+    await press(stage(0));
+    await press(button(t('pictures.save')));
+    // The app draws the notice the chat asked for.
+    await show([entry('a1', ref('orders.svg'))]);
+    const inFinder = [...document.querySelectorAll<HTMLButtonElement>('.ds-toast button')].find((b) => b.textContent === t('skills.reveal.mac'))!;
+    // Outside what the full screen makes inert.
+    expect(inFinder.closest('[inert]')).toBeNull();
+    await act(async () => void inFinder.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })));
+    await press(inFinder);
+    expect(calls).toContainEqual(['revealSaved', 'tok']);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   it('turns Show in Finder off, with the reason, when the file is gone', async () => {
