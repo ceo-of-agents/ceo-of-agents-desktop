@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await Promise.all(orgs.splice(0).map((o) => o.stopAll()));
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 function setup(env: Parameters<typeof fakeFactory>[1] = {}) {
