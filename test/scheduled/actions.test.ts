@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { isUpdateBody } from '../../src/main/scheduled/act';
 import { actionsFile, readActions } from '../../src/main/scheduled/actions-store';
@@ -13,6 +13,8 @@ import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/ser
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
+import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const SECRET = 'INSTRUCTION-TEXT-ONLY-IN-THE-TASK';
@@ -37,7 +39,7 @@ const zone = process.env.TZ;
 const hq = () => path.join(tmp, 'hq');
 const later = (minutes: number) => void (time = new Date(time.getTime() + minutes * 60_000));
 const days = (n: number) => later(n * 24 * 60);
-type Entry = { argv?: string[]; prompt?: string; decision?: string; input?: unknown };
+type Entry = { argv?: string[]; prompt?: string; hook?: string; decision?: string; input?: unknown };
 const entries = (): Entry[] => (fs.existsSync(callLog) ? fs.readFileSync(callLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Entry) : []);
 const calls = () => entries().filter((e) => e.argv).map((e) => JSON.parse(e.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string; trigger_id?: string; body?: unknown });
 const actions = () => calls().map((c) => c.action);
@@ -51,7 +53,7 @@ const recordText = (id: string) => fs.readFileSync(record(id), 'utf8');
 const done = () => readActions(actionsFile(data, 'ACME'));
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -65,6 +67,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     model: () => null,
     broker,
     serverScript: '/app/permission-server.js',
+    hookScript: HOOK,
     nodePath: process.execPath,
     spawn: () => (cmd, args, opts) => {
       spawned++;
@@ -74,7 +77,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     timeoutMs: 15_000,
     now: () => time,
     ...over,
-  });
+  }));
 }
 const closed = () => make({ org: () => ({ hq: hq(), closed: true, departments: DEPTS }) });
 
@@ -101,7 +104,12 @@ async function detail(service: ScheduledTasks, id: string) {
 async function again(service: ScheduledTasks): Promise<void> {
   later(60);
   await service.openOrg('ACME');
+  // The new finished runs are collected behind the opening.
+  await service.idle();
 }
+
+// Every change starts several processes (the fake and the hook): slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 beforeEach(async () => {
   process.env.TZ = 'Europe/Rome';
@@ -119,6 +127,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
+  await allIdle();
   await broker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -154,7 +163,7 @@ describe('pause', () => {
   it('turns the task off with exactly this call, reads it back and notes it in the record', async () => {
     const service = await added(task('a'));
     expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: true, running: false });
-    expect(calls()).toEqual([{ action: 'update', trigger_id: 'a', body: { enabled: false } }, { action: 'get', trigger_id: 'a' }]);
+    expect(calls()).toEqual([{ action: 'get', trigger_id: 'a' }, { action: 'update', trigger_id: 'a', body: { enabled: false } }, { action: 'get', trigger_id: 'a' }]);
     expect(rowOf(service, 'a')).toMatchObject({ enabled: false });
     expect(rowOf(service, 'a')).not.toHaveProperty('nextRun');
     expect(rowOf(service, 'a')).not.toHaveProperty('pausedOnClaude');
@@ -185,17 +194,19 @@ describe('pause', () => {
     set(task('a'), task('other'));
     const before = tasksNow();
     on({ update: { alter } });
-    expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: false, reason: 'notChanged', running: false });
-    expect(entries().filter((e) => e.decision === 'deny')).toHaveLength(1);
+    expect(await service.pause('ACME', { id: 'a' })).toEqual({ ok: false, reason: 'unasked', running: false });
+    // The hook stops it, before the permission gate is asked.
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
     expect(tasksNow()).toEqual(before);
-    expect(actions()).toEqual(['update', 'get']);
+    expect(actions()).toEqual(['get', 'update', 'get']);
   });
 
   it('allows one call only', async () => {
     const service = await added(task('a'));
     on({ update: { second: true } });
-    expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: true });
-    expect(entries().filter((e) => e.decision).map((e) => e.decision)).toEqual(['allow', 'deny', 'allow']);
+    expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: true, reason: 'unasked' });
+    expect(entries().filter((e) => e.decision).map((e) => e.decision)).toEqual(['allow', 'allow', 'allow']);
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
     expect(tasksNow().a).toMatchObject({ enabled: false, cron_expression: '0 6 * * *' });
   });
 
@@ -204,6 +215,7 @@ describe('pause', () => {
     on({ update: { fail: true } });
     expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'notChanged' });
     expect(rowOf(service, 'a')).toMatchObject({ enabled: true });
+    forget();
     on({ get: { failAfterUpdate: true } });
     expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'unconfirmed' });
     expect(rowOf(service, 'a')).toMatchObject({ enabled: true, stale: true });
@@ -312,7 +324,7 @@ describe('a new time', () => {
     const service = await added(task('a'));
     on({ get: { failAfterUpdate: true }, update: { next: '2027-03-02T07:30:00Z' } });
     expect(await move(service, daily('08:30'))).toMatchObject({ ok: false, reason: 'unconfirmed' });
-    expect(done().get('a')?.time).toEqual({ cron: '30 7 * * *' });
+    expect(done().get('a')?.time).toEqual({ cron: '30 7 * * *', zone: 'utc' });
     expect(readApprovals(approvedFile(data, 'ACME')).get('a')?.cron).toBe('0 6 * * *');
     forget();
     on({});
@@ -526,7 +538,8 @@ describe('delete', () => {
     on({ update: { fail: true } });
     expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'stillOn' });
     on({ get: { fail: true } });
-    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    // Nothing to compare a change with: none is sent.
+    expect(await service.remove('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'readFailed' });
     expect(rowOf(service, 'a')).toBeDefined();
     expect(readRecords(hq()).tasks[0].status).toBe('on');
   });
@@ -626,5 +639,191 @@ describe('the actions file', () => {
     fs.writeFileSync(actionsFile(data, 'ACME'), '{broken');
     expect(await service.pause('ACME', { id: 'a' })).toMatchObject({ ok: true });
     expect(fs.readFileSync(`${actionsFile(data, 'ACME')}.bad`, 'utf8')).toBe('{broken');
+  });
+});
+
+describe('delete of a task of no org', () => {
+  const OUT = 'trig_outside';
+  const NAME = 'Outside report';
+  const out = (more: object = {}) => task(OUT, { name: NAME, ...more });
+  const BEA: ClaudeAccount = { signedOut: false, email: 'bea@example.com' };
+  const press = (service: ScheduledTasks, id = OUT) => service.removeOther('ACME', { id });
+  const no = (reason: string) => ({ ok: false, reason, running: false });
+  const others = (service: ScheduledTasks) => service.stored('ACME').others?.map((t) => t.id);
+  const ids = (service: ScheduledTasks) => service.stored('ACME').own.map((t) => t.id);
+  const sent = () => actions().filter((a) => a === 'update');
+
+  /** Every file the app and the hq hold, with its content. */
+  function files(): Record<string, string> {
+    const found: Record<string, string> = {};
+    const walk = (dir: string): void => {
+      if (!fs.existsSync(dir)) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) walk(at);
+        else found[path.relative(tmp, at)] = fs.readFileSync(at, 'utf8');
+      }
+    };
+    walk(data);
+    walk(hq());
+    return found;
+  }
+
+  /** A record of the org that names the task, as written outside the app. */
+  const name = (id: string) => fs.writeFileSync(path.join(hq(), 'company', 'scheduled', 'late.md'), recordText('a').replaceAll('task_id: a', `task_id: ${id}`));
+
+  /** The org with its task `a`, and the outside one shown in the list. */
+  async function shown(more: object = {}, over: Partial<ScheduledDeps> = {}): Promise<ScheduledTasks> {
+    await added(task('a'));
+    set(task('a'), out(more));
+    const service = make(over);
+    await service.openSection('ACME');
+    forget();
+    return service;
+  }
+
+  it('turns it off with exactly this call, reads it back and writes nothing of it', async () => {
+    const service = await shown();
+    const before = files();
+    expect(await press(service)).toEqual({ ok: true, recordSaved: true, running: false });
+    expect(calls()).toEqual([{ action: 'get', trigger_id: OUT }, { action: 'update', trigger_id: OUT, body: { enabled: false } }, { action: 'get', trigger_id: OUT }]);
+    expect(files()).toEqual(before);
+    for (const content of Object.values(before)) for (const word of [OUT, NAME]) expect(content).not.toContain(word);
+    expect([ids(service), others(service)]).toEqual([['a'], []]);
+    // Off still: a forced reading keeps it out.
+    expect((await service.openSection('ACME', { force: true })).others).toEqual([]);
+    change(OUT, { enabled: true });
+    const view = await service.openSection('ACME', { force: true });
+    expect(view.others).toMatchObject([{ id: OUT, enabled: true }]);
+    expect(view.own.map((t) => t.id)).toEqual(['a']);
+    // Out of the removed ones: off again, it is listed as any other.
+    change(OUT, { enabled: false });
+    expect((await service.openSection('ACME', { force: true })).others).toMatchObject([{ id: OUT }]);
+  });
+
+  it('counts it for another org that names it afterwards', async () => {
+    let claimed = false;
+    const service = await shown({}, {
+      orgs: () => ['ACME', 'OTHER'],
+      orgTasks: (o) => (o === 'OTHER' ? { whole: true, refs: claimed ? [{ id: OUT, owner: 'mkt' }] : [] } : orgTasksOf(hq(), DEPTS)),
+    });
+    expect(await press(service)).toMatchObject({ ok: true });
+    claimed = true;
+    expect(service.stored('ACME').otherOrgs).toEqual([{ org: 'OTHER', count: 1 }]);
+    expect(others(service)).toEqual([]);
+  });
+
+  it('sends no update for a task already off, or not found any more', async () => {
+    const service = await shown({ enabled: false });
+    expect(await press(service)).toMatchObject({ ok: true });
+    expect(others(service)).toEqual([]);
+    set(task('a'), out());
+    await service.openSection('ACME', { force: true });
+    set(task('a'));
+    expect(await press(service)).toMatchObject({ ok: true });
+    expect(others(service)).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('works in a closed org', async () => {
+    const service = await shown({}, { org: () => ({ hq: hq(), closed: true, departments: DEPTS }) });
+    expect(await press(service)).toMatchObject({ ok: true });
+  });
+
+  it('says a task still on, or not read back', async () => {
+    const service = await shown();
+    on({ update: { fail: true } });
+    expect(await press(service)).toEqual(no('stillOn'));
+    expect(others(service)).toEqual([OUT]);
+    on({ get: { failAfterUpdate: true } });
+    forget();
+    expect(await press(service)).toEqual(no('unconfirmed'));
+  });
+
+  it('sends no update when the task cannot be read first', async () => {
+    const service = await shown();
+    on({ get: { fail: true } });
+    expect(await press(service)).toEqual(no('readFailed'));
+    expect(sent()).toEqual([]);
+  });
+
+  it('refuses a task of an org, one of Claude’s own and one the list never showed', async () => {
+    await added(task('a'));
+    set(task('a'), task('trig_b'), task('trig_sys', { created_kind: 'built_in' }), out());
+    const service = make({ orgs: () => ['ACME', 'OTHER'], orgTasks: (o) => (o === 'OTHER' ? { whole: true, refs: [{ id: 'trig_b', owner: 'mkt' }] } : orgTasksOf(hq(), DEPTS)) });
+    await service.openSection('ACME');
+    forget();
+    for (const [id, reason] of [['a', 'inOrg'], ['trig_b', 'inOrg'], ['trig_sys', 'builtIn'], ['trig_unlisted', 'readFailed'], ['not an id', 'readFailed']]) expect(await press(service, id), id).toEqual(no(reason));
+    expect(actions()).toEqual([]);
+  });
+
+  it('refuses one that only the fresh reading shows as Claude’s own', async () => {
+    const service = await shown();
+    change(OUT, { created_kind: 'built_in' });
+    expect(await press(service)).toEqual(no('builtIn'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it('refuses while the record of any org is not read whole', async () => {
+    let whole = true;
+    const service = await shown({}, { orgs: () => ['ACME', 'OTHER'], orgTasks: (o) => (o === 'OTHER' ? { whole, refs: [] } : orgTasksOf(hq(), DEPTS)) });
+    whole = false;
+    expect(await press(service)).toEqual(no('orgsUnread'));
+    whole = true;
+    fs.writeFileSync(path.join(hq(), 'company', 'scheduled', 'half.md'), '---\nschema: scheduled/1\n');
+    expect(await press(service)).toEqual(no('orgsUnread'));
+    expect(actions()).toEqual([]);
+  });
+
+  it('refuses with an account that is not known or changed', async () => {
+    let switching = false;
+    const service = await shown({}, { account: () => Promise.resolve(switching && actions().includes('get') ? BEA : account) });
+    account = { signedOut: false, email: null };
+    expect(await press(service)).toEqual(no('account'));
+    expect(actions()).toEqual([]);
+    account = { signedOut: false, email: 'ada@example.com' };
+    await service.openSection('ACME', { force: true });
+    forget();
+    switching = true;
+    expect(await press(service)).toEqual(no('account'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it('does nothing with the section off', async () => {
+    await shown();
+    expect(await press(make({ enabled: false }))).toEqual(no('off'));
+    expect(actions()).toEqual([]);
+  });
+
+  it('asks the records again right before the update', async () => {
+    let written = false;
+    const service = await shown({}, {
+      account: () => {
+        if (!written && actions().includes('get')) {
+          written = true;
+          name(OUT);
+        }
+        return Promise.resolve(account);
+      },
+    });
+    expect(await press(service)).toEqual(no('inOrg'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it.each(['id', 'enabled', 'name', 'connectors', 'time', 'string'])('denies a call with another %s, which changes nothing', async (alter) => {
+    const service = await shown();
+    const before = tasksNow();
+    on({ update: { alter } });
+    expect(await press(service)).toEqual(no('unasked'));
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
+    expect(tasksNow()).toEqual(before);
+  });
+
+  it('denies a second call', async () => {
+    const service = await shown();
+    on({ update: { second: true } });
+    expect(await press(service)).toMatchObject({ ok: true, reason: 'unasked' });
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
+    expect(tasksNow()[OUT]).toMatchObject({ enabled: false, cron_expression: '0 6 * * *' });
   });
 });

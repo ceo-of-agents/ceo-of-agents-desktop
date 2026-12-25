@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { CreateOrgWizard, WizardConfirmDialog, type WizardStage, type WizardStep } from '@ceo-of-agents/design-system';
 import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
+import { checkAgainVars } from '../shared/button-labels';
 import { t } from '../shared/strings';
 import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
 import { api } from './api';
@@ -12,7 +13,7 @@ import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
 import { GetReadyFailure, GetReadyLoading, Prereqs } from './Prereqs';
-import { pluginFailedKey, type PluginFailCode } from './requirements-logic';
+import { pluginFailedKey, pluginRetryVars, type PluginFailCode } from './requirements-logic';
 import { readSetupDataWithInstall } from './setup-plugin-check';
 import { STAGES, STAGE_MINUTES, currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stageLabelKey, stageStateOf, stageTimeKey, stepClickable, stepLabelKey, stepNumber, stepState, stepUnlockKey, type Stage } from './create-org-flow';
 import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
@@ -419,7 +420,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
   /** The screens that are not a question step (Get ready, the run, the result): they sit in the wizard shell's stage variant. */
   let main;
   if (!ready) {
-    const readyTitle = { title: t('createOrg.prereqTitle'), subtitle: t('createOrg.prereqText') };
+    const readyTitle = { title: t('createOrg.prereqTitle'), subtitle: t('createOrg.prereqText', checkAgainVars()) };
     main = prereq ? (
       <Prereqs
         orgId={null}
@@ -432,7 +433,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         onRetry={checkPrereqs}
       />
     ) : prereqError ? (
-      <GetReadyFailure message={t(pluginFailedKey('check'))} detail={prereqError.text} onRetry={checkPrereqs} {...readyTitle} />
+      <GetReadyFailure message={t(pluginFailedKey('check'), pluginRetryVars())} detail={prereqError.text} onRetry={checkPrereqs} {...readyTitle} />
     ) : (
       <GetReadyLoading {...readyTitle} />
     );

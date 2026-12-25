@@ -199,7 +199,7 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
                 <Select {...control} width="setting" value={settings.newSessionAfterMinutes} onChange={(e) => onChange({ newSessionAfterMinutes: Number(e.target.value) })}>
                   {[15, 30, 60, 120, 240, 0].map((m) => (
                     <option key={m} value={m}>
-                      {t(`settings.newSessionAfter.${m}`)}
+                      {t(`settings.newSessionAfter.${m}`, { chat: t('menu.chat'), newSession: t('menu.newSession') })}
                     </option>
                   ))}
                 </Select>

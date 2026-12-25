@@ -1,5 +1,6 @@
 // Run in several computer time zones: every expectation is built from the same instants the rules see.
 import { describe, expect, it } from 'vitest';
+import { changeRows } from '../../src/renderer/scheduled-detail-logic';
 import { frequencyOf, groupsOf, otherRows, resultOf, scheduledState, whenText } from '../../src/renderer/scheduled-logic';
 import { formatDayMonth, formatTime } from '../../src/shared/format';
 import type { ScheduledOwnTask, ScheduledViewData } from '../../src/shared/scheduled';
@@ -13,7 +14,7 @@ const iso = (d: Date) => d.toISOString();
 const utc = (day: number, h = 0, m = 0) => new Date(Date.UTC(2027, 2, day, h, m));
 const task = (id: string, more: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({ id, name: id, owner: 'mkt', readAt: iso(NOW), ...more });
 const ran = (when: Date, status?: string) => ({ lastRun: { startedAt: iso(when), ...(status ? { status } : {}) } });
-const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, canChange: true, ...more });
+const data = (more: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: null, own: [], others: [], readAt: iso(NOW), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: true, ...more });
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
 
 describe('when-texts', () => {
@@ -65,7 +66,7 @@ describe('the last run', () => {
   const mark = (more: Partial<ScheduledOwnTask>) => resultOf(task('x', more), NOW, L);
 
   it('turns the status into a word that claims no more than it says', () => {
-    for (const s of ['succeeded', 'Success', 'completed']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Finished', tone: 'unknown' });
+    for (const s of ['succeeded', 'Success', 'completed']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Finished', tone: 'unknown', plain: true });
     for (const s of ['failed', 'error']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Failed', tone: 'failed' });
     for (const s of ['cancelled', 'canceled']) expect(mark(ran(at(10, 9), s))).toEqual({ text: 'Stopped', tone: 'stopped' });
     for (const s of ['running', 'in progress', 'in_progress']) expect(mark({ ...ran(at(10, 9), s), readAt: iso(at(10, 9, 5)) })).toEqual({ text: 'Was running at 09:05', tone: 'unknown' });
@@ -187,6 +188,10 @@ describe('the state to show', () => {
     expect(state({ readAt: null }).kind).toBe('failed');
   });
 
+  it('says that a list with pages left unread may not be complete, and never that it is empty', () => {
+    expect(state({ reason: 'morePages' })).toMatchObject({ kind: 'list', notices: ['We could not read all the tasks on your account. Some that are not part of this org may be missing from this list.'] });
+  });
+
   it('after a failed reading keeps the old rows, says when, and shows no next run', () => {
     const s = state({ own: rows, reason: 'timeout', others: null, readAt: iso(at(9, 18, 20)) });
     expect(s).toMatchObject({ kind: 'failed', checked: 'Last checked yesterday at 18:20', others: null, unread: [] });
@@ -204,5 +209,12 @@ describe('the state to show', () => {
     expect(state({ reason: 'notSignedIn' })).toEqual({ kind: 'notSignedIn', title: 'Sign in to Claude to see your scheduled tasks' });
     expect(state({ reason: 'unavailable' })).toEqual({ kind: 'unavailable', title: 'Scheduled tasks are not available on this account.' });
     expect(state({ gone: ['Weekly'] })).toMatchObject({ kind: 'list', notices: ['Weekly is no longer on your Claude account, so it left the list.'] });
+  });
+});
+
+describe('what changed', () => {
+  it('names a repository that could not be read as not known, never as a blank item', () => {
+    const [row] = changeRows({ token: 't', repositories: { now: ['', 'o/r'], approved: [] } }, new Date('2027-03-01T10:00:00Z'));
+    expect(row.now).toEqual(['Not known', 'o/r']);
   });
 });

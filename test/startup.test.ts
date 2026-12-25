@@ -1,6 +1,6 @@
 // The first window is shown also when the page or the orgs fail to load.
 import { describe, expect, it, vi } from 'vitest';
-import { armShowFallback, SHOW_FALLBACK_MS, settleStartup, showIfHidden, type ShowableWindow } from '../src/main/startup';
+import { armShowFallback, hasFocus, SHOW_FALLBACK_MS, settleStartup, showIfHidden, type ShowableWindow } from '../src/main/startup';
 
 const fakeWindow = (visible = false, destroyed = false): ShowableWindow & { shown: number } => {
   const w = { shown: 0, visible, isDestroyed: () => destroyed, isVisible: () => w.visible, show: () => { w.shown += 1; w.visible = true; } };
@@ -70,5 +70,14 @@ describe('settleStartup', () => {
   });
   it('still throws the failure when reporting itself fails', async () => {
     await expect(settleStartup(fakeWindow(), Promise.reject(new Error('boom')), Promise.resolve(), () => { throw new Error('dialog'); })).rejects.toThrow('boom');
+  });
+});
+
+describe('hasFocus', () => {
+  it('never asks a destroyed window, which would throw', () => {
+    const isFocused = () => { throw new Error('Object has been destroyed'); };
+    expect(hasFocus({ isDestroyed: () => true, isFocused })).toBe(false);
+    expect(hasFocus(null)).toBe(false);
+    expect(hasFocus({ isDestroyed: () => false, isFocused: () => true })).toBe(true);
   });
 });

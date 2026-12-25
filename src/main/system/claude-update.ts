@@ -1,5 +1,6 @@
 // "Update for me": runs `claude update` for the native install of Claude Code. The command is decided here from the path of the
 // binary, never taken from the window; other install methods (Homebrew, npm, WinGet) are left to the person.
+import { checkAgainVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 import { updateCommandFor } from '../../shared/claude-update';
 import type { ClaudeStatus, ClaudeUpdateResult } from '../../shared/types';
@@ -13,7 +14,7 @@ const DETAIL_MAX = 2000;
 export type ClaudeRunResult = { ok: true } | (Extract<ClaudeUpdateResult, { ok: false }> & { reason?: string });
 
 export async function updateClaude(claude: Pick<ClaudeStatus, 'found' | 'path' | 'realPath'> | null | undefined, runner: Runner = run, timeoutMs = CLAUDE_UPDATE_TIMEOUT_MS): Promise<ClaudeRunResult> {
-  if (!claude?.found || !claude.path) return { ok: false, error: t('claude.missing') };
+  if (!claude?.found || !claude.path) return { ok: false, error: t('claude.missing', checkAgainVars()) };
   if (!updateCommandFor(claude.path, claude.realPath).native) return { ok: false, error: t('claude.update.notNative') };
   const r = await runner(claude.path, ['update'], { timeoutMs, input: '' });
   if (r.code === 0 && !r.error) return { ok: true };

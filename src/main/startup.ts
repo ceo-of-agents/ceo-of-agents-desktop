@@ -8,6 +8,11 @@ export interface ShowableWindow {
   show(): void;
 }
 
+/** True when the window exists and has the focus. A destroyed window has none (and asking it throws). */
+export function hasFocus(win: { isDestroyed(): boolean; isFocused(): boolean } | null): boolean {
+  return !!win && !win.isDestroyed() && win.isFocused();
+}
+
 /** How long the window may stay hidden waiting for its first frame. */
 export const SHOW_FALLBACK_MS = 8000;
 

@@ -4,6 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEV } from '../../src/main/config';
 import type { AppEvent, PluginActionState, PluginStatus, PrereqStatus } from '../../src/shared/types';
+import { pluginErrorVars } from '../../src/shared/button-labels';
+import { t } from '../../src/shared/strings';
 import { waitFor } from './helpers';
 
 const mocks = vi.hoisted(() => ({ checkPrereqs: vi.fn(), installPlugin: vi.fn() }));
@@ -122,7 +124,7 @@ describe('background install of the bundled plugin', () => {
     });
     await manager.refreshPrereqs(orgId);
     await waitFor(() => mocks.installPlugin.mock.calls.length === 1);
-    expect(mocks.installPlugin).toHaveBeenCalledWith('claude', hqDir);
+    expect(mocks.installPlugin).toHaveBeenCalledWith('claude', hqDir, undefined, undefined, 'topBar');
     await waitFor(() => lastStatus()?.source === 'installed');
     expect(actions()[0]).toEqual({ running: true, action: 'install', error: null, background: true });
     expect(actions().at(-1)).toEqual({ running: false, action: 'install', error: null, background: true });
@@ -165,6 +167,24 @@ describe('background install of the bundled plugin', () => {
     await manager.refreshPrereqs(orgId);
     await tick();
     expect(mocks.installPlugin).not.toHaveBeenCalled();
+  });
+  it('a failed background install and a failed retry both give the top bar text', async () => {
+    const real = await vi.importActual<typeof import('../../src/main/system/plugin')>('../../src/main/system/plugin');
+    const offline = async () => ({ code: 1, stdout: '', stderr: 'boom', error: null });
+    mocks.installPlugin.mockImplementation((claude: string, hq: string, _runner: unknown, scope?: 'project' | 'user', shownIn?: 'setup' | 'topBar') => real.installPlugin(claude, hq, offline, scope, shownIn));
+    const text = `${t('plugin.err.addSource.topBar', pluginErrorVars('topBar'))}\nboom`;
+    await manager.refreshPrereqs(orgId);
+    await waitFor(() => actions().some((a) => !a.running));
+    expect(actions().at(-1)?.error).toBe(text);
+    events = [];
+    await manager.installPlugin(orgId);
+    expect(actions().at(-1)?.error).toBe(text);
+  });
+  it('a failed background install without a reason falls back to the top bar text', async () => {
+    mocks.installPlugin.mockResolvedValue({ ok: false, error: null });
+    await manager.refreshPrereqs(orgId);
+    await waitFor(() => actions().some((a) => !a.running));
+    expect(actions().at(-1)?.error).toBe(t('plugin.err.install.topBar', pluginErrorVars('topBar')));
   });
   it('the manual retry runs through installPlugin without restarting sessions while the bundled copy is in use', async () => {
     mocks.installPlugin.mockResolvedValueOnce({ ok: false, error: 'offline' });

@@ -7,12 +7,13 @@ import { COS_ROLE } from '../shared/skills';
 import { t } from '../shared/strings';
 import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
+import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { useDsAvatars, type AvatarSubject } from './ds-avatar';
 import { whatGroups } from './scheduled-detail-logic';
 import { nameOf } from './scheduled-logic';
 
 /** Why a task was not added. */
-export const addErrorText = (error: AddError): string => t(error === 'orgRepo' ? 'scheduled.add.orgRepo' : `scheduled.add.error.${error}`);
+export const addErrorText = (error: AddError): string => t(error === 'orgRepo' ? 'scheduled.add.orgRepo' : error === 'orgNotChosen' ? 'scheduled.org.notChosen' : `scheduled.add.error.${error}`);
 
 /** Who is in charge as an avatar: a department of the chart, else the chief of staff. */
 export function ownerSubject(id: string, chart: OrgChart, cosName: string): AvatarSubject {
@@ -74,6 +75,8 @@ export function useScheduledAdd() {
       .catch(() => ({ ok: false as const, error: 'writeFailed' as const }));
     if (current.current[orgId] === key) {
       if (result.ok) patch(orgId, key, { busy: false, card: null, added: { id, name: nameOf(card.task) } });
+      // The choice no longer holds: the card says so and offers to make it.
+      else if (result.error === 'orgNotChosen') patch(orgId, key, { busy: false, error: result.error, card: { ...card, orgChosen: false } });
       else if (result.error !== 'changed') patch(orgId, key, { busy: false, error: result.error });
       else {
         // What was on screen no longer holds: read it again, for a new click.
@@ -96,6 +99,12 @@ export function useScheduledAdd() {
     confirm: (orgId: OrgId) => void confirm(orgId),
     setOwner: (orgId: OrgId, owner: string) => setEntries((all) => (all[orgId] && !all[orgId].busy ? { ...all, [orgId]: { ...all[orgId], owner } } : all)),
     focused: (orgId: OrgId, key: number) => patch(orgId, key, { focus: false }),
+    /** Giving the whole org was chosen from the card. */
+    chosen: (orgId: OrgId, key: number) =>
+      setEntries((all) => {
+        const entry = all[orgId];
+        return entry?.key === key && entry.card ? { ...all, [orgId]: { ...entry, error: null, card: { ...entry.card, orgChosen: true } } } : all;
+      }),
   };
 }
 
@@ -111,6 +120,7 @@ interface Props {
   onDismiss(): void;
   onOwner(owner: string): void;
   onFocused(): void;
+  onOrgChosen(): void;
   onOpen(id: string): void;
   onOpenClaude(): void;
 }
@@ -142,14 +152,15 @@ function AddedLine({ id, text, onOpen }: Props & { id: string; text: string }) {
   return (
     <div ref={box}>
       <SystemLine>
-        {text} <LinkButton onClick={() => onOpen(id)}>{t('scheduled.openInSection')}</LinkButton>
+        {text} <LinkButton onClick={() => onOpen(id)}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
       </SystemLine>
     </div>
   );
 }
 
-function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, onDismiss, onOwner, onFocused, onOpenClaude }: Props & { card: ScheduledAddCard }) {
+function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, onDismiss, onOwner, onFocused, onOrgChosen, onOpenClaude }: Props & { card: ScheduledAddCard }) {
   const ref = useRef<HTMLElement>(null);
+  const [choosing, setChoosing] = useState(false);
   // After the chat's own focus handling on mount; the card, never a button, so it is read before it is approved.
   useEffect(() => {
     if (!entry.focus) return;
@@ -169,46 +180,64 @@ function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, on
   const avatars = useDsAvatars(orgId, chart ? [ownerSubject(owner, chart, cosName)] : []);
   // The same rows as an opened task, from what was just read. Nothing the read did not give is filled in.
   const groups = whatGroups(
-    { task: { ...card.task, owner, readAt: new Date().toISOString() }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: false },
+    { task: { ...card.task, owner, readAt: new Date().toISOString() }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: false, ...(card.orgChosen === undefined ? {} : { orgRepo: true }) },
     card.account,
     new Date(),
   );
-  const blocked = card.orgRepo ? t('scheduled.add.orgRepo') : card.account === null ? t('scheduled.add.unknownAccount') : undefined;
+  // `orgChosen` is there only when the task can be added with the org.
+  const notChosen = card.orgChosen === false && card.account !== null;
+  const blocked =
+    card.orgRepo && card.orgChosen === undefined ? t('scheduled.add.orgRepo') : card.account === null ? t('scheduled.add.unknownAccount') : notChosen ? t('scheduled.org.notChosen') : undefined;
   return (
-    <SchedulePlanCard
-      ref={ref}
-      title={nameOf(card.task)}
-      owner={{
-        label: t('scheduled.plan.owner'),
-        name: nameFor(owner),
-        avatar: avatars[owner],
-        note: t('scheduled.plan.ownerDoes'),
-        select: { value: owner, options: owners.map((id) => ({ value: id, label: nameFor(id) })), onChange: onOwner },
-      }}
-      groups={groups}
-      instructions={{ label: t('scheduled.plan.full'), text: card.instructions }}
-      banner={
-        entry.error ? (
-          <Banner tone="danger">{errorText(entry.error)}</Banner>
-        ) : entry.changed ? (
-          <Banner tone="neutral">{t('scheduled.add.changed')}</Banner>
-        ) : undefined
-      }
-      primary={{
-        label: t('scheduled.add.confirm', { org: orgName }),
-        onClick: onConfirm,
-        busy: entry.busy,
-        busyLabel: t('scheduled.add.adding'),
-        blockedReason: blocked,
-      }}
-      // The connectors are only listed: they are changed on Claude.
-      change={
-        card.task.connectors?.length
-          ? { label: t('scheduled.openOnClaude'), accessibleName: `${t('scheduled.openOnClaude')}, ${t('scheduled.opensBrowser')}`, onClick: onOpenClaude }
-          : undefined
-      }
-      dismiss={{ label: t('scheduled.notNow'), onClick: onDismiss }}
-      last={last}
-    />
+    <>
+      <SchedulePlanCard
+        ref={ref}
+        title={nameOf(card.task)}
+        owner={{
+          label: t('scheduled.plan.owner'),
+          name: nameFor(owner),
+          avatar: avatars[owner],
+          select: { value: owner, options: owners.map((id) => ({ value: id, label: nameFor(id) })), onChange: onOwner },
+        }}
+        groups={groups}
+        instructions={{ label: t('scheduled.plan.full'), text: card.instructions }}
+        banner={
+          // Said beside the button, with the way to choose.
+          entry.error && entry.error !== 'orgNotChosen' ? (
+            <Banner tone="danger">{errorText(entry.error)}</Banner>
+          ) : entry.changed ? (
+            <Banner tone="neutral">{t('scheduled.add.changed')}</Banner>
+          ) : undefined
+        }
+        primary={{
+          label: t('scheduled.add.confirm', { org: orgName }),
+          onClick: onConfirm,
+          busy: entry.busy,
+          busyLabel: t('scheduled.add.adding'),
+          blockedReason: blocked,
+          ...(notChosen ? { reasonAction: { label: t('scheduled.org.choose'), onClick: () => setChoosing(true) } } : {}),
+        }}
+        // The connectors are only listed: they are changed on Claude.
+        change={
+          card.task.connectors?.length
+            ? { label: t('scheduled.openOnClaude'), accessibleName: `${t('scheduled.openOnClaude')}, ${t('scheduled.opensBrowser')}`, onClick: onOpenClaude }
+            : undefined
+        }
+        dismiss={{ label: t('scheduled.notNow'), onClick: onDismiss }}
+        last={last}
+      />
+      {choosing && (
+        <ScheduledChooseOrg
+          orgId={orgId}
+          onClose={() => setChoosing(false)}
+          onChosen={() => {
+            setChoosing(false);
+            onOrgChosen();
+            // The link that opened it is gone.
+            setTimeout(() => ref.current?.focus());
+          }}
+        />
+      )}
+    </>
   );
 }

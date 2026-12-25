@@ -10,6 +10,7 @@ import { App } from '../../src/renderer/App';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
 import { FOCUSABLE } from '../../src/renderer/ui/hooks';
 import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData, ScheduledWriteResult } from '../../src/shared/scheduled';
+import type { HeldReport, ReportWord, RunReport } from '../../src/shared/scheduled-report';
 import type { AppEvent, OrgSummary, OrgView } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -37,7 +38,7 @@ const full = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
   reason: null,
   unreadable: 0,
   gone: [],
-  otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false,
+  otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [],
   canChange: true,
   ...patch,
 });
@@ -48,6 +49,7 @@ const getScheduled = vi.fn<(orgId: string, force?: boolean) => Promise<Scheduled
 const openExternal = vi.fn(async (_url: string) => undefined);
 const getScheduledStored = vi.fn<(orgId: string) => Promise<ScheduledViewData>>();
 const getScheduledTask = vi.fn<(orgId: string, id: string) => Promise<ScheduledTaskViewResult>>();
+const getScheduledReports = vi.fn<(orgId: string, id: string) => Promise<void>>();
 const keepScheduledChange = vi.fn<(orgId: string, input: { id: string; token: string }) => Promise<ScheduledWriteResult>>();
 const appListeners = new Set<(e: AppEvent) => void>();
 const onEvent = (fn: (e: AppEvent) => void) => (appListeners.add(fn), () => void appListeners.delete(fn));
@@ -80,7 +82,9 @@ beforeEach(() => {
   getScheduledStored.mockResolvedValue(full());
   getScheduledTask.mockReset();
   keepScheduledChange.mockReset();
-  (window as unknown as { coa: unknown }).coa = { getScheduled, openExternal, getScheduledStored, getScheduledTask, keepScheduledChange, onEvent };
+  getScheduledReports.mockReset();
+  getScheduledReports.mockResolvedValue();
+  (window as unknown as { coa: unknown }).coa = { getScheduled, openExternal, getScheduledStored, getScheduledTask, getScheduledReports, keepScheduledChange, onEvent };
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -100,7 +104,7 @@ async function show(data: ScheduledViewData, orgId = `o${++openings}`) {
   await settle();
 }
 
-const RUN_BY = 'Claude runs these tasks, even with this computer off. For the ones of this org, the one in charge explains how they went.';
+const RUN_BY = 'Claude runs these tasks, even with this computer off. Open one of this org to see what its runs reported, when the app can read it.';
 const READS = 'To show this list, Claude reads the names and instructions of all the tasks on your account.';
 const ON_OPEN = 'The app checks only when you open this org and this page.';
 
@@ -132,9 +136,10 @@ describe('states', () => {
     expect(text()).toContain('On your Claude account sam@example.com');
     expect(text()).toMatch(/Checked at 11:00/);
     expect(groups()).toEqual(['On', 'Paused', 'Ended', 'On this account, not part of this org2']);
-    // A run Claude calls succeeded says that it finished, with the neutral mark: never that it was done.
+    // A run Claude calls succeeded says that it finished, in plain words with no mark: never that it was done.
     const morning = rowNamed('Morning numbers');
-    expect(morning.querySelector('.ds-status-mark--unknown')?.textContent).toContain('Finished');
+    expect(morning.querySelector('.ds-scheduled-row__mark--text')?.textContent).toBe('Finished');
+    expect(morning.querySelector('.ds-status-mark')).toBeNull();
     expect(morning.textContent).toContain('Next: tomorrow at 09:00');
     expect(morning.querySelector('.ds-avatar')).not.toBeNull();
     expect(rowNamed('Weekly review').textContent).not.toContain('Next:');
@@ -181,7 +186,7 @@ describe('states', () => {
     // No "Edit" for a task whose time the app does not have a form for.
     expect(items.map((i) => i.textContent)).toEqual(['Pause', 'Delete', 'Open on Claude']);
     await click(items[2]);
-    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/scheduled');
+    expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
   });
 
   it('only outside tasks: the title of the empty state with no body or button, and the group open', async () => {
@@ -543,7 +548,7 @@ describe('one task opened', () => {
     expect(h.textContent).toBe('Morning numbers');
     expect(document.activeElement).toBe(h);
     expect(detailText()).toContain(`In charge: ${first.displayName}`);
-    expect(detailText()).toContain('Prepares the instructions, explains the result, fixes problems.');
+    expect(q('.ds-scheduled-detail__owner')!.parentElement!.textContent).not.toContain('explains the result');
     expect(detailText()).toContain('Next: tomorrow at 09:00');
     expect(detailText()).toContain('This list may be missing some runs.');
     expect(all('.ds-run').map((r) => r.querySelector('.ds-run__status .ds-status-mark__label')!.textContent)).toEqual(['Finished', 'Failed']);
@@ -580,6 +585,73 @@ describe('one task opened', () => {
     const dd = row.querySelector('dd')!.textContent!;
     for (const s of texts) expect(dd).toContain(s);
     expect(dd.includes("It can start a few minutes late.")).toBe(late);
+  });
+
+  it('a task with the org says so, with what it works from', async () => {
+    await open(view_({ orgRepo: true }, { repositories: ['example/notes'] }));
+    expect(labels()).toContain('Knows');
+    expect(detailText()).toContain('The whole org, up to date at every run');
+    expect(detailText()).toContain('As of the last sync of this org.');
+    expect(detailText()).toContain("Claude works from these instructions and the org's rules.");
+    expect(detailText()).toContain('It could also reveal information about the org.');
+    expect(detailText()).not.toContain('from its repositories');
+    expect(detailText()).not.toContain('Information about the org could end up');
+  });
+
+  it('warns when a task with the org has a connector', async () => {
+    await open(view_({ orgRepo: true }, { repositories: ['example/notes'], connectors: ['mail'] }));
+    expect(detailText()).toContain('Information about the org could end up where this task writes, and others could see it.');
+  });
+
+  it('a change that gives it the org asks for the choice, and is then kept', async () => {
+    const change = { token: 't1', repositories: { now: ['example/notes'], approved: [] } };
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    Object.assign((window as unknown as { coa: object }).coa, { chooseScheduledOrg, getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' }) });
+    await open(view_({ matches: false, change, orgRepo: true, orgChosen: false }, { repositories: ['example/notes'] }));
+    expect(detailText()).toContain('You have not yet chosen to share this org with Claude.');
+    getScheduledTask.mockResolvedValue(view_({ matches: false, change, orgRepo: true, orgChosen: true }, { repositories: ['example/notes'] }));
+    await click(button('Choose'));
+    await click(button('Use the whole org'));
+    await settle();
+    expect(chooseScheduledOrg).toHaveBeenCalled();
+    expect(detailText()).not.toContain('You have not yet chosen');
+    keepScheduledChange.mockResolvedValue({ ok: true });
+    await click(button('Keep the change'));
+    expect(keepScheduledChange).toHaveBeenCalledWith(expect.any(String), { id: 'a', token: 't1' });
+  });
+
+  it('a task with the org says what is not synced; "Sync now" syncs and reads it again', async () => {
+    const sync = vi.fn(async (_org: string) => undefined as void);
+    Object.assign((window as unknown as { coa: object }).coa, { sync });
+    const SAID = 'Some changes are not synced yet: the next run will not see them.';
+    await open(view_({ orgRepo: true, unsynced: true }, { repositories: ['example/notes'] }));
+    expect(detailText()).toContain(SAID);
+    // A sync that fails says nothing new: the line stays.
+    sync.mockRejectedValueOnce(new Error('offline'));
+    await click(button('Sync now'));
+    await settle();
+    expect(detailText().split(SAID)).toHaveLength(2);
+    getScheduledTask.mockClear();
+    getScheduledTask.mockResolvedValue(view_({ orgRepo: true, unsynced: false }, { repositories: ['example/notes'] }));
+    await click(button('Sync now'));
+    await settle();
+    expect(sync).toHaveBeenLastCalledWith(expect.any(String));
+    expect(getScheduledTask).toHaveBeenCalled();
+    expect(detailText()).not.toContain(SAID);
+  });
+
+  it.each([null, undefined, false])('says nothing of syncing when that is %s', async (unsynced) => {
+    await open(view_({ orgRepo: true, unsynced }, { repositories: ['example/notes'] }));
+    expect(detailText()).not.toContain('not synced');
+  });
+
+  it('a change refused for want of the choice says so once, with the way to choose', async () => {
+    await open(view_({ matches: false, change: { token: 't1', instructions: { now: 'New', approved: 'Old' } } }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'orgNotChosen' });
+    await click(button('Keep the change'));
+    await settle();
+    expect(detailText().split('You have not yet chosen to share this org with Claude.')).toHaveLength(2);
+    expect(button('Choose')).toBeTruthy();
   });
 
   it('connectors are read only, "Not known", with what they can reach', async () => {
@@ -691,11 +763,30 @@ describe('one task opened', () => {
     getScheduledTask.mockResolvedValue(view_({ matches: false, change: { ...change, token: 't2' } }));
     await click(button('Keep the change'));
     await settle();
-    const said = q('.ds-banner--danger')!.textContent!;
+    // The sentence, without the button a refused task also has.
+    const said = q('.ds-banner--danger')!.textContent!.replace(/Check on Claude$/, '');
     expect(said).toMatch(/^[A-Z].+\.$/);
     expect(said).not.toContain('scheduled.');
     expect(keepScheduledChange).toHaveBeenCalledTimes(1);
     expect(getScheduledTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('a task that cannot be approved as it is offers Check on Claude', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'builtIn' });
+    await click(button('Keep the change'));
+    await settle();
+    openExternal.mockClear();
+    await click([...q('.ds-banner--danger')!.querySelectorAll('button')].find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('a change that could not be written has no button', async () => {
+    await open(view_({ matches: false, change }));
+    keepScheduledChange.mockResolvedValue({ ok: false, error: 'writeFailed' });
+    await click(button('Keep the change'));
+    await settle();
+    expect(q('.ds-banner--danger button')).toBeNull();
   });
 
   it('loading, then a failure with Try again', async () => {
@@ -751,6 +842,93 @@ describe('one task opened', () => {
     await settle();
     expect(q('.ds-scheduled-detail')).toBeNull();
     expect(document.activeElement).toBe(q('.ds-scheduled > div h2'));
+  });
+});
+
+describe('what a run reported', () => {
+  const HOSTILE = '**bold** <img src=x onerror=alert(1)> [link](https://example.com) <button>Run</button>';
+  const REPORT: RunReport = { outcome: 'done', read: 1, period: { from: '2027-03-09', to: '2027-03-10T08:00' }, changed: 2, skipped: 1, unsure: 0, marker: 'none', where: 'https://example.com/page', proposes: HOSTILE, summary: HOSTILE };
+  const url = 'https://claude.ai/code/session_1';
+  const ran = (word: ReportWord | null, held: HeldReport, status = 'succeeded') => ({ startedAt: at(10, 9), status, url, session: 'cse_1', report: { word, held } });
+  const show_ = (run: ScheduledTaskView['runs'][number]) => open(view_({ runs: [run] }, { lastRun: run }));
+  const label = () => q('.ds-run .ds-status-mark__label')!.textContent;
+  const unfold = () => click(q('.ds-run__toggle')!);
+
+  it.each([
+    ['done', 'Done', 'fine'],
+    ['nothing', 'Nothing to do', 'fine'],
+    ['check', 'Check this', 'action'],
+    ['failed', 'Failed', 'failed'],
+  ] as const)('says %s', async (word, text_, tone) => {
+    await show_(ran(word, { kind: 'report', report: REPORT }));
+    expect(label()).toBe(text_);
+    expect(q(`.ds-run .ds-status-mark--${tone}`)).not.toBeNull();
+  });
+
+  it('shows the report with every text of the run as written, and only the run’s own link', async () => {
+    await show_(ran('done', { kind: 'report', report: REPORT }));
+    await unfold();
+    const body = q('.ds-run__body')!;
+    expect(body.textContent).toContain('What the run reported');
+    expect(body.textContent).toMatch(/1 item, from 9 Mar 2027 to 10 Mar, 08:00/);
+    for (const line of ['2 changes', 'https://example.com/page', 'Left alone', '1 item', 'Unsure about', 'Nothing', 'What it asks', HOSTILE]) expect(body.textContent).toContain(line);
+    expect(q('.ds-run')!.textContent).toContain(HOSTILE);
+    expect(all('.ds-run img, .ds-run__body button, .ds-run strong')).toHaveLength(0);
+    expect(all<HTMLAnchorElement>('.ds-run a').map((a) => a.href)).toEqual([url]);
+    expect(body.querySelector('a')!.textContent).toContain('Open the full run');
+  });
+
+  it('says the word on the row of the list too, and later runs missing win over a good one only', async () => {
+    const report: HeldReport = { kind: 'report', report: REPORT };
+    const old = (word: ReportWord) => ({ ...ran(word, report), startedAt: at(1, 9) });
+    await show(full({ own: [own('a', 'Fresh', { lastRun: ran('done', report) }), own('b', 'Old', { lastRun: old('done') }), own('c', 'Old check', { lastRun: old('check') })] }));
+    expect(rowNamed('Fresh').textContent).toContain('Done');
+    expect(rowNamed('Old').textContent).toContain('later runs not confirmed');
+    expect(rowNamed('Old check').textContent).toContain('Check this');
+  });
+
+  it('shows a moment no clock has as written', async () => {
+    await show_(ran('done', { kind: 'report', report: { ...REPORT, period: { from: '2027-03-09T08:00:99', to: '2027-03-10' } } }));
+    await unfold();
+    expect(q('.ds-run__body')!.textContent).toContain('from 2027-03-09T08:00:99 to 10 Mar 2027');
+  });
+
+  it('quotes a text with no report, and says when only part of it is shown', async () => {
+    await show_(ran(null, { kind: 'quote', text: HOSTILE, cut: true }));
+    expect(label()).toBe('Finished');
+    await unfold();
+    expect(q('.ds-run__quote')!.textContent).toBe(HOSTILE);
+    expect(all('.ds-run img, .ds-run__body button')).toHaveLength(0);
+    expect(q('.ds-run__recorded')!.textContent).toBe('Only part of it is shown. For the rest, choose “Open the full run”.');
+    expect(all<HTMLAnchorElement>('.ds-run a').map((a) => a.href)).toEqual([url]);
+  });
+
+  it('says a report could not be read, and keeps the link', async () => {
+    await show_(ran(null, { kind: 'unread' }));
+    expect(q('.ds-run__toggle')).toBeNull();
+    expect(q('.ds-run')!.textContent).toContain('We could not read the report of this run.');
+    expect(q<HTMLAnchorElement>('.ds-run a')!.href).toBe(url);
+  });
+
+  it('says nothing is done without a report, and "Not known" for a run that exists in an unknown state', async () => {
+    await show_({ startedAt: at(10, 9), status: 'archived', url, session: 'cse_1' });
+    expect(label()).toBe('Not known');
+    expect(q('.ds-run')!.textContent).not.toContain('We could not read');
+    expect(q<HTMLAnchorElement>('.ds-run a')!.href).toBe(url);
+    expect(detailText()).not.toMatch(/Done(?![a-z])/);
+  });
+
+  it('asks for the reports once, after the task, with a quiet line while they are read', async () => {
+    let done = () => undefined as void;
+    getScheduledReports.mockReturnValue(new Promise<void>((r) => (done = r)));
+    await open(view_());
+    expect(getScheduledReports).toHaveBeenCalledTimes(1);
+    expect(detailText()).toContain('Reading what the runs reported');
+    await act(async () => done());
+    expect(detailText()).not.toContain('Reading what the runs reported');
+    await emit(`d${openings}`);
+    await settle();
+    expect(getScheduledReports).toHaveBeenCalledTimes(1);
   });
 });
 

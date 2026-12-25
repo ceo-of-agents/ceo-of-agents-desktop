@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Banner, GetReadyScreen, type ReadyAction, type ReadyRow, type ReadyTone } from '@ceo-of-agents/design-system';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
+import { checkAgainVars } from '../shared/button-labels';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
 import { useClaudeUpdateRun } from './claude-update-run';
 import { commandBox, Details, OpenLinks } from './command-box';
 import { isWindows } from './platform';
-import { APP_DOWNLOAD_URL, requirementRows, requirementsLeft, type PluginReady, type Requirement } from './requirements-logic';
+import { APP_DOWNLOAD_URL, requirementRows, requirementsLeft, signInKey, type PluginReady, type Requirement } from './requirements-logic';
 import { gitFixCommand } from './git-fix';
 
 interface Props {
@@ -80,7 +81,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
   // "Update for me": on success the whole list is checked again.
   const update = useClaudeUpdateRun(recheck);
   const installing = pluginAction?.running && pluginAction.action === 'install';
-  const reqs = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, pluginReady });
+  const failedAction = pluginAction?.error && !pluginAction.background ? pluginAction : null;
+  const installKey = failedAction ? 'prereq.plugin.tryAgain' : 'prereq.plugin.install';
+  const reqs = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, pluginReady, installKey });
   const left = requirementsLeft(reqs).length;
   const words = (r: Requirement) => (r.statusKey ? t(r.statusKey) : r.id === 'signin' && r.mark === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(`prereq.status.${r.mark}`));
   const toneOf = (r: Requirement): ReadyTone => (r.id === 'signin' && signIn.running ? 'signing-in' : r.mark);
@@ -112,7 +115,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
         return {
           ...base,
           text: signIn.url ? t('prereq.signIn.link') : t('prereq.signIn.starting'),
-          hints: [t(windows ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint')],
+          hints: [t(windows ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint', { open: t('prereq.signIn.openTerminalWindows') })],
           link: signIn.url ? { label: signIn.url, href: signIn.url } : undefined,
           actions: [
             { id: 'terminal', label: t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal'), onClick: () => void api().openTerminal() },
@@ -123,17 +126,16 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
       return {
         ...base,
         text: text(r),
-        actions: prereq.signedIn === false ? [{ id: 'signin', label: t(signIn.error ? 'prereq.signIn.again' : 'prereq.signIn'), onClick: () => void api().signIn() }] : undefined,
+        actions: prereq.signedIn === false ? [{ id: 'signin', label: t(signInKey(signIn)), onClick: () => void api().signIn() }] : undefined,
         children: signIn.error ? <Banner tone="danger">{signIn.error}</Banner> : undefined,
       };
     }
     if (r.id === 'plugin') {
-      const failed = pluginAction?.error && !pluginAction.background ? pluginAction : null;
       const plugin = prereq.plugin;
       const hints = [plugin?.installed ? t('prereq.plugin.version', { version: plugin.installed }) : '', plugin?.belowMinimum ? t('prereq.plugin.minimum', { minimum: plugin.minimum }) : ''].filter(Boolean);
       const own: ReadyAction[] =
         orgId && plugin && plugin.state !== 'ok'
-          ? [{ id: 'install', label: t(failed ? 'prereq.plugin.tryAgain' : 'prereq.plugin.install'), loadingLabel: t('prereq.plugin.installing'), loading: installing, onClick: () => void api().installPlugin(orgId) }]
+          ? [{ id: 'install', label: t(installKey), loadingLabel: t('prereq.plugin.installing'), loading: installing, onClick: () => void api().installPlugin(orgId) }]
           : [];
       const actions = r.retry ? pluginFailureActions(r.download, onRetry ?? recheck) : own;
       return {
@@ -141,7 +143,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
         text: text(r),
         hints: hints.length ? hints : undefined,
         actions: actions.length ? actions : undefined,
-        children: r.retry ? (r.detail ? <Details detail={r.detail} /> : undefined) : failed ? failure(failed.error ?? '', failureText(failed)) : undefined,
+        children: r.retry ? (r.detail ? <Details detail={r.detail} /> : undefined) : failedAction ? failure(failedAction.error ?? '', failureText(failedAction)) : undefined,
       };
     }
     const gitCommand = r.id === 'git' ? gitFixCommand(prereq.git) : null;
@@ -152,7 +154,7 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
     <OpenLinks>
       <GetReadyScreen
         title={title ?? t('prereq.title')}
-        subtitle={subtitle ?? t('prereq.subtitle')}
+        subtitle={subtitle ?? t('prereq.subtitle', checkAgainVars())}
         rows={reqs.map(rowFor)}
         // One "Check again" for the whole list: the first row that needs you carries the screen's one primary (Sign in, Install, Update for me, Try again).
         status={left > 0 ? tn('req.left', left) : t('req.allReady')}

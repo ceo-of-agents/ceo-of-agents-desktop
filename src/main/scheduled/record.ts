@@ -19,6 +19,8 @@ export const NOT_STATED = 'see the instructions';
 /** The title of a record for a task with no name. Read back, it is no name. */
 const UNNAMED = 'Unnamed task';
 const MAX_SLUG = 50;
+/** File names Windows keeps for devices, whatever follows the dot. */
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/;
 
 export type RecordStatus = 'on' | 'paused' | 'ended' | 'removed';
 
@@ -37,8 +39,14 @@ export interface OrgRecord {
   ifUnsure?: string;
   connectors?: string[];
   approved?: string;
+  /** Set only when the record says the task knows the org. */
+  knows?: 'org';
   version: number;
   instructions: string;
+  /** `last_recorded_run`: the run's id or start; absent when `none`. */
+  lastRecorded?: string;
+  /** What stands under `## Results`. */
+  results?: string;
 }
 
 export interface Records {
@@ -96,8 +104,11 @@ function parseRecord(slug: string, text: string): OrgRecord | null {
     ifUnsure: one(data.if_unsure),
     connectors,
     approved: one(data.approved, 20),
+    knows: data.knows === 'org' ? 'org' : undefined,
     version: Number.isSafeInteger(data.instructions_version) ? (data.instructions_version as number) : 1,
     instructions: cleanInstructions(parts.body.slice(at.from, at.to)),
+    lastRecorded: one(data.last_recorded_run, 500) === 'none' ? undefined : one(data.last_recorded_run, 500),
+    results: (at.results && parts.body.slice(at.to).replace(/^## Results/, '').trim()) || undefined,
   };
   for (const k of Object.keys(out) as Array<keyof OrgRecord>) if (out[k] === undefined) delete out[k];
   return out;
@@ -180,6 +191,13 @@ export interface NewRecord {
   connectors?: string[];
   approved: string;
   instructions: string;
+  /** Undefined: added from a task that was there already, which states nothing. */
+  approval?: string;
+  never?: string;
+  ifUnsure?: string;
+  reads?: string;
+  updates?: string;
+  knows?: 'instructions' | 'org';
 }
 
 const APPROVAL_ADDED = 'added in the app';
@@ -195,7 +213,7 @@ export function freeSlug(hq: string, name: string | undefined): string | null {
   } catch {
     return null;
   }
-  const base =
+  const plain =
     (name ?? '')
       .normalize('NFKD')
       .replace(/\p{M}/gu, '')
@@ -204,6 +222,7 @@ export function freeSlug(hq: string, name: string | undefined): string | null {
       .replace(/^-+/, '')
       .slice(0, MAX_SLUG)
       .replace(/-+$/, '') || 'task';
+  const base = RESERVED.test(plain) ? `${plain}-task` : plain;
   let slug = base;
   for (let n = 2; taken.has(`${slug}.md`); n++) slug = `${base}-${n}`;
   return slug;
@@ -220,14 +239,14 @@ export function recordText(input: NewRecord): string {
     status: input.status,
     when: input.when ?? NOT_STATED,
     timezone: input.timezone,
-    reads: NOT_STATED,
-    updates: NOT_STATED,
-    never: NOT_STATED,
-    if_unsure: NOT_STATED,
-    knows: 'instructions',
+    reads: input.reads ?? NOT_STATED,
+    updates: input.updates ?? NOT_STATED,
+    never: input.never ?? NOT_STATED,
+    if_unsure: input.ifUnsure ?? NOT_STATED,
+    knows: input.knows ?? 'instructions',
     connectors: connectorsValue(input.connectors),
     approved: input.approved,
-    approval: APPROVAL_ADDED,
+    approval: input.approval ?? APPROVAL_ADDED,
     instructions_version: 1,
     last_recorded_run: 'none',
   });
@@ -255,10 +274,15 @@ export interface RecordChange {
   when?: string;
   timezone?: string;
   connectors?: string[];
+  knows?: 'instructions' | 'org';
   approved: string;
   approval: string;
   instructions: string;
 }
+
+/** The line ending of a record, by its first line. */
+const eolOf = (text: string): '\n' | '\r\n' => (/^[^\n]*\r\n/.test(text) ? '\r\n' : '\n');
+const withEol = (text: string, eol: string): string => text.replace(/\r?\n/g, eol);
 
 /** Puts an approved change in a record, leaving everything else as written. False when the file is not the one expected or cannot be written. */
 export function updateRecord(hq: string, slug: string, change: RecordChange): boolean {
@@ -270,20 +294,24 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     const parts = split(read.text);
     const at = parts && section(parts.body);
     if (!now || !parts || !at || now.id !== change.id || now.status === 'removed') return false;
-    const doc = parseDocument(parts.front, { logLevel: 'error' });
+    const doc = parseDocument(withEol(parts.front, '\n'), { logLevel: 'error' });
     if (doc.errors.length > 0) return false;
     if (change.when !== undefined) doc.set('when', change.when);
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
     if (change.connectors !== undefined) doc.set('connectors', doc.createNode(connectorsValue(change.connectors)));
+    if (change.knows !== undefined) doc.set('knows', change.knows);
     doc.set('approved', change.approved);
     doc.set('approval', change.approval);
+    const eol = eolOf(read.text);
     let body = parts.body;
     const text = change.instructions.trim();
     if (cleanInstructions(text) !== now.instructions) {
       doc.set('instructions_version', now.version + 1);
-      body = `${body.slice(0, at.from)}\n\n${text}\n\n${at.results ? body.slice(at.to) : '## Results\n'}`;
+      // In a CRLF body the heading's match ends after its \r.
+      const head = body.slice(0, at.from);
+      body = `${eol === '\r\n' ? head.replace(/\r$/, '') : head}${withEol(`\n\n${text}\n\n`, eol)}${at.results ? body.slice(at.to) : withEol('## Results\n', eol)}`;
     }
-    const next = `---\n${doc.toString({ lineWidth: 0 })}---\n${body}`;
+    const next = withEol(`---\n${doc.toString({ lineWidth: 0 })}---\n`, eol) + body;
     return fitsRecord(next) && writeHqText(hq, rel, next);
   } catch {
     return false;
@@ -299,7 +327,7 @@ export function setRecordState(hq: string, slug: string, change: { id: string; s
     const now = parseRecord(slug, read.text);
     const parts = split(read.text);
     if (!now || !parts || now.id !== change.id) return false;
-    const doc = parseDocument(parts.front, { logLevel: 'error' });
+    const doc = parseDocument(withEol(parts.front, '\n'), { logLevel: 'error' });
     if (doc.errors.length > 0) return false;
     if (change.status !== undefined) {
       const status = doc.createNode(change.status) as Scalar;
@@ -309,7 +337,7 @@ export function setRecordState(hq: string, slug: string, change: { id: string; s
     }
     if (change.when !== undefined) doc.set('when', change.when);
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
-    const next = `---\n${doc.toString({ lineWidth: 0 })}---\n${parts.body}`;
+    const next = withEol(`---\n${doc.toString({ lineWidth: 0 })}---\n`, eolOf(read.text)) + parts.body;
     return fitsRecord(next) && writeHqText(hq, rel, next);
   } catch {
     return false;

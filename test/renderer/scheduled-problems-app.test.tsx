@@ -54,6 +54,8 @@ async function mount(waiting: WaitingItem[]) {
 afterEach(async () => {
   await act(async () => root.unmount());
   document.body.innerHTML = '';
+  // The hidden side panel is remembered there (not on every Node version): no test may inherit it.
+  globalThis.localStorage?.clear?.();
 });
 
 const counts = () => [

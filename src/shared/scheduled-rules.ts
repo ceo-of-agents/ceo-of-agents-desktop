@@ -1,6 +1,9 @@
 // What a scheduled task's facts mean, shared by the reader (main) and the view (renderer). Pure.
 import type { ScheduledTaskFacts } from './scheduled';
 
+/** The id of a run's session, as it can be sent back. */
+export const isSessionId = (v: unknown): v is string => typeof v === 'string' && /^(cse|session)_[A-Za-z0-9_-]{1,100}$/.test(v);
+
 /** `kind` values taken to mark a task made by Claude itself. Not proved: the service's own word is not established. */
 const BUILT_IN_KINDS = ['built_in', 'builtin', 'built-in', 'system'];
 export const byClaude = (task: ScheduledTaskFacts): boolean => BUILT_IN_KINDS.includes(task.kind?.toLowerCase() ?? '');
@@ -19,6 +22,14 @@ export function taskIdOfLink(link: string): string | null {
   if (url.protocol !== 'https:' || url.hostname !== 'claude.ai' || url.port || url.username || url.password) return null;
   const ids = url.pathname.split('/').filter((s) => /^trig_[A-Za-z0-9_-]{1,90}$/.test(s));
   return ids.length === 1 ? ids[0] : null;
+}
+
+/** Claude's page of the user's scheduled tasks (code.claude.com/docs/en/routines). */
+export const SCHEDULED_LIST_URL = 'https://claude.ai/code/routines';
+/** A task's own page, at the address Claude Code itself prints (not in the docs, not opened by hand); else the list. */
+export function taskPage(id: string): string {
+  const url = `${SCHEDULED_LIST_URL}/${id}`;
+  return taskIdOfLink(url) === id ? url : SCHEDULED_LIST_URL;
 }
 
 /** How late a run may start before its planned time counts as passed. */
