@@ -10,7 +10,7 @@ import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, Schedul
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
-  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
 } from '../../src/shared/types';
 import fs from 'node:fs';
@@ -3206,6 +3206,53 @@ export function buildScenes(): Scene[] {
     state: { ...base(cosThread({ entries: finishedTurn }), { prereq: { ...prereqOk, claude: { ...prereqOk.claude, version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' } } }), claudeUpdate: claudeUpdate({ current: '2.1.248' }) },
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
+
+  // A long add-on warning (the background install failed): the top bar closed and with Details open, with 2 and 3 usage chips, the Scheduled toggle shown.
+  const warningAction: PluginActionState = {
+    running: false, action: 'install', background: true,
+    error: t('plugin.err.install.topBar', { retry: t('plugin.retry') }),
+    detail: 'Cloning into \'ceo-of-agents\'...\nfatal: unable to access \'https://github.com/ceo-of-agents/ceo-of-agents.git/\': Could not resolve host: github.com\nError: Failed to add marketplace: the repository could not be cloned (exit code 128).\nCheck your network connection or proxy settings, then try again.',
+  };
+  const windowOf = (key: 'five_hour' | 'seven_day' | 'seven_day_opus', utilization: number) => ({ key, utilization, resetsAt: new Date(Date.now() + 125 * MIN).toISOString(), status: 'allowed' as const });
+  const chipWindows = [windowOf('five_hour', 0.18), windowOf('seven_day', 0.42), windowOf('seven_day_opus', 0.64)];
+  const measureBar = (as: string): Step => ({ measure: { as, script: `(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return { left: +r.left.toFixed(1), right: +r.right.toFixed(1), top: +r.top.toFixed(1), bottom: +r.bottom.toFixed(1), height: +r.height.toFixed(1) }; };
+    const size = (e) => e && { visible: e.clientWidth, needed: e.scrollWidth, text: e.textContent };
+    const inside = (b) => b.left >= 0 && b.right <= innerWidth;
+    const bar = document.querySelector('.ds-topbar');
+    const panel = document.querySelector('.ds-topbar__panel');
+    const message = panel && panel.querySelector('.ds-topbar__panel-message');
+    const alert = bar.querySelector('[role="alert"] > .ds-topbar__message') || bar.querySelector('[role="alert"]');
+    const controls = [...bar.querySelectorAll('button, summary')].filter((e) => e.getBoundingClientRect().width > 0 && !(panel && panel.contains(e))).map((e) => {
+      const b = box(e);
+      const at = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      return { name: e.getAttribute('aria-label') || e.textContent.trim(), left: b.left, right: b.right, inside: inside(b), hittable: !!at && e.contains(at) };
+    });
+    const pr = panel && panel.checkVisibility() ? box(panel) : null;
+    return {
+      window: innerWidth, barHeight: box(bar).height, sideways: document.documentElement.scrollWidth > innerWidth,
+      title: size(bar.querySelector('.ds-topbar__title')), message: size(alert), controls,
+      panel: pr && { ...pr, inside: inside(pr) && pr.top >= 0 && pr.bottom <= innerHeight, message: message ? message.textContent : null, pre: panel.querySelector('pre')?.textContent ?? null },
+    };
+  })()` } });
+  for (const width of [960, 1100, 1280]) {
+    for (const chips of [2, 3]) {
+      scenes.push({
+        name: `topbar-warning-${width}-${chips}chips`,
+        width,
+        state: base(cosThread({ entries: finishedTurn }), {
+          prereq: { ...prereqOk, plugin: { ...prereqOk.plugin!, source: 'bundled', installed: '0.28.0', latest: null, latestCheckFailed: true } },
+          usage: { status: 'allowed', limitType: 'five_hour', resetsAt: chipWindows[0].resetsAt, at: new Date().toISOString(), windows: chipWindows.slice(0, chips) },
+          scheduled: { [ORG]: { account: null, own: [], others: null, readAt: null, reason: 'off', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false } },
+        }),
+        events: [{ type: 'plugin-action', orgId: ORG, state: warningAction }],
+        steps: [
+          { waitFor: '.ds-topbar [role="alert"]' }, { wait: 500 }, measureBar('closed'), { snap: 'closed' },
+          { click: { selector: '.ds-topbar button, .ds-topbar summary', text: t('plugin.details') } }, { waitFor: '.ds-topbar details[open] .ds-topbar__panel' }, { wait: 500 }, measureBar('open'), { snap: 'open' },
+        ],
+      });
+    }
+  }
 
   scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
   scenes.push(...createScenes(chartOf([max, lena]), noLive));
