@@ -14,7 +14,7 @@ import type { CoaApi } from '../../src/shared/types';
 const URL1 = 'data:image/png;base64,AAAA';
 let host: HTMLDivElement;
 let root: Root;
-let openFile: ReturnType<typeof vi.fn>;
+let openFile: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
 
 beforeEach(() => {
   vi.useFakeTimers();

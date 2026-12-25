@@ -34,8 +34,8 @@ const dept: LookTarget = { kind: 'department', id: 'ops-sam' };
 
 let host: HTMLDivElement;
 let root: Root;
-let onClose: ReturnType<typeof vi.fn>;
-let onSaved: ReturnType<typeof vi.fn>;
+let onClose: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
+let onSaved: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
 
 const renderIcon = (name: string) => <i data-icon={name} />;
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });

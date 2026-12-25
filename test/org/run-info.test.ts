@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { toRulePath } from '../../src/main/claude/rules';
 import { APP_SESSION_PROMPT, APP_VERSION } from '../../src/main/config';
 import { OrgSession } from '../../src/main/org/org-session';
@@ -348,7 +348,7 @@ describe('MCP servers and forbidden connectors', () => {
   describe('the MCP lock (--strict-mcp-config and claude.ai off)', () => {
     const locked = (s: any) => s.args.includes('--strict-mcp-config') && envOf(s).ENABLE_CLAUDEAI_MCP_SERVERS === 'false'; // eslint-disable-line @typescript-eslint/no-explicit-any
     const unlocked = (s: any) => !s.args.includes('--strict-mcp-config') && envOf(s).ENABLE_CLAUDEAI_MCP_SERVERS === undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
-    let warn: ReturnType<typeof vi.spyOn>;
+    let warn: MockInstance<typeof console.warn>;
     beforeEach(() => {
       warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     });
