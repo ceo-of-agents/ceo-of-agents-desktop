@@ -124,6 +124,11 @@ export interface OrgManagerDeps {
 }
 
 /** The mode of a backfill call from the renderer: anything but `redo` and `lines` is `find`. */
+/** `org.status: closed` in the hq's org.yaml. */
+const isClosed = (hq: string): boolean => {
+  const f = readOrgFacts(hq);
+  return f.ok && f.facts.closed;
+};
 const backfillModeOf = (m: unknown): BackfillMode => (m === 'redo' || m === 'lines' ? m : 'find');
 
 export class OrgManager {
@@ -355,7 +360,7 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**

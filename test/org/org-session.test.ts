@@ -1189,7 +1189,7 @@ describe('OrgSession pendingWork and the CoS inbox', () => {
     write('inbox/2026-01-02-bea-to-cos-z.md', NOTE_BEA);
     write('inbox/2026-01-03-bea-to-cos-parked.md', '---\nfrom: bea\nto: cos\nhold: true\n---\n# Parked\n');
     expect(org.cos.state().inbox?.map((n) => n.path)).toEqual(['inbox/2026-01-02-bea-to-cos-z.md']);
-    expect(org.cos.state().inboxHeld).toBe(1);
+    expect(org.cos.state().inboxHeld).toMatchObject([{ title: 'Parked', from: 'Bea (Design and brand)' }]);
   });
 
   it('the CoS state lists inbox notes with the persona, skips an open chat\'s note and follows refreshInbox', async () => {

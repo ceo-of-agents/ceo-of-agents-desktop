@@ -142,6 +142,8 @@ export function registerIpc(d: IpcDeps): void {
   });
   h('continueAfterFull', (orgId: OrgId, threadId: ThreadId, entryId: string) => continueAfterFull(d, orgId, threadId, entryId));
   h('askInbox', (orgId: OrgId) => d.orgs.session(orgId).askInbox());
+  h('readHeldNote', (orgId: OrgId, id: unknown) => d.orgs.session(orgId).readHeldNote(id));
+  h('askHeldNote', (orgId: OrgId, id: unknown) => d.orgs.session(orgId).askHeldNote(id));
   h('withdrawQueued', (orgId: OrgId, threadId: ThreadId) => d.orgs.session(orgId).withdrawQueued(threadId));
   h('getOrgIcon', (orgId: OrgId) => {
     const hq = typeof orgId === 'string' ? d.orgs.hqPathFor(orgId) : null;

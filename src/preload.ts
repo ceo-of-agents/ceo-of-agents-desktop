@@ -3,7 +3,7 @@ import type { AppEvent, CoaApi } from './shared/types';
 
 // Each API method maps to one ipcMain.handle channel of the same name (see src/main/ipc.ts).
 const methods = [
-  'listOrgs', 'openOrgDialog', 'activateOrg', 'getOrgView', 'getOrgChart', 'getThread', 'send', 'askInbox', 'continueAfterFull', 'runCommand', 'cancelCommand', 'withdrawQueued', 'getImage', 'openFile', 'getOrgIcon', 'pickOrgIcon', 'saveOrgIcon', 'removeOrgIcon', 'getLooks', 'saveLook', 'resetLook', 'pickPictureSource', 'savePicture', 'removePicture', 'getLookPicture', 'listTabs', 'startTab', 'handOver',
+  'listOrgs', 'openOrgDialog', 'activateOrg', 'getOrgView', 'getOrgChart', 'getThread', 'send', 'askInbox', 'readHeldNote', 'askHeldNote', 'continueAfterFull', 'runCommand', 'cancelCommand', 'withdrawQueued', 'getImage', 'openFile', 'getOrgIcon', 'pickOrgIcon', 'saveOrgIcon', 'removeOrgIcon', 'getLooks', 'saveLook', 'resetLook', 'pickPictureSource', 'savePicture', 'removePicture', 'getLookPicture', 'listTabs', 'startTab', 'handOver',
   'closeTab',
   'respondPermission', 'answerQuestion', 'checkPrereqs', 'signIn', 'cancelSignIn', 'installPlugin', 'updateClaude', 'getClaudeUpdate', 'getAppUpdate', 'updateApp', 'updateOrg', 'openTerminal',
   'applySettings',

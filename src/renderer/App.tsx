@@ -1059,6 +1059,7 @@ export function App() {
           rightPanelOpen={!panelHidden}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
+          closed={!!view?.closed}
         />
         </ItemCodeContext.Provider>
         )}

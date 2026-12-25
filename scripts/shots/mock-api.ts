@@ -62,6 +62,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getThread: (orgId, threadId) => Promise.resolve(s.threads[`${orgId}|${threadId}`] ?? stub(orgId, threadId)),
     send: done,
     askInbox: done,
+    readHeldNote: (_org, id) => Promise.resolve(s.heldNotes?.[id] ?? { kind: 'gone' }),
+    askHeldNote: () => Promise.resolve({ ok: true }),
     runCommand: () => Promise.resolve(false),
     cancelCommand: done,
     withdrawQueued: () => Promise.resolve(null),

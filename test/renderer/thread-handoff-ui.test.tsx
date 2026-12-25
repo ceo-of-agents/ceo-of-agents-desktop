@@ -91,26 +91,16 @@ describe('InboxBanner', () => {
       expect(onAsk).toHaveBeenCalledTimes(2);
     }
   });
-  it('notes on hold do not make a banner: only a quiet label, no button', () => {
-    const els = banner({ notes: [], held: 2 });
-    expect(els.some((e) => !!e.props.actionLabel)).toBe(false);
-    expect(bannerText(els)).toBe('2 handoff notes on hold');
-    expect(bannerText(banner({ notes: [], held: 1 }))).toBe('1 handoff note on hold');
-    expect(banner({ notes: [], held: 0 })).toEqual([]);
-  });
-  it('with waiting notes and held ones it has its button and the label', () => {
-    const els = banner({ held: 1 });
-    expect(button(els)).toBeTruthy();
-  });
 });
 
 describe('the inbox notes in the chat state', () => {
-  const state = (inbox?: InboxPendingNote[]): ThreadState => ({ orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, ...(inbox ? { inbox, inboxHeld: 1 } : {}) });
+  const held = { id: 'h1', title: 'Parked', from: null, since: null };
+  const state = (inbox?: InboxPendingNote[]): ThreadState => ({ orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, ...(inbox ? { inbox, inboxHeld: [held] } : {}) });
   const after = (...states: ThreadState[]) => states.reduce((s, x) => reducer(s, { type: 'thread-state', state: x }), initialState).threads['o1|cos'];
   const note: InboxPendingNote = { path: 'inbox/a.md', name: 'Max', stamp: '1-10' };
 
   it('follows every state the main process sends, not only a chat load', () => {
-    expect(after(state([note]))).toMatchObject({ inbox: [note], inboxHeld: 1 });
+    expect(after(state([note]))).toMatchObject({ inbox: [note], inboxHeld: [held] });
     expect(after(state([note]), state([]))).toMatchObject({ inbox: [] });
   });
 });

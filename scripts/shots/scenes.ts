@@ -12,6 +12,7 @@ import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
+  HeldNoteText,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -167,6 +168,8 @@ export interface SceneState {
   chapters?: ChaptersInfo;
   /** The decision record `readDecision` returns (shots of the record dialog). */
   decisionRecord?: DecisionRecord;
+  /** The texts of the notes set aside, by id (`readHeldNote`). */
+  heldNotes?: Record<string, HeldNoteText>;
   /** A picture (data: URL) returned for every look picture (hand-test shots). */
   lookPictureUrl?: string;
   /** `getLooks(orgId)` per org (the CEO's picture set in another org); none: null. */
@@ -3271,6 +3274,31 @@ export function buildScenes(): Scene[] {
 
   scenes.push(...scheduledScenes(chartOf([max, lena]), noLive));
   scenes.push(...createScenes(chartOf([max, lena]), noLive));
+
+  // ---- notes set aside: the line above the message box and its dialog ----
+  {
+    const set = [
+      { id: 'n1', title: 'The price page still shows last year\u2019s plan', from: 'Max (Engineering)', since: '2026-10-28' },
+      { id: 'n2', title: 'Welcome email: a shorter first line', from: 'Lena (Marketing)', since: '2026-11-04' },
+      { id: 'n3', title: 'Backups are not checked after they are made', from: 'Max (Engineering)', since: null },
+    ];
+    const text = '## Ask or finding\n\nThe price page lists the old plan.\n\n## Where it stands\n\n- The new copy is written.\n- It waits for the next release.\n\nNothing is needed from you today.';
+    const held = (name: string, count: number, steps: Step[], waiting = false): Scene => ({
+      name,
+      state: {
+        ...base(cosThread({ entries: finishedTurn, inboxHeld: set.slice(0, count), ...(waiting ? { inbox: [{ path: 'inbox/2026-11-10-max-checklist.md', name: 'Max', stamp: '1-1' }] } : {}) })),
+        heldNotes: Object.fromEntries(set.map((n) => [n.id, { kind: 'ready' as const, text }])),
+      },
+      steps,
+    });
+    const openLine: Step[] = [{ click: { selector: '.ds-inbox-held button' } }, { waitFor: '.ds-held-notes' }, { wait: 600 }];
+    scenes.push(
+      held('held-line', 1, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }]),
+      held('held-line-waiting', 3, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }], true),
+      held('held-dialog-one', 1, [...openLine, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 300 }]),
+      held('held-dialog-three', 3, [...openLine, { click: { selector: '.ds-held-notes__row > summary', index: 0 } }, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 600 }]),
+    );
+  }
 
   return scenes;
 }

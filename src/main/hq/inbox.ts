@@ -1,7 +1,7 @@
 // The handoff notes waiting in the hq's inbox/ (what the chief of staff's chat shows above its composer). Never throws.
 import fs from 'node:fs';
 import path from 'node:path';
-import { noteFrom, noteHold, noteTitle, noteTo, readHead, toCos } from '../org/handoff';
+import { noteFrom, noteHold, noteOwnTitle, noteSince, noteTitle, noteTo, readHead, toCos } from '../org/handoff';
 
 export interface InboxNote {
   /** `inbox/<name>.md`, relative to the hq. */
@@ -9,6 +9,10 @@ export interface InboxNote {
   /** The `from` of the note's frontmatter, null when it has none. */
   from: string | null;
   title: string;
+  /** The title the note states, null when it has none beyond its file name. */
+  ownTitle: string | null;
+  /** The day it was set aside, from its `held_since` or `date` field. */
+  since: string | null;
   /** `hold: true` in the note's frontmatter: the note is parked and does not call for the chief of staff. */
   hold: boolean;
   /** Modified time and size of the file: it changes when the note is edited. */
@@ -44,7 +48,7 @@ export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['c
     if (head === null) continue;
     if (!toCos(noteTo(head), name, cosNames)) continue;
     const rel = `inbox/${name}`;
-    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel), hold: noteHold(head), stamp });
+    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel), ownTitle: noteOwnTitle(head), since: noteSince(head), hold: noteHold(head), stamp });
   }
   return out;
 }

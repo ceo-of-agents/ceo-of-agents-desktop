@@ -38,6 +38,10 @@ import { ThreadRunStore, resolveRun } from './thread-run';
 import { DEFAULTS, EFFORTS, isModel } from '../settings';
 import { changedSince, findInboxNote, inboxSnapshot, noteTitle, ownInboxNote, ownsNote, turnWrittenNotes, writtenSince, type NoteOwner } from './handoff';
 import { readInboxNotes, type InboxNote } from '../hq/inbox';
+import { heldList, heldNoteId, oneLine, readHeldText } from '../hq/held-notes';
+import { readOrgFacts } from '../skills/org-facts';
+import { codeTitles } from '../../shared/item-codes';
+import { stripMarkdown } from '../../shared/strip-markdown';
 import { checkAgainVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 import { buildOrgChartLive, HANDOFF_TAG } from '../../shared/org-chart-live';
@@ -45,7 +49,7 @@ import { InboxOffer } from './inbox-offer';
 import { ResultsRecorder, type ResultsSource } from './results-recorder';
 import { effortFor, type ReportedModel } from '../../shared/model-list';
 import type { RateLimitInfo } from '../../shared/usage';
-import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
+import type { AppEvent, Department, Dispatch, DispatchBy, DocumentAttachment, FileAttachment, ImageAttachment, HeldNoteAskResult, HeldNoteInfo, HeldNoteText, InboxPendingNote, LoadedConnector, McpLockReason, OrgChartLive, EffortLevel, OrgId, PermissionMode, MessageQuote, ResumeOf, Settings, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState } from '../../shared/types';
 import { quotedWireText } from '../../shared/chapters';
 import { readQuote } from '../../shared/quote';
 
@@ -253,7 +257,7 @@ export class OrgSession {
       beforeRenew: () => saveTurnFor(this.hqPath),
       attachments: (e) => this.storedAttachments(e),
       canStart: deps.canStart,
-      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.inboxHeldCount() }),
+      runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.heldNotes() }),
       onIdleAside: () => this.deps.onIdleAside?.(orgId, cosName),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
       needsRestart: () => this.runPending('cos', null),
@@ -821,10 +825,48 @@ export class OrgSession {
     return out;
   }
 
-  /** How many notes in inbox/ are on hold (`hold: true`); they never reach the banner. */
-  private inboxHeldCount(): number {
+  /** The notes on hold (`hold: true`); they never reach the banner. */
+  private heldNotes(): HeldNoteInfo[] {
     this.inboxCache ??= readInboxNotes(this.hqPath, ['cos', this.cosName()]);
-    return this.inboxCache.filter((n) => n.hold).length;
+    if (!this.inboxCache.some((n) => n.hold)) return [];
+    this.inboxDepartments ??= this.departments();
+    return heldList(this.inboxCache, this.inboxDepartments);
+  }
+
+  /** The note on hold with this id, from a fresh listing of inbox/; null when there is none (the chat is then told the list changed). */
+  private findHeld(id: unknown): { note: InboxNote; fileName: string } | null {
+    const note = readInboxNotes(this.hqPath, ['cos', this.cosName()]).find((n) => n.hold && heldNoteId(path.basename(n.path)) === id);
+    if (note) return { note, fileName: path.basename(note.path) };
+    this.refreshInbox();
+    return null;
+  }
+
+  /** The text of a note set aside. Writes nothing. */
+  readHeldNote(id: unknown): HeldNoteText {
+    const held = this.findHeld(id);
+    return held ? readHeldText(this.hqPath, held.fileName) : { kind: 'gone' };
+  }
+
+  /**
+   * Asks the chief of staff where a note set aside stands. It is a message like a typed one (it waits its turn while an
+   * answer runs): the thread shows the question, Claude Code also gets the note's path. The app never writes the note.
+   */
+  askHeldNote(id: unknown): HeldNoteAskResult {
+    const facts = readOrgFacts(this.hqPath);
+    if (facts.ok && facts.facts.closed) return { ok: false, reason: 'closed' };
+    if ((this.deps.canStart?.() ?? null) !== null) return { ok: false, reason: 'blocked' };
+    const held = this.findHeld(id);
+    if (!held) return { ok: false, reason: 'gone' };
+    const [info] = heldList([held.note], this.departments());
+    const hq = loadHq(this.hqPath);
+    const titles = new Map(hq.waiting.flatMap((w) => ('unparsed' in w ? [] : [[w.code, stripMarkdown(w.title ?? w.text)] as const])));
+    const title = info.title === null
+      ? t('cos.held.noTitle', { from: info.from ?? t('cos.inbox.unknown') })
+      : codeTitles(stripMarkdown(info.title), hq.org.id, titles, t('md.item.unnamed'));
+    const text = t('cos.msg.heldStatus', { title: oneLine(title, 300) ?? '' });
+    const wire = `${text}\n\n${t('cos.msg.heldStatusNote', { path: oneLine(held.note.path, 500) ?? '' })}`;
+    this.cos.enqueue(wire, 'user', { kind: 'user', author: t('you'), text, heldNote: info.id });
+    return { ok: true };
   }
 
   /** Who a chat's notes are from: its department id (null when org.yaml no longer lists it), agent and persona. */

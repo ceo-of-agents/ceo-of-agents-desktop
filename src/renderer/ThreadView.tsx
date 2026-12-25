@@ -32,7 +32,7 @@ import {
   TurnActivity,
   type ComposerChipData,
 } from '@ceo-of-agents/design-system';
-import type { ClaudeUpdateStatus, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
+import type { ClaudeUpdateStatus, HeldNoteInfo, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
 import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
 import { REMOTE_TRIGGER } from '../shared/remote-trigger';
 import { RemoteTriggerSummary } from './RemoteTriggerSummary';
@@ -66,6 +66,7 @@ import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, 
 import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { ChatModelPicker } from './ChatModelPicker';
+import { HeldNotes } from './HeldNotes';
 import { ModelUpdateLine } from './ModelUpdateLine';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
@@ -162,10 +163,9 @@ function useAvatarAction(who: ChatAvatar | undefined): { onAvatarClick?: () => v
 /**
  * The banner above the chief of staff's composer: handoff notes wait in inbox/. It shows the notes it is given and nothing
  * when there are none (whether to offer them is decided in the main process). The button stays disabled from the first
- * click until the request is taken, so a double click asks once. Notes on hold (`held`) are not in `notes`: when only
- * those exist, a quiet label says how many, with no button.
+ * click until the request is taken, so a double click asks once. Notes on hold are not in `notes` (see `HeldNotes`).
  */
-export function InboxBanner({ notes, held = 0, cosName, disabled, busy, onAsk }: { notes: InboxPendingNote[]; held?: number; cosName: string; disabled: boolean; busy: boolean; onAsk(): Promise<unknown> | void }) {
+export function InboxBanner({ notes, cosName, disabled, busy, onAsk }: { notes: InboxPendingNote[]; cosName: string; disabled: boolean; busy: boolean; onAsk(): Promise<unknown> | void }) {
   const [asked, setAsked] = useState(false);
   // The ref guards two clicks that arrive before the next render; the state disables the button.
   const sent = useRef(false);
@@ -173,8 +173,7 @@ export function InboxBanner({ notes, held = 0, cosName, disabled, busy, onAsk }:
     sent.current = false;
     setAsked(false);
   };
-  const heldLabel = held > 0 ? <InboxBannerView held text={t(held === 1 ? 'cos.inbox.held.one' : 'cos.inbox.held.many', { count: held })} /> : null;
-  if (notes.length === 0) return heldLabel;
+  if (notes.length === 0) return null;
   const click = () => {
     if (sent.current || disabled || busy) return;
     sent.current = true;
@@ -824,6 +823,8 @@ interface Props {
   headSlot?: HTMLElement | null;
   /** A requirement fails (the prerequisite banner is shown): the composer cannot send until it is fixed. */
   sendPaused?: boolean;
+  /** The org is closed: nothing can be asked about a note set aside. */
+  closed?: boolean;
   /** The right side panel is open (it takes room the docked timeline panel needs). */
   rightPanelOpen?: boolean;
   /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
@@ -837,6 +838,8 @@ function storage(): Storage | null {
     return null;
   }
 }
+
+const NO_HELD: HeldNoteInfo[] = [];
 
 export function ThreadView(p: Props) {
   const { thread } = p;
@@ -1334,8 +1337,10 @@ export function ThreadView(p: Props) {
   const retry = () => {
     if (retryText) {
       act((m) => stick.onSend(m));
-      // "Read the inbox" again goes the same checked way as the banner's button.
-      if (sendsInboxRequest(p.isCos, retryText)) void api().askInbox(p.orgId);
+      // A question about a note set aside and "Read the inbox" go again the way their buttons send them.
+      const held = [...entries].reverse().find((e) => e.kind === 'user')?.heldNote;
+      if (held) askHeld(held);
+      else if (sendsInboxRequest(p.isCos, retryText)) void api().askInbox(p.orgId);
       else {
         // A message that quoted another one keeps its quote (and its topic).
         const last = [...entries].reverse().find((e) => e.kind === 'user');
@@ -1422,6 +1427,16 @@ export function ThreadView(p: Props) {
   const askInbox = () => {
     act((m) => stick.onSend(m));
     return api().askInbox(p.orgId);
+  };
+  // The question about a note set aside: the draft in the box stays as it is.
+  const askHeld = (id: string) => {
+    act((m) => stick.onSend(m));
+    void api()
+      .askHeldNote(p.orgId, id)
+      .then((res) => {
+        if (!res.ok && res.reason !== 'closed') setImgError(res.reason === 'gone' ? t('cos.held.gone') : t('prereq.banner.title'));
+      })
+      .catch((e: unknown) => setImgError(ipcErrorText(e)));
   };
   const showHead = !p.isCos && (canWrite || handingOver);
   const placeholder = handingOver ? t('thread.handingOverPlaceholder') : t('thread.placeholder', { name: speaker || stripMarkdown(p.title) });
@@ -1643,7 +1658,14 @@ export function ThreadView(p: Props) {
       />
 
       <DraftComposer
-        notice={<InboxBanner key={p.orgId} notes={inbox} held={p.isCos ? thread?.inboxHeld ?? 0 : 0} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />}
+        notice={
+          <>
+            <InboxBanner key={`waiting:${p.orgId}`} notes={inbox} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />
+            {p.isCos && (
+              <HeldNotes key={`held:${p.orgId}`} orgId={p.orgId} notes={thread?.inboxHeld ?? NO_HELD} cosName={p.cosName} closed={!!p.closed} blockedReason={!canWrite || sendPaused ? t('prereq.banner.title') : undefined} inputRef={inputRef} onAsk={askHeld} />
+            )}
+          </>
+        }
           draftKey={draftKey}
           inputRef={inputRef}
           onTyped={() => setImgError('')}
