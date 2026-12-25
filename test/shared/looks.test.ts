@@ -70,12 +70,17 @@ describe('contrast and glyph colour', () => {
   });
   it('picks the higher contrast, ties to ink, and never goes below 4.13:1 on any fill', () => {
     let min = Infinity;
+    // Collected and asserted once: an expect call for each of the 140,608 colours takes seconds on a loaded computer.
+    const wrong: string[] = [];
     for (let r = 0; r < 256; r += 5) for (let g = 0; g < 256; g += 5) for (let b = 0; b < 256; b += 5) {
       const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
       const got = glyphOn(hex);
-      expect(got.contrast).toBeCloseTo(Math.max(contrastRatio(hex, INK), contrastRatio(hex, PAPER)), 9);
+      const best = Math.max(contrastRatio(hex, INK), contrastRatio(hex, PAPER));
+      // The limit of toBeCloseTo(best, 9); written so that NaN counts as wrong.
+      if (!(Math.abs(got.contrast - best) < 5e-10)) wrong.push(hex);
       min = Math.min(min, got.contrast);
     }
+    expect(wrong).toEqual([]);
     expect(min).toBeGreaterThanOrEqual(4.13);
     // a mid grey near the switch point
     expect(glyphOn('#777777').contrast).toBeGreaterThanOrEqual(4.13);

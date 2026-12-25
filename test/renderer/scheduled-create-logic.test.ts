@@ -96,7 +96,7 @@ it('has words for each thing in the way', () => {
   expect(blockedText(card({ blocked: ['noEnvironment'] }), 'Ada')).toContain(t('scheduled.refresh'));
   expect(blockedText(card({ blocked: ['listUnread'] }), 'Ada')).toBe(t('scheduled.create.listUnread'));
   expect(blockedText(card({ blocked: ['unknownAccount'] }), 'Ada')).toBe(t('scheduled.create.unknownAccount'));
-  expect(blockedText(card({ blocked: ['roleFiles'] }), 'Ada')).toBe('The rules of Ada cannot be read in this org, so the task could not follow them. Choose “Change something” to put someone else in charge, or to start it without the org.');
+  expect(blockedText(card({ blocked: ['roleFiles'] }), 'Ada')).toBe("Could not read Ada's rules in this org, so the task could not follow them. Choose “Change something” to put someone else in charge, or to start it without the org.");
 });
 
 it('names the picked connectors in the way, and the one in charge', () => {
