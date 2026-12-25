@@ -88,7 +88,11 @@ const systemLines = (o: OrgSession) => o.cos.info().entries.filter((e) => e.kind
 
 function guardOver(rigs: Rig[], choice: { value: GuardChoice }) {
   const asked: Array<{ message: string; scope: GuardScope }> = [];
-  const itemsOf = (scope: GuardScope): RunningItem[] => rigs.filter((r) => scope === 'all' || r.id === scope).flatMap((r) => r.org.runningItems(r.name));
+  let looks = 0;
+  const itemsOf = (scope: GuardScope): RunningItem[] => {
+    looks += 1;
+    return rigs.filter((r) => scope === 'all' || r.id === scope).flatMap((r) => r.org.runningItems(r.name));
+  };
   const guard: RunGuard = new RunGuard({
     items: itemsOf,
     ask: async (text, scope) => {
@@ -98,10 +102,12 @@ function guardOver(rigs: Rig[], choice: { value: GuardChoice }) {
     forceStop: (orgId, label) => rigs.find((r) => r.id === orgId)!.org.forceStop(label),
     notePending: (orgId, text) => rigs.find((r) => r.id === orgId)!.org.noteInCos(text),
     settleMs: 10,
+    // A clock before every start, so the times in the dialog always read "0 s", however slow the machine is.
+    now: () => 0,
   });
   changeHooks.length = 0;
   changeHooks.push(() => guard.changed());
-  return { guard, asked };
+  return { guard, asked, looks: () => looks };
 }
 
 describe('OrgSession running work', () => {
@@ -257,10 +263,15 @@ describe('guarded actions with a running dispatch', () => {
   });
 
   it('wait: queued with a line in the thread; runs once the dispatch has ended and the report turn is over', async () => {
-    const a = makeOrg('a', 'Acme', 'Ada', { FAKE_DELAY_MS: '250' });
+    // The report turn stays open until the test writes this file.
+    const gate = path.join(root, 'report-gate');
+    const a = makeOrg('a', 'Acme', 'Ada', { FAKE_GATE: gate });
     startBackground(a.org, 'tu1', 'Fix app issues');
-    const { guard, asked } = guardOver([a], { value: 'wait' });
-    const fn = vi.fn();
+    const { guard, asked, looks } = guardOver([a], { value: 'wait' });
+    const busyWhenRun: boolean[] = [];
+    const fn = vi.fn(() => {
+      busyWhenRun.push(a.org.cos.busy);
+    });
     expect(await guard.run('a', 'Update', fn)).toBe('queued');
     expect(asked[0].message).toBe('Max is still working on: Fix app issues (0 s)');
     expect(systemLines(a.org)).toEqual(['Update will run when this work has finished.']);
@@ -268,11 +279,14 @@ describe('guarded actions with a running dispatch', () => {
     a.org.send('cos', 'report');
     await waitFor(() => a.org.cos.busy);
     endBackground(a.org, 'tu1');
-    await new Promise((r) => setTimeout(r, 100));
+    const before = looks();
+    await waitFor(() => looks() > before); // the guard has looked again, with the dispatch gone
     expect(fn).not.toHaveBeenCalled();
-    await waitFor(() => !a.org.cos.busy);
+    expect(guard.pending()).toEqual([{ scope: 'a', label: 'Update' }]);
+    fs.writeFileSync(gate, '');
     await waitFor(() => fn.mock.calls.length > 0);
     expect(fn).toHaveBeenCalledTimes(1);
+    expect(busyWhenRun).toEqual([false]);
   });
 
   it('wait cannot hang: a report that never comes is given up, then the action runs', async () => {
