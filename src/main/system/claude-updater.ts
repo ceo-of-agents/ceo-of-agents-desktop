@@ -3,6 +3,7 @@
 import os from 'node:os';
 import { SUPPORTED_CLAUDE } from '../config';
 import { updateCommandFor, type ClaudeUpdateChannel, type UpdateCommand } from '../../shared/claude-update';
+import { checkAgainVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 import type { ClaudeStatus, ClaudeUpdateResult, ClaudeUpdateState, ClaudeUpdateStatus } from '../../shared/types';
 import type { LatestQuery, LatestResult } from './claude-latest';
@@ -188,7 +189,7 @@ export class ClaudeUpdater {
 
   private async runUpdate(): Promise<ClaudeUpdateResult> {
     const first = this.d.claude();
-    if (!first?.found || !first.path) return { ok: false, error: t('claude.missing') };
+    if (!first?.found || !first.path) return { ok: false, error: t('claude.missing', checkAgainVars()) };
     if (!this.commandFor(first).native) return { ok: false, error: t('claude.update.notNative') };
     this.generation++;
     this.set({ state: 'updating', checking: false, error: null, detail: undefined });
@@ -233,7 +234,7 @@ export class ClaudeUpdater {
   }
 
   private refusal(state: ClaudeUpdateState, latest: string | null): string {
-    if (state === 'unknown') return t('claude.unreadable');
+    if (state === 'unknown') return t('claude.unreadable', checkAgainVars());
     return t(state === 'upToDate' ? 'claudeUpdate.upToDate' : state === 'disabled' ? 'claudeUpdate.disabled' : state === 'unsupported' ? 'claudeUpdate.unsupported' : state === 'limited' ? 'claudeUpdate.limited' : 'claudeUpdate.checkFailed', { latest: latest ?? '' });
   }
 }

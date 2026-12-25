@@ -3,6 +3,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { SignInState } from '../../shared/types';
 import { childEnv, run, spawnProcess, type Runner, type Spawner } from './exec';
 import { checkSignedIn } from './prereqs';
+import { signInErrorVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 
 export interface SignInOptions {
@@ -49,7 +50,7 @@ export class SignInFlow extends EventEmitter {
     try {
       child = spawner(claudePath, ['auth', 'login'], { stdio: ['ignore', 'pipe', 'pipe'], env: this.opts.env ?? childEnv() });
     } catch {
-      this.finish(id, t('signin.err.start'));
+      this.finish(id, t('signin.err.start', signInErrorVars()));
       return;
     }
     this.child = child;
@@ -61,11 +62,11 @@ export class SignInFlow extends EventEmitter {
     child.stdout?.on('data', onData);
     child.stderr?.on('data', onData);
     child.on('error', () => {
-      if (id === this.runId && this.state.running) this.finish(id, t('signin.err.start'));
+      if (id === this.runId && this.state.running) this.finish(id, t('signin.err.start', signInErrorVars()));
     });
     child.on('exit', () => {
       if (id !== this.runId || !this.state.running) return;
-      this.grace = setTimeout(() => this.finish(id, t('signin.err.notFinished')), this.opts.exitGraceMs ?? 30000);
+      this.grace = setTimeout(() => this.finish(id, t('signin.err.notFinished', signInErrorVars())), this.opts.exitGraceMs ?? 30000);
     });
 
     const check = async (): Promise<void> => {
@@ -79,7 +80,7 @@ export class SignInFlow extends EventEmitter {
       }
     };
     this.poll = setInterval(() => void check(), this.opts.pollMs ?? 3000);
-    this.deadline = setTimeout(() => this.finish(id, t('signin.err.timeout')), this.opts.timeoutMs ?? 600000);
+    this.deadline = setTimeout(() => this.finish(id, t('signin.err.timeout', signInErrorVars())), this.opts.timeoutMs ?? 600000);
   }
 
   cancel(): void {

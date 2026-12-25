@@ -3,8 +3,11 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PrereqBanner } from '../../src/renderer/PrereqBanner';
 import { Prereqs } from '../../src/renderer/Prereqs';
+import { pluginRetryVars } from '../../src/renderer/requirements-logic';
 import { TopBar } from '../../src/renderer/TopBar';
+import { pluginErrorVars, signInErrorVars } from '../../src/shared/button-labels';
 import { t } from '../../src/shared/strings';
 import type { PluginActionState, PluginStatus, PrereqStatus, SignInState } from '../../src/shared/types';
 
@@ -45,41 +48,73 @@ const render = async (el: ReactElement) => {
 
 /** Every button the text says to click is on screen. */
 const expectNamedButtons = (text: string) => {
-  const names = [...text.matchAll(/click ([A-Z][a-z]+(?: [a-z]+)*)/g)].map((m) => m[1]);
-  expect(names.length).toBeGreaterThan(0);
-  const shown = [...document.querySelectorAll('button, summary')].map((b) => b.textContent);
-  for (const name of names) expect(shown).toContain(name);
+  expect(text).not.toMatch(/\{\w+\}/);
+  const after = text.split(/\b[Cc]lick /).slice(1);
+  expect(after.length).toBeGreaterThan(0);
+  const shown = [...document.querySelectorAll('button, summary')].map((b) => b.textContent ?? '').filter(Boolean);
+  for (const rest of after) expect(shown.some((name) => rest.startsWith(name) && !/^\w/.test(rest.slice(name.length))), `a button for "${rest}"`).toBe(true);
 };
 const shows = (text: string) => expect(document.body.textContent).toContain(text);
 
 describe('a text that names a button names one of its own place', () => {
   it.each(['plugin.err.addSource.topBar', 'plugin.err.install.topBar'] as const)('top bar: %s', async (key) => {
+    const text = t(key, pluginErrorVars('topBar'));
     await render(
-      <TopBar orgId="A" name="ACME" health={null} plugin={plugin({})} appUpdate={null} claudeUpdate={null} pluginAction={failed(t(key))} usage={null} cosName="Ada" onRetryPlugin={noop}
+      <TopBar orgId="A" name="ACME" health={null} plugin={plugin({})} appUpdate={null} claudeUpdate={null} pluginAction={failed(text)} usage={null} cosName="Ada" onRetryPlugin={noop}
         panelHidden={false} waitingCount={0} onTogglePanel={noop} onAskFix={noop} askFixPending={false} chartOpen={false} onToggleChart={noop} />,
     );
     const fold = document.querySelector('details')!;
     await act(async () => fold.querySelector('summary')!.click());
     expect(fold.open).toBe(true);
-    expect(fold.textContent).toContain(t(key));
-    expectNamedButtons(t(key));
+    expect(fold.textContent).toContain(text);
+    expectNamedButtons(text);
   });
 
   it.each(['plugin.err.addSource', 'plugin.err.install'] as const)('setup screen: %s', async (key) => {
-    await render(<Prereqs orgId="A" prereq={prereq()} signIn={idle} pluginAction={failed(t(key))} onRecheck={noop} />);
-    shows(t(key));
-    expectNamedButtons(t(key));
+    const text = t(key, pluginErrorVars('setup'));
+    await render(<Prereqs orgId="A" prereq={prereq()} signIn={idle} pluginAction={failed(text)} onRecheck={noop} />);
+    shows(text);
+    expectNamedButtons(text);
   });
 
   it('setup screen, wizard: no connection', async () => {
     await render(<Prereqs orgId={null} prereq={prereq({ plugin: null })} signIn={idle} pluginAction={null} pluginReady={{ ok: false, error: 'offline', code: 'offline' }} onRecheck={noop} onRetry={noop} />);
-    shows(t('req.plugin.offline'));
-    expectNamedButtons(t('req.plugin.offline'));
+    const text = t('req.plugin.offline', pluginRetryVars());
+    shows(text);
+    expectNamedButtons(text);
   });
 
-  it('setup screen: the sign-in did not start', async () => {
-    await render(<Prereqs orgId="A" prereq={prereq({ signedIn: false })} signIn={{ ...idle, error: t('signin.err.start') }} pluginAction={null} onRecheck={noop} />);
-    shows(t('signin.err.start'));
-    expectNamedButtons(t('signin.err.start'));
+  it.each(['signin.err.start', 'signin.err.notFinished', 'signin.err.timeout'] as const)('setup screen: %s', async (key) => {
+    const text = t(key, signInErrorVars());
+    await render(<Prereqs orgId="A" prereq={prereq({ signedIn: false })} signIn={{ ...idle, error: text }} pluginAction={null} onRecheck={noop} />);
+    shows(text);
+    expectNamedButtons(text);
+    // The sign-in row names the button by the label it has after the failure.
+    shows(t('req.signin.no', { signIn: t('prereq.signIn.again') }));
+  });
+
+  it('setup screen: the missing add-on names Install, and Try again after a failed install', async () => {
+    const screen = (action: PluginActionState | null) => <Prereqs orgId="A" prereq={prereq()} signIn={idle} pluginAction={action} onRecheck={noop} />;
+    await render(screen(null));
+    const before = t('prereq.plugin.missing', { install: t('prereq.plugin.install') });
+    shows(before);
+    expectNamedButtons(before);
+    await render(screen(failed('boom')));
+    const after = t('prereq.plugin.missing', { install: t('prereq.plugin.tryAgain') });
+    shows(after);
+    expectNamedButtons(after);
+  });
+
+  it('banner: a failed install leaves its button, and the text, at Install', async () => {
+    await render(<PrereqBanner orgId="A" prereq={prereq()} signIn={idle} pluginAction={failed('boom')} onRecheck={noop} />);
+    const text = t('prereq.plugin.missing', { install: t('prereq.plugin.install') });
+    shows(text);
+    expectNamedButtons(text);
+  });
+
+  it('banner: no sign-in button while the sign-in runs, so none is named', async () => {
+    await render(<PrereqBanner orgId="A" prereq={prereq({ signedIn: false })} signIn={{ ...idle, running: true }} pluginAction={null} onRecheck={noop} />);
+    shows(t('req.signin.no.noButton'));
+    expect(document.body.textContent).not.toContain(t('req.signin.no', { signIn: t('prereq.signIn') }));
   });
 });

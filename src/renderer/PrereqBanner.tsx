@@ -7,7 +7,7 @@ import { commandBox, Details, OpenLinks } from './command-box';
 import { gitFixCommand } from './git-fix';
 import { prereqChecks } from './logic';
 import { isWindows } from './platform';
-import { requirementRows } from './requirements-logic';
+import { requirementRows, signInKey } from './requirements-logic';
 
 interface Props {
   orgId: string;
@@ -42,7 +42,7 @@ export function PrereqBanner({ orgId, prereq, signIn, pluginAction, updateRunnin
       return { ...check, actionLabel: t('req.claude.updateForMe'), actionLoadingLabel: t('req.claude.updating'), actionLoading: update.updating || updateRunning, onAction: update.run };
     }
     if (r.id === 'signin' && !signIn.running) {
-      return { ...check, actionLabel: t(signIn.error ? 'prereq.signIn.again' : 'prereq.signIn'), onAction: () => void api().signIn() };
+      return { ...check, actionLabel: t(signInKey(signIn)), onAction: () => void api().signIn() };
     }
     if (r.id === 'plugin' && prereq.plugin && prereq.plugin.state !== 'ok') {
       return {

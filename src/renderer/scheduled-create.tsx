@@ -384,7 +384,7 @@ function Entry(p: EntryProps) {
               p.onOpen(outcome.open!);
             }}
           >
-            {t('scheduled.openInSection')}
+            {t('scheduled.openInSection', { section: t('scheduled.title') })}
           </LinkButton>
         </SystemLine>
       )}

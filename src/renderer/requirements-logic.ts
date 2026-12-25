@@ -1,7 +1,9 @@
 // The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
 // Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
+import { checkAgainVars } from '../shared/button-labels';
 import { claudeFit, rangeMinimum, updateCommandFor, type UpdateCommand } from '../shared/claude-update';
 import type { SetupDataErrorCode } from '../shared/setup';
+import { t } from '../shared/strings';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import type { PrereqId } from './logic';
 import { prereqMark, type PrereqMark } from './panel-logic';
@@ -32,7 +34,15 @@ export interface RequirementInput {
   windows: boolean;
   /** Set when no org is open. `null`: still being read. Absent: the plugin status of an open org is used. */
   pluginReady?: PluginReady | null;
+  /** The label key of the screen's install button, when it is not "Install". */
+  installKey?: string;
 }
+
+/** The sign-in button's label key: after a failure it reads as a retry. */
+export const signInKey = (signIn: SignInState): string => (signIn.error ? 'prereq.signIn.again' : 'prereq.signIn');
+
+/** The label of the "Try again" a failed add-on row of the wizard offers. */
+export const pluginRetryVars = () => ({ retry: t('prereq.plugin.tryAgain') });
 
 export interface Requirement {
   id: RequirementId;
@@ -77,25 +87,26 @@ export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
 function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update' | 'canRun'> {
   const { claude } = p;
   const link = { url: CLAUDE_INSTALL_URL, labelKey: 'req.claude.link' };
+  const check = checkAgainVars();
   const fit = claudeFit(claude);
-  if (fit === 'missing') return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: {}, link };
+  if (fit === 'missing') return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: { ...check, guide: t(link.labelKey) }, link };
   // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
-  if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?' }, link: null };
+  if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?', ...check }, link: null };
   const updateLink = { url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' };
   const update = updateCommandFor(claude.path, claude.realPath);
-  if (fit === 'unreadable') return { textKey: 'claude.unreadable', textVars: {}, link: updateLink, update };
-  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' }, link: updateLink, update, canRun: update.native };
+  if (fit === 'unreadable') return { textKey: 'claude.unreadable', textVars: check, link: updateLink, update };
+  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?', ...check }, link: updateLink, update, canRun: update.native };
   return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' }, link: null };
 }
 
 function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
   const { git } = p;
-  if (git.cause === 'license') return { textKey: 'req.git.license', textVars: {}, link: null };
-  if (git.cause === 'failed') return git.detail ? { textKey: 'req.git.failed', textVars: { detail: git.detail }, link: null } : { textKey: 'req.git.failed.noDetail', textVars: {}, link: null };
+  if (git.cause === 'license') return { textKey: 'req.git.license', textVars: checkAgainVars(), link: null };
+  if (git.cause === 'failed') return git.detail ? { textKey: 'req.git.failed', textVars: { detail: git.detail, ...checkAgainVars() }, link: null } : { textKey: 'req.git.failed.noDetail', textVars: checkAgainVars(), link: null };
   if (git.found && !git.devToolsMissing) return { textKey: 'prereq.git.ok', textVars: { version: git.version ?? '?' }, link: null };
-  if (git.gitForWindowsMissing || (windows && !git.found)) return { textKey: 'req.git.missing.windows', textVars: {}, link: { url: GIT_WINDOWS_URL, labelKey: 'req.git.link' } };
-  if (git.devToolsMissing) return { textKey: 'git.devToolsMissing', textVars: {}, link: null };
-  return { textKey: 'req.git.missing', textVars: {}, link: null };
+  if (git.gitForWindowsMissing || (windows && !git.found)) return { textKey: 'req.git.missing.windows', textVars: { ...checkAgainVars(), download: t('req.git.link') }, link: { url: GIT_WINDOWS_URL, labelKey: 'req.git.link' } };
+  if (git.devToolsMissing) return { textKey: 'git.devToolsMissing', textVars: checkAgainVars(), link: null };
+  return { textKey: 'req.git.missing', textVars: checkAgainVars(), link: null };
 }
 
 function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude' | 'retry' | 'detail' | 'download'> {
@@ -110,8 +121,8 @@ function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars
     const code = i.pluginReady.code;
     const textKey = pluginFailedKey(code);
     // No connection: nothing to copy and nothing to download, only Try again once it is back.
-    if (code === 'offline') return { textKey, textVars: {}, mark: 'failed', retry: true, detail: null };
-    return { textKey, textVars: {}, mark: 'failed', retry: true, detail: i.pluginReady.error || null, ...(code === 'installFailed' || code === 'missing' ? { download: true } : {}) };
+    if (code === 'offline') return { textKey, textVars: pluginRetryVars(), mark: 'failed', retry: true, detail: null };
+    return { textKey, textVars: pluginRetryVars(), mark: 'failed', retry: true, detail: i.pluginReady.error || null, ...(code === 'installFailed' || code === 'missing' ? { download: true } : {}) };
   }
   const mark = prereqMark('plugin', p, i.signIn, pluginAction, i.rechecking);
   const plugin = p.plugin;
@@ -126,7 +137,7 @@ function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars
         : plugin.state === 'enabled-not-installed'
           ? 'prereq.plugin.enabledNotInstalled'
           : 'prereq.plugin.unknown';
-  return { textKey, textVars: {}, mark, ...(mark === 'waiting' && claudeFit(p.claude) !== 'ok' ? { waitsOnClaude: true } : {}) };
+  return { textKey, textVars: textKey === 'prereq.plugin.missing' ? { install: t(i.installKey ?? 'prereq.plugin.install') } : {}, mark, ...(mark === 'waiting' && claudeFit(p.claude) !== 'ok' ? { waitsOnClaude: true } : {}) };
 }
 
 /** The rows of the requirements screen, in the order the person meets them. GitHub is last and optional. */
@@ -141,8 +152,9 @@ export function requirementRows(i: RequirementInput): Requirement[] {
       optional: false,
       mark: mark('signin'),
       purposeKey: 'req.signin.purpose',
-      textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? 'req.signin.no' : claudeFit(i.prereq.claude) === 'missing' ? 'prereq.signedIn.unknown' : 'req.signin.unknownUpdate',
-      textVars: {},
+      // While a sign-in runs there is no sign-in button to name.
+      textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? (i.signIn.running ? 'req.signin.no.noButton' : 'req.signin.no') : claudeFit(i.prereq.claude) === 'missing' ? 'prereq.signedIn.unknown' : 'req.signin.unknownUpdate',
+      textVars: { signIn: t(signInKey(i.signIn)) },
       link: null,
       ...(mark('signin') === 'waiting' && claudeFit(i.prereq.claude) !== 'ok' ? { waitsOnClaude: true } : {}),
     },

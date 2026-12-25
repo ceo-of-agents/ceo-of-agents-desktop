@@ -8,7 +8,7 @@
 6. Commit messages: `<type>: short message`. Open a PR to `main` that says what and why, with a short demo script.
 
 ## Add a string
-1. Add the key and its English text to `src/shared/strings/en.json` (`area.name`; a plural is `<key>.one` and `<key>.many`; `{name}` marks a value filled in at run time).
+1. Add the key and its English text to `src/shared/strings/en.json` (`area.name`; a plural is `<key>.one` and `<key>.many`; `{name}` marks a value filled in at run time). A text that names a button takes the label as such a value, never written by hand.
 2. Use it as `t('area.name', { name })` or `tn('area.name', count)`. Never write interface text inline in JSX or in a dialog.
 3. Dates, times and numbers go through `src/shared/format.ts`. Text written by agents or read from an org's files is shown as it is, never through `t()`.
 4. Run `npm run check`: it fails on inline text and on a key that is missing.
