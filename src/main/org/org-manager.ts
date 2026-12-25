@@ -198,6 +198,7 @@ export class OrgManager {
       broker: d.broker,
       serverScript: d.serverScript,
       nodePath: d.nodePath,
+      log: d.log,
       claudePath: () => this.claudeBinary(),
       model: () => DEV.model,
       hqPaths: () => this.registry.list().map((e) => e.path),

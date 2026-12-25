@@ -9,7 +9,7 @@ import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
 import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { useDsAvatars, type AvatarSubject } from './ds-avatar';
-import { whatGroups } from './scheduled-detail-logic';
+import { ownerRulesNote, whatGroups } from './scheduled-detail-logic';
 import { nameOf } from './scheduled-logic';
 
 /** Why a task was not added. */
@@ -197,6 +197,8 @@ function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, on
           label: t('scheduled.plan.owner'),
           name: nameFor(owner),
           avatar: avatars[owner],
+          // What was read is added as it is: no rules are put into it.
+          note: owner === COS_ROLE ? undefined : ownerRulesNote('asIs', nameFor(owner)),
           select: { value: owner, options: owners.map((id) => ({ value: id, label: nameFor(id) })), onChange: onOwner },
         }}
         groups={groups}

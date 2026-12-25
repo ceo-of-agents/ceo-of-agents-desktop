@@ -407,6 +407,19 @@ describe('the add card', () => {
     expect(plan()).not.toBeNull();
   });
 
+  it('says of a department in charge that its rules are not added, and nothing of the chief of staff', async () => {
+    await mount();
+    await assign();
+    const note = () => plan()!.textContent!.includes('Its instructions stay as they are');
+    expect(note()).toBe(false);
+    const select = q<HTMLSelectElement>('.ds-schedule-plan select')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, dep2.id);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(plan()!.textContent).toContain(`The app does not add ${dep2.displayName}'s rules to this task's instructions.`);
+  });
+
   it('sends exactly the id, the token and the owner, once for a double click', async () => {
     const writing = later<ScheduledWriteResult>();
     add.mockReturnValue(writing.promise);

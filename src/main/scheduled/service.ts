@@ -53,7 +53,7 @@ import { compare, tokenOf } from './compare';
 import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
 import { createTask, planTask, settleCreations, type CreateHost, type Plan, type Plans, type Settled } from './create';
 import { creationsFile, lateOf, putCreation, readCreations } from './creations-store';
-import { whatOf } from './plan';
+import { ownerRulesOf, whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
 import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
@@ -190,9 +190,9 @@ const failure = (error: AddError): { ok: false; error: AddError } => ({ ok: fals
 type OnOrgRepo = 'none' | 'unread' | 'refused' | 'chosen' | 'notChosen';
 
 /** What a plan's trial is of; null for a plan that is never sent. */
-function trialOf({ body, mark, scope, input }: Plan): { subject: TrialSubject; shared: boolean } | null {
+function trialOf({ body, mark, scope, role, input }: Plan): { subject: TrialSubject; shared: boolean } | null {
   if (!body || mark === undefined) return null;
-  return { subject: { instructions: body.job_config.ccr.events[0].data.message.content, scope, account: mark }, shared: writesShared(input) };
+  return { subject: { instructions: body.job_config.ccr.events[0].data.message.content, scope, account: mark, ...(role ? { role } : {}) }, shared: writesShared(input) };
 }
 
 /** A trial that was not run, and why. */
@@ -291,7 +291,7 @@ export class ScheduledTasks {
     if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' || call.action === 'create' ? { unsent: true as const } : {}) });
     const model = call.action === 'create' ? SCHEDULED_CREATE_MODEL : SCHEDULED_DEFAULT_MODEL;
     return runScheduledCall(
-      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
+      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, log: d.log, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
       call,
     );
   }
@@ -1159,6 +1159,7 @@ export class ScheduledTasks {
         stated,
         ...(approvedText === undefined ? {} : { instructions: approvedText }),
         ...(what && what.length <= MAX_PLAN_WHAT ? { what } : {}),
+        ...(approvedText !== undefined && org?.departments.some((d) => d.id === ref.owner) ? { ownerRules: ownerRulesOf(approvedText) } : {}),
         matches,
         ...(change ? { change: { token, ...change } } : {}),
       },
@@ -1673,7 +1674,7 @@ export class ScheduledTasks {
     const claudePath = d.claudePath();
     const outcome: TrialOutcome = claudePath
       ? await runTrial(
-          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), claudePath, ...d.trial },
+          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), log: d.log, claudePath, ...d.trial },
           { subject, model: d.model() || plan.body?.job_config.ccr.session_context.model || TRIAL_DEFAULT_MODEL, hq: d.org(orgId)?.hq ?? null },
           trying.abort.signal,
         )

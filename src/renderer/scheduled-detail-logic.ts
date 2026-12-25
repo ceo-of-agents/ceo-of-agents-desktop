@@ -2,7 +2,7 @@
 // What is set on Claude is said only when it was read back; what the task is asked to do comes from the org's record.
 import { formatDate, formatDayMonthTime, formatTime, localTimeZone } from '../shared/format';
 import type { ScheduledChange, ScheduledRun, ScheduledTaskView } from '../shared/scheduled';
-import { REMOVED_TOOLS, type ScheduledPlanCard } from '../shared/scheduled-plan';
+import { REMOVED_TOOLS, type ScheduledOwnerRules, type ScheduledPlanCard } from '../shared/scheduled-plan';
 import { connectorStateText } from './scheduled-create-logic';
 import { LATE_MS, outcomeOf } from '../shared/scheduled-rules';
 import { frequencyOf, parseCron, planned, recordWhen, sameDay, time, timeless } from '../shared/scheduled-when';
@@ -126,6 +126,9 @@ export function reportSections(report: RunReport, now: Date, locale: string = in
 }
 
 // ---------- what it does ----------
+
+/** What is said under the one in charge about that department's rules; nothing when there is nothing to say. */
+export const ownerRulesNote = (rules: ScheduledOwnerRules | undefined, owner: string): string | undefined => (rules === undefined ? undefined : t(`scheduled.owner.${rules}`, { owner }));
 
 export interface Row {
   id: string;

@@ -9,7 +9,7 @@ import type { OrgId } from '../shared/types';
 import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
 import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
-import { approvedText, changeRows, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
+import { approvedText, changeRows, ownerRulesNote, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
 import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
 import { useEscapeBack } from './use-escape-back';
@@ -226,6 +226,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         name={nameOf(task)}
         owner={{ name: owner, ...(avatar ? { avatar } : {}) }}
         ownerLine={t('scheduled.detail.owner', { owner })}
+        ownerNote={ownerRulesNote(detail?.ownerRules, owner)}
         frequency={whenLabel(task, now, locale) ?? task.when ?? ''}
         nextRun={next}
         // The same id for Pause and Resume: the button stays, and so does focus on it.
