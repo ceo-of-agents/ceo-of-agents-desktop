@@ -683,12 +683,12 @@ export class OrgManager {
       let res: { ok: boolean; error: string | null; detail?: string | null };
       this.d.emit({ type: 'plugin-action', orgId, state: { running: true, action: 'install', error: null, background: true } });
       try {
-        res = await installPlugin(claude, e.path);
+        res = await installPlugin(claude, e.path, undefined, undefined, 'topBar');
       } catch (err) {
         res = { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
       this.installing.delete(orgId);
-      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install')), ...(res.detail ? { detail: res.detail } : {}), background: true } });
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install.topBar')), ...(res.detail ? { detail: res.detail } : {}), background: true } });
       if (res.ok) {
         this.installedByApp.add(orgId);
         invalidatePluginList(e.path);
@@ -708,7 +708,9 @@ export class OrgManager {
   }
 
   async installPlugin(orgId: OrgId): Promise<void> {
-    await this.pluginAction(orgId, 'install', (claude, hq) => installPlugin(claude, hq));
+    // With the bundled copy in use, the top bar's Retry started this and shows the failure.
+    const shownIn = this.rt.get(orgId)?.plugin?.source === 'bundled' ? 'topBar' : 'setup';
+    await this.pluginAction(orgId, 'install', (claude, hq) => installPlugin(claude, hq, undefined, undefined, shownIn));
   }
 
   /** The one Update button: plugin (when behind), restart, then the chief of staff applies the hq migrations. One run per org at a time. */
