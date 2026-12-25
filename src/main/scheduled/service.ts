@@ -291,7 +291,7 @@ export class ScheduledTasks {
     if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' || call.action === 'create' ? { unsent: true as const } : {}) });
     const model = call.action === 'create' ? SCHEDULED_CREATE_MODEL : SCHEDULED_DEFAULT_MODEL;
     return runScheduledCall(
-      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
+      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, log: d.log, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
       call,
     );
   }
@@ -1673,7 +1673,7 @@ export class ScheduledTasks {
     const claudePath = d.claudePath();
     const outcome: TrialOutcome = claudePath
       ? await runTrial(
-          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), claudePath, ...d.trial },
+          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), log: d.log, claudePath, ...d.trial },
           { subject, model: d.model() || plan.body?.job_config.ccr.session_context.model || TRIAL_DEFAULT_MODEL, hq: d.org(orgId)?.hq ?? null },
           trying.abort.signal,
         )
