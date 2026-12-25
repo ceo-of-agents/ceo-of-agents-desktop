@@ -216,7 +216,7 @@ describe('the list', () => {
     await openSection();
     await showOthers();
     await click(button(`Assign ${NAME}`));
-    expect(button(`Assign ${NAME}`).textContent).toBe('Reading');
+    expect(button(`Reading, ${NAME}`).textContent).toBe('Reading');
     await click(button('Assign Task with no name'));
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith('o1', { id: 'o' });

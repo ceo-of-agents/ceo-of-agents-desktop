@@ -11,6 +11,7 @@
 import type {
   AddError,
   OrgTaskRef,
+  ScheduledActionError,
   ScheduledActionResult,
   ScheduledAddRead,
   ScheduledAddSource,
@@ -231,6 +232,8 @@ export class ScheduledTasks {
   private readonly reasons = new Map<string, ScheduledFailure | null>();
   /** One addition at a time for the whole app: two orgs never take the same task. */
   private adding: Promise<unknown> = Promise.resolve();
+  /** Tasks of no org deleted here: not shown among the others while off. In memory, of the account signed in. */
+  private readonly removed = new Set<string>();
   private readonly sections = new Map<string, Promise<ScheduledViewData>>();
   private readonly openings = new Map<string, Promise<void>>();
   /** Per org: the actions of tasks whose file could not be written. */
@@ -307,6 +310,7 @@ export class ScheduledTasks {
     for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
     this.unreadLogs.clear();
     this.looked.clear();
+    this.removed.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -1045,8 +1049,16 @@ export class ScheduledTasks {
         // One taken off the list is not another task while it stays off.
         if (refs.has(task.id) || (isHidden(context.actions.get(task.id)) && task.enabled !== true)) continue;
         const org = claimed.get(task.id);
-        if (org === undefined) others.push(factsOf(task));
-        else otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
+        if (org !== undefined) {
+          otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
+          continue;
+        }
+        // Deleted as one of no org: back once a listing shows it on.
+        if (this.removed.has(task.id)) {
+          if (task.enabled !== true) continue;
+          this.removed.delete(task.id);
+        }
+        others.push(factsOf(task));
       }
     }
     return {
@@ -1368,6 +1380,28 @@ export class ScheduledTasks {
     return this.act(orgId, (h) => actions.remove(h, orgId, id));
   }
 
+  /** Delete of a task of no org. In line with the additions: no org takes it meanwhile. */
+  removeOther(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
+    const work = () =>
+      this.act(orgId, async (h) => {
+        const result = await actions.removeOther(h, orgId, id);
+        if (result.ok) this.removed.add(id);
+        return result;
+      });
+    const next = this.adding.then(work, work);
+    this.adding = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Why the task cannot be deleted as one of no org. Only a task the user was shown can be. */
+  private notOther(orgId: string, id: string): ScheduledActionError | null {
+    if (this.context(orgId).refs.has(id) || this.claimed(orgId).has(id)) return 'inOrg';
+    if ([orgId, ...this.deps.orgs()].some((o) => !this.context(o).whole)) return 'orgsUnread';
+    const listed = isTaskId(id) ? this.listing?.tasks.get(id) : undefined;
+    if (!listed) return 'readFailed';
+    return byClaude(listed) ? 'builtIn' : null;
+  }
+
   dismissEnded(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
     return this.act(orgId, (h) => actions.dismissEnded(h, orgId, id));
   }
@@ -1423,6 +1457,11 @@ export class ScheduledTasks {
       },
       unread: (o, id) => void this.failed.set(o, (this.failed.get(o) ?? new Set<string>()).add(id)),
       prune: (o, email) => this.load(o, this.context(o), email).save(),
+      notOther: (o, id) => this.notOther(o, id),
+      seen: (id, { task, reason }) => {
+        if (task) this.listing?.tasks.set(id, summaryOf(task));
+        else if (reason === 'notFound') this.listing?.tasks.delete(id);
+      },
     };
   }
 

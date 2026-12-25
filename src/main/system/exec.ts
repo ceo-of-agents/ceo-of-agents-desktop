@@ -111,7 +111,11 @@ export const run: Runner = (cmd, args, opts = {}) =>
         resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), error });
       },
     );
-    if (opts.input !== undefined) child.stdin?.end(opts.input);
+    if (opts.input !== undefined) {
+      // A child that ends without reading a large input breaks the pipe (EPIPE): the callback above already has the outcome.
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(opts.input);
+    }
   });
 
 export type Spawner = (cmd: string, args: string[], opts: SpawnOptions) => ChildProcess;

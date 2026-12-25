@@ -884,7 +884,7 @@ describe('the problem in the detail', () => {
 describe('a task deleted from a problem card', () => {
   it('has its banner at the top of the list, which takes no focus, and is closed once', async () => {
     const closed = vi.fn();
-    await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} deletedByCard="Numbers" onDeletedByCardClose={closed} />));
+    await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} deletedByCard={{ id: 'a', name: 'Numbers' }} onDeletedByCardClose={closed} />));
     await settle();
     expect(banners().join()).toContain('Numbers is off and no longer in this list.');
     expect(document.activeElement).toBe(q('.ds-scheduled h1, .ds-scheduled h2'));
@@ -1068,5 +1068,154 @@ describe('an action started from the row menu', () => {
     await act(async () => root.render(<ScheduledView key="o2" orgId="o2" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
     await settle();
     idle();
+  });
+});
+
+describe('the tasks of no org', () => {
+  const OTHER_BODY = 'This task is not part of this org. It will be switched off on Claude. A copy and its past runs stay on Claude until they are deleted there, so it can show here again, switched off. What it already changed stays.';
+  const OTHER_GONE = 'Press is off. It was not part of this org. A copy and its past runs stay on Claude until they are deleted there.';
+  const PAGE = 'https://claude.ai/code/routines/trig_press';
+  const deleteOtherScheduledTask = vi.fn<One>();
+  const readScheduledForAdd = vi.fn<(orgId: string, input: { id: string }) => Promise<unknown>>();
+  let others: NonNullable<ScheduledViewData['others']>;
+  let recordUnread: boolean;
+  const listed = (): ScheduledViewData => ({ ...data(), others, canAdd: !recordUnread, recordUnread });
+  const gone = (id: string) => void (others = others.filter((x) => x.id !== id));
+
+  beforeEach(() => {
+    others = [
+      { id: 'trig_press', name: 'Press', cron: '30 7 * * *', enabled: true, lastRun: { startedAt: at(9, 7), status: 'succeeded' } },
+      { id: 'trig_radio', name: 'Radio', cron: '0 8 * * *', enabled: true },
+      { id: 'trig_sys', name: 'Zed', kind: 'built_in', cron: '0 18 * * *', enabled: true },
+    ];
+    recordUnread = false;
+    list = [];
+    deleteOtherScheduledTask.mockReset();
+    deleteOtherScheduledTask.mockImplementation(async (_o, { id }) => (gone(id), ok()));
+    readScheduledForAdd.mockReset();
+    getScheduledStored.mockImplementation(async () => listed());
+    Object.assign((window as unknown as { coa: object }).coa, { getScheduled: async () => listed(), deleteOtherScheduledTask, readScheduledForAdd });
+  });
+  afterEach(() => void getScheduledStored.mockImplementation(async () => data()));
+
+  const assignOf = (name: string) => rowNamed(name).querySelector<HTMLButtonElement>('.ds-scheduled-row__actions > .ds-button')!;
+  const state = (name: string) => ['aria-busy', 'aria-disabled', 'disabled'].map((a) => assignOf(name).getAttribute(a));
+
+  it('Assign is busy while the task is read, the others wait, and focus stays after a failure', async () => {
+    let answer!: (r: unknown) => void;
+    readScheduledForAdd.mockImplementation(() => new Promise((r) => (answer = r)));
+    await open();
+    const button = assignOf('Press');
+    button.focus();
+    await click(button);
+    expect(assignOf('Press')).toBe(button);
+    expect([button.textContent, button.getAttribute('aria-label')]).toEqual(['Reading', 'Reading, Press']);
+    expect(state('Press')).toEqual(['true', 'true', null]);
+    expect(state('Radio')).toEqual([null, 'true', null]);
+    expect(rowNamed('Press').querySelector('.ds-status-mark')!.textContent).toContain('Asking Claude');
+    expect(rowNamed('Press').textContent).not.toContain('Last run');
+    await click(button);
+    await click(assignOf('Radio'));
+    expect(readScheduledForAdd.mock.calls).toEqual([['o1', { id: 'trig_press' }]]);
+    await act(async () => answer({ kind: 'failed', reason: 'other' }));
+    await settle();
+    expect(assignOf('Press')).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect([button.textContent, button.getAttribute('aria-label')]).toEqual(['Assign', 'Assign Press']);
+    for (const name of ['Press', 'Radio']) expect(state(name)).toEqual([null, null, null]);
+    expect(rowNamed('Press').textContent).toContain('Last run');
+  });
+
+  it('offers Delete, but not on Claude’s own nor with a record that was not read', async () => {
+    await open();
+    expect(await menuOf('Press')).toEqual(['Delete', 'Open on Claude']);
+    await press('Escape');
+    expect(rowNamed('Zed').querySelector('button[aria-label="More actions"]')).toBeNull();
+    recordUnread = true;
+    await act(async () => root.render(<ScheduledView key="again" orgId="o2" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+    await settle();
+    // With no task of its own, the group is open.
+    expect(await menuOf('Press')).toEqual(['Open on Claude']);
+  });
+
+  it('asks first, then says it is off, with the way to its own page', async () => {
+    await open();
+    await choose('Press', 'Delete');
+    expect(dialog()!.textContent).toContain('Delete Press?');
+    expect(dialog()!.textContent).toContain(OTHER_BODY);
+    expect(deleteOtherScheduledTask).not.toHaveBeenCalled();
+    await click(inDialog('Cancel'));
+    expect(deleteOtherScheduledTask).not.toHaveBeenCalled();
+    await choose('Press', 'Delete');
+    await click(inDialog('Delete'));
+    expect(deleteOtherScheduledTask.mock.calls).toEqual([['o1', { id: 'trig_press' }]]);
+    expect(deleteScheduledTask).not.toHaveBeenCalled();
+    expect(rowNamed('Press')).toBeUndefined();
+    const banner = q('.ds-scheduled__notices .ds-banner')!;
+    expect(banner.textContent).toBe(`${OTHER_GONE}Remove it from ClaudeClose`);
+    expect(document.activeElement).toBe(banner);
+    await click(all('.ds-banner button')[0]);
+    expect(openExternal).toHaveBeenCalledWith(PAGE);
+  });
+
+  it('the row says Claude is asked, and can be neither assigned nor deleted again meanwhile', async () => {
+    let answer!: (r: ScheduledActionResult) => void;
+    deleteOtherScheduledTask.mockImplementation(() => new Promise((r) => (answer = r)));
+    await open();
+    await choose('Press', 'Delete');
+    await click(inDialog('Delete'));
+    expect(rowNamed('Press').querySelector('.ds-scheduled-row__mark--text')!.textContent).toBe('Asking Claude');
+    expect(state('Press')).toEqual([null, 'true', null]);
+    expect(state('Radio')).toEqual([null, null, null]);
+    await click(assignOf('Press'));
+    expect(readScheduledForAdd).not.toHaveBeenCalled();
+    await act(async () => answer(no('readFailed')));
+    await settle();
+    expect(state('Press')).toEqual([null, null, null]);
+  });
+
+  it('Delete waits while the task is read for Assign', async () => {
+    readScheduledForAdd.mockImplementation(() => new Promise(() => undefined));
+    await open();
+    await click(assignOf('Press'));
+    await click(more('Press'));
+    expect(item('Delete').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('still on: Try again asks the same of a task of no org', async () => {
+    deleteOtherScheduledTask.mockResolvedValueOnce(no('stillOn'));
+    await open();
+    await choose('Press', 'Delete');
+    await click(inDialog('Delete'));
+    const alert = q('.ds-scheduled [role="alert"]')!;
+    expect(alert.textContent).toBe('We could not delete Press: it is still on.Try again');
+    await click(alert.querySelector('button')!);
+    expect(deleteOtherScheduledTask).toHaveBeenCalledTimes(2);
+    expect(deleteScheduledTask).not.toHaveBeenCalled();
+    expect(rowNamed('Press')).toBeUndefined();
+  });
+
+  it.each([
+    ['unconfirmed', 'We could not confirm that Press is off. Check on Claude.Check on Claude'],
+    ['inOrg', 'PressThis task is now part of an org in this app, so nothing was changed.'],
+    ['orgsUnread', 'PressWe could not read the tasks of all your orgs, so we cannot tell if this one is part of them. Nothing was changed.'],
+  ] as const)('%s is said', async (reason, text) => {
+    deleteOtherScheduledTask.mockResolvedValue(no(reason));
+    await open();
+    await choose('Press', 'Delete');
+    await click(inDialog('Delete'));
+    expect(banners()).toEqual([text]);
+  });
+
+  it.each([
+    ['trig_own', 'https://claude.ai/code/routines/trig_own'],
+    ['own', CLAUDE_AI_SCHEDULED_URL],
+  ])('a task of the org (%s) is removed from its own page only with an id that a link gives back', async (id, url) => {
+    list = [own(id, 'Mine')];
+    await open();
+    await choose('Mine', 'Delete');
+    await click(inDialog('Delete'));
+    await click(all('.ds-banner button').find((b) => b.textContent === 'Remove it from Claude')!);
+    expect(openExternal).toHaveBeenCalledWith(url);
   });
 });

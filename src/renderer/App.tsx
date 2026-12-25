@@ -94,7 +94,7 @@ export function App() {
   const scheduledJump = useRef(0);
   const scheduledAdd = useScheduledAdd();
   // A task deleted from a problem card, per org, until its banner is closed. Memory only.
-  const [scheduledDeleted, setScheduledDeleted] = useState<Record<OrgId, string>>({});
+  const [scheduledDeleted, setScheduledDeleted] = useState<Record<OrgId, { id: string; name: string }>>({});
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
@@ -900,7 +900,7 @@ export function App() {
         scheduledProblems={view?.scheduledProblems}
         ownerOfRole={ownerOfRole}
         onOpenScheduled={(task) => openScheduled(orgId, { task })}
-        onScheduledDeleted={(name) => setScheduledDeleted((d) => ({ ...d, [orgId]: name }))}
+        onScheduledDeleted={(task) => setScheduledDeleted((d) => ({ ...d, [orgId]: task }))}
         onChat={(agent) => void chat(agent)}
         onOpenChart={() => setMainViews((v) => showView(v, orgId, 'chart'))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}

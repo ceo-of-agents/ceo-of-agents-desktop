@@ -641,3 +641,189 @@ describe('the actions file', () => {
     expect(fs.readFileSync(`${actionsFile(data, 'ACME')}.bad`, 'utf8')).toBe('{broken');
   });
 });
+
+describe('delete of a task of no org', () => {
+  const OUT = 'trig_outside';
+  const NAME = 'Outside report';
+  const out = (more: object = {}) => task(OUT, { name: NAME, ...more });
+  const BEA: ClaudeAccount = { signedOut: false, email: 'bea@example.com' };
+  const press = (service: ScheduledTasks, id = OUT) => service.removeOther('ACME', { id });
+  const no = (reason: string) => ({ ok: false, reason, running: false });
+  const others = (service: ScheduledTasks) => service.stored('ACME').others?.map((t) => t.id);
+  const ids = (service: ScheduledTasks) => service.stored('ACME').own.map((t) => t.id);
+  const sent = () => actions().filter((a) => a === 'update');
+
+  /** Every file the app and the hq hold, with its content. */
+  function files(): Record<string, string> {
+    const found: Record<string, string> = {};
+    const walk = (dir: string): void => {
+      if (!fs.existsSync(dir)) return;
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const at = path.join(dir, e.name);
+        if (e.isDirectory()) walk(at);
+        else found[path.relative(tmp, at)] = fs.readFileSync(at, 'utf8');
+      }
+    };
+    walk(data);
+    walk(hq());
+    return found;
+  }
+
+  /** A record of the org that names the task, as written outside the app. */
+  const name = (id: string) => fs.writeFileSync(path.join(hq(), 'company', 'scheduled', 'late.md'), recordText('a').replaceAll('task_id: a', `task_id: ${id}`));
+
+  /** The org with its task `a`, and the outside one shown in the list. */
+  async function shown(more: object = {}, over: Partial<ScheduledDeps> = {}): Promise<ScheduledTasks> {
+    await added(task('a'));
+    set(task('a'), out(more));
+    const service = make(over);
+    await service.openSection('ACME');
+    forget();
+    return service;
+  }
+
+  it('turns it off with exactly this call, reads it back and writes nothing of it', async () => {
+    const service = await shown();
+    const before = files();
+    expect(await press(service)).toEqual({ ok: true, recordSaved: true, running: false });
+    expect(calls()).toEqual([{ action: 'get', trigger_id: OUT }, { action: 'update', trigger_id: OUT, body: { enabled: false } }, { action: 'get', trigger_id: OUT }]);
+    expect(files()).toEqual(before);
+    for (const content of Object.values(before)) for (const word of [OUT, NAME]) expect(content).not.toContain(word);
+    expect([ids(service), others(service)]).toEqual([['a'], []]);
+    // Off still: a forced reading keeps it out.
+    expect((await service.openSection('ACME', { force: true })).others).toEqual([]);
+    change(OUT, { enabled: true });
+    const view = await service.openSection('ACME', { force: true });
+    expect(view.others).toMatchObject([{ id: OUT, enabled: true }]);
+    expect(view.own.map((t) => t.id)).toEqual(['a']);
+    // Out of the removed ones: off again, it is listed as any other.
+    change(OUT, { enabled: false });
+    expect((await service.openSection('ACME', { force: true })).others).toMatchObject([{ id: OUT }]);
+  });
+
+  it('counts it for another org that names it afterwards', async () => {
+    let claimed = false;
+    const service = await shown({}, {
+      orgs: () => ['ACME', 'OTHER'],
+      orgTasks: (o) => (o === 'OTHER' ? { whole: true, refs: claimed ? [{ id: OUT, owner: 'mkt' }] : [] } : orgTasksOf(hq(), DEPTS)),
+    });
+    expect(await press(service)).toMatchObject({ ok: true });
+    claimed = true;
+    expect(service.stored('ACME').otherOrgs).toEqual([{ org: 'OTHER', count: 1 }]);
+    expect(others(service)).toEqual([]);
+  });
+
+  it('sends no update for a task already off, or not found any more', async () => {
+    const service = await shown({ enabled: false });
+    expect(await press(service)).toMatchObject({ ok: true });
+    expect(others(service)).toEqual([]);
+    set(task('a'), out());
+    await service.openSection('ACME', { force: true });
+    set(task('a'));
+    expect(await press(service)).toMatchObject({ ok: true });
+    expect(others(service)).toEqual([]);
+    expect(sent()).toEqual([]);
+  });
+
+  it('works in a closed org', async () => {
+    const service = await shown({}, { org: () => ({ hq: hq(), closed: true, departments: DEPTS }) });
+    expect(await press(service)).toMatchObject({ ok: true });
+  });
+
+  it('says a task still on, or not read back', async () => {
+    const service = await shown();
+    on({ update: { fail: true } });
+    expect(await press(service)).toEqual(no('stillOn'));
+    expect(others(service)).toEqual([OUT]);
+    on({ get: { failAfterUpdate: true } });
+    forget();
+    expect(await press(service)).toEqual(no('unconfirmed'));
+  });
+
+  it('sends no update when the task cannot be read first', async () => {
+    const service = await shown();
+    on({ get: { fail: true } });
+    expect(await press(service)).toEqual(no('readFailed'));
+    expect(sent()).toEqual([]);
+  });
+
+  it('refuses a task of an org, one of Claude’s own and one the list never showed', async () => {
+    await added(task('a'));
+    set(task('a'), task('trig_b'), task('trig_sys', { created_kind: 'built_in' }), out());
+    const service = make({ orgs: () => ['ACME', 'OTHER'], orgTasks: (o) => (o === 'OTHER' ? { whole: true, refs: [{ id: 'trig_b', owner: 'mkt' }] } : orgTasksOf(hq(), DEPTS)) });
+    await service.openSection('ACME');
+    forget();
+    for (const [id, reason] of [['a', 'inOrg'], ['trig_b', 'inOrg'], ['trig_sys', 'builtIn'], ['trig_unlisted', 'readFailed'], ['not an id', 'readFailed']]) expect(await press(service, id), id).toEqual(no(reason));
+    expect(actions()).toEqual([]);
+  });
+
+  it('refuses one that only the fresh reading shows as Claude’s own', async () => {
+    const service = await shown();
+    change(OUT, { created_kind: 'built_in' });
+    expect(await press(service)).toEqual(no('builtIn'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it('refuses while the record of any org is not read whole', async () => {
+    let whole = true;
+    const service = await shown({}, { orgs: () => ['ACME', 'OTHER'], orgTasks: (o) => (o === 'OTHER' ? { whole, refs: [] } : orgTasksOf(hq(), DEPTS)) });
+    whole = false;
+    expect(await press(service)).toEqual(no('orgsUnread'));
+    whole = true;
+    fs.writeFileSync(path.join(hq(), 'company', 'scheduled', 'half.md'), '---\nschema: scheduled/1\n');
+    expect(await press(service)).toEqual(no('orgsUnread'));
+    expect(actions()).toEqual([]);
+  });
+
+  it('refuses with an account that is not known or changed', async () => {
+    let switching = false;
+    const service = await shown({}, { account: () => Promise.resolve(switching && actions().includes('get') ? BEA : account) });
+    account = { signedOut: false, email: null };
+    expect(await press(service)).toEqual(no('account'));
+    expect(actions()).toEqual([]);
+    account = { signedOut: false, email: 'ada@example.com' };
+    await service.openSection('ACME', { force: true });
+    forget();
+    switching = true;
+    expect(await press(service)).toEqual(no('account'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it('does nothing with the section off', async () => {
+    await shown();
+    expect(await press(make({ enabled: false }))).toEqual(no('off'));
+    expect(actions()).toEqual([]);
+  });
+
+  it('asks the records again right before the update', async () => {
+    let written = false;
+    const service = await shown({}, {
+      account: () => {
+        if (!written && actions().includes('get')) {
+          written = true;
+          name(OUT);
+        }
+        return Promise.resolve(account);
+      },
+    });
+    expect(await press(service)).toEqual(no('inOrg'));
+    expect(actions()).toEqual(['get']);
+  });
+
+  it.each(['id', 'enabled', 'name', 'connectors', 'time', 'string'])('denies a call with another %s, which changes nothing', async (alter) => {
+    const service = await shown();
+    const before = tasksNow();
+    on({ update: { alter } });
+    expect(await press(service)).toEqual(no('unasked'));
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
+    expect(tasksNow()).toEqual(before);
+  });
+
+  it('denies a second call', async () => {
+    const service = await shown();
+    on({ update: { second: true } });
+    expect(await press(service)).toMatchObject({ ok: true, reason: 'unasked' });
+    expect(entries().filter((e) => e.hook === 'deny')).toHaveLength(1);
+    expect(tasksNow()[OUT]).toMatchObject({ enabled: false, cron_expression: '0 6 * * *' });
+  });
+});

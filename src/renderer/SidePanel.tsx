@@ -36,7 +36,7 @@ interface Props {
   /** Opens a task in the Scheduled view. */
   onOpenScheduled?(taskId: string): void;
   /** A task was deleted from a problem card. */
-  onScheduledDeleted?(name: string): void;
+  onScheduledDeleted?(task: { id: string; name: string }): void;
   departments: Department[];
   /** org.yaml cannot be read and there is no earlier good read: the list is empty for that reason (the chart shows the error). */
   orgUnreadable?: boolean;

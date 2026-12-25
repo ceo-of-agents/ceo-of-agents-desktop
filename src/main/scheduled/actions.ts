@@ -39,6 +39,10 @@ export interface ActionHost {
   unread(orgId: string, id: string): void;
   /** Drops the rows of tasks that are not the org's any more. */
   prune(orgId: string, email: string): void;
+  /** Why the task may not be deleted as one of no org: what the records and the list in memory say now. */
+  notOther(orgId: string, id: string): ScheduledActionError | null;
+  /** A reading of a task of no org: the list in memory follows it, nothing is written. */
+  seen(id: string, read: ScheduledDetail): void;
 }
 
 interface Target {
@@ -52,8 +56,9 @@ interface Target {
   row: StoredTask | undefined;
 }
 
-const fail = (reason: ScheduledActionError, row?: StoredTask): ScheduledActionResult => ({ ok: false, reason, running: outcomeOf(row?.lastRun?.status) === 'running' });
-const done = (row: StoredTask | undefined, recordSaved: boolean): ScheduledActionResult => ({ ok: true, recordSaved, running: outcomeOf(row?.lastRun?.status) === 'running' });
+type LastRead = Pick<StoredTask, 'lastRun'>;
+const fail = (reason: ScheduledActionError, row?: LastRead): ScheduledActionResult => ({ ok: false, reason, running: outcomeOf(row?.lastRun?.status) === 'running' });
+const done = (row: LastRead | undefined, recordSaved: boolean): ScheduledActionResult => ({ ok: true, recordSaved, running: outcomeOf(row?.lastRun?.status) === 'running' });
 
 /** The task of the org the action is about, with who is signed in; or why there is none. */
 async function target(h: ActionHost, orgId: string, id: string): Promise<Target | ScheduledActionError> {
@@ -98,7 +103,10 @@ function setStatus(h: ActionHost, t: Target, status: RecordStatus): boolean {
   return !!hq && !!t.record && setRecordState(hq, t.record.slug, { id: t.id, status });
 }
 
-type Fresh = { task: ScheduledTask; row: StoredTask; recordSaved: boolean } | { task: null; reason: 'account' | 'readFailed' | 'notFound' };
+type Missing = { task: null; reason: 'account' | 'readFailed' | 'notFound' };
+type Fresh = { task: ScheduledTask; row: StoredTask; recordSaved: boolean } | Missing;
+/** What a reading gave, whatever is kept of it. */
+type Reading = { task: ScheduledTask } | Missing;
 
 /** Reads the task now and keeps what it says. */
 async function fresh(h: ActionHost, t: Target, zone?: Zone): Promise<Fresh> {
@@ -117,12 +125,33 @@ async function fresh(h: ActionHost, t: Target, zone?: Zone): Promise<Fresh> {
 const alarmed = (result: ScheduledActionResult, alarm: ScheduledAlarm | undefined): ScheduledActionResult => (alarm ? { ...result, reason: alarm } : result);
 const unasked = (sent: RunResult): ScheduledAlarm | undefined => (!sent.ok && sent.reason === 'unexpectedCall' ? 'unasked' : undefined);
 
-/** Sends one change and reads the task back, to compare with the reading before it. */
-async function change(h: ActionHost, t: Target, before: ScheduledTask | null, body: UpdateBody, zone?: Zone): Promise<{ after: Fresh; alarm: ScheduledAlarm | undefined }> {
-  const sent = await h.update(t.orgId, t.id, body);
-  const after = await fresh(h, t, zone);
+/** Sends one change and reads the task back with `read`, to compare with the reading before it. */
+async function sendAndRead<R extends Reading>(h: ActionHost, orgId: string, id: string, before: ScheduledTask | null, body: UpdateBody, read: () => Promise<R>): Promise<{ after: R; alarm: ScheduledAlarm | undefined }> {
+  const sent = await h.update(orgId, id, body);
+  const after = await read();
   const altered = before && after.task && changedMore(summaryOf(before), summaryOf(after.task), body) ? ('altered' as const) : undefined;
   return { after, alarm: unasked(sent) ?? altered };
+}
+
+const change = (h: ActionHost, t: Target, before: ScheduledTask | null, body: UpdateBody, zone?: Zone) => sendAndRead(h, t.orgId, t.id, before, body, () => fresh(h, t, zone));
+
+/**
+ * Turns a task off and reads it back, for a delete; one off already gets no update. `known`: that it is not found counts as
+ * deleted. `ready` has the last word right before the update. `reason`: why it is not confirmed off, null when it is.
+ */
+async function turnOff(h: ActionHost, orgId: string, id: string, read: () => Promise<Reading>, known: boolean, ready: () => ScheduledActionError | null): Promise<{ reason: ScheduledActionError | null; alarm?: ScheduledAlarm }> {
+  const state = await read();
+  if (!state.task && state.reason === 'account') return { reason: 'account' };
+  if (state.task && byClaude(state.task)) return { reason: 'builtIn' };
+  // With no reading before it, a change could not be checked.
+  if (!state.task && state.reason === 'readFailed') return { reason: 'readFailed' };
+  const off = (s: Reading): boolean => (s.task ? s.task.enabled === false : s.reason === 'notFound' && known);
+  if (off(state)) return { reason: null };
+  const why = ready();
+  if (why) return { reason: why };
+  const { after, alarm } = await sendAndRead(h, orgId, id, state.task, { enabled: false }, read);
+  if (!after.task && after.reason === 'account') return { reason: 'account', alarm };
+  return { reason: off(after) ? null : after.task?.enabled === true ? 'stillOn' : 'unconfirmed', alarm };
 }
 
 /** Why the task cannot be started again or moved. */
@@ -230,25 +259,34 @@ export async function remove(h: ActionHost, orgId: string, id: string): Promise<
   if (typeof t === 'string') return fail(t);
   // "Not found" counts as deleted only on the account known to have had the task.
   const known = t.row !== undefined || t.context.approvals.get(id)?.account === t.mark;
-  let state = await fresh(h, t);
-  if (!state.task && state.reason === 'account') return fail('account', t.row);
-  if (state.task && byClaude(state.task)) return fail('builtIn', t.row);
-  // With no reading before it, a change could not be checked.
-  if (!state.task && state.reason === 'readFailed') return fail('readFailed', t.row);
-  let alarm: ScheduledAlarm | undefined;
-  const off = (s: Fresh): boolean => (s.task ? s.task.enabled === false : s.reason === 'notFound' && known);
-  if (!off(state)) {
-    if (!note(t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
-    const sent = await change(h, t, state.task, { enabled: false });
-    state = sent.after;
-    alarm = sent.alarm;
-    if (!state.task && state.reason === 'account') return alarmed(fail('account', t.row), alarm);
-    if (!off(state)) return alarmed(fail(state.task?.enabled === true ? 'stillOn' : 'unconfirmed', t.row), alarm);
-  }
+  const { reason, alarm } = await turnOff(h, orgId, id, () => fresh(h, t), known, () => (note(t, { off: h.now().toISOString() }) ? null : 'writeFailed'));
+  if (reason) return alarmed(fail(reason, t.row), alarm);
   if (!note(t, { deletedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined, dismissedAt: undefined })) return alarmed(fail('writeFailed', t.row), alarm);
   const saved = setStatus(h, t, 'removed');
   h.prune(orgId, t.email);
   return alarmed(done(t.row, saved), alarm);
+}
+
+/**
+ * Delete of a task of the account that is no org's: off and read back as above. Nothing of it is written, on disk or in the
+ * hq. It was in this account's list, so not found counts as deleted.
+ */
+export async function removeOther(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
+  const account = await h.account();
+  if (account.signedOut || account.email === null) return fail('account');
+  const why = h.notOther(orgId, id);
+  if (why) return fail(why);
+  let last: ScheduledTask | undefined;
+  const read = async (): Promise<Reading> => {
+    const got = await h.read(orgId, id);
+    if (!(await h.stillSame(account))) return { task: null, reason: 'account' };
+    h.seen(id, got);
+    if (!got.task) return { task: null, reason: got.reason === 'notFound' ? 'notFound' : 'readFailed' };
+    return { task: (last = got.task) };
+  };
+  // The records may change while the task is read: asked again before the update.
+  const { reason, alarm } = await turnOff(h, orgId, id, read, true, () => h.notOther(orgId, id));
+  return alarmed(reason ? fail(reason, last) : done(last, true), alarm);
 }
 
 /** "Remove from this list", for an ended task: it is off already, so nothing is asked of Claude. */
