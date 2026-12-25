@@ -1823,7 +1823,7 @@ export function buildScenes(): Scene[] {
       state: base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: list } }, { departments, waiting: waitingFull.slice(0, 1) }),
       steps: [{ waitFor: '.ds-dispatch-row' }, { wait: 500 }], ...extra,
     });
-    const at = (name: string, list: Dispatch[], width: string) => panel(`${name}-${width}`, list, { storage: { 'coa.sideWidth': width }, width: 1280 });
+    const at = (name: string, list: Dispatch[], width: string) => panel(`${name}-${width}`, list, { storage: { 'coa.sideWidth': width } });
     scenes.push(panel('process-panel', [...cosOwn, ...four]), at('process-panel', [...cosOwn, ...four], '256'), at('process-panel', [...cosOwn, ...four], '300'), at('process-panel', [...cosOwn, ...four], '420'));
     scenes.push(panel('process-states', states), at('process-states', states, '256'), at('process-states', states, '300'), at('process-states', states, '420'));
     scenes.push(panel('process-tooltip', [...cosOwn, ...four], { height: 900, steps: [{ waitFor: '.ds-dispatch-row' }, { hover: { selector: '.ds-helpers .ds-process__title' } }, { wait: 800 }] }));
@@ -3752,7 +3752,6 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     const ended = state !== 'running';
     return {
       name: `trial-${name}${width ? `-${width}` : ''}`,
-      width: 1280,
       height: 900,
       ...(width ? { storage: { 'coa.sideWidth': width } } : {}),
       state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() }, scheduledCreate: { plan: { ok: true, card: planned }, trial: { fingerprint: 'f', needed: false, canCreate: true, status: state === 'stopped' ? 'failed' : state, ...(state === 'stopped' ? { failure: 'stopped' as const } : state === 'failed' ? { failure: 'timeout' as const } : state === 'passed' ? { report: { read: ['12 messages of the team channel'], would: [], unsure: [], refused: [] } } : state === 'impossible' ? { silent: ['Drive'] } : {}) } }, dispatches: { [ORG]: dispatches } }, { departments, waiting: waitingFull.slice(0, 1) }),
