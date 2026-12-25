@@ -118,6 +118,14 @@ const real = (p: string): string => {
   }
 };
 
+const isFile = (file: string): boolean => {
+  try {
+    return fs.lstatSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
 /** The tools the hook noted, one line per call it let through. */
 function noted(log: string): string[] {
   try {
@@ -131,7 +139,7 @@ const failed = (failure: TrialFailure): TrialOutcome => ({ status: 'failed', fai
 
 /** Never throws. The process is gone, and its folder with it, when this answers. */
 export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: AbortSignal): Promise<TrialOutcome> {
-  const { instructions, scope } = input.subject;
+  const { instructions, scope, role } = input.subject;
   const key = `trial:${randomUUID()}`;
   const started = Date.now();
   let tmp: string | null = null;
@@ -150,6 +158,9 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
       fs.rmSync(path.join(cwd, '.mcp.json'), { recursive: true, force: true });
     }
     if (abort.aborted) return failed('stopped');
+    // The files the task works by, in the copy: without them there is nothing to try.
+    const ruleFiles = role ? [role.agent, role.charter].map((file) => path.join(cwd, file)) : [];
+    if (role && !(folder && ruleFiles.every(isFile))) return failed('rulesUnread');
 
     let allow: TrialAllow | null = null;
     const mcpConfig = o.broker.register(key, {
@@ -185,6 +196,10 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
       let prefixes = new Map<string, string>();
       /** The tool of each call seen, by the id of the call. */
       const calls = new Map<string, string>();
+      /** The file of each `Read` call, by the id of the call. */
+      const asksFor = new Map<string, string>();
+      /** Those of `ruleFiles` a `Read` gave. */
+      const rulesRead = new Set<string>();
       /** Answers that were not errors, per tool: each needs its own line in the hook's log. */
       const answered = new Map<string, number>();
       const refused = new Set<string>();
@@ -232,7 +247,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         allow = { tools, folder: folder ? cwd : null };
         fs.writeFileSync(`${files.allow}.new`, JSON.stringify(allow), { mode: 0o600 });
         fs.renameSync(`${files.allow}.new`, files.allow);
-        send({ type: 'user', message: { role: 'user', content: trialPrompt(instructions) } });
+        send({ type: 'user', message: { role: 'user', content: trialPrompt(instructions, undefined, role) } });
       };
 
       const askStatus = () => {
@@ -273,6 +288,13 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         const count = (answered.get(tool) ?? 0) + 1;
         answered.set(tool, count);
         if (noted(files.log).filter((t) => t === tool).length < count) return end(failed('unexpectedCall'));
+        const asked = asksFor.get(id as string);
+        const rule = asked === undefined ? undefined : ruleFiles.find((file) => path.relative(file, path.resolve(cwd, asked)) === '');
+        if (rule !== undefined) {
+          rulesRead.add(rule);
+          // With connectors, reading its own rules is not reading what it is asked to work on.
+          if (scope.connectors.length > 0) return;
+        }
         reading++;
       };
 
@@ -280,6 +302,7 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         const said = typeof msg.result === 'string' ? msg.result : '';
         if (msg.is_error === true || (msg.subtype !== undefined && msg.subtype !== 'success')) return end(failed(SIGNED_OUT.test(said) ? 'notSignedIn' : 'commandFailed'));
         if (!allow) return end(failed('commandFailed'));
+        if (rulesRead.size < ruleFiles.length) return end(failed('rulesUnread'));
         // A report with nothing behind it is no trial. Reading and finding nothing is one.
         if ((scope.connectors.length > 0 || folder) && reading === 0) return end(failed('noReading'));
         const answer = parseTrialAnswer(said);
@@ -304,8 +327,10 @@ export async function runTrial(o: TrialRunOptions, input: TrialInput, abort: Abo
         for (const b of content) {
           if (outcome || !isObj(b)) continue;
           // Those of a sub-agent as well.
-          if (msg.type === 'assistant' && b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') calls.set(b.id, b.name);
-          else if (msg.type === 'user' && b.type === 'tool_result') onToolResult(b.tool_use_id, b.is_error === true);
+          if (msg.type === 'assistant' && b.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') {
+            calls.set(b.id, b.name);
+            if (b.name === 'Read' && isObj(b.input) && typeof b.input.file_path === 'string') asksFor.set(b.id, b.input.file_path);
+          } else if (msg.type === 'user' && b.type === 'tool_result') onToolResult(b.tool_use_id, b.is_error === true);
         }
       };
       /** Nothing that goes wrong here may take the app with it. */

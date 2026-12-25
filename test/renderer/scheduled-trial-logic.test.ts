@@ -8,7 +8,7 @@ const STATUSES: TrialStatus[] = ['none', 'running', 'passed', 'failed', 'impossi
 /** A record, so that a new reason does not compile until it is listed here. */
 const FAILURES = Object.keys({
   off: 1, expired: 1, closedOrg: 1, account: 1, notSignedIn: 1, commandFailed: 1, unsafeFolder: 1, timeout: 1, tooLarge: 1, stopped: 1, orgUnread: 1,
-  connectorMissing: 1, noReading: 1, unreadable: 1, unexpectedCall: 1,
+  connectorMissing: 1, noReading: 1, rulesUnread: 1, unreadable: 1, unexpectedCall: 1,
 } satisfies Record<TrialFailure, 1>) as TrialFailure[];
 
 const state = (status: TrialStatus, needed: boolean, more: Partial<TrialState> = {}): TrialState => ({ fingerprint: 'f', needed, status, canCreate: !needed || status === 'passed', ...more });
@@ -79,6 +79,7 @@ describe('the words of a trial', () => {
     }
     expect(FAILURES.filter((f) => !canTryAgain(f))).toEqual(['off', 'expired', 'closedOrg']);
     expect(failureText('stopped')).toBe('You stopped the trial. It does not count.');
+    expect(failureText('rulesUnread')).toBe('The trial did not read the rules of the one in charge, so it does not count. If those files were just added or renamed, sync the org, then choose “Try again”.');
   });
 
   it('says Nothing for an empty list, and Refused only when something was', () => {

@@ -156,6 +156,12 @@ export type ScheduledPlanError =
   /** It would start before it could be read back. */
   | 'tooSoon';
 
+/**
+ * What a department's task knows of its department's rules. `read`: it reads them at each run. `notKnown`: it has no org to
+ * read them in. `before`: made with the org before tasks could read them. `asIs`: its text does not end with the app's rules.
+ */
+export type ScheduledOwnerRules = 'read' | 'notKnown' | 'before' | 'asIs';
+
 /** Why a plan cannot be created yet. */
 export type ScheduledPlanBlock =
   /** No task of the account says where it runs: there is none to take after. */
@@ -175,7 +181,9 @@ export type ScheduledPlanBlock =
   | 'orgNotOnGithub'
   /** The same, but it is on more than one. */
   | 'orgSeveralRepos'
-  | 'orgInsideAnother';
+  | 'orgInsideAnother'
+  /** The files of the department in charge, which it would work by, cannot be read. */
+  | 'roleFiles';
 
 /** A task of an attempt left open, switched off (or not confirmed so) when the org or the section was opened later. */
 export interface ScheduledLateCreation {
@@ -214,6 +222,8 @@ export interface ScheduledPlanCard {
   like?: string;
   /** Not empty: it cannot be created. */
   blocked: ScheduledPlanBlock[];
+  /** See `ScheduledOwnerRules`; absent for the chief of staff. */
+  ownerRules?: 'read' | 'notKnown';
 }
 
 export type ScheduledPlanResult = { ok: true; card: ScheduledPlanCard } | { ok: false; error: ScheduledPlanError; field?: keyof ScheduledPlanInput };
