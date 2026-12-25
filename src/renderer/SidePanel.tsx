@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from 'react';
 import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, useCalmRemoval, WaitingCard, WaitingList } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
-import type { Department, Dispatch, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
+import type { Department, Dispatch, ScheduledTrialRun, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
@@ -9,6 +9,7 @@ import type { DepartmentsShown } from './side-departments';
 import type { ItemOwnerView } from './item-owner';
 import { DepartmentDispatches, HelpersBlock, keyOfDispatch } from './DispatchIndicator';
 import { dispatchesOfDepartment, NO_DISPATCHES } from './dispatch-logic';
+import { placeTrials } from './trial-lines';
 import { useLooksContext } from './look-context';
 import { stripMarkdown } from './markdown-safety';
 import {
@@ -61,6 +62,10 @@ interface Props {
   held: DepartmentsShown | null;
   /** The chief of staff's dispatches of this org (running ones and ended ones not yet seen); shown under each department's row. */
   dispatches?: Dispatch[];
+  /** Scheduled tasks on trial: running ones and ended ones whose summary was not seen yet. */
+  trials?: ScheduledTrialRun[];
+  /** A click on a trial's line: brings its summary into view. */
+  onOpenTrial?(x: ScheduledTrialRun): void;
   /** Changes when the CEO node of the org chart asks to show "Waiting on you": the section opens and scrolls into view. */
   revealWaiting: number;
   /** A click on a running-work line (a helper or a department task): opens its full view. */
@@ -210,6 +215,8 @@ interface DepartmentRowsProps {
   /** Ids of the departments whose chat has a turn running. */
   working: string[];
   dispatches: Dispatch[];
+  /** The departments' trials. */
+  trials: ScheduledTrialRun[];
   cosName: string;
   canOpenSkills: boolean;
   canOpenLook: boolean;
@@ -219,6 +226,7 @@ interface DepartmentRowsProps {
   onOpenSkills(departmentId: string): void;
   onOpenLook(departmentId: string): void;
   onOpenDispatch?(d: Dispatch): void;
+  onOpenTrial(x: ScheduledTrialRun): void;
   /** The head of the section: takes the focus when a line that had it goes and no other is left. */
   sectionHead: RefObject<HTMLElement | null>;
 }
@@ -236,12 +244,13 @@ const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
  * shows rows present at mount without an entrance, so none enters, leaves or glides one by one); within an org, a longer or
  * shorter list adds or removes rows at the end.
  */
-const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, canOpenSchedule, onChat, onOpenSchedule, onOpenSkills, onOpenLook, onOpenDispatch, sectionHead }: DepartmentRowsProps) {
+const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, trials, cosName, canOpenSkills, canOpenLook, canOpenSchedule, onChat, onOpenSchedule, onOpenSkills, onOpenLook, onOpenDispatch, onOpenTrial, sectionHead }: DepartmentRowsProps) {
   return (
     <DepartmentList label={t('departments.title')}>
       {departments.flatMap((d, i) => {
         const persona = stripMarkdown(d.persona);
         const lines = dispatchesOfDepartment(dispatches, d.id);
+        const onTrial = trials.filter((x) => x.owner === d.id);
         const row = (
           <DepartmentRow
             key={`row-${i}`}
@@ -260,15 +269,15 @@ const DepartmentRows = memo(function DepartmentRows({ departments, avatars, work
             onChat={() => onChat(d.agent)}
           />
         );
-        return lines.length === 0
+        return lines.length === 0 && onTrial.length === 0
           ? [row]
-          : [row, <li className="dept-dispatches" key={`row-${i}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} fallbackFocus={sectionHead} /></li>];
+          : [row, <li className="dept-dispatches" key={`row-${i}-dispatches`}><DepartmentDispatches dispatches={lines} trials={onTrial} name={persona} cosName={cosName} onOpen={onOpenDispatch} onOpenTrial={onOpenTrial} fallbackFocus={sectionHead} /></li>];
       })}
     </DepartmentList>
   );
-}, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.canOpenSchedule === b.canOpenSchedule && a.onOpenDispatch === b.onOpenDispatch);
+}, (a, b) => a.departments === b.departments && a.avatars === b.avatars && sameList(a.working, b.working) && a.dispatches === b.dispatches && sameList(a.trials, b.trials) && a.cosName === b.cosName && a.canOpenSkills === b.canOpenSkills && a.canOpenLook === b.canOpenLook && a.canOpenSchedule === b.canOpenSchedule && a.onOpenDispatch === b.onOpenDispatch);
 
-function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSchedule, onOpenSkills, onOpenChart, onOpenDispatch }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSchedule' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch'>) {
+function Departments({ held: shown, departments: current, orgUnreadable, tabs, busyTabIds, dispatches = NO_DISPATCHES, cosName, onChat, onOpenSchedule, onOpenSkills, onOpenChart, onOpenDispatch, trials, onOpenTrial }: Pick<Props, 'held' | 'departments' | 'orgUnreadable' | 'tabs' | 'busyTabIds' | 'dispatches' | 'cosName' | 'onChat' | 'onOpenSchedule' | 'onOpenSkills' | 'onOpenChart' | 'onOpenDispatch' | 'onOpenTrial'> & { trials: ScheduledTrialRun[] }) {
   const { open, toggle } = useContext(PanelContext);
   const { openLook } = useLooksContext();
   // `shown` is held by App across an org switch (see side-departments.ts): the previous org's rows stay until the next org's are all resolved.
@@ -281,14 +290,15 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
   if (!sameAvatars(kept.current, avatarsNow)) kept.current = avatarsNow;
   const avatars = kept.current;
   // Callbacks that never change identity, so the memoised rows are not rebuilt by them.
-  const latest = useRef({ onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch });
-  latest.current = { onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch };
+  const latest = useRef({ onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch, onOpenTrial });
+  latest.current = { onChat, onOpenSchedule, onOpenSkills, openLook, onOpenDispatch, onOpenTrial };
   const stable = useRef({
     chat: (agent: string) => latest.current.onChat(agent),
     schedule: (id: string) => latest.current.onOpenSchedule?.(id),
     skills: (id: string) => latest.current.onOpenSkills?.(id),
     look: (id: string) => latest.current.openLook?.({ kind: 'department', id }),
     dispatch: (d: Dispatch) => latest.current.onOpenDispatch?.(d),
+    trial: (x: ScheduledTrialRun) => latest.current.onOpenTrial?.(x),
   }).current;
   const host = useRef<HTMLDivElement | null>(null);
   const [sectionHead] = useState(() => headOfSection(() => host.current));
@@ -313,6 +323,7 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
         avatars={avatars}
         working={keptWorking.current}
         dispatches={calm.items}
+        trials={trials}
         cosName={cosName}
         canOpenSkills={!!onOpenSkills}
         canOpenLook={!!openLook}
@@ -322,6 +333,7 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
         onOpenSkills={stable.skills}
         onOpenLook={stable.look}
         onOpenDispatch={stable.dispatch}
+        onOpenTrial={stable.trial}
         sectionHead={sectionHead}
       />
     </div>
@@ -354,6 +366,7 @@ function headOfSection(inside: () => HTMLElement | null): RefObject<HTMLElement 
 }
 
 const NO_DEPARTMENTS: Department[] = [];
+const NO_TRIALS: ScheduledTrialRun[] = [];
 const NO_LOOKS: Record<string, ResolvedLook | null> = {};
 
 /** True when two avatar maps hold the same props (the picture by value, the icon node by identity: it is rebuilt each time, so by its name). */
@@ -408,6 +421,7 @@ export function SidePanel(p: Props) {
     },
     [open, p.orgId],
   );
+  const placed = placeTrials(p.trials ?? NO_TRIALS, p.departments);
   const ctx: PanelCtx = {
     orgId: p.orgId,
     open,
@@ -418,7 +432,7 @@ export function SidePanel(p: Props) {
   return (
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
-        <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} fallbackFocus={waitingHead} />
+        <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} trials={placed.cos} unknownTrials={placed.unknown} cosName={p.cosName} onOpen={p.onOpenDispatch} onOpenTrial={p.onOpenTrial} fallbackFocus={waitingHead} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
           held={p.held}
@@ -433,6 +447,8 @@ export function SidePanel(p: Props) {
           onOpenSkills={p.onOpenSkills}
           onOpenChart={p.onOpenChart}
           onOpenDispatch={p.onOpenDispatch}
+          trials={placed.departments}
+          onOpenTrial={p.onOpenTrial}
         />
         {p.tip && <TipCard key={`t-${p.orgId}`} tip={p.tip} onUse={(phrase) => p.onUseTip?.(phrase)} onDismiss={(id) => p.onDismissTip?.(id)} onNext={() => p.onNextTip?.()} many={(p.tipCount ?? 1) > 1} />}
       </div>

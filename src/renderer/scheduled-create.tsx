@@ -9,6 +9,7 @@ import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
 import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { useDsAvatars } from './ds-avatar';
+import { useWindowFocused } from './useDispatchAck';
 import { valuesOf } from './ScheduleFields';
 import { actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
@@ -47,6 +48,8 @@ export interface PlanEntry {
   said: string;
   /** Focus has to go to the card. */
   focus: boolean;
+  /** Grows each time the card is asked for from elsewhere. */
+  reveal?: number;
   /** Until then the main button ignores presses: the summary took another's place. */
   guardUntil: number;
 }
@@ -81,6 +84,8 @@ export function useScheduledCreate() {
   const [form, setForm] = useState<FormState | null>(null);
   const keys = useRef(0);
   const nonces = useRef(0);
+  /** The plans whose card is in view now, with the window focused. */
+  const inView = useRef(new Set<string>());
 
   const list = (orgId: OrgId): PlanEntry[] => all.current.get(orgId) ?? [];
   const write = (orgId: OrgId, next: PlanEntry[]) => {
@@ -201,8 +206,30 @@ export function useScheduledCreate() {
 
   const openForm = (next: Omit<FormState, 'nonce'>) => setForm({ ...next, nonce: ++nonces.current });
 
+  const planOf = (orgId: OrgId, planId: string): PlanEntry | undefined => list(orgId).find((e) => e.card.planId === planId);
+
   return {
     form,
+    /** The summary of this plan is still a card: not dropped, not over, not replaced by another. */
+    hasCard: (orgId: OrgId, planId: string): boolean => {
+      const e = planOf(orgId, planId);
+      return !!e && !e.dropped && (e.outcome?.stand ?? 'card') === 'card';
+    },
+    onScreen: (planId: string): boolean => inView.current.has(planId),
+    see: (planId: string, on: boolean) => {
+      if (on === inView.current.has(planId)) return;
+      if (!on) return void inView.current.delete(planId);
+      inView.current.add(planId);
+      render();
+    },
+    /** Asks for the card to be brought into view with the focus on it. Gives the place it is in; null with no card. */
+    reveal: (orgId: OrgId, planId: string): Place | null => {
+      const e = planOf(orgId, planId);
+      if (!e || e.dropped) return null;
+      if (e.place === 'section') open.current.add(orgId);
+      patch(orgId, e.key, { focus: true, reveal: (e.reveal ?? 0) + 1 });
+      return e.place;
+    },
     entries: (orgId: OrgId, place: Place): PlanEntry[] => list(orgId).filter((e) => e.place === place),
     sectionOpen: (orgId: OrgId): boolean => open.current.has(orgId) && list(orgId).some((e) => e.place === 'section'),
     showSection: (orgId: OrgId) => {
@@ -314,13 +341,34 @@ function Entry(p: EntryProps) {
     const timer = setTimeout(() => {
       cardRef.current?.focus({ preventScroll: true });
       // In the view the first one is at the top already, with the way back above it.
-      if (p.place !== 'section' || box.current?.previousElementSibling) cardRef.current?.scrollIntoView({ block: 'start' });
+      if (entry.reveal || p.place !== 'section' || box.current?.previousElementSibling) cardRef.current?.scrollIntoView({ block: 'start' });
       plans.focused(orgId, entry.key);
     }, 0);
     return () => clearTimeout(timer);
-    // Once per summary: it is mounted per key.
+    // When the summary is new (it is mounted per key), and each time it is asked for again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [entry.reveal]);
+
+  // Whether the card is in view: the line of an ended trial waits for that.
+  const windowFocused = useWindowFocused();
+  useEffect(() => {
+    const el = box.current;
+    if (!el || stand !== 'card' || !windowFocused) return;
+    const planId = card.planId;
+    const gone = () => plans.see(planId, false);
+    if (typeof IntersectionObserver === 'undefined') {
+      plans.see(planId, true);
+      return gone;
+    }
+    const observer = new IntersectionObserver((entries) => plans.see(planId, entries.some((x) => x.isIntersecting)));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      gone();
+    };
+    // `plans` is new on every render; what it does here holds no state of one render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.planId, stand, windowFocused]);
 
   // Said after the region exists, or it is not announced.
   const [status, setStatus] = useState('');

@@ -1,6 +1,6 @@
 // Pure logic of the department liveness feature: what a dispatch says in a line, in a node, in a tooltip, and when an
 // ended dispatch counts as seen. No DOM, no clock of its own (the caller passes `nowMs`).
-import type { Department, Dispatch, DispatchState } from '../shared/types';
+import type { Department, Dispatch, DispatchState, ScheduledTrialRun } from '../shared/types';
 import { formatLineDuration } from '../shared/duration';
 import { t, tn } from '../shared/strings';
 
@@ -289,10 +289,16 @@ export function scheduleHide(list: Dispatch[], nowMs: number, onExpire: () => vo
   return () => timers.clear(id);
 }
 
-/** The header of the helpers block: "Ada: 2 at work", or "Ada: finished" once none runs. Null when nothing is shown. */
-export function helpersPanelHeader(shown: Dispatch[], cosName: string): string | null {
-  if (shown.length === 0) return null;
-  const running = shown.filter(isRunning).length;
+/**
+ * The header of the block at the top: "Ada: 2 at work", or "Ada: finished" once none runs. Null when nothing is shown. The
+ * chief of staff's trials count as work of theirs. `unknown`: trials of someone the org does not have; when the block holds
+ * nothing else, the head names nobody.
+ */
+export function helpersPanelHeader(shown: Dispatch[], cosName: string, cos: ScheduledTrialRun[] = [], unknown: ScheduledTrialRun[] = []): string | null {
+  const mine = shown.length + cos.length;
+  if (mine + unknown.length === 0) return null;
+  const running = shown.filter(isRunning).length + [...cos, ...unknown].filter((x) => x.state === 'running').length;
+  if (mine === 0) return t(running > 0 ? 'dispatch.panel.bare' : 'dispatch.panel.bareEnded');
   return running > 0 ? tn('dispatch.helpersPanel', running, { cosName }) : t('dispatch.helpersPanelEnded', { cosName });
 }
 

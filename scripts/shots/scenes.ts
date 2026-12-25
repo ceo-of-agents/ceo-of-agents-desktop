@@ -14,6 +14,7 @@ import type {
   DecisionRecord,
   DispatchHelper,
   HeldNoteText,
+  ScheduledTrialRunState,
 } from '../../src/shared/types';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -3745,7 +3746,37 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const chatShared: Step[] = [{ wait: 500 }, { emit: { type: 'scheduled-plan', orgId: ORG, card: sharedCard } }, { waitFor: '.ds-schedule-plan' }];
   const added = (name: string, steps: Step[], create: SceneState['scheduledCreate'], scheduled = data(), patch: Partial<SceneState> = {}): Scene[] =>
     scene(name, steps, create, scheduled).map((x) => ({ ...x, state: { ...x.state, ...patch } }));
+  // A scheduled task on trial among the work in progress: the summary in the chief of staff's chat and its line in the panel.
+  const onTrial = (name: string, owner: string, state: ScheduledTrialRunState, dispatches: Dispatch[] = [], width = '', steps: Step[] = []): Scene => {
+    const planned = card({}, 'Morning summary');
+    const ended = state !== 'running';
+    return {
+      name: `trial-${name}${width ? `-${width}` : ''}`,
+      width: 1280,
+      height: 900,
+      ...(width ? { storage: { 'coa.sideWidth': width } } : {}),
+      state: base(cosThread({ entries: finishedTurn }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() }, scheduledCreate: { plan: { ok: true, card: planned }, trial: { fingerprint: 'f', needed: false, canCreate: true, status: state === 'stopped' ? 'failed' : state, ...(state === 'stopped' ? { failure: 'stopped' as const } : state === 'failed' ? { failure: 'timeout' as const } : state === 'passed' ? { report: { read: ['12 messages of the team channel'], would: [], unsure: [], refused: [] } } : state === 'impossible' ? { silent: ['Drive'] } : {}) } }, dispatches: { [ORG]: dispatches } }, { departments, waiting: waitingFull.slice(0, 1) }),
+      steps: [
+        { wait: 500 },
+        { emit: { type: 'scheduled-plan', orgId: ORG, card: planned } },
+        { waitFor: '.ds-schedule-plan' },
+        { emit: { type: 'scheduled-trial', orgId: ORG, trial: { id: 'trial:1', planId: planned.planId, name: planned.input.name, owner, state, startedAt: ended ? '@now-80000' : '@now-40000', ...(ended ? { endedAt: '@now' } : {}) } } },
+        { waitFor: '.ds-dispatch-row' },
+        { wait: 700 },
+        ...steps,
+      ],
+    };
+  };
+  const at40 = (id: string, patch: Partial<Dispatch>): Dispatch => ({ id, agent: 'worker', departmentId: null, name: 'worker', description: 'Write the record for the approved decision', model: 'sonnet', background: true, state: 'running', startedAt: ago(26_000), lastActivityAt: ago(3000), endedAt: null, ...patch });
+  const helpersOfCos = [at40('t1', {}), at40('t2', { agent: 'reader', name: 'reader', model: 'haiku', description: 'Read the logs of the last run' })];
+  const ofMax = [at40('t3', { agent: 'max', name: 'Max', departmentId: 'engineering', description: 'Fix the failing check on the release branch' })];
+  const trials = [
+    ...['', '256', '300'].flatMap((w) => [onTrial('department', 'engineering', 'running', ofMax, w), onTrial('cos', 'cos', 'running', helpersOfCos, w), onTrial('unknown', 'ghost', 'running', [], w)]),
+    ...(['passed', 'failed', 'stopped', 'impossible'] as const).flatMap((state) => [onTrial(state, 'cos', state), onTrial(state, 'cos', state, [], '256')]),
+    onTrial('tooltip', 'ghost', 'running', [], '', [{ hover: { selector: '.ds-helpers .ds-process__title' } }, { wait: 800 }]),
+  ];
   return [
+    ...trials,
     ...scene('form-end', [...form, ...filled, formEnd], shared({})),
     ...scene('picker', picker, shared({ connectors: states })),
     ...added('again', again, shared({ connectors: states }), data({ own: [over] }), { scheduledTasks: { [`${ORG}|o`]: overView } }),

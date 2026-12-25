@@ -35,6 +35,7 @@ import { localTimeZone } from '../../shared/format';
 import { repositoryName } from '../../shared/remote-trigger';
 import { MAX_PLAN_WHAT, writesShared, type ScheduledConnectors, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgAccess, type ScheduledOrgChoiceResult, type ScheduledOrgVisibility, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
+import type { ScheduledTrialRun, ScheduledTrialRunState } from '../../shared/types';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -123,6 +124,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   trials?: Trials;
   /** The bundled hook of a trial and its time limits, where a test says otherwise. */
   trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
+  /** A trial has begun, or ended: once each for every trial that began. */
+  onTrial?: (orgId: string, trial: ScheduledTrialRun) => void;
   /** Something new is kept of the runs of the org's tasks. */
   onRead?: (orgId: string) => void;
   /** A reading has ended whole and there may be runs to record in the org. */
@@ -203,8 +206,13 @@ interface Trying {
   abort: AbortController;
   /** Set once the account was looked up: from then on a change of account stops it. */
   end?: (outcome: TrialOutcome) => void;
+  /** What is shown of it, once it has begun. */
+  run?: ScheduledTrialRun;
   done: Promise<TrialState>;
 }
+
+/** How a trial ended, as its line says it. */
+const runState = (outcome: TrialOutcome): ScheduledTrialRunState => (outcome.status === 'failed' && outcome.failure === 'stopped' ? 'stopped' : outcome.status);
 
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
@@ -258,6 +266,8 @@ export class ScheduledTasks {
   private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
   private readonly trials: Trials;
   private readonly trying = new Map<string, Trying>();
+  /** Makes the id of each trial that begins its own. */
+  private trialRuns = 0;
   /** The sessions whose report could not be read, and the last runs already looked for. In memory, of the account signed in. */
   private readonly unreadLogs = new Set<string>();
   private readonly looked = new Set<string>();
@@ -305,7 +315,12 @@ export class ScheduledTasks {
     this.reasons.clear();
     this.settings.clear();
     this.connections.clear();
-    for (const { end, abort } of this.trying.values()) if (end) abort.abort();
+    for (const [orgId, trying] of this.trying) {
+      if (!trying.end) continue;
+      trying.abort.abort();
+      // What was held of it goes below: nothing else would say that it ended.
+      this.trialOver(orgId, trying, 'failed');
+    }
     for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
     this.unreadLogs.clear();
     this.looked.clear();
@@ -1609,6 +1624,19 @@ export class ScheduledTasks {
     return this.trial(orgId, planId);
   }
 
+  /** The trial under way in an org, for a window that was not there when it began. */
+  currentTrial(orgId: string): ScheduledTrialRun | null {
+    const run = this.trying.get(orgId)?.run;
+    return run?.state === 'running' ? run : null;
+  }
+
+  /** Says once that a trial that began has ended. */
+  private trialOver(orgId: string, trying: Trying, state: ScheduledTrialRunState): void {
+    if (trying.run?.state !== 'running') return;
+    trying.run = { ...trying.run, state, endedAt: this.now().toISOString() };
+    this.deps.onTrial?.(orgId, trying.run);
+  }
+
   /** Stops the trial under way in an org, and its process, when it is of this subject. */
   private endTrial(orgId: string, subject: TrialSubject | undefined): void {
     const running = this.trying.get(orgId);
@@ -1635,7 +1663,11 @@ export class ScheduledTasks {
           trying.end?.({ status: 'failed', failure: 'commandFailed' });
           return noTrial('commandFailed');
         })
-        .finally(() => this.trying.delete(orgId));
+        .finally(() => {
+          // A path that ended nothing: the line must not stay working.
+          this.trialOver(orgId, trying, 'failed');
+          this.trying.delete(orgId);
+        });
       return trying.done;
     } catch {
       return Promise.resolve(noTrial('commandFailed'));
@@ -1648,7 +1680,13 @@ export class ScheduledTasks {
     if (markOf(account.email) !== subject.account) return another();
     const end = this.trials.begin(orgId, subject);
     if (!end) return this.trials.state(orgId, subject, shared);
-    trying.end = end;
+    trying.end = (outcome) => {
+      end(outcome);
+      this.trialOver(orgId, trying, runState(outcome));
+    };
+    const { name, owner } = plan.input;
+    trying.run = { id: `trial:${planId}:${++this.trialRuns}`, planId, name, owner, state: 'running', startedAt: this.now().toISOString() };
+    this.deps.onTrial?.(orgId, trying.run);
     const d = this.deps;
     const claudePath = d.claudePath();
     const outcome: TrialOutcome = claudePath
@@ -1659,8 +1697,11 @@ export class ScheduledTasks {
         )
       : { status: 'failed', failure: 'commandFailed' };
     // What ran under another account says nothing about this one.
-    if (!(await this.stillSame(account))) return another();
-    end(outcome);
+    if (!(await this.stillSame(account))) {
+      this.trialOver(orgId, trying, 'failed');
+      return another();
+    }
+    trying.end(outcome);
     return this.trial(orgId, planId);
   }
 

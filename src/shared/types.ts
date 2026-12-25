@@ -154,6 +154,24 @@ export interface OrgView {
   closed?: boolean;
   /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
   scheduledProblems: ScheduledProblem[];
+  /** The trial of a scheduled task running now, on this computer. */
+  scheduledTrial?: ScheduledTrialRun;
+}
+
+export type ScheduledTrialRunState = 'running' | 'passed' | 'failed' | 'stopped' | 'impossible';
+
+/** A trial of a scheduled task before it is created, as a line of running work. In memory only. */
+export interface ScheduledTrialRun {
+  /** One for each trial that began. */
+  id: string;
+  /** The summary it was asked from. */
+  planId: string;
+  name: string;
+  /** `cos` or a department id, as the summary was asked for. */
+  owner: string;
+  state: ScheduledTrialRunState;
+  startedAt: string;
+  endedAt?: string;
 }
 
 // ---------- org chart ----------
@@ -1041,6 +1059,7 @@ export type AppEvent =
   | { type: 'chapters'; orgId: OrgId }
   /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
   | { type: 'scheduled'; orgId: OrgId }
+  | { type: 'scheduled-trial'; orgId: OrgId; trial: ScheduledTrialRun }
   /** The chief of staff's chat proposed a scheduled task: nothing is created until `createScheduledTask` with `card.planId`. */
   | { type: 'scheduled-plan'; orgId: OrgId; card: ScheduledPlanCard }
   /** A reading of the org's model list ended. */
