@@ -21,7 +21,6 @@ import {
   MarkdownBody,
   PermissionCard as PermissionCardView,
   ReplyQuotes,
-  Select,
   SelectionAction,
   SystemLine,
   LinkButton,
@@ -59,13 +58,14 @@ import { draftImages, ipcErrorText, readImageFile, restoreAfterRejectedSend, scr
 import { writeClipboard } from './copy-logic';
 import { useLooksContext } from './look-context';
 import { useDsAvatars } from './ds-avatar';
-import { PERMISSION_MODES, autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatModeShown, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
+import { autoModeFallback, autoModeFallbackReason, needsAutoConfirm, chatModeShown, elapsedLabel, livePhase, runLabel, runPendingNote, stepsLabel, withDaySeparators, sendsInboxRequest } from './logic';
 import { ItemCodeContext, Markdown } from './Markdown';
 import { chaptersFromEntries, localDayOf, quotableText, topicsStartedAt, withDefinitions, type Chapter } from '../shared/chapters';
 import { type BackfillPass, backfillNotice, backfillPasses, currentChapterSlug, entryOwners, oldEntryIds, segmentStarts, topicLayout, type TopicLayout } from './chapter-logic';
 import { ChapterMarkerRow, ResumedFromRow, SentQuote } from './ChapterRows';
 import { ChapterCard } from './ChapterCard';
 import { ChatModelPicker } from './ChatModelPicker';
+import { ModeMenu } from './ModeMenu';
 import { HeldNotes } from './HeldNotes';
 import { ModelUpdateLine } from './ModelUpdateLine';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
@@ -765,20 +765,6 @@ function DraftComposer({ draftKey, inputRef, onTyped, commandHintName, ...rest }
   );
 }
 
-/** A picker in the footer: the package's quiet select. The chosen option reads "Model: Opus"; the menu lists the options. */
-function QuietSelect({ label, shown, tip, value, disabled, onChange, options }: { label: string; shown: string; tip?: string; value: string; disabled: boolean; onChange(value: string): void; options: Array<{ value: string; label: string; title?: string }> }) {
-  const el = (
-    <Select variant="quiet" size="sm" aria-label={label} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value} title={o.title}>
-          {o.value === value ? shown : o.label}
-        </option>
-      ))}
-    </Select>
-  );
-  return tip ? <Tooltip content={tip}>{el}</Tooltip> : el;
-}
-
 interface Props {
   orgId: string;
   threadId: ThreadId;
@@ -811,8 +797,8 @@ interface Props {
   onOpenSettings(): void;
   /** Opens this org's Scheduled section, from the line that says results were recorded (chief of staff chat, section on). */
   onOpenScheduled?(): void;
-  /** Writes an org setting (the footer's mode select); App handles a failure with a toast. */
-  onSetSettings(patch: SettingsPatch): void;
+  /** Writes an org setting (the footer's mode menu); App handles a failure with a toast and resolves to false. */
+  onSetSettings(patch: SettingsPatch): void | Promise<boolean>;
   /** The avatars beside the messages (the CEO's, and the chief of staff's or this chat's department's); none: no avatar column content. */
   avatars?: ChatAvatars;
   /** Where the chat timeline column goes (chief of staff chat only): an element at the left edge of the org's body. Null or missing: no timeline. */
@@ -845,8 +831,8 @@ export function ThreadView(p: Props) {
   const { thread } = p;
   const liveAvatar = useChatAvatar(p.avatars?.self, 'cos');
   const liveAction = useAvatarAction(p.avatars?.self);
-  // Switching the org to Auto mode waits for this inline confirm.
-  const [confirmAuto, setConfirmAuto] = useState(false);
+  // Switching the org to Auto mode waits for this inline confirm. 0: no bar; a new number draws the bar anew, with the focus on Cancel.
+  const [confirmAuto, setConfirmAuto] = useState(0);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
   const baseRows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
@@ -943,6 +929,19 @@ export function ThreadView(p: Props) {
   // Read politely when the quote is set, replaced or removed.
   const [announcement, setAnnouncement] = useState('');
   const announce = (text: string) => setAnnouncement((prev) => (prev === text ? `${text}\u00a0` : text));
+  // A mode chosen here is said once it is written; a change made elsewhere is not, and a failed one has its toast.
+  const setMode = async (mode: PermissionMode) => {
+    if ((await p.onSetSettings({ permissionMode: mode })) === true) announce(chatModeShown(mode));
+  };
+  const chooseMode = (next: PermissionMode) => {
+    const current = thread?.permissionMode ?? 'default';
+    if (needsAutoConfirm(current, next)) {
+      setConfirmAuto((n) => n + 1);
+      return;
+    }
+    setConfirmAuto(0);
+    if (next !== current) void setMode(next);
+  };
   // Bumped when something is put in the composer: it takes focus.
   const [focusTick, setFocusTick] = useState(0);
   const [imgs, setImgs] = useState<DraftImage[]>(() => draftImages.get(draftKey));
@@ -1721,16 +1720,17 @@ export function ThreadView(p: Props) {
                   onCancel={() => setConfirmWithdraw(false)}
                 />
               )}
-              {confirmAuto && (
+              {confirmAuto > 0 && (
                 <ConfirmBar
+                  key={confirmAuto}
                   question={t('settings.mode.auto.confirm')}
                   confirmLabel={t('settings.mode.auto.confirmYes')}
                   cancelLabel={t('settings.mode.auto.confirmNo')}
                   onConfirm={() => {
-                    setConfirmAuto(false);
-                    p.onSetSettings({ permissionMode: 'auto' });
+                    setConfirmAuto(0);
+                    void setMode('auto');
                   }}
-                  onCancel={() => setConfirmAuto(false)}
+                  onCancel={() => setConfirmAuto(0)}
                 />
               )}
             </>
@@ -1740,18 +1740,7 @@ export function ThreadView(p: Props) {
             showFootRun && thread?.runDefaults ? (
               <>
                 <ChatModelPicker orgId={p.orgId} threadId={p.threadId} thread={thread} disabled={handingOver} />
-                <QuietSelect
-                  label={t('thread.mode.label')}
-                  shown={chatModeShown(thread.permissionMode)}
-                  disabled={handingOver}
-                  value={thread.permissionMode ?? 'default'}
-                  onChange={(v) => {
-                    const next = v as PermissionMode;
-                    if (needsAutoConfirm(thread.permissionMode, next)) setConfirmAuto(true);
-                    else p.onSetSettings({ permissionMode: next });
-                  }}
-                  options={PERMISSION_MODES.map((m) => ({ value: m, label: t(`settings.mode.${m}`), title: t(`settings.mode.${m}.hint`) }))}
-                />
+                <ModeMenu mode={thread.permissionMode ?? 'default'} disabled={handingOver} onChoose={chooseMode} />
               </>
             ) : undefined
           }

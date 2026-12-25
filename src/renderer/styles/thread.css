@@ -119,3 +119,7 @@
 .task-fold { display: grid; gap: var(--space-8); justify-items: start; justify-self: stretch; min-width: 0; }
 .task-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-text-primary); }
 .task-text[hidden] { display: none; }
+
+/* The chevron of the footer's mode button: muted like the model picker's, and disabled with its button. */
+.mode-menu-chevron { color: var(--color-text-muted); }
+button:disabled > .mode-menu-chevron { color: var(--color-text-disabled); }

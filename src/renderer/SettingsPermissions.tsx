@@ -63,7 +63,7 @@ export function SettingsPermissions({ orgId, orgName, settings, pending, applyin
                 <RadioGroup name="permissionMode" aria-labelledby={control['aria-labelledby']} aria-describedby={control['aria-describedby']} value={settings.permissionMode} onValueChange={(m) => pick(m as PermissionMode)}>
                   {/* Claude Code's own name for the mode, with what it does under it. */}
                   {PERMISSION_MODES.map((m) => (
-                    <Radio key={m} value={m} label={t(`settings.mode.${m}`)} hint={t(`settings.mode.${m}.hint`)} />
+                    <Radio key={m} value={m} label={t(`settings.mode.${m}`)} hint={m === 'auto' ? t('settings.mode.hintRecommended', { hint: t(`settings.mode.${m}.hint`) }) : t(`settings.mode.${m}.hint`)} />
                   ))}
                 </RadioGroup>
               )}

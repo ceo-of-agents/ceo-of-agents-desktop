@@ -75,7 +75,8 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `thread-empty` | Empty CoS thread: mark, title and three suggestions |
 | `thread-reply` | Reply picked on a waiting item: the chip inside the composer |
 | `composer-mode` | Footer with the model and effort picker and Mode: Accept edits |
-| `composer-auto-confirm` | Mode set to Auto mode in the footer: the inline confirm (Cancel focused), the select still on the old mode |
+| `composer-mode-menu` | The mode menu open above the footer: four modes with their help texts, a check on the current one |
+| `composer-auto-confirm` | Auto mode chosen in the footer's mode menu: the inline confirm (Cancel focused), the button still on the old mode |
 | `settings-auto-confirm` | The same confirm in the Settings view (Permissions section) after picking the Auto mode radio |
 | `composer-mode-pending` | Mode changed to Plan mode while the chat runs: the "Applies from your next message" note |
 | `composer-images` | Two 96 px thumbnails (coloured rectangles, PNGs built in `scenes.ts`) pasted into the composer with their remove buttons, then a text file dropped on the box: the inline error line under it |

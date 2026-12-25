@@ -767,11 +767,17 @@ export function buildScenes(): Scene[] {
     steps: [],
   });
 
+  scenes.push({
+    name: 'composer-mode-menu',
+    state: thread(cosThread({ entries: finishedTurn, permissionMode: 'acceptEdits' })),
+    steps: [{ click: { selector: '.ds-composer__selects > button' } }, { waitFor: '.ds-menu' }, { wait: 300 }],
+  });
+
   // Switching to Auto mode asks first, inline under the composer.
   scenes.push({
     name: 'composer-auto-confirm',
     state: thread(cosThread({ entries: finishedTurn, permissionMode: 'acceptEdits' })),
-    steps: [{ select: { selector: '.ds-composer__selects select', value: 'auto' } }, { waitFor: '.ds-confirm-bar' }, { wait: 200 }],
+    steps: [{ click: { selector: '.ds-composer__selects > button' } }, { waitFor: '.ds-menu' }, { click: { selector: '.ds-menu__item', text: 'Auto mode' } }, { waitFor: '.ds-confirm-bar' }, { wait: 300 }],
   });
 
   scenes.push({
@@ -3001,10 +3007,6 @@ export function buildScenes(): Scene[] {
     for (const [w, h] of [[1280, 820], [960, 760]] as const) {
       scenes.push({ name: `hand2-usage-${w}`, state: { ...base(cosThread({ entries: finishedTurn })), usage: usageAll }, width: w, height: h, steps: [{ waitFor: '.ds-usage-chip' }, { wait: 500 }, m('usage', `const chips = [...document.querySelectorAll('.ds-usage-chip__chip')].map((c) => ({ text: c.textContent.trim(), box: R(c) })); const bar = document.querySelector('.ds-topbar'); return { chips, count: chips.length, bar: bar && R(bar), overflow: chips.length ? chips[chips.length - 1].box.r > innerWidth : null };`)] });
     }
-
-    // 23: Model / Effort / Mode selects: the gap between the value text and its chevron, and chevron to the right edge. The text end is measured with a canvas (a native select gives no text box).
-    const SELECTS = `const cv = document.createElement('canvas').getContext('2d'); return [...document.querySelectorAll('.ds-select--quiet')].filter((e) => e.matches('.ds-select') || !e.closest('.ds-select')).map((s) => { const c = s.matches('select') ? s : s.querySelector('select'); const ch = s.querySelector('.ds-select__chevron'); const cs = getComputedStyle(c); cv.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; const txt = c.options[c.selectedIndex].text; const cb = R(c); const textR = cb.l + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) + cv.measureText(txt).width; const chr = ch ? R(ch) : null; return { text: txt, box: cb, padL: cs.paddingLeft, padR: cs.paddingRight, textRight: +textR.toFixed(2), chevron: chr, gapTextToChevron: chr ? +(chr.l - textR).toFixed(2) : null, chevronToEdge: chr ? +(cb.r - chr.r).toFixed(2) : null }; });`;
-    for (const w of [1280, 960]) scenes.push({ name: `hand2-selects-${w}`, state: thread(cosThread({ entries: finishedTurn, permissionMode: 'acceptEdits' })), width: w, height: w === 1280 ? 820 : 760, steps: [{ waitFor: '.ds-select--quiet' }, { wait: 500 }, m('selects', SELECTS), { snap: 'shot' }] });
 
     // 22: usage chips: a full reading, then a reading with only one window, then an empty one, then a failed refresh click; chips counted after each.
     const stamp = (windows: PlanUsage['windows']): PlanUsage => ({ ...usageAll, windows, at: new Date().toISOString() });
