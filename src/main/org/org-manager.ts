@@ -34,6 +34,7 @@ import { runOrgUpdate } from './update-org';
 import type { TurnResult } from './thread';
 import { t, tn } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
+import { checkAgainVars, pluginErrorVars } from '../../shared/button-labels';
 import { emptyChart } from '../hq/org-chart';
 import { looksContextOf } from '../hq/looks';
 import type { LooksContext } from '../../shared/looks';
@@ -543,10 +544,11 @@ export class OrgManager {
 
   // ---------- prerequisites and plugin ----------
 
-  canStart(): string | null {
+  /** `checkAgain: false`: the reason is shown where there is no "Check again" (the create wizard). */
+  canStart({ checkAgain = true } = {}): string | null {
     const c = this.prereq?.claude;
-    if (!c || !c.found || !this.claudePath) return t('claude.missing');
-    if (!c.supported && process.env[ALLOW_UNSUPPORTED_ENV] !== '1') return claudeUnsupportedText(c);
+    if (!c || !c.found || !this.claudePath) return checkAgain ? t('claude.missing', checkAgainVars()) : t('claude.missing.noCheck');
+    if (!c.supported && process.env[ALLOW_UNSUPPORTED_ENV] !== '1') return claudeUnsupportedText(c, { checkAgain });
     if (this.prereq?.signedIn === false) return t('signin.required');
     const git = this.prereq?.git;
     if (git && (!git.found || git.devToolsMissing)) return t('git.notReady');
@@ -688,7 +690,7 @@ export class OrgManager {
         res = { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
       this.installing.delete(orgId);
-      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install.topBar')), ...(res.detail ? { detail: res.detail } : {}), background: true } });
+      this.d.emit({ type: 'plugin-action', orgId, state: { running: false, action: 'install', error: res.ok ? null : (res.error ?? t('plugin.err.install.topBar', pluginErrorVars('topBar'))), ...(res.detail ? { detail: res.detail } : {}), background: true } });
       if (res.ok) {
         this.installedByApp.add(orgId);
         invalidatePluginList(e.path);
@@ -741,7 +743,7 @@ export class OrgManager {
         },
         waitForCos: () => waiting,
         emit: (state) => this.d.emit({ type: 'plugin-action', orgId, state }),
-        message: t('cos.msg.applyHqUpdate'),
+        message: t('cos.msg.applyHqUpdate', { update: t('plugin.update') }),
         cosName: this.session(orgId).cos.speaker,
         recheckMs: this.d.updateRecheckMs,
       });

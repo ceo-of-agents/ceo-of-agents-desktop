@@ -435,10 +435,10 @@ describe('the summary', () => {
     const text = 'Created: Morning brief. First run tomorrow at';
     expect(plans()[0].querySelector('.ds-chat-sysline')!.textContent).toContain(text);
     expect(said().some((s) => s?.startsWith(text))).toBe(true);
-    expect(buttons()).toEqual([t('scheduled.openInSection')]);
-    expect(document.activeElement).toBe(button(t('scheduled.openInSection')));
+    expect(buttons()).toEqual([t('scheduled.openInSection', { section: t('scheduled.title') })]);
+    expect(document.activeElement).toBe(button(t('scheduled.openInSection', { section: t('scheduled.title') })));
     getTask.mockResolvedValue({ ok: false, reason: 'notFound' });
-    await click(button(t('scheduled.openInSection')));
+    await click(button(t('scheduled.openInSection', { section: t('scheduled.title') })));
     expect(q('.ds-scheduled-detail__name')!.textContent).toBe('Morning numbers');
     expect(plans()).toHaveLength(0);
   });
@@ -535,7 +535,7 @@ describe('the summary', () => {
     const alarm = banners()[0];
     expect(alarm.textContent).toContain(t('scheduled.action.error.unasked'));
     expect(alarm.getAttribute('role')).toBe('alert');
-    expect(buttons()).toEqual([t('scheduled.openInSection'), t('scheduled.checkOnClaude'), t('scheduled.delete.close')]);
+    expect(buttons()).toEqual([t('scheduled.openInSection', { section: t('scheduled.title') }), t('scheduled.checkOnClaude'), t('scheduled.delete.close')]);
     await click(button(t('scheduled.checkOnClaude'), plans()[0]));
     expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
     await click(button(t('scheduled.delete.close'), plans()[0]));

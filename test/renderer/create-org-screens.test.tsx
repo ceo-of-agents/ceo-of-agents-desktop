@@ -69,7 +69,7 @@ describe('controls', () => {
   });
   it('the id that follows the name is shown in plain words while Advanced options is closed', () => {
     const html = render('name-id', { ...emptyDraft(), name: 'Acme Labs', id: 'AL' });
-    expect(html).toContain(t('createOrg.idPreview', { id: 'AL' }));
+    expect(html).toContain(t('createOrg.idPreview', { id: 'AL', advanced: t('createOrg.advanced') }));
   });
   it('both languages are picked from a list of names in their own language, with the system one selected', () => {
     const d = withSystemLanguage(emptyDraft(), ['it-IT']);

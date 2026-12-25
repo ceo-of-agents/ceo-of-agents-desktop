@@ -606,7 +606,7 @@ export class Thread {
     if (!request) return null;
     const reason = this.o.canStart?.() ?? null;
     if (reason) return reason;
-    if (this.session && this.o.holdRestart?.('continued')) return t('thread.contextFull.held');
+    if (this.session && this.o.holdRestart?.('continued')) return t('thread.contextFull.held', { continue: t('thread.contextFull.continue') });
     const attached = request.images?.length || request.files?.length ? (this.o.attachments?.(request) ?? null) : {};
     if (!attached) return t('thread.contextFull.attachmentGone');
     const recent = cutRecent(recentMessages(entries.slice(0, at)));

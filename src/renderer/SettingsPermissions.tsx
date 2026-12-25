@@ -102,9 +102,9 @@ export function SettingsPermissions({ orgId, orgName, settings, pending, applyin
             rules={rules.hqAllow.map((r) => ({ id: r.rule, rule: r.rule, chip: r.dropped ? t('settings.rules.dropped') : undefined }))}
           />
           <PermissionRuleGroup
-            title={t('settings.rules.saved')}
+            title={t('settings.rules.saved', { always: t('permission.always') })}
             note={t('settings.rules.saved.note')}
-            emptyText={t('settings.rules.empty.saved')}
+            emptyText={t('settings.rules.empty.saved', { always: t('permission.always') })}
             rules={rules.savedAllow.map((r) => ({
               id: r.rule,
               rule: r.rule,

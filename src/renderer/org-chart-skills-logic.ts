@@ -132,7 +132,7 @@ export function pillDescription(s: ChartSkill, names: Readonly<Record<string, st
   return parts.join(' ');
 }
 
-export const moreName = (count: number, org: string): string => t('skills.chart.more.label', { count, org });
+export const moreName = (count: number, org: string): string => t('skills.chart.more.label', { count, org, skills: t('sidebar.skills') });
 export const plusName = (count: number, role: string): string => t('skills.chart.plus.label', { count, role });
 
 /** The live message when the switch changes: "Skills shown: 12" or "Skills hidden". */

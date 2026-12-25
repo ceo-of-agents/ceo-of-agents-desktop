@@ -37,8 +37,8 @@ describe('chapters strings built from a code', () => {
 });
 
 /** Every call of t() or tn() under src whose first argument is a string literal (both branches of a condition); a template with ${} is skipped. */
-function literalKeys(): { file: string; key: string; plural: boolean }[] {
-  const out: { file: string; key: string; plural: boolean }[] = [];
+function literalKeys(): { file: string; key: string; plural: boolean; vars: boolean }[] {
+  const out: { file: string; key: string; plural: boolean; vars: boolean }[] = [];
   const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
   const literals = (n: ts.Expression): string[] => {
     if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return [n.text];
@@ -50,7 +50,7 @@ function literalKeys(): { file: string; key: string; plural: boolean }[] {
     const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.ES2022, true);
     const visit = (n: ts.Node): void => {
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && (n.expression.text === 't' || n.expression.text === 'tn') && n.arguments.length > 0) {
-        for (const key of literals(n.arguments[0])) out.push({ file, key, plural: n.expression.text === 'tn' });
+        for (const key of literals(n.arguments[0])) out.push({ file, key, plural: n.expression.text === 'tn', vars: n.arguments.length > 1 });
       }
       ts.forEachChild(n, visit);
     };
@@ -70,7 +70,33 @@ describe('strings used in code', () => {
     const missing = found.flatMap((k) => (k.plural ? [`${k.key}.one`, `${k.key}.many`] : [k.key]).filter((x) => !table[x]).map((x) => `${k.file}: ${x}`));
     expect(missing).toEqual([]);
   });
+  it('a literal key whose text has placeholders is given values', () => {
+    const bare = found.filter((k) => !k.plural && !k.vars && /\{\w+\}/.test(table[k.key] ?? '')).map((k) => `${k.file}: ${k.key}`);
+    expect(bare).toEqual([]);
+  });
   it('the backfill pass buttons exist', () => {
     for (const p of ['redo', 'lines']) expect(t(`timeline.backfill.${p}`)).not.toBe(`timeline.backfill.${p}`);
+  });
+});
+
+// The labels of buttons, tabs and links that other texts name. A text takes them as a {placeholder}, so it follows the label.
+const NAMED_LABELS = [
+  'prereq.checkAgain', 'prereq.signIn', 'prereq.signIn.again', 'prereq.signIn.openTerminalWindows', 'prereq.plugin.install', 'prereq.plugin.tryAgain', 'prereq.plugin.copyDetails',
+  'plugin.retry', 'plugin.update', 'thread.contextFull.continue', 'skills.connect', 'skills.tab.discover', 'sidebar.skills', 'sidebar.settings', 'createOrg.later',
+  'createOrg.advanced', 'permission.always', 'menu.newSession', 'req.claude.link', 'req.git.link', 'scheduled.title', 'settings.section.general',
+] as const;
+
+describe('a text takes the label of a button as a parameter', () => {
+  const table = en as Record<string, string>;
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // After a word that points at a control, after ">" in a path, or (three words or more) anywhere.
+  const pointed = (label: string) => {
+    const lead = label.split(' ').length > 2 ? '' : "(?:\\b(?:[Cc]lick(?:ed)?|[Cc]hoose|[Pp]ress|[Uu]se|[Oo]pen|[Tt]ap|[Ss]elect|[Pp]ick|with|under|in|app's) |> )[“\"]?";
+    return new RegExp(`${lead}${escape(label)}(?![\\w-])`);
+  };
+  it('no English text writes such a label by hand', () => {
+    const patterns = NAMED_LABELS.map((k) => ({ label: table[k], re: pointed(table[k]) }));
+    const byHand = Object.entries(table).flatMap(([key, text]) => patterns.filter((p) => text !== p.label && p.re.test(text)).map((p) => `${key}: ${p.label}`));
+    expect(byHand).toEqual([]);
   });
 });

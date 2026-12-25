@@ -89,7 +89,7 @@ describe('requirement rows', () => {
     it('too old: says update with the plain minimum, shows the command and the update guide', () => {
       const r = byId(input(old, { pluginReady: unreachable })).claude;
       expect(r.textKey).toBe('claude.unsupported');
-      expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326' });
+      expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326', check: 'Check again' });
       expect(r.update).toEqual({ command: 'claude update', native: true, method: 'native' });
       expect(r.canRun).toBe(true);
       expect(r.link).toEqual({ url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' });
@@ -220,7 +220,7 @@ describe('git causes', () => {
   it('failed row carries the detail', () => {
     const row = byId(input(git({ cause: 'failed', detail: 'fatal: boom' }))).git;
     expect(row.textKey).toBe('req.git.failed');
-    expect(row.textVars).toEqual({ detail: 'fatal: boom' });
+    expect(row.textVars).toEqual({ detail: 'fatal: boom', check: 'Check again' });
     expect(table[row.textKey]).toContain('{detail}');
     expect(byId(input(git({ cause: 'failed', detail: null }))).git.textKey).toBe('req.git.failed.noDetail');
   });

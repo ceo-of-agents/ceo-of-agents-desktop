@@ -38,7 +38,7 @@ export function useBringSkills({ data, onNotify, beforeConnect, orgId = null }: 
     importLinkLabel: t('createOrg.done.skills.link'),
     accountLine: ready.length > 0 ? (ready.length === 1 ? t('createOrg.done.skills.account.one') : t('createOrg.done.skills.account.many', { count: ready.length })) : undefined,
     connectLabel: ready.length > 0 ? t('createOrg.done.skills.connect') : undefined,
-    checkLine: needCheck > 0 ? (needCheck === 1 ? t('createOrg.done.skills.needCheck.one') : t('createOrg.done.skills.needCheck.many', { count: needCheck })) : undefined,
+    checkLine: needCheck > 0 ? (needCheck === 1 ? t('createOrg.done.skills.needCheck.one', { skills: t('sidebar.skills') }) : t('createOrg.done.skills.needCheck.many', { count: needCheck, skills: t('sidebar.skills') })) : undefined,
     onImportFolder: () => void imp.importFolder(),
     onImportLink: imp.openLink,
     onConnect: () => void imp.startConnectKeys(ready.map((i) => i.key)),

@@ -591,7 +591,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
         </form>
         {pending && (
           <div role="status" className="conn-form">
-            <ConnectorsNote>{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink')}</ConnectorsNote>
+            <ConnectorsNote>{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink', { check: t('settings.connectors.claudeAiAdd.again') })}</ConnectorsNote>
             <div className="conn-actions">
               <Button size="sm" loading={checking} onClick={check}>
                 {checking ? t('settings.connectors.claudeAiAdd.checking') : t('settings.connectors.claudeAiAdd.again')}
