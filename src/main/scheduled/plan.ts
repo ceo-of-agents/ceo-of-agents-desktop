@@ -3,7 +3,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ScheduledTask } from '../../shared/scheduled';
 import type { Zone } from '../../shared/scheduled-form';
-import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, type ScheduledPlanInput } from '../../shared/scheduled-plan';
+import { MAX_PLAN_CONNECTORS, MAX_PLAN_NAME, MAX_PLAN_WHAT, type ScheduledOwnerRules, type ScheduledPlanInput } from '../../shared/scheduled-plan';
+import { REPORT_OUTCOMES } from '../../shared/scheduled-report';
 import { t, type StringKey } from '../../shared/strings';
 import { toolPrefix } from '../hq/forbidden-connectors';
 import { isUpdateBody } from './act';
@@ -12,6 +13,7 @@ import { isRef, type ConnectorRef } from './connectors';
 import { lockConflict, lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
 import { reportRequest } from './report-request';
+import type { RoleFiles } from './role-files';
 import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
 
 export type { ConnectorRef };
@@ -188,19 +190,27 @@ export const statedDefaults = ({ repository }: PlanScope): { never: string; ifUn
 
 const RULES_MARK = '\n\n---\n';
 
-/** The instructions sent: what was asked, then the rules. */
-export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope): string {
+/** The outcome word of a run that could not go on. */
+const [, , , FAILED] = REPORT_OUTCOMES;
+
+/**
+ * The instructions sent: what was asked, then the rules. `role`: the files a department's task works by, or `notKnown` for
+ * a department's task without the org; none for the chief of staff, or when the files cannot be read.
+ */
+export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope, role?: RoleFiles | 'notKnown'): string {
   const names = scope.connectors.map((c) => c.name).join(', ');
   const org = scope.repository !== null;
   const access = org ? (names ? t('scheduled.text.orgAndConnectors', { names }) : t('scheduled.text.orgOnly')) : names ? t('scheduled.text.onlyConnectors', { names }) : t('scheduled.text.noAccess');
   const rules = [
     t('scheduled.text.owner', { owner }),
+    ...(!org && role === 'notKnown' ? [t('scheduled.text.roleNotKnown', { owner })] : []),
     ...(reads ? [t('scheduled.text.reads', { reads })] : []),
     ...(updates === undefined ? [] : [updates ? t('scheduled.text.updates', { updates }) : t('scheduled.text.updatesNothing')]),
     t('scheduled.text.never', { never: statedDefaults(scope).never }),
     t('scheduled.text.unsure'),
     access,
     ...(org ? [t('scheduled.text.orgFirst')] : []),
+    ...(org && typeof role === 'object' ? [t('scheduled.text.role', { owner, agent: role.agent, charter: role.charter, failed: FAILED })] : []),
     t('scheduled.text.content'),
     reportRequest(),
   ];
@@ -209,32 +219,51 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
 
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The rules as `instructionsFor` writes them, any value of one line where one was put in. */
+/**
+ * The rules as `instructionsFor` writes them, any value of one line where one was put in. The line on the department's
+ * rules may be missing, as in tasks made before there was one; its group says whether it is there.
+ */
 function rulesPattern(org: boolean): RegExp {
-  const said = (key: StringKey, value?: string): string => literal(t(key, value === undefined ? undefined : { [value]: '\0' })).split('\0').join('[^\\n]*');
+  const said = (key: StringKey, holes: readonly string[] = [], fixed: Record<string, string> = {}): string =>
+    literal(t(key, { ...fixed, ...Object.fromEntries(holes.map((hole) => [hole, '\0'])) })).split('\0').join('[^\\n]*');
   const never = statedDefaults({ ...NO_SCOPE, repository: org ? 'any' : null }).never;
-  const access = org ? [said('scheduled.text.orgAndConnectors', 'names'), said('scheduled.text.orgOnly')] : [said('scheduled.text.onlyConnectors', 'names'), said('scheduled.text.noAccess')];
+  const access = org ? [said('scheduled.text.orgAndConnectors', ['names']), said('scheduled.text.orgOnly')] : [said('scheduled.text.onlyConnectors', ['names']), said('scheduled.text.noAccess')];
   const lines = [
-    said('scheduled.text.owner', 'owner'),
-    `(?:\n${said('scheduled.text.reads', 'reads')})?`,
-    `(?:\n(?:${said('scheduled.text.updates', 'updates')}|${said('scheduled.text.updatesNothing')}))?`,
+    said('scheduled.text.owner', ['owner']),
+    org ? '' : `(?:\n${said('scheduled.text.roleNotKnown', ['owner'])})?`,
+    `(?:\n${said('scheduled.text.reads', ['reads'])})?`,
+    `(?:\n(?:${said('scheduled.text.updates', ['updates'])}|${said('scheduled.text.updatesNothing')}))?`,
     `\n${literal(t('scheduled.text.never', { never }))}`,
     `\n${said('scheduled.text.unsure')}`,
     `\n(?:${access.join('|')})`,
-    org ? `\n${said('scheduled.text.orgFirst')}` : '',
+    org ? `\n${said('scheduled.text.orgFirst')}(\n${said('scheduled.text.role', ['owner', 'agent', 'charter'], { failed: FAILED })})?` : '',
     `\n${said('scheduled.text.content')}`,
     `\n${literal(reportRequest())}`,
   ];
   return new RegExp(`^${lines.join('')}$`);
 }
 
-/** The text asked for: what comes before the app's rules when the instructions end with them, else all of it. */
-export function whatOf(instructions: string): string {
+/** The text asked for and what the app's rules after it say, when the instructions end with them; else null. */
+function parts(instructions: string): { what: string; org: boolean; role: boolean } | null {
   const text = instructions.replace(/\r\n?/g, '\n').trimEnd();
   const at = text.lastIndexOf(RULES_MARK);
-  if (at < 0) return instructions;
+  if (at < 0) return null;
   const rules = text.slice(at + RULES_MARK.length);
-  return rulesPattern(false).test(rules) || rulesPattern(true).test(rules) ? text.slice(0, at) : instructions;
+  const what = text.slice(0, at);
+  if (rulesPattern(false).test(rules)) return { what, org: false, role: false };
+  const withOrg = rulesPattern(true).exec(rules);
+  return withOrg && { what, org: true, role: withOrg[1] !== undefined };
+}
+
+/** The text asked for: what comes before the app's rules when the instructions end with them, else all of it. */
+export const whatOf = (instructions: string): string => parts(instructions)?.what ?? instructions;
+
+/** What a department's task knows of its department's rules, from its instructions. */
+export function ownerRulesOf(instructions: string): ScheduledOwnerRules {
+  const found = parts(instructions);
+  if (!found) return 'asIs';
+  // Without the org it cannot read them, whenever it was made.
+  return !found.org ? 'notKnown' : found.role ? 'read' : 'before';
 }
 
 /** What a trial is asked about: the text sent (with what it reads and updates), what the task is given, and whose it is. */
@@ -243,4 +272,6 @@ export interface TrialSubject {
   scope: PlanScope;
   /** Fingerprint of the account. */
   account: string;
+  /** The files the task works by; a trial has to read them. The instructions name them, so a fingerprint needs no more. */
+  role?: RoleFiles;
 }

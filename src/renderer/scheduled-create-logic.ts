@@ -197,6 +197,8 @@ export function blockedText(plan: ScheduledPlanCard, owner: string): string | un
       return t('scheduled.org.several');
     case 'orgInsideAnother':
       return t('scheduled.org.insideAnother');
+    case 'roleFiles':
+      return t('scheduled.create.roleFiles', { owner, button: change });
     default:
       return t(`scheduled.create.${first}`, { button: t('scheduled.refresh') });
   }

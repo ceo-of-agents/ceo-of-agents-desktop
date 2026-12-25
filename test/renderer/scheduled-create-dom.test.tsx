@@ -398,6 +398,18 @@ describe('the form', () => {
 });
 
 describe('the summary', () => {
+  it.each(['read', 'notKnown'] as const)('says under the one in charge what the task knows of that department: %s', async (ownerRules) => {
+    await mount();
+    await summary(card({ ownerRules }, { owner: dep.id }));
+    expect(planCard()!.textContent).toContain(t(`scheduled.owner.${ownerRules}`, { owner: dep.displayName }));
+  });
+
+  it('says nothing of it for the chief of staff', async () => {
+    await mount();
+    await summary();
+    expect(planCard()!.textContent).not.toContain('rules');
+  });
+
   it('takes the focus itself, with the text asked for whole and nothing of it read as markup', async () => {
     await mount();
     await summary(card({ like: 'Weekly <i>review</i>' }));

@@ -17,6 +17,7 @@ import { elsewhere } from './approved';
 import { choiceOf, connectorKey, type Catalogue, type ConnectorFacts, type ConnectorRef } from './connectors';
 import { creationsFile, lateOf, putCreation, readCreations, type Creation } from './creations-store';
 import { createdId, type RunSettings } from './parse';
+import { roleFilesOf, type RoleFiles } from './role-files';
 import { asExpected, createBody, expectedOf, instructionsFor, isScope, NO_SCOPE, statedDefaults, taskOfBody, type CreateBody, type CreateTime, type Expected, type PlanScope, type TrialSubject } from './plan';
 import type { Context } from './readings';
 import type { RunResult } from './run';
@@ -82,6 +83,8 @@ export interface Plan {
   orgId: string;
   owner: string;
   scope: PlanScope;
+  /** The files a department's task works by. Never part of the scope: who is in charge changes no tool and no connector. */
+  role?: RoleFiles;
   input: ScheduledPlanInput;
   /** None for a plan with something in its way: it is never sent. */
   body?: CreateBody;
@@ -97,7 +100,7 @@ export type Plans = Map<string, Plan>;
 
 const emailOf = (account: ClaudeAccount): string | null => (account.signedOut ? null : account.email);
 const markOf = (email: string): string => fingerprint(email.toLowerCase());
-const subjectOf = (body: CreateBody, scope: PlanScope, account: string): TrialSubject => ({ instructions: body.job_config.ccr.events[0].data.message.content, scope, account });
+const subjectOf = (body: CreateBody, scope: PlanScope, account: string, role?: RoleFiles): TrialSubject => ({ instructions: body.job_config.ccr.events[0].data.message.content, scope, account, ...(role ? { role } : {}) });
 const isOwner = (org: ScheduledOrg, owner: string): boolean => owner === COS_ROLE || org.departments.some((d) => d.id === owner);
 
 function ownerName(org: ScheduledOrg, owner: string): string {
@@ -253,6 +256,16 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
 
   for (const block of given.blocked) if (!blocked.includes(block)) blocked.push(block);
   const { scope } = given;
+  // A department's task works by its rules where it can read them. With the org and no rules to read it would stop at every run.
+  let role: RoleFiles | 'notKnown' | undefined;
+  if (input.owner !== COS_ROLE) {
+    if (input.knows !== 'org') role = 'notKnown';
+    else if (repository !== null) {
+      role = roleFilesOf(org.hq, org.departments, input.owner) ?? undefined;
+      if (!role) blocked.push('roleFiles');
+    }
+  }
+  const files = typeof role === 'object' ? role : undefined;
   const shared = writesShared(input);
 
   const body = createBody({
@@ -261,13 +274,13 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
     // A blocked plan has no environment: this request is only read for what it says, and dropped.
     environment: taken?.run?.environment ?? 'none',
     ...(taken?.run?.model === undefined ? {} : { model: taken.run.model }),
-    instructions: instructionsFor(input.what, ownerName(org, input.owner), input, scope),
+    instructions: instructionsFor(input.what, ownerName(org, input.owner), input, scope, role),
     uuid: randomUUID(),
     scope,
   });
   const task = taskOfBody(body);
   const planId = randomUUID();
-  plans.set(planId, { orgId, owner: input.owner, scope, input, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }), ...(shownOrg ? { visibility: shownOrg.visibility } : {}) });
+  plans.set(planId, { orgId, owner: input.owner, scope, ...(files ? { role: files } : {}), input, ...(blocked.length ? {} : { body }), ...(email === null ? {} : { mark: markOf(email) }), ...(when.cron === undefined ? {} : { zone, ...(guessed ? { guessed } : {}) }), ...(shownOrg ? { visibility: shownOrg.visibility } : {}) });
   for (const id of plans.keys()) {
     if (plans.size <= MAX_PLANS) break;
     plans.delete(id);
@@ -283,13 +296,14 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
       ...(shownOrg ? { org: shownOrg } : {}),
       shared,
       readsOthers: readsOthers(input),
-      trial: !shared ? 'notNeeded' : email !== null && h.trialPassed(orgId, subjectOf(body, scope, markOf(email))) ? 'passed' : 'missing',
+      trial: !shared ? 'notNeeded' : email !== null && h.trialPassed(orgId, subjectOf(body, scope, markOf(email), files)) ? 'passed' : 'missing',
       connectors: given.picked,
     },
     instructions: task.instructions!,
     account: email,
     ...(taken?.like === undefined ? {} : { like: taken.like }),
     blocked,
+    ...(role === undefined ? {} : { ownerRules: role === 'notKnown' ? ('notKnown' as const) : ('read' as const) }),
   };
   return { ok: true, card };
 }
@@ -325,7 +339,7 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   const plan = plans.get(planId);
   // Sent before, then forgotten by a restart: a new summary would send it twice.
   if (!plan || plan.orgId !== orgId) return fail(readCreations(file).has(planId) ? 'unconfirmed' : 'expired');
-  const { owner, body, scope, input, zone, guessed } = plan;
+  const { owner, body, scope, role, input, zone, guessed } = plan;
   if (!isOwner(org, owner)) return fail('badOwner');
   if (!body) return fail('blocked');
   const account = await h.account();
@@ -345,7 +359,7 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
     context = h.context(orgId);
     if (!context.whole) return fail('recordUnread');
   }
-  if (writesShared(input) && !h.trialPassed(orgId, subjectOf(body, scope, plan.mark))) return fail('trial');
+  if (writesShared(input) && !h.trialPassed(orgId, subjectOf(body, scope, plan.mark, role))) return fail('trial');
   const want = expectedOf(body);
   const close = tooClose(want, zone, guessed === true, h.now());
   if (close) return fail(close);
@@ -353,6 +367,8 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   // Asked again with what is known now: a picked one may not be allowed any more, or there may be more to close.
   const now = scopeFor(h, orgId, input, repository);
   if (!now || now.blocked.length > 0 || !stillServes(scope, now.scope)) return fail('scopeChanged');
+  // The files its instructions name, as they are now.
+  if (role && !isDeepStrictEqual(roleFilesOf(org.hq, (h.org(orgId) ?? org).departments, owner), role)) return fail('scopeChanged');
   const attempt: Creation = { id: planId, at: h.now().toISOString(), account: plan.mark, owner, ...want, ...(zone ? { zone } : {}), ...(guessed ? { guessed } : {}) };
   if (!putCreation(file, planId, attempt)) return fail('writeFailed');
   // A new task has an id nothing had before: an answer naming one of these says nothing about it.

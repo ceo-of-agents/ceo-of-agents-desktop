@@ -13,7 +13,7 @@ import { valuesOf } from './ScheduleFields';
 import { actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { blockedText, createOutcome, placeValuesOf, planErrorText, type Outcome } from './scheduled-create-logic';
-import { planGroups } from './scheduled-detail-logic';
+import { ownerRulesNote, planGroups } from './scheduled-detail-logic';
 import { ScheduledTrialResult } from './ScheduledTrialCard';
 import { planTrialProps, trialStateOf } from './scheduled-trial-logic';
 import { blankForm, type FormValues } from './ScheduledForm';
@@ -488,7 +488,7 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner,
     <SchedulePlanCard
       ref={cardRef}
       title={card.input.name}
-      owner={{ label: t('scheduled.plan.owner'), name: ownerName, avatar: avatars[owner] }}
+      owner={{ label: t('scheduled.plan.owner'), name: ownerName, avatar: avatars[owner], note: ownerRulesNote(card.ownerRules, ownerName) }}
       groups={groups}
       instructions={{ label: t('scheduled.plan.full'), text: card.instructions }}
       banner={banner}
