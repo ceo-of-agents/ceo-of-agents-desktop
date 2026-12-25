@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
+import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem, ScheduledTrialRun } from '../shared/types';
 import type { ScheduledAddCard } from '../shared/scheduled';
 import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import { t } from '../shared/strings';
@@ -47,7 +47,7 @@ import { LookModal } from './looks/LookModal';
 import { own } from '../shared/own';
 import type { LookTarget } from '../shared/looks';
 import type { Department } from '../shared/types';
-import { Toasts } from './Toasts';
+import { TOAST_MS, Toasts } from './Toasts';
 import { SkillsView } from './skills/SkillsView';
 import { RoleSkillsPanel } from './skills/RoleSkillsPanel';
 import type { SkillsTarget } from './skills/role-panel-logic';
@@ -58,6 +58,7 @@ import { closeView, currentChat, showView, toggleView, viewFor, type MainViews }
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
 import { ScheduledPlans, useScheduledCreate } from './scheduled-create';
+import { useTrialRemoval } from './useTrialRemoval';
 import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
@@ -433,6 +434,14 @@ export function App() {
     setMainViews((v) => closeView(v, id));
   };
 
+  // An ended trial's line waits for its summary to be seen (useTrialRemoval.ts).
+  useTrialRemoval({
+    trials: Object.entries(state.orgData).flatMap(([id, x]) => (x?.trials ?? []).map((trial) => ({ orgId: id, trial }))),
+    cards: scheduledPlans,
+    covered: settingsOpen || skillsOpen || createOpen,
+    remove: (id, trialId) => dispatch({ type: 'trial-gone', orgId: id, id: trialId }),
+  });
+
   // Ended dispatches leave the list once the user has seen the chief of staff's report (see dispatch-logic.ts).
   // A row saved by the last run shows only when its department is one of this org's now (named as it is now).
   const dispatches = useMemo(() => resolveDispatches(data?.dispatches ?? NO_DISPATCHES, data?.view?.departments ?? []), [data?.dispatches, data?.view?.departments]);
@@ -721,6 +730,24 @@ export function App() {
     setRevealWaiting((n) => n + 1);
   };
 
+  // A trial's line: its summary into view with the focus on it, wherever the person is. After a reload of the window the
+  // summaries are gone (memory only): Scheduled opens.
+  const showTrial = (trial: ScheduledTrialRun) => {
+    if (!orgId) return;
+    setSettingsOpen(false);
+    setSkillsOpen(false);
+    const place = scheduledPlans.reveal(orgId, trial.planId);
+    if (place === 'cos') select(orgId, 'cos');
+    else if (place) {
+      // A new view: a task's detail open there would hide the summary.
+      scheduledOpener.current = null;
+      const at = ++scheduledJump.current;
+      setScheduledStart((s) => ({ ...s, [orgId]: { at } }));
+      setMainViews((v) => showView(v, orgId, 'scheduled'));
+    }
+    else openScheduled(orgId, {});
+  };
+
   // Reply and Answer open the chief of staff tab with the item as a chip in the composer; the draft is kept.
   const answerFromFocus = (code: string | null, text?: string) => {
     // The focus view closes first; the composer takes focus once its own focus return is done.
@@ -913,6 +940,8 @@ export function App() {
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
         held={heldDepartments}
         dispatches={dispatches}
+        trials={data?.trials}
+        onOpenTrial={showTrial}
         revealWaiting={revealWaiting}
         onOpenFocus={() => openFocus()}
         onOpenDispatch={(d) => orgId && setDispatchView({ orgId, dispatch: d })}
@@ -1051,6 +1080,7 @@ export function App() {
           onInsertDone={() => setInsertRequest(null)}
           pendingWork={!!tab?.pendingWork}
           onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
+          onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
           onSetSettings={(patch) => changeSettings(orgId, patch)}
           onOpenSettings={() => openSettings(orgId)}
           onOpenScheduled={!tab && scheduledOn ? () => openScheduled(orgId, {}) : undefined}

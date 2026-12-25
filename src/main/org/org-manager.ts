@@ -31,6 +31,7 @@ import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
+import type { PictureDrawer } from '../pictures/draw';
 import { OrgSession, threadKey } from './org-session';
 import type { GuardScope, RunningItem } from './run-guard';
 import { runOrgUpdate } from './update-org';
@@ -98,6 +99,8 @@ export interface OrgManagerDeps {
   broker: PermissionBroker;
   serverScript: string;
   nodePath: string;
+  /** See `OrgSessionDeps.pictureDrawer`. */
+  pictureDrawer?: () => PictureDrawer;
   emit: (e: AppEvent) => void;
   notify?: (title: string, body: string) => void;
   /** How often a wait for the chief of staff checks that the org and message are still there (ms, default 1000). */
@@ -234,6 +237,7 @@ export class OrgManager {
         this.emitOrgs();
         this.emitView(orgId);
       },
+      onTrial: (orgId, trial) => this.d.emit({ type: 'scheduled-trial', orgId, trial }),
       onRead: (orgId) => this.d.emit({ type: 'scheduled', orgId }),
       onResults: (orgId) => this.rt.get(orgId)?.session?.recordResults(),
       unrecorded: (orgId) => this.rt.get(orgId)?.session?.unrecorded() ?? { count: 0, busy: false },
@@ -361,7 +365,8 @@ export class OrgManager {
     const hq = loadHq(e.path);
     const org = this.summaries().find((s) => s.id === orgId)!;
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
+    const trial = this.scheduled.currentTrial(orgId);
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -432,6 +437,7 @@ export class OrgManager {
       broker: this.d.broker,
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,
+      pictureDrawer: this.d.pictureDrawer,
       planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
       results: this.resultsSource(orgId),

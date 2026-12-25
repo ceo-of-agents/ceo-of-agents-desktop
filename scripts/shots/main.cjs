@@ -12,7 +12,9 @@
 //   SHOTS_WIDTH   window width in CSS px (default 1280); when set, the files get a "-<width>" suffix (name-960.png)
 //   SHOTS_FRAMES=1  scenes with a `record` setting write raw frames (15 fps) instead of one PNG; see recordScene
 //   (the encoder that turns them into GIF and MP4 is encode.mjs)
-const { app, BrowserWindow, nativeImage } = require('electron');
+const { app, BrowserWindow, dialog, nativeImage } = require('electron');
+// First: from here on, nothing this script does can open a dialog.
+require('./guard.cjs').guardMainProcess({ app, dialog });
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

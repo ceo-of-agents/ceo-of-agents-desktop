@@ -10,7 +10,12 @@ import { LookIcon, iconFailed } from './look-icon';
 export type DsAvatar = Pick<AvatarProps, 'look' | 'icon' | 'iconNode' | 'src' | 'color' | 'initials' | 'problem'>;
 
 const isLookName = (name: string | null): name is LookName => name !== null && (lookNames as readonly string[]).includes(name);
-const isIconName = (name: string | null): name is IconName => name !== null && (iconNames as string[]).includes(name);
+/**
+ * Names the package's set shares with the app's: the package draws them as the icons of a kind of work, so a look with one of
+ * them keeps the app's own drawing.
+ */
+const APP_DRAWN: ReadonlySet<string> = new Set(['pencil', 'glasses', 'hat-glasses', 'briefcase']);
+const isIconName = (name: string | null): name is IconName => name !== null && !APP_DRAWN.has(name) && (iconNames as string[]).includes(name);
 
 /** Any icon of the app's set (the package knows only a few), drawn by the app and sized to the avatar's face (about 0.57 of it, as the spec says). */
 const glyphOf = (name: string): ReactNode => createElement(LookIcon, { name, size: '58%' });

@@ -7,6 +7,7 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 - `main.cjs` calls `app.dock?.hide()` first thing: no Dock icon.
 - Every window is `new BrowserWindow({ show: false, webPreferences: { offscreen: true, ... } })`: it is rendered to a buffer and captured with `capturePage()`; it is never shown, never takes focus. The window is destroyed after each scene.
 - `userData` is a throwaway temp folder, so nothing of the real app (settings, localStorage) is read or written.
+- No error dialog either: `guard.cjs` (first thing in `main.cjs`) ignores a closed output (`EPIPE`), turns an uncaught error into a `FAIL` line and exit code 1, and ends Electron when `shoot.mjs` is gone. A new script with an Electron main process calls it first.
 - Do not replace this with Playwright's Electron driver (`scripts/live/`): it opens visible windows.
 
 ## Run
@@ -54,6 +55,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | Scene | Shows |
 |---|---|
 | `running-work-helpers`, `-narrow`, `-view`, `-chart` | A department task with two helpers of its own, one flagged as possibly stuck: side panel (also at 960 px), full view, org chart tooltip |
+| `process-panel`, `process-states` (each also `-256`, `-300`, `-420`, the panel's width), `process-tooltip`, `process-sheet`, `-sheet-helper`, `process-chart`, `-tip`, `-tip-cos`, `-tip-helpers` | The lines of running work: four runs with two helpers each and the chief of staff's own, every state, the sheet, the chart with the helpers of each kind, its legend and tooltips |
 | `rail-many-orgs` | 16 orgs in the rail: the list scrolls under the "My orgs" header, the app identity corner stays pinned above Settings |
 | `rail-many-orgs-dense`, `rail-many-orgs-dense-end` | 24 orgs in a 640 px window, some with waiting badges, one busy: the list scrolls on its own and fades out above the divider (no scrollbar); `-end` is scrolled to the last tile, fully opaque, the "+" above the divider |
 | `rail-org-icon` | Org with its own icon (`company/icon.png`) in the rail, replacing the initials; the other orgs keep theirs |

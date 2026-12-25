@@ -1,0 +1,171 @@
+// Which file a picture reference may open (#272). Only files inside the hq folder and the registered repo folders; links are resolved
+// first. The folder check comes before anything else: every refusal is 'outside', whether or not the file exists. No Electron.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export interface PictureRoots {
+  hqPath: string;
+  repoPaths: readonly string[];
+  /** The home folder (tests). */
+  home?: string;
+}
+
+export type PictureProblem = 'outside' | 'missing';
+export type ResolvedPicture = { ok: true; file: string } | { ok: false; problem: PictureProblem };
+export type OpenPicture = { ok: true; file: string; fd: number; size: number } | { ok: false; problem: PictureProblem };
+
+const MAX_SRC = 4096;
+// Windows has no O_NOFOLLOW or O_NONBLOCK: 0 there, and the check after opening still applies.
+const OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i;
+
+const OUTSIDE = { ok: false, problem: 'outside' } as const;
+const MISSING = { ok: false, problem: 'missing' } as const;
+
+/** True when the text of a path is refused whatever is on disk. */
+export function refusedSrc(src: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (!src || src.length > MAX_SRC) return true;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(src)) return true;
+  // UNC, `//host`, `\\?\` and `\\.\`.
+  if (/^[\\/]{2}/.test(src)) return true;
+  // A colon only after a drive letter at the start: no NTFS stream, no `C:name`, no scheme.
+  if (src.replace(/^[A-Za-z]:(?=[\\/])/, '').includes(':')) return true;
+  // `..` with either separator, on every system.
+  if (src.split(/[\\/]/).includes('..')) return true;
+  // A drive path names nothing on another system.
+  if (platform !== 'win32') return /^[A-Za-z]:/.test(src);
+  // Rooted without a drive: it depends on the current drive.
+  if (/^[\\/]/.test(src)) return true;
+  // Windows drops trailing dots and spaces of a name, and some names are devices in any folder.
+  return src.split(/[\\/]/).some((s) => s !== '.' && (/[. ]$/.test(s) || DEVICE_NAME.test(s)));
+}
+
+/** `file` below `root` (or equal to it): the part below, else null. Text only; Windows paths ignore case. */
+export function partBelow(root: string, file: string, paths: path.PlatformPath = path): string | null {
+  const rel = paths.relative(root, file);
+  return rel === '..' || rel.startsWith(`..${paths.sep}`) || paths.isAbsolute(rel) ? null : rel;
+}
+
+interface Root {
+  given: string;
+  real: string;
+}
+
+/** A folder that may be read from: absolute, there, and not a whole disk. */
+function rootOf(folder: unknown): Root | null {
+  try {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder)) return null;
+    const real = fs.realpathSync.native(folder);
+    if (real === path.parse(real).root || !fs.statSync(real).isDirectory()) return null;
+    return { given: path.resolve(folder), real };
+  } catch {
+    return null;
+  }
+}
+
+const inside = (roots: readonly Root[], real: string): boolean => roots.some((r) => partBelow(r.real, real) !== null);
+
+const notThere = (e: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * Follows `rel` below an allowed folder one name at a time: nothing is looked up below a point that is outside, so what is there
+ * never shows in the answer.
+ */
+function walk(roots: readonly Root[], from: string, rel: string): ResolvedPicture {
+  let real = from;
+  for (const name of rel.split(path.sep).filter((s) => s !== '' && s !== '.')) {
+    const next = path.join(real, name);
+    let stat: fs.Stats;
+    try {
+      stat = fs.lstatSync(next);
+    } catch (e) {
+      return notThere(e) ? MISSING : OUTSIDE;
+    }
+    try {
+      // A link that leads nowhere, in a loop or where it cannot be read throws here.
+      real = fs.realpathSync.native(next);
+    } catch (e) {
+      return !stat.isSymbolicLink() && notThere(e) ? MISSING : OUTSIDE;
+    }
+    if (!inside(roots, real)) return OUTSIDE;
+  }
+  try {
+    return fs.statSync(real).isFile() ? { ok: true, file: real } : MISSING;
+  } catch (e) {
+    return notThere(e) ? MISSING : OUTSIDE;
+  }
+}
+
+function resolveOne(src: string, roots: readonly Root[], hq: Root | null): ResolvedPicture {
+  if (refusedSrc(src)) return OUTSIDE;
+  if (!path.isAbsolute(src)) return hq ? walk(roots, hq.real, path.normalize(src)) : OUTSIDE;
+  const file = path.resolve(src);
+  // The longest folder that holds it by its text, as registered or by its real path.
+  let best: { root: Root; rel: string } | null = null;
+  for (const root of roots) {
+    for (const form of [root.given, root.real]) {
+      const rel = partBelow(form, file);
+      if (rel !== null && (!best || rel.length < best.rel.length)) best = { root, rel };
+    }
+  }
+  return best ? walk(roots, best.root.real, best.rel) : OUTSIDE;
+}
+
+function rootsOf({ hqPath, repoPaths, home = os.homedir() }: PictureRoots): { roots: Root[]; hq: Root | null } {
+  const hq = rootOf(hqPath);
+  // A repo folder that is the home folder, or holds it, is not a repo: it would open everything of the user's.
+  const realHome = rootOf(home)?.real ?? path.resolve(home);
+  const repos = repoPaths.map(rootOf).filter((r) => r !== null && partBelow(r.real, realHome) === null);
+  return { hq, roots: [hq, ...repos].filter((r): r is Root => r !== null) };
+}
+
+/** The real file a reference names. A relative path is under the hq; it is tried as written, then percent-decoded. Never throws. */
+export function resolvePicture(src: string, opts: PictureRoots): ResolvedPicture {
+  try {
+    if (typeof src !== 'string' || refusedSrc(src)) return OUTSIDE;
+    const { roots, hq } = rootsOf(opts);
+    const first = resolveOne(src, roots, hq);
+    if (first.ok || first.problem !== 'missing') return first;
+    let decoded = src;
+    try {
+      decoded = decodeURIComponent(src);
+    } catch {
+      // not percent-encoded
+    }
+    return decoded === src ? first : resolveOne(decoded, roots, hq);
+  } catch {
+    return OUTSIDE;
+  }
+}
+
+/**
+ * Resolves and opens the file for reading; the caller reads from `fd` only and closes it. After opening, the file is looked up again
+ * and must still be inside and the one that was opened, so a swap between check and open is refused. Never throws.
+ */
+export function openPicture(src: string, opts: PictureRoots): OpenPicture {
+  const found = resolvePicture(src, opts);
+  if (!found.ok) return found;
+  let fd = -1;
+  let result: OpenPicture = OUTSIDE;
+  try {
+    fd = fs.openSync(found.file, OPEN_FLAGS);
+    const opened = fs.fstatSync(fd, { bigint: true });
+    const real = fs.realpathSync.native(found.file);
+    if (inside(rootsOf(opts).roots, real)) {
+      const now = fs.statSync(real, { bigint: true });
+      if (now.dev === opened.dev && now.ino === opened.ino) result = opened.isFile() ? { ok: true, file: real, fd, size: Number(opened.size) } : MISSING;
+    }
+  } catch (e) {
+    result = notThere(e) ? MISSING : OUTSIDE;
+  }
+  if (!result.ok && fd >= 0) {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // already closed
+    }
+  }
+  return result;
+}

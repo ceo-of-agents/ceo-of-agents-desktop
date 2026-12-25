@@ -49,10 +49,26 @@ describe('OrgChart', () => {
     expect(h).toMatch(/tabindex="0"[^>]*aria-label="Ada, [^"]*"/);
   });
 
-  it('chips for the CoS and for each department that has the Agent tool, with the models', () => {
+  it('the helpers of the CoS and of each department that has the Agent tool are a caption with the model family', () => {
     const h = html();
-    expect((h.match(/class="ds-org-node__chip-text"/g) ?? []).length).toBe(2 + 2 + 1 + 0);
-    expect(h).toContain('>Sonnet<');
+    expect((h.match(/class="ds-org-node__helper"/g) ?? []).length).toBe(2 + 2 + 1 + 0);
+    expect((h.match(/class="ds-org-node__workers"/g) ?? []).length).toBe(3);
+    expect(h).toContain('class="ds-org-node__worker-model">Sonnet<');
+    // no chip, no sample of one in the legend; one legend line per kind, and the words stay in the accessible name
+    expect(h).not.toContain('chip');
+    expect(h).toContain('Worker: does the work and writes.');
+    expect(h).toContain('Reader: reads and searches.');
+    expect(h).not.toContain('Another kind of helper.');
+    expect(h).toContain('Helpers: reader, worker, Sonnet.');
+    // one tooltip for the row, a line per helper with the kind in words
+    expect(h).toContain('class="ds-org-node__tip-line">Reader: ');
+  });
+  it('a helper of another kind has its name, and is in the legend also when folded', () => {
+    const scouts = chart.departments[0].workers.concat({ name: 'scout', model: 'haiku', description: 'Looks around.' });
+    const h = html({ chart: { ...chart, departments: [{ ...chart.departments[0], workers: scouts }, chart.departments[1]] } });
+    expect(h).toContain('ds-org-node__helper--other');
+    expect(h).toContain('Another kind of helper.');
+    expect(h).toContain('>Sonnet, Haiku<');
   });
 
   it('the legend names the chief of staff, and the update time has the file as its tooltip source', () => {
@@ -88,9 +104,9 @@ describe('OrgChart', () => {
     const broken = { ...chart, departments: [{ ...chart.departments[0], agentFile: { found: false, name: null, model: null } }, chart.departments[1]] };
     expect(broken.departments[0].workers.length).toBeGreaterThan(0);
     const h = html({ chart: broken });
-    // the CoS chips (2) and Lena's (1); none for Max
-    expect((h.match(/data-workers-for=/g) ?? []).length).toBe(2);
-    expect((h.match(/class="ds-org-node__chip-text"/g) ?? []).length).toBe(2 + 1);
+    // the CoS helpers (2) and Lena's (1); none for Max
+    expect((h.match(/class="ds-org-node__workers"/g) ?? []).length).toBe(2);
+    expect((h.match(/class="ds-org-node__helper"/g) ?? []).length).toBe(2 + 1);
     expect(h).not.toContain('stub-0');
   });
 

@@ -1,9 +1,8 @@
 // Pure logic of the department liveness feature: what a dispatch says in a line, in a node, in a tooltip, and when an
 // ended dispatch counts as seen. No DOM, no clock of its own (the caller passes `nowMs`).
-import type { Department, Dispatch, DispatchHelper, DispatchState } from '../shared/types';
-import { formatDuration } from '../shared/duration';
+import type { Department, Dispatch, DispatchState, ScheduledTrialRun } from '../shared/types';
+import { formatLineDuration } from '../shared/duration';
 import { t, tn } from '../shared/strings';
-import { modelName } from './org-chart-logic';
 
 /**
  * A running helper with no event for this long is POSSIBLY stuck: a hint, not a verdict. A foreground shell command in
@@ -62,15 +61,6 @@ export const runningHelpers = (list: Dispatch[]): Dispatch[] => list.filter((d) 
 /** A department chat has sub-agents running: closing it asks first, like a chat with a turn in flight. */
 export const tabHasRunningDispatches = (list: Dispatch[], tabId: string): boolean => list.some((d) => d.by?.threadId === `tab:${tabId}` && isRunning(d));
 
-/** What a dispatch shows as its description: a sub-agent of a department chat says which agent runs ("→ worker (Haiku 4.5) Fix the CI"). */
-const shownDescription = (d: Dispatch, withModel = true): string => {
-  const description = d.description.trim();
-  if (!d.by) return description;
-  const model = withModel ? modelName(d.model) : '';
-  const who = model ? t('dispatch.subAgentModel', { agent: d.agent, model }) : t('dispatch.subAgent', { agent: d.agent });
-  return [who, description].filter(Boolean).join(' ');
-};
-
 /** Elapsed time of a dispatch in ms: running ones until now, ended ones until they ended; null for `unknown`. */
 export function dispatchElapsedMs(d: Dispatch, nowMs: number): number | null {
   if (d.state === 'unknown') return null;
@@ -79,7 +69,7 @@ export function dispatchElapsedMs(d: Dispatch, nowMs: number): number | null {
   return Math.max(0, end - start);
 }
 
-const durationOf = (d: Dispatch, nowMs: number): string => formatDuration(dispatchElapsedMs(d, nowMs) ?? 0);
+const durationOf = (d: Dispatch, nowMs: number): string => formatLineDuration(dispatchElapsedMs(d, nowMs) ?? 0);
 
 const MARK = '\u0001';
 
@@ -93,8 +83,7 @@ export interface LineParts {
 /** "Working: Fix the CI · 2 min 5 s" as parts (description empty: the whole line is `before`). `unknown` has no time. */
 export function dispatchLineParts(d: Dispatch, nowMs: number, compact = false): LineParts {
   const state = t(`dispatch.state.${d.state}`);
-  // The org chart node has no room for the model.
-  const description = shownDescription(d, !compact);
+  const description = d.description.trim();
   if (d.state === 'unknown') {
     if (!description) return { before: t('dispatch.lineUnknownBare', { state }), description: '', after: '' };
     return split(t('dispatch.lineUnknown', { state, description: MARK }), description);
@@ -111,16 +100,10 @@ function split(line: string, description: string): LineParts {
   return { before: line.slice(0, i), description, after: line.slice(i + 1) };
 }
 
-/** One dispatch as one plain line. */
-export function dispatchText(d: Dispatch, nowMs: number): string {
-  const p = dispatchLineParts(d, nowMs);
-  return p.before + p.description + p.after;
-}
-
 /** One dispatch without its time ("Working: Fix the CI"), for accessible names (they must not change every second). */
 export function dispatchWords(d: Dispatch): string {
   const state = t(`dispatch.state.${d.state}`);
-  const description = shownDescription(d);
+  const description = d.description.trim();
   return description ? t('dispatch.lineUnknown', { state, description }) : t('dispatch.lineUnknownBare', { state });
 }
 
@@ -149,7 +132,7 @@ export function departmentNodeDispatch(list: Dispatch[], nowMs: number): NodeDis
   if (list.length === 0) return null;
   const running = list.filter(isRunning);
   if (running.length >= 2) {
-    const time = formatDuration(nowMs - oldestStart(running, nowMs));
+    const time = formatLineDuration(nowMs - oldestStart(running, nowMs));
     const words = tn('dispatch.manyName', running.length);
     return { state: 'running', parts: countParts(words, tn('dispatch.many', running.length, { time })), words };
   }
@@ -161,26 +144,17 @@ export function departmentNodeDispatch(list: Dispatch[], nowMs: number): NodeDis
 export function helpersNodeDispatch(list: Dispatch[], nowMs: number): NodeDispatch | null {
   const running = runningHelpers(list);
   if (running.length === 0) return null;
-  const time = formatDuration(nowMs - oldestStart(running, nowMs));
+  const time = formatLineDuration(nowMs - oldestStart(running, nowMs));
   const words = tn('dispatch.helpersName', running.length);
   return { state: 'running', parts: countParts(words, tn('dispatch.helpers', running.length, { time })), words };
 }
-
-/** Every dispatch with its tooltip line, oldest first; helpers are named (a department's tooltip is already its own). */
-export function dispatchTipEntries(list: Dispatch[], nowMs: number, named: boolean): Array<{ dispatch: Dispatch; line: string }> {
-  return [...list]
-    .sort((a, b) => (ms(a.startedAt) ?? 0) - (ms(b.startedAt) ?? 0))
-    .map((d) => ({ dispatch: d, line: named ? `${d.name}: ${dispatchText(d, nowMs)}` : dispatchText(d, nowMs) }));
-}
-
-export const dispatchTipLines = (list: Dispatch[], nowMs: number, named: boolean): string[] => dispatchTipEntries(list, nowMs, named).map((e) => e.line);
 
 /** The tooltip of one dispatch's line: `unknown` explains itself, a running one says when it last showed a sign of work. */
 export function dispatchTip(d: Dispatch, nowMs: number, cosName: string): string {
   if (d.state === 'unknown') return t('dispatch.state.unknown.tip', { cosName });
   if (d.state !== 'running') return '';
   const last = ms(d.lastActivityAt);
-  return last === null ? '' : t('dispatch.lastActivity', { time: formatDuration(nowMs - last) });
+  return last === null ? '' : t('dispatch.lastActivity', { time: formatLineDuration(nowMs - last) });
 }
 
 // ---------- helpers of a dispatched agent ----------
@@ -197,29 +171,6 @@ export function dispatchQuietText(d: Dispatch, nowMs: number): string | null {
   if (!d.by || !isRunning(d)) return null;
   const last = [d.lastActivityAt, ...(d.helpers ?? []).map((h) => h.lastActivityAt)].reduce((a, b) => ((ms(b) ?? 0) > (ms(a) ?? 0) ? b : a));
   return quietText(last, nowMs);
-}
-
-export interface HelperLine {
-  type: string;
-  /** Empty when unknown. */
-  model: string;
-  /** What it does now, else its task; empty when neither is known. */
-  step: string;
-  time: string;
-  quiet: string | null;
-}
-
-/** What one helper of `dispatchAgent` says: "mira-reader" under "mira" reads "reader". */
-export function helperLine(h: DispatchHelper, dispatchAgent: string, nowMs: number): HelperLine {
-  const prefix = `${dispatchAgent}-`;
-  const oneLine = (v: string | undefined): string => (v ?? '').replace(/\s+/g, ' ').trim();
-  return {
-    type: h.agent.startsWith(prefix) && h.agent.length > prefix.length ? h.agent.slice(prefix.length) : h.agent,
-    model: modelName(h.model),
-    step: oneLine(h.latest) || oneLine(h.description),
-    time: formatDuration(nowMs - (ms(h.startedAt) ?? nowMs)),
-    quiet: quietText(h.lastActivityAt, nowMs),
-  };
 }
 
 // ---------- the "seen" rule ----------
@@ -301,38 +252,6 @@ export function syncAckMemory(list: Dispatch[], firstSeen: Map<string, number>, 
 /** An ended helper stays in the side panel this long, so the user sees it finish (or fail) before it goes. */
 export const SHOW_ENDED_MS = 6000;
 
-const stripEnd = (v: string): string => v.replace(/[\s.!:;,]+$/, '');
-
-/**
- * One or two plain sentences on what a dispatch is doing: the task (its description) and, while it runs, the latest
- * progress line ("Fix the CI. Now: Reading the logs"). Ended and `unknown` ones give the task alone: their progress is
- * old. Nothing known: an empty string. Built from what the app already receives, no model call.
- */
-export function dispatchSummary(d: Dispatch): string {
-  const task = shownDescription(d);
-  const latest = d.state === 'running' ? (d.latest ?? '').replace(/\s+/g, ' ').trim() : '';
-  if (!latest) return task;
-  if (!task) return latest;
-  if (task.toLowerCase().includes(latest.toLowerCase())) return task;
-  return t('dispatch.summary.both', { task: stripEnd(task), latest: stripEnd(latest) });
-}
-
-/** A dispatch's line in the side panel with the full summary: "Working: Fix the CI. Now: Reading the logs · 2 min 5 s". */
-export function dispatchPanelText(d: Dispatch, nowMs: number): string {
-  const state = t(`dispatch.state.${d.state}`);
-  const description = dispatchSummary(d);
-  if (d.state === 'unknown') return description ? t('dispatch.lineUnknown', { state, description }) : t('dispatch.lineUnknownBare', { state });
-  const time = durationOf(d, nowMs);
-  return description ? t('dispatch.line', { state, description, time }) : t('dispatch.lineBare', { state, time });
-}
-
-/** The same without the time (it changes every second): the hover text and the accessible name. */
-export function dispatchPanelWords(d: Dispatch): string {
-  const state = t(`dispatch.state.${d.state}`);
-  const description = dispatchSummary(d);
-  return description ? t('dispatch.lineUnknown', { state, description }) : t('dispatch.lineUnknownBare', { state });
-}
-
 /** Ended with a known outcome (not `unknown`). */
 const hasFinished = (d: Dispatch): boolean => isEnded(d);
 
@@ -370,10 +289,16 @@ export function scheduleHide(list: Dispatch[], nowMs: number, onExpire: () => vo
   return () => timers.clear(id);
 }
 
-/** The header of the helpers block: "Ada: 2 helpers working", or "Ada: helpers finished" once none runs. Null when nothing is shown. */
-export function helpersPanelHeader(shown: Dispatch[], cosName: string): string | null {
-  if (shown.length === 0) return null;
-  const running = shown.filter(isRunning).length;
+/**
+ * The header of the block at the top: "Ada: 2 at work", or "Ada: finished" once none runs. Null when nothing is shown. The
+ * chief of staff's trials count as work of theirs. `unknown`: trials of someone the org does not have; when the block holds
+ * nothing else, the head names nobody.
+ */
+export function helpersPanelHeader(shown: Dispatch[], cosName: string, cos: ScheduledTrialRun[] = [], unknown: ScheduledTrialRun[] = []): string | null {
+  const mine = shown.length + cos.length;
+  if (mine + unknown.length === 0) return null;
+  const running = shown.filter(isRunning).length + [...cos, ...unknown].filter((x) => x.state === 'running').length;
+  if (mine === 0) return t(running > 0 ? 'dispatch.panel.bare' : 'dispatch.panel.bareEnded');
   return running > 0 ? tn('dispatch.helpersPanel', running, { cosName }) : t('dispatch.helpersPanelEnded', { cosName });
 }
 
