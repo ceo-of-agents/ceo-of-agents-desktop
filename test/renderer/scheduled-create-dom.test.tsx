@@ -13,7 +13,7 @@ import type { ScheduledOwnTask, ScheduledTaskViewResult, ScheduledViewData } fro
 import type { ScheduledCreateResult, ScheduledOrgAccess, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
 import { t } from '../../src/shared/strings';
-import type { AppEvent, OrgSummary, OrgView, ThreadInfo } from '../../src/shared/types';
+import type { AppEvent, OrgSummary, OrgView, ThreadInfo, ScheduledTrialRun } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -146,7 +146,6 @@ async function mount({ on = true, list = data() }: { on?: boolean; list?: Schedu
     getScheduled,
     getScheduledStored,
     getScheduledTask: getTask,
-    getScheduledCounts: async () => ({}),
     planScheduledTask: planTask,
     createScheduledTask: create,
     discardScheduledPlan: discard,
@@ -1151,5 +1150,195 @@ describe('what a new summary keeps', () => {
       expect(sent()).not.toHaveProperty('updates');
       expect(writesShared(sent())).toBe(true);
     });
+  });
+});
+
+describe('a task on trial among the work in progress', () => {
+  let n = 0;
+  const run = (patch: Partial<ScheduledTrialRun> = {}): ScheduledTrialRun => ({ id: `trial:p1:${++n}`, planId: 'p1', name: NAME, owner: 'cos', state: 'running', startedAt: new Date(NOW.getTime() - 40_000).toISOString(), ...patch });
+  const trialEvent = (x: ScheduledTrialRun, orgId = 'o1') => emit({ type: 'scheduled-trial', orgId, trial: x });
+  const end = (x: ScheduledTrialRun, state: ScheduledTrialRun['state']) => trialEvent({ ...x, state, endedAt: new Date(NOW.getTime() + 40_000).toISOString() });
+  const panel = () => q('.side-panel')!;
+  const rows = () => [...panel().querySelectorAll<HTMLElement>('.ds-dispatch-row')];
+  const block = () => panel().querySelector<HTMLElement>('.ds-helpers');
+  const head = () => block()?.querySelector('.ds-helpers__head')?.textContent;
+  /** The block and the lines close their space before they leave the page. */
+  const closed = () => act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+  const line = () => rows()[0].querySelector<HTMLButtonElement>('button')!;
+  const meta = (i = 0) => rows()[i].querySelector('.ds-process__meta')?.textContent;
+  /** The summary at the end of the chief of staff's chat, and its trial running. */
+  async function inChat(patch: Partial<ScheduledTrialRun> = {}) {
+    await mount();
+    await propose(card());
+    const x = run(patch);
+    await trialEvent(x);
+    return x;
+  }
+
+  it('shows under the chief of staff with the clock, its name, "On trial" and the time, and is counted', async () => {
+    await inChat();
+    expect(head()).toBe('Ada: 1 at work');
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].querySelector('[data-kind="scheduled"] .ds-process__icon')).not.toBeNull();
+    expect(rows()[0].textContent).toContain(NAME);
+    expect(meta()).toBe('On trial, 40 s');
+    expect(line().getAttribute('aria-label')).toBe(`${NAME}. Scheduled task on trial`);
+    // It lights nothing else: no working dot on a department, no running count on the rail.
+    expect(q('.ds-org-rail')?.textContent ?? '').not.toContain('working');
+  });
+
+  it('shows under the row of the department in charge, and not in the block', async () => {
+    await inChat({ owner: dep.id });
+    expect(block()).toBeNull();
+    expect(panel().querySelector('.dept-dispatches')!.textContent).toContain(NAME);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('of someone the org does not have is in the top block and names nobody else', async () => {
+    await inChat({ owner: 'ghost' });
+    expect(head()).toBe('1 at work');
+    expect(block()!.getAttribute('aria-label')).toBe('1 at work');
+    expect(panel().querySelector('.dept-dispatches')).toBeNull();
+    await act(async () => void line().focus());
+    await settle();
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+    const tips = all('[role="tooltip"]').map((x) => x.textContent).join(' ');
+    expect(tips).toContain('In charge: ghost');
+    expect(tips).toContain(t('trial.line.tip'));
+  });
+
+  it('is not made by a reading that says a task is running', async () => {
+    await mount({ list: data({ own: [{ id: 'a', name: 'Morning numbers', owner: 'cos', readAt: at(10, 11), cron: '0 9 * * *', enabled: true, lastRun: { status: 'running', startedAt: at(10, 9) } as never }] }) });
+    await openSection();
+    await emit({ type: 'scheduled', orgId: 'o1' });
+    expect(rows()).toHaveLength(0);
+    expect(block()).toBeNull();
+  });
+
+  it('follows main only: a press on "Try it" alone draws no line', async () => {
+    tryPlan.mockReturnValue(later<TrialState>().promise);
+    await mount();
+    await propose(card());
+    await click(button(t('scheduled.try'), plans()[0]));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('is there when the org is opened again with a trial running, once', async () => {
+    const x = run();
+    await mount();
+    await emit({ type: 'org-view', orgId: 'o1', view: { ...viewOf(org), scheduledTrial: x } });
+    await trialEvent(x);
+    expect(rows()).toHaveLength(1);
+    await end(x, 'passed');
+    await emit({ type: 'org-view', orgId: 'o1', view: { ...viewOf(org), scheduledTrial: x } });
+    // No summary of it in this window: the ended line has nothing to wait for.
+    await closed();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('shows only in the panel of its own org', async () => {
+    await mount();
+    await trialEvent(run(), 'o2');
+    expect(rows()).toHaveLength(0);
+  });
+
+  it.each([
+    ['passed', 'Trial done, 1 min 20 s'],
+    ['failed', 'Trial failed'],
+    ['stopped', 'Trial stopped'],
+    ['impossible', 'Could not be tried'],
+  ] as const)('says %s in words, and stays while its summary was not seen', async (state, words) => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const x = await inChat();
+    await end(x, state);
+    expect(meta()).toContain(words);
+    expect(head()).toBe('Ada: finished');
+  });
+
+  it('goes five seconds after its summary was on screen, and no sooner', { timeout: 20_000 }, async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const x = await inChat();
+    await end(x, 'passed');
+    await act(async () => { await new Promise((r) => setTimeout(r, 4000)); });
+    expect(rows()).toHaveLength(1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1400)); });
+    await closed();
+    expect(panel().textContent).not.toContain('Trial done');
+  });
+
+  it('goes at once on "Not now"', async () => {
+    const x = await inChat();
+    await end(x, 'stopped');
+    await click(button(t('scheduled.notNow'), plans()[0]));
+    await closed();
+    expect(panel().textContent).not.toContain('Trial stopped');
+  });
+
+  it('goes at once when another summary takes its place', async () => {
+    const x = await inChat();
+    await end(x, 'failed');
+    await propose(card({ planId: 'p2' }));
+    await closed();
+    expect(panel().textContent).not.toContain('Trial failed');
+  });
+
+  it('goes at once when the task is created', async () => {
+    const x = await inChat();
+    await end(x, 'passed');
+    wait();
+    await press();
+    expect(create).toHaveBeenCalled();
+    await closed();
+    expect(panel().textContent).not.toContain('Trial done');
+  });
+
+  it.each([
+    ['the chart', () => click(button(t('orgchart.open'), panel()))],
+    ['Scheduled', () => openSection()],
+    ['the chat itself', async () => undefined],
+  ])('a press from %s brings the summary of the chat into view with the focus on it', async (_name, go) => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await inChat();
+    await go();
+    scroll.mockClear();
+    await click(line());
+    expect(document.activeElement).toBe(planCard());
+    expect(scroll).toHaveBeenCalled();
+    // And again, the card already on screen.
+    await act(async () => void (document.activeElement as HTMLElement).blur());
+    await click(line());
+    expect(document.activeElement).toBe(planCard());
+  });
+
+  it.each([
+    ['the chat', async () => click(button(t('scheduled.close'), view()!) ?? document.body)],
+    ['the chart', () => click(button(t('orgchart.open'), panel()))],
+    ['Scheduled itself', async () => undefined],
+  ])('a press from %s brings the summary of the Scheduled section into view with the focus on it', async (_name, go) => {
+    await mount();
+    await summary();
+    await trialEvent(run());
+    await go();
+    await esc();
+    await go();
+    await click(line());
+    expect(view()).not.toBeNull();
+    expect(document.activeElement).toBe(planCard());
+  });
+
+  it('gives the focus to the head of the section when the line that had it goes', async () => {
+    const x = await inChat({ owner: dep.id });
+    await end(x, 'stopped');
+    await act(async () => void line().focus());
+    await trialEvent(run({ id: 'other', planId: 'none', name: 'Other', owner: dep.id }));
+    await emit({ type: 'scheduled-plan', orgId: 'o1', card: card({ planId: 'p2' }) });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.textContent).toContain('Other');
+  });
+
+  it('leaves the chart as it was: no trial and no mark under a node', async () => {
+    await inChat({ owner: dep.id });
+    await click(button(t('orgchart.open'), panel()));
+    expect(q('.ds-org-chart, .org-chart')!.textContent).not.toContain('On trial');
   });
 });

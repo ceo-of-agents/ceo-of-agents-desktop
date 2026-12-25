@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Dispatch } from '../../src/shared/types';
 import {
-  ACK_AFTER_MS, SHOW_ENDED_MS, dispatchPanelText, dispatchPanelWords, dispatchSummary, helpersPanelHeader, nextHideDelayMs, railBusyText, resolveDispatches, runningCount, scheduleHide, shownHelpers, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchText, dispatchTip, dispatchTipLines,
+  ACK_AFTER_MS, SHOW_ENDED_MS, helpersPanelHeader, nextHideDelayMs, railBusyText, resolveDispatches, runningCount, scheduleHide, shownHelpers, REPORT_WAIT_MS, departmentNodeDispatch, dispatchElapsedMs, dispatchesOfDepartment, dispatchesToAck, dispatchLineParts, dispatchTip,
   dispatchWords, helpersNodeDispatch, nextAckDelayMs, runningHelpers, syncAckMemory, tabHasRunningDispatches, type AckContext,
 } from '../../src/renderer/dispatch-logic';
+import { dispatchItemOf } from '../../src/renderer/process-lines';
 import { initialState, reducer, type AppState } from '../../src/renderer/logic';
 
 const NOW = Date.parse('2026-11-18T10:10:00Z');
+const NOW_ISO = new Date(NOW).toISOString();
 const at = (secondsAgo: number): string => new Date(NOW - secondsAgo * 1000).toISOString();
 const d = (id: string, patch: Partial<Dispatch> = {}): Dispatch => ({
   id, agent: 'max', departmentId: 'engineering', name: 'Max', description: 'Fix the CI', background: true, state: 'running',
@@ -15,7 +17,7 @@ const d = (id: string, patch: Partial<Dispatch> = {}): Dispatch => ({
 const ended = (id: string, state: 'done' | 'failed' | 'stopped', endedSecondsAgo: number, patch: Partial<Dispatch> = {}): Dispatch =>
   d(id, { state, endedAt: at(endedSecondsAgo), startedAt: at(endedSecondsAgo + 75), ...patch });
 
-describe('dispatch text', () => {
+describe('the line of one dispatch', () => {
   it('a running dispatch: state, description and the elapsed time', () => {
     expect(dispatchText(d('a'), NOW)).toBe('Working: Fix the CI, 2 min 5 s');
     expect(dispatchElapsedMs(d('a'), NOW)).toBe(125_000);
@@ -51,6 +53,7 @@ describe('dispatch text', () => {
   });
 });
 
+const dispatchText = (x: Dispatch, nowMs: number): string => Object.values(dispatchLineParts(x, nowMs)).join('');
 const joined = (v: { parts: { before: string; description: string; after: string } }): string => v.parts.before + v.parts.description + v.parts.after;
 
 describe('what a node shows', () => {
@@ -88,11 +91,6 @@ describe('what a node shows', () => {
     expect(joined(helpersNodeDispatch(list, NOW)!)).toBe('2 helpers working, 1 min 10 s');
     expect(joined(helpersNodeDispatch([list[0]], NOW)!)).toBe('1 helper working, 20 s');
     expect(helpersNodeDispatch([list[2]], NOW)).toBeNull();
-  });
-  it('the tooltip lists every dispatch, oldest first, helpers by name', () => {
-    const list = [d('a', { startedAt: at(10), description: 'Newer' }), d('b', { startedAt: at(100), description: 'Older' })];
-    expect(dispatchTipLines(list, NOW, false)).toEqual(['Working: Older, 1 min 40 s', 'Working: Newer, 10 s']);
-    expect(dispatchTipLines([d('h', { name: 'reader', departmentId: null })], NOW, true)[0]).toMatch(/^reader: Working: /);
   });
 });
 
@@ -173,12 +171,10 @@ describe('dispatches made in a department chat (by)', () => {
     expect(runningHelpers(list)).toEqual([]);
     expect(runningHelpers([...list, d('h', { departmentId: null })]).map((x) => x.id)).toEqual(['h']);
   });
-  it('the line says which agent runs; the department own lines are unchanged', () => {
-    expect(dispatchText(tabRun('w1'), NOW)).toBe('Working: → worker Fix the CI, 2 min 5 s');
-    expect(dispatchText(tabRun('w1', 't1', { description: '' }), NOW)).toBe('Working: → worker, 2 min 5 s');
-    expect(dispatchWords(tabRun('w1'))).toBe('Working: → worker Fix the CI');
-    expect(dispatchLineParts(tabRun('w1'), NOW)).toEqual({ before: 'Working: ', description: '→ worker Fix the CI', after: ', 2 min 5 s' });
-    expect(dispatchText(d('a'), NOW)).toBe('Working: Fix the CI, 2 min 5 s');
+  it('the line is the task alone: the icon says the kind', () => {
+    expect(dispatchText(tabRun('w1'), NOW)).toBe('Working: Fix the CI, 2 min 5 s');
+    expect(dispatchText(tabRun('w1', 't1', { description: '' }), NOW)).toBe('Working, 2 min 5 s');
+    expect(dispatchWords(tabRun('w1'))).toBe('Working: Fix the CI');
   });
   it('a tab with sub-agents running counts as busy for closing; an ended one or another tab does not', () => {
     const list = [tabRun('w1', 't1'), tabRun('w2', 't2', { state: 'done', endedAt: at(2) }), d('cos-run')];
@@ -280,35 +276,35 @@ describe('reducer: dispatches', () => {
   });
 });
 
-describe('dispatchSummary', () => {
-  it('task and latest progress while running: two short sentences', () => {
-    expect(dispatchSummary(d('a', { latest: 'Reading the logs' }))).toBe('Fix the CI. Now: Reading the logs');
-    expect(dispatchSummary(d('a', { description: 'Fix the CI.', latest: 'Reading the logs.' }))).toBe('Fix the CI. Now: Reading the logs');
+describe('a row of the panel (dispatchItemOf)', () => {
+  const by = { threadId: 'tab:1', departmentId: 'engineering', name: 'Max' };
+  it('a department run: the task alone, no icon, no model; no description says so', () => {
+    const x = dispatchItemOf(d('a', { model: 'opus' }), NOW, 'Ada');
+    expect(x).toMatchObject({ description: 'Fix the CI', stateLabel: 'Working', time: '2 min 5 s' });
+    expect(x.kind).toBeUndefined();
+    expect(x.model).toBeUndefined();
+    expect(dispatchItemOf(d('a', { description: ' ' }), NOW, 'Ada').description).toBe('Task with no description');
   });
-  it('missing fields: task alone, latest alone, or nothing', () => {
-    expect(dispatchSummary(d('a'))).toBe('Fix the CI');
-    expect(dispatchSummary(d('a', { description: '', latest: 'Reading the logs' }))).toBe('Reading the logs');
-    expect(dispatchSummary(d('a', { description: ' ', latest: ' ' }))).toBe('');
-    expect(dispatchSummary(d('a', { latest: 'fix the ci' }))).toBe('Fix the CI');
+  it('a helper of the chief of staff or of a department chat: icon, family and full model; titled by its kind with no description', () => {
+    const x = dispatchItemOf(d('a', { agent: 'worker', by, model: 'sonnet', modelId: 'claude-sonnet-5-6', latest: 'Running the tests' }), NOW, 'Ada');
+    expect(x).toMatchObject({ kind: 'worker', kindLabel: 'Worker', model: 'Sonnet', fullModel: 'Sonnet 5.6', now: 'Now: Running the tests' });
+    expect(dispatchItemOf(d('a', { agent: 'reader', departmentId: null, description: '' }), NOW, 'Ada').description).toBe('Reader');
+    const other = dispatchItemOf(d('a', { agent: 'designer', departmentId: null }), NOW, 'Ada');
+    expect(other).toMatchObject({ kind: 'other', agentName: 'Designer', description: 'Fix the CI' });
+    expect(dispatchItemOf(d('a', { agent: 'designer', departmentId: null, description: '' }), NOW, 'Ada').agentName).toBeUndefined();
   });
-  it('an ended or unknown dispatch ignores the old progress line', () => {
-    expect(dispatchSummary(ended('a', 'done', 3, { latest: 'Reading the logs' }))).toBe('Fix the CI');
-    expect(dispatchSummary(d('a', { state: 'unknown', latest: 'x' }))).toBe('Fix the CI');
+  it('the model on the line does not change from start to end', () => {
+    const at = (patch: Partial<Dispatch>) => dispatchItemOf(d('a', { agent: 'worker', departmentId: null, ...patch }), NOW, 'Ada').model;
+    expect([at({ model: 'sonnet' }), at({ model: 'sonnet', modelId: 'claude-sonnet-5-6' }), at({ model: 'sonnet', modelId: 'claude-sonnet-5-6', state: 'done', endedAt: NOW_ISO })]).toEqual(['Sonnet', 'Sonnet', 'Sonnet']);
   });
-  it('a sub-agent of a department chat names its agent', () => {
-    const by = { threadId: 'tab:1', departmentId: 'engineering', name: 'Max' };
-    expect(dispatchSummary(d('a', { agent: 'worker', by, latest: 'Searching the code' }))).toBe('→ worker Fix the CI. Now: Searching the code');
-  });
-  it('long text is kept whole (the view wraps it, nothing is cut here)', () => {
-    const long = 'x '.repeat(100).trim();
-    expect(dispatchSummary(d('a', { description: long, latest: long.slice(0, 50) }))).toContain(long);
-  });
-  it('panel text adds state and time; words leave the time out', () => {
-    const x = d('a', { latest: 'Reading the logs' });
-    expect(dispatchPanelText(x, NOW)).toBe('Working: Fix the CI. Now: Reading the logs, 2 min 5 s');
-    expect(dispatchPanelWords(x)).toBe('Working: Fix the CI. Now: Reading the logs');
-    expect(dispatchPanelText(d('a', { description: '' }), NOW)).toBe('Working, 2 min 5 s');
-    expect(dispatchPanelText(d('a', { state: 'unknown' }), NOW)).toBe('From the last run: Fix the CI');
+  it('each state has its word; no time once helpers outlive a done run, nor for an unknown one', () => {
+    const item = (patch: Partial<Dispatch>) => dispatchItemOf(d('a', patch), NOW, 'Ada');
+    expect((['running', 'done', 'failed', 'stopped', 'unknown'] as const).map((state) => [item({ state }).state, item({ state }).stateLabel]))
+      .toEqual([['working', 'Working'], ['done', 'Done'], ['failed', 'Failed'], ['stopped', 'Stopped'], ['unknown', 'From the last run']]);
+    const outlived = item({ state: 'done', endedAt: NOW_ISO, helpers: [{ id: 'h', agent: 'max-reader', description: 'Read', background: true, startedAt: NOW_ISO, lastActivityAt: NOW_ISO }] });
+    expect(outlived).toMatchObject({ stateLabel: 'Done, helpers still at work', helpersCount: '1 helper' });
+    expect(outlived.time).toBeUndefined();
+    expect(item({ state: 'unknown' }).time).toBeUndefined();
   });
 });
 
@@ -323,9 +319,9 @@ describe('helpers in the side panel', () => {
     expect(shownHelpers(list, NOW)[0].id).toBe('done'); // started 125 s ago, before the others
   });
   it('the header counts running helpers, says finished once none runs, and is null when empty', () => {
-    expect(helpersPanelHeader([h('a'), h('b')], 'Ada')).toBe('Ada: 2 helpers working');
-    expect(helpersPanelHeader([h('a')], 'Ada')).toBe('Ada: 1 helper working');
-    expect(helpersPanelHeader([h('a', { state: 'failed', endedAt: at(1) })], 'Ada')).toBe('Ada: helpers finished');
+    expect(helpersPanelHeader([h('a'), h('b')], 'Ada')).toBe('Ada: 2 at work');
+    expect(helpersPanelHeader([h('a')], 'Ada')).toBe('Ada: 1 at work');
+    expect(helpersPanelHeader([h('a', { state: 'failed', endedAt: at(1) })], 'Ada')).toBe('Ada: finished');
     expect(helpersPanelHeader([], 'Ada')).toBeNull();
   });
   it('an ended helper goes after SHOW_ENDED_MS', () => {

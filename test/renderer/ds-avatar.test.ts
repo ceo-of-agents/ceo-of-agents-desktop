@@ -20,6 +20,13 @@ describe('dsAvatarOf resolves the full look: picture, else icon on its colour, e
     expect(a.icon).toBe('check');
     expect(a.iconNode).toBeUndefined();
   });
+  it('a look named like a kind of work keeps the app drawing, not the package icon of that kind', () => {
+    for (const icon of ['pencil', 'glasses', 'hat-glasses', 'briefcase']) {
+      const a = dsAvatarOf(look({ kind: 'icon', icon }), dept, undefined, 'Max');
+      expect(a.icon).toBeUndefined();
+      expect(isValidElement(a.iconNode)).toBe(true);
+    }
+  });
   it('an icon only the app has is drawn by the app, on a custom hex', () => {
     const a = dsAvatarOf(look({ kind: 'icon', icon: 'piggy-bank', fill: '#123456' }), dept, undefined, 'Max');
     expect(a.color).toBe('#123456');

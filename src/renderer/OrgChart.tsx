@@ -3,7 +3,7 @@
 // The layout, the edges, the node menu, the keyboard and the skills layer's highlight are the package's own.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Icon, ORG_MAX_TASKS, OrgChart as DsOrgChart, OrgDashedPillSample, OrgLineSample, Tooltip,
+  Icon, ORG_MAX_TASKS, OrgChart as DsOrgChart, OrgLineSample, Tooltip,
   type MenuEntry, type OrgLegendItem, type OrgNodeData, type OrgNodeStatus, type OrgSkillMarkerKind, type OrgSkillPill,
 } from '@ceo-of-agents/design-system';
 import type { Dispatch, OrgChart as Chart, OrgChartDepartment, OrgChartLive, OrgChartWorker, TabInfo } from '../shared/types';
@@ -15,8 +15,10 @@ import type { ScheduledProblem, ScheduledViewData } from '../shared/scheduled';
 import { intlLocale, t, tn } from '../shared/strings';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { useLooksContext } from './look-context';
-import { departmentNodeDispatch, dispatchesOfDepartment, dispatchQuietText, dispatchTipEntries, dispatchTipLines, helpersNodeDispatch, isLive, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
-import { HelperList, QuietNote } from './HelperList';
+import { departmentNodeDispatch, dispatchesOfDepartment, helpersNodeDispatch, isLive, NO_DISPATCHES, runningHelpers, type LineParts } from './dispatch-logic';
+import { WorkLines } from './WorkLines';
+import { kindOf } from './process-lines';
+import { modelFamily } from '../shared/model-label';
 import { fixAgentFileMessage, fixLookMessage, fixLooksFileMessage, fixOrgYamlMessage } from './logic';
 import { stripMarkdown } from './markdown-safety';
 import { chartTasks, oldestShownReading, type ChartTask } from './chart-tasks';
@@ -108,7 +110,6 @@ function chartText(p: OrgChartProps & { onBack?(): void }, cosName: string) {
     helpersLabel: t('orgchart.helpers.label'),
     menuButtonLabel: (name: string) => t('orgchart.menu.button', { name }),
     menuLabel: (name: string) => t('orgchart.menu.label', { name }),
-    workersMoreLabel: (count: number, names: string[]) => t('orgchart.workers.more', { count, names: names.join(', ') }),
   };
 }
 
@@ -258,6 +259,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   };
 
   const cosWorkers = chart.workers.types;
+  // The family on the node, the version in its tooltip.
   const cosModel = modelName(chart.cos.model);
   const cosHandoffs = live?.cos.handoffsWaiting ?? 0;
   const cosStatus = nodeStatus({ handoffWaiting: cosHandoffs > 0, working: !!live?.cos.busy });
@@ -266,7 +268,18 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   const cosNodeStatus: OrgNodeStatus | undefined = helpersLine ? { kind: 'dispatch', text: partsText(helpersLine.parts) } : cosStatus ? { kind: STATUS_KIND[cosStatus], text: statusWords(cosStatus, cosHandoffs) } : undefined;
 
   const workersOf = (workers: OrgChartWorker[]): OrgNodeData['workers'] =>
-    workers.length > 0 ? { model: workerModels(workers) || undefined, names: workers.map((w) => w.name), descriptions: Object.fromEntries(workers.map((w) => [w.name, w.description])) } : undefined;
+    workers.length > 0
+      ? {
+          model: workerModels(workers) || undefined,
+          names: workers.map((w) => w.name),
+          kinds: Object.fromEntries(workers.map((w) => {
+            const { kind, kindLabel } = kindOf(w.name);
+            return [w.name, { kind: kind ?? 'other', label: kindLabel }];
+          })),
+          descriptions: Object.fromEntries(workers.map((w) => [w.name, w.description])),
+        }
+      : undefined;
+  const workLines = (list: Dispatch[]): ReactNode => (list.length > 0 ? <WorkLines dispatches={list} now={now} cosName={cosName} /> : null);
 
   const cosSkills = skillsOf('cos');
   const ceo: OrgNodeData = {
@@ -284,14 +297,14 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
     kind: 'cos',
     name: cosName,
     role: t('orgchart.cos.role'),
-    model: cosModel || undefined,
+    model: modelFamily(chart.cos.model) || undefined,
     avatar: avatarOf('cos'),
     status: cosNodeStatus,
     workers: workersOf(cosWorkers),
     ...cosSkills,
     ...scheduledOf('cos', cosName),
     actions: actionsOf('cos', cosName, p.onCos),
-    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), cosSkills.skills?.countLabel, ...dispatchTipLines(runningHelpers(dispatches), now, true)], 'CLAUDE.md'),
+    tooltip: tooltipOf([cosName, t('orgchart.cos.role'), cosModel && t('orgchart.tip.model', { model: cosModel }), cosSkills.skills?.countLabel, workLines(runningHelpers(dispatches))], 'CLAUDE.md'),
     menu: menuOf({ kind: 'cos' }, cosName, chart.looks?.cos.resolved, [], 'cos'),
   };
   const deptNodes: OrgNodeData[] = departments.map((d) => {
@@ -315,7 +328,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       kind: 'department',
       name,
       role,
-      model: model || undefined,
+      model: modelFamily(d.model) || undefined,
       avatar: avatarOf(d.id),
       status: dispatchLine ? { kind: 'dispatch', text: partsText(dispatchLine.parts) } : status ? { kind: STATUS_KIND[status], text: statusWords(status) } : undefined,
       inert: broken,
@@ -324,11 +337,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
       ...scheduledOf(d.id, name),
       // No chat without an agent file: the clock and the book stay where they are.
       actions: actionsOf(d.id, name, () => p.onChat(d.agent)),
-      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), skills.skills?.countLabel, ...dispatchTipEntries(dispatched, now, false).map(({ dispatch, line }) => {
-        const quiet = dispatchQuietText(dispatch, now);
-        if (!dispatch.helpers?.length && quiet === null) return line;
-        return <>{line}<QuietNote text={quiet} /><HelperList dispatch={dispatch} now={now} /></>;
-      })], d.agentPath),
+      tooltip: tooltipOf([name, roleRaw, model && t('orgchart.tip.model', { model }), skills.skills?.countLabel, workLines(dispatched)], d.agentPath),
       menu: menuOf(
         { kind: 'department', id: d.id },
         name,
@@ -345,7 +354,6 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
   const legend: OrgLegendItem[] = [
     { id: 'talk', sample: <OrgLineSample />, text: t(departments.length === 0 ? 'orgchart.legend.talkOnly' : 'orgchart.legend.talk', { cosName }) },
     { id: 'handoff', sample: <Icon name="transfer" size={12} />, text: t('orgchart.legend.handoff', { cosName }) },
-    { id: 'helpers', sample: <OrgDashedPillSample />, text: t('orgchart.legend.helpers') },
     ...(chart.readAt
       ? [{ id: 'read', text: <Tooltip content={`${p.orgPath}/org.yaml`}><span>{t('orgchart.updated', { time: clockTime(chart.readAt) })}</span></Tooltip> }]
       : []),
@@ -381,6 +389,7 @@ export function OrgChart(p: OrgChartProps & { onBack?(): void; /** The polite se
         onSkillMenu={sk && skOrg ? (pill, owner, action) => (action === 'open-role-skills' ? sk.onOpenRole(owner.id) : openSkill(pill, action === 'check-first')) : undefined}
         onMoreSkillsOpen={sk && skOrg ? (owner) => (owner ? sk.onOpenRole(owner.id) : sk.onOpenOrg()) : undefined}
         legend={legend}
+        helpersLegend={{ text: t('orgchart.legend.helpers'), kinds: { worker: t('orgchart.legend.worker'), reader: t('orgchart.legend.reader'), other: t('orgchart.legend.other') } }}
         tasksLegend={drawn === null ? t('orgchart.legend.scheduledUnread') : t('orgchart.legend.scheduled', { when: readTime(drawn, new Date()) })}
         liveMessage={message}
         looksNote={fileProblems.length > 0 ? { tone: soft ? 'neutral' : 'warning', text: sentences.join(' '), actionLabel: soft ? undefined : t('looks.file.askFix'), onAction: soft ? undefined : () => p.onAskFix(fixLooksFileMessage(sentences)) } : undefined}

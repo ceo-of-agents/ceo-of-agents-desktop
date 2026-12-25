@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { defaultSocketPath, PermissionBroker } from '../../src/main/claude/permissions';
 import { createBody, NO_SCOPE, type PlanScope } from '../../src/main/scheduled/plan';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
+import type { ScheduledTrialRun } from '../../src/shared/types';
 import { fingerprint } from '../../src/main/scheduled/store';
 import { runTrial, type TrialRunOptions } from '../../src/main/scheduled/trial-run';
 import type { ClaudeAccount } from '../../src/main/skills/account';
@@ -539,5 +540,103 @@ describe('trying a plan', () => {
   it('answers when something goes wrong', async () => {
     const { service } = make({ account: () => Promise.reject(new Error('no')) });
     expect(await service.tryPlan('ACME', 'p')).toMatchObject({ status: 'failed', failure: 'commandFailed' });
+  });
+
+  describe('as a line of running work', () => {
+    const input = { name: 'Digest', owner: 'mkt', updates: 'the shared page' };
+    const watched = (over: Partial<ScheduledDeps> = {}) => {
+      const sent: ScheduledTrialRun[] = [];
+      const made = make({ onTrial: (orgId, x) => void (orgId === 'ACME' && sent.push(x)), ...over });
+      made.plan('p', { input });
+      return { ...made, sent };
+    };
+    /** One beginning and one end of the same trial, and nothing running after it. */
+    const ended = (sent: ScheduledTrialRun[], service: ScheduledTasks, state: ScheduledTrialRun['state']) => {
+      expect(sent.map((x) => x.state)).toEqual(['running', state]);
+      expect(sent[1].id).toBe(sent[0].id);
+      expect(sent[1].startedAt).toBe(sent[0].startedAt);
+      expect(sent[1].endedAt).toBeDefined();
+      expect(service.currentTrial('ACME')).toBeNull();
+    };
+
+    it('says it began, with who is in charge and when, and that it passed', async () => {
+      const { service, sent } = watched();
+      await service.tryPlan('ACME', 'p');
+      expect(sent[0]).toMatchObject({ planId: 'p', name: 'Digest', owner: 'mkt', startedAt: expect.any(String) });
+      ended(sent, service, 'passed');
+      await service.tryPlan('ACME', 'p');
+      expect(new Set(sent.map((x) => x.id)).size).toBe(2);
+    });
+
+    it('says it could not be tried', async () => {
+      set({ ...BASE, servers: [server('Notes', NOTES.url, [])] });
+      const { service, sent } = watched();
+      await service.tryPlan('ACME', 'p');
+      ended(sent, service, 'impossible');
+    });
+
+    it('says it failed without Claude, and when something throws', async () => {
+      const none = watched({ claudePath: () => null });
+      await none.service.tryPlan('ACME', 'p');
+      ended(none.sent, none.service, 'failed');
+      const broken = watched({ spawn: () => { throw new Error('no'); } });
+      expect(await broken.service.tryPlan('ACME', 'p')).toMatchObject({ failure: 'commandFailed' });
+      ended(broken.sent, broken.service, 'failed');
+    });
+
+    it('is given to a window that opens while it runs; a second one is refused with no line; stopped is said once', async () => {
+      set({ ...BASE, mode: 'hang' });
+      const { service, plan, sent } = watched();
+      plan('other', { body: body('Something else.'), input });
+      const running = service.tryPlan('ACME', 'p');
+      await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 20_000 });
+      expect(service.currentTrial('ACME')).toEqual(sent[0]);
+      void service.tryPlan('ACME', 'p');
+      await service.tryPlan('ACME', 'other');
+      expect(sent).toHaveLength(1);
+      service.stopTrial('ACME', 'p');
+      ended(sent, service, 'stopped');
+      await running;
+      ended(sent, service, 'stopped');
+    });
+
+    it('says a discarded summary stopped it', async () => {
+      set({ ...BASE, mode: 'hang' });
+      const { service, sent } = watched();
+      const running = service.tryPlan('ACME', 'p');
+      await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 20_000 });
+      service.discardPlan('ACME', 'p');
+      await running;
+      ended(sent, service, 'stopped');
+    });
+
+    it('ends it once when another account is seen', async () => {
+      set({ ...BASE, mode: 'hang' });
+      const { service, sent } = watched();
+      const running = service.tryPlan('ACME', 'p');
+      await vi.waitFor(() => expect(messages()).toHaveLength(1), { timeout: 20_000 });
+      account = BOB;
+      await (service as any).account();
+      ended(sent, service, 'failed');
+      await running;
+      ended(sent, service, 'failed');
+    });
+
+    it('ends it once when the account changed by the time it answers', async () => {
+      set({ ...BASE, delay: 500 });
+      const { service, sent } = watched();
+      const running = service.tryPlan('ACME', 'p');
+      await vi.waitFor(() => expect(started()).toHaveLength(1), { timeout: 20_000 });
+      account = BOB;
+      expect(await running).toMatchObject({ failure: 'account' });
+      ended(sent, service, 'failed');
+    });
+
+    it('says nothing of a trial that never began', async () => {
+      const { service, sent } = watched();
+      account = BOB;
+      await service.tryPlan('ACME', 'p');
+      expect(sent).toEqual([]);
+    });
   });
 });

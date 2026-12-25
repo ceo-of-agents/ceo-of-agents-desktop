@@ -154,6 +154,24 @@ export interface OrgView {
   closed?: boolean;
   /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
   scheduledProblems: ScheduledProblem[];
+  /** The trial of a scheduled task running now, on this computer. */
+  scheduledTrial?: ScheduledTrialRun;
+}
+
+export type ScheduledTrialRunState = 'running' | 'passed' | 'failed' | 'stopped' | 'impossible';
+
+/** A trial of a scheduled task before it is created, as a line of running work. In memory only. */
+export interface ScheduledTrialRun {
+  /** One for each trial that began. */
+  id: string;
+  /** The summary it was asked from. */
+  planId: string;
+  name: string;
+  /** `cos` or a department id, as the summary was asked for. */
+  owner: string;
+  state: ScheduledTrialRunState;
+  startedAt: string;
+  endedAt?: string;
 }
 
 // ---------- org chart ----------
@@ -804,8 +822,10 @@ export interface DispatchHelper {
   id: string;
   /** The agent name (`subagent_type`). */
   agent: string;
-  /** The model: a full id seen on its messages, else the one the call or its agent file asks for; absent when unknown. */
+  /** The model the call or the agent file asks for (usually an alias); absent when unknown. */
   model?: string;
+  /** The full model id of its first answer. The family on screen comes from `model` first, so it never changes. */
+  modelId?: string;
   description: string;
   background: boolean;
   startedAt: string;
@@ -845,8 +865,10 @@ export interface Dispatch {
   endedAt: string | null;
   /** Claude Code's agent id (`task_id` of `task_started`): what a SendMessage resume of this agent is matched by. */
   agentId?: string;
-  /** The model id seen on the agent's own messages; absent when unknown. */
+  /** The model the call or the agent file asks for (usually an alias); absent when unknown. */
   model?: string;
+  /** The full model id of its first answer. The family on screen comes from `model` first, so it never changes. */
+  modelId?: string;
   /** The sub-agents it runs that are still running; absent when none. A background helper can outlive its agent, so an ended dispatch can still have some. */
   helpers?: DispatchHelper[];
   /** Set for a dispatch made in a department chat; absent for the chief of staff's own. */
@@ -1037,6 +1059,7 @@ export type AppEvent =
   | { type: 'chapters'; orgId: OrgId }
   /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
   | { type: 'scheduled'; orgId: OrgId }
+  | { type: 'scheduled-trial'; orgId: OrgId; trial: ScheduledTrialRun }
   /** The chief of staff's chat proposed a scheduled task: nothing is created until `createScheduledTask` with `card.planId`. */
   | { type: 'scheduled-plan'; orgId: OrgId; card: ScheduledPlanCard }
   /** A reading of the org's model list ended. */

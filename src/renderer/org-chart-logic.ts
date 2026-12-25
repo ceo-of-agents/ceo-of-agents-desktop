@@ -1,6 +1,6 @@
 // What a click on the org chart does. Pure, so it can be tested without the DOM.
 import type { OrgChart, OrgChartLive, OrgChartWorker, TabInfo } from '../shared/types';
-import { modelLabel } from '../shared/model-label';
+import { modelFamily, modelLabel } from '../shared/model-label';
 import { own } from '../shared/own';
 import { t, tn } from '../shared/strings';
 
@@ -42,9 +42,9 @@ export function modelName(m: string | null | undefined): string {
   return /claude-/i.test(name) ? modelLabel(name) : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-/** The models of a set of workers as one muted text: "Sonnet", or "Sonnet, Haiku" when they differ. */
+/** The model families of a set of workers as one muted text: "Sonnet", or "Sonnet, Haiku" when they differ. */
 export function workerModels(workers: OrgChartWorker[]): string {
-  return [...new Set(workers.map((w) => modelName(w.model)).filter(Boolean))].join(', ');
+  return [...new Set(workers.map((w) => modelFamily(w.model)).filter(Boolean))].join(', ');
 }
 
 /** The words of a status; `count` is the number of handoffs on the chief of staff node. */

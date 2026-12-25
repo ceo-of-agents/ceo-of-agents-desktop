@@ -6,14 +6,15 @@ import path from 'node:path';
 import type { ClaudeEvent } from '../claude/stream';
 import type { Dispatch, DispatchBy, DispatchHelper, DispatchState } from '../../shared/types';
 import { t } from '../../shared/strings';
-import { describeTool, isAppTool } from '../claude/activity';
+import { isAppTool } from '../claude/activity';
+import { stepText } from './dispatch-step';
 
 export interface DispatchTrackerDeps {
   /** JSON file the list is kept in (`<org dataDir>/dispatches.json`). */
   file: string;
   /** The org's departments, read when a dispatch starts. */
   departments: () => Array<{ id: string; agent: string; persona: string }>;
-  /** The model the agent file of an agent asks for; asked once when a helper starts with no model on its call. */
+  /** The model the agent file of an agent asks for; asked once when an agent or a helper starts with no model on its call. */
   agentModel?: (agent: string) => string | null;
   now?: () => Date;
   /** The whole list, after any state change (activity alone at most once a second). */
@@ -65,12 +66,17 @@ export class DispatchTracker {
   private readonly aliases = new Map<string, string>();
   /** `<thread>\u0000<call id>` -> the model a sub-agent's Agent call asks for. */
   private readonly callModels = new Map<string, string>();
+  /** By `taskKey`: the model a run was asked to use, so that a resumed one shows the same family. */
+  private readonly asked = new Map<string, string>();
   /** By `taskKey` of a third level agent: the task id of the helper that started it. */
   private readonly deeper = new Map<string, string>();
   private lastEmitAt = 0;
+  private staleFile = false;
 
   constructor(private readonly d: DispatchTrackerDeps) {
     this.items = this.load();
+    // A file of an earlier version holds the text of the current step, which may be a command: write it again without.
+    if (this.staleFile) this.save();
   }
 
   list(): Dispatch[] {
@@ -97,7 +103,8 @@ export class DispatchTracker {
       case 'nested-activity': {
         const h = this.helperOfTask(thread, ev.taskId);
         const above = h ? undefined : this.helperAbove(thread, ev.taskId);
-        if (h) this.touch(h, ev.description);
+        // Claude Code's text is the raw command: only a sign of life.
+        if (h) this.touch(h);
         else if (above) this.touch(above);
         else this.activity(this.findByAgent(ev.taskId, thread));
         break;
@@ -108,10 +115,11 @@ export class DispatchTracker {
       case 'task-progress': {
         const h = this.helperOfTask(thread, ev.taskId) ?? this.helperOfCall(thread, ev.toolUseId);
         const above = h ? undefined : this.helperAbove(thread, ev.taskId);
-        // A resumed agent's progress names the SendMessage call: the task id finds the dispatch.
-        if (h) this.touch(h, ev.description);
+        // A resumed agent's progress names the SendMessage call: the task id finds the dispatch. Its text is never used
+        // (it can be the raw command): a sign of life only.
+        if (h) this.touch(h);
         else if (above) this.touch(above);
-        else this.activity(this.find(ev.toolUseId, thread) ?? this.findByTask(ev.taskId, thread), ev.description);
+        else this.activity(this.find(ev.toolUseId, thread) ?? this.findByTask(ev.taskId, thread));
         break;
       }
       case 'sub-tool-use':
@@ -296,9 +304,15 @@ export class DispatchTracker {
     while (set.size > MAX_SENDS) set.delete(set.values().next().value as string);
   }
 
-  private newDispatch(owner: DispatchBy | undefined, id: string, agent: string, description: unknown, background: boolean, agentId?: string): void {
+  /** The model a call asks for, else the one of the agent file. */
+  private askedModel(agent: string, callModel?: unknown): string | undefined {
+    return cleanModel(callModel) ?? cleanModel(this.d.agentModel?.(agent));
+  }
+
+  private newDispatch(owner: DispatchBy | undefined, id: string, agent: string, description: unknown, background: boolean, agentId?: string, callModel?: unknown): void {
     const dep = this.d.departments().find((x) => x.agent === agent);
     const at = this.now().toISOString();
+    const model = this.askedModel(agent, callModel);
     this.items.push({
       id,
       agent,
@@ -311,6 +325,7 @@ export class DispatchTracker {
       startedAt: at,
       lastActivityAt: at,
       endedAt: null,
+      ...(model ? { model } : {}),
       ...(agentId ? { agentId } : {}),
       ...(owner ? { by: { ...owner } } : {}),
     });
@@ -324,7 +339,7 @@ export class DispatchTracker {
     const inp = input as Record<string, unknown>;
     const agent = typeof inp.subagent_type === 'string' ? inp.subagent_type.trim() : '';
     if (!agent || this.find(id, thread)) return;
-    this.newDispatch(owner, id, agent, inp.description, inp.run_in_background === true);
+    this.newDispatch(owner, id, agent, inp.description, inp.run_in_background === true, undefined, inp.model);
   }
 
   private taskStarted(thread: string, owner: DispatchBy | undefined, ev: Extract<ClaudeEvent, { kind: 'task-started' }>): void {
@@ -332,6 +347,7 @@ export class DispatchTracker {
     if (x) {
       this.byTask.set(taskKey(thread, ev.taskId), x.id);
       this.noteRun(thread, ev);
+      if (ev.taskId && x.model) remember(this.asked, taskKey(thread, ev.taskId), x.model);
       let changed = false;
       if (ev.taskId && !x.agentId) {
         x.agentId = ev.taskId;
@@ -356,6 +372,9 @@ export class DispatchTracker {
       delete old.latest;
       old.startedAt = old.lastActivityAt = this.now().toISOString();
       if (!old.description) old.description = cleanDescription(ev.description);
+      // Only when nothing was known: adding one later would change what is on screen.
+      const model = !old.model && !old.modelId ? this.askedModel(old.agent) : undefined;
+      if (model) old.model = model;
       this.byTask.set(taskKey(thread, ev.taskId), old.id);
       this.noteRun(thread, ev);
       this.commit();
@@ -364,11 +383,12 @@ export class DispatchTracker {
     // An agent the app has no record of (acked, or lost with an older list): the SendMessage call is its dispatch.
     const agent = ev.agent.trim();
     if (!agent || !this.sends.get(thread)?.has(ev.toolUseId)) return;
-    this.newDispatch(owner, ev.toolUseId, agent, ev.description, true, ev.taskId);
+    this.newDispatch(owner, ev.toolUseId, agent, ev.description, true, ev.taskId, this.asked.get(taskKey(thread, ev.taskId)));
     this.byTask.set(taskKey(thread, ev.taskId), ev.toolUseId);
     this.noteRun(thread, ev);
   }
 
+  /** A sign of work of a dispatch; `latest` only from a tool call of its agent (`stepText`), never Claude Code's text. */
   private activity(x: Dispatch | undefined, latest?: string): void {
     if (!x || x.state !== 'running') return;
     x.lastActivityAt = this.now().toISOString();
@@ -383,9 +403,11 @@ export class DispatchTracker {
   private touch({ parent, helper }: HelperRef, latest?: string, model?: string): void {
     helper.lastActivityAt = parent.lastActivityAt = this.now().toISOString();
     const line = latest ? cleanLatest(latest) : '';
-    const changed = (!!line && line !== helper.latest) || (!!model && model !== helper.model);
+    // The id of the first answer is kept: the model on screen must not change from start to end.
+    const first = !!model && !helper.modelId;
+    const changed = (!!line && line !== helper.latest) || first;
     if (line) helper.latest = line;
-    if (model) helper.model = model;
+    if (first) helper.modelId = model;
     this.commit(!changed);
   }
 
@@ -428,8 +450,8 @@ export class DispatchTracker {
     if (x) {
       // A dispatch made from a SendMessage: its lines still name the original call.
       if (x.id !== ev.parentToolUseId && x.agentId) remember(this.aliases, key, x.agentId);
-      if (model && model !== x.model) {
-        x.model = model;
+      if (model && !x.modelId) {
+        x.modelId = model;
         this.commit();
       }
       this.activity(x);
@@ -451,8 +473,8 @@ export class DispatchTracker {
       const model = cleanModel((ev.input as { model?: unknown } | null)?.model);
       if (model) remember(this.callModels, taskKey(thread, ev.id), model);
     }
-    // The app's own plain line for the call (never the call's input).
-    const line = isAppTool(ev.name) ? undefined : describeTool(ev.name, ev.input);
+    // A plain line for the call, never its input (see `stepText`).
+    const line = isAppTool(ev.name) ? undefined : stepText(ev.name, ev.input);
     const x = this.find(ev.parentToolUseId, thread) ?? this.findByTask(this.aliases.get(taskKey(thread, ev.parentToolUseId)), thread);
     if (x) {
       if (line) this.activity(x, line);
@@ -478,7 +500,8 @@ export class DispatchTracker {
     for (const x of this.items) if (threadOf(x) === thread) this.removeHelpers(x, (h) => h.id === ev.taskId);
     this.noteRun(thread, ev);
     remember(this.helperCalls, key, (this.helperCalls.get(key) ?? new Set<string>()).add(ev.toolUseId));
-    const model = this.callModels.get(taskKey(thread, ev.toolUseId)) ?? cleanModel(this.d.agentModel?.(agent));
+    const model = this.askedModel(agent, this.callModels.get(taskKey(thread, ev.toolUseId)) ?? this.asked.get(key));
+    if (model) remember(this.asked, key, model);
     const at = this.now().toISOString();
     (parent.helpers ??= []).push({ id: ev.taskId, agent, ...(model ? { model } : {}), description: cleanDescription(ev.description), background: ev.background, startedAt: at, lastActivityAt: at });
     parent.lastActivityAt = at;
@@ -546,8 +569,8 @@ export class DispatchTracker {
     try {
       fs.mkdirSync(path.dirname(this.d.file), { recursive: true });
       const tmp = `${this.d.file}.tmp`;
-      // Helpers are live state only: not kept in the file.
-      fs.writeFileSync(tmp, JSON.stringify(this.items.map((x) => ({ ...x, helpers: undefined })), null, 2) + '\n');
+      // Helpers are live state only, and so is the current step (it describes a command, which can hold a secret).
+      fs.writeFileSync(tmp, JSON.stringify(this.items.map((x) => ({ ...x, helpers: undefined, latest: undefined })), null, 2) + '\n');
       fs.renameSync(tmp, this.d.file);
     } catch (e) {
       console.error('could not save dispatches', e);
@@ -563,6 +586,7 @@ export class DispatchTracker {
       return [];
     }
     if (!Array.isArray(raw)) return [];
+    this.staleFile = raw.some((v) => typeof v === 'object' && v !== null && 'latest' in v);
     const out: Dispatch[] = [];
     for (const v of raw) {
       if (typeof v !== 'object' || v === null) continue;
@@ -580,9 +604,10 @@ export class DispatchTracker {
         startedAt: typeof r.startedAt === 'string' ? r.startedAt : new Date(0).toISOString(),
         lastActivityAt: typeof r.lastActivityAt === 'string' ? r.lastActivityAt : typeof r.startedAt === 'string' ? r.startedAt : new Date(0).toISOString(),
         endedAt: r.state !== 'running' && typeof r.endedAt === 'string' ? r.endedAt : null,
-        // `latest` is not read back: a saved running item becomes `unknown` and its progress line is stale.
+        // `latest` is never read back (and never saved).
         ...(typeof r.agentId === 'string' && r.agentId ? { agentId: r.agentId } : {}),
         ...(cleanModel(r.model) ? { model: cleanModel(r.model) } : {}),
+        ...(cleanModel(r.modelId) ? { modelId: cleanModel(r.modelId) } : {}),
         ...(by ? { by } : {}),
       });
     }

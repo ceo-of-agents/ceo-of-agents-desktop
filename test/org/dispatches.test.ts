@@ -606,24 +606,64 @@ describe('department chat dispatches', () => {
 });
 
 describe('latest progress line', () => {
-  it('comes from task_progress text and from a sub-agent tool call, one short line, dropped at the end', () => {
+  it('comes from a sub-agent tool call only, never from Claude Code text, and is not saved; dropped at the end', () => {
     const { tr, feed, file } = make();
     feed([start('t1', { description: 'Read the code' }, 'reader'), taskStarted('t1', 'a1', true, { agent: 'reader' })]);
     expect(tr.list()[0].latest).toBeUndefined();
     feed([{ kind: 'sub-tool-use', parentToolUseId: 't1', name: 'Read', input: { file_path: '/x/y/notes.md', secret: 'never stored' } }]);
     expect(tr.list()[0].latest).toBe('Reading notes.md');
-    feed([{ kind: 'task-progress', toolUseId: 't1', description: `  Looking   at the logs ${'x'.repeat(200)}` }]);
-    const latest = tr.list()[0].latest as string;
-    expect(latest.startsWith('Looking at the logs xxx')).toBe(true);
-    expect(latest.length).toBeLessThanOrEqual(100);
+    const before = tr.list()[0].lastActivityAt;
+    feed([{ kind: 'task-progress', toolUseId: 't1', description: 'Running TOKEN=abc npm test' }, { kind: 'nested-activity', taskId: 'a1', description: 'TOKEN=abc npm test' }]);
+    expect(tr.list()[0].latest).toBe('Reading notes.md');
+    expect(tr.list()[0].lastActivityAt > before).toBe(true);
     feed([{ kind: 'sub-tool-use', parentToolUseId: 't1', name: 'mcp__coa__permission_prompt', input: {} }]);
-    expect(tr.list()[0].latest).toBe(latest);
+    expect(tr.list()[0].latest).toBe('Reading notes.md');
     feed([{ kind: 'sub-tool-use', parentToolUseId: 'other', name: 'Read', input: { file_path: 'z.md' } }]);
-    expect(tr.list()[0].latest).toBe(latest);
-    expect(fs.readFileSync(file, 'utf8')).not.toContain('never stored');
+    expect(tr.list()[0].latest).toBe('Reading notes.md');
+    const saved = fs.readFileSync(file, 'utf8');
+    for (const never of ['never stored', 'latest', 'Reading notes.md', 'TOKEN']) expect(saved).not.toContain(never);
     feed([{ kind: 'task-ended', toolUseId: 't1', taskId: 'a1', status: 'completed', notification: true, topLevel: true, background: true }]);
     expect(tr.list()[0]).toMatchObject({ state: 'done' });
     expect(tr.list()[0].latest).toBeUndefined();
+  });
+  it('a helper that runs a command with a path and a token shows nothing of it, in memory or in the file', () => {
+    const { tr, feed, file } = make();
+    const command = 'cd /Users/x/y && TOKEN=abc npm test';
+    feed([
+      start('a', { run_in_background: true }), taskStarted('a', 'P', true),
+      { kind: 'nested-started', taskId: 'h', parentTaskId: 'P', toolUseId: 'c', agent: 'max-worker', description: 'Run the tests', background: false },
+      { kind: 'sub-tool-use', parentToolUseId: 'c', id: 'b', name: 'Bash', input: { command, description: command } },
+      { kind: 'task-progress', toolUseId: 'c', taskId: 'h', description: `Running ${command}` },
+      { kind: 'nested-activity', taskId: 'h', description: command },
+    ]);
+    expect(tr.list()[0].helpers![0].latest).toBe('Running the tests');
+    for (const text of [JSON.stringify(tr.list()), fs.readFileSync(file, 'utf8')]) for (const never of ['/Users', 'TOKEN', 'abc', 'npm']) expect(text).not.toContain(never);
+  });
+  it('an earlier file with a saved step is written again without it as soon as it loads', () => {
+    const { file } = make();
+    fs.writeFileSync(file, JSON.stringify([{ id: 'x', agent: 'reader', departmentId: null, name: 'reader', description: 'd', background: true, state: 'done', startedAt: '2026-11-18T09:00:00.000Z', lastActivityAt: '2026-11-18T09:00:00.000Z', endedAt: null, latest: 'TOKEN=abc npm test' }]));
+    new DispatchTracker({ file, departments: () => DEPTS, onChange: () => undefined, onEnded: () => undefined });
+    const saved = fs.readFileSync(file, 'utf8');
+    expect(saved).not.toContain('latest');
+    expect(saved).not.toContain('TOKEN');
+    expect(JSON.parse(saved)).toMatchObject([{ id: 'x', state: 'done' }]);
+  });
+  it('a top level sub-agent has its model from the call or the agent file at once, and keeps it beside the first answer', () => {
+    const { tr, feed } = make(DEPTS, (agent) => (agent === 'worker' ? 'sonnet' : null));
+    feed([start('w', {}, 'worker'), start('c', { model: 'haiku' }, 'reader'), start('n', {}, 'reader')]);
+    expect(tr.list().map((d) => d.model)).toEqual(['sonnet', 'haiku', undefined]);
+    feed([{ kind: 'sub-activity', parentToolUseId: 'w', model: 'claude-sonnet-5-5' }, { kind: 'sub-activity', parentToolUseId: 'w', model: 'claude-opus-5-5' }]);
+    expect(tr.list()[0]).toMatchObject({ model: 'sonnet', modelId: 'claude-sonnet-5-5' });
+  });
+  it('a resumed agent keeps the model it was asked to use, also after it left the list', () => {
+    for (const ack of [false, true]) {
+      fs.rmSync(path.join(dir, 'dispatches.json'), { force: true });
+      const { tr, feed } = make();
+      feed([start('a', { model: 'haiku' }, 'reader'), taskStarted('a', 'ag', true, { agent: 'reader' }), { kind: 'task-ended', toolUseId: 'a', taskId: 'ag', status: 'completed', notification: true, topLevel: true, background: true }]);
+      if (ack) tr.ack(['a']);
+      feed([sendMessage('S', 'ag'), taskStarted('S', 'ag', true, { agent: 'reader' })]);
+      expect(tr.list()[0]).toMatchObject({ state: 'running', model: 'haiku' });
+    }
   });
   it('an older dispatches.json without latest still loads, and a saved latest is not read back', () => {
     const { file } = make();
@@ -659,16 +699,17 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     return evs.findIndex((e) => test(e) && ++seen === nth) + 1;
   };
 
-  it('recorded: two parallel helpers, told apart by their own step, gone when they end', () => {
+  it('recorded: two parallel helpers, told apart by their task, gone when they end; progress text is never their step', () => {
     const { tr, feed, ended } = make([{ id: 'engineering', agent: 'builder', persona: 'Max' }]);
     const evs = events('dispatch-nested.jsonl');
     const stepped = until(evs, (e) => e.kind === 'task-progress' && e.taskId === 'agent03' && /w1/.test(e.description ?? ''));
     feed(evs.slice(0, stepped));
     expect(helpers(tr)).toMatchObject([
-      { id: 'agent02', agent: 'builder-reader', description: 'Read job', background: false, latest: 'Running Sleep 4 seconds then echo r1' },
-      { id: 'agent03', agent: 'builder-worker', description: 'Work job', background: false, latest: 'Running Sleep 4 seconds then echo w1' },
+      { id: 'agent02', agent: 'builder-reader', description: 'Read job', background: false },
+      { id: 'agent03', agent: 'builder-worker', description: 'Work job', background: false },
     ]);
-    expect(tr.list()[0].model).toBe('claude-haiku-5-5');
+    for (const h of helpers(tr)) expect(h).not.toHaveProperty('latest');
+    expect(tr.list()[0].modelId).toBe('claude-haiku-5-5');
     expect(tr.list()).toHaveLength(1);
     const firstEnd = until(evs, (e) => e.kind === 'task-ended' && e.taskId === 'agent02');
     feed(evs.slice(stepped, firstEnd));
@@ -696,11 +737,11 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     expect(tr.list()).toHaveLength(1);
     const first = until(evs, (e) => e.kind === 'task-progress' && /x1/.test(e.description ?? ''));
     feed(evs.slice(parentEnd, first));
-    expect(helpers(tr)[0].latest).toBe('Running Sleep 4 seconds then echo x1');
+    expect(helpers(tr)[0].latest).toBe('Sleep 4 seconds then echo x1');
     const step = until(evs, (e) => e.kind === 'task-progress' && /x2/.test(e.description ?? ''));
     feed(evs.slice(first, step));
-    expect(helpers(tr)[0].latest).toBe('Running Sleep 4 seconds then echo x2');
-    expect(helpers(tr)[0].model).toBe('claude-haiku-5-5');
+    expect(helpers(tr)[0].latest).toBe('Sleep 4 seconds then echo x2');
+    expect(helpers(tr)[0].modelId).toBe('claude-haiku-5-5');
     feed(evs.slice(step));
     expect(tr.list()[0]).not.toHaveProperty('helpers');
     expect(tr.hasRunningBackground()).toBe(false);
@@ -724,21 +765,21 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     expect(helpers(tr)).toMatchObject([{ id: 'agent02', background: true }]);
     const parentEnd = until(evs, (e) => e.kind === 'task-ended' && e.runId === 'run03' && e.notification);
     feed(evs.slice(answered, parentEnd));
-    expect(tr.list()).toMatchObject([{ state: 'done', helpers: [{ id: 'agent02', latest: 'Running Sleep 6 seconds then echo z1' }] }]);
+    expect(tr.list()).toMatchObject([{ state: 'done', helpers: [{ id: 'agent02', latest: 'Sleep 6 seconds then echo z1' }] }]);
     feed(evs.slice(parentEnd));
     expect(tr.list()[0]).not.toHaveProperty('helpers');
   });
 
-  it('model: the one seen on messages, else the call input, else the agent file; inherit and synthetic give none', () => {
+  it('model: the call input, else the agent file, and beside it the id of the first answer; inherit and synthetic give none', () => {
     const { tr, feed } = launched(DEPTS, (agent) => (agent === 'filed' ? 'opus' : agent === 'same' ? 'inherit' : null));
     feed([subUse('a', 'c1', 'Agent', { subagent_type: 'filed', model: 'haiku' })]);
     feed([nested('h1', 'c1', { agent: 'filed' }), nested('h2', 'c2', { agent: 'filed' }), nested('h3', 'c3', { agent: 'same' }), nested('h4', 'c4', { agent: 'none' })]);
     expect(helpers(tr).map((h) => h.model)).toEqual(['haiku', 'opus', undefined, undefined]);
     feed([{ kind: 'sub-activity', parentToolUseId: 'c1', agentId: 'h1', model: 'claude-full-1' }, { kind: 'sub-activity', parentToolUseId: 'c2', agentId: 'h2', model: '<synthetic>' }]);
-    expect(helpers(tr).map((h) => h.model)).toEqual(['claude-full-1', 'opus', undefined, undefined]);
-    expect(tr.list()[0].model).toBeUndefined();
+    expect(helpers(tr).map((h) => [h.model, h.modelId])).toEqual([['haiku', 'claude-full-1'], ['opus', undefined], [undefined, undefined], [undefined, undefined]]);
+    expect(tr.list()[0].modelId).toBeUndefined();
     feed([{ kind: 'sub-activity', parentToolUseId: 'a', agentId: 'P', model: 'claude-own-1' }, { kind: 'sub-activity', parentToolUseId: 'a', model: '<synthetic>' }]);
-    expect(tr.list()[0].model).toBe('claude-own-1');
+    expect(tr.list()[0].modelId).toBe('claude-own-1');
   });
 
   it('a helper with no end event leaves by its call result, the background list, its agent ending or the process ending', () => {
@@ -806,7 +847,7 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     const { tr, feed, clock } = launched();
     feed([nested('h1', 'c1', { background: true })]);
     clock.advance(HOLD_STALE_MS - 1000);
-    feed([{ kind: 'nested-activity', taskId: 'h1', description: 'Running the tests' }]);
+    feed([{ kind: 'sub-tool-use', parentToolUseId: 'c1', id: 'b1', name: 'Bash', input: { command: 'npm test' } }]);
     expect(tr.list()[0].lastActivityAt).toBe(helpers(tr)[0].lastActivityAt);
     expect(tr.list()[0]).not.toHaveProperty('latest');
     expect(helpers(tr)[0].latest).toBe('Running the tests');
@@ -821,16 +862,18 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     tr.handle(nested('h1', 'c1'));
     const n = changes.length;
     clock.advance(100);
-    tr.handle({ kind: 'task-progress', toolUseId: 'a', description: 'Planning' });
-    tr.handle({ kind: 'task-progress', toolUseId: 'c1', taskId: 'h1', description: 'Reading' });
+    const read = (id: string, parent: string, file: string): ClaudeEvent => ({ kind: 'sub-tool-use', parentToolUseId: parent, id, name: 'Read', input: { file_path: file } });
+    tr.handle(read('r0', 'a', 'plan.md'));
+    tr.handle(read('r1', 'c1', 'a.md'));
     expect(changes).toHaveLength(n + 2);
-    tr.handle({ kind: 'task-progress', toolUseId: 'c1', taskId: 'h1', description: 'Reading' });
+    tr.handle(read('r2', 'c1', 'a.md'));
+    tr.handle({ kind: 'task-progress', toolUseId: 'c1', taskId: 'h1', description: 'Still reading' });
     expect(changes).toHaveLength(n + 2);
     const copy = tr.list()[0].helpers!;
     copy[0].latest = 'changed';
     copy.pop();
     tr.running()[0].helpers!.pop();
-    expect(helpers(tr)).toMatchObject([{ latest: 'Reading' }]);
+    expect(helpers(tr)).toMatchObject([{ latest: 'Reading a.md' }]);
     expect(changes[changes.length - 1][0].helpers).toHaveLength(1);
   });
 
@@ -841,7 +884,7 @@ describe('helpers (sub-agents of a dispatched agent)', () => {
     expect(fs.readFileSync(file, 'utf8')).not.toContain('helpers');
     const again = make().tr.list()[0];
     expect(again).not.toHaveProperty('helpers');
-    expect(again.model).toBe('claude-own-1');
+    expect(again.modelId).toBe('claude-own-1');
   });
 });
 
@@ -876,7 +919,9 @@ describe('a resumed agent stays running', () => {
 
   it('a progress line that names the SendMessage call finds it by task id', () => {
     const { tr, feed } = resumed(true);
+    const before = tr.list()[0].lastActivityAt;
     feed([{ kind: 'task-progress', toolUseId: 'S', taskId: 'P', description: 'Back at work' }]);
-    expect(tr.list()[0].latest).toBe('Back at work');
+    expect(tr.list()[0].lastActivityAt > before).toBe(true);
+    expect(tr.list()[0]).not.toHaveProperty('latest');
   });
 });
