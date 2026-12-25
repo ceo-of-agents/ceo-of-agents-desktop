@@ -47,9 +47,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(hq, 'CLAUDE.md'), CLAUDE_MD);
   fs.writeFileSync(path.join(hq, '.claude', 'agents', 'max.md'), '---\nname: max\ndescription: Engineering\ntools: Read\n---\nYou are Max.\n');
 });
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('the chats', () => {

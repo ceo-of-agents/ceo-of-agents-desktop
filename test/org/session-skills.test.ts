@@ -78,10 +78,10 @@ beforeEach(() => {
     renewSessionAtTokens: () => renewAt,
   });
 });
-afterEach(() => {
+afterEach(async () => {
   if (oldConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = oldConfigDir;
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('connected skills in chat processes', () => {
