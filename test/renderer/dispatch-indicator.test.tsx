@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import path from 'node:path';
-import { DepartmentDispatches, HelpersBlock, dispatchItemOf } from '../../src/renderer/DispatchIndicator';
+import { DepartmentDispatches, HelpersBlock } from '../../src/renderer/DispatchIndicator';
+import { dispatchItemOf } from '../../src/renderer/process-lines';
 import { OrgChart, type OrgChartProps } from '../../src/renderer/OrgChart';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { Toasts } from '../../src/renderer/Toasts';
@@ -25,32 +26,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const text = (html: string): string => html.replace(/<span id="[^"]*" role="tooltip".*?<\/span><\/span>/g, '').replace(/<[^>]+>/g, '');
+/** The visible text: without the tooltips and what each row shows only in a wide panel. */
+const text = (html: string): string => html.replace(/<span id="[^"]*" role="tooltip".*?<\/span><\/span><\/span>/g, '').replace(/<[^>]+>/g, '');
 
 describe('DepartmentDispatches (side panel lines)', () => {
   it('running: the pulsing dot, the words and the elapsed time as real text', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a')]} name="Max" cosName="Ada" />);
     expect(h).toContain('aria-label="Tasks dispatched to Max"');
     expect(h).toContain('ds-status-mark--working'); // the pulsing mark
-    expect(text(h)).toBe('Working: Fix the CI, 2 min 5 s');
-    expect(h).toContain('class="ds-dispatch-row__button"'); // the line is a button: a click or Enter opens the full view
+    expect(text(h)).toBe('Fix the CIWorking, 2 min 5 s');
+    expect(h).toContain('ds-dispatch-row__button'); // the line is a button: a click or Enter opens the full view
     expect(h).not.toContain('aria-expanded');
   });
   it('done: a static mark (no pulse) and the duration', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'done', endedAt: at(30), startedAt: at(105) })]} name="Max" cosName="Ada" />);
     expect(h).not.toContain('ds-status-mark--working');
     expect(h).toContain('ds-dispatch-row--done');
-    expect(text(h)).toBe('Done: Fix the CI, 1 min 15 s');
+    expect(text(h)).toBe('Fix the CIDone, 1 min 15 s');
   });
   it('two in parallel: one line each, oldest first', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('b', { description: 'Newer', startedAt: at(20) }), d('a')]} name="Max" cosName="Ada" />);
     expect((h.match(/<li /g) ?? []).length).toBe(2);
-    expect(text(h)).toBe('Working: Fix the CI, 2 min 5 sWorking: Newer, 20 s');
+    expect(text(h)).toBe('Fix the CIWorking, 2 min 5 sNewerWorking, 20 s');
   });
   it('unknown: "From the last run" and no time', () => {
     const h = renderToStaticMarkup(<DepartmentDispatches dispatches={[d('a', { state: 'unknown' })]} name="Max" cosName="Ada" />);
     // No time: the row leaves the time out (the item's `time` is undefined).
-    expect(text(h).replace(/^\?/, '')).toBe('From the last run: Fix the CI');
+    expect(text(h).replace('?', '')).toBe('Fix the CIFrom the last run');
     expect(h).toContain('ds-dispatch-row--unknown');
   });
   it('an unknown time is undefined, not an empty string', () => {
@@ -133,12 +135,12 @@ describe('the side panel row', () => {
     expect(h).toContain('aria-label="Tasks dispatched to Lena"');
     expect(h).toContain('Fix the CI');
     expect(h).toContain('Other');
-    expect(h).toContain('Done: ');
+    expect(h).toContain('aria-label="Draw. Done"');
   });
   it('helpers are not a department row: they get the chief of staff block at the top, outside the sections', () => {
     const h = panel([d('h', { departmentId: null, agent: 'reader', name: 'reader', description: 'Read logs' })]);
     expect(h).not.toContain('aria-label="Tasks dispatched to');
-    expect(h).toContain('Ada: 1 helper working');
+    expect(h).toContain('Ada: 1 at work');
     expect(h.indexOf('ds-helpers')).toBeLessThan(h.indexOf('Waiting on you'));
     expect(h).toContain('Read logs');
   });
@@ -166,16 +168,17 @@ describe('HelpersBlock (chief of staff helpers in the side panel)', () => {
   const helper = (id: string, patch: Partial<Dispatch> = {}): Dispatch => d(id, { agent: 'reader', departmentId: null, name: 'reader', description: 'Read the app code', ...patch });
   it('says how many helpers work, under the configured chief of staff name, with one summary each', () => {
     const h = renderToStaticMarkup(<HelpersBlock cosName="Ada" dispatches={[helper('a', { latest: 'Reading logs.md' }), helper('b', { description: 'Write a record' })]} />);
-    expect(h).toContain('Ada: 2 helpers working');
-    expect(text(h)).toContain('Working: Read the app code. Now: Reading logs.md, 2 min 5 s');
-    expect(text(h)).toContain('Working: Write a record, 2 min 5 s');
+    expect(h).toContain('Ada: 2 at work');
+    expect(h).toContain('aria-label="Read the app code. Working, Reader"');
+    expect(h).toContain('<span class="ds-process__now">Now: Reading logs.md</span>');
+    expect(text(h)).toContain('Write a recordWorking, 2 min 5 s');
     expect(h).toContain('role="status"');
   });
   it('shows a helper that just ended, not one that ended long ago, and a department dispatch never', () => {
     const justEnded = helper('a', { state: 'failed', endedAt: at(2) });
     const h = renderToStaticMarkup(<HelpersBlock cosName="Ada" dispatches={[justEnded, helper('b', { state: 'done', endedAt: at(60) }), d('c')]} />);
-    expect(h).toContain('Ada: helpers finished');
-    expect(text(h)).toContain('Failed: Read the app code');
+    expect(h).toContain('Ada: finished');
+    expect(h).toContain('aria-label="Read the app code. Failed, Reader"');
     expect(text(h)).not.toContain('Fix the CI');
   });
   it('renders nothing when no helper runs or just ended', () => {

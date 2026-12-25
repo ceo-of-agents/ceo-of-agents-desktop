@@ -12,6 +12,7 @@ import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
+  DispatchHelper,
   HeldNoteText,
 } from '../../src/shared/types';
 import fs from 'node:fs';
@@ -1730,8 +1731,8 @@ export function buildScenes(): Scene[] {
     id, agent, departmentId, name, description, latest, background: true, state: 'running', startedAt: ago(70_000), lastActivityAt: ago(3000), endedAt: null, ...patch,
   });
   const runningWork: Dispatch[] = [
-    running('r1', 'reader', null, 'reader', 'Read the app code for the settings review, then list what changes', 'Reading Settings.tsx'),
-    running('r2', 'worker', null, 'worker', 'Write the record for the approved decision', 'Updating decisions/0042.md', { startedAt: ago(25_000) }),
+    running('r1', 'reader', null, 'reader', 'Read the app code for the settings review, then list what changes', 'Reading Settings.tsx', { model: 'haiku' }),
+    running('r2', 'worker', null, 'worker', 'Write the record for the approved decision', 'Updating 0042.md', { startedAt: ago(25_000), model: 'sonnet', modelId: 'claude-sonnet-5-6' }),
     running('r3', 'max', 'engineering', 'Max', 'Fix the failing CI check on the release branch', 'Running the tests', { startedAt: ago(2 * MIN + 5000) }),
   ];
   for (const [suffix, width] of [['', undefined], ['-narrow', 960], ['-departments', undefined], ['-view', undefined]] as const) {
@@ -1760,7 +1761,7 @@ export function buildScenes(): Scene[] {
     startedAt: ago(16 * MIN),
     helpers: [
       { id: 'h1', agent: 'max-reader', model: 'haiku', description: 'Read the CI logs', background: false, startedAt: ago(2 * MIN + 10_000), lastActivityAt: ago(4000), latest: 'Reading the logs of the last failed run' },
-      { id: 'h2', agent: 'max-worker', model: 'claude-sonnet-4-5-20250929', description: 'Run the whole test suite', background: true, startedAt: ago(15 * MIN), lastActivityAt: ago(14 * MIN), latest: 'Running the tests' },
+      { id: 'h2', agent: 'max-worker', model: 'sonnet', modelId: 'claude-sonnet-4-5-20250929', description: 'Run the whole test suite', background: true, startedAt: ago(15 * MIN), lastActivityAt: ago(14 * MIN), latest: 'Running the tests' },
     ],
   })];
   const helpersState = { dispatches: { [ORG]: withHelpers } };
@@ -1768,7 +1769,7 @@ export function buildScenes(): Scene[] {
     scenes.push({
       name: `running-work-helpers${suffix}`,
       state: base(cosThread({ entries: finishedTurn }), helpersState, { departments, waiting: waitingFull.slice(0, 1) }),
-      steps: [{ waitFor: '.helper-list' }, ...(suffix === '-view' ? [{ click: { selector: '.dept-dispatches .ds-dispatch-row__button', index: 0 } } as Step, { waitFor: '.ds-work-sheet' } as Step] : []), { wait: 400 }],
+      steps: [{ waitFor: '.ds-process-list' }, ...(suffix === '-view' ? [{ click: { selector: '.dept-dispatches .ds-dispatch-row__button', index: 0 } } as Step, { waitFor: '.ds-work-sheet' } as Step] : []), { wait: 400 }],
       ...(width ? { width } : {}),
     });
   }
@@ -1783,6 +1784,62 @@ export function buildScenes(): Scene[] {
     },
     steps: [{ waitFor: '.ds-dispatch-row__button' }, { click: { selector: '.ds-dispatch-row__button', index: 0 } }, { waitFor: '.ds-work-sheet' }, { wait: 400 }],
   });
+
+  // The lines of running work (one shape for runs and helpers): four runs of one department with two helpers each and the
+  // chief of staff's helpers; every state; the sheet; the chart with the helpers of each kind.
+  {
+    const run = (id: string, description: string, patch: Partial<Dispatch> = {}): Dispatch => ({
+      id, agent: 'max', departmentId: 'engineering', name: 'Max', description, background: true, state: 'running', startedAt: ago(4 * MIN + 10_000), lastActivityAt: ago(3000), endedAt: null, ...patch,
+    });
+    const own = (id: string, agent: string, description: string, patch: Partial<Dispatch> = {}): Dispatch => run(id, description, { agent, departmentId: null, name: agent, model: 'sonnet', startedAt: ago(26_000), ...patch });
+    const help = (id: string, agent: string, description: string, patch: Partial<DispatchHelper> = {}): DispatchHelper => ({
+      id, agent, description, model: agent.endsWith('reader') ? 'haiku' : 'sonnet', background: false, startedAt: ago(64_000), lastActivityAt: ago(4000), ...patch,
+    });
+    const four: Dispatch[] = [
+      run('p1', 'Fix the images in the answers of the chat and the previews', { startedAt: ago(20 * MIN + 42_000), helpers: [help('a', 'max-worker', 'Fix the image component', { latest: 'Running the tests' }), help('b', 'max-reader', 'Find where images are drawn', { latest: 'Searching the hq' })] }),
+      run('p2', 'Check the contrast of the new chips', { startedAt: ago(8 * MIN), helpers: [help('c', 'max-reader', 'Read the token file'), help('d', 'max-worker', 'Measure every pair')] }),
+      run('p3', 'Write the release notes', { startedAt: ago(3 * MIN), helpers: [help('e', 'max-reader', 'List the merged changes'), help('f', 'max-designer', 'Draft the screenshots page')] }),
+      run('p4', 'Update the dependency report', { startedAt: ago(64_000), helpers: [help('g', 'max-worker', 'Run the dependency audit'), help('h', 'max-reader', '')] }),
+    ];
+    const cosOwn: Dispatch[] = [
+      own('c1', 'worker', 'Write the record for the approved decision', { model: 'sonnet', modelId: 'claude-sonnet-5-6', latest: 'Updating 0042.md' }),
+      own('c2', 'reader', 'Read the logs of the last run', { model: 'haiku', startedAt: ago(14 * MIN) }),
+    ];
+    const states: Dispatch[] = [
+      own('s1', 'designer', 'Draft the empty states of the new view', { startedAt: ago(26_000) }),
+      own('s2', 'reader', '', { model: undefined, startedAt: ago(0) }),
+      run('s3', 'Run the whole test suite on both platforms', { startedAt: ago(16 * MIN), helpers: [help('q', 'max-worker', 'Run the Windows job', { startedAt: ago(15 * MIN), lastActivityAt: ago(14 * MIN), latest: 'Running the tests' })] }),
+      run('s0', 'Draft the upgrade notes', { startedAt: ago(9 * MIN + 30_000), latest: 'Wait for the checks to finish' }),
+      run('s4', 'Fix the flaky sign-in test', { state: 'done', endedAt: ago(10_000), startedAt: ago(4 * MIN + 10_000) }),
+      run('s5', 'Move the settings to the new layout', { state: 'done', endedAt: ago(10_000), helpers: [help('r', 'max-worker', 'Finish the screenshots', { background: true })] }),
+      run('s6', 'Publish the preview build', { state: 'failed', endedAt: ago(10_000), startedAt: ago(4 * MIN + 10_000) }),
+      run('s7', 'Draft the empty states', { agent: 'lena', departmentId: 'design-brand', name: 'Lena', state: 'stopped', endedAt: ago(10_000), startedAt: ago(4 * MIN + 10_000) }),
+      run('s8', 'Check the icons against the rules', { agent: 'lena', departmentId: 'design-brand', name: 'Lena', state: 'unknown' }),
+      run('s9', '', { agent: 'worker', departmentId: null, name: 'Lena \u2192 worker', model: 'sonnet', by: { threadId: 'tab:t9', departmentId: 'design-brand', name: 'Lena' }, lastActivityAt: ago(14 * MIN), startedAt: ago(15 * MIN) }),
+    ];
+    const panel = (name: string, list: Dispatch[], extra: Partial<Scene> = {}): Scene => ({
+      name, height: 1400,
+      state: base(cosThread({ entries: finishedTurn }), { dispatches: { [ORG]: list } }, { departments, waiting: waitingFull.slice(0, 1) }),
+      steps: [{ waitFor: '.ds-dispatch-row' }, { wait: 500 }], ...extra,
+    });
+    const at = (name: string, list: Dispatch[], width: string) => panel(`${name}-${width}`, list, { storage: { 'coa.sideWidth': width }, width: 1280 });
+    scenes.push(panel('process-panel', [...cosOwn, ...four]), at('process-panel', [...cosOwn, ...four], '256'), at('process-panel', [...cosOwn, ...four], '300'), at('process-panel', [...cosOwn, ...four], '420'));
+    scenes.push(panel('process-states', states), at('process-states', states, '256'), at('process-states', states, '300'), at('process-states', states, '420'));
+    scenes.push(panel('process-tooltip', [...cosOwn, ...four], { height: 900, steps: [{ waitFor: '.ds-dispatch-row' }, { hover: { selector: '.ds-helpers .ds-process__title' } }, { wait: 800 }] }));
+    const open = (selector: string): Step[] => [{ waitFor: '.ds-dispatch-row' }, { click: { selector, index: 0 } }, { waitFor: '.ds-work-sheet' }, { wait: 500 }];
+    scenes.push(panel('process-sheet', [...cosOwn, ...four], { height: 820, steps: open('.dept-dispatches .ds-dispatch-row__button') }));
+    scenes.push(panel('process-sheet-helper', [...cosOwn, ...four], { height: 820, steps: open('.ds-helpers .ds-dispatch-row__button') }));
+    const kinds = chartOf([
+      { ...max, workers: [reader, worker, helper('designer', 'Draws the screens.', 'opus')] },
+      { ...lena, workers: [reader, worker, helper('scout', 'Looks around.', 'haiku'), helper('critic', 'Reviews drafts.'), helper('archivist', 'Files the notes.'), helper('researcher', 'Looks things up.')] },
+    ]);
+    const chartState = { dispatches: { [ORG]: [...cosOwn, ...four.slice(0, 2)] } };
+    scenes.push(chartScene('process-chart', kinds, departments, chartState));
+    for (const [suffix, id] of [['', 'engineering'], ['-cos', 'cos']] as const) {
+      scenes.push(chartScene(`process-chart-tip${suffix}`, kinds, departments, chartState, [{ hover: { selector: `.ds-org-node[data-node-id="${id}"] .ds-org-node__name` } }, { wait: 800 }]));
+    }
+    scenes.push(chartScene('process-chart-tip-helpers', kinds, departments, chartState, [{ hover: { selector: '.ds-org-node-wrap:has([data-node-id="engineering"]) .ds-org-node__workers-row' } }, { wait: 800 }]));
+  }
 
   // An org with its own icon in the rail (company/icon.png in its hq): the image replaces the initials; the other orgs keep theirs.
   const acmeIcon = orgSummary(ORG, 'ACME', { iconStamp: '1700000000000-4096' });

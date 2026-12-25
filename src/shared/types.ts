@@ -804,8 +804,10 @@ export interface DispatchHelper {
   id: string;
   /** The agent name (`subagent_type`). */
   agent: string;
-  /** The model: a full id seen on its messages, else the one the call or its agent file asks for; absent when unknown. */
+  /** The model the call or the agent file asks for (usually an alias); absent when unknown. */
   model?: string;
+  /** The full model id of its first answer. The family on screen comes from `model` first, so it never changes. */
+  modelId?: string;
   description: string;
   background: boolean;
   startedAt: string;
@@ -845,8 +847,10 @@ export interface Dispatch {
   endedAt: string | null;
   /** Claude Code's agent id (`task_id` of `task_started`): what a SendMessage resume of this agent is matched by. */
   agentId?: string;
-  /** The model id seen on the agent's own messages; absent when unknown. */
+  /** The model the call or the agent file asks for (usually an alias); absent when unknown. */
   model?: string;
+  /** The full model id of its first answer. The family on screen comes from `model` first, so it never changes. */
+  modelId?: string;
   /** The sub-agents it runs that are still running; absent when none. A background helper can outlive its agent, so an ended dispatch can still have some. */
   helpers?: DispatchHelper[];
   /** Set for a dispatch made in a department chat; absent for the chief of staff's own. */

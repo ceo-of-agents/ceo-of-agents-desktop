@@ -69,7 +69,7 @@ describe('DispatchFocus', () => {
     expect(dialog()).not.toBeNull();
     expect(field('dpf-task')).toBe('Read the app code, then list what changes');
     expect(field('dpf-now')).toBe('Reading Settings.tsx');
-    expect(field('dpf-who')).toBe('reader');
+    expect(field('dpf-who')).toBe('Reader');
     expect(field('dpf-state')).toBe('Working');
     expect(field('dpf-elapsed')).toBe('25 s');
   });
@@ -83,7 +83,7 @@ describe('DispatchFocus', () => {
   it('never invents progress: an ended task has no latest line', () => {
     act(() => root.render(<Harness list={[d('d2', { state: 'done', endedAt: at(30), startedAt: at(105), latest: 'stale' })]} />));
     act(() => void vi.advanceTimersByTime(1000));
-    click(lines().filter((l) => l.textContent?.startsWith('Done'))[0]);
+    click(lines().filter((l) => l.textContent?.includes('Done'))[0]);
     expect(field('dpf-now')).toBeUndefined();
     expect(field('dpf-state')).toBe('Done');
     expect(field('dpf-elapsed')).toBe('1 min 15 s');

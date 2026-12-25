@@ -219,6 +219,8 @@ interface DepartmentRowsProps {
   onOpenSkills(departmentId: string): void;
   onOpenLook(departmentId: string): void;
   onOpenDispatch?(d: Dispatch): void;
+  /** The head of the section: takes the focus when a line that had it goes and no other is left. */
+  sectionHead: RefObject<HTMLElement | null>;
 }
 
 /** The ids of the departments that have a chat with a turn running (a list of values, so it compares by content). */
@@ -234,7 +236,7 @@ const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.le
  * shows rows present at mount without an entrance, so none enters, leaves or glides one by one); within an org, a longer or
  * shorter list adds or removes rows at the end.
  */
-const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, canOpenSchedule, onChat, onOpenSchedule, onOpenSkills, onOpenLook, onOpenDispatch }: DepartmentRowsProps) {
+const DepartmentRows = memo(function DepartmentRows({ departments, avatars, working, dispatches, cosName, canOpenSkills, canOpenLook, canOpenSchedule, onChat, onOpenSchedule, onOpenSkills, onOpenLook, onOpenDispatch, sectionHead }: DepartmentRowsProps) {
   return (
     <DepartmentList label={t('departments.title')}>
       {departments.flatMap((d, i) => {
@@ -260,7 +262,7 @@ const DepartmentRows = memo(function DepartmentRows({ departments, avatars, work
         );
         return lines.length === 0
           ? [row]
-          : [row, <li className="dept-dispatches" key={`row-${i}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} /></li>];
+          : [row, <li className="dept-dispatches" key={`row-${i}-dispatches`}><DepartmentDispatches dispatches={lines} name={persona} cosName={cosName} onOpen={onOpenDispatch} fallbackFocus={sectionHead} /></li>];
       })}
     </DepartmentList>
   );
@@ -288,6 +290,8 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
     look: (id: string) => latest.current.openLook?.({ kind: 'department', id }),
     dispatch: (d: Dispatch) => latest.current.onOpenDispatch?.(d),
   }).current;
+  const host = useRef<HTMLDivElement | null>(null);
+  const [sectionHead] = useState(() => headOfSection(() => host.current));
   const working = workingDepartments(departments, tabs, busyTabIds);
   const keptWorking = useRef(working);
   if (!sameList(keptWorking.current, working)) keptWorking.current = working;
@@ -302,7 +306,7 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
       {Array.from({ length: Math.min(Math.max(current.length, 1), 8) }, (_, i) => <div className="dept-placeholder__row" key={i}><Skeleton variant="line" /></div>)}
     </div>
   ) : departments.length > 0 ? (
-    <div ref={calm.ref}>
+    <div ref={(el) => { host.current = el; calm.ref(el); }}>
       <DepartmentRows
         key={shown.orgId}
         departments={departments}
@@ -318,6 +322,7 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
         onOpenSkills={stable.skills}
         onOpenLook={stable.look}
         onOpenDispatch={stable.dispatch}
+        sectionHead={sectionHead}
       />
     </div>
   ) : undefined;
@@ -334,6 +339,18 @@ function Departments({ held: shown, departments: current, orgUnreadable, tabs, b
       {body}
     </DepartmentsSection>
   );
+}
+
+/** A ref to the first button of the section that holds `inside`, its head. Looked up when asked: the section draws it. */
+function headOfSection(inside: () => HTMLElement | null): RefObject<HTMLElement | null> {
+  let last: HTMLElement | null = null;
+  return {
+    get current() {
+      // Remembered: the line's own list may already be out of the page when the focus moves.
+      last = inside()?.closest('section')?.querySelector('button') ?? last;
+      return last?.isConnected ? last : null;
+    },
+  };
 }
 
 const NO_DEPARTMENTS: Department[] = [];
@@ -363,6 +380,7 @@ const sameIconNode = (a: unknown, b: unknown): boolean => {
 export function SidePanel(p: Props) {
   const [panel, setPanel] = useState(() => ({ orgId: p.orgId, open: loadPanelState(localStorage, p.orgId) }));
   const waitingRef = useRef<HTMLElement>(null);
+  const [waitingHead] = useState(() => headOfSection(() => waitingRef.current?.firstElementChild as HTMLElement | null));
   let open = panel.open;
   if (panel.orgId !== p.orgId) {
     // another org selected: load its remembered state
@@ -400,7 +418,7 @@ export function SidePanel(p: Props) {
   return (
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
-        <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} />
+        <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} cosName={p.cosName} onOpen={p.onOpenDispatch} fallbackFocus={waitingHead} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
         <Departments
           held={p.held}

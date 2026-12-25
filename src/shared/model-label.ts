@@ -28,6 +28,16 @@ export function modelLabel(id: string): string {
   return id;
 }
 
+/**
+ * The family alone: "Opus", "Sonnet", "Haiku" or "Fable", from an alias or a full id ("claude-sonnet-5-5" -> "Sonnet").
+ * A name it does not know comes back as it is; none is empty.
+ */
+export function modelFamily(m: string | null | undefined): string {
+  const name = (m ?? '').trim();
+  const hit = /(?:^|-)(opus|sonnet|haiku|fable)(?:-|\[|$)/i.exec(name);
+  return hit ? cap(hit[1].toLowerCase()) : name;
+}
+
 /** The tier a name belongs to ("opus", "opus[1m]", "claude-opus-5-5", "claude-3-5-sonnet" -> its tier), or null. */
 export function tierOf(m: string | null | undefined): 'opus' | 'sonnet' | 'haiku' | null {
   const hit = /(?:^|-)(opus|sonnet|haiku)(?:-|\[|$)/i.exec(m ?? '');
