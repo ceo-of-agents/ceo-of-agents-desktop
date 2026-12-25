@@ -417,7 +417,7 @@ describe('the add card', () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, dep2.id);
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    expect(plan()!.textContent).toContain(`${dep2.displayName} answers for it. Its instructions stay as they are: the app does not add ${dep2.displayName}'s rules to them.`);
+    expect(plan()!.textContent).toContain(`The app does not add ${dep2.displayName}'s rules to this task's instructions.`);
   });
 
   it('sends exactly the id, the token and the owner, once for a double click', async () => {
