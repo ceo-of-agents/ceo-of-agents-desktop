@@ -39,8 +39,14 @@ export interface OrgRecord {
   ifUnsure?: string;
   connectors?: string[];
   approved?: string;
+  /** Set only when the record says the task knows the org. */
+  knows?: 'org';
   version: number;
   instructions: string;
+  /** `last_recorded_run`: the run's id or start; absent when `none`. */
+  lastRecorded?: string;
+  /** What stands under `## Results`. */
+  results?: string;
 }
 
 export interface Records {
@@ -98,8 +104,11 @@ function parseRecord(slug: string, text: string): OrgRecord | null {
     ifUnsure: one(data.if_unsure),
     connectors,
     approved: one(data.approved, 20),
+    knows: data.knows === 'org' ? 'org' : undefined,
     version: Number.isSafeInteger(data.instructions_version) ? (data.instructions_version as number) : 1,
     instructions: cleanInstructions(parts.body.slice(at.from, at.to)),
+    lastRecorded: one(data.last_recorded_run, 500) === 'none' ? undefined : one(data.last_recorded_run, 500),
+    results: (at.results && parts.body.slice(at.to).replace(/^## Results/, '').trim()) || undefined,
   };
   for (const k of Object.keys(out) as Array<keyof OrgRecord>) if (out[k] === undefined) delete out[k];
   return out;
@@ -182,6 +191,13 @@ export interface NewRecord {
   connectors?: string[];
   approved: string;
   instructions: string;
+  /** Undefined: added from a task that was there already, which states nothing. */
+  approval?: string;
+  never?: string;
+  ifUnsure?: string;
+  reads?: string;
+  updates?: string;
+  knows?: 'instructions' | 'org';
 }
 
 const APPROVAL_ADDED = 'added in the app';
@@ -223,14 +239,14 @@ export function recordText(input: NewRecord): string {
     status: input.status,
     when: input.when ?? NOT_STATED,
     timezone: input.timezone,
-    reads: NOT_STATED,
-    updates: NOT_STATED,
-    never: NOT_STATED,
-    if_unsure: NOT_STATED,
-    knows: 'instructions',
+    reads: input.reads ?? NOT_STATED,
+    updates: input.updates ?? NOT_STATED,
+    never: input.never ?? NOT_STATED,
+    if_unsure: input.ifUnsure ?? NOT_STATED,
+    knows: input.knows ?? 'instructions',
     connectors: connectorsValue(input.connectors),
     approved: input.approved,
-    approval: APPROVAL_ADDED,
+    approval: input.approval ?? APPROVAL_ADDED,
     instructions_version: 1,
     last_recorded_run: 'none',
   });
@@ -258,6 +274,7 @@ export interface RecordChange {
   when?: string;
   timezone?: string;
   connectors?: string[];
+  knows?: 'instructions' | 'org';
   approved: string;
   approval: string;
   instructions: string;
@@ -282,6 +299,7 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     if (change.when !== undefined) doc.set('when', change.when);
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
     if (change.connectors !== undefined) doc.set('connectors', doc.createNode(connectorsValue(change.connectors)));
+    if (change.knows !== undefined) doc.set('knows', change.knows);
     doc.set('approved', change.approved);
     doc.set('approval', change.approval);
     const eol = eolOf(read.text);

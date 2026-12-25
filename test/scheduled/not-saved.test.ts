@@ -13,6 +13,7 @@ import { orgTasksOf } from '../../src/main/scheduled/record';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const DEPTS = [{ id: 'mkt', agent: 'mia' }];
@@ -51,7 +52,7 @@ const refuseLocked = () =>
   });
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -72,7 +73,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     timeoutMs: 15_000,
     now: () => time,
     ...over,
-  });
+  }));
 }
 /** A service whose `folder` stops being writable once the update has gone out. */
 const lockingAfterUpdate = (folder: () => string) => {
@@ -121,6 +122,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
+  await allIdle();
   await broker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });

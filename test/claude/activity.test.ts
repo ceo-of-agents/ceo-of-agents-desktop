@@ -50,6 +50,14 @@ describe('describeTool: Bash', () => {
   });
 });
 
+describe('describeTool: proposing a scheduled task', () => {
+  it('says it in plain words and keeps nothing of what was sent', () => {
+    const input = { name: 'SECRET', instructions: 'SECRET' };
+    expect(describeTool('mcp__coa__propose_scheduled_task', input, cwd)).toBe('Preparing a scheduled task');
+    expect(describeDetail('mcp__coa__propose_scheduled_task', input, cwd)).not.toContain('SECRET');
+  });
+});
+
 describe('describeTool: files', () => {
   it('names the file only, never the path', () => {
     expect(describeTool('Read', { file_path: '/work/hq/company/state.md' }, cwd)).toBe('Reading state.md');

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInfo, ThreadId, WaitingItem } from '../shared/types';
 import type { ScheduledAddCard } from '../shared/scheduled';
+import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import { t } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
 import { requestTimelineToggle } from './timeline-shortcut';
@@ -56,6 +57,8 @@ import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
 import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
+import { ScheduledPlans, useScheduledCreate } from './scheduled-create';
+import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { CloseChatDialog } from './CloseChatDialog';
@@ -81,6 +84,9 @@ export function App() {
   const [mainViews, setMainViews] = useState<MainViews>({});
   // Whether the app has the Scheduled section: until it says so, nothing of the section exists.
   const [scheduledOn, setScheduledOn] = useState(false);
+  // Whether a task can be created from the app (only with the section): until it says so, nothing of it exists.
+  const [createOn, setCreateOn] = useState(false);
+  const scheduledPlans = useScheduledCreate();
   // What had focus when the Scheduled view was opened.
   const scheduledOpener = useRef<HTMLElement | null>(null);
   // What the Scheduled view opens with (from the org chart or an added task), and the card of a task being added.
@@ -89,7 +95,7 @@ export function App() {
   const scheduledJump = useRef(0);
   const scheduledAdd = useScheduledAdd();
   // A task deleted from a problem card, per org, until its banner is closed. Memory only.
-  const [scheduledDeleted, setScheduledDeleted] = useState<Record<OrgId, string>>({});
+  const [scheduledDeleted, setScheduledDeleted] = useState<Record<OrgId, { id: string; name: string }>>({});
   const [focusNonce, setFocusNonce] = useState(0);
   // The element at the left edge of the org body where the chief of staff chat draws its timeline.
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
@@ -267,6 +273,11 @@ export function App() {
   }, [askFix, state.threads, askFixTick]);
 
   const orgSummary = state.orgs.find((o) => o.id === orgId);
+  // The form is of the org on screen: another org closes it (what was typed for a new task is kept).
+  useEffect(() => {
+    if (scheduledPlans.form && scheduledPlans.form.orgId !== orgId) scheduledPlans.closeForm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId]);
   const cosName = data?.view?.org.cosName ?? orgSummary?.cosName ?? t('cos.role');
   const tabs = useMemo(() => data?.tabs ?? [], [data?.tabs]);
   // The org's parsed waiting items: the focus view's deck, and what enables its button and menu item.
@@ -339,7 +350,11 @@ export function App() {
     if (!orgId || scheduledOn) return;
     api()
       .getAbout(orgId)
-      .then((about) => about?.scheduledSection && setScheduledOn(true))
+      .then((about) => {
+        if (!about?.scheduledSection) return;
+        setScheduledOn(true);
+        setCreateOn(!!about.scheduledCreate);
+      })
       .catch(() => undefined);
   }, [orgId, scheduledOn]);
   // Back to the chat from a view. Leaving Scheduled returns focus to what opened it, or to the composer if that is gone.
@@ -363,6 +378,7 @@ export function App() {
   };
   const openScheduled = (id: OrgId, start: { owner?: string; task?: string }) => {
     scheduledOpener.current = null;
+    scheduledPlans.leaveSection(id);
     const at = ++scheduledJump.current;
     setScheduledStart((s) => ({ ...s, [id]: { ...start, at } }));
     setMainViews((v) => showView(v, id, 'scheduled'));
@@ -728,6 +744,22 @@ export function App() {
     setInsertRequest((r) => ({ nonce: (r?.nonce ?? 0) + 1, selStart: ins.selStart, selEnd: ins.selEnd }));
   };
 
+  // The chief of staff's chat proposed a task: the summary waits at the end of its thread, whatever is on screen.
+  const onPlanProposed = useRef<(id: OrgId, card: ScheduledPlanCard) => void>(() => undefined);
+  onPlanProposed.current = (id, card) => {
+    if (!createOn) return;
+    scheduledPlans.fromChat(id, card);
+    const onScreen = id === orgId && mainView === 'chat' && current === 'cos' && mainShowsThread && !settingsOpen && !skillsOpen && !createOpen;
+    if (!onScreen) dispatch({ type: 'notice', orgId: id, text: t('scheduled.plan.ready', { name: card.input.name }), openChat: true });
+  };
+  useEffect(
+    () =>
+      api().onEvent((e) => {
+        if (e.type === 'scheduled-plan') onPlanProposed.current(e.orgId, e.card);
+      }),
+    [],
+  );
+
   const addOrg = async () => {
     const org = await api().openOrgDialog();
     if (org) {
@@ -797,6 +829,8 @@ export function App() {
     const tab = current === 'cos' ? null : visibleTabs.find((x) => tabThread(x.tabId) === current) ?? null;
     const key = threadKey(orgId, threadId);
     const addEntry = scheduledOn ? scheduledAdd.entryFor(orgId, threadId) : undefined;
+    const proposed = createOn && !tab ? scheduledPlans.entries(orgId, 'cos') : [];
+    const noOtherCard = permissionsFor(state, orgId, threadId).length === 0;
     topBar = (
       <>
         <TopBar
@@ -870,7 +904,7 @@ export function App() {
         scheduledProblems={view?.scheduledProblems}
         ownerOfRole={ownerOfRole}
         onOpenScheduled={(task) => openScheduled(orgId, { task })}
-        onScheduledDeleted={(name) => setScheduledDeleted((d) => ({ ...d, [orgId]: name }))}
+        onScheduledDeleted={(task) => setScheduledDeleted((d) => ({ ...d, [orgId]: task }))}
         onChat={(agent) => void chat(agent)}
         onOpenChart={() => setMainViews((v) => showView(v, orgId, 'chart'))}
         onOpenSkills={(roleId) => setRolePanel({ orgId, roleId })}
@@ -918,6 +952,7 @@ export function App() {
             deletedByCard={scheduledDeleted[orgId]}
             onDeletedByCardClose={() => setScheduledDeleted(({ [orgId]: _closed, ...rest }) => rest)}
             onAddCard={(card, inCharge) => void showAddCard(orgId, card, inCharge)}
+            create={createOn ? { plans: scheduledPlans, onAsk: insertTipPhrase, onOpenTask: (task) => openScheduled(orgId, { task }) } : undefined}
           />
         ) : mainView === 'chart' ? (
           <OrgChartView
@@ -967,24 +1002,42 @@ export function App() {
           tabStatus={tab?.status ?? null}
           persona={tab?.persona ?? ''}
           permissions={permissionsFor(state, orgId, threadId)}
-          appCard={addEntry && (
-            <ScheduledAddView
-              orgId={orgId}
-              orgName={stripMarkdown(orgSummary.name)}
-              cosName={cosName}
-              chart={chart}
-              entry={addEntry}
-              last={permissionsFor(state, orgId, threadId).length === 0}
-              onConfirm={() => scheduledAdd.confirm(orgId)}
-              onDismiss={() => {
-                scheduledAdd.discard(orgId);
-                setFocusNonce((n) => n + 1);
-              }}
-              onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
-              onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
-              onOpen={(task) => openScheduled(orgId, { task })}
-              onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
-            />
+          appCard={(addEntry || proposed.length > 0) && (
+            <>
+              {addEntry && (
+                <ScheduledAddView
+                  orgId={orgId}
+                  orgName={stripMarkdown(orgSummary.name)}
+                  cosName={cosName}
+                  chart={chart}
+                  entry={addEntry}
+                  last={noOtherCard && !proposed.some((e) => !e.dropped && e.outcome?.stand == null)}
+                  onConfirm={() => scheduledAdd.confirm(orgId)}
+                  onDismiss={() => {
+                    scheduledAdd.discard(orgId);
+                    setFocusNonce((n) => n + 1);
+                  }}
+                  onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
+                  onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
+                  onOrgChosen={() => scheduledAdd.chosen(orgId, addEntry.key)}
+                  onOpen={(task) => openScheduled(orgId, { task })}
+                  onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
+                />
+              )}
+              {proposed.length > 0 && (
+                <ScheduledPlans
+                  orgId={orgId}
+                  cosName={cosName}
+                  chart={chart}
+                  plans={scheduledPlans}
+                  place="cos"
+                  last={noOtherCard}
+                  onOpen={(task) => openScheduled(orgId, { task })}
+                  onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
+                  onClosed={() => setFocusNonce((n) => n + 1)}
+                />
+              )}
+            </>
           )}
           reply={tab ? null : replyTargets[orgId] ?? null}
           onClearReply={() => setReplyTargets((r) => ({ ...r, [orgId]: null }))}
@@ -1134,6 +1187,19 @@ export function App() {
           slot={lookModal.slot}
           onClose={() => setLookTarget(null)}
           onSaved={() => dispatch({ type: 'notice', orgId: lookModal.orgId, text: t('looks.toast.saved') })}
+        />
+      )}
+      {createOn && orgId && scheduledPlans.form?.orgId === orgId && (
+        // Taken out of the tree when done, so that focus can go to the summary.
+        <ScheduledForm
+          key={scheduledPlans.form.nonce}
+          orgId={orgId}
+          cosName={cosName}
+          chart={chart}
+          start={scheduledPlans.form.start}
+          onChange={scheduledPlans.typed}
+          onPlanned={scheduledPlans.planned}
+          onClose={scheduledPlans.closeForm}
         />
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />

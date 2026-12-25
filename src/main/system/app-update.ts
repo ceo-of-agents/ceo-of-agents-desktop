@@ -428,6 +428,9 @@ export class AppUpdater {
   }
 }
 
-function defaultSpawner(cmd: string, args: string[]): void {
-  spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+/** Starts the install helper and lets it run on its own. A start that fails is only logged. */
+export function defaultSpawner(cmd: string, args: string[]): void {
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+  child.on('error', (err) => console.warn('app update: could not start the installer', err));
+  child.unref();
 }

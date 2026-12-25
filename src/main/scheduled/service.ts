@@ -5,9 +5,13 @@
 // A record that could not be read whole (`whole: false`) never counts as empty: nothing kept is deleted for it.
 // The account's list is one in-memory object for the whole app, gone when the signed-in account changes. The account is looked
 // up again after every reading: what one account answered is never saved or shown under another.
+// What the runs reported (`reports-store.ts`) is read when a task's detail asks, and for the last finished run after the
+// section is opened. It is the run's own text: kept and shown, never sent into a prompt, a log or an error. Only the fields of a
+// valid report go, as data, to the chief of staff's chat (`results.ts`).
 import type {
   AddError,
   OrgTaskRef,
+  ScheduledActionError,
   ScheduledActionResult,
   ScheduledAddRead,
   ScheduledAddSource,
@@ -19,6 +23,7 @@ import type {
   ScheduledTask,
   ScheduledTaskFacts,
   ScheduledTaskSummary,
+  ScheduledTaskView,
   ScheduledTaskViewResult,
   ScheduledTimeInfo,
   ScheduledTimeInput,
@@ -29,39 +34,63 @@ import fs from 'node:fs';
 import { localTimeZone } from '../../shared/format';
 import { dict } from '../../shared/own';
 import { repositoryName } from '../../shared/remote-trigger';
+import { MAX_PLAN_WHAT, writesShared, type ScheduledConnectors, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgAccess, type ScheduledOrgChoiceResult, type ScheduledOrgVisibility, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import type { TrialFailure, TrialState } from '../../shared/scheduled-trial';
 import { byClaude, hasEnded, outcomeOf, taskIdOfLink, timeIsUp } from '../../shared/scheduled-rules';
 import { localDay, recordWhen } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
-import { SCHEDULED_SECTION } from '../config';
+import { SCHEDULED_CREATE, SCHEDULED_SECTION } from '../config';
 import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
 import { runRefusal } from './act';
 import * as actions from './actions';
-import { actionsFile, isHidden, putAction, readActions, type TaskAction } from './actions-store';
+import { actionsFile, isHidden, putAction, readActions, runAttemptOf, type TaskAction } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvedFile, elsewhere, putApproval, readApprovals, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
+import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
+import { createTask, planTask, settleCreations, type CreateHost, type Plan, type Plans, type Settled } from './create';
+import { creationsFile, lateOf, putCreation, readCreations } from './creations-store';
+import { whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
-import { isTaskId, parseList, parseTask } from './parse';
+import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
+import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
+import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
+import type { TrialSubject } from './plan';
 import { problemsOf } from './problems';
 import { fitsRecord, freeSlug, NOT_STATED, readRecords, recordText, roleOfOwner, updateRecord, writeNewRecord, type NewRecord, type OrgRecord } from './record';
-import { isCursor, runScheduledCall, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
+import { NEAR_RUN_MS, reported, sameRun, withFound, withRun } from './kept-runs';
+import { pruneReports, putReports, readReports, reportsFile, type ReportRun } from './reports-store';
+import { MAX_RESULTS, oldestFirst, readyRuns, runsToLook, sinceOf, type ResultsBatch, type TaskRuns } from './results';
+import { canWriteHanded, MAX_HANDED, putHanded, readHanded, resultsFile, type HandedTask } from './results-store';
+import { parseLog, parseRuns } from './run-log';
+import { isCursor, runScheduledCall, SCHEDULED_CREATE_MODEL, SCHEDULED_DEFAULT_MODEL, type RunOptions, type RunResult, type ScheduledCall } from './run';
+import { runTrial, TRIAL_DEFAULT_MODEL, type TrialRunOptions } from './trial-run';
+import { trialFingerprint, Trials, type TrialOutcome } from './trial-state';
 import { saveUnsaved } from './unsaved';
-import { fingerprint, MAX_RUNS, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
+import { factsOf, fingerprint, readStore, scheduledFile, STORE_SCHEMA, storedEntries, summaryOf, writeStore, type ScheduledStore, type StoredTask } from './store';
 
 export const MAX_PAGES = 10;
 /** A reading younger than this is not read again unless forced. */
 export const FRESH_MS = 10 * 60_000;
 /** `approval` of a record whose change was kept. */
 const APPROVAL_KEPT = 'approved in the app';
+const APPROVAL_CREATED = 'created in the app';
 /** An ended task whose final result was never found is read for this long. */
 const UNCONFIRMED_MS = 3 * 24 * 60 * 60_000;
+/** Logs read for one opening of a task's detail, and tasks looked at after one opening of the section. */
+export const DETAIL_LOGS = 3;
+export const SECTION_TASKS = 5;
+/** Logs read for an org after one opening of it. */
+export const OPENING_LOGS = 10;
 
 export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' | 'hqPaths' | 'spawn'> {
   /** `SCHEDULED_SECTION` unless a test says otherwise. */
   enabled?: boolean;
+  /** `SCHEDULED_CREATE` unless a test says otherwise; only with `enabled`. */
+  createEnabled?: boolean;
   dataDir: string;
   /** The tasks the org's record names as its own, and whether the record was read whole. */
   orgTasks: (orgId: string) => { whole: boolean; refs: readonly OrgTaskRef[] };
@@ -70,8 +99,14 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   /** The orgs registered in the app. */
   orgs: () => readonly string[];
   orgName: (orgId: string) => string;
-  /** The addresses of the hq's git remotes. */
-  remoteUrls: (hq: string) => Promise<readonly string[]>;
+  /** The addresses of the hq's git remotes; null when they cannot be read. */
+  remoteUrls: (hq: string) => Promise<readonly string[] | null>;
+  /** Whether the hq is a folder inside a larger repository, null when it cannot be told; asks git unless a test says otherwise. */
+  insideAnother?: (hq: string) => Promise<boolean | null>;
+  /** Whether anyone can read `owner/repo`; asks GitHub with no credentials unless a test says otherwise. */
+  visibility?: (name: string) => Promise<ScheduledOrgVisibility>;
+  /** Whether the hq has changes GitHub may not have; asks git unless a test says otherwise. */
+  unsynced?: (hq: string) => Promise<boolean | null>;
   account: () => Promise<ClaudeAccount>;
   spawn: (orgId: string) => Spawner;
   hqPaths: () => readonly string[];
@@ -83,12 +118,24 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   wait?: (ms: number) => Promise<void>;
   /** The org's problem cards are not what they were. */
   onProblems?: (orgId: string) => void;
+  /** What the org and its chats say about connectors for a role; without it, all are forbidden. */
+  connectorFacts?: (orgId: string, owner: string) => ConnectorFacts;
+  /** The trials held in memory; new ones, without it. */
+  trials?: Trials;
+  /** The bundled hook of a trial and its time limits, where a test says otherwise. */
+  trial?: Pick<TrialRunOptions, 'hookScript' | 'timeoutMs' | 'connectorsMs' | 'statusEveryMs'>;
+  /** Something new is kept of the runs of the org's tasks. */
+  onRead?: (orgId: string) => void;
+  /** A reading has ended whole and there may be runs to hand to the chief of staff. */
+  onResults?: (orgId: string) => void;
 }
 
 export interface ScheduledOrg {
   hq: string;
   closed: boolean;
-  departments: readonly { id: string; agent: string }[];
+  /** The names the instructions of a new task are written with; the agent's name without one. */
+  cosName?: string;
+  departments: readonly { id: string; agent: string; displayName?: string }[];
 }
 
 /** The account's list: fingerprints in place of the instructions. */
@@ -105,19 +152,12 @@ interface ListResult {
   cached?: true;
 }
 
-const refsById = (refs: readonly OrgTaskRef[]): Map<string, OrgTaskRef> => new Map(refs.filter((r) => isTaskId(r.id)).map((r) => [r.id, r]));
+const lookKey = (orgId: string, id: string, run: ScheduledRun): string => `${orgId}\n${id}\n${run.startedAt}`;
 
-const factsOf = ({ instructionsHash: _hash, textHash: _text, connectorsHash: _addresses, ...task }: ScheduledTaskSummary): ScheduledTaskFacts => task;
+const refsById = (refs: readonly OrgTaskRef[]): Map<string, OrgTaskRef> => new Map(refs.filter((r) => isTaskId(r.id)).map((r) => [r.id, r]));
 
 /** The account's mark on what is kept; undefined when its email is not known. */
 const markOf = (email: string | null): string | undefined => (email === null ? undefined : fingerprint(email.toLowerCase()));
-
-/** `run` among `runs`, which are kept newest first; the newer facts of the same run win. A run with no start is not one to keep. */
-function withRun(runs: ScheduledRun[], run: ScheduledRun | undefined): ScheduledRun[] {
-  if (run?.startedAt === undefined) return runs;
-  const same = runs.find((r) => r.startedAt === run.startedAt);
-  return [{ ...same, ...run }, ...runs.filter((r) => r !== same)].sort((a, b) => Date.parse(b.startedAt!) - Date.parse(a.startedAt!)).slice(0, MAX_RUNS);
-}
 
 const isFinal = (task: ScheduledTaskSummary): boolean => {
   const outcome = outcomeOf(task.lastRun?.status);
@@ -144,6 +184,27 @@ function keepResult(old: StoredTask | undefined, next: StoredTask, now: Date): S
 
 const failure = (error: AddError): { ok: false; error: AddError } => ({ ok: false, error });
 
+/** What a task's repositories mean for adding it. `refused`: the org's, in a way the app cannot take. */
+type OnOrgRepo = 'none' | 'unread' | 'refused' | 'chosen' | 'notChosen';
+
+/** What a plan's trial is of; null for a plan that is never sent. */
+function trialOf({ body, mark, scope, input }: Plan): { subject: TrialSubject; shared: boolean } | null {
+  if (!body || mark === undefined) return null;
+  return { subject: { instructions: body.job_config.ccr.events[0].data.message.content, scope, account: mark }, shared: writesShared(input) };
+}
+
+/** A trial that was not run, and why. */
+const noTrial = (failure: TrialFailure): TrialState => ({ fingerprint: '', needed: true, canCreate: false, status: 'failed', failure });
+
+/** The one trial under way in an org. */
+interface Trying {
+  fingerprint: string;
+  abort: AbortController;
+  /** Set once the account was looked up: from then on a change of account stops it. */
+  end?: (outcome: TrialOutcome) => void;
+  done: Promise<TrialState>;
+}
+
 const sameList = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 /** Why a task cannot be approved whatever the org, or null. */
@@ -169,6 +230,8 @@ export class ScheduledTasks {
   private readonly reasons = new Map<string, ScheduledFailure | null>();
   /** One addition at a time for the whole app: two orgs never take the same task. */
   private adding: Promise<unknown> = Promise.resolve();
+  /** Tasks of no org deleted here: not shown among the others while off. In memory, of the account signed in. */
+  private readonly removed = new Set<string>();
   private readonly sections = new Map<string, Promise<ScheduledViewData>>();
   private readonly openings = new Map<string, Promise<void>>();
   /** Per org: the actions of tasks whose file could not be written. */
@@ -182,11 +245,38 @@ export class ScheduledTasks {
   private signedIn: string | null = null;
   /** Each org's problems as last given out, to tell only real changes. */
   private readonly told = new Map<string, string>();
+  /** What a new task can take from those read, by task id. In memory, of the account signed in. */
+  private readonly settings = new Map<string, RunSettings>();
+  /** The connectors of the tasks read, by task id. In memory, of the account signed in. */
+  private readonly connections = new Map<string, TaskConnections>();
+  /** Per org: the account last shown with the choice of giving the whole org. Never written anywhere. */
+  private readonly shownFor = new Map<string, string>();
+  /** The plans shown and not yet created. */
+  private readonly plans: Plans = new Map();
+  /** "Create" under way, per plan: a second press shares it. */
+  private readonly creating = new Map<string, Promise<ScheduledCreateResult>>();
+  private readonly trials: Trials;
+  private readonly trying = new Map<string, Trying>();
+  /** The sessions whose report could not be read, and the last runs already looked for. In memory, of the account signed in. */
+  private readonly unreadLogs = new Set<string>();
+  private readonly looked = new Set<string>();
+  private collecting: Promise<void> = Promise.resolve();
+  /** The sessions whose failed reading this app run has counted. */
+  private readonly counted = new Set<string>();
+  /** What was handed over or counted and could not be written: it holds for this app run. By org and task. */
+  private readonly unsavedHanded = new Map<string, HandedTask>();
 
-  constructor(private readonly deps: ScheduledDeps) {}
+  constructor(private readonly deps: ScheduledDeps) {
+    this.trials = deps.trials ?? new Trials();
+  }
 
   private get enabled(): boolean {
     return this.deps.enabled ?? SCHEDULED_SECTION;
+  }
+
+  /** Whether a task can be created from the app. */
+  get creates(): boolean {
+    return this.enabled && (this.deps.createEnabled ?? SCHEDULED_CREATE);
   }
 
   private now(): Date {
@@ -196,9 +286,10 @@ export class ScheduledTasks {
   private call(orgId: string, call: ScheduledCall): Promise<RunResult> {
     const d = this.deps;
     const claudePath = d.claudePath();
-    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' ? { unsent: true as const } : {}) });
+    if (!claudePath) return Promise.resolve({ ok: false, reason: 'commandFailed', ...(call.action === 'run' || call.action === 'create' ? { unsent: true as const } : {}) });
+    const model = call.action === 'create' ? SCHEDULED_CREATE_MODEL : SCHEDULED_DEFAULT_MODEL;
     return runScheduledCall(
-      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || SCHEDULED_DEFAULT_MODEL, hqPaths: d.hqPaths() },
+      { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, hookScript: d.hookScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, timeoutMs: d.timeoutMs, claudePath, model: d.model() || model, hqPaths: d.hqPaths() },
       call,
     );
   }
@@ -211,6 +302,13 @@ export class ScheduledTasks {
     this.followed.clear();
     this.failed.clear();
     this.reasons.clear();
+    this.settings.clear();
+    this.connections.clear();
+    for (const { end, abort } of this.trying.values()) if (end) abort.abort();
+    for (const orgId of this.deps.orgs()) this.trials.forget(orgId);
+    this.unreadLogs.clear();
+    this.looked.clear();
+    this.removed.clear();
   }
 
   /** Who is signed in now. Another account, or none, drops everything held in memory. */
@@ -364,9 +462,281 @@ export class ScheduledTasks {
   openSection(orgId: string, opts: { force?: boolean } = {}): Promise<ScheduledViewData> {
     const running = this.sections.get(orgId);
     if (running) return running;
-    const next = this.queued(orgId, () => this.section(orgId, opts.force === true)).finally(() => this.sections.delete(orgId));
+    const before = this.readyIds(orgId);
+    const work = async () => {
+      const view = await this.section(orgId, opts.force === true);
+      // What was settled or paused is in the org now, or to be told (or one the view told is over): shown from what is held.
+      const { joined, late } = await this.settle(orgId);
+      const paused = await this.pauseClosed(orgId);
+      return joined || paused || late.length > 0 || view.late.length > 0 ? this.stored(orgId) : view;
+    };
+    const next = this.queued(orgId, work).finally(() => this.sections.delete(orgId));
     this.sections.set(orgId, next);
+    // Behind the view, which does not wait for it.
+    void next.then(
+      ({ reason }) => {
+        if (reason !== null && reason !== 'morePages') return;
+        this.collect(orgId, opts.force === true);
+        this.offer(orgId, before);
+      },
+      () => undefined,
+    );
     return next;
+  }
+
+  /** When what runs after an opening of the section or of the org has ended. */
+  idle(): Promise<void> {
+    return this.collecting;
+  }
+
+  /** The report of the last finished run of each of the org's tasks, where none is held: one process at a time. */
+  private collect(orgId: string, again: boolean): void {
+    if (!this.enabled) return;
+    const work = async () => {
+      if (again) this.looked.clear();
+      let tasks = 0;
+      for (const id of this.context(orgId).refs.keys()) {
+        if (tasks >= SECTION_TASKS) return;
+        // Queued one task at a time, so that what the user presses does not wait for all of them.
+        if (await this.queued(orgId, () => this.readRuns(orgId, id, 'last'))) tasks++;
+      }
+    };
+    this.collecting = this.collecting.then(work).catch(() => undefined);
+  }
+
+  /** A task's detail was opened: its list of runs, then the logs of the newest ended runs with no report held. */
+  async reports(orgId: string, id: string): Promise<void> {
+    if (!this.enabled) return;
+    const before = this.readyIds(orgId);
+    await this.queued(orgId, () => this.readRuns(orgId, id, 'detail'));
+    this.offer(orgId, before);
+  }
+
+  /** Once what is being read has ended: tells that there are runs to hand over, when some are new since `before` (or whatever there is, with none). */
+  private offer(orgId: string, before?: ReadonlySet<string>): void {
+    if (!this.enabled) return;
+    this.collecting = this.collecting
+      .then(() => {
+        if (!before || [...this.readyIds(orgId)].some((id) => !before.has(id))) this.deps.onResults?.(orgId);
+      })
+      .catch(() => undefined);
+  }
+
+  /** The reports of the new finished runs of an org just opened, oldest first, so that they can be handed over. */
+  private collectNew(orgId: string): void {
+    const work = async () => {
+      if (this.deps.org(orgId)?.closed !== false) return;
+      const budget = { logs: OPENING_LOGS };
+      const due = this.taskRuns(orgId)
+        .flatMap(({ task, held }) => {
+          const look = runsToLook(task, { held, unread: this.unreadLogs }).filter((l) => l.due && !this.looked.has(lookKey(orgId, task.record.id, l.run)));
+          return look.length ? [{ id: task.record.id, from: Date.parse(look[0].run.startedAt!) }] : [];
+        })
+        .sort((a, b) => a.from - b.from);
+      let tasks = 0;
+      for (const { id } of due) {
+        if (tasks >= SECTION_TASKS || budget.logs <= 0) return;
+        if (await this.queued(orgId, () => this.readRuns(orgId, id, 'new', budget))) tasks++;
+      }
+    };
+    this.collecting = this.collecting.then(work).catch(() => undefined);
+    this.offer(orgId);
+  }
+
+  private handedOf(orgId: string, id: string, file = readHanded(resultsFile(this.deps.dataDir, orgId))): HandedTask | undefined {
+    return this.unsavedHanded.get(`${orgId}\n${id}`) ?? file.get(id);
+  }
+
+  private saveHanded(orgId: string, entry: HandedTask): void {
+    const key = `${orgId}\n${entry.id}`;
+    if (putHanded(resultsFile(this.deps.dataDir, orgId), entry.id, entry)) this.unsavedHanded.delete(key);
+    else this.unsavedHanded.set(key, entry);
+  }
+
+  private countFailed(orgId: string, id: string, session: string): void {
+    const key = `${orgId}\n${id}\n${session}`;
+    if (this.counted.has(key)) return;
+    this.counted.add(key);
+    const entry = this.handedOf(orgId, id) ?? { id, handed: [], failed: {} };
+    this.saveHanded(orgId, { ...entry, failed: { ...entry.failed, [session]: (entry.failed[session] ?? 0) + 1 } });
+  }
+
+  /** The org's recorded tasks of the account signed in that are on the list, with what is kept of their runs. No process. */
+  private taskRuns(orgId: string): Array<{ task: TaskRuns; held: ReportRun[] }> {
+    const org = this.enabled ? this.deps.org(orgId) : null;
+    const mark = markOf(this.email);
+    if (!org || org.closed || mark === undefined) return [];
+    const records = readRecords(org.hq).tasks;
+    if (records.length === 0) return [];
+    const context = this.context(orgId);
+    const { rows, sameAccount } = this.load(orgId, context, this.email, true);
+    if (!sameAccount) return [];
+    const file = readHanded(resultsFile(this.deps.dataDir, orgId));
+    return records.flatMap((record) => {
+      const row = rows.get(record.id);
+      if (!row || row.gone || isHidden(context.actions.get(record.id)) || elsewhere(context.approvals.get(record.id), mark)) return [];
+      const task: TaskRuns = { record, runs: row.runs ?? withRun([], row.lastRun), handed: this.handedOf(orgId, record.id, file) };
+      return [{ task, held: this.heldRuns(orgId, record.id, mark) }];
+    });
+  }
+
+  /** Every run that can be handed over now, oldest first, and where each task's started. */
+  private ready(orgId: string): ResultsBatch {
+    const since: Record<string, string> = {};
+    const runs = this.taskRuns(orgId).flatMap(({ task, held }) => {
+      const from = sinceOf(task);
+      if (from !== null) since[task.record.id] = from;
+      return readyRuns(task, { held, unread: this.unreadLogs });
+    });
+    return { runs: oldestFirst(runs), since };
+  }
+
+  private readyIds(orgId: string): Set<string> {
+    try {
+      return new Set(this.ready(orgId).runs.map((r) => `${r.task_id}\n${r.run_id}`));
+    } catch {
+      return new Set();
+    }
+  }
+
+  /** The next runs to hand to the chief of staff of an open org, from what is kept, or null. No process, never throws. */
+  newResults(orgId: string): ResultsBatch | null {
+    try {
+      const { runs, since } = this.ready(orgId);
+      return runs.length ? { runs: runs.slice(0, MAX_RESULTS), since } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Looks the account up, so that what was read under another one is not handed over. */
+  async confirmAccount(): Promise<void> {
+    await this.account();
+  }
+
+  canRecordResults(orgId: string): boolean {
+    return canWriteHanded(resultsFile(this.deps.dataDir, orgId));
+  }
+
+  /** The runs of a message Claude Code answered. */
+  resultsHanded(orgId: string, batch: ResultsBatch): void {
+    try {
+      const file = resultsFile(this.deps.dataDir, orgId);
+      const held = readHanded(file);
+      for (const id of new Set(batch.runs.map((r) => r.task_id))) {
+        const sessions = batch.runs.filter((r) => r.task_id === id).map((r) => r.run_id);
+        const old = this.handedOf(orgId, id, held) ?? { id, handed: [], failed: {} };
+        const since = old.since ?? (old.handed.length ? undefined : batch.since[id]);
+        const failed = Object.fromEntries(Object.entries(old.failed).filter(([s]) => !sessions.includes(s)));
+        this.saveHanded(orgId, { id, handed: [...old.handed, ...sessions].slice(-MAX_HANDED), failed, ...(since === undefined ? {} : { since }) });
+      }
+      const org = this.deps.org(orgId);
+      const records = org ? readRecords(org.hq) : null;
+      if (!records?.whole) return;
+      const named = new Set(records.tasks.map((t) => t.id));
+      for (const id of readHanded(file).keys()) if (!named.has(id)) putHanded(file, id, undefined);
+    } catch {
+      // never into the caller: what could not be written is kept in memory
+    }
+  }
+
+  private heldRuns(orgId: string, id: string, mark: string | undefined): ReportRun[] {
+    const entry = readReports(reportsFile(this.deps.dataDir, orgId)).get(id);
+    return entry && entry.account === mark ? entry.runs : [];
+  }
+
+  /**
+   * Reads the runs of one of the org's tasks and their reports: of the newest ones for its detail, of the last one only when
+   * collecting (`last`), of the new ones after the org was opened (`new`, oldest first, within `budget`). Only with the account
+   * the task was read with, looked up again after every call. True when a process ran.
+   */
+  private async readRuns(orgId: string, id: string, what: 'detail' | 'last' | 'new', budget = { logs: 0 }): Promise<boolean> {
+    const context = this.context(orgId);
+    if (!context.refs.has(id)) return false;
+    const account = await this.account();
+    const mark = markOf(account.email);
+    if (account.signedOut || mark === undefined || elsewhere(context.approvals.get(id), mark)) return false;
+    const { rows, save } = this.load(orgId, context, account.email);
+    const row = rows.get(id);
+    if (!row || row.gone) return false;
+    let held = this.heldRuns(orgId, id, mark);
+    let runs = row.runs ?? withRun([], row.lastRun);
+    const last = what === 'last' ? row.lastRun : undefined;
+    if (what === 'last') {
+      if (last?.startedAt === undefined || outcomeOf(last.status) !== 'finished') return false;
+      const session = sameRun(runs, last)?.session;
+      const near = (h: ReportRun) => Math.abs(Date.parse(h.startedAt ?? '') - Date.parse(last.startedAt!)) <= NEAR_RUN_MS;
+      if (held.some((h) => h.session === session || near(h))) return false;
+      const key = `${orgId}\n${id}\n${last.startedAt}`;
+      if (this.looked.has(key)) return false;
+      this.looked.add(key);
+    }
+    const record = what === 'new' ? readRecords(this.deps.org(orgId)?.hq ?? '').tasks.find((t) => t.id === id) : undefined;
+    const toLook = () => (record ? runsToLook({ record, runs, handed: this.handedOf(orgId, id) }, { held, unread: this.unreadLogs }) : []);
+    const wanted = toLook().filter((l) => l.due && !this.looked.has(lookKey(orgId, id, l.run)));
+    if (what === 'new' && wanted.length === 0) return false;
+    const listed = await this.call(orgId, { action: 'list_runs', id });
+    if (!(await this.stillSame(account))) return true;
+    const found = listed.ok ? parseRuns(listed.raw, id) : null;
+    if (!found) {
+      for (const l of wanted) this.looked.add(lookKey(orgId, id, l.run));
+      return true;
+    }
+    let changed = false;
+    const keepRuns = (next: ScheduledRun[]) => {
+      if (JSON.stringify(next) === JSON.stringify(runs)) return;
+      runs = next;
+      rows.set(id, { ...row, runs });
+      save();
+      changed = true;
+    };
+    keepRuns(withFound(runs, found.runs));
+    const target = last && sameRun(runs, last)?.session;
+    const due =
+      what === 'new'
+        ? toLook().map((l) => l.run)
+        : runs.filter((r) => outcomeOf(r.status) !== 'running' && (what === 'detail' || r.session === target));
+    const unheld = due.map((r) => r.session).filter((s): s is string => s !== undefined && !held.some((h) => h.session === s));
+    const sessions = unheld.slice(0, what === 'new' ? budget.logs : DETAIL_LOGS);
+    if (what === 'new') {
+      budget.logs -= sessions.length;
+      // Those left out for the budget are looked at when the org is opened again.
+      const later = new Set(unheld.slice(sessions.length));
+      for (const l of wanted) {
+        const session = sameRun(runs, l.run)?.session;
+        if (session === undefined || !later.has(session)) this.looked.add(lookKey(orgId, id, l.run));
+      }
+    }
+    for (const session of sessions) {
+      const read = await this.call(orgId, { action: 'get_run_log', session });
+      if (!(await this.stillSame(account))) return true;
+      const log = read.ok ? parseLog(read.raw, session) : null;
+      const run = runs.find((r) => r.session === session)!;
+      if (log?.ended && outcomeOf(run.status) === undefined) keepRuns(runs.map((r) => (r === run ? { ...r, status: log.ended === 'success' ? 'succeeded' : 'failed' } : r)));
+      if (!log || log.held.kind === 'unread') {
+        changed ||= !this.unreadLogs.has(session);
+        this.unreadLogs.add(session);
+        this.countFailed(orgId, id, session);
+      } else {
+        held = [{ session, startedAt: run.startedAt, at: this.now().toISOString(), held: log.held }, ...held];
+        putReports(reportsFile(this.deps.dataDir, orgId), id, { id, account: mark, runs: held });
+        this.unreadLogs.delete(session);
+        changed = true;
+      }
+      // What failed for one would fail for the next.
+      if (!read.ok && read.reason !== 'notFound' && read.reason !== 'tooLarge') break;
+    }
+    if (changed) this.deps.onRead?.(orgId);
+    return true;
+  }
+
+  /** Drops the reports of tasks the org no longer names (a record read whole), and of deleted ones. */
+  private dropReports(orgId: string, { whole, refs, actions: done }: Context): void {
+    const file = reportsFile(this.deps.dataDir, orgId);
+    if (!fs.existsSync(file)) return;
+    const held = readReports(file);
+    const kept = pruneReports(held, whole ? refs.keys() : [...held.keys()].filter((id) => !isHidden(done.get(id))));
+    for (const id of held.keys()) if (!kept.has(id)) putReports(file, id, undefined);
   }
 
   /** The same from memory, disk and the record only: no process. */
@@ -403,8 +773,18 @@ export class ScheduledTasks {
     if (!this.enabled) return Promise.resolve();
     const running = this.openings.get(orgId);
     if (running) return running;
-    const next = this.queued(orgId, () => this.readOwn(orgId)).finally(() => this.openings.delete(orgId));
+    const work = async () => {
+      await this.readOwn(orgId);
+      await this.settle(orgId);
+      await this.pauseClosed(orgId);
+    };
+    const next = this.queued(orgId, work).finally(() => this.openings.delete(orgId));
     this.openings.set(orgId, next);
+    // Behind the opening, which does not wait for it.
+    void next.then(
+      () => this.collectNew(orgId),
+      () => undefined,
+    );
     return next;
   }
 
@@ -412,7 +792,9 @@ export class ScheduledTasks {
    * The org's stored tasks, without those read from another account. A whole record with no task has no file (unless
    * `readOnly`, nothing is removed). While the record is not whole, the other entries of the file stay as written.
    */
-  private load(orgId: string, { whole, refs }: Context, email: string | null, readOnly = false) {
+  private load(orgId: string, context: Context, email: string | null, readOnly = false) {
+    const { whole, refs } = context;
+    if (!readOnly) this.dropReports(orgId, context);
     const file = scheduledFile(this.deps.dataDir, orgId);
     let ids = new Set(refs.keys());
     if (ids.size === 0 && whole && !readOnly) writeStore(file, { schema: STORE_SCHEMA, tasks: [] }, ids);
@@ -565,6 +947,7 @@ export class ScheduledTasks {
     if (row) {
       const { gone: _gone, runs: _runs, pausedOutside, readAt, ...facts } = row;
       task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
+      if (task.lastRun) task.lastRun = this.shownLast(orgId, ref.id, task.lastRun, row.runs ?? [], mark);
       if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
@@ -578,8 +961,23 @@ export class ScheduledTasks {
     const done = context.actions.get(ref.id);
     if (done?.switchedOn && row?.enabled !== false) task.switchedOn = true;
     if (done?.unsaved) task.notSaved = true;
+    const attempt = runAttemptOf(done, this.now());
+    if (attempt) task.runAttempt = attempt;
     if (task.cron === undefined && task.once === undefined && ref.when !== undefined) task.when = ref.when;
     return task;
+  }
+
+  /** The last run as the task gave it, with what is known of the same run among the kept ones. */
+  private shownLast(orgId: string, id: string, last: ScheduledRun, runs: ScheduledRun[], mark: string | undefined): ScheduledRun {
+    const kept = sameRun(runs, last);
+    if (kept?.session === undefined) return last;
+    const status = outcomeOf(last.status) === undefined ? (kept.status ?? last.status) : last.status;
+    return reported({ ...last, session: kept.session, ...(status === undefined ? {} : { status }) }, this.heldRuns(orgId, id, mark), this.unreadLogs);
+  }
+
+  private shownRuns(orgId: string, id: string, runs: ScheduledRun[], mark: string | undefined): ScheduledRun[] {
+    const held = this.heldRuns(orgId, id, mark);
+    return runs.map((run) => reported(run, held, this.unreadLogs));
   }
 
   private timeInfo(orgId: string, row: StoredTask, zone: Zone | null, other: boolean): ScheduledTimeInfo | undefined {
@@ -630,8 +1028,16 @@ export class ScheduledTasks {
         // One taken off the list is not another task while it stays off.
         if (refs.has(task.id) || (isHidden(context.actions.get(task.id)) && task.enabled !== true)) continue;
         const org = claimed.get(task.id);
-        if (org === undefined) others.push(factsOf(task));
-        else otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
+        if (org !== undefined) {
+          otherOrgs.set(org, (otherOrgs.get(org) ?? 0) + 1);
+          continue;
+        }
+        // Deleted as one of no org: back once a listing shows it on.
+        if (this.removed.has(task.id)) {
+          if (task.enabled !== true) continue;
+          this.removed.delete(task.id);
+        }
+        others.push(factsOf(task));
       }
     }
     return {
@@ -647,7 +1053,26 @@ export class ScheduledTasks {
       canAdd: whole && org !== null && !org.closed,
       recordUnread: !whole,
       canChange: this.canChange(orgId),
+      late: this.lateCreations(orgId, mark),
     };
+  }
+
+  /** The attempts to tell the user: of the account signed in, or all of them while that is not known. */
+  private lateCreations(orgId: string, mark: string | undefined): ScheduledLateCreation[] {
+    if (!this.creates) return [];
+    return [...readCreations(creationsFile(this.deps.dataDir, orgId)).values()]
+      .filter((a) => mark === undefined || a.account === mark)
+      .map(lateOf)
+      .filter((late) => late !== null);
+  }
+
+  /** Forgets an attempt whose task is off and was told. One that may still be on stays. */
+  dismissLateCreation(orgId: string, key: string): boolean {
+    const file = creationsFile(this.deps.dataDir, orgId);
+    if (!this.creates || readCreations(file).get(key)?.late !== 'off') return false;
+    // Its plan goes with it: with no attempt written down it could be sent again.
+    this.plans.delete(key);
+    return putCreation(file, key, undefined);
   }
 
   /** One of the org's tasks against what was approved. A process runs only when the instructions read last differ from it. */
@@ -670,6 +1095,7 @@ export class ScheduledTasks {
     let row = other ? undefined : rows.get(id);
     const recordHash = record && fingerprint(record.instructions);
     const approvedText = record && (!approval || approval.textHash === recordHash) ? record.instructions : undefined;
+    const what = approvedText === undefined ? undefined : whatOf(approvedText);
     const comparable = !!(row && !row.gone && sameAccount && (approval || record));
     let shown: string | null = null;
     if (comparable && row && (approval ? row.instructionsHash !== approval.instructionsHash : row.textHash !== recordHash)) {
@@ -686,21 +1112,29 @@ export class ScheduledTasks {
     // Only what was shown whole can be approved.
     const token = change && row && mark && row.instructionsHash && !(change.instructions && change.instructions.now === null) ? tokenOf(mark, row) : null;
     const approvedOn = approval?.approvedOn ?? record?.approved;
-    const stated = Object.fromEntries(
+    const stated: ScheduledTaskView['stated'] = Object.fromEntries(
       (['reads', 'updates', 'never', 'ifUnsure'] as const).flatMap((k) => (record?.[k] === undefined || record[k] === NOT_STATED ? [] : [[k, record[k]]])),
     );
+    if (record?.connectors) stated.connectors = record.connectors;
     const problem = this.findProblems(orgId, true).find((p) => p.taskId === id);
+    const shownTask = this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other, mark, record);
+    const ofOrg = await this.orgTaskOf(orgId, org?.hq, shownTask.repositories, mark, change !== undefined);
+    // What a run would not see, said only of a task that reads the org; local git, no network.
+    const behind = ofOrg.orgRepo && org ? { unsynced: await this.unsynced(org.hq) } : {};
     return {
       ok: true,
       detail: {
         ...(problem ? { problem } : {}),
-        task: this.ownTask(orgId, ref, row?.gone ? undefined : row, context, zoneOf([...rows.values(), ...(this.listing?.tasks.values() ?? [])], this.now()), other, mark, record),
+        task: shownTask,
+        ...ofOrg,
+        ...behind,
         canChange: this.canChange(orgId),
-        runs: row?.runs ?? (row?.lastRun ? [row.lastRun] : []),
+        runs: this.shownRuns(orgId, id, row?.runs ?? (row?.lastRun ? [row.lastRun] : []), mark),
         ...(approvedOn === undefined ? {} : { approvedOn }),
         approvedAccount: !approval || mark === undefined ? 'unknown' : other ? 'other' : 'same',
         stated,
         ...(approvedText === undefined ? {} : { instructions: approvedText }),
+        ...(what && what.length <= MAX_PLAN_WHAT ? { what } : {}),
         matches,
         ...(change ? { change: { token, ...change } } : {}),
       },
@@ -716,10 +1150,138 @@ export class ScheduledTasks {
     return read.task ? { task: read.task, account } : { task: null, reason: read.reason, account };
   }
 
-  private async onOrgRepo(hq: string, task: ScheduledTask): Promise<boolean> {
-    if (!task.repositories?.length) return false;
-    const mine = new Set((await this.deps.remoteUrls(hq)).map((u) => repositoryName(u).toLowerCase()));
-    return task.repositories.some((r) => mine.has(r.toLowerCase()));
+  /** The org's repository, to be attached: remotes or a top level that cannot be read are as none. */
+  private async orgRepo(hq: string): Promise<OrgRepo> {
+    return this.attachable(hq, githubRepository((await this.deps.remoteUrls(hq)) ?? []));
+  }
+
+  /** The one the remotes name, unless attaching it would share more than the org. */
+  private async attachable(hq: string, found: OrgRepo): Promise<OrgRepo> {
+    if (found.state !== 'ready') return found;
+    const inside = await (this.deps.insideAnother?.(hq) ?? insideAnother(hq));
+    return inside === false ? found : { state: inside ? 'insideAnother' : 'notOnGithub' };
+  }
+
+  /** Whether a task approved with the org's repository may still be started: the choice to give it, as things are now. */
+  private async orgHeld(orgId: string, repositories: string[], mark: string): Promise<'changed' | 'orgNotChosen' | null> {
+    const hq = this.deps.org(orgId)?.hq;
+    if (!this.creates) return null;
+    if (hq === undefined) return 'changed';
+    const found = await this.orgRepo(hq);
+    if (found.state !== 'ready' || repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase()) return 'changed';
+    return this.orgChosen(orgId, found.name, mark, await this.visibility(found.name)) ? null : 'orgNotChosen';
+  }
+
+  private visibility(name: string): Promise<ScheduledOrgVisibility> {
+    return this.deps.visibility?.(name) ?? visibilityOf(name);
+  }
+
+  private unsynced(hq: string): Promise<boolean | null> {
+    return this.deps.unsynced?.(hq) ?? unsynced(hq);
+  }
+
+  private orgChosen(orgId: string, name: string, mark: string, visibility: ScheduledOrgVisibility): boolean {
+    return choiceHolds(readOrgChoice(orgChoiceFile(this.deps.dataDir, orgId)), name, mark, visibility);
+  }
+
+  /** With creating off, a task on the org's repository is never taken. `unread`: it may be on it, and that cannot be told. */
+  private async onOrgRepo(orgId: string, hq: string, task: ScheduledTask, mark: string | undefined): Promise<OnOrgRepo> {
+    if (!task.repositories?.length) return 'none';
+    const urls = await this.deps.remoteUrls(hq);
+    if (urls === null) return 'unread';
+    const named = githubRepository(urls);
+    const mine = new Set(urls.map((u) => repositoryName(u).toLowerCase()));
+    if (named.state === 'ready') mine.add(named.name.toLowerCase());
+    if (!task.repositories.some((r) => mine.has(r.toLowerCase()))) return 'none';
+    if (!this.creates || task.repositories.length !== 1) return 'refused';
+    const found = await this.attachable(hq, named);
+    if (found.state !== 'ready' || task.repositories[0].toLowerCase() !== found.name.toLowerCase()) return 'refused';
+    return mark !== undefined && this.orgChosen(orgId, found.name, mark, await this.visibility(found.name)) ? 'chosen' : 'notChosen';
+  }
+
+  /** For an opened task: whether its one repository is the org's, and, with `choice`, whether giving it was chosen. */
+  private async orgTaskOf(orgId: string, hq: string | undefined, repositories: string[] | undefined, mark: string | undefined, choice: boolean): Promise<{ orgRepo?: true; orgChosen?: boolean }> {
+    if (!this.creates || hq === undefined || repositories?.length !== 1) return {};
+    const found = await this.orgRepo(hq);
+    if (found.state !== 'ready' || repositories[0].toLowerCase() !== found.name.toLowerCase()) return {};
+    if (!choice) return { orgRepo: true };
+    return { orgRepo: true, orgChosen: mark !== undefined && this.orgChosen(orgId, found.name, mark, await this.visibility(found.name)) };
+  }
+
+  /** What giving tasks the whole org would attach. With creating off, nothing is looked up. */
+  async orgAccess(orgId: string): Promise<ScheduledOrgAccess> {
+    const org = this.creates ? this.deps.org(orgId) : null;
+    if (!org) return { state: 'off', account: null };
+    if (org.closed) return { state: 'closedOrg', account: null };
+    const account = await this.account();
+    let email = account.signedOut ? null : account.email;
+    const found = await this.orgRepo(org.hq);
+    if (found.state !== 'ready') return { state: found.state, account: email };
+    const [visibility, behind] = await Promise.all([this.visibility(found.name), this.unsynced(org.hq)]);
+    // Never a choice of one account beside the name of another.
+    if (email !== null && !(await this.stillSame(account))) email = null;
+    const mark = markOf(email);
+    const choice = readOrgChoice(orgChoiceFile(this.deps.dataDir, orgId));
+    if (mark === undefined) this.shownFor.delete(orgId);
+    else this.shownFor.set(orgId, mark);
+    const chosen = mark !== undefined && choiceHolds(choice, found.name, mark, visibility);
+    return { state: 'ready', repository: found.name, visibility, ...(chosen ? { chosenOn: localDay(new Date(choice.at)) } : {}), unsynced: behind, account: email };
+  }
+
+  /** Records the choice, only while what was on screen is what is known now. */
+  async chooseOrg(orgId: string, { repository, visibility }: { repository: string; visibility: string }): Promise<ScheduledOrgChoiceResult> {
+    const refused = (reason: Extract<ScheduledOrgChoiceResult, { ok: false }>['reason']): ScheduledOrgChoiceResult => ({ ok: false, reason });
+    const org = this.creates ? this.deps.org(orgId) : null;
+    if (!org) return refused('off');
+    if (org.closed) return refused('closedOrg');
+    const account = await this.account();
+    const mark = account.signedOut ? undefined : markOf(account.email);
+    if (mark === undefined || mark !== this.shownFor.get(orgId)) return refused('account');
+    const found = await this.orgRepo(org.hq);
+    if (found.state !== 'ready' || found.name.toLowerCase() !== repository.toLowerCase()) return refused('changed');
+    const seen = await this.visibility(found.name);
+    if (seen !== visibility) return refused('changed');
+    if (!(await this.stillSame(account))) return refused('account');
+    if (this.deps.org(orgId)?.closed) return refused('closedOrg');
+    const written = writeOrgChoice(orgChoiceFile(this.deps.dataDir, orgId), { repository: found.name, account: mark, at: this.now().toISOString(), visibility: seen });
+    return written ? { ok: true } : refused('writeFailed');
+  }
+
+  /** The org's files changed: a closed one's tasks are looked at. */
+  orgChanged(orgId: string): Promise<void> {
+    if (!this.creates || !this.deps.org(orgId)?.closed) return Promise.resolve();
+    return this.queued(orgId, async () => void (await this.pauseClosed(orgId)));
+  }
+
+  /**
+   * The tasks of a closed org that were approved with a repository are paused, one at a time, each as by "Pause". Only those
+   * of the account signed in, and not those known to be off. One that fails is tried again the next time. True when one was.
+   */
+  private async pauseClosed(orgId: string): Promise<boolean> {
+    if (!this.creates || !this.deps.org(orgId)?.closed) return false;
+    let paused = false;
+    try {
+      const { refs, approvals } = this.context(orgId);
+      const attached = [...refs.keys()].filter((id) => approvals.get(id)?.repositories?.length);
+      if (attached.length === 0) return false;
+      const account = await this.account();
+      const email = account.signedOut ? null : account.email;
+      if (email === null) return false;
+      const host = this.host();
+      for (const id of attached) {
+        // Looked at again for each: the one before took time.
+        if (!this.deps.org(orgId)?.closed) break;
+        const context = this.context(orgId);
+        if (context.approvals.get(id)?.account !== markOf(email)) continue;
+        const row = this.load(orgId, context, email, true).rows.get(id);
+        if (row && (row.gone || row.enabled === false || hasEnded(row, this.now()))) continue;
+        const result = await this.keepingCard(orgId, id, () => actions.pause(host, orgId, id));
+        paused ||= result.ok;
+      }
+    } catch {
+      // tried again the next time
+    }
+    return paused;
   }
 
   /** A task of the account as it would be added: what the user sees and approves. Writes nothing. */
@@ -743,9 +1305,11 @@ export class ScheduledTasks {
     if (error) return { kind: 'refused', error };
     const summary = summaryOf(task);
     const { textHash: _text, ...facts } = summary;
+    const on = await this.onOrgRepo(orgId, org.hq, task, markOf(email));
+    if (on === 'unread') return { kind: 'refused', error: 'readFailed' };
     return {
       kind: 'card',
-      card: { token: tokenOf(markOf(email) ?? '', summary), task: factsOf(facts), instructions: task.instructions!, account: email, orgRepo: await this.onOrgRepo(org.hq, task) },
+      card: { token: tokenOf(markOf(email) ?? '', summary), task: factsOf(facts), instructions: task.instructions!, account: email, orgRepo: on !== 'none', ...(on === 'chosen' || on === 'notChosen' ? { orgChosen: on === 'chosen' } : {}) },
     };
   }
 
@@ -757,8 +1321,15 @@ export class ScheduledTasks {
     if (!read.task || mark === undefined) return { error: 'readFailed' as AddError };
     const { task, account } = read;
     const summary = summaryOf(task);
-    const error: AddError | null = refusal(task) ?? (tokenOf(mark, summary) !== token ? 'changed' : (await this.onOrgRepo(hq, task)) ? 'orgRepo' : null);
-    return { error, task, summary, account, mark };
+    const error: AddError | null = refusal(task) ?? (tokenOf(mark, summary) !== token ? 'changed' : null);
+    if (error) return { error, task, summary, account, mark };
+    const on = await this.onOrgRepo(orgId, hq, task, mark);
+    if (on === 'none') return { error, task, summary, account, mark };
+    if (on === 'unread') return { error: 'readFailed' as AddError };
+    if (on !== 'chosen') return { error: (on === 'refused' ? 'orgRepo' : 'orgNotChosen') as AddError };
+    // Asking who can read it took time.
+    if (!(await this.stillSame(account))) return { error: 'readFailed' as AddError };
+    return { error, task, summary, account, mark, knowsOrg: true };
   }
 
   /** Keeps a task just read in the org's file. */
@@ -787,16 +1358,38 @@ export class ScheduledTasks {
     return this.act(orgId, (h) => actions.remove(h, orgId, id));
   }
 
+  /** Delete of a task of no org. In line with the additions: no org takes it meanwhile. */
+  removeOther(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
+    const work = () =>
+      this.act(orgId, async (h) => {
+        const result = await actions.removeOther(h, orgId, id);
+        if (result.ok) this.removed.add(id);
+        return result;
+      });
+    const next = this.adding.then(work, work);
+    this.adding = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Why the task cannot be deleted as one of no org. Only a task the user was shown can be. */
+  private notOther(orgId: string, id: string): ScheduledActionError | null {
+    if (this.context(orgId).refs.has(id) || this.claimed(orgId).has(id)) return 'inOrg';
+    if ([orgId, ...this.deps.orgs()].some((o) => !this.context(o).whole)) return 'orgsUnread';
+    const listed = isTaskId(id) ? this.listing?.tasks.get(id) : undefined;
+    if (!listed) return 'readFailed';
+    return byClaude(listed) ? 'builtIn' : null;
+  }
+
   dismissEnded(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
     return this.act(orgId, (h) => actions.dismissEnded(h, orgId, id));
   }
 
   /** "Run now". `seenRunning`: the start of the run in progress the user confirmed running beside. */
-  run(orgId: string, { id, seenRunning }: { id: string; seenRunning?: string }): Promise<ScheduledActionResult> {
+  run(orgId: string, { id, seenRunning, onlyCheck }: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult> {
     const key = `${orgId}\n${id}`;
     const under = this.running.get(key);
     if (under) return under;
-    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning)).finally(() => this.running.delete(key));
+    const next = this.act(orgId, (h) => actions.run(h, orgId, id, seenRunning, onlyCheck)).finally(() => this.running.delete(key));
     this.running.set(key, next);
     return next;
   }
@@ -814,7 +1407,12 @@ export class ScheduledTasks {
 
   private act(orgId: string, work: (host: actions.ActionHost) => Promise<ScheduledActionResult>): Promise<ScheduledActionResult> {
     if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off', running: false });
-    const host: actions.ActionHost = {
+    const host = this.host();
+    return this.queued(orgId, () => work(host));
+  }
+
+  private host(): actions.ActionHost {
+    return {
       dataDir: this.deps.dataDir,
       now: () => this.now(),
       org: (o) => this.deps.org(o),
@@ -823,6 +1421,7 @@ export class ScheduledTasks {
       context: (o) => this.context(o),
       rows: (o, context, email) => this.load(o, context, email, true).rows,
       listed: () => this.listing?.tasks.values() ?? [],
+      orgHeld: (o, repositories, mark) => this.orgHeld(o, repositories, mark),
       read: (o, id) => this.read(o, id),
       update: (o, id, body) => this.call(o, { action: 'update', id, body }),
       run: (o, id) => this.call(o, { action: 'run', id }),
@@ -836,12 +1435,16 @@ export class ScheduledTasks {
       },
       unread: (o, id) => void this.failed.set(o, (this.failed.get(o) ?? new Set<string>()).add(id)),
       prune: (o, email) => this.load(o, this.context(o), email).save(),
+      notOther: (o, id) => this.notOther(o, id),
+      seen: (id, { task, reason }) => {
+        if (task) this.listing?.tasks.set(id, summaryOf(task));
+        else if (reason === 'notFound') this.listing?.tasks.delete(id);
+      },
     };
-    return this.queued(orgId, () => work(host));
   }
 
   private approvalFor(id: string, slug: string, owner: string, mark: string, task: ScheduledTask, summary: ScheduledTaskSummary): Approval {
-    const { name, cron, once, connectors, connectorsHash, repositories } = task;
+    const { name, cron, once, connectors, connectorsHash, repositories, blockedTools } = task;
     return {
       id,
       slug,
@@ -856,6 +1459,7 @@ export class ScheduledTasks {
       ...(connectors === undefined ? {} : { connectors }),
       ...(connectorsHash === undefined ? {} : { connectorsHash }),
       ...(repositories === undefined ? {} : { repositories }),
+      ...(blockedTools === undefined ? {} : { blockedTools }),
     };
   }
 
@@ -889,6 +1493,17 @@ export class ScheduledTasks {
     // The record may have changed while the task was read.
     const after = this.cannotAdd(orgId, id, owner);
     if (after) return failure(after);
+    const error = this.recordTask(orgId, { owner, mark, task, summary, account }, read.knowsOrg ? { knows: 'org' } : {});
+    return error ? failure(error) : { ok: true };
+  }
+
+  /** Writes a task just read into the org as its own: approval, record and kept row. Why it could not be, or null. */
+  private recordTask(
+    orgId: string,
+    { owner, mark, task, summary, account }: { owner: string; mark: string; task: ScheduledTask; summary: ScheduledTaskSummary; account: ClaudeAccount },
+    extra: Pick<NewRecord, 'approval' | 'never' | 'ifUnsure' | 'reads' | 'updates' | 'knows'> = {},
+  ): AddError | null {
+    const { id } = task;
     const org = this.deps.org(orgId)!;
     const now = this.now();
     const when = recordWhen(task, now);
@@ -902,25 +1517,191 @@ export class ScheduledTasks {
       ...(task.connectors === undefined ? {} : { connectors: task.connectors }),
       approved: localDay(now),
       instructions: task.instructions!,
+      ...extra,
     };
-    if (!fitsRecord(recordText(record))) return failure('cut');
+    if (!fitsRecord(recordText(record))) return 'cut';
     const slug = freeSlug(org.hq, task.name);
-    if (slug === null) return failure('writeFailed');
+    if (slug === null) return 'writeFailed';
     const file = approvedFile(this.deps.dataDir, orgId);
     const previous = readApprovals(file).get(id);
-    if (!putApproval(file, id, this.approvalFor(id, slug, owner, mark, task, summary))) return failure('writeFailed');
+    if (!putApproval(file, id, this.approvalFor(id, slug, owner, mark, task, summary))) return 'writeFailed';
     if (writeNewRecord(org.hq, record) === null) {
       putApproval(file, id, previous);
-      return failure('writeFailed');
+      return 'writeFailed';
     }
     // Added again: what the app had done to it before says nothing now, but for a run it asked for and has not seen.
     const actionsPath = actionsFile(this.deps.dataDir, orgId);
     const did = this.unwritten.get(orgId)?.get(id) ?? readActions(actionsPath).get(id);
-    putAction(actionsPath, id, did?.run ? { id, slug, owner, account: did.account, run: did.run } : undefined);
+    putAction(actionsPath, id, did?.run || did?.runFound ? { id, slug, owner, account: did.account, run: did.run, runFound: did.runFound } : undefined);
     this.unwritten.get(orgId)?.delete(id);
     this.unsavedCards.get(orgId)?.delete(id);
     this.keep(orgId, id, owner, account, summary);
-    return { ok: true };
+    return null;
+  }
+
+  /** What a new task would be, to be shown before it is created. Creates nothing. */
+  plan(orgId: string, input: unknown): Promise<ScheduledPlanResult> {
+    if (!this.creates) return Promise.resolve({ ok: false, error: 'off' });
+    return this.queued(orgId, () => planTask(this.createHost(), this.plans, orgId, input));
+  }
+
+  /** The account's connectors as a new task of `owner` may be given them, from what was read. No process. */
+  connectorsFor(orgId: string, owner: string): ScheduledConnectors {
+    if (!this.creates) return { choices: [], complete: false };
+    const { catalogue: known, facts, complete } = this.connectorsNow(orgId, owner);
+    return { choices: known.connectors.map((c) => choiceOf(c, facts)), complete };
+  }
+
+  private connectorsNow(orgId: string, owner: string) {
+    const facts = this.deps.connectorFacts?.(orgId, owner) ?? NO_FACTS;
+    const complete = !!this.listing?.complete && this.listing.unreadable === 0 && ![...this.connections.values()].some((c) => c.unread);
+    return { catalogue: catalogue(this.connections.values(), facts.loaded), facts, complete };
+  }
+
+  /** A trial of this plan that is under way ends with it. */
+  discardPlan(orgId: string, planId: string): void {
+    const plan = this.plans.get(planId);
+    if (plan?.orgId !== orgId) return;
+    this.endTrial(orgId, trialOf(plan)?.subject);
+    this.plans.delete(planId);
+  }
+
+  /** Creates the task of a plan, on the user's press: at most one `create` per press. */
+  create(orgId: string, { planId }: { planId: string }): Promise<ScheduledCreateResult> {
+    if (!this.creates) return Promise.resolve({ ok: false, reason: 'off' });
+    const key = `${orgId}\n${planId}`;
+    const under = this.creating.get(key);
+    if (under) return under;
+    const work = () => this.queued(orgId, () => createTask(this.createHost(), this.plans, orgId, planId));
+    const next = this.adding.then(work, work).finally(() => this.creating.delete(key));
+    this.adding = next.catch(() => undefined);
+    this.creating.set(key, next);
+    return next;
+  }
+
+  /** The plan a trial is asked about, or the state that says why there is none. */
+  private tried(orgId: string, planId: string): { plan: Plan; subject: TrialSubject; shared: boolean } | TrialState {
+    if (!this.creates) return noTrial('off');
+    if (this.deps.org(orgId)?.closed) return noTrial('closedOrg');
+    const plan = this.plans.get(planId);
+    const of = plan?.orgId === orgId ? trialOf(plan) : null;
+    return plan && of ? { plan, ...of } : noTrial('expired');
+  }
+
+  /** What is known of a plan's trial. No process. */
+  trial(orgId: string, planId: string): TrialState {
+    const t = this.tried(orgId, planId);
+    return 'status' in t ? t : this.trials.state(orgId, t.subject, t.shared);
+  }
+
+  /** For whoever creates a task that writes in a shared place: whether what would be tried lets it be created. No process. */
+  trialPassed(orgId: string, subject: TrialSubject): boolean {
+    return this.trials.state(orgId, subject, true).canCreate;
+  }
+
+  stopTrial(orgId: string, planId: string): TrialState {
+    const t = this.tried(orgId, planId);
+    if (!('status' in t)) this.endTrial(orgId, t.subject);
+    return this.trial(orgId, planId);
+  }
+
+  /** Stops the trial under way in an org, and its process, when it is of this subject. */
+  private endTrial(orgId: string, subject: TrialSubject | undefined): void {
+    const running = this.trying.get(orgId);
+    if (!subject || running?.fingerprint !== trialFingerprint(subject)) return;
+    running.end?.({ status: 'failed', failure: 'stopped' });
+    running.abort.abort();
+  }
+
+  /**
+   * Tries a plan and answers when the trial has ended. One at a time per org: the same subject shares it, another is left as
+   * it is. Not in the org's queue: it is long and changes nothing. Never throws.
+   */
+  tryPlan(orgId: string, planId: string): Promise<TrialState> {
+    try {
+      const t = this.tried(orgId, planId);
+      if ('status' in t) return Promise.resolve(t);
+      const fingerprint = trialFingerprint(t.subject);
+      const under = this.trying.get(orgId);
+      if (under) return under.fingerprint === fingerprint ? under.done : Promise.resolve(this.trial(orgId, planId));
+      const trying: Trying = { fingerprint, abort: new AbortController(), done: Promise.resolve(noTrial('commandFailed')) };
+      this.trying.set(orgId, trying);
+      trying.done = this.tryNow(orgId, planId, t, trying)
+        .catch(() => {
+          trying.end?.({ status: 'failed', failure: 'commandFailed' });
+          return noTrial('commandFailed');
+        })
+        .finally(() => this.trying.delete(orgId));
+      return trying.done;
+    } catch {
+      return Promise.resolve(noTrial('commandFailed'));
+    }
+  }
+
+  private async tryNow(orgId: string, planId: string, { plan, subject, shared }: { plan: Plan; subject: TrialSubject; shared: boolean }, trying: Trying): Promise<TrialState> {
+    const another = (): TrialState => ({ ...this.trials.state(orgId, subject, shared), status: 'failed', failure: 'account', canCreate: false });
+    const account = await this.account();
+    if (markOf(account.email) !== subject.account) return another();
+    const end = this.trials.begin(orgId, subject);
+    if (!end) return this.trials.state(orgId, subject, shared);
+    trying.end = end;
+    const d = this.deps;
+    const claudePath = d.claudePath();
+    const outcome: TrialOutcome = claudePath
+      ? await runTrial(
+          { spawn: d.spawn(orgId), broker: d.broker, serverScript: d.serverScript, nodePath: d.nodePath, tmpRoot: d.tmpRoot, hqPaths: d.hqPaths(), claudePath, ...d.trial },
+          { subject, model: d.model() || plan.body?.job_config.ccr.session_context.model || TRIAL_DEFAULT_MODEL, hq: d.org(orgId)?.hq ?? null },
+          trying.abort.signal,
+        )
+      : { status: 'failed', failure: 'commandFailed' };
+    // What ran under another account says nothing about this one.
+    if (!(await this.stillSame(account))) return another();
+    end(outcome);
+    return this.trial(orgId, planId);
+  }
+
+  /** Ends the attempts of creating that were left open. */
+  private async settle(orgId: string): Promise<Settled> {
+    const nothing: Settled = { joined: false, late: [] };
+    if (!this.creates) return nothing;
+    try {
+      return await settleCreations(this.createHost(), orgId);
+    } catch {
+      // the next opening tries again
+      return nothing;
+    }
+  }
+
+  private createHost(): CreateHost {
+    return {
+      dataDir: this.deps.dataDir,
+      now: () => this.now(),
+      wait: this.deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+      org: (o) => this.deps.org(o),
+      account: () => this.account(),
+      stillSame: (account) => this.stillSame(account),
+      context: (o) => this.context(o),
+      claimed: (o) => this.claimed(o),
+      rows: (o, context, email) => this.load(o, context, email, true).rows,
+      listing: () => this.listing,
+      settings: (id) => this.settings.get(id),
+      connectors: (o, owner) => this.connectorsNow(o, owner),
+      read: (o, id) => this.read(o, id),
+      create: (o, body, scope) => this.call(o, { action: 'create', body, scope }),
+      trialPassed: (o, subject) => this.trialPassed(o, subject),
+      orgRepo: (hq) => this.orgRepo(hq),
+      visibility: (name) => this.visibility(name),
+      unsynced: (hq) => this.unsynced(hq),
+      orgChosen: (o, name, mark, visibility) => this.orgChosen(o, name, mark, visibility),
+      switchOff: (o, id) => this.call(o, { action: 'update', id, body: { enabled: false } }),
+      record: (o, { owner, task, account, mark, stated }) => {
+        if (this.cannotAdd(o, task.id, owner)) return false;
+        const summary = summaryOf(task);
+        if (this.recordTask(o, { owner, mark, task, summary, account }, { approval: APPROVAL_CREATED, ...stated })) return false;
+        this.listing?.tasks.set(task.id, summary);
+        return true;
+      },
+    };
   }
 
   /** Approves a task of the org as it is now and brings its record up to date. */
@@ -942,6 +1723,8 @@ export class ScheduledTasks {
       return failure(read.error);
     }
     const { task, summary, account, mark } = read;
+    // The org may have been closed while the task was read.
+    if (this.deps.org(orgId)?.closed) return failure('closedOrg');
     const file = approvedFile(this.deps.dataDir, orgId);
     const previous = readApprovals(file).get(id);
     if (elsewhere(previous, mark)) return failure('changed');
@@ -955,6 +1738,8 @@ export class ScheduledTasks {
       id,
       ...(when === undefined ? {} : { when, timezone: localTimeZone() }),
       ...(connectors ? { connectors } : {}),
+      // A kept change may give it the org or take it away.
+      ...(read.knowsOrg ? { knows: 'org' as const } : record.knows === 'org' ? { knows: 'instructions' as const } : {}),
       approved: approval.approvedOn,
       approval: APPROVAL_KEPT,
       instructions: task.instructions!,
@@ -988,6 +1773,8 @@ export class ScheduledTasks {
     const started = this.now();
     const previous = this.listing;
     const tasks = new Map<string, ScheduledTaskSummary>();
+    const settings: [string, RunSettings][] = [];
+    const connections: [string, TaskConnections][] = [];
     const seen = new Set<string>();
     let unreadable = 0;
     let pages = 0;
@@ -1006,6 +1793,8 @@ export class ScheduledTasks {
       }
       pages++;
       for (const t of page.value.tasks) tasks.set(t.id, summaryOf(t));
+      settings.push(...page.value.settings);
+      connections.push(...page.value.connections);
       unreadable += page.value.unreadable;
       if (!page.value.more) break;
       const next = page.value.nextCursor;
@@ -1015,6 +1804,12 @@ export class ScheduledTasks {
       }
       seen.add(next);
       cursor = next;
+    }
+    if (epoch === this.epoch) {
+      for (const [id, run] of settings) this.settings.set(id, run);
+      // A whole list drops those of tasks no longer in it.
+      if (reason === null) for (const id of this.connections.keys()) if (!tasks.has(id)) this.connections.delete(id);
+      for (const [id, of] of connections) this.connections.set(id, of);
     }
     // Nothing was read, or a partial reading after a whole one: the earlier reading stands.
     if (pages === 0 || (reason !== null && previous?.complete)) return { listing: previous, reason };
@@ -1027,8 +1822,13 @@ export class ScheduledTasks {
   async read(orgId: string, id: string): Promise<ScheduledDetail> {
     if (!this.enabled) return { task: null, reason: 'off' };
     if (!isTaskId(id)) return { task: null, reason: 'notFound' };
+    const epoch = this.epoch;
     const r = await this.call(orgId, { action: 'get', id });
     if (!r.ok) return { task: null, reason: r.reason };
+    const run = settingsOf(r.raw, id);
+    if (run && epoch === this.epoch) this.settings.set(id, run);
+    const connected = connectionsIn(r.raw, id);
+    if (connected && epoch === this.epoch) this.connections.set(id, connected);
     const task = parseTask(r.raw, id);
     return task.ok ? { task: task.value, reason: null } : { task: null, reason: task.reason };
   }

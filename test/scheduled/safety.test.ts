@@ -14,6 +14,7 @@ import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledOwnTask } from '../../src/shared/scheduled';
 import type { ScheduleForm } from '../../src/shared/scheduled-form';
 import { HOOK } from './hook-script';
+import { allIdle, remember } from './idle';
 
 const FAKE = path.resolve(__dirname, '../fixtures/claude/fake-claude-scheduled.mjs');
 const SECRET = 'INSTRUCTION-TEXT-ONLY-IN-THE-TASK';
@@ -49,7 +50,7 @@ const recordText = (id: string) => fs.readFileSync(record(id), 'utf8');
 const done = () => readActions(actionsFile(data, 'ACME'));
 
 function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
-  return new ScheduledTasks({
+  return remember(new ScheduledTasks({
     enabled: true,
     dataDir: data,
     hqPaths: () => [hq()],
@@ -72,7 +73,7 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     timeoutMs: 15_000,
     now: () => time,
     ...over,
-  });
+  }));
 }
 /** Tasks added through the app, so that each has a record and an approval. */
 async function added(...tasks: { id: string }[]): Promise<ScheduledTasks> {
@@ -117,6 +118,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (zone === undefined) delete process.env.TZ;
   else process.env.TZ = zone;
+  await allIdle();
   await broker.stop();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -341,6 +343,29 @@ describe('the zone of a saved time', () => {
     for (const next of ['2027-03-02T07:30:00Z', '2027-03-02T06:30:00Z']) expect(compare(approval, undefined, at(next), texts, { cron: '30 7 * * *' }).matches).toBe(false);
     expect(compare(approval, undefined, at('2027-03-02T07:30:00Z'), texts, { cron: '30 7 * * *', zone: 'utc' }).matches).toBe(true);
     expect(compare(approval, undefined, at('2027-03-02T06:30:00Z'), texts, { cron: '30 7 * * *', zone: 'utc' }).matches).toBe(false);
+  });
+});
+
+describe('repositories in compare', () => {
+  const now = { id: 'a', instructionsHash: 'h' };
+  const texts = { now: null, approved: null };
+  const approval = { instructionsHash: 'h' } as never;
+
+  it('takes one given now as a change when the approval has no list', () => {
+    expect(compare(approval, undefined, { ...now, repositories: ['example/notes'] }, texts)).toEqual({ matches: false, change: { repositories: { now: ['example/notes'], approved: [] } } });
+    for (const repositories of [[], undefined]) expect(compare(approval, undefined, { ...now, repositories }, texts)).toEqual({ matches: true });
+  });
+});
+
+describe('connector addresses in compare', () => {
+  const approval = { instructionsHash: 'h', connectors: ['mail'], connectorsHash: 'a' } as never;
+  const now = { id: 'a', instructionsHash: 'h', connectors: ['mail'] };
+  const texts = { now: null, approved: null };
+
+  it('cannot compare a reading with no fingerprint against an approval with one', () => {
+    expect(compare(approval, undefined, now, texts)).toEqual({ matches: null });
+    expect(compare(approval, undefined, { ...now, connectorsHash: 'a' }, texts).matches).toBe(true);
+    expect(compare({ instructionsHash: 'h', connectors: ['mail'] } as never, undefined, now, texts).matches).toBe(true);
   });
 });
 

@@ -2,6 +2,8 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { TrialState } from './scheduled-trial';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
@@ -351,6 +353,8 @@ export interface ThreadEntry {
   detail?: string;
   /** Error entries: the same request would fail the same way (API status 400, 413 or 422), so no "Try again". Absent on older logs. */
   noRetry?: true;
+  /** A system line that stands for a message the app itself gave Claude Code: it takes a number among the messages a reply answers. */
+  appMessage?: true;
   /** Error entries: the failed turn was one Claude Code started by itself, so there is no message to send again. */
   ownTurn?: true;
   /** Error entries: this Claude Code was too old for the model. `model` as people know it, `had` the version that failed. */
@@ -866,6 +870,8 @@ export interface AboutInfo {
   hqPath: string;
   /** Whether the app has the Scheduled section (`SCHEDULED_SECTION`). */
   scheduledSection: boolean;
+  /** Whether a task can be created from the app (`SCHEDULED_CREATE`, only with the section on). */
+  scheduledCreate: boolean;
 }
 
 /** Why a department's chats run under the MCP lock, from its agent file's `tools:` line. */
@@ -1008,6 +1014,8 @@ export type AppEvent =
   | { type: 'chapters'; orgId: OrgId }
   /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
   | { type: 'scheduled'; orgId: OrgId }
+  /** The chief of staff's chat proposed a scheduled task: nothing is created until `createScheduledTask` with `card.planId`. */
+  | { type: 'scheduled-plan'; orgId: OrgId; card: ScheduledPlanCard }
   /** A reading of the org's model list ended. */
   | { type: 'models'; orgId: OrgId; models: ModelListState }
   /** The chapter backfill of the org changed (started, a chunk done, paused, done, failed): the whole progress. */
@@ -1215,6 +1223,8 @@ export interface CoaApi {
   getScheduledCounts(orgId: OrgId): Promise<Record<string, number>>;
   /** One of the org's tasks. Reads it again only when its instructions differ from the approved ones. */
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
+  /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */
+  getScheduledReports(orgId: OrgId, id: string): Promise<void>;
   /** Reads a task of the account before adding it to the org. Writes nothing. */
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
   /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */
@@ -1225,16 +1235,40 @@ export interface CoaApi {
   pauseScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** "Try again" after a change that is not saved in the org: only saves. True when saved. */
   saveScheduledTask(orgId: OrgId, input: { id: string }): Promise<boolean>;
-  /** "Run now": at most one run per call. `seenRunning`: the start of a run in progress that the user chose to run beside. */
-  runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string }): Promise<ScheduledActionResult>;
+  /**
+   * "Run now": at most one run per call. `seenRunning`: the start of a run in progress that the user chose to run beside.
+   * `onlyCheck`: the screen still says the last one is not confirmed, so nothing is sent if a reading has found it since.
+   */
+  runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult>;
   /** Turns it on again, only while it is what was approved. */
   resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** A new time with no more runs than now; `seen` is the time the user was looking at. */
   setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
   /** Turns it off and, only once read back off, takes it off the list. */
   deleteScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Turns off a task of the account that is no org's, read back; nothing of it is written. */
+  deleteOtherScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
   /** Takes an ended task off the list; asks nothing of Claude. */
   dismissScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** What a new task would be, to be shown before creating it. Creates nothing; `input` is checked again in main. */
+  planScheduledTask(orgId: OrgId, input: ScheduledPlanInput): Promise<ScheduledPlanResult>;
+  /** Creates the task of a plan shown, on the user's press: at most one request per call, and it is read back. */
+  createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
+  /** The account's connectors as a new task of `owner` may be given them, from what the app has read; starts nothing. */
+  getScheduledConnectors(orgId: OrgId, owner: string): Promise<ScheduledConnectors>;
+  /** What giving new tasks the whole org would attach; `off` while creating is switched off. */
+  getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess>;
+  /** Records the choice, only when the repository and who can read it are still what was shown. */
+  chooseScheduledOrg(orgId: OrgId, input: { repository: string; visibility: ScheduledOrgVisibility }): Promise<ScheduledOrgChoiceResult>;
+  /** Forgets a plan that will not be created. */
+  discardScheduledPlan(orgId: OrgId, planId: string): Promise<void>;
+  /** What is known of a plan's trial. Starts nothing. */
+  getScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  /** Tries the plan on this computer with reading tools only; answers when the trial has ended. */
+  tryScheduledPlan(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  stopScheduledTrial(orgId: OrgId, input: { planId: string }): Promise<TrialState>;
+  /** Forgets a late switch-off that was told (`ScheduledViewData.late`); only one with state `off`. False when nothing was removed. */
+  dismissScheduledCreation(orgId: OrgId, key: string): Promise<boolean>;
   /** Hides one problem card of "Waiting on you" that is there now. Changes nothing on Claude and nothing in the hq. */
   dismissScheduledProblem(orgId: OrgId, problem: ScheduledProblemRef): Promise<boolean>;
   /** Connectors granted per department, the forbidden ones and the servers of the hq's `.mcp.json`. Reads files only, never writes: a grant is asked of the chief of staff, who prepares a decision card. */

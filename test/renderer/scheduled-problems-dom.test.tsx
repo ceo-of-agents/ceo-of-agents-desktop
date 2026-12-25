@@ -346,13 +346,35 @@ describe('"Run again" on a failed run', () => {
     await go(again());
     // Main offers nothing more while the attempt is unresolved.
     panel([{ ...failed, action: undefined }]);
-    const sentence = 'This task may have started, but we could not confirm it. Check on Claude before you run it again. For 10 minutes, pressing again only checks.';
+    const sentence = 'This task may have started, but we could not confirm it. Choose “Check on Claude” before you run it again.';
     expect(cardOf('Task a').textContent).toContain(sentence);
     expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent)).toContain(sentence);
     expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
     expect(document.activeElement).toBe(cardOf('Task a'));
     act(() => button(cardOf('Task a'), 'Check on Claude').click());
     expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_SCHEDULED_URL);
+  });
+
+  it('has no "Run again" while the attempt is open; once it is over, the press under the message only checks', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'unconfirmed', running: false });
+    panel([failed]);
+    await go(again());
+    panel([{ ...failed, runAttempt: 'open' }]);
+    expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Dismiss']);
+    // 10 minutes on, nothing found: main offers it again, and the message is still there.
+    panel([failed]);
+    expect(cardOf('Task a').textContent).toContain('could not confirm it');
+    await go(again());
+    expect(run.mock.calls.map(([, input]) => input)).toEqual([{ id: 'a' }, { id: 'a', onlyCheck: true }]);
+  });
+
+  it('forgets "not confirmed" once a reading has found the run', async () => {
+    run.mockResolvedValue({ ok: false, reason: 'unconfirmed', running: false });
+    panel([failed]);
+    await go(again());
+    panel([{ ...failed, runAttempt: 'found' }]);
+    expect(cardOf('Task a').textContent).not.toContain('could not confirm it');
+    expect(buttons(cardOf('Task a')).map((b) => b!.split(',')[0])).toEqual([expect.stringContaining('Open the full run'), 'Run again', 'Dismiss']);
   });
 
   it('a task that could not be read before the run says it was not started', async () => {
@@ -422,7 +444,7 @@ describe('what an action from a card leaves to do', () => {
     press(button(cardOf('Task a'), 'Delete'));
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button, [role="dialog"] button')].find((b) => b.textContent === 'Delete')!;
     await act(async () => confirm.click());
-    expect(deletedCard.mock.calls).toEqual([['Task a']]);
+    expect(deletedCard.mock.calls).toEqual([[{ id: 'a', name: 'Task a' }]]);
   });
 });
 
@@ -444,3 +466,25 @@ describe('a card whose action did more than asked', () => {
   });
 });
 
+describe('a card refused for want of the choice to share the org', () => {
+  it('says so and offers it; after the choice the message goes and nothing is resumed by itself', async () => {
+    resume.mockResolvedValue({ ok: false, reason: 'orgNotChosen', running: false });
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    Object.assign((window as unknown as { coa: object }).coa, { chooseScheduledOrg, getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' }) });
+    panel([problem('b', 'paused', { action: 'resume' })]);
+    await act(async () => press(button(cardOf('Task b'), 'Resume')));
+    settle();
+    const SAID = 'You have not yet chosen to share this org with Claude.';
+    expect(cardOf('Task b').textContent).toContain(SAID);
+    expect(buttons(cardOf('Task b'))).toEqual(['Choose', 'Resume', 'Dismiss']);
+    await act(async () => press(button(cardOf('Task b'), 'Choose')));
+    const use = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find((b) => b.textContent === 'Use the whole org')!;
+    await act(async () => use.click());
+    settle();
+    expect(chooseScheduledOrg).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(cardOf('Task b').textContent).not.toContain(SAID);
+    expect(buttons(cardOf('Task b'))).toEqual(['Resume', 'Open', 'Dismiss']);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+});

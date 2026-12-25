@@ -39,7 +39,7 @@ const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
   otherOrgs: [],
   otherAccount: false,
   canAdd: true,
-  recordUnread: false,
+  recordUnread: false, late: [],
   canChange: true,
   ...patch,
 });
@@ -216,7 +216,7 @@ describe('the list', () => {
     await openSection();
     await showOthers();
     await click(button(`Assign ${NAME}`));
-    expect(button(`Assign ${NAME}`).textContent).toBe('Reading');
+    expect(button(`Reading, ${NAME}`).textContent).toBe('Reading');
     await click(button('Assign Task with no name'));
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith('o1', { id: 'o' });
@@ -466,6 +466,43 @@ describe('the add card', () => {
     expect(planText()).toContain(reason);
     await click(addButton());
     expect(add).not.toHaveBeenCalled();
+  });
+
+  const orgAccess = { state: 'ready', repository: 'example/notes', visibility: 'private', account: 'sam@example.com' };
+  const withOrg = () => {
+    const chooseScheduledOrg = vi.fn(async () => ({ ok: true }));
+    const before = (window as unknown as { coa: Record<string, unknown> }).coa;
+    (window as unknown as { coa: unknown }).coa = new Proxy(before, { get: (t, k: string) => (k === 'getScheduledOrgAccess' ? async () => orgAccess : k === 'chooseScheduledOrg' ? chooseScheduledOrg : t[k]) });
+    return chooseScheduledOrg;
+  };
+
+  it('a task that reads the org asks for the choice, and can be added once it is made', async () => {
+    await mount();
+    const chooseScheduledOrg = withOrg();
+    await assign({ kind: 'card', card: card({ orgRepo: true, orgChosen: false }) });
+    expect(addButton().getAttribute('aria-disabled')).toBe('true');
+    expect(planText()).toContain('You have not yet chosen to share this org with Claude.');
+    expect(planText()).toContain('The whole org, up to date at every run');
+    await click(button('Choose'));
+    expect(button('Use only the instructions')).toBeUndefined();
+    await click(button('Use the whole org'));
+    expect(chooseScheduledOrg).toHaveBeenCalledWith('o1', { repository: 'example/notes', visibility: 'private' });
+    expect(dialog()).toBeNull();
+    expect(planText()).not.toContain('You have not yet chosen');
+    expect(document.activeElement).toBe(plan());
+    await click(addButton());
+    expect(add).toHaveBeenCalledTimes(1);
+  });
+
+  it('a choice that no longer holds at the click is asked for again', async () => {
+    await mount();
+    withOrg();
+    await assign({ kind: 'card', card: card({ orgRepo: true, orgChosen: true }) });
+    add.mockResolvedValueOnce({ ok: false, error: 'orgNotChosen' });
+    await click(addButton());
+    expect(planText()).toContain('You have not yet chosen to share this org with Claude.');
+    expect(q('.ds-schedule-plan .ds-banner')).toBeNull();
+    expect(button('Choose')).toBeTruthy();
   });
 
   it('a task that changed is read again and shown anew, and needs a new click', async () => {

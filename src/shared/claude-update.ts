@@ -1,5 +1,6 @@
 // How the app talks about a Claude Code that is installed but not in the supported range: which side of the range it is on,
 // the plain minimum, and the command that updates it. Pure, shared by main and renderer.
+import { checkAgainVars } from './button-labels';
 import { t } from './strings';
 import type { ClaudeStatus } from './types';
 
@@ -38,12 +39,14 @@ export function claudeFit(c: Pick<ClaudeStatus, 'found' | 'version' | 'supported
   return 'tooOld';
 }
 
-/** The plain sentence for an installed Claude Code outside the supported range (no semver range). */
-export function claudeUnsupportedText(c: Pick<ClaudeStatus, 'found' | 'version' | 'supported' | 'range'>): string {
+/** The plain sentence for an installed Claude Code outside the supported range (no semver range). `checkAgain: false`: the place that shows it has no "Check again". */
+export function claudeUnsupportedText(c: Pick<ClaudeStatus, 'found' | 'version' | 'supported' | 'range'>, { checkAgain = true } = {}): string {
   const fit = claudeFit(c);
-  if (fit === 'tooNew') return t('claude.tooNew', { version: c.version ?? '?' });
-  if (fit === 'unreadable') return t('claude.unreadable');
-  return t('claude.unsupported', { version: c.version ?? '?', minimum: rangeMinimum(c.range) ?? '?' });
+  const end = checkAgain ? '' : '.noCheck';
+  const vars = { version: c.version ?? '?', minimum: rangeMinimum(c.range) ?? '?', ...checkAgainVars() };
+  if (fit === 'tooNew') return t(`claude.tooNew${end}`, vars);
+  if (fit === 'unreadable') return t(`claude.unreadable${end}`, vars);
+  return t(`claude.unsupported${end}`, vars);
 }
 
 /** What a failed turn that needs a newer Claude Code says in the log (the chat's live line is `model-update-view.ts`). */

@@ -65,6 +65,9 @@ const MAX_RAW = 200_000;
 // Control and format characters (bidirectional overrides, zero-width marks, tag characters). The two joiners stay: scripts and emoji need them.
 const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu;
 
+/** Whether a text holds a character that would not be seen. */
+export const hasHidden = (s: string): boolean => s.search(HIDDEN) !== -1;
+
 function capped(s: string, max: number): Shown {
   if (s.length <= max) return { text: s, cut: false };
   // Never end on half of a surrogate pair.

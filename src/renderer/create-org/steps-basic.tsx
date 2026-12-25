@@ -58,7 +58,7 @@ export function NameIdStep({ draft, errors, update }: StepProps) {
   const open = shown || 'org.id' in errors;
   // An id that does not pass comes with one that does, made from the name.
   const suggestion = 'org.id' in errors ? suggestOrgId(draft.id, draft.name) : '';
-  const idPreview = draft.id.trim() !== '' && !open ? t('createOrg.idPreview', { id: draft.id.trim() }) : undefined;
+  const idPreview = draft.id.trim() !== '' && !open ? t('createOrg.idPreview', { id: draft.id.trim(), advanced: t('createOrg.advanced') }) : undefined;
   return (
     <>
       <TextField k="org.name" errors={errors} value={draft.name} hint={idPreview} onChange={(v) => update((d) => renameOrg(d, v))} />

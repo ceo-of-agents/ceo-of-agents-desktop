@@ -1,7 +1,8 @@
 // What the app itself did to each task, in app data: `<dataDir>/orgs/<orgId>/scheduled-actions.json` (schema
 // `scheduled-actions/1`). No instructions and no email: a fingerprint stands for the account.
 import path from 'node:path';
-import type { RunAttempt } from './act';
+import type { RunAttemptState } from '../../shared/scheduled';
+import { attemptPending, type RunAttempt } from './act';
 import type { SavedTime } from './compare';
 import { keyedFile } from './keyed';
 import { defined, isHash, isObj, isTime, str } from './store';
@@ -37,6 +38,8 @@ export interface TaskAction {
   switchedOn?: string;
   /** "Run now" was sent and no reading has shown the run yet. */
   run?: RunAttempt;
+  /** A later reading showed the run of such an attempt: a press that only checks sends nothing. Until the next normal press. */
+  runFound?: true;
   /** The start of the newest run the app started. */
   ran?: string;
   /** When the app paused it, confirmed: failures of runs before that are settled, also once it is on again. */
@@ -85,6 +88,7 @@ function actionOf(v: unknown): TaskAction | null {
   const at = isObj(v.run) ? when(v.run.at) : undefined;
   return defined({
     run: at === undefined || !isObj(v.run) ? undefined : defined({ at, before: when(v.run.before) }),
+    runFound: v.runFound === true ? (true as const) : undefined,
     ran: when(v.ran),
     id,
     slug,
@@ -106,9 +110,12 @@ export const readActions = file.read;
 
 /** An entry that says nothing any more is removed. */
 export function putAction(path: string, id: string, action: TaskAction | undefined): boolean {
-  const says = action && (action.off || action.time || action.deletedAt || action.dismissedAt || action.switchedOn || action.run || action.ran || action.settled || action.unsaved);
+  const says = action && (action.off || action.time || action.deletedAt || action.dismissedAt || action.switchedOn || action.run || action.runFound || action.ran || action.settled || action.unsaved);
   return file.put(path, id, says ? defined(action) : undefined);
 }
+
+/** What the screens are told of the last "Run now". */
+export const runAttemptOf = (a: TaskAction | undefined, now: Date): RunAttemptState | undefined => (a?.run && attemptPending(a.run, now) ? 'open' : a?.runFound ? 'found' : undefined);
 
 /** A task that was taken off the list. */
 export const isHidden = (a: TaskAction | undefined): boolean => a?.deletedAt !== undefined || a?.dismissedAt !== undefined;

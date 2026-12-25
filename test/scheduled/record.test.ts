@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classify } from '../../src/main/hq/watch';
 import { approvedFile, putApproval, readApprovals, type Approval } from '../../src/main/scheduled/approved';
 import { freeSlug, MAX_RECORD_BYTES, orgTasksOf, readRecords, setRecordState, updateRecord, writeNewRecord, type NewRecord } from '../../src/main/scheduled/record';
-import { taskIdOfLink } from '../../src/shared/scheduled-rules';
+import { SCHEDULED_LIST_URL, taskIdOfLink, taskPage } from '../../src/shared/scheduled-rules';
 import { recordWhen } from '../../src/shared/scheduled-when';
 
 let tmp: string;
@@ -225,6 +225,11 @@ describe('links and changes on disk', () => {
       'trig_a',
     ])
       expect(taskIdOfLink(link), link).toBeNull();
+  });
+
+  it('gives a task its own page only for an id that the link gives back', () => {
+    expect(taskPage('trig_a-1')).toBe('https://claude.ai/code/routines/trig_a-1');
+    for (const id of ['a', 'trig_a/trig_b', 'trig_a?x=1', 'trig_a#y', '../trig_a', '']) expect(taskPage(id), id).toBe(SCHEDULED_LIST_URL);
   });
 
   it('watches the records', () => {

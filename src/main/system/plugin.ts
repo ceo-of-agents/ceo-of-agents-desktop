@@ -7,6 +7,7 @@ import { run, type RunResult, type Runner } from './exec';
 import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
 import { terminalName } from './terminal-name';
 import { compareVersions, newest, parseVersion } from './version';
+import { pluginErrorVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
 
 export interface PluginActionResult {
@@ -290,7 +291,8 @@ function failure(message: string, stderr: string, stdout = '', error = ''): Plug
 // such as "accept" or "-y" also appear in unrelated errors (SSH host key text, git usage).
 const CONFIRM_RE = /confirmation required|requires? confirmation|\bconfirm\b.*(?:\(y\/n\)|\[y\/n\])|pass -y|--yes\b|not a TTY|no TTY|marketplace-declared/i;
 
-export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run, scope: 'project' | 'user' = 'project'): Promise<PluginActionResult> {
+// `shownIn`: a failure names buttons, and the setup screen and the top bar do not have the same ones.
+export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run, scope: 'project' | 'user' = 'project', shownIn: 'setup' | 'topBar' = 'setup'): Promise<PluginActionResult> {
   const list = await runner(claudePath, ['plugin', 'marketplace', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
   let has = false;
   try {
@@ -301,14 +303,14 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
   }
   if (!has) {
     const add = await runner(claudePath, ['plugin', 'marketplace', 'add', PLUGIN_MARKETPLACE_SOURCE], { cwd: hqPath, timeoutMs: LONG });
-    if (add.code !== 0 || add.error) return failure(t('plugin.err.addSource'), add.stderr, add.stdout, add.error ?? '');
+    if (add.code !== 0 || add.error) return failure(t(shownIn === 'topBar' ? 'plugin.err.addSource.topBar' : 'plugin.err.addSource', pluginErrorVars(shownIn)), add.stderr, add.stdout, add.error ?? '');
   }
   const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', scope], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
     if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
       return failure(t('plugin.err.installConfirm', { terminal: terminalName() }), inst.stderr, inst.stdout, inst.error ?? '');
     }
-    return failure(t('plugin.err.install'), inst.stderr, inst.stdout, inst.error ?? '');
+    return failure(t(shownIn === 'topBar' ? 'plugin.err.install.topBar' : 'plugin.err.install', pluginErrorVars(shownIn)), inst.stderr, inst.stdout, inst.error ?? '');
   }
   return { ok: true, error: null };
 }

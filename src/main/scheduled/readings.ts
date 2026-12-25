@@ -106,11 +106,14 @@ export function observe(r: Reading, old: StoredTask | undefined, row: StoredTask
     if (row.enabled === false && action.switchedOn && r.hq !== null && setRecordState(r.hq, action.slug, { id: row.id, status: 'paused' })) delete next.switchedOn;
     if (action.run) {
       const started = startedBy(out.runs?.[0] ?? out.lastRun, action.run);
-      if (started !== undefined) next.ran = started;
+      if (started !== undefined) {
+        next.ran = started;
+        next.runFound = true;
+      }
       // Explained, or too old to be.
       if (started !== undefined || !attemptPending(action.run, r.now)) delete next.run;
     }
-    const changed = (['off', 'time', 'run', 'ran', 'settled', 'unsaved', 'switchedOn'] as const).some((k) => next[k] !== action[k]);
+    const changed = (['off', 'time', 'run', 'runFound', 'ran', 'settled', 'unsaved', 'switchedOn'] as const).some((k) => next[k] !== action[k]);
     if (changed && !r.context.keep(next) && action.time) recordSaved = false;
   }
   return { row: out, recordSaved };
