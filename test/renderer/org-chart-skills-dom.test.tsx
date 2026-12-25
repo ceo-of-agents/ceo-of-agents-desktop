@@ -18,11 +18,11 @@ const noop = () => undefined;
 
 let host: HTMLDivElement;
 let root: Root;
-let onShow: ReturnType<typeof vi.fn>;
-let onOpenRole: ReturnType<typeof vi.fn>;
-let onOpenSkill: ReturnType<typeof vi.fn>;
-let onOpenOrg: ReturnType<typeof vi.fn>;
-let reload: ReturnType<typeof vi.fn>;
+let onShow: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
+let onOpenRole: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
+let onOpenSkill: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
+let onOpenOrg: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
+let reload: ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>;
 
 /** ACME: the chief of staff has `notes`; Max `brand-review` (needs a tool) and the plugin skill `intake`; Lena `brand-review` (adapted, the original changed, needs a check). */
 const org = () =>

@@ -94,6 +94,8 @@ describe('top bar', () => {
     await render(bar(status({ state: 'failed', error: 'no network' })));
     const b = button(t('claudeUpdate.retry'))!;
     expect(description(b)).toBe(t('claudeUpdate.failedReason', { reason: 'no network' }));
+    // Reached with the keyboard: jsdom gives :focus-visible only after a key press.
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
     await act(async () => b.focus());
     await vi.waitFor(() => expect(document.getElementById(b.getAttribute('aria-describedby')!)!.hidden).toBe(false));
   });

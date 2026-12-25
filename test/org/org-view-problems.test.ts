@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await manager.shutdown();
-  fs.rmSync(root, { recursive: true, force: true });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('the problem cards of an org', () => {

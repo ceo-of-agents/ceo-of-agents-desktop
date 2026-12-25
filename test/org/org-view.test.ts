@@ -25,9 +25,9 @@ beforeEach(() => {
   fs.writeFileSync(path.join(hq, 'CLAUDE.md'), '# t\n');
   fs.writeFileSync(path.join(hq, 'org.yaml'), GOOD);
 });
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('orgYamlReadable', () => {
