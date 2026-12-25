@@ -57,7 +57,8 @@ describe('the plan card’s buttons', () => {
         card(s);
         for (const b of buttons().filter((x) => x.textContent === 'Create task')) act(() => b.click());
         expect(on.create.mock.calls.length, `${status} ${needed}`).toBe(s.canCreate ? 1 : 0);
-        expect(names().includes('Try it first'), `${status} ${needed}`).toBe(status !== 'impossible');
+        const tryName = status === 'running' && needed ? 'Trying it' : 'Try it first';
+        expect(names().includes(tryName), `${status} ${needed}`).toBe(status !== 'impossible');
       }
     }
   });
@@ -68,6 +69,12 @@ describe('the plan card’s buttons', () => {
     act(() => blocked.focus());
     expect([document.activeElement, blocked.disabled, blocked.getAttribute('aria-disabled')]).toEqual([blocked, false, 'true']);
     expect(document.getElementById(blocked.getAttribute('aria-describedby')!)?.textContent).toBe('Others use the place it writes in: choose “Try it first” first.');
+  });
+
+  it('while a needed one runs, the busy button says so in words that are drawn', () => {
+    card(state('running', true));
+    const busy = button('Trying it');
+    expect([busy.getAttribute('aria-busy'), busy.classList.contains('ds-button--loading-overlay'), names().includes('Try it first')]).toEqual(['true', false, false]);
   });
 
   it('while it runs and none is needed, creating still works', () => {

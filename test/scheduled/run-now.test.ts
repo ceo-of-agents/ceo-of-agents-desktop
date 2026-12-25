@@ -86,8 +86,8 @@ async function added(first: object = task()): Promise<ScheduledTasks> {
 }
 const run = (service: ScheduledTasks, seenRunning?: string) => service.run('ACME', { id: 'a', ...(seenRunning === undefined ? {} : { seenRunning }) });
 const row = (service: ScheduledTasks) => service.stored('ACME').own[0];
-/** A short process time: the fake never answers. */
-const quick = (over: Partial<ScheduledDeps> = {}) => make({ timeoutMs: 1_500, ...over });
+/** A short process time, for a fake that never answers; it also covers the start of every process and the readings. */
+const quick = (over: Partial<ScheduledDeps> = {}) => make({ timeoutMs: 4_000, ...over });
 
 // Every change starts several processes (the fake and the hook): slow on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -148,7 +148,7 @@ describe('rule 1: the exact call', () => {
 describe('an old attempt that a reading explains', () => {
   it('answers started and sends nothing; the press after it may send', async () => {
     await added();
-    const service = quick();
+    const service = make();
     on({ run: { silent: true } });
     putAction(actionsFile(data, 'ACME'), 'a', { ...ATTEMPT, run: { at: time.toISOString() } });
     later(RUN_PENDING_MS + 60_000);
