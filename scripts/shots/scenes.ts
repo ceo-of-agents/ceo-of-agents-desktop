@@ -3237,7 +3237,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { id: 'o2', name: 'Summary of open messages', cron: '0 17 * * *', enabled: true, nextRun: at(10, 17), lastRun: run(9, 17) },
     { id: 'o3', name: 'Weekly review', kind: 'built_in', cron: '0 18 * * 5', enabled: true, nextRun: at(12, 18), lastRun: run(5, 18) },
   ];
-  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch });
+  const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({ account: 'sam@example.com', own: ownTasks, others, readAt: read, reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false }, ...patch });
   const italian = [
     own('a', 'Riepilogo settimanale delle decisioni prese nel canale della direzione, con le questioni ancora aperte', { owner: 'cos', cron: '0 9-21/3 * * 1-5', nextRun: at(10, 15), lastRun: run(10, 12) }),
     own('b', 'Controllo dei pagamenti in ritardo', { cron: '45 18 28 * *', nextRun: at(28, 18, 45), lastRun: run(10, 8, 'running') }),
@@ -3350,6 +3350,11 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const openAll: Step[] = [0, 1, 2].map((index) => ({ click: { selector: '.ds-run__toggle', index } }));
   reportScenes.push(detail('scheduled-report-all', allRuns, openAll, 2400));
   reportScenes.push(...reportScenes.map((x) => ({ ...x, name: `${x.name}-960`, width: 960 })));
+  // Results in the org: a run recorded there, and some that are not yet.
+  const recordedRun = view({ runs: [{ ...run(10, 8), url: sample, session: 'cse_sample', recorded: { at: at(10, 9) }, report: { word: 'done', held: report } }] });
+  reportScenes.push(detail('scheduled-report-recorded', recordedRun, openReport, 1600), scene('scheduled-not-recorded', data({ unrecorded: { count: 2, busy: false } }), [{ waitFor: '.ds-scheduled__notices .ds-banner' }]));
+  const recordedLine = entry('rec', 'system', t('scheduled.record.one'), MIN, { action: 'openScheduled' });
+  reportScenes.push({ name: 'thread-scheduled-recorded', now, state: base(cosThread({ entries: [...finishedTurn, recordedLine] }), { charts: { [ORG]: { chart, live } }, scheduled: { [ORG]: data() } }, { departments, waiting: waitingFull.slice(0, 2) }), steps: [{ waitFor: '.thread-body p button' }] });
   // "Run now": a task that can be started, then one with a run in progress, and what is said of it.
   const runnable = (facts: Partial<ScheduledOwnTask> = {}) => data({ own: [{ ...ownTasks[0], canRun: true, ...facts }, ...ownTasks.slice(1)] });
   const busyRun = { lastRun: { ...run(10, 8, 'running'), startedAt: at(10, 8) } };
@@ -3451,7 +3456,7 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const data = (patch: Partial<ScheduledViewData> = {}): ScheduledViewData => ({
     account: 'sam@example.com',
     own: [{ id: 'a', name: 'Weekly numbers', owner: 'engineering', readAt: at(10, 11, 58), cron: '0 9 * * 1', enabled: true, nextRun: at(15, 9), time: { form: { kind: 'weekly', day: 1, at: '09:00' }, blocked: null } }],
-    others: [], readAt: at(10, 11, 58), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], ...patch,
+    others: [], readAt: at(10, 11, 58), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: true, recordUnread: false, canChange: true, late: [], unrecorded: { count: 0, busy: false }, ...patch,
   });
   const what = 'Read what I paste about the open questions and write five lines:\n\n- what was decided\n- what is still waiting, and on whom\n\nLeave out anything you are not sure about.';
   const card = (patch: Partial<ScheduledPlanCard> = {}, name = 'Morning brief', text = what): ScheduledPlanCard => ({

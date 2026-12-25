@@ -346,14 +346,15 @@ export interface ThreadEntry {
   answers?: string[];
   /**
    * Error entries: a button the thread offers next to the error. `askNote`: ask the department to write its handoff note
-   * (a hand-over found none). `continue`: the context was full; renew the session and send `retry` again.
+   * (a hand-over found none). `continue`: the context was full; renew the session and send `retry` again. System lines:
+   * `openScheduled`, results were recorded in the org.
    */
-  action?: 'askNote' | 'continue';
+  action?: 'askNote' | 'continue' | 'openScheduled';
   /** Error entries: the raw technical text behind the plain words, shown only when the user opens it. Such an error never offers "Try again". */
   detail?: string;
   /** Error entries: the same request would fail the same way (API status 400, 413 or 422), so no "Try again". Absent on older logs. */
   noRetry?: true;
-  /** A system line that stands for a message the app itself gave Claude Code: it takes a number among the messages a reply answers. */
+  /** A system line that stands for a message the app itself gave Claude Code: it takes a number among the messages a reply answers. Only in chats written by app 1.3.0; read, never written. */
   appMessage?: true;
   /** Error entries: the failed turn was one Claude Code started by itself, so there is no message to send again. */
   ownTurn?: true;
@@ -1225,6 +1226,13 @@ export interface CoaApi {
   getScheduledTask(orgId: OrgId, id: string): Promise<ScheduledTaskViewResult>;
   /** Reads what a task's newest runs reported and keeps it; a `scheduled` event follows when there is something new. */
   getScheduledReports(orgId: OrgId, id: string): Promise<void>;
+  /**
+   * "Try again" on results that are not recorded in the org. Resolves when the attempt has ended: true when nothing is left;
+   * false at once when it cannot start now (the chief of staff's chat is busy).
+   */
+  recordScheduledResults(orgId: OrgId): Promise<boolean>;
+  /** Opens the task's record of the org in the system's default app. */
+  openScheduledNote(orgId: OrgId, id: string): Promise<boolean>;
   /** Reads a task of the account before adding it to the org. Writes nothing. */
   readScheduledForAdd(orgId: OrgId, source: ScheduledAddSource): Promise<ScheduledAddRead>;
   /** Records the task in the org, if it is still what `token` stands for. Changes nothing on Claude. */

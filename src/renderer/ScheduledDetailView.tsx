@@ -174,6 +174,19 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     }
   };
 
+  const openNote = async () => {
+    setError('');
+    onStatus('');
+    const opened = await api()
+      .openScheduledNote(orgId, listed.id)
+      .catch(() => false);
+    if (opened || !alive.current) return;
+    const said = t('scheduled.record.openFailed');
+    setError(said);
+    onStatus(said);
+  };
+  const noteLink: RunLink = { label: t('scheduled.record.open'), onClick: () => void openNote() };
+
   /** "Sync now", then the task is read again. A failed sync leaves the line as it was. */
   const syncing = useRef(false);
   const sync = async () => {
@@ -321,7 +334,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                     when={r.when}
                     status={{ tone: r.tone, label: r.label }}
                     externalHint={t('scheduled.opensBrowser')}
-                    run={runDetail(r, openClaude, now, locale)}
+                    run={runDetail(r, openClaude, noteLink, now, locale)}
                   />
                 )),
               }
@@ -374,18 +387,22 @@ function ProblemBanner({ problem, busy, starting, act }: { problem: ScheduledPro
 }
 
 /** What opens under a run. Every text of the run is plain text. */
-function runDetail(r: RunLine, openClaude: RunLink, now: Date, locale: string): RunDetail {
+function runDetail(r: RunLine, openClaude: RunLink, openNote: RunLink, now: Date, locale: string): RunDetail {
   if (r.note) return { kind: 'closed', note: r.note, link: openClaude };
   const full: RunLink | undefined = r.url ? { label: t('scheduled.runs.full'), href: r.url, onClick: openRun(r.url) } : undefined;
+  const said = r.recorded && (r.recorded.when ? t('scheduled.record.on', { when: r.recorded.when }) : t('scheduled.record.done'));
+  // A row that does not open has one line and one link: Claude's page of the run comes before the note.
+  const closed = (note?: string, link?: RunLink): RunDetail => ({ kind: 'closed', note: [note, said].filter(Boolean).join(' ') || undefined, link: link ?? (said ? openNote : undefined) });
   const { held } = r;
-  if (!held) return { kind: 'closed', link: full };
-  if (held.kind === 'unread') return { kind: 'closed', note: t('scheduled.report.unreadable'), link: full ?? openClaude };
-  const opened = { heading: t('scheduled.runs.reported'), links: full ? [full] : [] };
+  if (!held) return closed(undefined, full);
+  if (held.kind === 'unread') return closed(t('scheduled.report.unreadable'), full ?? openClaude);
+  const opened = { heading: t('scheduled.runs.reported'), links: full ? [full] : [], ...(said ? { recorded: { text: said, link: openNote } } : {}) };
   if (held.kind === 'report') return { ...opened, kind: 'report', summary: held.report.summary, sections: reportSections(held.report, now, locale) };
   if (!held.cut) return { ...opened, kind: 'quote', text: held.text };
-  // The line names a link, so there is always one.
+  // The line names a link, so there is always one. It and the record's line share the one quiet line.
   const link = full ?? openClaude;
-  return { ...opened, kind: 'quote', text: held.text, links: [link], recorded: { text: t('scheduled.report.cut', { link: link.label }) } };
+  const cut = t('scheduled.report.cut', { link: link.label });
+  return { ...opened, kind: 'quote', text: held.text, links: [link], recorded: said ? { text: `${cut} ${said}`, link: openNote } : { text: cut } };
 }
 
 /** The window opens nothing by itself: the address goes to main, which lets only claude.ai through. */
