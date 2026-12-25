@@ -35,9 +35,9 @@ beforeEach(() => {
   (manager as any).claudePath = 'claude'; // eslint-disable-line @typescript-eslint/no-explicit-any
   orgId = manager.registry.add(hqDir).id;
 });
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('OrgManager.getConnectors', () => {

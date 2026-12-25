@@ -56,10 +56,10 @@ beforeEach(async () => {
   await manager.refreshPrereqs(null); // finds claude, no org
   events = [];
 });
-afterEach(() => {
+afterEach(async () => {
   DEV.pluginDir = null;
   vi.restoreAllMocks();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('bundled plugin status and folder', () => {

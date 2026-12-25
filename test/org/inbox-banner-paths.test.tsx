@@ -183,7 +183,7 @@ afterEach(async () => {
   await Promise.all(orgs.splice(0).map((o) => o.stopAll()));
   act(() => view.unmount());
   host.remove();
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const bgDepartment = (id: string, agent: string, rel: string, from: string) => ({ id, agent, path: at(rel), content: body(from), gate: flag(`${id}-note`), reportGate: flag(`${id}-report`) });

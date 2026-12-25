@@ -48,7 +48,7 @@ beforeEach(() => {
   events = [];
   org = build();
 });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+afterEach(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 function build(models?: () => ReportedModel[] | null): OrgSession {
   return new OrgSession('o1', hq, path.join(root, 'data'), {

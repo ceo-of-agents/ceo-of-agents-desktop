@@ -69,7 +69,7 @@ beforeEach(() => {
     emit: () => undefined,
   });
 });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+afterEach(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 const argsOf = (threadId: string, agent: string | null): string[] =>
   (org as any).makeSession(threadId, null, agent).args; // eslint-disable-line @typescript-eslint/no-explicit-any
