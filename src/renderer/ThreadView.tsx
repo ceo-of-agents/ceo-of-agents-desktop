@@ -460,7 +460,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
       if (entry.action === 'openScheduled' && onOpenScheduled)
         return (
           <SystemLine>
-            {entry.text} <LinkButton onClick={onOpenScheduled}>{t('scheduled.record.openSection')}</LinkButton>
+            {entry.text} <LinkButton onClick={onOpenScheduled}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
           </SystemLine>
         );
       return <SystemLine>{entry.text}</SystemLine>;

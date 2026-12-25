@@ -2508,7 +2508,6 @@
   "scheduled.record.openFailed": "The note could not be opened.",
   "scheduled.record.waitingOne": "1 result is not recorded in the org yet.",
   "scheduled.record.waitingMany": "{count} results are not recorded in the org yet.",
-  "scheduled.record.openSection": "Open in Scheduled",
   "scheduled.record.itemProposes": "A scheduled run proposes:",
   "scheduled.record.itemCheck": "A scheduled run asks you to check:",
   "scheduled.record.itemProposesBare": "A scheduled run proposes something",
