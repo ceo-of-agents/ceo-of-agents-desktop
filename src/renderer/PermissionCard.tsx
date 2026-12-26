@@ -85,7 +85,10 @@ function RequestCard({ request, onOpenSettings, setup = false, last }: Permissio
       }
     };
     const chosen = await accepts(picked);
-    return { chosen, exact: picked.kind === 'exact' ? chosen : !chosen && (await accepts({ kind: 'exact', text: picked.text })) };
+    if (picked.kind === 'exact') return { chosen, exact: chosen };
+    // The error for a start points to "One exact command", which holds the whole command: not when that is refused too.
+    const exact = !chosen && (await accepts({ kind: 'exact', text: picked.text })) && (await accepts({ kind: 'exact', text: command.trim() }));
+    return { chosen, exact };
   };
 
   const onChange = (next: PermissionCardChoice | null): void => {

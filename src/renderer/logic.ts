@@ -717,10 +717,10 @@ export function settingsTarget(patch: SettingsPatch): string {
   return keys.length > 0 && keys.every((k) => k === 'autoPush' || k === 'newSessionAfterMinutes' || k === 'renewSessionAtTokens' || k === 'tips' || k === 'chartShowSkills' || k === 'timelineOpen') ? t('settings.file.app') : '.claude/settings.local.json';
 }
 
-// ---------- ignored permission rules (health popover) ----------
+// ---------- permission rules that are too broad (health popover) ----------
 
 /**
- * How many ignored rules the health popover line counts (both files; a rule written in both counts once) and how many
+ * How many too-broad rules the health popover line counts (both files; a rule written in both counts once) and how many
  * "Clean up" would remove (local file only).
  */
 export function ignoredRulesCounts(health: Pick<HealthStatus, 'droppedRules'>): { total: number; local: number; project: number } {

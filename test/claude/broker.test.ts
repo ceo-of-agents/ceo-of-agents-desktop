@@ -230,6 +230,48 @@ describe('broker + MCP server', () => {
     expect(await p).toEqual({ behavior: 'allow', updatedInput: input });
   });
 
+  describe('"Always allow" that cannot be written', () => {
+    const input = { command: 'git push origin main' };
+    const local = () => path.join(hq, '.claude', 'settings.local.json');
+    async function always(): Promise<string[]> {
+      const told: string[] = [];
+      broker.on('rule-not-saved', (...args: string[]) => told.push(...args));
+      const p = call('Bash', input);
+      const req = await nextRequest();
+      expect(broker.respond(req.requestId, 'always')).toBe(true);
+      expect(await p).toEqual({ behavior: 'allow', updatedInput: input });
+      return told;
+    }
+
+    it('invalid JSON: allowed, told with the thread only, the file untouched, the exact repeat allowed', async () => {
+      await startServer();
+      fs.mkdirSync(path.dirname(local()), { recursive: true });
+      fs.writeFileSync(local(), '{ "permissions": ');
+      expect(await always()).toEqual(['cos']);
+      expect(fs.readFileSync(local(), 'utf8')).toBe('{ "permissions": ');
+      expect(fs.readdirSync(path.dirname(local()))).toEqual(['settings.local.json']);
+      expect(await call('Bash', input)).toEqual({ behavior: 'allow', updatedInput: input });
+      expect(requests).toHaveLength(0);
+    });
+
+    it('a folder that cannot be written: allowed, told, nothing changed', async () => {
+      await startServer();
+      fs.writeFileSync(path.join(hq, '.claude'), 'a file where the folder should be');
+      expect(await always()).toEqual(['cos']);
+      expect(fs.readFileSync(path.join(hq, '.claude'), 'utf8')).toBe('a file where the folder should be');
+      expect(fs.readdirSync(hq)).toEqual(['.claude']);
+    });
+
+    it('a rule already there is not a failure', async () => {
+      await startServer();
+      fs.mkdirSync(path.dirname(local()), { recursive: true });
+      const text = '{"permissions":{"allow":["Bash(git push origin main)"]}}';
+      fs.writeFileSync(local(), text);
+      expect(await always()).toEqual([]);
+      expect(fs.readFileSync(local(), 'utf8')).toBe(text);
+    });
+  });
+
   it('handshake, allow, deny and always', async () => {
     await startServer();
     expect(await rpc('server/discover')).toMatchObject({ error: { code: -32601 } });

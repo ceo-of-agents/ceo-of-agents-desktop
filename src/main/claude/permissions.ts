@@ -280,7 +280,8 @@ export class PermissionBroker extends EventEmitter {
         try {
           addAlwaysAllowRule(p.cwd, rule);
         } catch {
-          // the exact repeat below still applies for this run
+          // The exact repeat below still applies for this run. The person is told; the error may quote the file, so it is not passed on.
+          this.emit('rule-not-saved', p.threadKey);
         }
         let list = this.approved.get(p.cwd);
         if (!list) this.approved.set(p.cwd, (list = []));

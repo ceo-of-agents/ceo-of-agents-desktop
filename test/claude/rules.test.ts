@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { anchorPathRule, filterAllowRules, hasShortNameSegment, suspectShortName, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
+import { anchorPathRule, exactRuleCanMatch, filterAllowRules, hasShortNameSegment, suspectShortName, isDenied, parseBash, readDenyRules, readHqPermissionRules, ruleFor, toRulePath, validateRule } from '../../src/main/claude/rules';
 
 const HQ = '/tmp/hq';
 const bash = (command: string) => ({ command });
@@ -544,5 +544,43 @@ describe('RemoteTrigger', () => {
   it('never gets a rule, proposed or edited', () => {
     for (const action of ['list', 'get', 'create', 'run']) expect(ruleFor('RemoteTrigger', { action }, HQ), action).toBe('');
     for (const r of ['RemoteTrigger', 'RemoteTrigger(*)', 'RemoteTrigger(action:list)', ' RemoteTrigger ']) expect(validateRule(r, 'RemoteTrigger', HQ), r).toBe(false);
+  });
+});
+
+describe('exact rules that would never match', () => {
+  const r = (c: string) => ruleFor('Bash', bash(c), HQ);
+  const never = [
+    'python3 report.py | tail -5', 'python3 report.py |& tail', 'make test | head', 'python3 -V & echo done', 'python3 server.py &',
+    'cd sub && git -c core.pager=cat log', 'cd sub; git push origin main', 'cd sub && python3 a.py && git status',
+    'cd sub && touch a', 'cd sub && mkdir d', 'cd sub && cp a b', 'cd sub && mv a b', 'cd sub && rm a', 'cd sub; rm a',
+  ];
+  const can = [
+    'rm -f a && touch b', 'cp a b && touch c', 'python3 a.py || echo no', 'python3 a.py; echo done', 'cd sub && python3 -c pass',
+    'cd sub && node x', 'cd sub && make', 'cd sub && mkdir d && touch d/f', 'touch "a|b"', "touch 'a & b'", 'python3 -c "cd x; git log | head"',
+    'rm a # b | c', 'rm a', 'git push origin main',
+  ];
+  it('tells the two apart', () => {
+    for (const c of never) expect(exactRuleCanMatch(c), c).toBe(false);
+    for (const c of can) expect(exactRuleCanMatch(c), c).toBe(true);
+  });
+  it('proposes no exact rule that would never match', () => {
+    // `touch` and `mkdir` get a prefix proposal, which this does not change.
+    const prefixed: Record<string, string> = { 'cd sub && touch a': 'Bash(touch *)', 'cd sub && mkdir d': 'Bash(mkdir *)' };
+    for (const c of never) expect(r(c), c).toBe(prefixed[c] ?? '');
+    expect(r('cd sub && python3 -c pass')).toBe('Bash(cd sub && python3 -c pass)');
+    expect(r('cp a b && touch c')).toBe('Bash(cp a b && touch c)');
+    expect(r('touch "a|b"')).toBe('Bash(touch *)');
+  });
+  it('accepts no edited exact rule that would never match', () => {
+    for (const c of never) expect(validateRule(`Bash(${c})`, 'Bash', HQ), c).toBe(false);
+    for (const c of ['rm -f a && touch b', 'cd sub && make', 'touch "a|b"']) expect(validateRule(`Bash(${c})`, 'Bash', HQ), c).toBe(true);
+  });
+  it('leaves prefix proposals, saved rules and deny matching as they are', () => {
+    expect(r('git status | head')).toBe('Bash(git status *)');
+    expect(r('cd sub && git pull -q')).toBe('Bash(git pull *)');
+    expect(validateRule('Bash(git status *)', 'Bash', HQ)).toBe(true);
+    const saved = ['Bash(make test | head)', 'Bash(cd sub && touch a)'];
+    expect(filterAllowRules(saved, HQ)).toEqual({ kept: saved, dropped: [] });
+    expect(isDenied(['Bash(rm *)'], 'Bash', bash('cd sub && rm a'), HQ)).toBe('Bash(rm *)');
   });
 });

@@ -296,6 +296,24 @@ describe('step 2', () => {
     expect(respondPermission).not.toHaveBeenCalled();
   });
 
+  it('the whole command as "One exact command" may be refused: the card says so and sends nothing', async () => {
+    show(bash('gh workflow run build.yml | tail -5'));
+    await openEdit();
+    act(() => radio('exact').click());
+    await tick();
+    expect(field().value).toBe('gh workflow run build.yml | tail -5');
+    expect(fieldError()).toBe(t('permission.error.other'));
+    await save();
+    expect(respondPermission).not.toHaveBeenCalled();
+  });
+
+  it('a start that is too wide does not point to "One exact command" when the whole command is refused there', async () => {
+    show(bash('gh workflow run build.yml | tail -5'));
+    await openEdit();
+    await type('python3');
+    expect(fieldError()).toBe(t('permission.error.other'));
+  });
+
   it('checks again on Save: a text refused by then is not sent', async () => {
     show(bash('gh workflow run build.yml'));
     await openEdit();
