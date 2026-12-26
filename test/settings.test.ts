@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveSettings, SettingsStore, userSettingsFile, type ResolveInput } from '../src/main/settings';
 import { toRulePath } from '../src/main/claude/rules';
+import { denyRead } from './helpers-unreadable';
 
 const input = (over: Partial<ResolveInput> = {}): ResolveInput => ({ hqLocal: {}, hq: {}, user: {}, autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, orgYamlModel: null, modelTiers: [], ...over });
 
@@ -234,6 +235,20 @@ describe('SettingsStore', () => {
     fs.writeFileSync(localFile(hq), '{ broken');
     expect(() => store().set('a', hq, { effort: 'low' })).toThrow();
     expect(fs.readFileSync(localFile(hq), 'utf8')).toBe('{ broken');
+  });
+
+  it('refuses to overwrite a settings.local.json that cannot be read', () => {
+    const hq = mkHq('a');
+    fs.mkdirSync(path.join(hq, '.claude'));
+    fs.writeFileSync(localFile(hq), '{"env":{"A":"1"}}');
+    const spy = denyRead(localFile(hq));
+    try {
+      expect(() => store().set('a', hq, { effort: 'low' })).toThrow(/could not be read/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(localFile(hq), 'utf8')).toBe('{"env":{"A":"1"}}');
+    expect(fs.readdirSync(path.join(hq, '.claude'))).toEqual(['settings.local.json']);
   });
 });
 
