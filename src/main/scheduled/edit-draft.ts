@@ -13,6 +13,7 @@ import type { EditFacts, PlaceKind } from './actions-store';
 import type { Approval } from './approved';
 import { compare } from './compare';
 import type { ConnectorRef } from './connectors';
+import { withdrawnOf } from './actions-store';
 import { emailOf, isOwner, markOf, normal, ownerName, scopeFor, subjectOf, tooClose } from './create';
 import { isEditBody, type EditBody } from './edit-body';
 import type { EditHost } from './edit';
@@ -84,6 +85,9 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   // Before reading: a reading would take a pending time as approved.
   if (unfinished(early.actions.get(id))) return no('taskChanged');
 
+  // Changed only after a new approval.
+  if (withdrawnOf(readRecords(first.hq).tasks.find((r) => r.id === id), early.actions.get(id)) !== undefined) return no('withdrawn');
+
   const whole = await h.readWhole(orgId, id);
   if (!(await h.stillSame(account))) return no('account');
   const { task } = whole.detail;
@@ -111,6 +115,7 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   const action = context.actions.get(id);
   if (!context.refs.has(id) || !record || !approval) return no('taskChanged');
   if (approval.account !== mark) return no('otherAccount');
+  if (withdrawnOf(record, action) !== undefined) return no('withdrawn');
   if (byClaude(task) || hasEnded(task, h.now()) || task.enabled === undefined || task.instructionsCut || unfinished(action)) return no('taskChanged');
   if (compare(approval, record, row, { now: null, approved: null }).matches !== true) return no('taskChanged');
   if (approval.textHash !== fingerprint(record.instructions) || baseOf(mark, row, approval, record) !== input.base) return no('taskChanged');

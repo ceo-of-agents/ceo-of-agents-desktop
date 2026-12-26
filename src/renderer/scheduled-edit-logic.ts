@@ -132,6 +132,7 @@ const OUTCOMES: Record<EditReason, Spec> = {
   otherAccount: card(() => t('scheduled.edit.account')),
   recordUnread: card(() => t('scheduled.edit.recordUnread'), 'approve'),
   taskChanged: gone(() => t('scheduled.edit.taskChanged'), 'open'),
+  withdrawn: gone(() => t('scheduled.edit.withdrawn'), 'open'),
   scopeChanged: card(() => t('scheduled.edit.scopeChanged', { button: again() }), 'again'),
   badOwner: card(() => t('scheduled.edit.badOwner', { button: change() })),
   past: card(() => t('scheduled.edit.past', { button: change() })),

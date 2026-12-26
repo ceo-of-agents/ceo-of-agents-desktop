@@ -826,3 +826,158 @@ describe('delete of a task of no org', () => {
     expect(tasksNow()[OUT]).toMatchObject({ enabled: false, cron_expression: '0 6 * * *' });
   });
 });
+
+describe('withdrawing an approval', () => {
+  const withdrawal = 'approval: withdrawn 2027-03-01';
+  const front = (id = 'a') => recordText(id).split('---')[1];
+  /** A withdrawn task, a day later. */
+  async function withdrawn(more: object = {}): Promise<ScheduledTasks> {
+    const service = await added(task('a', more));
+    expect(await service.withdraw('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: true, running: false });
+    days(1);
+    forget();
+    return service;
+  }
+  async function summary(service: ScheduledTasks) {
+    const read = await service.reapproval('ACME', { id: 'a' });
+    if (!read.ok) throw new Error(read.reason);
+    forget();
+    return read.card;
+  }
+
+  it('pauses the task, and only then writes paused and withdrawn, keeping the date of approval', async () => {
+    const service = await added(task('a'));
+    expect(await detail(service, 'a')).toMatchObject({ canWithdraw: true });
+    forget();
+    expect(await service.withdraw('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: true, running: false });
+    expect(calls()).toEqual([{ action: 'get', trigger_id: 'a' }, { action: 'update', trigger_id: 'a', body: { enabled: false } }, { action: 'get', trigger_id: 'a' }]);
+    expect(front()).toContain('status: paused');
+    expect(front()).toContain(withdrawal);
+    expect(front()).toContain('approved: 2027-03-01');
+    expect(readRecords(hq()).tasks[0]).toMatchObject({ withdrawn: '2027-03-01' });
+    expect(rowOf(service, 'a')).toMatchObject({ enabled: false, withdrawn: '2027-03-01' });
+    expect(rowOf(service, 'a')).not.toHaveProperty('pausedOnClaude');
+    const view = await detail(service, 'a');
+    expect(view).not.toHaveProperty('canWithdraw');
+    expect(view).not.toHaveProperty('edit');
+  });
+
+  it('only reads a task that is paused already', async () => {
+    const service = await added(task('a', { enabled: false }));
+    expect(await service.withdraw('ACME', { id: 'a' })).toMatchObject({ ok: true });
+    expect(actions()).toEqual(['get']);
+    expect(front()).toContain(withdrawal);
+  });
+
+  it('writes nothing when the task is not read back as paused', async () => {
+    const service = await added(task('a'));
+    const before = recordText('a');
+    on({ update: { fail: true } });
+    expect(await service.withdraw('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'notChanged' });
+    expect(recordText('a')).toBe(before);
+    on({ get: { failAfterUpdate: true } });
+    forget();
+    expect(await service.withdraw('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    expect(recordText('a')).toBe(before);
+    expect(rowOf(service, 'a')).not.toHaveProperty('withdrawn');
+  });
+
+  it('refuses resume, run, a new time and a change without a new approval, by the record as it is now', async () => {
+    const service = await added(task('a', { enabled: false }));
+    // Written by someone else, after the list was read.
+    fs.writeFileSync(record('a'), recordText('a').replace('approval: added in the app', withdrawal));
+    for (const result of [await service.resume('ACME', { id: 'a' }), await service.run('ACME', { id: 'a' }), await service.setTime('ACME', { id: 'a', schedule: daily('08:30'), seen: { cron: '0 6 * * *' } })]) {
+      expect(result).toMatchObject({ ok: false, reason: 'withdrawn' });
+    }
+    expect(await service.saveEdit('ACME', { id: 'a', base: 'b', name: 'N', what: 'W' })).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(await service.planEdit('ACME', { id: 'a', base: 'b', name: 'N', what: 'W' })).toMatchObject({ ok: false, reason: 'withdrawn' });
+    // Turned on outside the app: still not run.
+    change('a', { enabled: true });
+    expect(await service.run('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(calls()).toEqual([]);
+  });
+
+  it('approves again only from the summary: resumed, read back, then recorded', async () => {
+    const service = await withdrawn();
+    const card = await summary(service);
+    expect(card).toMatchObject({ mode: 'resume', owner: 'mkt', what: SECRET, instructions: SECRET, account: 'ada@example.com' });
+    expect(front()).toContain(withdrawal);
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toEqual({ ok: true, recordSaved: true, running: false });
+    expect(calls()).toEqual([{ action: 'get', trigger_id: 'a' }, { action: 'update', trigger_id: 'a', body: { enabled: true } }, { action: 'get', trigger_id: 'a' }]);
+    expect(front()).toContain('status: "on"');
+    expect(front()).toContain('approval: approved in the app');
+    expect(front()).toContain('approved: 2027-03-02');
+    expect(readApprovals(approvedFile(data, 'ACME')).get('a')).toMatchObject({ approvedOn: '2027-03-02' });
+    expect(rowOf(service, 'a')).toMatchObject({ enabled: true });
+    expect(rowOf(service, 'a')).not.toHaveProperty('withdrawn');
+  });
+
+  it('keeps the withdrawal when the task is not read back as on', async () => {
+    const service = await withdrawn();
+    const card = await summary(service);
+    const before = recordText('a');
+    on({ update: { fail: true } });
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toMatchObject({ ok: false, reason: 'notChanged' });
+    on({ get: { failAfterUpdate: true } });
+    forget();
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toMatchObject({ ok: false, reason: 'unconfirmed' });
+    expect(recordText('a')).toBe(before);
+  });
+
+  it('sends nothing when the task is not what the summary showed', async () => {
+    const service = await withdrawn();
+    const card = await summary(service);
+    fs.writeFileSync(record('a'), recordText('a').replace('reads: see the instructions', 'reads: Something else'));
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toMatchObject({ ok: false, reason: 'changedSince' });
+    change('a', said('New text'));
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toMatchObject({ ok: false, reason: 'changed' });
+    expect(actions()).not.toContain('update');
+    expect(front()).toContain(withdrawal);
+  });
+
+  it('approves a task turned on outside, and runs it through "Run now"', async () => {
+    const service = await withdrawn();
+    change('a', { enabled: true });
+    const card = await summary(service);
+    expect(card.mode).toBe('run');
+    // The fake's run starts on its own clock: the outcome is as for any "Run now".
+    expect(await service.reapprove('ACME', { id: 'a', token: card.token })).toMatchObject({ reason: 'unconfirmed' });
+    expect(actions().filter((x) => x === 'run')).toHaveLength(1);
+    expect(actions()).not.toContain('update');
+    expect(front()).toContain('approval: approved in the app');
+  });
+
+  it('keeps the withdrawal when a change made outside is kept, and turns nothing on', async () => {
+    const service = await withdrawn();
+    change('a', said('New text'));
+    await again(service);
+    forget();
+    const token = (await detail(service, 'a')).change!.token!;
+    expect(await service.keepChange('ACME', { id: 'a', token })).toEqual({ ok: true });
+    expect(front()).toContain(withdrawal);
+    expect(front()).toContain('approved: 2027-03-01');
+    expect(recordText('a')).toContain('New text');
+    expect(actions()).not.toContain('update');
+    expect(await service.resume('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'withdrawn' });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('counts as withdrawn while the record cannot be written, and saves it later', async () => {
+    const service = await added(task('a'));
+    const before = recordText('a');
+    fs.chmodSync(path.dirname(record('a')), 0o500);
+    try {
+      expect(await service.withdraw('ACME', { id: 'a' })).toEqual({ ok: true, recordSaved: false, running: false });
+      expect(recordText('a')).toBe(before);
+    } finally {
+      fs.chmodSync(path.dirname(record('a')), 0o700);
+    }
+    // After a restart, and also once it was turned on outside.
+    const restarted = make();
+    expect(rowOf(restarted, 'a')).toMatchObject({ withdrawn: '2027-03-01', notSaved: true });
+    expect(await restarted.resume('ACME', { id: 'a' })).toMatchObject({ ok: false, reason: 'withdrawn' });
+    expect(await restarted.saveTask('ACME', { id: 'a' })).toBe(true);
+    expect(front()).toContain(withdrawal);
+    expect(front()).toContain('status: paused');
+    expect(done().get('a')?.unsaved).toBeUndefined();
+  });
+});

@@ -113,6 +113,8 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   pausedOnClaude?: true;
   /** Deleted in the app, and found on again. */
   switchedOn?: true;
+  /** Its approval is withdrawn: the day (YYYY-MM-DD), or '' when the record gives none. */
+  withdrawn?: string;
   /** The time form; only for a task that was read and has a time, with the section on. */
   time?: ScheduledTimeInfo;
   /** "Run now" can be offered: a repeating task, on and as approved, in an open org. */
@@ -142,6 +144,10 @@ export type ScheduledActionError =
   /** The section is off. */
   | 'off'
   | 'closedOrg'
+  /** Its approval is withdrawn: only a new one starts it. */
+  | 'withdrawn'
+  /** A new approval: the task is not what the summary showed. */
+  | 'changedSince'
   /** Not a task of the org. */
   | 'notFound'
   /** Made by Claude itself. */
@@ -254,8 +260,34 @@ export interface ScheduledChange {
   tools?: true;
 }
 
+/** The summary of a new approval of a withdrawn task: the task as it is now and as recorded. */
+export interface ScheduledReapprovalCard {
+  /** What `reapproveScheduledTask` takes. */
+  token: string;
+  /** What the press does besides approving: resumes it, runs it, or nothing (on already, and not one to run by hand). */
+  mode: 'resume' | 'run' | 'approve';
+  owner: string;
+  /** The text asked for, without the app's rules, and the whole instructions. */
+  what: string;
+  instructions: string;
+  /** What the record states; a value it does not know is left out. */
+  reads?: string;
+  updates?: string;
+  never?: string;
+  ifUnsure?: string;
+  knows: 'instructions' | 'org';
+  onlyMe?: true;
+  ownerRules?: ScheduledOwnerRules;
+  task: ScheduledTaskFacts & { blockedTools?: string[] };
+  account: string;
+}
+
+export type ScheduledReapproval = { ok: true; card: ScheduledReapprovalCard } | { ok: false; reason: ScheduledActionError };
+
 /** One of the org's tasks, with what was approved. */
 export interface ScheduledTaskView {
+  /** It has a record and can have its approval withdrawn. */
+  canWithdraw?: true;
   task: ScheduledOwnTask;
   runs: ScheduledRun[];
   approvedOn?: string;

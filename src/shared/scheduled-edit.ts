@@ -144,6 +144,8 @@ export interface ScheduledEditCard extends Omit<ScheduledPlanCard, 'blocked' | '
 export type ScheduledEditError =
   | 'off'
   | 'closedOrg'
+  /** Its approval is withdrawn: a new one comes first. */
+  | 'withdrawn'
   | 'account'
   | 'otherAccount'
   | 'recordUnread'

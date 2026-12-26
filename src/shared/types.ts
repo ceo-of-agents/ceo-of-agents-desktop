@@ -2,7 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PermissionDetails } from './permission-card';
-import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledReapproval, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from './scheduled-edit';
 import type { TrialState } from './scheduled-trial';
@@ -1348,6 +1348,12 @@ export interface CoaApi {
   runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult>;
   /** Turns it on again, only while it is what was approved. */
   resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Pauses the task and withdraws its approval. */
+  withdrawScheduledApproval(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** The summary of a new approval of a withdrawn task; sends nothing. */
+  getScheduledReapproval(orgId: OrgId, input: { id: string }): Promise<ScheduledReapproval>;
+  /** The press on that summary: `token` stands for what it showed. */
+  reapproveScheduledTask(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledActionResult>;
   /** A new time with no more runs than now; `seen` is the time the user was looking at. */
   setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
   /** Turns it off and, only once read back off, takes it off the list. */

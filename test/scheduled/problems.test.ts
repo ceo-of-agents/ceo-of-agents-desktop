@@ -175,3 +175,19 @@ describe('a run not found', () => {
     expect(of(both, { dismissed: hide('failed', run(8, 'failed').startedAt!) }).map((p) => p.kind)).toEqual(['missing']);
   });
 });
+
+describe('a withdrawn task', () => {
+  const record = { slug: 'a', id: 'a', owner: 'mia', status: 'paused', version: 1, instructions: 'do it', withdrawn: '2027-03-09' } as OrgRecord;
+  const paused = row({ enabled: false, pausedOutside: '2027-03-09T10:00:00Z' });
+  const on = row({ lastRun: run(9, 'failed') });
+  const records = new Map([['a', record]]);
+  const unsaved = new Map([['a', { id: 'a', slug: 'a', owner: 'mkt', account: MARK, unsaved: { withdrawn: '2027-03-09' } } as TaskAction]]);
+  it('keeps its cards, with no button that starts or runs it', () => {
+    const approvals = new Map([['a', approval]]);
+    expect(problemsOf(input([paused], { approvals }))[0]).toMatchObject({ kind: 'paused', action: 'resume' });
+    expect(problemsOf(input([on], { approvals }))[0]).toMatchObject({ kind: 'failed', action: 'run' });
+    for (const more of [{ records }, { actions: unsaved }]) {
+      for (const stored of [paused, on]) expect(problemsOf(input([stored], { approvals, ...more }))[0]).not.toHaveProperty('action');
+    }
+  });
+});

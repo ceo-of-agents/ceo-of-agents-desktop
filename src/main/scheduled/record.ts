@@ -42,6 +42,8 @@ export interface OrgRecord {
   ifUnsure?: string;
   connectors?: string[];
   approved?: string;
+  /** `approval: withdrawn YYYY-MM-DD`: the day; '' when it says withdrawn with no date. Absent: not withdrawn. */
+  withdrawn?: string;
   /** Set only when the record says the task knows the org. */
   knows?: 'org';
   version: number;
@@ -79,6 +81,14 @@ const one = (v: unknown, max = 500): string | undefined => (typeof v === 'string
 
 const statusOf = (v: unknown): RecordStatus | null => (v === true || v === 'on' ? 'on' : v === 'paused' || v === 'ended' || v === 'removed' ? v : null);
 
+/** An `approval` that starts with `withdrawn` counts as withdrawn also when its day cannot be read: the safe side. */
+function withdrawnIn(approval: unknown): string | undefined {
+  if (typeof approval !== 'string' || !approval.startsWith('withdrawn')) return undefined;
+  const day = /^withdrawn (\d{4}-\d\d-\d\d)$/.exec(approval)?.[1];
+  const at = day === undefined ? NaN : Date.parse(`${day}T00:00:00Z`);
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day!) ? day : '';
+}
+
 export function parseRecord(slug: string, text: string): OrgRecord | null {
   const parts = split(text);
   const at = parts && section(parts.body);
@@ -107,6 +117,7 @@ export function parseRecord(slug: string, text: string): OrgRecord | null {
     ifUnsure: one(data.if_unsure),
     connectors,
     approved: one(data.approved, 20),
+    withdrawn: withdrawnIn(data.approval),
     knows: data.knows === 'org' ? 'org' : undefined,
     version: Number.isSafeInteger(data.instructions_version) ? (data.instructions_version as number) : 1,
     instructions: cleanInstructions(parts.body.slice(at.from, at.to)),
@@ -204,6 +215,8 @@ export interface NewRecord {
 }
 
 const APPROVAL_ADDED = 'added in the app';
+/** `approval` of a task approved on a summary of the app. */
+export const APPROVAL_IN_APP = 'approved in the app';
 const connectorsValue = (c: string[] | undefined): string | string[] => (c === undefined ? 'not known' : c.length === 0 ? 'none' : c);
 
 /** The file name of a new record, without `.md`: from the task's name, never one that is taken (whatever its case). */
@@ -295,7 +308,9 @@ const VALUE_KEYS = [['name', 'title'], ['owner', 'owner'], ['reads', 'reads'], [
 const eolOf = (text: string): '\n' | '\r\n' => (/^[^\n]*\r\n/.test(text) ? '\r\n' : '\n');
 const withEol = (text: string, eol: string): string => text.replace(/\r?\n/g, eol);
 
-/** Puts an approved change in a record, leaving everything else as written. False when the file is not the one expected or cannot be written. */
+/**
+ * Puts an approved change in a record, leaving everything else as written. A withdrawn approval stays withdrawn: only a new
+ * approval of the whole task (`setRecordState`) takes its place. False when the file is not the one expected or cannot be written. */
 export function updateRecord(hq: string, slug: string, change: RecordChange): boolean {
   try {
     const rel = [...RECORD_DIR, `${slug}.md`];
@@ -313,8 +328,10 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     if (change.knows !== undefined) doc.set('knows', change.knows);
     const values = VALUE_KEYS.filter(([field]) => change[field] !== undefined);
     for (const [field, key] of values) doc.set(key, change[field]);
-    doc.set('approved', change.approved);
-    doc.set('approval', change.approval);
+    if (now.withdrawn === undefined) {
+      doc.set('approved', change.approved);
+      doc.set('approval', change.approval);
+    }
     const eol = eolOf(read.text);
     let body = parts.body;
     const text = change.instructions.trim();
@@ -334,8 +351,8 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
   }
 }
 
-/** What the app's own actions change in a record: its state and its time. Also of a removed one. */
-export function setRecordState(hq: string, slug: string, change: { id: string; status?: RecordStatus; when?: string; timezone?: string }): boolean {
+/** What the app's own actions change in a record: its state, its time and its approval. Also of a removed one. */
+export function setRecordState(hq: string, slug: string, change: { id: string; status?: RecordStatus; when?: string; timezone?: string; approved?: string; approval?: string }): boolean {
   try {
     const rel = [...RECORD_DIR, `${slug}.md`];
     const read = readHqText(hq, rel, MAX_RECORD_BYTES);
@@ -353,6 +370,8 @@ export function setRecordState(hq: string, slug: string, change: { id: string; s
     }
     if (change.when !== undefined) doc.set('when', change.when);
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
+    if (change.approved !== undefined) doc.set('approved', change.approved);
+    if (change.approval !== undefined) doc.set('approval', change.approval);
     const next = withEol(`---\n${doc.toString({ lineWidth: 0 })}---\n`, eolOf(read.text)) + parts.body;
     return fitsRecord(next) && writeHqText(hq, rel, next);
   } catch {
