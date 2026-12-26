@@ -391,7 +391,6 @@ export interface ResultView {
   excerpt?: string;
 }
 
-/** A result read to be shown. `version` changes with the content. `none`: nothing to show (`state` says why, `ok` for a kind not shown). */
 /** A page loaded in its isolated view, or why it is not. `blocked`: its HTML names something on the internet. */
 export type PageOpened = { state: 'ok'; id: number; version: string; blocked: boolean } | { state: Exclude<ResultState, 'ok'> | 'stopped' };
 
@@ -402,6 +401,7 @@ export interface PagePlace {
   height: number;
 }
 
+/** A result read to be shown. `version` changes with the content. `none`: nothing to show (`state` says why, `ok` for a kind not shown). */
 export type ResultContent =
   | { kind: 'document'; text: string; version: string; pictures: Array<{ src: string; dataUrl: string | null }> }
   | { kind: 'picture'; dataUrl: string; width: number; height: number; version: string }
