@@ -132,6 +132,7 @@ export function createPageView(options: PageViewOptions): PageView {
     async load() {
       await own.ready;
       if (!alive()) return;
+      stopWatchdog();
       stopWatchdog = startWatchdog(
         {
           ping: () => contents.mainFrame.executeJavaScript('1'),

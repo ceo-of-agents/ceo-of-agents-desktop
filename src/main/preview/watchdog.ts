@@ -13,13 +13,13 @@ export interface WatchdogPage {
 export interface WatchdogLimits {
   memoryCapBytes: number;
   pingMs: number;
-  /** A ping unanswered this long ends the page. */
+  /** A ping unanswered this long ends the page. Not shorter: on a busy computer a page that is only slow is silent for seconds. */
   freezeMs: number;
   /** The same while the page loads: laying out a large page keeps its thread busy for seconds. */
   loadFreezeMs: number;
 }
 
-export const WATCHDOG_DEFAULTS: WatchdogLimits = { memoryCapBytes: 1.2 * 1024 ** 3, pingMs: 1000, freezeMs: 2000, loadFreezeMs: 15_000 };
+export const WATCHDOG_DEFAULTS: WatchdogLimits = { memoryCapBytes: 1.2 * 1024 ** 3, pingMs: 1000, freezeMs: 5000, loadFreezeMs: 15_000 };
 
 const TICK_MS = 250;
 
