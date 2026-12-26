@@ -105,13 +105,14 @@ export interface SettingsStoreOptions {
   userFile?: string;
 }
 
-/** A JSON object from a file: {} when the file is missing, null when it exists but is not a valid JSON object. */
+/** A JSON object from a file: {} when the file is missing or blank, null when it cannot be read or is not a valid JSON object. */
 function readJsonStrict(file: string): JsonObject | null {
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return {};
+  } catch (e) {
+    // Any other error means there may be a file: writing would replace it even without permission on it.
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? {} : null;
   }
   if (text.trim() === '') return {};
   try {
@@ -131,6 +132,13 @@ export class SettingsStore {
 
   private orgFile(orgId: OrgId): string {
     return path.join(this.o.dataDir, 'orgs', orgId, 'settings.json');
+  }
+
+  /** Merges `patch` into the org's app file. A file that cannot be read, or does not hold a JSON object, is left as it is. */
+  private updateOrgFile(orgId: OrgId, patch: JsonObject): void {
+    const file = this.orgFile(orgId);
+    const current = readJsonStrict(file);
+    if (current) writeFileAtomic(file, JSON.stringify({ ...current, ...patch }, null, 2) + '\n');
   }
 
   /**
@@ -198,8 +206,7 @@ export class SettingsStore {
 
   dismissChapterBackfill(orgId: OrgId): void {
     if (this.chapterBackfillDismissed(orgId)) return;
-    const file = this.orgFile(orgId);
-    writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), chapterBackfillDismissed: true }, null, 2) + '\n');
+    this.updateOrgFile(orgId, { chapterBackfillDismissed: true });
   }
 
   /** Ids of the tips the user chose not to see again in this org. */
@@ -213,8 +220,7 @@ export class SettingsStore {
     if (typeof tipId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(tipId)) return;
     const current = this.tipsDismissed(orgId);
     if (current.includes(tipId)) return;
-    const file = this.orgFile(orgId);
-    writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), tipsDismissed: [...current, tipId] }, null, 2) + '\n');
+    this.updateOrgFile(orgId, { tipsDismissed: [...current, tipId] });
   }
 
   get(orgId: OrgId, hqPath: string): Settings {
@@ -248,10 +254,7 @@ export class SettingsStore {
     if (typeof patch.tips === 'boolean') appPatch.tips = patch.tips;
     if (typeof patch.chartShowSkills === 'boolean') appPatch.chartShowSkills = patch.chartShowSkills;
     if (typeof patch.timelineOpen === 'boolean') appPatch.timelineOpen = patch.timelineOpen;
-    if (Object.keys(appPatch).length > 0) {
-      const file = this.orgFile(orgId);
-      writeFileAtomic(file, JSON.stringify({ ...readJsonObject(file), ...appPatch }, null, 2) + '\n');
-    }
+    if (Object.keys(appPatch).length > 0) this.updateOrgFile(orgId, appPatch);
     const wantsMode = isMode(patch.permissionMode);
     const wantsEffort = isEffort(patch.effort);
     const wantsModel = patch.model === null || isModel(patch.model);
@@ -277,7 +280,7 @@ export class SettingsStore {
    * value (only for an org without one); its permissionMode, if not `default`, goes to the hq's settings.local.json
    * only when neither hq settings file already sets permissions.defaultMode. The old file is removed only when every
    * registered org was migrated or already had its values; it stays when there are no orgs, an org folder is missing,
-   * a settings file is not valid JSON or a write fails (the next start tries again).
+   * a settings file cannot be read or is not valid JSON, or a write fails (the next start tries again).
    */
   migrateLegacy(orgs: { id: OrgId; path: string }[]): void {
     const legacy = path.join(this.o.dataDir, 'settings.json');
