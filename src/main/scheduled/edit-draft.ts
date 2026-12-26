@@ -215,10 +215,10 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
     }
   }
   const oldFiles = oldRole === COS_ROLE ? undefined : !knowsOrg ? ('notKnown' as const) : (roleFilesOf(org.hq, org.departments, oldRole) ?? undefined);
-  const instructions = heavy ? instructionsFor(next.what, ownerName(org, role), next, scope, files ?? (notKnown ? 'notKnown' : undefined)) : (task.instructions ?? '');
+  const instructions = heavy ? instructionsFor(next.what, ownerName(org, role), next, scope, files ?? (notKnown ? 'notKnown' : undefined), single) : (task.instructions ?? '');
   // The rules the app would write for what was approved: any other text is more than the user's change.
   // Not asked of a change that cannot be sent: what would be written is not known.
-  const rulesKept = !heavy || blocked.size > 0 || (!!had && instructionsFor(oldWhat, ownerName(org, oldRole), stated, had.scope, oldFiles) === lines(text));
+  const rulesKept = !heavy || blocked.size > 0 || (!!had && instructionsFor(oldWhat, ownerName(org, oldRole), stated, had.scope, oldFiles, single) === lines(text));
   const tools = heavy && blocked.size === 0 ? lockFor(scope) : undefined;
   // Tools that differ by the connectors chosen are the choice; the task not having those of what was approved is not.
   const toolsKept = !tools || (!!had && lockHeld(task.blockedTools, lockFor(had.scope)));

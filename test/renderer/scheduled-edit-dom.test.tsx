@@ -261,6 +261,8 @@ describe('the form', () => {
     await click(primary());
     expect(dialog()).toBeNull();
     expect(theCard()).not.toBeNull();
+    for (const words of [t('scheduled.edit.rules'), t('scheduled.edit.rulesNew')]) expect(theCard()!.textContent).toContain(words);
+    expect(theCard()!.textContent).toContain('The ones you approved on');
     expect(approve).not.toHaveBeenCalled();
     later();
     // Back in the form, the button says it needs the summary now.

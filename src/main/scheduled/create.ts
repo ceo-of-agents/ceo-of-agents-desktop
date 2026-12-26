@@ -271,7 +271,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
     // A blocked plan has no environment: this request is only read for what it says, and dropped.
     environment: taken?.run?.environment ?? 'none',
     ...(taken?.run?.model === undefined ? {} : { model: taken.run.model }),
-    instructions: instructionsFor(input.what, ownerName(org, input.owner), input, scope, role),
+    instructions: instructionsFor(input.what, ownerName(org, input.owner), input, scope, role, input.schedule.kind === 'once'),
     uuid: randomUUID(),
     scope,
   });
