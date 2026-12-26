@@ -432,22 +432,38 @@ function gapMeter(): () => { maxGapMs: number; stalledMs: number } {
 const CAP = 600 * 1024 * 1024;
 const GROW = 'window.__a=[];const t=setInterval(()=>{const b=new Uint8Array(20*1024*1024).fill(1);window.__a.push(b);if(window.__a.length>=40)clearInterval(t)},50)';
 
-/** `hit`: the page is still there doing it after `ms`, with nothing having ended it. */
+/**
+ * `hit`: the page is still there doing it after `ms`, with nothing having ended it. `calls`: what the page itself counted in
+ * `window.__calls`, as last read while it answered. `refused`: the tries that reached the app and were refused by it.
+ */
 async function heavy(id: string, body: string, limits: PageViewOptions['limits'], ms: number, stillDoing: (page: Page) => Promise<boolean> | boolean) {
   const page = openPage(writePage(id, body), limits);
   const started = Date.now();
   const gaps = gapMeter();
   let goneAt = 0;
+  let calls = 0;
+  let asking = false;
+  // Not awaited: a page that no longer answers must not delay seeing that it was ended.
+  const count = async (): Promise<void> => {
+    if (asking) return;
+    asking = true;
+    calls = Math.max(calls, (await ask<number>(page, 'window.__calls||0')) ?? 0);
+    asking = false;
+  };
   try {
     void page.load().catch(() => undefined);
     while (Date.now() - started < ms && !goneAt) {
       await sleep(50);
+      void count();
       if (page.gone.length) goneAt = Date.now() - started;
       // The control has nothing to wait for once the page is seen doing it (a busy machine slows its timers).
       else if (!engine && Date.now() - started > 1500 && (await stillDoing(page))) break;
     }
     const hit = !goneAt && (await stillDoing(page));
-    return { hit, gone: page.gone[0] ?? null, afterMs: goneAt || null, ...gaps() };
+    const measured = { hit, gone: page.gone[0] ?? null, afterMs: goneAt || null, ...gaps() };
+    asking = false;
+    if (!goneAt) await count();
+    return { ...measured, calls, refused: page.blocked };
   } finally {
     gaps();
     page.close();
@@ -455,7 +471,7 @@ async function heavy(id: string, body: string, limits: PageViewOptions['limits']
 }
 
 const stuck = async (page: Page): Promise<boolean> => (await ask(page, '1')) === undefined;
-const flood = (code: string): string => `<script>setTimeout(()=>{const f=()=>{for(let i=0;i<200;i++){${code}}setTimeout(f,0)};f()},100)</script>`;
+const flood = (code: string): string => `<script>window.__calls=0;setTimeout(()=>{const f=()=>{for(let i=0;i<200;i++){${code};window.__calls++}setTimeout(f,0)};f()},100)</script>`;
 const FLOODS: Record<string, string> = {
   'flood-console': flood("console.log('x'.repeat(100))"),
   'flood-title': flood('document.title=String(Math.random())'),
@@ -470,13 +486,25 @@ async function measures() {
   const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long, stuck);
   const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long, stuck);
   const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long, (p) => memoryOf(p.contents) > CAP);
+  return { freeze, freezeOnLoad, memory, floods: await floodMeasures(), files: engine ? await fileFloods() : null };
+}
+
+/** Pages that call the same thing without end. */
+async function floodMeasures() {
   const floods: Record<string, unknown> = {};
   for (const [id, body] of Object.entries(FLOODS)) {
     // In the control only the flood of windows is needed, to show that the calls arrive.
     if (!engine && id !== 'flood-open') continue;
-    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, engine ? 3000 : long, (p) => p.events.has('window-asked') || p.blocked > 0);
+    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, engine ? 3000 : 20_000, (p) => p.events.has('window-asked') || p.blocked > 0);
   }
-  return { freeze, freezeOnLoad, memory, floods, files: engine ? await fileFloods() : null };
+  return floods;
+}
+
+/** The measures asked for by name in PAGES_ONLY. */
+async function namedMeasures(names: string[]) {
+  const floods = names.includes('floods') ? await floodMeasures() : undefined;
+  const files = engine && names.includes('flood-files') ? await fileFloods() : undefined;
+  return floods || files ? { floods, files } : null;
 }
 
 /** How much a page that only asks for its own files holds the main process, which reads them. Next to a quiet page. */
@@ -626,7 +654,7 @@ async function main(): Promise<void> {
     dohConnections,
     positives: only || lookupRun ? {} : await positives(),
     large: engine && !only && !lookupRun ? await largePage() : null,
-    measures: lookupRun ? null : !only ? await measures() : engine && only.includes('flood-files') ? { files: await fileFloods() } : null,
+    measures: lookupRun ? null : !only ? await measures() : await namedMeasures(only),
   };
   fs.writeFileSync(out, JSON.stringify(data));
   // quit, not exit: the network log is written on the way out.

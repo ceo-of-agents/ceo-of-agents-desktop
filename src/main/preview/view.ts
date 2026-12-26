@@ -16,7 +16,7 @@ export type PageKey = 'Escape' | 'F6';
 export interface PageViewOptions {
   /** The absolute path of the `.html` file. The caller has already checked that the app may show it. */
   pagePath: string;
-  /** The page ended without `close()` being called. `frozen` also covers a flood of windows. */
+  /** The page ended without `close()` being called. `frozen` also covers windows opened in a loop. */
   onGone?: (reason: PageGone) => void;
   /**
    * Something the page tried was refused by the app (for a notice). What its own policy stops inside the page, such as most
@@ -40,7 +40,7 @@ export interface PageView {
   close(): void;
 }
 
-/** A page opening windows in a loop holds the main process: this many refused ones within a second end it. */
+/** A second layer (the policy's `sandbox` already stops windows in the page): more than this many refused within a second end it. */
 const POPUPS_PER_SECOND = 5;
 
 export function createPageView(options: PageViewOptions): PageView {

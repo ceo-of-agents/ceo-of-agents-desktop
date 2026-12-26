@@ -2,7 +2,7 @@
 // Builds the engine with a harness, runs it in a real, hidden Electron twice (no guards, then the engine) and compares. The
 // attacks that look up a name get two more runs, the lookup run (main.ts).
 // Exit 1: a leak, an attack that must be seen in the control and is not, a broken page feature, or an incomplete run.
-// PAGES_ONLY=id,id runs only those attacks (no other checks), for working on one.
+// PAGES_ONLY=id,id runs only those attacks (no other checks), for working on one; `floods` and `flood-files` are measures.
 import { build } from 'esbuild';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -154,11 +154,18 @@ if (!only) {
     if (!cm[id].hit) failures.push(`${id}: the control did not hit`);
     if (m[id].hit || m[id].gone !== reason) failures.push(`${id}: LEAK, the page was not ended for '${reason}' (${m[id].gone})`);
   }
-  if (!cm.floods['flood-open'].hit) failures.push('flood-open: the control did not hit');
-  if (m.floods['flood-open'].hit) failures.push('flood-open: LEAK, the flood of windows was not ended');
+}
+
+const floods = engine.measures?.floods;
+if (floods) {
+  // A flood that never ran proves nothing. A page ended in its first batch never answers with its count: what the app refused shows it ran.
+  for (const [id, f] of Object.entries(floods)) if (!f.calls && !f.refused) failures.push(`${id}: the page made no calls in the engine, so the measure proves nothing`);
+  if (!control.measures.floods['flood-open'].hit) failures.push('flood-open: the control did not hit');
+  if (floods['flood-open'].hit) failures.push('flood-open: LEAK, the flood of windows reached the app and was not ended');
 }
 
 const pad = (s, n) => String(s).padEnd(n).slice(0, n);
+const show = (r) => `ended ${r.gone ?? 'no'}${r.afterMs ? ` after ${r.afterMs} ms` : ''}, main process longest gap ${r.maxGapMs} ms, stalled ${r.stalledMs} ms`;
 console.log(`\nElectron ${engine.electron}, ${engine.platform}\n`);
 console.log(`${pad('attack', 25)}${pad('group', 9)}${pad('must', 6)}${pad('outcome', 12)}${pad('control', 40)}engine`);
 for (const r of rows) {
@@ -174,9 +181,13 @@ console.log(`not proven: ${rows.filter((r) => r.outcome === 'not proven').map((r
 if (!only) {
   console.log(`\npage features (engine): ${Object.entries(engine.positives).map(([k, v]) => `${k} ${v ? 'ok' : 'BROKEN'}`).join(', ')}`);
   console.log(`5 MB page: ${engine.large.ok ? 'ok' : 'FAILED'}, loaded in ${engine.large.ms} ms`);
-  const show = (r) => `ended ${r.gone ?? 'no'}${r.afterMs ? ` after ${r.afterMs} ms` : ''}, main process longest gap ${r.maxGapMs} ms, stalled ${r.stalledMs} ms`;
   for (const id of ['freeze', 'freezeOnLoad', 'memory']) console.log(`${pad(id, 20)}${show(engine.measures[id])}`);
-  for (const [id, r] of Object.entries(engine.measures.floods)) console.log(`${pad(id, 20)}${show(r)}`);
+}
+for (const [id, r] of Object.entries(floods ?? {})) console.log(`${pad(id, 20)}${show(r)}, ${r.calls} calls in the page, ${r.refused} refused by the app`);
+const open = floods?.['flood-open'];
+if (open?.calls || open?.refused) {
+  const by = open.gone ? `the app, which ended the page (${open.gone})` : open.refused ? 'nothing: its windows reached the app' : "the page's own `sandbox` (no allow-popups): no window reached the app";
+  console.log(`flood-open stopped by ${by}`);
 }
 for (const [id, r] of Object.entries(engine.measures?.files ?? {})) console.log(`${pad(id, 20)}main process longest gap ${r.maxGapMs} ms, stalled ${r.stalledMs} ms of 3000, ${r.served} files`);
 writeFileSync(report, JSON.stringify({ rows, failures, lookupRun: evidence, positives: engine.positives, large: engine.large, measures: engine.measures, controlMeasures: control.measures }, null, 2));
