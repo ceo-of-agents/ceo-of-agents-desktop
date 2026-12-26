@@ -306,7 +306,8 @@ function outsideHq(arg: string, cwd?: string, platform: Platform = process.platf
   if (platform === 'win32') {
     if (arg.startsWith('~') || arg.split(/[\\/]/).includes('..')) return true;
     if (!WIN_ABS.test(arg)) return false;
-    return !cwd || insideRel(toRulePath(arg, platform), toRulePath(cwd, platform), platform) === null;
+    // With the slash the folder itself counts as inside, as with `path.relative` below.
+    return !cwd || insideRel(`${toRulePath(arg, platform)}/`, toRulePath(cwd, platform), platform) === null;
   }
   if (arg.startsWith('~') || arg.split('/').includes('..')) return true;
   if (!path.isAbsolute(arg)) return false;
@@ -347,8 +348,8 @@ const PART_SIGN = /^\s*(\|\||\|&|\||&&|;;&|;;|;&|;|&)?/;
 const FILE_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'rm']);
 
 /** A part Claude Code runs without asking: `echo`; bare `true`, `false`, `pwd`; `cd <dir>` and `ls` inside the folder. */
-function needsNoApproval([prog, ...args]: string[], cwd?: string): boolean {
-  const inside = (a: string) => !GLOB_CHARS.test(a) && !outsideHq(a, cwd);
+function needsNoApproval([prog, ...args]: string[], cwd?: string, platform: Platform = process.platform): boolean {
+  const inside = (a: string) => !GLOB_CHARS.test(a) && !outsideHq(a, cwd, platform);
   if (prog === 'echo') return true;
   if (prog === 'true' || prog === 'false' || prog === 'pwd') return args.length === 0;
   if (prog === 'cd') return args.length === 1 && !args[0].startsWith('-') && inside(args[0]);
@@ -361,7 +362,7 @@ function needsNoApproval([prog, ...args]: string[], cwd?: string): boolean {
  * than a trailing `;` or parts that need no approval.
  * In doubt it answers true, so the rule is still offered. Not for deny rules, nor for judging a rule that is already saved.
  */
-export function exactRuleCanMatch(command: string, cwd?: string): boolean {
+export function exactRuleCanMatch(command: string, cwd?: string, platform: Platform = process.platform): boolean {
   const parts = commandParts(command.trim(), 'bash')
     .map((p) => {
       const [all, sign = ''] = PART_SIGN.exec(p) ?? [''];
@@ -373,7 +374,7 @@ export function exactRuleCanMatch(command: string, cwd?: string): boolean {
   if (cd >= 0 && run.slice(cd + 1).some((w) => w[0] === 'git')) return false;
   const rest = run.filter((w) => !FILE_COMMANDS.has(w[0]));
   const semi = parts.some((p) => p.sign === ';' && p.words.length === 0);
-  return !(run.length - rest.length === 1 && (rest.length > 0 || semi) && rest.every((w) => needsNoApproval(w, cwd)));
+  return !(run.length - rest.length === 1 && (rest.length > 0 || semi) && rest.every((w) => needsNoApproval(w, cwd, platform)));
 }
 
 /** The Bash rule "Always allow" would propose, or '' when none is safe. */
@@ -547,7 +548,7 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string, plat
   if (ruleTool === 'Bash') {
     if (arg === undefined || !validBashRule(arg, cwd, platform)) return false;
     // An exact rule that would never match is not saved.
-    return /(?::| )\*$/.test(arg.trim()) || exactRuleCanMatch(arg, cwd);
+    return /(?::| )\*$/.test(arg.trim()) || exactRuleCanMatch(arg, cwd, platform);
   }
   if (ruleTool === 'Artifact') return SAFE_ARTIFACT_ACTIONS.some((a) => artifactRuleFor(a) === r);
   if (READ_TOOLS.has(ruleTool)) return false;
