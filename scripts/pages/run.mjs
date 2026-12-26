@@ -1,5 +1,6 @@
 // Hostile-page test of the isolated page engine: npm run test:pages
-// Builds the engine with a harness, runs it in a real, hidden Electron twice (no guards, then the engine) and compares.
+// Builds the engine with a harness, runs it in a real, hidden Electron twice (no guards, then the engine) and compares. The
+// attacks that look up a name get two more runs, the lookup run (main.ts).
 // Exit 1: a leak, an attack that must be seen in the control and is not, a broken page feature, or an incomplete run.
 // PAGES_ONLY=id,id runs only those attacks (no other checks), for working on one.
 import { build } from 'esbuild';
