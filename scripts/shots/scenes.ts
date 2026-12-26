@@ -13,7 +13,7 @@ import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
-  ResultView,
+  ResultContent, ResultView,
   DispatchHelper,
   HeldNoteText,
   ScheduledTrialRunState,
@@ -126,6 +126,12 @@ export interface SceneState {
   picturesLater?: Record<string, PictureView[]>;
   /** `getResults`, keyed `${threadId}|${entryId}`; set, the preview of results is on. */
   results?: Record<string, ResultView[]>;
+  /** `readResult`, keyed `${threadId}|${entryId}|${n}`; a result with no content stays loading. */
+  resultContents?: Record<string, ResultContent>;
+  /** Replaces `results` for a key when its result is watched, as it is opened. */
+  resultsOnOpen?: Record<string, ResultView[]>;
+  /** Replaces `results` for a key once its `result-changed` event is sent. */
+  resultsLater?: Record<string, ResultView[]>;
   orgs: OrgSummary[];
   activeOrgId: OrgId | null;
   views: Record<OrgId, OrgView>;

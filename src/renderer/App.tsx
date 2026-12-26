@@ -29,7 +29,10 @@ import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } fr
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
-import { useSideResize } from './side-width';
+import { usePreviewResize, useSideResize } from './side-width';
+import { ResultPanelContext } from './result-panel';
+import { ResultSide } from './ResultSide';
+import { useResultSide } from './result-side-state';
 import { shownOrgId, useHeldDepartments } from './side-departments';
 import { useTip } from './TipCard';
 import { phraseInsertion } from './tip-logic';
@@ -102,6 +105,9 @@ export function App() {
   const [timelineSlot, setTimelineSlot] = useState<HTMLElement | null>(null);
   // The side panel's chosen width, and whether the timeline takes its own room beside the chat now.
   const sideResize = useSideResize();
+  const previewResize = usePreviewResize();
+  // The title of what is open beside the chat, for the status sentence.
+  const [resultTitle, setResultTitle] = useState('');
   const [timelineDocked, setTimelineDocked] = useState(false);
   // The end of the tab strip row: the department chat's Hand over button is drawn here (ThreadView portals into it).
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null);
@@ -341,7 +347,10 @@ export function App() {
   useEffect(() => {
     void api().setWaitingFocusAvailable(focusAvailable).catch(() => undefined);
   }, [focusAvailable]);
-  const panelHidden = orgId ? panelHiddenState[orgId] ?? loadPanelHidden(localStorage, orgId) : false;
+  // A result open beside the chat has its own "hidden": the panel's saved choice comes back when it is closed.
+  const resultSide = useResultSide(orgId || null);
+  const storedHidden = orgId ? panelHiddenState[orgId] ?? loadPanelHidden(localStorage, orgId) : false;
+  const panelHidden = resultSide.open ? resultSide.open.hidden : storedHidden;
 
   // Visible tabs: the open chats and the ones handing over.
   const visibleTabs: TabInfo[] = useMemo(() => visibleTabsOf(tabs), [tabs]);
@@ -576,12 +585,15 @@ export function App() {
   };
 
   // Hide or show the whole side panel (top bar button and Cmd+Option+S); the choice is remembered per org.
+  const { toggleHidden } = resultSide;
+  const resultOpen = !!resultSide.open;
   const togglePanel = useCallback(() => {
     if (!orgId) return;
+    if (resultOpen) return toggleHidden();
     const next = !(panelHiddenState[orgId] ?? loadPanelHidden(localStorage, orgId));
     savePanelHidden(localStorage, orgId, next);
     setPanelHiddenState((h) => ({ ...h, [orgId]: next }));
-  }, [orgId, panelHiddenState]);
+  }, [orgId, panelHiddenState, resultOpen, toggleHidden]);
   const panelShortcut = useRef(togglePanel);
   panelShortcut.current = togglePanel;
   useEffect(() => {
@@ -729,7 +741,8 @@ export function App() {
       openFocus();
       return;
     }
-    if (panelHidden) togglePanel();
+    if (resultOpen) resultSide.showPanel();
+    else if (panelHidden) togglePanel();
     setRevealWaiting((n) => n + 1);
   };
 
@@ -809,6 +822,17 @@ export function App() {
       select(org.id, 'cos');
       await loadOrg(org.id);
     }
+  };
+
+  // A sentence from beside the chat goes into the composer of the chat it came from (the chief of staff's when that one is closed).
+  const askFromResult = (threadId: ThreadId, sentence: string) => {
+    if (!orgId) return;
+    const there = visibleTabs.some((x) => tabThread(x.tabId) === threadId && x.status === 'open') ? threadId : 'cos';
+    select(orgId, there);
+    const key = threadKey(orgId, there);
+    const typed = draftText.get(key);
+    draftText.set(key, typed.trim() ? `${typed}${typed.endsWith('\n') ? '' : '\n'}${sentence}` : sentence);
+    setFocusNonce((n) => n + 1);
   };
 
   const askTab = closeAsk ? visibleTabs.find((x) => x.tabId === closeAsk.tabId) : undefined;
@@ -920,7 +944,7 @@ export function App() {
         };
       }),
     ];
-    side = (
+    const usualPanel = (
       <ItemCodeContext.Provider value={itemCodes}>
       <SidePanel
         orgId={orgId}
@@ -957,6 +981,21 @@ export function App() {
         tipCount={tipCount}
       />
       </ItemCodeContext.Provider>
+    );
+    // With the preview off the slot holds the bare panel.
+    side = results ? (
+      <ResultSide
+        side={resultSide}
+        panel={usualPanel}
+        waitingCount={waitingCount}
+        cosName={cosName}
+        onAsk={askFromResult}
+        onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
+        onFocusLost={() => setFocusNonce((n) => n + 1)}
+        onTitle={setResultTitle}
+      />
+    ) : (
+      usualPanel
     );
     sideOpen = !panelHidden;
     main = (
@@ -1093,6 +1132,7 @@ export function App() {
           onTimelineDocked={setTimelineDocked}
           headSlot={headSlot}
           rightPanelOpen={!panelHidden}
+          resultShown={resultOpen}
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
           closed={!!view?.closed}
@@ -1105,6 +1145,7 @@ export function App() {
 
   return (
     <LooksContext.Provider value={looksCtx}>
+    <ResultPanelContext.Provider value={resultSide.panel}>
     <div className="app">
       <div className="window-drag" aria-hidden="true" />
       <AppShell
@@ -1139,6 +1180,13 @@ export function App() {
         sideResize={{ ...sideResize, disabled: !topBarShown }}
         side={side}
         sideOpen={sideOpen}
+        {...(results
+          ? {
+              sideKind: resultOpen && topBarShown ? ('preview' as const) : ('panel' as const),
+              previewResize: { ...previewResize, disabled: !topBarShown },
+              announcements: { preview: resultSide.open && resultTitle ? t('result.status', { title: resultTitle }) : undefined },
+            }
+          : {})}
       >
         {/* Every screen without a top bar still shows the plan usage. */}
         {!topBarShown && <UsageSlot usage={state.usage} />}
@@ -1243,6 +1291,7 @@ export function App() {
       )}
       <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
+    </ResultPanelContext.Provider>
     </LooksContext.Provider>
   );
 }

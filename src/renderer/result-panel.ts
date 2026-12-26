@@ -1,7 +1,8 @@
-// Who opens a result beside the chat. The cards and the result links call `open`; whatever shows the result provides this context.
-// Without a provider nothing opens.
+// Who opens beside the chat. The cards and the result links call `open`, a picture's tile and its name `openPicture`; whatever shows
+// them (`ResultSide.tsx`, state in `result-side-state.ts`) provides this context. Without a provider nothing opens.
 import { createContext, useContext } from 'react';
-import type { OrgId, ThreadId } from '../shared/types';
+import type { OrgId, ResultView, ThreadId } from '../shared/types';
+import type { PictureAnswer } from './picture-store';
 
 /** One result of one answer, as the main process is asked for it: never a path. */
 export interface ResultAddress {
@@ -17,12 +18,23 @@ export interface ResultOpenOptions {
   fromKeyboard: boolean;
   /** The button pressed, to give focus back to. */
   origin: HTMLElement | null;
+  /** What the card already knows, so the header is right before the file is read. `src` is the link's path, for "seen". */
+  about?: { view: ResultView; src: string; author: string };
+}
+
+/** The picture of an answer shown beside the chat: `key` is its `pictureKey`. */
+export interface PictureAddress {
+  at: PictureAnswer;
+  key: string;
 }
 
 export interface ResultPanel {
   open(address: ResultAddress, options: ResultOpenOptions): void;
   /** The result shown now, or null. */
   current: ResultAddress | null;
+  openPicture?(picture: PictureAddress, options: { fromKeyboard: boolean; origin: HTMLElement | null; author: string }): void;
+  /** The picture shown now, or null. */
+  currentPicture?: PictureAddress | null;
 }
 
 export const ResultPanelContext = createContext<ResultPanel>({ open: () => undefined, current: null });

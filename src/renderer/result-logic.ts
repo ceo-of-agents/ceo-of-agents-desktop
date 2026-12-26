@@ -22,12 +22,17 @@ export const resultMeta = (kind: ResultKind, name: string): string => t('result.
 
 export const revealLabel = (windows: boolean): string => t(windows ? 'skills.reveal.win' : 'skills.reveal.mac');
 
-/** "Last changed at 10:46", with the date when not today. */
-export function changedNote(changedAt: string, now: Date): string {
+/** "last changed at 10:46", with the date when not today, as it reads after the maker's name. */
+export function changedText(changedAt: string, now: Date): string {
   const at = new Date(changedAt);
   if (Number.isNaN(at.getTime())) return '';
   const today = at.toDateString() === now.toDateString();
-  const text = today ? t('result.updated', { time: formatTime(at) }) : t('result.updatedOn', { date: formatDayMonth(at, 'long', at.getFullYear() !== now.getFullYear()) });
+  return today ? t('result.updated', { time: formatTime(at) }) : t('result.updatedOn', { date: formatDayMonth(at, 'long', at.getFullYear() !== now.getFullYear()) });
+}
+
+/** "Last changed at 10:46", on its own. */
+export function changedNote(changedAt: string, now: Date): string {
+  const text = changedText(changedAt, now);
   return text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 

@@ -1,6 +1,7 @@
 // Scenes of the results of answers (the `result-*` shots): documents, a picture, a page, a PDF, a file that is gone, one too large, one
-// outside the org, a card's menu and "Show n more". Made up: a small shop's launch plan.
-import type { ResultView, ThreadEntry } from '../../src/shared/types';
+// outside the org, a card's menu and "Show n more"; and the `result-panel-*` shots of what opens beside the chat: a document, an answer's
+// picture with its pager and full screen, the messages, loading, a file gone while open and the Panel tab. Made up: a small shop's launch plan.
+import type { PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
 import type { Scene, SceneState, Step } from './scenes';
 import type { TimelineHelpers } from './timeline-scenes';
 
@@ -41,6 +42,74 @@ const gone: Made = { title: 'Delivery calendar', path: 'plans/deliveries.md', vi
 const huge: Made = { title: 'Photo of the street', path: 'design/street.png', view: { kind: 'picture', state: 'tooLarge', opens: 'app', size: 14 * 1024 * 1024 } };
 const outside: Made = { title: 'Old price list', path: '/tmp/old-prices.md', view: { state: 'outside', opens: 'none', size: null, changedAt: null, canOpen: undefined } };
 
+const drawing = (w: number, h: number, body: string): string =>
+  `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" font-family="sans-serif">${body}</svg>`)}`;
+const sign = (fill: string, words: string): string => drawing(640, 420, `<rect width="640" height="420" fill="${fill}"/><rect x="120" y="120" width="400" height="180" rx="16" fill="#fef3c7"/><text x="320" y="225" font-size="48" text-anchor="middle" fill="#111827">${words}</text>`);
+
+const planText = [
+  '# Launch plan for the shop',
+  '',
+  'We open on the first Saturday of March with a small range and one opening offer.',
+  '',
+  '## Before we open',
+  '',
+  '- Order the first stock by the end of January',
+  '- Print the flyer and the two signs',
+  '- Agree the opening hours with the landlord',
+  '',
+  '![The shop front](front.png)',
+  '',
+  '## The first month',
+  '',
+  '| Week | What happens | Who |',
+  '| --- | --- | --- |',
+  '| 1 | Opening offer, two evenings open late | Ada |',
+  '| 2 | First restock, ask customers what is missing | Max |',
+  '| 3 | Small ad in the local paper | Lena |',
+  '',
+  '![A map that was not found](map.png)',
+  '',
+  'The [list of suppliers](https://example.com/suppliers) is kept apart. We look at the numbers again at the end of March.',
+].join('\n');
+
+const signs: Array<{ path: string; name: string; alt: string; src: string }> = [
+  { path: 'design/sign-a.png', name: 'Green sign', alt: 'A green window sign that says Open', src: sign('#14532d', 'Open') },
+  { path: 'design/sign-b.png', name: 'Blue sign', alt: 'A blue window sign that says Open Saturday', src: sign('#1e3a8a', 'Open Saturday') },
+  { path: 'design/sign-c.png', name: 'Plum sign', alt: 'A plum window sign that says Welcome', src: sign('#581c87', 'Welcome') },
+];
+const signViews: PictureView[] = signs.map((s, i) => ({ n: i + 1, number: i + 1, src: s.path, alt: s.alt, title: s.name, name: s.name, block: true, status: 'ready', width: 640, height: 420, scalable: false, backing: null, hasFile: true }));
+
+/** What opens beside the chat. */
+function panelScenes(h: TimelineHelpers, state: (question: string, intro: string, made: Made[], patch?: Partial<SceneState>) => SceneState): Scene[] {
+  const scene = (name: string, s: SceneState, steps: Step[]): Scene => ({ name: `result-panel-${name}`, state: s, steps: [...steps, { wait: 700 }], now: '2026-01-05T15:00:00' });
+  const open: Step[] = [{ waitFor: '.ds-result-card' }, { wait: 500 }, { click: { selector: '.ds-result-card__open' } }, { waitFor: '.ds-result-preview__head' }];
+  const content: Record<string, ResultContent> = { 'cos|r|1': { kind: 'document', text: planText, version: '1', pictures: [{ src: 'front.png', dataUrl: sign('#7c2d12', 'Corner Shop') }, { src: 'map.png', dataUrl: null }] } };
+  const plans = (patch: Partial<SceneState> = {}) => state('Is the launch plan ready?', 'The plan is ready.', [plan], { resultContents: structuredClone(content), ...patch });
+  const later = (view: Partial<ResultView>) => ({ 'cos|r': views([{ ...plan, view: { ...plan.view, ...view } }]) });
+  const gone: Partial<ResultView> = { state: 'missing', opens: 'none', size: null, changedAt: null, canOpen: undefined };
+  const picturesState = (): SceneState =>
+    h.base(
+      h.cosThread({
+        entries: [
+          { id: 'q', kind: 'user', author: 'You', text: 'Can I see the signs for the window?', time: '2026-01-05T10:47:00' },
+          { id: 'r', kind: 'assistant', author: 'Ada', text: `Three signs to choose from.\n\n${signs.map((s) => `![${s.alt}](${s.path} "${s.name}")`).join('\n\n')}`, time: '2026-01-05T10:47:00', pictures: true },
+        ],
+      }),
+      { settings: { ...h.settings }, results: {}, pictures: { 'cos|r': signViews }, pictureData: Object.fromEntries(signs.map((s, i) => [`r|${i + 1}`, s.src])) },
+    );
+  const openSign: Step[] = [{ waitFor: '.ds-picture__stage' }, { wait: 500 }, { click: { selector: 'button.ds-picture__stage', index: 1 } }, { waitFor: '.result-picture img' }];
+  return [
+    scene('document', plans(), open),
+    scene('picture', picturesState(), openSign),
+    scene('picture-full', picturesState(), [...openSign, { wait: 400 }, { click: { selector: '.ds-result-preview__actions button[aria-label="Enlarge"]' } }, { waitFor: '.ds-lightbox' }]),
+    scene('missing', plans({ resultsOnOpen: later(gone) }), [...open, { waitFor: '.ds-result-preview .ds-empty' }]),
+    scene('too-large', plans({ resultsOnOpen: later({ state: 'tooLarge', opens: 'app', size: 3 * 1024 * 1024 }) }), [...open, { waitFor: '.ds-result-preview .ds-empty' }]),
+    scene('loading', plans({ resultContents: {} }), open),
+    scene('file-gone', plans({ resultsLater: later(gone) }), [...open, { waitFor: '.result-picture, .ds-result-preview__body .ds-markdown' }, { emit: { type: 'result-changed', orgId: h.org, threadId: 'cos', entryId: 'r', n: 1, state: 'missing' } }, { waitFor: '.ds-result-preview .ds-banner' }]),
+    scene('panel-tab', plans(), [...open, { wait: 300 }, { click: { selector: '.ds-result-preview__tabs [role="tab"]', text: 'Panel' } }]),
+  ];
+}
+
 export function resultScenes(h: TimelineHelpers): Scene[] {
   const at = (id: string, kind: ThreadEntry['kind'], text: string): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time: '2026-01-05T10:47:00' });
   const state = (question: string, intro: string, made: Made[], patch: Partial<SceneState> = {}): SceneState =>
@@ -63,5 +132,6 @@ export function resultScenes(h: TimelineHelpers): Scene[] {
     scene('result-outside', state('And the old prices?', 'They are in this file.', [outside])),
     scene('result-menu', state('What is ready?', 'The plan is ready.', [plan]), [{ click: { selector: '.ds-result-card__more button' } }, { waitFor: '.ds-menu__item' }]),
     scene('result-focus', state('What is ready?', 'The plan is ready.', [plan, front]), [{ focus: { selector: '.ds-result-card__open' } }]),
+    ...panelScenes(h, state),
   ];
 }

@@ -30,6 +30,8 @@ interface Options {
   /** The saved "panel open" value of the org (`timelineOpen`); undefined until the settings are known. */
   saved: boolean | undefined;
   rightPanelOpen: boolean;
+  /** The side area shows a result, which needs more room than the panel. */
+  preview?: boolean;
   /** Saves the new state (toggling). */
   persist(open: boolean): void;
 }
@@ -38,20 +40,22 @@ interface Options {
  * Whether the timeline panel is open, and in which mode. The panel is restored open at launch only when it was saved open and there is room to dock it;
  * after that the reader's choice wins, also across a mode change (resize, side panel toggled), which switches without animation.
  */
-export function useTimelinePanel({ saved, rightPanelOpen, persist }: Options): TimelinePanel {
+export function useTimelinePanel({ saved, rightPanelOpen, preview: previewShown = false, persist }: Options): TimelinePanel {
   // Only the mode is state: a resize that does not change it renders nothing.
-  const sideOpen = useRef(rightPanelOpen);
-  sideOpen.current = rightPanelOpen;
-  const [mode, setMode] = useState<TimelineMode>(() => timelineMode(window.innerWidth, rightPanelOpen));
+  const preview = previewShown && rightPanelOpen;
+  const side = useRef({ open: rightPanelOpen, preview });
+  side.current = { open: rightPanelOpen, preview };
+  const [mode, setMode] = useState<TimelineMode>(() => timelineMode(window.innerWidth, rightPanelOpen, preview));
   useEffect(() => {
-    const onResize = () => setMode(timelineMode(window.innerWidth, sideOpen.current));
+    const onResize = () => setMode(timelineMode(window.innerWidth, side.current.open, side.current.preview));
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const [seenSide, setSeenSide] = useState(rightPanelOpen);
-  if (seenSide !== rightPanelOpen) {
-    setSeenSide(rightPanelOpen);
-    setMode(timelineMode(window.innerWidth, rightPanelOpen));
+  const kind = `${rightPanelOpen}:${preview}`;
+  const [seenSide, setSeenSide] = useState(kind);
+  if (seenSide !== kind) {
+    setSeenSide(kind);
+    setMode(timelineMode(window.innerWidth, rightPanelOpen, preview));
   }
 
   const [choice, setChoice] = useState<boolean | null>(() => (saved === true && mode === 'docked' ? true : null));

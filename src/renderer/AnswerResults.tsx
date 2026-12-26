@@ -94,7 +94,7 @@ export function AnswerResults({ entryId, text, author, pictures, children }: { e
 
   const addressOf = (n: number): ResultAddress => ({ ...at, n });
   const press = (view: ResultView, action: ResultAction, how: ResultOpenOptions) => {
-    if (action === 'panel') return panel.open(addressOf(view.n), how);
+    if (action === 'panel') return panel.open(addressOf(view.n), { ...how, about: { view, src: all.find((r) => r.n === view.n)?.src ?? '', author } });
     const call = action === 'app' ? api().openResultOutside : api().revealResult;
     // Gone or changed since it was listed: ask again, so the card says so.
     void call(at.orgId, at.threadId, at.entryId, view.n).then(

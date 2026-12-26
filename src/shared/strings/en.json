@@ -835,6 +835,7 @@
   "pictures.showMore.one": "Show {n} more",
   "pictures.showMore.many": "Show {n} more",
   "pictures.save": "Save a copy…",
+  "pictures.enlarge": "Enlarge",
   "pictures.saved": "Saved as {file}",
   "pictures.saveFailed": "The picture was not saved. Try another folder.",
   "pictures.zoomIn": "Zoom in",
@@ -3095,5 +3096,14 @@
   "result.error.tooLarge": "This file is {size}, too large to show here.",
   "result.error.unreadable": "This file cannot be read.",
   "result.error.empty": "This file is empty.",
-  "result.error.outside": "This file is outside this org's folders, so the app does not open it."
+  "result.error.outside": "This file is outside this org's folders, so the app does not open it.",
+  "result.views": "Side area views",
+  "result.panelTab": "Panel",
+  "result.panelTabName": "Panel, {n} waiting on you",
+  "result.tab": "Result",
+  "result.close": "Close the result",
+  "result.metaChanged": "{by}, {changed}",
+  "result.status": "Result open: {title}",
+  "result.resize": "Result width",
+  "result.position": "{n} of {total}"
 }

@@ -13,8 +13,8 @@ export type TimelineMode = 'docked' | 'overlay';
  * system's `sideLayout`, the one that sizes the side panel: it counts the side panel at its default width, so dragging it
  * never docks or floats the timeline.
  */
-export function timelineMode(windowWidth: number, rightPanelOpen: boolean): TimelineMode {
-  return sideLayout({ bodyWidth: windowWidth - APP_RAIL_W, savedWidth: null, timelineOpen: false, sideOpen: rightPanelOpen }).timelineDocks ? 'docked' : 'overlay';
+export function timelineMode(windowWidth: number, rightPanelOpen: boolean, preview = false): TimelineMode {
+  return sideLayout({ bodyWidth: windowWidth - APP_RAIL_W, savedWidth: null, timelineOpen: false, sideOpen: rightPanelOpen, ...(preview ? { sideKind: 'preview' as const } : {}) }).timelineDocks ? 'docked' : 'overlay';
 }
 
 /** What a press on the column means. Only a date button acts: the empty part of the column does nothing (the toggle has its own handler). */
