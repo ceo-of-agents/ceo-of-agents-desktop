@@ -1,7 +1,7 @@
 // App entry. The main process is the supervisor: it owns every child process; the renderer only calls window.coa.
 // Keep this import first: it sets the data folder and catches the errors nothing else handles, before any other module runs.
 import { safetyNet } from './system/install-safety-net';
-import { app, BrowserWindow, dialog, net, Notification, powerMonitor } from 'electron';
+import { app, BrowserWindow, dialog, net, Notification, powerMonitor, protocol } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +15,8 @@ import { spawnProcess } from './system/exec';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { sweepTempFolders } from './system/temp-folders';
 import { findLatest } from './system/claude-latest';
+import { preparePagePreviews } from './preview/startup';
+import { resultPagesSupported, resultPreviewEnabled } from './config';
 import { readUpdatePolicy } from './system/claude-update-policy';
 import { ClaudeUpdater } from './system/claude-updater';
 import { bundledPlugin, initBundledPlugin } from './system/bundled-plugin';
@@ -57,6 +59,12 @@ app.on('will-quit', () => {
   safetyNet.quitting();
   ledger.killAllSync('SIGTERM');
 });
+
+// Isolated result pages (off for now): their scheme and app-wide network settings can only be set before the app is ready.
+{
+  const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
+  if (resultPreviewEnabled(packaged) && resultPagesSupported(process.platform)) preparePagePreviews({ commandLine: app.commandLine, protocol, packaged });
+}
 
 let win: BrowserWindow | null = null;
 app.on('second-instance', () => {
