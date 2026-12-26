@@ -436,6 +436,9 @@ export function registerIpc(d: IpcDeps): void {
   h('keepScheduledChange', (orgId: unknown, input: unknown) => d.orgs.keepScheduledChange(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
   h('pauseScheduledTask', (orgId: unknown, input: unknown) => d.orgs.pauseScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('resumeScheduledTask', (orgId: unknown, input: unknown) => d.orgs.resumeScheduledTask(text(orgId), { id: field(input, 'id') }));
+  h('withdrawScheduledApproval', (orgId: unknown, input: unknown) => d.orgs.withdrawScheduledApproval(text(orgId), { id: field(input, 'id') }));
+  h('getScheduledReapproval', (orgId: unknown, input: unknown) => d.orgs.getScheduledReapproval(text(orgId), { id: field(input, 'id') }));
+  h('reapproveScheduledTask', (orgId: unknown, input: unknown) => d.orgs.reapproveScheduledTask(text(orgId), { id: field(input, 'id'), token: field(input, 'token') }));
   h('saveScheduledTask', (orgId: unknown, input: unknown) => d.orgs.saveScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('runScheduledTask', (orgId: unknown, input: unknown) => {
     const seenRunning = field(input, 'seenRunning');

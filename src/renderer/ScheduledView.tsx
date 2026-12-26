@@ -5,17 +5,18 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
-import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
+import type { ScheduledAddCard, ScheduledReapprovalCard, ScheduledViewData } from '../shared/scheduled';
 import { outcomeOf, SCHEDULED_LIST_URL, taskPage } from '../shared/scheduled-rules';
 import { t, tn } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { prefersReducedMotion } from './jump-scroll';
-import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText, type TaskNotice } from './scheduled-actions';
+import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText, WithdrawTaskDialog, type TaskNotice } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { ScheduledReapprove } from './ScheduledReapprove';
 import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { useSectionCreate, type SectionCreate } from './scheduled-section';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
@@ -81,6 +82,10 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const assignBusy = useRef(false);
   /** The task whose delete is being confirmed. */
   const [deleting, setDeleting] = useState<{ id: string; name: string; running: boolean; fromRow: boolean; other?: true } | null>(null);
+  /** The task whose withdrawal is being confirmed. */
+  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
+  /** The withdrawn task whose summary for a new approval is shown in place of its detail. */
+  const [approving, setApproving] = useState<string | null>(null);
   /** The task just deleted: its banner stays until closed. */
   const [deleted, setDeleted] = useState<{ id: string; name: string; other?: true } | null>(null);
   const [editing, setEditing] = useState<(TimeTarget & { fromRow: boolean }) | null>(null);
@@ -389,6 +394,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   /** A run in progress is confirmed first, in the detail; `seen`: the start of the one the yes is for. */
   const runTask = async (task: OwnRow['task'], seen?: string) => {
     const { id, lastRun, readAt } = task;
+    // Run only through a new approval.
+    if (task.withdrawn !== undefined) return approveFor(id);
     const ask = (startedAt: string, at: string) => {
       setOpenId(id);
       setConfirming({ id, startedAt, readAt: at });
@@ -397,6 +404,28 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     if (seen === undefined && runningNow(task) && lastRun?.startedAt !== undefined && readAt !== null) return ask(lastRun.startedAt, readAt);
     const result = await actions.run(task, seen, true);
     if (result && !result.ok && result.reason === 'running' && result.inProgress?.startedAt !== undefined) ask(result.inProgress.startedAt, result.inProgress.readAt);
+  };
+  /** Resume or "Run now" of a withdrawn task: the summary of a new approval, never the action itself. */
+  const approveFor = (id: string) => {
+    setStatus('');
+    setOpenId(id);
+    setApproving(id);
+  };
+  useEffect(() => {
+    if (approving !== null && approving !== openId) setApproving(null);
+  }, [openId, approving]);
+  const approve = async (task: OwnRow['task'], card: ScheduledReapprovalCard) => {
+    const result = await actions.reapprove(task, card);
+    // The task changed: the summary stays and is made again.
+    if (!result || !alive.current || result.reason === 'changedSince') return result;
+    setApproving(null);
+    // Approved, and a run was in progress: the detail asks.
+    if (!result.ok && result.reason === 'running' && result.inProgress?.startedAt !== undefined) setConfirming({ id: task.id, startedAt: result.inProgress.startedAt, readAt: result.inProgress.readAt });
+    return result;
+  };
+  const confirmWithdraw = async () => {
+    if (!withdrawing) return;
+    if ((await actions.withdraw(withdrawing)) && alive.current) setWithdrawing(null);
   };
   // The question goes with the detail it is asked in.
   useEffect(() => {
@@ -486,6 +515,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       label: t(`scheduled.${to}`),
       disabled,
       onSelect: () => {
+        if (to === 'resume' && r.task.withdrawn !== undefined) return approveFor(r.id);
         follow(r.id);
         void asRow(r.id, () => actions[to](r.task));
       },
@@ -496,7 +526,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         ...(can.pause ? [toggle('pause')] : []),
         ...(can.resume ? [toggle('resume')] : []),
         ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => void asRow(r.id, () => editRow(r.task)) }] : []),
-        ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), disabled, onSelect: () => void asRow(r.id, () => runTask(r.task)) }] : []),
+        ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), disabled, onSelect: () => (r.task.withdrawn !== undefined ? approveFor(r.id) : void asRow(r.id, () => runTask(r.task))) }] : []),
         ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled, onSelect: () => askDelete(r.task, true) }] : []),
         openItem(),
       ],
@@ -622,6 +652,18 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         detail={
           creation.detail ? (
             creation.detail
+          ) : opened && approving === opened.id && opened.withdrawn !== undefined ? (
+            <ScheduledReapprove
+              key={opened.id}
+              orgId={orgId}
+              task={opened}
+              owner={ownerName(opened.owner)}
+              avatar={avatars[opened.owner]}
+              busy={actions.busy.has(opened.id)}
+              onApprove={(card) => approve(opened, card)}
+              onClose={() => setApproving(null)}
+              onOpenClaude={openClaude}
+            />
           ) : opened ? (
             <ScheduledDetailView
               key={opened.id}
@@ -641,7 +683,9 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               busy={actions.busy.has(opened.id)}
               notice={noticeOf(opened.id)}
               onPause={() => void actions.pause(opened)}
-              onResume={() => void actions.resume(opened)}
+              onResume={() => (opened.withdrawn !== undefined ? approveFor(opened.id) : void actions.resume(opened))}
+              onApprove={() => approveFor(opened.id)}
+              onWithdraw={() => setWithdrawing({ id: opened.id, name: nameOf(opened) })}
               onEdit={(edit, task) => editTask(task, edit, 'detail')}
               focusEdit={focusEdit === opened.id}
               onEditFocused={() => setFocusEdit(null)}
@@ -818,6 +862,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       {deleting && (
         <DeleteTaskDialog name={deleting.name} running={deleting.running} other={deleting.other} busy={actions.busy.has(deleting.id)} onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)} />
       )}
+      {withdrawing && <WithdrawTaskDialog name={withdrawing.name} busy={actions.busy.has(withdrawing.id)} onConfirm={() => void confirmWithdraw()} onCancel={() => setWithdrawing(null)} />}
       {choosing !== null && <ScheduledChooseOrg orgId={orgId} onClose={() => setChoosing(null)} onChosen={() => chosen(choosing)} />}
       {adding && (
         <ScheduledAddDialog

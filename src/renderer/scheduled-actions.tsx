@@ -1,11 +1,12 @@
-// Pause, resume, a new time, delete, "Run now" and "Remove from this list" on a task of the org: what a row and the detail offer, the
+// Pause, resume, a new time, delete, "Run now", "Remove from this list", withdrawing an approval and giving it again on a task of the org: what a row and the detail offer, the
 // one request at a time per task, and what is said of the outcome. Main decides and reads back; nothing is changed on
 // screen before that. Late answers for a closed view (the view is mounted per org) are dropped.
 import { useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { Banner, ConfirmDialog } from '@ceo-of-agents/design-system';
 import type { ScheduleForm } from '../shared/scheduled-form';
-import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledMissing, ScheduledOwnTask, ScheduledProblem, ScheduledProblemKind } from '../shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledMissing, ScheduledOwnTask, ScheduledProblem, ScheduledProblemKind, ScheduledReapprovalCard } from '../shared/scheduled';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../shared/scheduled-rules';
+import { formatDayMonth } from '../shared/format';
 import { t } from '../shared/strings';
 import type { CoaApi, OrgId } from '../shared/types';
 import { api } from './api';
@@ -30,7 +31,7 @@ export function availableFor(task: ScheduledOwnTask, canChange: boolean, now: Da
   if (byClaude(task) || task.readAt === null) return NONE;
   if (hasEnded(task, now)) return { ...NONE, remove: true };
   const paused = task.enabled === false;
-  return { pause: !paused, resume: paused && canChange && !timeIsUp(task, now), edit: task.time?.blocked === null, run: task.canRun === true, delete: true, remove: false };
+  return { pause: !paused, resume: paused && canChange && !timeIsUp(task, now), edit: task.time?.blocked === null && task.withdrawn === undefined, run: task.canRun === true, delete: true, remove: false };
 }
 
 export const runningNow = (task: ScheduledOwnTask): boolean => outcomeOf(task.lastRun?.status) === 'running';
@@ -106,7 +107,21 @@ export function saysCheck(notice: TaskNotice | undefined): boolean {
   if (notice.kind === 'unconfirmed' || notice.kind === 'deleteUnconfirmed') return true;
   return notice.kind === 'failed' && checksOnClaude(notice.text);
 }
-export const checksOnClaude = (text: string): boolean => [actionErrorText('account'), actionErrorText('writeFailed'), actionErrorText('unconfirmed'), t('scheduled.keep.refused')].includes(text);
+export const checksOnClaude = (text: string): boolean => [actionErrorText('account'), actionErrorText('writeFailed'), actionErrorText('unconfirmed'), t('scheduled.keep.refused'), t('scheduled.withdraw.unconfirmed')].includes(text);
+
+/** Why the approval was not withdrawn, and whether the task may still be running. */
+function withdrawErrorText(reason: ScheduledActionError): string {
+  // `writeFailed`: nothing was sent.
+  if (reason === 'notChanged' || reason === 'writeFailed') return t('scheduled.withdraw.stillOn');
+  return reason === 'unconfirmed' || reason === 'readFailed' || reason === 'account' ? t('scheduled.withdraw.unconfirmed') : actionErrorText(reason);
+}
+
+/** What the detail of a withdrawn task says; `on`: it is on all the same. `day` is '' when the org gives none. */
+export function withdrawnText(day: string, on: boolean, now: Date): string {
+  const [y, m, d] = day.split('-').map(Number);
+  if (!day) return t(on ? 'scheduled.withdrawn.onNoDate' : 'scheduled.withdrawn.pausedNoDate');
+  return t(on ? 'scheduled.withdrawn.on' : 'scheduled.withdrawn.paused', { date: formatDayMonth(new Date(y, m - 1, d), 'long', y !== now.getFullYear()) });
+}
 
 /** The words of a problem, on its card and in the detail. */
 export function problemTitle(kind: ScheduledProblemKind, task: { name?: string; missing?: ScheduledMissing }): string {
@@ -232,6 +247,29 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     return result;
   };
 
+  const withdraw = async (task: Named): Promise<ScheduledActionResult | null> => {
+    const { id } = task;
+    const name = nameOf(task);
+    const result = await send(id, name, () => api().withdrawScheduledApproval(orgId, { id }));
+    if (!result || alarmOf(result)) return result;
+    if (result.ok) say(result.recordSaved ? t('scheduled.withdraw.done', { name }) : t('scheduled.withdraw.notSaved'));
+    else failed(id, name, result.reason, withdrawErrorText(result.reason));
+    return result;
+  };
+
+  /** The press on the summary of a new approval. `changedSince` and `running` are left to the caller to show. */
+  const reapprove = async (task: Named, { token, mode }: Pick<ScheduledReapprovalCard, 'token' | 'mode'>): Promise<ScheduledActionResult | null> => {
+    const { id } = task;
+    const name = nameOf(task);
+    const result = await send(id, name, () => api().reapproveScheduledTask(orgId, { id, token }));
+    if (!result || alarmOf(result)) return result;
+    const run = mode === 'run';
+    if (result.ok) say(!result.recordSaved ? t('scheduled.action.notSaved') : t(run ? 'scheduled.action.runStarted' : mode === 'resume' ? 'scheduled.action.resumed' : 'scheduled.reapprove.done', { name }));
+    else if (result.reason === 'unconfirmed' || result.reason === 'notChanged') unconfirmed(id, name, run ? true : undefined);
+    else if (result.reason !== 'changedSince' && result.reason !== 'running') failed(id, name, result.reason, run && RUN_ERRORS.includes(result.reason) ? t(`scheduled.action.error.run.${result.reason}`) : actionErrorText(result.reason));
+    return result;
+  };
+
   /** `other`: a task of no org. Null: not sent, or nobody left to tell. */
   const remove = async (id: string, name: string, other?: true): Promise<ScheduledActionResult | null> => {
     const result = await send(id, name, () => api()[other ? 'deleteOtherScheduledTask' : 'deleteScheduledTask'](orgId, { id }));
@@ -298,6 +336,8 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     pause: (task: Named) => toggle(task, 'pause'),
     resume: (task: Named) => toggle(task, 'resume'),
     remove,
+    withdraw,
+    reapprove,
     save,
     dismiss,
     setTime,
@@ -384,6 +424,25 @@ export function DeleteTaskDialog({ name, running, busy, other, onConfirm, onCanc
     >
       {t(other ? 'scheduled.delete.other.body' : 'scheduled.delete.body')}
       {running ? ` ${t('scheduled.pause.running')}` : ''}
+    </ConfirmDialog>
+  );
+}
+
+/** The confirmation before an approval is withdrawn. */
+export function WithdrawTaskDialog({ name, busy, onConfirm, onCancel }: { name: string; busy: boolean; onConfirm(): void; onCancel(): void }) {
+  return (
+    <ConfirmDialog
+      open
+      variant="destructive"
+      title={t('scheduled.withdraw.title', { name })}
+      confirmLabel={busy ? t('scheduled.withdraw.busy') : t('scheduled.withdraw.confirm')}
+      cancelLabel={t('tab.closeDialog.cancel')}
+      busy={busy}
+      cancelDisabled={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      {t('scheduled.withdraw.body')}
     </ConfirmDialog>
   );
 }

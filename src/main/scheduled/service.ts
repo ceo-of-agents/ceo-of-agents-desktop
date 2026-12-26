@@ -12,7 +12,7 @@ import type {
   AddError,
   OrgTaskRef,
   ScheduledActionError,
-  ScheduledActionResult,
+  ScheduledActionResult, ScheduledReapproval,
   ScheduledAddRead,
   ScheduledAddSource,
   ScheduledDetail,
@@ -44,7 +44,7 @@ import type { Spawner } from '../system/exec';
 import type { ClaudeAccount } from '../skills/account';
 import { runRefusal } from './act';
 import * as actions from './actions';
-import { actionsFile, isHidden, putAction, readActions, runAttemptOf, type TaskAction } from './actions-store';
+import { actionsFile, isHidden, putAction, readActions, runAttemptOf, type TaskAction, withdrawnOf } from './actions-store';
 import { readDeleted, settleRecords } from './deleted';
 import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
@@ -1050,6 +1050,8 @@ export class ScheduledTasks {
     if (name !== undefined) task.name = name;
     const done = context.actions.get(ref.id);
     if (done?.switchedOn && row?.enabled !== false) task.switchedOn = true;
+    const withdrawn = withdrawnOf(record, done);
+    if (withdrawn !== undefined) task.withdrawn = withdrawn;
     if (done?.unsaved || done?.edit?.verified) task.notSaved = true;
     const attempt = runAttemptOf(done, this.now());
     if (attempt) task.runAttempt = attempt;
@@ -1224,12 +1226,14 @@ export class ScheduledTasks {
     // What a run would not see, said only of a task that reads the org; local git, no network.
     const behind = ofOrg.orgRepo && org ? { unsynced: await this.unsynced(org.hq) } : {};
     const time = shownTask.time;
-    const edit = this.creates && time && !time.blocked ? editStart({ approval: context.approvals.get(id), record, row, action: context.actions.get(id), mark, sameAccount, matches, owner: ref.owner, connectors: row ? this.knownConnectors(orgId, ref.owner, id, row) : null }) : undefined;
+    // A withdrawn task is changed only after a new approval.
+    const edit = this.creates && time && !time.blocked && shownTask.withdrawn === undefined ? editStart({ approval: context.approvals.get(id), record, row, action: context.actions.get(id), mark, sameAccount, matches, owner: ref.owner, connectors: row ? this.knownConnectors(orgId, ref.owner, id, row) : null }) : undefined;
     return {
       ok: true,
       detail: {
         ...(problem ? { problem } : {}),
         ...(edit ? { edit } : {}),
+        ...(record && !other && shownTask.withdrawn === undefined && record.status !== 'ended' && !(row && (hasEnded(row, this.now()) || byClaude(row))) ? { canWithdraw: true as const } : {}),
         task: shownTask,
         ...ofOrg,
         ...behind,
@@ -1457,6 +1461,22 @@ export class ScheduledTasks {
 
   resume(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
     return this.act(orgId, (h) => this.keepingCard(orgId, id, () => actions.resume(h, orgId, id)));
+  }
+
+  /** Withdraws the approval: paused, and only then recorded. */
+  withdraw(orgId: string, { id }: { id: string }): Promise<ScheduledActionResult> {
+    return this.act(orgId, (h) => this.keepingCard(orgId, id, () => actions.withdraw(h, orgId, id)));
+  }
+
+  /** The summary of a new approval of a withdrawn task. Sends nothing. */
+  reapproval(orgId: string, { id }: { id: string }): Promise<ScheduledReapproval> {
+    if (!this.enabled) return Promise.resolve({ ok: false, reason: 'off' });
+    const host = this.host();
+    return this.queued(orgId, () => actions.reapproval(host, orgId, id));
+  }
+
+  reapprove(orgId: string, { id, token }: { id: string; token: string }): Promise<ScheduledActionResult> {
+    return this.act(orgId, (h) => this.keepingCard(orgId, id, () => actions.reapprove(h, orgId, id, token)));
   }
 
   setTime(orgId: string, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
@@ -1907,7 +1927,10 @@ export class ScheduledTasks {
     if (elsewhere(previous, mark)) return failure('changed');
     // Said of the same text, it still holds.
     const onlyMe = previous?.textHash === summary.textHash && previous?.onlyMe;
-    const approval = approvalOfTask(task, summary, { id, slug: record.slug, owner: ref.owner, mark, day: localDay(this.now()), onlyMe });
+    // Keeping a change of a withdrawn task is not a new approval: its date stays, and so does the withdrawal.
+    const withdrawn = withdrawnOf(record, this.context(orgId).actions.get(id)) !== undefined;
+    const day = (withdrawn ? (previous?.approvedOn ?? record.approved) : undefined) ?? localDay(this.now());
+    const approval = approvalOfTask(task, summary, { id, slug: record.slug, owner: ref.owner, mark, day, onlyMe });
     if (!putApproval(file, id, approval)) return failure('writeFailed');
     // The record's own words for the time stay unless the time is known to have changed.
     const moved = previous !== undefined && (previous.cron !== task.cron || previous.once !== task.once);

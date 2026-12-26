@@ -17,6 +17,11 @@ export interface Unsaved {
   time?: { cron?: string; once?: string };
   /** The record's words for the new time. */
   when?: string;
+  /** The day the approval was withdrawn. */
+  withdrawn?: string;
+  /** The day of a new approval, and the withdrawal it takes the place of: it never replaces a later one. */
+  approved?: string;
+  over?: string;
 }
 
 /** What a task has to say when read after a change. A fact absent is one it did not say before. */
@@ -111,17 +116,29 @@ function unsavedOf(v: unknown): Unsaved | undefined {
   const status: Unsaved['status'] = statusAt !== undefined && (v.status === 'on' || v.status === 'paused') ? v.status : undefined;
   const timeAt = when(v.timeAt);
   const time = timeAt === undefined ? undefined : timeOf(v.time);
-  const out = defined({ ...(status ? { status, statusAt } : {}), ...(time ? { time, timeAt, when: str(v.when) } : {}) });
-  return status || time ? out : undefined;
+  const withdrawn = dayOf(v.withdrawn);
+  const approved = dayOf(v.approved);
+  const approval = withdrawn ? { withdrawn } : approved && typeof v.over === 'string' ? { approved, over: v.over } : {};
+  const out = defined({ ...(status ? { status, statusAt } : {}), ...(time ? { time, timeAt, when: str(v.when) } : {}), ...approval });
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** `u` without one part; undefined when nothing is left. */
+const dayOf = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) ? v : undefined);
+
+/** `u` without one part (the approval always stays); undefined when nothing is left. */
 export function without(u: Unsaved | undefined, part: 'status' | 'time'): Unsaved | undefined {
   if (!u) return undefined;
-  const { status, statusAt, time, timeAt, when: words } = u;
-  if (part === 'status') return time ? defined({ time, timeAt, when: words }) : undefined;
-  return status ? { status, statusAt } : undefined;
+  const { status, statusAt, time, timeAt, when: words, ...approval } = u;
+  const kept = part === 'status' ? (time ? { time, timeAt, when: words } : {}) : status ? { status, statusAt } : {};
+  const out = defined({ ...kept, ...approval });
+  return Object.keys(out).length > 0 ? out : undefined;
 }
+
+/**
+ * The day the approval was withdrawn ('' when the record gives none), by the record or by what could not be saved in it yet;
+ * undefined when it was not.
+ */
+export const withdrawnOf = (record: { withdrawn?: string } | undefined, action: TaskAction | undefined): string | undefined => record?.withdrawn ?? action?.unsaved?.withdrawn;
 
 function factsOf(v: unknown): EditFacts | undefined {
   if (!isObj(v) || !isHash(v.nameHash)) return undefined;

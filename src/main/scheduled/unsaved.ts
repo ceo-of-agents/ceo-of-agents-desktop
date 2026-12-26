@@ -1,9 +1,9 @@
-// Saving in the org what Claude has confirmed: the record, and the approval of a new time. Only writes: no process, nothing
+// Saving in the org what Claude has confirmed: the record (its approval too), and the approval of a new time. Only writes: no process, nothing
 // repeated on Claude. A reading that no longer shows that state or time drops it first (`readings.ts`).
 import { localTimeZone } from '../../shared/format';
 import { approvedFile, putApproval } from './approved';
 import type { Context } from './readings';
-import { setRecordState } from './record';
+import { APPROVAL_IN_APP, readRecords, setRecordState } from './record';
 
 /** True when nothing of the task is left to save. */
 export function saveUnsaved(dataDir: string, orgId: string, hq: string | null, context: Context, id: string): boolean {
@@ -24,7 +24,11 @@ export function saveUnsaved(dataDir: string, orgId: string, hq: string | null, c
   }
   if (ok) {
     const time = unsaved.when === undefined ? {} : { when: unsaved.when, timezone: localTimeZone() };
-    ok = setRecordState(hq!, action.slug, { id, ...(unsaved.status ? { status: unsaved.status } : {}), ...time });
+    const { withdrawn, approved, over } = unsaved;
+    // A new approval never takes the place of a withdrawal made after it.
+    const now = approved ? readRecords(hq!).tasks.find((t) => t.id === id)?.withdrawn : undefined;
+    const approval = withdrawn ? { approval: `withdrawn ${withdrawn}` } : approved && (now === undefined || now === over) ? { approved, approval: APPROVAL_IN_APP } : {};
+    ok = setRecordState(hq!, action.slug, { id, ...(unsaved.status ? { status: unsaved.status } : {}), ...time, ...approval });
   }
   if (ok) {
     const { unsaved: _saved, time, ...rest } = action;

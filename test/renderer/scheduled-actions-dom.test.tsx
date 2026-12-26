@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
 import { useScheduledCreate } from '../../src/renderer/scheduled-create';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
-import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledReapproval, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,6 +56,9 @@ const getScheduledStored = vi.fn(async () => data());
 type Run = (orgId: string, input: { id: string; seenRunning?: string }) => Promise<ScheduledActionResult>;
 const runScheduledTask = vi.fn<Run>();
 const openExternal = vi.fn(async (_url: string) => undefined);
+const withdrawScheduledApproval = vi.fn<One>();
+const reapproveScheduledTask = vi.fn<(orgId: string, input: { id: string; token: string }) => Promise<ScheduledActionResult>>();
+const getScheduledReapproval = vi.fn<(orgId: string, input: { id: string }) => Promise<ScheduledReapproval>>();
 
 let host: HTMLDivElement;
 let root: Root;
@@ -139,6 +142,9 @@ beforeEach(() => {
     setScheduledTime,
     runScheduledTask,
     openExternal,
+    withdrawScheduledApproval,
+    reapproveScheduledTask,
+    getScheduledReapproval,
     onEvent: () => () => undefined,
   };
   host = document.createElement('div');
@@ -1227,5 +1233,95 @@ describe('the tasks of no org', () => {
     await click(inDialog('Delete'));
     await click(all('.ds-banner button').find((b) => b.textContent === 'Remove it from Claude')!);
     expect(openExternal).toHaveBeenCalledWith(url);
+  });
+});
+
+describe('a withdrawn approval', () => {
+  const gone = { ...off, withdrawn: '2027-03-09' } as const;
+  const summary = (mode: 'resume' | 'run' = 'resume', token = 't1'): ScheduledReapproval => ({
+    ok: true,
+    card: { token, mode, owner: first.id, what: 'Add the numbers.', instructions: 'Add the numbers.\n\nRules', reads: 'The sheet', knows: 'instructions', task: { id: 'b', name: 'Review', cron: '30 8 * * 1', enabled: mode === 'run', connectors: ['Chat'] }, account: 'sam@example.com' },
+  });
+  const card = () => q('.ds-schedule-plan');
+  const cardButton = (label: string) => all<HTMLButtonElement>('.ds-schedule-plan button').find((b) => b.textContent === label)!;
+  beforeEach(() => {
+    list = [own('a', 'Numbers'), own('b', 'Review', gone)];
+    getScheduledReapproval.mockResolvedValue(summary());
+    reapproveScheduledTask.mockImplementation(async (_o, { id }) => (patch(id, { enabled: true, withdrawn: undefined }), ok()));
+    withdrawScheduledApproval.mockImplementation(async (_o, { id }) => (patch(id, gone), ok()));
+  });
+
+  it('is withdrawn from the detail menu, after a confirmation', async () => {
+    getScheduledTask.mockImplementation(async (_o, id) => {
+      const answer = view(id);
+      return answer.ok ? { ok: true, detail: { ...answer.detail, canWithdraw: true } } : answer;
+    });
+    await open();
+    await openDetail('Numbers');
+    await click(q('.ds-scheduled-detail button[aria-label="More actions"]')!);
+    await click(item('Withdraw approval…'));
+    expect(dialog()!.textContent).toContain('This pauses the task. It starts again only when you approve it again.');
+    expect(withdrawScheduledApproval).not.toHaveBeenCalled();
+    await click(inDialog('Withdraw approval'));
+    expect(withdrawScheduledApproval).toHaveBeenCalledWith('o1', { id: 'a' });
+    expect(dialog()).toBeNull();
+    expect(banners().join()).toContain('You withdrew the approval on 9 March.');
+    await click(q('.ds-scheduled-detail button[aria-label="More actions"]')!);
+    expect(items().map((i) => i.textContent)).not.toContain('Withdraw approval…');
+  });
+
+  it('says when it could not be withdrawn', async () => {
+    withdrawScheduledApproval.mockResolvedValue(no('unconfirmed'));
+    getScheduledTask.mockImplementation(async (_o, id) => {
+      const answer = view(id);
+      return answer.ok ? { ok: true, detail: { ...answer.detail, canWithdraw: true } } : answer;
+    });
+    await open();
+    await openDetail('Numbers');
+    await click(q('.ds-scheduled-detail button[aria-label="More actions"]')!);
+    await click(item('Withdraw approval…'));
+    await click(inDialog('Withdraw approval'));
+    expect(banners().join()).toContain('your approval was not withdrawn. It may still be running: switch it off on Claude.');
+  });
+
+  it('Resume on a row opens the summary, and only its button approves', async () => {
+    await open();
+    expect(await menuOf('Review')).toEqual(['Resume', 'Delete', 'Open on Claude']);
+    await click(item('Resume'));
+    expect(card()!.textContent).toContain('Add the numbers.');
+    expect(card()!.textContent).toContain('The sheet');
+    expect(card()!.textContent).toContain('Chat');
+    expect(card()!.textContent).not.toContain('so it starts without the org');
+    expect(card()!.textContent).toContain('so it works without the org');
+    expect(resumeScheduledTask).not.toHaveBeenCalled();
+    expect(reapproveScheduledTask).not.toHaveBeenCalled();
+    await click(cardButton('Approve and resume'));
+    expect(reapproveScheduledTask).toHaveBeenCalledWith('o1', { id: 'b', token: 't1' });
+    expect(card()).toBeNull();
+    expect(status()).toContain('Review is on again.');
+  });
+
+  it('stays on a new summary when the task had changed', async () => {
+    reapproveScheduledTask.mockResolvedValue(no('changedSince'));
+    await open();
+    await openDetail('Review');
+    expect(banners().join()).toContain('You withdrew the approval on 9 March.');
+    expect(detailButtons()).toEqual(['Resume', 'More actions']);
+    await click(detailButton('Resume'));
+    await click(cardButton('Approve and resume'));
+    expect(getScheduledReapproval).toHaveBeenCalledTimes(2);
+    expect(card()!.textContent).toContain('nothing was sent');
+  });
+
+  it('on all the same, offers Pause and the approval, and "Run now" opens the summary', async () => {
+    list = [own('b', 'Review', { withdrawn: '', canRun: true })];
+    getScheduledReapproval.mockResolvedValue(summary('run'));
+    await open();
+    await openDetail('Review');
+    const banner = all('.ds-banner').find((b) => b.textContent!.includes('running although'))!;
+    expect([...banner.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Pause', 'Approve and run now']);
+    await click(detailButton('Run now'));
+    expect(cardButton('Approve and run now')).toBeDefined();
+    expect(runScheduledTask).not.toHaveBeenCalled();
   });
 });
