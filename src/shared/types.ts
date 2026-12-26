@@ -1,6 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
+import type { PermissionDetails } from './permission-card';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from './scheduled-edit';
@@ -583,6 +584,8 @@ export interface PermissionRequest {
   summary: string;
   /** The rule "Always allow" would add to .claude/settings.local.json, for example "Bash(npm test)". */
   rule: string;
+  /** What only main can compute for the card (see `shared/permission-card`). */
+  details?: PermissionDetails;
 }
 
 export type PermissionDecision = 'allow' | 'always' | 'deny';
@@ -731,8 +734,8 @@ export interface HealthStatus {
   autoPushFailing: boolean;
   syncing: boolean;
   /**
-   * Allow rules the app ignores because they are too broad (informational: never changes `color`), by file: `local` is the
-   * git-ignored `.claude/settings.local.json` (can be cleaned up with `cleanUpIgnoredRules`), `project` the committed
+   * Allow rules too broad for the app to pass on (`--allowedTools`); Claude Code reads the files itself and can still apply them
+   * (informational: never changes `color`). By file: `local` is the git-ignored `.claude/settings.local.json` (can be cleaned up with `cleanUpIgnoredRules`), `project` the committed
    * `.claude/settings.json` (the hq's own: the app never changes it). Absent when both are empty.
    */
   droppedRules?: { local: string[]; project: string[] };
@@ -909,7 +912,7 @@ export interface Dispatch {
   by?: DispatchBy;
 }
 
-/** One allow rule as the Settings window lists it. `dropped`: the app does not pass it to Claude Code (too broad), as `filterHqAllowRules` decides for sessions. */
+/** One allow rule as the Settings window lists it. `dropped`: too broad for the app to pass on the command line, as `filterHqAllowRules` decides for sessions; Claude Code can still apply it from the file. */
 export interface AllowRuleEntry {
   rule: string;
   dropped: boolean;
@@ -1252,6 +1255,8 @@ export interface CoaApi {
   handOver(orgId: OrgId, tabId: string): Promise<void>;
   /** `rule` is the user's edited rule for 'always'; the app checks it and keeps its own proposal if it is not valid. */
   respondPermission(requestId: string, decision: PermissionDecision, rule?: string): Promise<void>;
+  /** Whether an edited "Always allow" rule of a pending request would be saved as written. Changes nothing. */
+  checkPermissionRule(requestId: string, rule: string): Promise<boolean>;
   /** Answers a pending AskUserQuestion card: one value per question, keyed by the question text. False when the answers do not fit. */
   answerQuestion(requestId: string, answers: Record<string, string>): Promise<boolean>;
   /** `force`: read the plugin list again instead of the cached one (the user pressed a check-again button). */
@@ -1277,7 +1282,7 @@ export interface CoaApi {
   /** Chat > New Session: the chief of staff's next message sent from idle starts a new Claude Code session. Resolves false when one is already requested. */
   newSession(orgId: OrgId): Promise<boolean>;
   /**
-   * Removes the ignored allow rules from this org's `.claude/settings.local.json` only (the main process recomputes which
+   * Removes the allow rules that are too broad from this org's `.claude/settings.local.json` only (the main process recomputes which
    * ones; it never touches `settings.json`), refreshes health and returns how many it removed. Rejects when the file is
    * missing or not valid JSON.
    */

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { commandParts, MAX_RULE_COMMAND } from '../../shared/permission-text';
 import { ASK_USER_QUESTION } from '../../shared/questions';
 import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import { t } from '../../shared/strings';
@@ -280,7 +281,6 @@ const isDangerousProgram = (p: string): boolean => DANGEROUS_PROGRAMS.has(p) || 
 const MULTI_LEVEL = new Set(['git', 'gh', 'npm', 'brew']);
 /** Characters that make a line too clever to generalise: substitution, redirection, subshell, escapes, backticks. */
 const UNSAFE_LINE = /[$`\\><()]/;
-const MAX_LINE = 200;
 const GLOB_CHARS = /[*?[\]{}]/;
 
 /** Programs that build, install, write or reconfigure: only the exact command is ever proposed or accepted as a rule. */
@@ -341,16 +341,51 @@ function scanBashArgs(parts: string[][], cwd?: string, platform: Platform = proc
   return { sensitive, readerOutside };
 }
 
+/** A part of `commandParts`: the sign that opens it, then the rest. */
+const PART_SIGN = /^\s*(\|\||\|&|\||&&|;;&|;;|;&|;|&)?/;
+/** Programs that stop the prompt even with their exact rule, when the rest of the line is of `needsNoApproval`. */
+const FILE_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'rm']);
+
+/** A part Claude Code runs without asking: `echo`; bare `true`, `false`, `pwd`; `cd <dir>` and `ls` inside the folder. */
+function needsNoApproval([prog, ...args]: string[], cwd?: string): boolean {
+  const inside = (a: string) => !GLOB_CHARS.test(a) && !outsideHq(a, cwd);
+  if (prog === 'echo') return true;
+  if (prog === 'true' || prog === 'false' || prog === 'pwd') return args.length === 0;
+  if (prog === 'cd') return args.length === 1 && !args[0].startsWith('-') && inside(args[0]);
+  return prog === 'ls' && args.every((a) => a.startsWith('-') || inside(a));
+}
+
+/**
+ * False for a one-line command whose exact rule never stops Claude Code's prompt (checked with Claude Code 2.1.354 and
+ * 2.1.358): a pipe (`|`, `|&`), a lone `&`, a `cd` followed by a `git`, or one of `FILE_COMMANDS` with nothing else
+ * than a trailing `;` or parts that need no approval.
+ * In doubt it answers true, so the rule is still offered. Not for deny rules, nor for judging a rule that is already saved.
+ */
+export function exactRuleCanMatch(command: string, cwd?: string): boolean {
+  const parts = commandParts(command.trim(), 'bash')
+    .map((p) => {
+      const [all, sign = ''] = PART_SIGN.exec(p) ?? [''];
+      return { sign, words: words(p.slice(all.length)) };
+    });
+  if (parts.some((p) => p.sign === '|' || p.sign === '|&' || p.sign === '&')) return false;
+  const run = parts.map((p) => p.words).filter((w) => w.length > 0);
+  const cd = run.findIndex((w) => w[0] === 'cd');
+  if (cd >= 0 && run.slice(cd + 1).some((w) => w[0] === 'git')) return false;
+  const rest = run.filter((w) => !FILE_COMMANDS.has(w[0]));
+  const semi = parts.some((p) => p.sign === ';' && p.words.length === 0);
+  return !(run.length - rest.length === 1 && (rest.length > 0 || semi) && rest.every((w) => needsNoApproval(w, cwd)));
+}
+
 /** The Bash rule "Always allow" would propose, or '' when none is safe. */
 function bashRule(command: string, cwd: string): string {
   const c = command.trim();
-  if (!c || /[\r\n]/.test(c) || c.length > MAX_LINE || UNSAFE_LINE.test(c) || ASSIGN.test(c)) return '';
+  if (!c || /[\r\n]/.test(c) || c.length > MAX_RULE_COMMAND || UNSAFE_LINE.test(c) || ASSIGN.test(c)) return '';
   const parts = parseBash(c).parts.map(words).filter((w) => w.length > 0);
   const first = parts.find((w) => w[0] !== 'cd') ?? parts[0];
   if (!first) return '';
   const prog = first[0];
   if (ASSIGN.test(prog) || (prog.includes('/') && prog !== '.') || prog.startsWith('~')) return '';
-  const exact = () => (c.includes('*') ? '' : `Bash(${c})`);
+  const exact = () => (c.includes('*') || !exactRuleCanMatch(c, cwd) ? '' : `Bash(${c})`);
   const scan = scanBashArgs(parts, cwd);
   if (scan.sensitive) return '';
   if (isDangerousProgram(prog) || isExactOnlyWords(first) || scan.readerOutside) return exact();
@@ -449,7 +484,7 @@ const RULE_SHAPE = /^([A-Za-z][A-Za-z0-9_:.-]*)(?:\((.+)\))?$/;
 
 function validBashRule(arg: string, cwd?: string, platform: Platform = process.platform): boolean {
   let body = arg.trim();
-  if (!body || body.length > MAX_LINE) return false;
+  if (!body || body.length > MAX_RULE_COMMAND) return false;
   let prefix = false;
   if (body.endsWith(':*')) {
     prefix = true;
@@ -509,7 +544,11 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string, plat
   }
   if (ruleTool !== toolName) return false;
   if (ruleTool === REMOTE_TRIGGER) return false;
-  if (ruleTool === 'Bash') return arg !== undefined && validBashRule(arg, cwd, platform);
+  if (ruleTool === 'Bash') {
+    if (arg === undefined || !validBashRule(arg, cwd, platform)) return false;
+    // An exact rule that would never match is not saved.
+    return /(?::| )\*$/.test(arg.trim()) || exactRuleCanMatch(arg, cwd);
+  }
   if (ruleTool === 'Artifact') return SAFE_ARTIFACT_ACTIONS.some((a) => artifactRuleFor(a) === r);
   if (READ_TOOLS.has(ruleTool)) return false;
   return true;
@@ -762,7 +801,7 @@ export function filterAllowRules(rules: readonly string[], hqPath: string, platf
 /**
  * True for an exact Bash rule of a program that only ever gets exact rules (shells, interpreters, rm, git push, ...).
  * Such a rule is fine when the user wrote it with "Always allow" (settings.local.json), but it arrives with a pull
- * when it sits in the committed settings.json, so it is not honoured from there.
+ * when it sits in the committed settings.json, so the app does not pass it on from there.
  */
 function dangerousExactBash(rule: string): boolean {
   const m = RULE_SHAPE.exec(rule.trim());
@@ -781,10 +820,11 @@ export function filterHqAllowRules(hq: HqRules, hqPath: string, platform: Platfo
 }
 
 /**
- * The allow rules the app ignores, split by the file they are written in: `local` is the git-ignored
+ * The allow rules the app does not pass on (`--allowedTools`), split by the file they are written in: `local` is the git-ignored
  * `settings.local.json` (the user's own, written by "Always allow"; the app may clean it up), `project` is the committed
  * `settings.json` (the hq's own; never changed by the app). Same checks as `filterHqAllowRules`; a rule written in both
- * files shows in both groups.
+ * files shows in both groups. Claude Code reads both files itself (the committed one once the folder is trusted), so such a
+ * rule can still apply.
  */
 export function droppedRulesBySource(hqPath: string): { local: string[]; project: string[] } {
   const local = ruleList(asObject(readJsonObject(hqLocalSettingsFile(hqPath)).permissions).allow);

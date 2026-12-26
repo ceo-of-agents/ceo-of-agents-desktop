@@ -31,7 +31,7 @@ const render = async (node: React.ReactNode) => {
   await act(async () => root.render(node));
   await settle();
 };
-const show = (patch: Partial<ScheduledOrgAccess> = {}, more: { githubAccount?: string; adding?: boolean } = {}) =>
+const show = (patch: Partial<ScheduledOrgAccess> = {}, more: { adding?: boolean } = {}) =>
   render(<ScheduledConnectDialog access={{ ...access, ...patch }} {...more} onUse={onUse} onInstructions={onInstructions} onClose={onClose} />);
 const esc = async () => {
   await act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
@@ -57,7 +57,7 @@ afterEach(async () => {
 
 describe('the dialog', () => {
   it('says each thing in its order, and starts on the quiet button', async () => {
-    await show({}, { githubAccount: 'ada' });
+    await show({ githubAccount: 'ada-example' });
     expect(dialog()!.querySelector('h2')!.textContent).toBe('Let Claude access this org');
     expect(labels()).toEqual(['Claude account', 'GitHub account', 'To choose on GitHub', 'What it can read', 'What happens', 'It can also write', 'How long it stays', 'To stop']);
     expect(dialog()!.textContent).toContain('example/notes');
@@ -67,9 +67,23 @@ describe('the dialog', () => {
     expect(all('[role="dialog"] .ds-button--primary').map((b) => b.textContent)).toEqual(['Use the whole org']);
   });
 
-  it('has no row for an account that is not known', async () => {
+  it('has no row for a Claude account that is not known', async () => {
     await show({ account: null });
-    expect(labels()[0]).toBe('To choose on GitHub');
+    expect(labels().slice(0, 2)).toEqual(['GitHub account', 'To choose on GitHub']);
+  });
+
+  const github = () => all('[role="dialog"] .ds-fact-list__row').find((r) => r.querySelector('dt')!.textContent === 'GitHub account')!.querySelector('dd')!.textContent!;
+
+  it('says the GitHub name read on this computer, and that another may be in use', async () => {
+    await show({ githubAccount: 'ada-example' });
+    expect(github()).toBe('ada-exampleThe one set up on this computer. The browser and Claude may use another: check the name on GitHub before you choose.');
+    expect(labels().slice(1, 3)).toEqual(['GitHub account', 'To choose on GitHub']);
+  });
+
+  it.each([null, undefined])('keeps the row when the name is not known (%s), with the owner only in the hint', async (githubAccount) => {
+    await show({ githubAccount });
+    expect(github()).toBe('Not knownThe repo belongs to example. On GitHub, use an account that can manage it.');
+    expect(labels().slice(1, 3)).toEqual(['GitHub account', 'To choose on GitHub']);
   });
 
   it.each([

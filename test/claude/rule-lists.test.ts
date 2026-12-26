@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildPermissionRules, removeSavedAllowRule } from '../../src/main/claude/rule-lists';
+import { denyRead } from '../helpers-unreadable';
 
 let hq: string;
 beforeEach(() => {
@@ -86,5 +87,18 @@ describe('removeSavedAllowRule', () => {
     fs.writeFileSync(local(), '{ nope');
     expect(() => removeSavedAllowRule(hq, 'Bash(npm test)')).toThrow(/not valid JSON/);
     expect(fs.readFileSync(local(), 'utf8')).toBe('{ nope');
+  });
+
+  it('throws and leaves a file that cannot be read alone', () => {
+    write(local(), { permissions: { allow: ['Bash(npm test)'] } });
+    const text = fs.readFileSync(local(), 'utf8');
+    const spy = denyRead(local());
+    try {
+      expect(() => removeSavedAllowRule(hq, 'Bash(npm test)')).toThrow(/could not be read/);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readFileSync(local(), 'utf8')).toBe(text);
+    expect(fs.readdirSync(path.dirname(local()))).toEqual(['settings.local.json']);
   });
 });

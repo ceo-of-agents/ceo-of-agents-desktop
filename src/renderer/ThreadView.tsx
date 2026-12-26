@@ -19,7 +19,6 @@ import {
   IconButton,
   InboxBanner as InboxBannerView,
   MarkdownBody,
-  PermissionCard as PermissionCardView,
   ReplyQuotes,
   SelectionAction,
   SystemLine,
@@ -31,10 +30,9 @@ import {
   TurnActivity,
   type ComposerChipData,
 } from '@ceo-of-agents/design-system';
-import type { ClaudeUpdateStatus, HeldNoteInfo, InboxPendingNote, PermissionDecision, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
-import { ASK_USER_QUESTION, isQuestionRequest } from '../shared/questions';
-import { REMOTE_TRIGGER } from '../shared/remote-trigger';
-import { RemoteTriggerSummary } from './RemoteTriggerSummary';
+import type { ClaudeUpdateStatus, HeldNoteInfo, InboxPendingNote, PermissionMode, PermissionRequest, SettingsPatch, TabStatus, ThreadEntry, ThreadId, ThreadInfo, MessageState } from '../shared/types';
+import { isQuestionRequest } from '../shared/questions';
+import { PermissionCard } from './PermissionCard';
 import { QuestionCard } from './QuestionCard';
 import { t, uiLocale } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
@@ -720,33 +718,6 @@ function LiveLine({ thread, permissionPending, questionPending }: { thread: Thre
   // "Thinking" only shows after 300 ms, so a quick reply never flashes it.
   if (phase === 'thinking' && !delayed) return null;
   return <TurnActivity state="live" phase={text} timer={elapsedLabel(thread.activity?.startedAt, now) || undefined} />;
-}
-
-// ---------- permission card ----------
-
-/** `onOpenSettings` is left out where there is no org yet (the Create a new org run): the Settings link is not shown. */
-export function PermissionCard({ request, onOpenSettings }: { request: PermissionRequest; onOpenSettings?(): void }) {
-  const respond = (d: PermissionDecision, rule?: string) => void api().respondPermission(request.requestId, d, rule);
-  // An AskUserQuestion call that did not parse lands here: Allow would answer nothing, so the one way out is to have Claude ask in the chat.
-  const unreadable = request.toolName === ASK_USER_QUESTION;
-  // A scheduled-task request is spelled out, and never gets an "Always allow": each one is asked.
-  const task = request.toolName === REMOTE_TRIGGER;
-  return (
-    <PermissionCardView
-      title={t('permission.title')}
-      summary={unreadable ? t('permission.question.unreadableNote') : task ? <RemoteTriggerSummary input={request.input} /> : request.summary}
-      rule={!unreadable && !task && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
-      allowLabel={t('permission.allow')}
-      alwaysAllowLabel={t('permission.always')}
-      denyLabel={t('permission.deny')}
-      changeLabel={!unreadable && onOpenSettings ? t('permission.settingsLink') : undefined}
-      onAllow={() => respond('allow')}
-      onAlwaysAllow={(rule) => respond('always', rule)}
-      onDeny={() => respond('deny')}
-      onChange={onOpenSettings}
-      unreadable={unreadable ? { message: t('permission.question.unreadableNote'), askLabel: t('permission.question.askInChat'), onAsk: () => respond('deny') } : undefined}
-    />
-  );
 }
 
 // ---------- composer ----------

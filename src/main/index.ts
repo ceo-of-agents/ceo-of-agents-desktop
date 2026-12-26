@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { tokens } from '@ceo-of-agents/design-system/tokens';
 import { armShowFallback, hasFocus, settleStartup } from './startup';
-import { PermissionBroker, defaultSocketPath } from './claude/permissions';
+import { PermissionBroker, defaultSocketPath, type BrokerRequest } from './claude/permissions';
 import { runSmokeIfRequested } from './system/smoke';
 import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
@@ -153,9 +153,9 @@ async function main(): Promise<void> {
     onRunningChange: () => guard?.changed(),
   });
 
-  broker.on('request', (r: { requestId: string; threadKey: string; toolName: string; input: unknown; summary: string; rule: string }) => {
+  broker.on('request', (r: BrokerRequest) => {
     const { orgId, threadId } = OrgManager.parseThreadKey(r.threadKey);
-    const request: PermissionRequest = { requestId: r.requestId, orgId, threadId, toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule };
+    const request: PermissionRequest = { requestId: r.requestId, orgId, threadId, toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule, details: r.details };
     emit({ type: 'permission', request });
     // The notice never holds the question: a notification can show on a locked screen.
     const notice = questionNotice(r, orgs.summaries().find((x) => x.id === orgId)?.name);
@@ -163,6 +163,12 @@ async function main(): Promise<void> {
   });
 
   broker.on('resolved', (requestId: string) => emit({ type: 'permission-resolved', requestId }));
+
+  // "Always allow" that could not be written. The setup run saves no rule, so this is always an org's chat.
+  broker.on('rule-not-saved', (threadKey: string) => {
+    const { orgId } = OrgManager.parseThreadKey(threadKey);
+    emit({ type: 'notice', orgId, text: t('notice.ruleNotSaved', { file: '.claude/settings.local.json' }) });
+  });
 
   guard = new RunGuard({
     items: (scope) => [...orgs.runningItems(scope), ...(scope === 'all' ? setup.runningItems() : [])],

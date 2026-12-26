@@ -100,6 +100,8 @@ function make(over: Partial<ScheduledDeps> = {}): ScheduledTasks {
     orgs: () => ['ACME'],
     orgName: (id) => id,
     remoteUrls: () => Promise.resolve([]),
+    // No real git or GitHub tool.
+    githubAccount: () => Promise.resolve(null),
     account: () => Promise.resolve(account),
     claudePath: () => FAKE,
     model: () => null,
@@ -1114,13 +1116,14 @@ describe('the whole org', () => {
   const unsynced = vi.fn(() => Promise.resolve<boolean | null>(true));
   let inside: boolean | null;
   const insideAnother = vi.fn(() => Promise.resolve(inside));
-  const org = { remoteUrls, visibility, unsynced, insideAnother };
+  const githubAccount = vi.fn(() => Promise.resolve<string | null>(null));
+  const org = { remoteUrls, visibility, unsynced, insideAnother, githubAccount };
 
   beforeEach(() => {
     urls = ['git@github.com:example/notes.git'];
     seen = 'private';
     inside = false;
-    for (const f of [remoteUrls, visibility, unsynced]) f.mockClear();
+    for (const f of [remoteUrls, visibility, unsynced, githubAccount]) f.mockClear();
     roleFiles('mkt', 'mia');
   });
 
@@ -1151,13 +1154,23 @@ describe('the whole org', () => {
       const service = make({ ...org, createEnabled: false });
       expect(await service.orgAccess('ACME')).toEqual({ state: 'off', account: null });
       expect(await service.chooseOrg('ACME', { repository: 'example/notes', visibility: 'private' })).toEqual({ ok: false, reason: 'off' });
-      for (const f of [remoteUrls, visibility, unsynced]) expect(f).not.toHaveBeenCalled();
+      for (const f of [remoteUrls, visibility, unsynced, githubAccount]) expect(f).not.toHaveBeenCalled();
       expect(fs.existsSync(choiceFile())).toBe(false);
+    });
+
+    it('says the GitHub name this computer is set up with, read at each asking and kept nowhere', async () => {
+      const service = make(org);
+      githubAccount.mockResolvedValueOnce('ada-example');
+      expect(await service.orgAccess('ACME')).toMatchObject({ githubAccount: 'ada-example' });
+      expect(await service.orgAccess('ACME')).toMatchObject({ githubAccount: null });
+      expect(githubAccount).toHaveBeenCalledTimes(2);
+      await choose(service);
+      expect(fs.readFileSync(choiceFile(), 'utf8')).not.toContain('ada-example');
     });
 
     it('says the repository, who can read it and what is not sent; the choice is kept with no email', async () => {
       const service = make(org);
-      expect(await service.orgAccess('ACME')).toEqual({ state: 'ready', repository: 'example/notes', visibility: 'private', unsynced: true, account: 'ada@example.com' });
+      expect(await service.orgAccess('ACME')).toEqual({ state: 'ready', repository: 'example/notes', visibility: 'private', unsynced: true, githubAccount: null, account: 'ada@example.com' });
       await choose(service);
       expect(await service.orgAccess('ACME')).toMatchObject({ chosenOn: '2027-03-01' });
       expect(JSON.parse(fs.readFileSync(choiceFile(), 'utf8'))).toEqual({ schema: 'scheduled-org/1', repository: 'example/notes', account: fingerprint('ada@example.com'), at: '2027-03-01T10:00:00.000Z', visibility: 'private' });

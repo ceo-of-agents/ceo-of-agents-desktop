@@ -171,6 +171,8 @@ export interface ScheduledOrgAccess {
   chosenOn?: string;
   /** The hq has changes GitHub may not have; null when that cannot be told. */
   unsynced?: boolean | null;
+  /** With `ready`: the GitHub name this computer is set up with for the repository; null when not known. */
+  githubAccount?: string | null;
   account: string | null;
 }
 

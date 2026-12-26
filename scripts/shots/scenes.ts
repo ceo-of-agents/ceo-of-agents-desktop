@@ -31,6 +31,8 @@ import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
 import { pictureScenes } from './picture-scenes';
+import { permissionScenes } from './permission-scenes';
+import { permissionEvent } from './permission-request';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
@@ -477,13 +479,7 @@ const healthScene = (name: string, health: HealthStatus): Scene => ({
   steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }],
 });
 
-const permissionRequest: AppEvent = {
-  type: 'permission',
-  request: {
-    requestId: 'req-1', orgId: ORG, threadId: 'cos', toolName: 'Bash', input: { command: 'git push origin feat/x' },
-    summary: 'Run: git push origin feat/x', rule: 'Bash(git push origin feat/x)',
-  },
-};
+const permissionRequest: AppEvent = permissionEvent('req-1', 'Bash', { command: 'git push origin feat/x' });
 
 // What the main process builds for an Artifact publish: a plain summary and no "Always allow" proposal.
 const artifactPermissionRequest: AppEvent = {
@@ -2037,7 +2033,16 @@ export function buildScenes(): Scene[] {
       state: { ...empty, setup: { pick: emptyFolder } },
       steps: [
         ...openCreate, ...started, ...running.map((emit): Step => ({ emit })),
-        { emit: { type: 'permission', request: { requestId: 'req-setup-1', orgId: 'setup', threadId: 'setup:r1', toolName: 'Bash', input: { command: 'git init' }, summary: 'Run: git init', rule: 'Bash(git init)' } } },
+        { emit: permissionEvent('req-setup-1', 'Bash', { command: 'git init' }, 'setup', 'setup:r1') },
+        { waitFor: '.ds-permission-card' }, { wait: 500 },
+      ],
+    });
+    scenes.push({
+      name: 'create-permission-write',
+      state: { ...empty, setup: { pick: emptyFolder } },
+      steps: [
+        ...openCreate, ...started, ...running.map((emit): Step => ({ emit })),
+        { emit: permissionEvent('req-setup-2', 'Write', { file_path: '/work/acme/company/vision.md', content: '# Vision' }, 'setup', 'setup:r1') },
         { waitFor: '.ds-permission-card' }, { wait: 500 },
       ],
     });
@@ -2864,6 +2869,7 @@ export function buildScenes(): Scene[] {
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...pictureScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...permissionScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----
   {
@@ -3643,6 +3649,13 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene(name, scheduled, steps, { scheduledTasks: { [`${ORG}|a`]: view({}, scheduled.own[0]) }, ...patch });
   const openRunnable: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }];
   const unconfirmed: Partial<SceneState> = { scheduledActions: { run: { ok: false, reason: 'unconfirmed', running: false } } };
+  const missingFacts: Partial<ScheduledOwnTask> = { lastRun: run(9, 8), missing: { first: at(10, 8, 30), count: 1 } };
+  const missingScene = (name: string, steps: Step[] = []): Scene => {
+    const scheduled = runnable(missingFacts);
+    // No run of today among them.
+    const runs = [{ ...run(9, 8), url: 'https://claude.ai/code/session_sample' }, run(8, 8, 'cancelled')];
+    return { ...runScene(name, scheduled, [...openRunnable, ...steps], { scheduledTasks: { [`${ORG}|a`]: view({ runs }, scheduled.own[0]) } }), height: 1100 };
+  };
   const retry: ScheduledProblem[] = [{ ...problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'), action: 'run' }];
   const retryScene = (name: string, patch: Partial<SceneState> = {}, steps: Step[] = []): Scene => {
     const base = problemScene(name, retry, waitingFull.slice(0, 1));
@@ -3727,6 +3740,10 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-only', threeKinds, []),
+    // A run not found: the card, the detail with its banner, and "Run now" asking first.
+    problemScene('waiting-problems-missing', [{ ...problem('a', 'missing', 'Decisions from the channel', 'cos'), missing: { first: at(10, 8, 30), count: 1 } }], waitingFull.slice(0, 1)),
+    missingScene('scheduled-detail-missing'),
+    missingScene('scheduled-detail-missing-run', [{ click: { selector: '.ds-scheduled-detail button', text: 'Run now' } }, { waitFor: '.ds-confirm-bar' }]),
     actingScene('waiting-problems-actions'),
     actingScene('waiting-problems-delete', [cardButton('Delete'), { waitFor: '.ds-dialog' }]),
     actingScene('waiting-problems-error', [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], { scheduledActions: { resume: { ok: false, reason: 'changed', running: false } } }),
@@ -3735,11 +3752,14 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene('scheduled-add-dialog', data(), openAdd),
     scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
     added('scheduled-add-card', addCard()),
-    // "Choose" on the card of a task that reads the org: what sharing means, with who can read it not known.
-    scene('scheduled-connect-dialog', data(), [...assignSteps, { click: { selector: '.ds-schedule-plan button', text: 'Choose' } }, { waitFor: '.ds-dialog .ds-fact-list' }], {
-      scheduledAdd: { [ORG]: addCard({ orgRepo: true, orgChosen: false, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: [], repositories: ['acme/hq'] } }) },
-      scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'unknown', unsynced: false, account: 'sam@example.com' } },
-    }),
+    // "Choose" on the card of a task that reads the org: what sharing means, with who can read it not known; the GitHub name
+    // of this computer not known, and read.
+    ...[['scheduled-connect-dialog', null], ['scheduled-connect-dialog-github', 'ada-example']].map(([name, githubAccount]) =>
+      scene(name!, data(), [...assignSteps, { click: { selector: '.ds-schedule-plan button', text: 'Choose' } }, { waitFor: '.ds-dialog .ds-fact-list' }], {
+        scheduledAdd: { [ORG]: addCard({ orgRepo: true, orgChosen: false, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: [], repositories: ['acme/hq'] } }) },
+        scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'unknown', unsynced: false, githubAccount, account: 'sam@example.com' } },
+      }),
+    ),
     added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionFolderRoot } from '../../src/main/pictures/session-folder';
 import { scratchpad, SESSION_ID } from './helpers';
 
@@ -44,7 +44,6 @@ describe('sessionFolderRoot', () => {
       make('claude-501', 's', '12345', 'scratchpad'),
       make('claude-501', 't', '123456789012', 'scratchpad'),
       path.join(root, 'claude-9', 'slug', SESSION_ID, 'scratchpad'),
-      path.relative(process.cwd(), folder),
     ];
     for (const dir of others) expect(at(dir), dir).toBeNull();
     expect(at(folder, 'ffffffff-1111-2222-3333-444455556666')).toBeNull();
@@ -52,6 +51,18 @@ describe('sessionFolderRoot', () => {
     expect(at(make('claude-501', 's', '123456789012', 'scratchpad'), 'sid-1')).toBeNull();
     expect(sessionFolderRoot(null)).toBeNull();
     expect(sessionFolderRoot(undefined)).toBeNull();
+  });
+
+  it('takes no relative path, also one that leads to the folder', () => {
+    // From `root`: from the repo's folder, on another Windows drive, `path.relative` gives an absolute path.
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+    try {
+      const relative = path.relative(root, folder);
+      expect(path.resolve(relative)).toBe(folder);
+      expect(at(relative)).toBeNull();
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it('takes no file', () => {
