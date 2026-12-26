@@ -57,8 +57,26 @@ jobs:
         run: test -f node_modules/electron/dist/electron.exe || node node_modules/electron/install.js
       - name: Lint and test
         run: npm run check
+      # Pages are offered on macOS only, where this test blocks the release. Here it only reports: it must not block the
+      # Windows build or a release. Windows gets pages when it is green here.
       - name: Attack the isolated page engine with hostile pages
+        id: pages
+        continue-on-error: true
+        timeout-minutes: 15
         run: npm run test:pages
+      - name: Say that the page test failed
+        if: always() && steps.pages.outcome == 'failure'
+        continue-on-error: true
+        shell: bash
+        run: echo "::warning::The hostile-page test of the isolated pages failed on Windows. It does not block the build; see the log and the pages-test artifact."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: pages-test-windows
+          path: out/pages-test.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Make sure NSIS is installed
         shell: pwsh
         run: |
