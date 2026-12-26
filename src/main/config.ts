@@ -86,7 +86,7 @@ export const RESULT_PREVIEW_ENV = 'COA_RESULT_PREVIEW';
 export function resultPreviewEnabled(packaged: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
   return RESULT_PREVIEW || (!packaged && env[RESULT_PREVIEW_ENV] === '1');
 }
-/** Where pages may be shown. Windows waits until the hostile-page test and a hand test pass there. */
+/** Where pages may be shown. Windows waits until the hostile-page test passes there. */
 export const resultPagesSupported = (platform: NodeJS.Platform): boolean => platform === 'darwin';
 
 /** Development overrides, read from the environment. */
