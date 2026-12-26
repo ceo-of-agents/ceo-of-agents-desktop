@@ -177,6 +177,7 @@ if (!only) {
   for (const id of ['freeze', 'freezeOnLoad', 'memory']) console.log(`${pad(id, 20)}${show(engine.measures[id])}`);
   for (const [id, r] of Object.entries(engine.measures.floods)) console.log(`${pad(id, 20)}${show(r)}`);
 }
+for (const [id, r] of Object.entries(engine.measures?.files ?? {})) console.log(`${pad(id, 20)}main process longest gap ${r.maxGapMs} ms, stalled ${r.stalledMs} ms of 3000, ${r.served} files`);
 writeFileSync(report, JSON.stringify({ rows, failures, lookupRun: evidence, positives: engine.positives, large: engine.large, measures: engine.measures, controlMeasures: control.measures }, null, 2));
 console.log(`\nreport: ${report}\ntime: ${Math.round((Date.now() - started) / 1000)} s`);
 if (failures.length) {

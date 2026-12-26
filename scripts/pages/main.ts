@@ -15,6 +15,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { preparePagePreviews } from '../../src/main/preview/startup';
+import { ASSET_MAX_BYTES } from '../../src/main/preview/policy';
 import { createPageView, type PageGone, type PageView, type PageViewOptions } from '../../src/main/preview/view';
 import { ATTACKS, WRITE_PAGE, type Attack, type Ctx } from './attacks';
 
@@ -475,7 +476,26 @@ async function measures() {
     if (!engine && id !== 'flood-open') continue;
     floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, engine ? 3000 : long, (p) => p.events.has('window-asked') || p.blocked > 0);
   }
-  return { freeze, freezeOnLoad, memory, floods };
+  return { freeze, freezeOnLoad, memory, floods, files: engine ? await fileFloods() : null };
+}
+
+/** How much a page that only asks for its own files holds the main process, which reads them. Next to a quiet page. */
+async function fileFloods() {
+  const results: Record<string, unknown> = {};
+  const sizes: [string, number][] = [['quiet', 0], ['flood-files-small', PNG.length], ['flood-files', ASSET_MAX_BYTES]];
+  for (const [id, size] of sizes) {
+    // Eight requests in flight for 3 s, each with a new query. The file is a real picture, padded.
+    const go = size ? "const end=Date.now()+3000;const go=()=>{if(Date.now()>end)return;const i=new Image();i.onload=i.onerror=()=>{window.__n++;go()};i.src='f.png?'+Math.random()};for(let k=0;k<8;k++)go();" : '';
+    const dir = writePage(id, `<script>window.__n=0;${go}</script>`);
+    if (size) fs.writeFileSync(path.join(dir, 'f.png'), Buffer.concat([PNG, Buffer.alloc(size - PNG.length)]));
+    let served = 0;
+    const measured = await heavy(id, fs.readFileSync(path.join(dir, 'page.html'), 'utf8').slice(PAGE_HEAD.length), undefined, 3000, async (p) => {
+      served = (await ask<number>(p, 'window.__n')) ?? served;
+      return true;
+    });
+    results[id] = { ...measured, served };
+  }
+  return results;
 }
 
 // --- what must keep working ----------------------------------------------------------------------------------------------
@@ -606,7 +626,7 @@ async function main(): Promise<void> {
     dohConnections,
     positives: only || lookupRun ? {} : await positives(),
     large: engine && !only && !lookupRun ? await largePage() : null,
-    measures: only || lookupRun ? null : await measures(),
+    measures: lookupRun ? null : !only ? await measures() : engine && only.includes('flood-files') ? { files: await fileFloods() } : null,
   };
   fs.writeFileSync(out, JSON.stringify(data));
   // quit, not exit: the network log is written on the way out.
