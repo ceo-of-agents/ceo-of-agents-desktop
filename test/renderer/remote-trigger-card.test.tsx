@@ -3,7 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PermissionCard } from '../../src/renderer/ThreadView';
+import { PermissionCard } from '../../src/renderer/PermissionCard';
 import { t } from '../../src/shared/strings';
 import type { PermissionRequest } from '../../src/shared/types';
 
@@ -40,7 +40,7 @@ describe('PermissionCard: scheduled tasks', () => {
     expect(row(t('task.row.repositories'))).toBe(t('task.none'));
     expect(host.querySelector('.task-warning')?.textContent).toBe(t('task.connectors.all'));
     expect(button(t('permission.always'))).toBeUndefined();
-    expect(host.querySelector('.ds-permission-card__rule')).toBeNull();
+    expect(host.textContent).toContain(t('permission.onceOnly'));
     expect(button(t('permission.allow'))).toBeDefined();
     expect(button(t('permission.deny'))).toBeDefined();
     expect(errors).not.toHaveBeenCalled(); // valid nesting inside the card's paragraph

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { MAX_RULE_COMMAND } from '../../shared/permission-text';
 import { ASK_USER_QUESTION } from '../../shared/questions';
 import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
 import { t } from '../../shared/strings';
@@ -280,7 +281,6 @@ const isDangerousProgram = (p: string): boolean => DANGEROUS_PROGRAMS.has(p) || 
 const MULTI_LEVEL = new Set(['git', 'gh', 'npm', 'brew']);
 /** Characters that make a line too clever to generalise: substitution, redirection, subshell, escapes, backticks. */
 const UNSAFE_LINE = /[$`\\><()]/;
-const MAX_LINE = 200;
 const GLOB_CHARS = /[*?[\]{}]/;
 
 /** Programs that build, install, write or reconfigure: only the exact command is ever proposed or accepted as a rule. */
@@ -344,7 +344,7 @@ function scanBashArgs(parts: string[][], cwd?: string, platform: Platform = proc
 /** The Bash rule "Always allow" would propose, or '' when none is safe. */
 function bashRule(command: string, cwd: string): string {
   const c = command.trim();
-  if (!c || /[\r\n]/.test(c) || c.length > MAX_LINE || UNSAFE_LINE.test(c) || ASSIGN.test(c)) return '';
+  if (!c || /[\r\n]/.test(c) || c.length > MAX_RULE_COMMAND || UNSAFE_LINE.test(c) || ASSIGN.test(c)) return '';
   const parts = parseBash(c).parts.map(words).filter((w) => w.length > 0);
   const first = parts.find((w) => w[0] !== 'cd') ?? parts[0];
   if (!first) return '';
@@ -449,7 +449,7 @@ const RULE_SHAPE = /^([A-Za-z][A-Za-z0-9_:.-]*)(?:\((.+)\))?$/;
 
 function validBashRule(arg: string, cwd?: string, platform: Platform = process.platform): boolean {
   let body = arg.trim();
-  if (!body || body.length > MAX_LINE) return false;
+  if (!body || body.length > MAX_RULE_COMMAND) return false;
   let prefix = false;
   if (body.endsWith(':*')) {
     prefix = true;
