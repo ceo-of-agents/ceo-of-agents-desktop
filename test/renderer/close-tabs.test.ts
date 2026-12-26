@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CoaApi, TabInfo } from '../../src/shared/types';
-import { closeDecision, closeTargetFor, runCloseChoice, visibleTabsOf } from '../../src/renderer/logic';
+import { chatWorking, closeDecision, closeTargetFor, runCloseChoice, visibleTabsOf } from '../../src/renderer/logic';
 
 const tab = (tabId: string, o: Partial<TabInfo> = {}): TabInfo => ({
   tabId, orgId: 'o', agent: 'max', persona: 'Max', role: 'Engineering', status: 'open', openedAt: `2026-01-0${tabId}T10:00:00Z`, closedAt: null, notePath: null, pendingWork: false, ...o,
@@ -21,6 +21,16 @@ describe('closeTargetFor', () => {
     expect(closeTargetFor('tab:3', visible)).toBeNull();
   });
   it('closes an open tab', () => expect(closeTargetFor('tab:1', visible)).toBe('1'));
+});
+
+describe('chatWorking', () => {
+  it('a reply to a message or a turn Claude Code started on its own', () => {
+    expect(chatWorking({ busy: true })).toBe(true);
+    expect(chatWorking({ busy: false, turnActive: true })).toBe(true);
+    expect(chatWorking({ busy: false, turnActive: false })).toBe(false);
+    expect(chatWorking(undefined)).toBe(false);
+    expect(closeDecision(tab('1'), chatWorking({ busy: false, turnActive: true }))).toBe('ask-handover');
+  });
 });
 
 describe('closeDecision', () => {

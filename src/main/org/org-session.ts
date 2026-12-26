@@ -388,10 +388,15 @@ export class OrgSession {
 
   // ---------- running work (for the run guard) ----------
 
-  /** What runs now: each running dispatch (the chief of staff's and the department chats'), and one item while the chief of staff is replying (or about to report). */
+  /** The chief of staff's reply runs: to a message, in a turn Claude Code started on its own, or a report that is about to start. */
+  private cosReplying(): boolean {
+    return this.cos.busy || this.cos.awaitingReport || this.cos.turnActive;
+  }
+
+  /** What runs now: each running dispatch (the chief of staff's and the department chats'), and one item while the chief of staff is replying (a turn of its own included) or about to report. */
   runningItems(orgName: string): RunningItem[] {
     const items: RunningItem[] = this.tracker.running().map((d) => ({ orgId: this.orgId, orgName, who: d.name, what: d.description, startedAt: d.startedAt, kind: 'dispatch' }));
-    if (this.cos.busy || this.cos.awaitingReport) {
+    if (this.cosReplying()) {
       items.push({ orgId: this.orgId, orgName, who: this.cos.speaker, what: t('guard.what.replying'), startedAt: this.cos.turnStartedAt ?? new Date().toISOString(), kind: 'cos-turn' });
     }
     return items;
@@ -403,7 +408,7 @@ export class OrgSession {
    * after a quit too), then the chief of staff process ends now, with the messages it had not answered.
    */
   async forceStop(actionLabel: string): Promise<void> {
-    const cosBusy = this.cos.busy || this.cos.awaitingReport;
+    const cosReplying = this.cosReplying();
     const stopped = this.tracker.stopRunning();
     // A dispatch of a department chat gets its line in that chat's thread, and the chat's process ends once.
     const tabs = new Set<Thread>();
@@ -413,7 +418,7 @@ export class OrgSession {
       if (th !== this.cos) tabs.add(th);
       th.append('system', '', t(d.description ? 'guard.stopped.dispatch' : 'guard.stopped.dispatchBare', { persona: d.name, description: d.description, action: actionLabel }));
     }
-    if (cosBusy) this.cos.append('system', '', t('guard.stopped.cos', { cosName: this.cos.speaker, action: actionLabel }));
+    if (cosReplying) this.cos.append('system', '', t('guard.stopped.cos', { cosName: this.cos.speaker, action: actionLabel }));
     await Promise.all([this.cos.interrupt(), ...[...tabs].map((th) => th.interrupt())]);
   }
 
@@ -601,9 +606,10 @@ export class OrgSession {
     return this.records.map((r) => ({ ...r }));
   }
 
-  /** True while a turn of the department chat runs (false for a chat with no live thread). */
+  /** True while a turn of the department chat runs, one Claude Code started on its own included (false for a chat with no live thread). */
   isTabBusy(tabId: string): boolean {
-    return this.tabs.get(tabId)?.busy ?? false;
+    const th = this.tabs.get(tabId);
+    return !!th && (th.busy || th.turnActive);
   }
 
   /** Starts a chat with a department, or returns the one already open (or handing over): one open chat per department. */
@@ -1117,7 +1123,8 @@ export class OrgSession {
       allowedTools: rules.allow,
       disallowedTools: rules.deny,
     });
-    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...compact, ...launch.env }) });
+    const waitsForUser = () => this.deps.broker.pending(threadKey(this.orgId, threadId)).length > 0;
+    return new ClaudeSession({ claudePath, cwd: this.hqPath, args, spawner: this.deps.spawner, env: childEnv({ ...appSessionEnv(), ...artifactEnv(this.deps.userArtifactSettings?.(), process.env), ...compact, ...launch.env }), waitsForUser });
   }
 
   /** The mid-turn compaction env for the org's current `renewSessionAtTokens` (see `compactWindowEnv`). */

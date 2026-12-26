@@ -59,7 +59,7 @@ function make(over: { canStart?: () => string | null; claude?: string | null; st
   };
   return new SetupManager({
     dataDir: path.join(root, 'data'),
-    broker: { register: () => '{}', unregister: () => undefined } as never,
+    broker: { register: () => '{}', unregister: () => undefined, pending: () => [] } as never,
     serverScript: 's',
     nodePath: 'node',
     emit: (e) => events.push(e),
@@ -499,6 +499,26 @@ describe('SetupManager', () => {
       expect(added).toEqual([folder]);
       expect(fs.existsSync(path.dirname(file))).toBe(false);
       expect(await m.status(runId)).toBeNull();
+    } finally {
+      await m.shutdown();
+    }
+  });
+
+  it('a turn Claude Code started on its own is in the quit guard too, and an open card of the wizard keeps it there', async () => {
+    const m = make();
+    try {
+      const { runId } = (await m.start(answers(), folder)) as { runId: string };
+      await waitFor(() => !!m.thread(runId)?.entries.some((e) => e.kind === 'assistant') && m.runningItems().length === 0);
+      /* eslint-disable @typescript-eslint/no-explicit-any */
+      const s = (m as any).current.thread.session;
+      s.handleEvents([{ kind: 'init', sessionId: 'sid-1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] }]);
+      expect(m.runningItems()).toMatchObject([{ orgId: SETUP_ORG_ID, kind: 'cos-turn', startedAt: s.turnOpenedAt.toISOString() }]);
+      s.handleEvents([{ kind: 'result', isError: false, text: '', sessionId: 'sid-1', numTurns: 1, contextTokens: null }]);
+      expect(m.runningItems()).toEqual([]);
+      expect(s.o.waitsForUser()).toBe(false);
+      (m as any).d.broker.pending = () => [{}];
+      expect(s.o.waitsForUser()).toBe(true);
+      /* eslint-enable @typescript-eslint/no-explicit-any */
     } finally {
       await m.shutdown();
     }

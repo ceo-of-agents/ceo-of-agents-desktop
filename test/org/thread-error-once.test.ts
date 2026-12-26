@@ -313,9 +313,11 @@ describe('the process exits during a turn Claude Code started by itself (#232)',
       silent(t);
     });
 
-    it('a restart after a plugin update', async () => {
+    it('a restart after a plugin update waits for the turn; when the wait is up the chat is stopped', async () => {
       const t = await running();
-      await th!.restart();
+      const restarted = th!.restart();
+      await th!.stop(0); // what `OrgSession.restartSessions` does when its wait is up
+      await restarted;
       silent(t);
     });
 

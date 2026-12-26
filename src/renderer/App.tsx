@@ -9,7 +9,7 @@ import { byId } from '../shared/own';
 import { countAsks, countOnYou } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
-import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
+import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, chatWorking, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
 import { NO_DISPATCHES, resolveDispatches, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
@@ -543,7 +543,7 @@ export function App() {
     const threadId = tabThread(tabId);
     const tab = visibleTabs.find((x) => x.tabId === tabId);
     if (!tab || tab.status !== 'open') return;
-    const decision = force ? 'close' : closeDecision(tab, !!state.threads[threadKey(orgId, threadId)]?.busy || tabHasRunningDispatches(dispatches, tabId));
+    const decision = force ? 'close' : closeDecision(tab, chatWorking(state.threads[threadKey(orgId, threadId)]) || tabHasRunningDispatches(dispatches, tabId));
     setConfirmClose(null);
     if (decision === 'ask-handover') {
       setCloseAsk({ orgId, tabId });
@@ -1192,7 +1192,7 @@ export function App() {
           open
           persona={stripMarkdown(askTab.persona)}
           cosName={cosName}
-          busy={!!state.threads[threadKey(closeAsk.orgId, tabThread(closeAsk.tabId))]?.busy}
+          busy={chatWorking(state.threads[threadKey(closeAsk.orgId, tabThread(closeAsk.tabId))])}
           onChoose={chooseClose}
         />
       )}

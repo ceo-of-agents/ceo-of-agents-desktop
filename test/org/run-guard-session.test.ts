@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TURN_IDLE_MS, type ClaudeSession } from '../../src/main/claude/session';
 import type { ClaudeEvent } from '../../src/main/claude/stream';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import { RunGuard, type GuardChoice, type GuardScope, type RunningItem } from '../../src/main/org/run-guard';
@@ -33,6 +34,8 @@ beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-guard-'));
 });
 afterEach(async () => {
+  // Before the chats stop: stopping them needs real timers.
+  vi.useRealTimers();
   await Promise.all(sessions.splice(0).map((o) => o.stopAll()));
   await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
@@ -372,5 +375,142 @@ describe('guarded actions with two orgs running work', () => {
     expect(quit).not.toHaveBeenCalled();
     endBackground(b.org, 'tu2');
     await waitFor(() => quit.mock.calls.length > 0);
+  });
+});
+
+// A turn Claude Code starts on its own (a background command ended): no message of ours is unanswered.
+const ownInit: ClaudeEvent = { kind: 'init', sessionId: 'sid-1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] };
+const ownResult: ClaudeEvent = { kind: 'result', isError: false, text: 'done', sessionId: 'sid-1', numTurns: 1, contextTokens: null };
+const inject = (s: ClaudeSession, ...events: ClaudeEvent[]) => (s as any).handleEvents(events); // eslint-disable-line @typescript-eslint/no-explicit-any
+const replies = (o: OrgSession, key: 'cos' | `tab:${string}` = 'cos') => o.thread(key)!.info().entries.filter((e) => e.kind === 'assistant').length;
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** The chief of staff has answered one message, then Claude Code starts a turn of its own, open until `end` exists. */
+async function ownTurnOrg() {
+  const gate = path.join(root, 'own-gate');
+  const end = path.join(root, 'own-end');
+  const a = makeOrg('a', 'Acme', 'Ada', { FAKE_OWN_TURN: JSON.stringify({ gate, endGate: end }) });
+  a.org.send('cos', 'hello');
+  await waitFor(() => replies(a.org) === 1 && !a.org.cos.busy);
+  const before = Date.now();
+  fs.writeFileSync(gate, '');
+  await waitFor(() => a.org.cos.turnRunning);
+  return { a, end, before };
+}
+
+describe('a turn Claude Code started on its own', () => {
+  it('counts as the chief of staff replying, with the time it started; cancel runs nothing', async () => {
+    const { a, before } = await ownTurnOrg();
+    expect(a.org.cos.busy).toBe(false);
+    expect(a.org.cos.awaitingReport).toBe(false);
+    const items = a.org.runningItems('Acme');
+    expect(items.map((i) => [i.kind, i.who, i.what])).toEqual([['cos-turn', 'Ada', 'replying']]);
+    expect(Date.parse(items[0].startedAt)).toBeGreaterThanOrEqual(before);
+    expect(items[0].startedAt).toBe(a.factory.sessions[0].turnOpenedAt?.toISOString());
+    const { guard, asked } = guardOver([a], { value: 'cancel' });
+    const fn = vi.fn();
+    expect(await guard.run('a', 'Update', fn)).toBe('cancelled');
+    expect(asked.map((x) => x.message)).toEqual(['Ada is still replying (0 s)']);
+    expect(fn).not.toHaveBeenCalled();
+    expect(a.org.cos.turnRunning).toBe(true);
+  });
+
+  it('wait: the action stays queued while the turn is open and runs once after its result', async () => {
+    const { a, end } = await ownTurnOrg();
+    const { guard, looks } = guardOver([a], { value: 'wait' });
+    const fn = vi.fn();
+    expect(await guard.run('a', 'Update', fn)).toBe('queued');
+    const before = looks();
+    a.org.cos.refreshState();
+    await waitFor(() => looks() > before); // the guard has looked again
+    expect(fn).not.toHaveBeenCalled();
+    fs.writeFileSync(end, '');
+    await waitFor(() => fn.mock.calls.length > 0);
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(guard.pending()).toEqual([]);
+  });
+
+  it('wait cannot hang: a turn that never ends and stays silent stops counting at the limit', async () => {
+    const a = makeOrg('a', 'Acme', 'Ada');
+    a.org.send('cos', 'hello');
+    await waitFor(() => replies(a.org) === 1 && !a.org.cos.busy);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    inject(a.factory.sessions[0], ownInit);
+    const { guard } = guardOver([a], { value: 'wait' });
+    const fn = vi.fn();
+    expect(await guard.run('a', 'Update', fn)).toBe('queued');
+    await vi.advanceTimersByTimeAsync(TURN_IDLE_MS - 1);
+    a.org.cos.refreshState();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100); // past the limit, and the guard's short wait before it looks
+    expect(fn).toHaveBeenCalledTimes(1);
+    // Nothing was stopped: the turn is still open in its process.
+    expect(a.org.cos.turnRunning).toBe(true);
+    expect(a.factory.sessions[0].running).toBe(true);
+  });
+
+  it('wait cannot hang: the process exits during the turn and the action runs', async () => {
+    const { a } = await ownTurnOrg();
+    const { guard } = guardOver([a], { value: 'wait' });
+    const fn = vi.fn();
+    expect(await guard.run('a', 'Update', fn)).toBe('queued');
+    process.kill(a.factory.pids[0]);
+    await waitFor(() => fn.mock.calls.length > 0);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop: the process of the turn has ended before the action runs, and the reply line is written', async () => {
+    const { a } = await ownTurnOrg();
+    const { guard } = guardOver([a], { value: 'stop' });
+    const seen: unknown[] = [];
+    const fn = vi.fn(() => {
+      seen.push(alive(a.factory.pids[0]), systemLines(a.org), a.org.runningItems('Acme'));
+    });
+    expect(await guard.run('a', 'Update', fn)).toBe('done');
+    expect(seen).toEqual([false, ["Ada's reply was stopped by Update"], []]);
+  });
+
+  it('in a department chat: the chat is busy for the quit check and a restart waits for the turn to end', async () => {
+    const a = makeOrg('a', 'Acme', 'Ada');
+    const tab = a.org.startTab('max');
+    const key = `tab:${tab.tabId}` as const;
+    a.org.send(key, 'hello');
+    await waitFor(() => replies(a.org, key) === 1 && !a.org.thread(key)!.busy);
+    const th = a.org.thread(key)!;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    inject(a.factory.sessions[0], ownInit);
+    expect(a.org.isTabBusy(tab.tabId)).toBe(true);
+    expect(th.state().turnActive).toBe(true);
+    let restarted = false;
+    const restart = th.restart().then(() => (restarted = true));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(restarted).toBe(false);
+    expect(a.factory.sessions[0].running).toBe(true);
+    inject(a.factory.sessions[0], ownResult);
+    expect(a.org.isTabBusy(tab.tabId)).toBe(false);
+    expect(th.state().turnActive).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    await restart;
+    expect(a.factory.sessions[0].running).toBe(false);
+  });
+
+  it('the chief of staff process gets to know when a permission card or question of its chat is open', () => {
+    const a = makeOrg('a', 'Acme', 'Ada');
+    const open: unknown[] = [];
+    const keys: string[] = [];
+    (a.org as any).deps.broker.pending = (k: string) => (keys.push(k), open); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const s = (OrgSession.prototype as any).makeSession.call(a.org, 'cos', null, null) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(s.o.waitsForUser()).toBe(false);
+    open.push({});
+    expect(s.o.waitsForUser()).toBe(true);
+    expect(keys).toEqual(['a|cos', 'a|cos']);
   });
 });

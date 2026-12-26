@@ -2,10 +2,11 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ClaudeSession, type Aside, type ClaudeSessionOptions, type TurnEnd } from '../../src/main/claude/session';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClaudeSession, TURN_IDLE_MS, type Aside, type ClaudeSessionOptions, type TurnEnd } from '../../src/main/claude/session';
 import type { ClaudeEvent } from '../../src/main/claude/stream';
 import type { Spawner } from '../../src/main/system/exec';
+import { scripted } from './scripted-claude';
 
 const FIX = path.join(__dirname, '..', 'fixtures', 'claude');
 const FAKE = path.join(FIX, 'fake-claude-lifecycle.mjs');
@@ -17,6 +18,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-live-'));
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(sessions.splice(0).map((s) => s.stop()));
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -310,5 +312,87 @@ describe('ClaudeSession pending reports, one per notification', () => {
     await s.idle();
     expect(s.reportPending).toBe(false);
     expect(pending).toEqual([]);
+  });
+});
+
+describe('ClaudeSession idle limit of an open turn', () => {
+  const init: ClaudeEvent = { kind: 'init', sessionId: 's1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] };
+  const activity: ClaudeEvent = { kind: 'activity' };
+  const ended: ClaudeEvent = { kind: 'result', isError: false, text: '', sessionId: 's1', numTurns: 1, contextTokens: null };
+
+  /** A live process that says nothing; the events are fed by hand, on fake timers. */
+  function silent(opts: Partial<ClaudeSessionOptions> = {}) {
+    const s = new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner: scripted(dir, []), ...opts });
+    sessions.push(s);
+    let states = 0;
+    s.on('state', () => states++);
+    s.restart();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const feed = (...events: ClaudeEvent[]) => (s as any).handleEvents(events); // eslint-disable-line @typescript-eslint/no-explicit-any
+    return { s, feed, states: () => states };
+  }
+
+  it('a silent turn stops counting at the limit; activity starts the limit over and brings it back', () => {
+    const { s, feed, states } = silent();
+    expect([s.turnActive, s.turnOpenedAt]).toEqual([false, null]);
+    feed(init);
+    const opened = s.turnOpenedAt;
+    expect(opened).toEqual(new Date());
+    vi.advanceTimersByTime(TURN_IDLE_MS - 1);
+    feed(activity);
+    vi.advanceTimersByTime(TURN_IDLE_MS - 1);
+    expect(s.turnActive).toBe(true);
+    const before = states();
+    vi.advanceTimersByTime(1);
+    expect([s.turnActive, s.turnRunning]).toEqual([false, true]);
+    expect(states()).toBe(before + 1);
+    feed(init);
+    expect(s.turnActive).toBe(true);
+    expect(s.turnOpenedAt).toEqual(opened); // the same open turn
+    vi.advanceTimersByTime(TURN_IDLE_MS);
+    const stalled = states();
+    feed(activity);
+    expect(s.turnActive).toBe(true);
+    expect(states()).toBe(stalled + 1);
+    feed(ended);
+    expect([s.turnActive, s.turnRunning, s.turnOpenedAt]).toEqual([false, false, null]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('while the turn waits for the user the limit starts over; once it does not, the limit applies', () => {
+    let waiting = true;
+    const { s, feed } = silent({ waitsForUser: () => waiting, turnIdleMs: 1500 });
+    feed(init);
+    vi.advanceTimersByTime(5000);
+    expect(s.turnActive).toBe(true);
+    waiting = false;
+    vi.advanceTimersByTime(1499);
+    expect(s.turnActive).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(s.turnActive).toBe(false);
+  });
+
+  it('a card answered just before the limit: the silent command that follows is not cut off at the old limit', () => {
+    let waiting = true;
+    const { s, feed } = silent({ waitsForUser: () => waiting });
+    const step = TURN_IDLE_MS / 15;
+    feed(init);
+    vi.advanceTimersByTime(14 * step);
+    waiting = false; // answered; the approved command runs and the stream says nothing
+    vi.advanceTimersByTime(step);
+    expect(s.turnActive).toBe(true); // the old limit
+    vi.advanceTimersByTime(9 * step);
+    expect(s.turnActive).toBe(true); // a 10 minute shell command
+    vi.advanceTimersByTime(5 * step);
+    expect(s.turnActive).toBe(false); // one full limit after the answer
+  });
+
+  it('no timer of the limit is left after the process exits', async () => {
+    const { s, feed } = silent();
+    feed(init);
+    expect(vi.getTimerCount()).toBe(1);
+    await s.stop();
+    expect([s.turnActive, s.turnOpenedAt]).toEqual([false, null]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
