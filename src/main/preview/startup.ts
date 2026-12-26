@@ -45,6 +45,10 @@ export function preparePagePreviews({ commandLine, protocol, packaged, env }: St
   // And no lookup ahead of time for links. In a list of Blink settings the last one wins: ours.
   const blink = commandLine.getSwitchValue('blink-settings');
   commandLine.appendSwitch('blink-settings', [blink, 'dnsPrefetchingEnabled=false'].filter(Boolean).join(','));
+  // WebGPU: `webgl: false` on the view leaves it on, and no setting of one view turns it off. So no page of the app gets an
+  // adapter (the app's own windows use none). `navigator.gpu` itself stays.
+  const off = commandLine.getSwitchValue('disable-features');
+  commandLine.appendSwitch('disable-features', [off, 'WebGPUService'].filter(Boolean).join(','));
   // `corsEnabled`: without it module scripts and fonts of a page fail.
   protocol.registerSchemesAsPrivileged([{ scheme: PAGE_SCHEME, privileges: { standard: true, secure: true, corsEnabled: true } }]);
   prepared = true;

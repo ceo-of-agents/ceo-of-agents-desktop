@@ -65,14 +65,15 @@ describe('the only hosts Chromium may look up', () => {
 });
 
 describe('preparePagePreviews', () => {
-  it('closes name lookups and registers the scheme', () => {
+  it('closes name lookups, takes WebGPU away and registers the scheme', () => {
     const { switches, registerSchemesAsPrivileged } = prepare();
-    expect(switches).toEqual({ 'host-resolver-rules': resolverRules(lookupHosts(true, {})), 'blink-settings': 'dnsPrefetchingEnabled=false' });
+    expect(switches).toEqual({ 'host-resolver-rules': resolverRules(lookupHosts(true, {})), 'blink-settings': 'dnsPrefetchingEnabled=false', 'disable-features': 'WebGPUService' });
     expect(registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([{ scheme: 'coa-preview', privileges: { standard: true, secure: true, corsEnabled: true } }]);
   });
 
   it('keeps what the command line already had, with ours in force', () => {
-    const { switches } = prepare({ 'host-resolver-rules': 'MAP a.test 127.0.0.1', 'blink-settings': 'dnsPrefetchingEnabled=true' });
+    const { switches } = prepare({ 'host-resolver-rules': 'MAP a.test 127.0.0.1', 'blink-settings': 'dnsPrefetchingEnabled=true', 'disable-features': 'Other' });
+    expect(switches['disable-features']).toBe('Other,WebGPUService');
     // The first MAP that matches wins; in a list of Blink settings the last one does.
     expect(switches['host-resolver-rules']).toBe(`${resolverRules(lookupHosts(true, {}))}, MAP a.test 127.0.0.1`);
     expect(switches['blink-settings']).toBe('dnsPrefetchingEnabled=true,dnsPrefetchingEnabled=false');

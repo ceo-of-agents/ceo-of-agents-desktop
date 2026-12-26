@@ -101,7 +101,7 @@ describe('createPageView', () => {
       devTools: false,
       navigateOnDragDrop: false,
       disableHtmlFullscreenWindowResize: true,
-      disableBlinkFeatures: 'FileSystemAccessLocal,WebBluetooth',
+      disableBlinkFeatures: 'FileSystemAccessLocal,WebBluetooth,DocumentPictureInPictureAPI,FontAccess,EyeDropperAPI',
     });
     expect(contents.policy).toBe('disable_non_proxied_udp');
     expect(contents.listenerCount('console-message')).toBe(0);

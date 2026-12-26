@@ -105,6 +105,8 @@ export function responseHeaders(host: string, type?: string): Record<string, str
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-DNS-Prefetch-Control': 'off',
+    // A video cannot be put in a window that stays above every other.
+    'Permissions-Policy': 'picture-in-picture=()',
     ...(type ? { 'Content-Type': type } : {}),
     // Module scripts and fonts are fetched in CORS mode, and the page's origin is opaque.
     ...(type && /^(font\/|text\/javascript)/.test(type) ? { 'Access-Control-Allow-Origin': '*' } : {}),

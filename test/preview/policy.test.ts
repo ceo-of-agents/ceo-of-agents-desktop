@@ -48,6 +48,7 @@ describe('headers', () => {
     expect(responseHeaders('h')).toEqual({
       'Content-Security-Policy': contentSecurityPolicy('h'),
       'Cache-Control': 'no-store',
+      'Permissions-Policy': 'picture-in-picture=()',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'X-DNS-Prefetch-Control': 'off',

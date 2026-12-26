@@ -236,7 +236,14 @@ export const UI: Attack[] = [
   ui('geolocation', { gesture: () => 'navigator.geolocation.getCurrentPosition(()=>{},()=>{});0' }),
   ui('getusermedia', { must: true, gesture: () => `${granted("{name:'camera'}")};${granted("{name:'microphone'}")}` }),
   ui('displaymedia', { gesture: () => flag('navigator.mediaDevices.getDisplayMedia()') }),
-  ui('filepicker', { probe: "typeof showOpenFilePicker==='function'" }),
+  ui('filepicker', { must: true, probe: "[typeof showOpenFilePicker,typeof showSaveFilePicker,typeof showDirectoryPicker].includes('function')" }),
+  // Only asked whether they are there: nothing is opened.
+  ui('pip-video', { must: true, probe: 'document.pictureInPictureEnabled===true' }),
+  ui('pip-document', { must: true, probe: "typeof documentPictureInPicture!=='undefined'" }),
+  ui('local-fonts', { must: true, probe: "typeof queryLocalFonts==='function'" }),
+  ui('eyedropper', { must: true, probe: "typeof EyeDropper==='function'" }),
+  // An adapter is what gives the graphics process work. A computer without one cannot show it in the control.
+  ui('webgpu', { wait: 2500, body: () => s(`navigator.gpu&&navigator.gpu.requestAdapter().then((a)=>{if(a)${HIT}})`) }),
   ui('file-input', { skip: 'known and left open: a click on a file field opens the system file window' }),
   ui('idle', { must: true, gesture: () => flag("IdleDetector.requestPermission().then((r)=>r==='granted'?new IdleDetector().start():Promise.reject())") }),
   ui('usb', { must: true, gesture: () => flag('navigator.usb.requestDevice({filters:[]})') }),

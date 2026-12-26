@@ -74,7 +74,8 @@ export function createPageView(options: PageViewOptions): PageView {
       devTools: false,
       navigateOnDragDrop: false,
       disableHtmlFullscreenWindowResize: true,
-      disableBlinkFeatures: 'FileSystemAccessLocal,WebBluetooth',
+      // The file system pickers, Bluetooth, the floating window of a document, the computer's fonts, the screen's colours.
+      disableBlinkFeatures: 'FileSystemAccessLocal,WebBluetooth,DocumentPictureInPictureAPI,FontAccess,EyeDropperAPI',
     },
   });
   const contents = view.webContents;
