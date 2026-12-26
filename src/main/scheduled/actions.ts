@@ -1,14 +1,20 @@
-// Pause, resume, a new time, delete, "Run now" and "Remove from this list". The app decides each call; what Claude answers
+// Pause, resume, a new time, delete, "Run now", "Remove from this list", and withdrawing an approval and giving it again. A
+// withdrawn task is started, run or moved only through the new approval. The app decides each call; what Claude answers
 // is never trusted: the task is read back, also after an update that failed. Nothing is concluded when the account changes.
-import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledDetail, ScheduledTask, ScheduledTaskSummary, ScheduledTimeInput } from '../../shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledDetail, ScheduledReapproval, ScheduledReapprovalCard, ScheduledTask, ScheduledTaskSummary, ScheduledTimeInput } from '../../shared/scheduled';
 import { cronOf, moreRuns, onceAt, scheduleFormOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
+import { localDay } from '../../shared/scheduled-when';
+import { COS_ROLE } from '../../shared/skills';
 import type { ClaudeAccount } from '../skills/account';
 import { attemptPending, RUN_READ_WAIT_MS, RUN_READS, runAtText, runRefusal, startedBy, type RunAttempt, type UpdateBody } from './act';
-import { without, type TaskAction, type Unsaved } from './actions-store';
-import { atTime, changedMore, compare, sameTime } from './compare';
+import { without, withdrawnOf, type TaskAction, type Unsaved } from './actions-store';
+import { approvalOfTask, approvedFile, putApproval } from './approved';
+import { atTime, changedMore, compare, sameTime, tokenOf } from './compare';
+import { ownerRulesOf, whatOf } from './plan';
+import { statedPlaces } from './edit-rules';
 import { timeWords, type Context } from './readings';
-import { readRecords, setRecordState, type OrgRecord, type RecordStatus } from './record';
+import { NOT_STATED, readRecords, setRecordState, type OrgRecord, type RecordStatus } from './record';
 import type { RunResult } from './run';
 import { fingerprint, summaryOf, type StoredTask } from './store';
 import { saveUnsaved } from './unsaved';
@@ -89,11 +95,16 @@ export function entry(t: Target, patch: Partial<TaskAction>): TaskAction {
 export const note = (t: Target, patch: Partial<TaskAction>): boolean => t.context.keep(entry(t, patch), false);
 
 /** Claude confirmed: saves it in the org. What cannot be saved stays with the action, to be saved later. */
-export function save(h: ActionHost, t: Target, part: Pick<Unsaved, 'status' | 'time' | 'when'>, patch: Partial<TaskAction> = {}): boolean {
+export function save(h: ActionHost, t: Target, part: Pick<Unsaved, 'status' | 'time' | 'when' | 'withdrawn' | 'approved' | 'over'>, patch: Partial<TaskAction> = {}): boolean {
   const next = entry(t, patch);
   const at = h.now().toISOString();
   // The new fact replaces its own part; the other part stays to be saved.
   const unsaved = { ...without(next.unsaved, part.status ? 'status' : 'time'), ...part, ...(part.status ? { statusAt: at } : { timeAt: at }) };
+  // A withdrawal and a new approval take each other's place.
+  if (part.withdrawn) {
+    delete unsaved.approved;
+    delete unsaved.over;
+  } else if (part.approved) delete unsaved.withdrawn;
   t.context.actions.set(t.id, { ...next, unsaved });
   return saveUnsaved(h.dataDir, t.orgId, h.org(t.orgId)?.hq ?? null, t.context, t.id);
 }
@@ -171,6 +182,18 @@ async function orgRefusal(h: ActionHost, t: Target): Promise<ScheduledActionErro
   return h.org(t.orgId)?.closed ? 'closedOrg' : null;
 }
 
+/**
+ * Why the task may not be started, run or moved without a new approval, by the record as it is now. With its record not
+ * there and the records not read whole, it cannot be told.
+ */
+function unapproved(h: ActionHost, t: Target): ScheduledActionError | null {
+  const hq = h.org(t.orgId)?.hq;
+  const { whole, tasks } = hq ? readRecords(hq) : { whole: false, tasks: [] };
+  const record = tasks.find((r) => r.id === t.id);
+  if (withdrawnOf(record, t.context.actions.get(t.id)) !== undefined) return 'withdrawn';
+  return !record && !whole ? 'notComparable' : null;
+}
+
 export async function pause(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
@@ -191,6 +214,8 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
   if (changing(t)) return fail('unconfirmed', t.row);
+  const no = unapproved(h, t);
+  if (no) return fail(no, t.row);
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
   const why = refused(before.task, h.now());
@@ -200,6 +225,9 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   if (matches !== true) return fail(matches === false ? 'changed' : 'notComparable', t.row);
   const shared = await orgRefusal(h, t);
   if (shared) return fail(shared, t.row);
+  // Reading took time.
+  const late = unapproved(h, t);
+  if (late) return fail(late, t.row);
   const { after, alarm } = await change(h, t, before.task, { enabled: true });
   if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
   if (after.task.enabled !== true) return alarmed(fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row), alarm);
@@ -214,6 +242,8 @@ export async function setTime(h: ActionHost, orgId: string, input: Omit<Schedule
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
   if (changing(t)) return fail('unconfirmed', t.row);
+  const no = unapproved(h, t);
+  if (no) return fail(no, t.row);
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
   const { task } = before;
@@ -243,6 +273,8 @@ export async function setTime(h: ActionHost, orgId: string, input: Omit<Schedule
     time = { cron };
     body = { cron_expression: cron };
   }
+  const late = unapproved(h, t);
+  if (late) return fail(late, t.row);
   if (!note(t, { time: { ...time, ...(zone ? { zone } : {}) } })) return fail('writeFailed', t.row);
   const { after, alarm } = await change(h, t, task, body, zone);
   if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
@@ -332,6 +364,8 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
     if (onlyCheck) return done(t.row, true);
     note(t, { runFound: undefined });
   }
+  const no = unapproved(h, t);
+  if (no) return fail(no, t.row);
   const earlier = kept?.run;
   const pending = !!earlier && attemptPending(earlier, h.now());
   const before = await fresh(h, t);
@@ -354,6 +388,8 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
   if (shared) return fail(shared, t.row);
   const known = before.row.runs?.[0]?.startedAt ?? newest?.startedAt;
   const attempt: RunAttempt = { at: h.now().toISOString(), ...(known === undefined ? {} : { before: known }) };
+  const late = unapproved(h, t);
+  if (late) return fail(late, t.row);
   if (!note(t, { run: attempt })) return fail('writeFailed', t.row);
   const sent = await h.run(orgId, id);
   if (!sent.ok && sent.unsent) {
@@ -366,4 +402,134 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
     if (outcome) return alarmed(outcome, unasked(sent));
   }
   return alarmed(fail('unconfirmed', t.row), unasked(sent));
+}
+
+/**
+ * Withdraws the approval: the task is paused as by "Pause" and, only once it reads as off, the record says paused and
+ * withdrawn. Not confirmed off: nothing is written, and the approval stands.
+ */
+export async function withdraw(h: ActionHost, orgId: string, id: string): Promise<ScheduledActionResult> {
+  const t = await target(h, orgId, id);
+  if (typeof t === 'string') return fail(t);
+  if (!t.record) return fail('notFound');
+  const before = await fresh(h, t);
+  if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
+  if (byClaude(before.task)) return fail('builtIn', t.row);
+  if (hasEnded(before.task, h.now())) return fail('ended', t.row);
+  let alarm: ScheduledAlarm | undefined;
+  if (before.task.enabled !== false) {
+    if (!note(t, { off: h.now().toISOString() })) return fail('writeFailed', t.row);
+    const sent = await change(h, t, before.task, { enabled: false });
+    alarm = sent.alarm;
+    if (!sent.after.task) return alarmed(fail(sent.after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
+    if (sent.after.task.enabled !== false) return alarmed(fail(sent.after.task.enabled === true ? 'notChanged' : 'unconfirmed', t.row), alarm);
+  }
+  const day = withdrawnOf(t.record, t.context.actions.get(id)) || localDay(h.now());
+  return alarmed(done(t.row, save(h, t, { status: 'paused', withdrawn: day }, { off: h.now().toISOString(), switchedOn: undefined })), alarm);
+}
+
+interface Reapproving {
+  t: Target;
+  task: ScheduledTask;
+  record: OrgRecord;
+  withdrawn: string;
+  mode: ScheduledReapprovalCard['mode'];
+  /** What the summary shows, as one fingerprint. */
+  token: string;
+}
+
+/** The withdrawn task as it is now and as recorded, when it can be approved again; else why not. */
+async function reapproving(h: ActionHost, orgId: string, id: string): Promise<Reapproving | { ok: false; reason: ScheduledActionError; running: boolean }> {
+  const no = (reason: ScheduledActionError, row?: LastRead) => ({ ok: false as const, reason, running: outcomeOf(row?.lastRun?.status) === 'running' });
+  if (h.org(orgId)?.closed) return no('closedOrg');
+  const t = await target(h, orgId, id);
+  if (typeof t === 'string') return no(t);
+  if (changing(t)) return no('unconfirmed', t.row);
+  const before = await fresh(h, t);
+  if (!before.task) return no(before.reason === 'account' ? 'account' : 'readFailed', t.row);
+  const { task } = before;
+  const why = refused(task, h.now());
+  if (why) return no(why, t.row);
+  if (task.enabled === undefined || !task.instructions || task.instructionsCut) return no('notComparable', t.row);
+  if (!task.enabled && timeIsUp(task, h.now())) return no('past', t.row);
+  const shared = await orgRefusal(h, t);
+  if (shared) return no(shared, t.row);
+  // Read after the last wait.
+  const hq = h.org(orgId)?.hq;
+  const record = hq ? readRecords(hq).tasks.find((r) => r.id === id) : undefined;
+  if (!record) return no('notComparable', t.row);
+  const withdrawn = withdrawnOf(record, t.context.actions.get(id));
+  if (withdrawn === undefined) return no('changedSince', t.row);
+  const { matches } = compare(t.context.approvals.get(id), record, before.row, { now: null, approved: null }, t.context.actions.get(id)?.time);
+  if (matches !== true) return no(matches === false ? 'changed' : 'notComparable', t.row);
+  const runs = runRefusal(task, { switchedOn: t.context.actions.get(id)?.switchedOn !== undefined, matches }, h.now()) === null;
+  const mode = !task.enabled ? 'resume' : runs ? 'run' : 'approve';
+  const token = fingerprint(JSON.stringify([tokenOf(t.mark, summaryOf(task)), mode, record.owner, record.reads, record.updates, record.never, record.ifUnsure, record.knows, withdrawn]));
+  return { t, task, record, withdrawn, mode, token };
+}
+
+/** The summary of a new approval. Sends and writes nothing. */
+export async function reapproval(h: ActionHost, orgId: string, id: string): Promise<ScheduledReapproval> {
+  const r = await reapproving(h, orgId, id);
+  if ('ok' in r) return { ok: false, reason: r.reason };
+  const { t, task, record, mode, token } = r;
+  const { owner } = t.context.refs.get(id)!;
+  const { name, cron, once, nextRun, enabled, connectors, repositories, blockedTools } = task;
+  const stated = (v: string | undefined) => (v === NOT_STATED ? undefined : v);
+  const [never, ifUnsure] = [stated(record.never), stated(record.ifUnsure)];
+  const card: ScheduledReapprovalCard = {
+    token,
+    mode,
+    owner,
+    what: whatOf(task.instructions!),
+    instructions: task.instructions!,
+    ...statedPlaces(record),
+    ...(never === undefined ? {} : { never }),
+    ...(ifUnsure === undefined ? {} : { ifUnsure }),
+    knows: record.knows === 'org' ? 'org' : 'instructions',
+    ...(t.context.approvals.get(id)?.onlyMe ? { onlyMe: true } : {}),
+    ...(owner === COS_ROLE ? {} : { ownerRules: ownerRulesOf(task.instructions!) }),
+    task: { id, name: record.name ?? name, cron, once, nextRun, enabled, connectors, repositories, blockedTools },
+    account: t.email,
+  };
+  return { ok: true, card };
+}
+
+/**
+ * A new approval, on the press on the summary: nothing is sent unless the task is what was shown. A paused one is resumed
+ * and read back as on, and only then is it approved; `mode` 'run' then runs it as "Run now" does.
+ */
+export async function reapprove(h: ActionHost, orgId: string, id: string, token: string): Promise<ScheduledActionResult> {
+  const r = await reapproving(h, orgId, id);
+  if ('ok' in r) return r;
+  const { t, record, withdrawn, mode } = r;
+  if (r.token !== token) return fail('changedSince', t.row);
+  if (!(await h.stillSame(t.account))) return fail('account', t.row);
+  let { task } = r;
+  if (mode === 'resume') {
+    const { after, alarm } = await change(h, t, task, { enabled: true });
+    if (!after.task) return alarmed(fail(after.reason === 'account' ? 'account' : 'unconfirmed', t.row), alarm);
+    if (after.task.enabled !== true) return alarmed(fail(after.task.enabled === false ? 'notChanged' : 'unconfirmed', t.row), alarm);
+    // More than was asked changed: it is on and not approved, and the record says both.
+    if (alarm) {
+      save(h, t, { status: 'on' }, { off: undefined, switchedOn: undefined });
+      return alarmed(fail('unconfirmed', t.row), alarm);
+    }
+    task = after.task;
+  }
+  const day = localDay(h.now());
+  const file = approvedFile(h.dataDir, orgId);
+  const summary = summaryOf(task);
+  const previous = t.context.approvals.get(id);
+  const onlyMe = previous?.textHash === summary.textHash && previous?.onlyMe;
+  const approval = approvalOfTask(task, summary, { id, slug: record.slug, owner: t.context.refs.get(id)!.owner, mark: t.mark, day, onlyMe });
+  if (!putApproval(file, id, approval)) {
+    save(h, t, { status: 'on' }, { off: undefined, switchedOn: undefined });
+    return fail('writeFailed', t.row);
+  }
+  t.context.approvals.set(id, approval);
+  const saved = save(h, t, { status: 'on', approved: day, over: record.withdrawn ?? withdrawn }, { off: undefined, switchedOn: undefined });
+  if (mode !== 'run') return done(t.row, saved);
+  // Not saved, it still counts as withdrawn: nothing is run.
+  return saved ? run(h, orgId, id) : fail('writeFailed', t.row);
 }

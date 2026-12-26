@@ -7,7 +7,7 @@ import type { ScheduledEditCard, ScheduledEditPlanResult, ScheduledEditResult, S
 import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
 import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, ScheduledConnectors, ScheduledConnectorChoice } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
-import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
+import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledReapproval, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type {
@@ -150,6 +150,8 @@ export interface SceneState {
   scheduled?: Record<OrgId, ScheduledViewData>;
   /** One task of the org (`getScheduledTask`), keyed `${orgId}|${taskId}`; none: not found. */
   scheduledTasks?: Record<string, ScheduledTaskViewResult>;
+  /** The summary of a new approval, by `org|task`. */
+  scheduledReapprovals?: Record<string, ScheduledReapproval>;
   /** `readScheduledForAdd`, per org; none: not a task link. */
   scheduledAdd?: Record<OrgId, ScheduledAddRead>;
   /** `getScheduledOrgAccess`, per org; none: off. */
@@ -3510,6 +3512,34 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const save: Step = { click: { selector: '.ds-dialog button', text: 'Save' } };
   const confirmDelete: Step = { click: { selector: '.ds-dialog button', text: 'Delete' } };
   const actionScenesOfChange: Scene[] = [];
+
+  // Withdrawing an approval, the withdrawn task and the summary of a new approval.
+  const offFacts: Partial<ScheduledOwnTask> = { enabled: false, nextRun: undefined, withdrawn: '2027-03-09' };
+  const withdrawnData = data({ own: ownTasks.map((x) => (x.id === 'a' ? { ...x, ...offFacts } : x)) });
+  const openTask: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }];
+  const withdrawnView = { scheduledTasks: { [`${ORG}|a`]: view({}, offFacts) } };
+  const summaryAgain: ScheduledReapproval = {
+    ok: true,
+    card: {
+      token: 'token',
+      mode: 'resume',
+      owner: 'cos',
+      what: instructions,
+      instructions: `${instructions}\n\nRules\nDo not write to people, delete or edit what others wrote.`,
+      reads: 'Messages in the channel, since the last run',
+      updates: 'The page "Decisions": adds lines, changes none',
+      never: 'Write to people, delete, edit what others wrote',
+      ifUnsure: 'Leaves it out and tells you',
+      knows: 'instructions',
+      task: { id: 'a', name: 'Decisions from the channel', cron: '30 8 * * 1-5', enabled: false, connectors: ['Chat', 'Pages'], repositories: [] },
+      account: 'sam@example.com',
+    },
+  };
+  actionScenesOfChange.push(
+    scene('304-withdrawn-detail', withdrawnData, openTask, withdrawnView),
+    scene('304-withdraw-dialog', data(), [...openTask, { click: { selector: '.ds-scheduled-detail button[aria-label="More actions"]' } }, { waitFor: '.ds-menu__item' }, { click: { selector: '.ds-menu__item', text: 'Withdraw approval' } }, { waitFor: '.ds-dialog' }], { scheduledTasks: { [`${ORG}|a`]: view({ canWithdraw: true }) } }),
+    scene('304-resume-summary', withdrawnData, [...openTask, { click: { selector: '.ds-scheduled-detail button', text: 'Resume' } }, { waitFor: '.ds-schedule-plan' }], { ...withdrawnView, scheduledReapprovals: { [`${ORG}|a`]: summaryAgain } }, 2000),
+  );
   // Tasks that cannot be compared, so "Edit" is the time alone.
   const timeOnly = (scheduled: ScheduledViewData): SceneState['scheduledTasks'] => Object.fromEntries(scheduled.own.map((task) => [`${ORG}|${task.id}`, view({ edit: { ok: false, why: 'notComparable' } }, task)]));
   const edit = (name: string, task: string, steps: Step[] = [], patch: Partial<SceneState> = {}, scheduled = data()): Scene => scene(name, scheduled, [...choose(task, 'Edit'), { waitFor: '.ds-dialog select' }, ...steps], { scheduledTasks: timeOnly(scheduled), ...patch });

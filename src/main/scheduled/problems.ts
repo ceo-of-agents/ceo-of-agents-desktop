@@ -4,7 +4,7 @@ import type { OrgTaskRef, ScheduledProblem, ScheduledRun } from '../../shared/sc
 import type { Zone } from '../../shared/scheduled-form';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
 import { attemptPending, runRefusal } from './act';
-import { runAttemptOf, type TaskAction } from './actions-store';
+import { runAttemptOf, withdrawnOf, type TaskAction } from './actions-store';
 import { elsewhere, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
 import { keptKey, type Dismissed } from './dismissed';
@@ -69,6 +69,8 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
     const found: Pick<ScheduledProblem, 'kind' | 'key' | 'runUrl' | 'action' | 'running' | 'missing'>[] = [];
     const record = records.get(ref.id);
     const done = actions.get(ref.id);
+    // Without a new approval a card never offers to start or run it: the card opens the task.
+    const withdrawn = withdrawnOf(record, done) !== undefined;
     // Whether an action on the task can work at all.
     const can = mark !== undefined && sameAccount && !byClaude(row);
     const comparison = mark !== undefined && sameAccount && (approval || record) ? compare(approval, record, row, { now: null, approved: null }, done?.time) : undefined;
@@ -78,7 +80,7 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
     }
     if (mark !== undefined && comparison?.matches === false) found.push({ kind: 'changed', key: tokenOf(mark, row) });
     if (row.pausedOutside !== undefined && row.enabled !== true && !timeIsUp(row, now)) {
-      found.push({ kind: 'paused', key: row.pausedOutside, ...(can && !closed && comparison?.matches === true ? { action: 'resume' as const } : {}) });
+      found.push({ kind: 'paused', key: row.pausedOutside, ...(can && !closed && !withdrawn && comparison?.matches === true ? { action: 'resume' as const } : {}) });
     }
     const failures = failedRuns(row);
     const run = failures[0];
@@ -94,7 +96,7 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
       const repeated = failures.length >= REPEATED;
       const offered = repeated
         ? can && row.enabled !== false && !hasEnded(row, now)
-        : can && !closed && !inProgress && !(done?.run && attemptPending(done.run, now)) && runRefusal(row, { switchedOn: done?.switchedOn !== undefined, matches: comparison?.matches ?? null }, now) === null;
+        : can && !closed && !withdrawn && !inProgress && !(done?.run && attemptPending(done.run, now)) && runRefusal(row, { switchedOn: done?.switchedOn !== undefined, matches: comparison?.matches ?? null }, now) === null;
       const attempt = runAttemptOf(done, now);
       found.push({ ...(attempt ? { runAttempt: attempt } : {}), kind: 'failed', key: run.startedAt ?? run.finishedAt ?? run.url ?? row.readAt, ...(url === undefined ? {} : { runUrl: url }), ...(offered ? { action: repeated ? ('pause' as const) : ('run' as const) } : {}) });
     }
