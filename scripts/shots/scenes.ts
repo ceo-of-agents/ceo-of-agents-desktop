@@ -30,6 +30,8 @@ import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
 import { pictureScenes } from './picture-scenes';
+import { permissionScenes } from './permission-scenes';
+import { permissionEvent } from './permission-request';
 import type { SkillSource } from '../../src/shared/skills';
 import type { DiscoverCatalog, ImportStageResult, OrgSkills, SkillDetail, SkillEditRead, SkillView, SkillsAccount, SourceSkills } from '../../src/shared/skills-api';
 
@@ -474,13 +476,7 @@ const healthScene = (name: string, health: HealthStatus): Scene => ({
   steps: [{ click: { selector: sel.healthButton } }, { waitFor: sel.popover }],
 });
 
-const permissionRequest: AppEvent = {
-  type: 'permission',
-  request: {
-    requestId: 'req-1', orgId: ORG, threadId: 'cos', toolName: 'Bash', input: { command: 'git push origin feat/x' },
-    summary: 'Run: git push origin feat/x', rule: 'Bash(git push origin feat/x)',
-  },
-};
+const permissionRequest: AppEvent = permissionEvent('req-1', 'Bash', { command: 'git push origin feat/x' });
 
 // What the main process builds for an Artifact publish: a plain summary and no "Always allow" proposal.
 const artifactPermissionRequest: AppEvent = {
@@ -2034,7 +2030,16 @@ export function buildScenes(): Scene[] {
       state: { ...empty, setup: { pick: emptyFolder } },
       steps: [
         ...openCreate, ...started, ...running.map((emit): Step => ({ emit })),
-        { emit: { type: 'permission', request: { requestId: 'req-setup-1', orgId: 'setup', threadId: 'setup:r1', toolName: 'Bash', input: { command: 'git init' }, summary: 'Run: git init', rule: 'Bash(git init)' } } },
+        { emit: permissionEvent('req-setup-1', 'Bash', { command: 'git init' }, 'setup', 'setup:r1') },
+        { waitFor: '.ds-permission-card' }, { wait: 500 },
+      ],
+    });
+    scenes.push({
+      name: 'create-permission-write',
+      state: { ...empty, setup: { pick: emptyFolder } },
+      steps: [
+        ...openCreate, ...started, ...running.map((emit): Step => ({ emit })),
+        { emit: permissionEvent('req-setup-2', 'Write', { file_path: '/work/acme/company/vision.md', content: '# Vision' }, 'setup', 'setup:r1') },
         { waitFor: '.ds-permission-card' }, { wait: 500 },
       ],
     });
@@ -2861,6 +2866,7 @@ export function buildScenes(): Scene[] {
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...pictureScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...permissionScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----
   {

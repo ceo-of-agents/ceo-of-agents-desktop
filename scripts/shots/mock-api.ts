@@ -2,6 +2,7 @@
 // Typed against src/shared/types.ts: a change of the contract shows up here as a type error.
 import type { AboutInfo, AppEvent, CoaApi, ConnectorsInfo, OrgChart, OrgChartLive, OrgView, PermissionRules, ThreadId, ThreadInfo } from '../../src/shared/types';
 import { SAMPLE_MODELS, type Scene } from './scenes';
+import { validateRule } from '../../src/main/claude/rules';
 import { composeDescription } from '../../src/shared/skills-edit';
 import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
@@ -96,6 +97,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     startTab: (orgId, agent) => Promise.reject(new Error(`mock: startTab(${orgId}, ${agent}) is not available`)),
     handOver: done,
     respondPermission: done,
+    // Only commands can be edited, so the real validator is asked about a Bash rule.
+    checkPermissionRule: (_requestId, rule) => Promise.resolve(validateRule(rule, 'Bash', '/work/acme')),
     answerQuestion: () => Promise.resolve(true),
     checkPrereqs: () => Promise.resolve(s.prereq),
     signIn: done,

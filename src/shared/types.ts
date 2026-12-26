@@ -1,6 +1,7 @@
 // Shared contract between the main process and the renderer.
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
+import type { PermissionDetails } from './permission-card';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { TrialState } from './scheduled-trial';
@@ -582,6 +583,8 @@ export interface PermissionRequest {
   summary: string;
   /** The rule "Always allow" would add to .claude/settings.local.json, for example "Bash(npm test)". */
   rule: string;
+  /** What only main can compute for the card (see `shared/permission-card`). */
+  details?: PermissionDetails;
 }
 
 export type PermissionDecision = 'allow' | 'always' | 'deny';
@@ -1251,6 +1254,8 @@ export interface CoaApi {
   handOver(orgId: OrgId, tabId: string): Promise<void>;
   /** `rule` is the user's edited rule for 'always'; the app checks it and keeps its own proposal if it is not valid. */
   respondPermission(requestId: string, decision: PermissionDecision, rule?: string): Promise<void>;
+  /** Whether an edited "Always allow" rule of a pending request would be saved as written. Changes nothing. */
+  checkPermissionRule(requestId: string, rule: string): Promise<boolean>;
   /** Answers a pending AskUserQuestion card: one value per question, keyed by the question text. False when the answers do not fit. */
   answerQuestion(requestId: string, answers: Record<string, string>): Promise<boolean>;
   /** `force`: read the plugin list again instead of the cached one (the user pressed a check-again button). */

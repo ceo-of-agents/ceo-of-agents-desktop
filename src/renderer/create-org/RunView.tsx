@@ -1,17 +1,14 @@
 // The running state (spec section 8): the real activity line, elapsed time, the milestones that appeared in the folder, the details fold,
 // permission cards of the run and, when the wizard waits for an answer, its message verbatim with a reply box.
 import { useEffect, useState } from 'react';
-import { CreateOrgAsking, CreateOrgRun, PermissionCard } from '@ceo-of-agents/design-system';
-import { REMOTE_TRIGGER } from '../../shared/remote-trigger';
+import { CreateOrgAsking, CreateOrgRun } from '@ceo-of-agents/design-system';
 import type { SetupFacts } from '../../shared/setup';
-import { ASK_USER_QUESTION } from '../../shared/questions';
-import type { PermissionDecision, PermissionRequest, ThreadInfo } from '../../shared/types';
+import type { PermissionRequest, ThreadInfo } from '../../shared/types';
 import { t } from '../../shared/strings';
-import { api } from '../api';
 import { formatElapsed, looksLikeQuestion, mentionsNonEmptyFolder, milestones, runSteps, throttleStep, type Throttled } from '../create-org-run';
 import { livePhase } from '../logic';
 import { Markdown } from '../Markdown';
-import { RemoteTriggerSummary } from '../RemoteTriggerSummary';
+import { PermissionCard } from '../PermissionCard';
 
 const ACTIVITY_MS = 2000;
 
@@ -38,29 +35,6 @@ function useElapsed(startedAt: number): string {
   return formatElapsed(now - startedAt);
 }
 
-/** A permission request of the run, as the design system's card. No org exists yet, so there is no link to its settings. */
-function RunPermission({ request, last }: { request: PermissionRequest; last: boolean }) {
-  const respond = (d: PermissionDecision, rule?: string) => void api().respondPermission(request.requestId, d, rule);
-  // An AskUserQuestion call that did not parse lands here: Allow would answer nothing, so the one way out is to have Claude ask in the chat.
-  const unreadable = request.toolName === ASK_USER_QUESTION ? { message: t('permission.question.unreadableNote'), askLabel: t('permission.question.askInChat'), onAsk: () => respond('deny') } : undefined;
-  const task = request.toolName === REMOTE_TRIGGER;
-  return (
-    <PermissionCard
-      title={t('permission.title')}
-      summary={task ? <RemoteTriggerSummary input={request.input} /> : request.summary}
-      rule={!task && request.rule ? { label: t('permission.ruleLabel'), value: request.rule } : undefined}
-      allowLabel={t('permission.allow')}
-      alwaysAllowLabel={request.rule ? t('permission.always') : undefined}
-      denyLabel={t('permission.deny')}
-      last={last}
-      onAllow={() => respond('allow')}
-      onAlwaysAllow={(rule) => respond('always', rule)}
-      onDeny={() => respond('deny')}
-      unreadable={unreadable}
-    />
-  );
-}
-
 interface Props {
   name: string;
   phase: 'working' | 'asking';
@@ -80,7 +54,7 @@ export function RunView({ name, phase, startedAt, facts, thread, message, permis
   const live = livePhase({ permissionPending: permissions.length > 0, streaming: thread?.streaming ?? '', current: thread?.activity?.current });
   const line = useThrottledLine(live.text, ACTIVITY_MS);
   const steps = runSteps(thread);
-  const cards = permissions.map((p, i) => <RunPermission key={p.requestId} request={p} last={i === permissions.length - 1} />);
+  const cards = permissions.map((p, i) => <PermissionCard key={p.requestId} request={p} setup last={i === permissions.length - 1} />);
   const details = steps.length > 0 ? (
     <ul className="co-steps">
       {steps.map((s, i) => (
