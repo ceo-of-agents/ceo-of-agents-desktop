@@ -12,6 +12,7 @@ import { atTime } from './compare';
 import { isRef, type ConnectorRef } from './connectors';
 import { lockConflict, lockFor, lockHeld } from './lock';
 import { isEnvironment, isModel, parseTask } from './parse';
+import { partsBefore } from './plan-before';
 import { reportRequest } from './report-request';
 import type { RoleFiles } from './role-files';
 import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
@@ -221,9 +222,10 @@ const [, , , FAILED] = REPORT_OUTCOMES;
 
 /**
  * The instructions sent: what was asked, then the rules. `role`: the files a department's task works by, or `notKnown` for
- * a department's task without the org; none for the chief of staff, or when the files cannot be read.
+ * a department's task without the org; none for the chief of staff, or when the files cannot be read. `once`: a single run,
+ * which has no run before it.
  */
-export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope, role?: RoleFiles | 'notKnown'): string {
+export function instructionsFor(what: string, owner: string, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'>, scope: PlanScope, role?: RoleFiles | 'notKnown', once = false): string {
   const names = scope.connectors.map((c) => c.name).join(', ');
   const org = scope.repository !== null;
   const access = org ? (names ? t('scheduled.text.orgAndConnectors', { names }) : t('scheduled.text.orgOnly')) : names ? t('scheduled.text.onlyConnectors', { names }) : t('scheduled.text.noAccess');
@@ -232,6 +234,7 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
     ...(!org && role === 'notKnown' ? [t('scheduled.text.roleNotKnown', { owner })] : []),
     ...(reads ? [t('scheduled.text.reads', { reads })] : []),
     ...(updates === undefined ? [] : [updates ? t('scheduled.text.updates', { updates }) : t('scheduled.text.updatesNothing')]),
+    ...runRules(updates, scope, once),
     t('scheduled.text.never', { never: statedDefaults(scope).never }),
     t('scheduled.text.unsure'),
     access,
@@ -243,22 +246,46 @@ export function instructionsFor(what: string, owner: string, { reads, updates }:
   return `${what}${RULES_MARK}${rules.join('\n')}`.replace(/\r\n?/g, '\n').trim();
 }
 
+/**
+ * The rules of the plugin's template for a run, where they are true of this task. No run is given a marker, so the text says
+ * where it is. Only a connector can write: the repository is read, and there are no files.
+ */
+function runRules(updates: string | undefined, scope: PlanScope, once: boolean): string[] {
+  const writes = scope.connectors.length > 0 && updates !== '';
+  if (!writes) {
+    const reads = scope.connectors.length > 0 || scope.repository !== null;
+    return reads && !once ? [t('scheduled.text.readNewRun')] : [];
+  }
+  const marker = updates || once ? t('scheduled.text.markerThere') : t('scheduled.text.markerThereOrRun');
+  return [
+    `${t('scheduled.text.readNew')} ${marker} ${t('scheduled.text.noMemory')}`,
+    t('scheduled.text.checkThere'),
+    t('scheduled.text.manyMore'),
+    scope.repository === null ? t('scheduled.text.toneHere') : t('scheduled.text.toneOrg'),
+  ];
+}
+
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The rules as `instructionsFor` writes them, any value of one line where one was put in. The line on the department's
- * rules may be missing, as in tasks made before there was one; its group says whether it is there.
+ * The rules as `instructionsFor` writes them today, any value of one line where one was put in. The line on the department's
+ * rules may be missing; its group says whether it is there. Wordings of earlier releases are in `plan-before.ts`: when a
+ * line here changes, the text as it was goes there.
  */
 function rulesPattern(org: boolean): RegExp {
   const said = (key: StringKey, holes: readonly string[] = [], fixed: Record<string, string> = {}): string =>
     literal(t(key, { ...fixed, ...Object.fromEntries(holes.map((hole) => [hole, '\0'])) })).split('\0').join('[^\\n]*');
   const never = statedDefaults({ ...NO_SCOPE, repository: org ? 'any' : null }).never;
   const access = org ? [said('scheduled.text.orgAndConnectors', ['names']), said('scheduled.text.orgOnly')] : [said('scheduled.text.onlyConnectors', ['names']), said('scheduled.text.noAccess')];
+  const marked = (marker: StringKey): string => [said('scheduled.text.readNew'), said(marker), said('scheduled.text.noMemory')].join(' ');
+  const writing = [said('scheduled.text.checkThere'), said('scheduled.text.manyMore'), said(org ? 'scheduled.text.toneOrg' : 'scheduled.text.toneHere')].join('\n');
+  const reading = [said('scheduled.text.readNewRun'), `(?:${marked('scheduled.text.markerThere')}|${marked('scheduled.text.markerThereOrRun')})\n${writing}`];
   const lines = [
     said('scheduled.text.owner', ['owner']),
     org ? '' : `(?:\n${said('scheduled.text.roleNotKnown', ['owner'])})?`,
     `(?:\n${said('scheduled.text.reads', ['reads'])})?`,
     `(?:\n(?:${said('scheduled.text.updates', ['updates'])}|${said('scheduled.text.updatesNothing')}))?`,
+    `(?:\n(?:${reading.join('|')}))?`,
     `\n${literal(t('scheduled.text.never', { never }))}`,
     `\n${said('scheduled.text.unsure')}`,
     `\n(?:${access.join('|')})`,
@@ -278,7 +305,9 @@ function parts(instructions: string): { what: string; org: boolean; role: boolea
   const what = text.slice(0, at);
   if (rulesPattern(false).test(rules)) return { what, org: false, role: false };
   const withOrg = rulesPattern(true).exec(rules);
-  return withOrg && { what, org: true, role: withOrg[1] !== undefined };
+  if (withOrg) return { what, org: true, role: withOrg[1] !== undefined };
+  const before = partsBefore(rules);
+  return before && { what, ...before };
 }
 
 /** The text asked for: what comes before the app's rules when the instructions end with them, else all of it. */

@@ -446,9 +446,67 @@ describe('the text asked for', () => {
   const OLD_ORG = ['The repository of the org is there for you to read. You have no connectors, no web and no commands.', 'Follow the rules of the org, but what is written here about what to read, update and never do comes first.'];
   const PLACES = { reads: 'Mail', updates: 'A page' };
 
-  it('is for the chief of staff byte for byte what it was', () => {
+  const OLD_CONNECTORS = ['Use only these connectors: Google Drive, Team.cal. You have no web, no files and no commands.'];
+  const OLD_BOTH = ['The repository of the org is there for you to read. Use only these connectors: Google Drive, Team.cal. You have no web and no commands.', OLD_ORG[1]];
+  const CONNECTORS: PlanScope = { ...SCOPE, repository: null };
+  /** The same text with the rules of this release, written out whole. */
+  const now = (never: string, access: string[], run: string[]) => frozen('Gil', never, access).replace('\nMust not:', `\n${run.join('\n')}\nMust not:`);
+  const WRITING = [
+    'Read only what is new since the marker. The marker is the last item already in what you update. You cannot remember earlier runs: the marker is all you have.',
+    'Before writing an item, check by its source id or link that it is not already there.',
+    'If you would change many more things than usual, stop and report instead.',
+  ];
+
+  it('is byte for byte what this release writes', () => {
     expect(instructionsFor('Do it.', 'Gil', PLACES, NO_SCOPE)).toBe(frozen('Gil', NEVER, OLD_ALONE));
-    expect(instructionsFor('Do it.', 'Gil', PLACES, { ...NO_SCOPE, repository: REPO })).toBe(frozen('Gil', ORG_NEVER, OLD_ORG));
+    expect(instructionsFor('Do it.', 'Gil', PLACES, { ...NO_SCOPE, repository: REPO })).toBe(now(ORG_NEVER, OLD_ORG, ['Read only what is new since your previous planned run.']));
+    expect(instructionsFor('Do it.', 'Gil', PLACES, CONNECTORS)).toBe(now(NEVER, OLD_CONNECTORS, [...WRITING, 'Write in this tone: the one these instructions ask for, or plain if they ask for none.']));
+    expect(instructionsFor('Do it.', 'Gil', PLACES, SCOPE)).toBe(now(ORG_NEVER, OLD_BOTH, [...WRITING, 'Write in this tone: the one the files of the org ask for, or plain if they ask for none.']));
+  });
+
+  // Sentences of the plugin's `templates/scheduled/instructions.md` (v0.51.0).
+  it.each([
+    ['start from the last item read', 'Read only what is new since the marker.'],
+    ['no memory of earlier runs', 'You cannot remember earlier runs: the marker is all you have.'],
+    ['nothing twice', 'Before writing an item, check by its source id or link that it is not already there.'],
+    ['unusual volume', 'If you would change many more things than usual, stop and report instead.'],
+    ['tone', 'Write in this tone:'],
+  ])('gives a task that writes the rule of the template: %s', (_name, sentence) => {
+    for (const scope of [CONNECTORS, SCOPE]) expect(instructionsFor('Do it.', 'Gil', PLACES, scope)).toContain(sentence);
+  });
+
+  it('says where the marker is, and no rule about writing to a task that cannot write', () => {
+    const run = (said: Partial<ScheduledPlanInput>, scope: PlanScope, once = false) => instructionsFor('Do it.', 'Gil', said, scope, undefined, once);
+    expect(run({}, CONNECTORS)).toContain('if you update nothing, it is your previous planned run.');
+    expect(run({}, CONNECTORS, true)).not.toContain('previous planned run');
+    for (const text of [run({ updates: '' }, CONNECTORS), run(PLACES, { ...NO_SCOPE, repository: REPO })]) {
+      expect(text).toContain('Read only what is new since your previous planned run.');
+      for (const rule of ['the marker is all', 'Before writing', 'many more things', 'Write in this tone']) expect(text).not.toContain(rule);
+    }
+    // One run has none before it, and without access there is nothing to read.
+    for (const text of [run({ updates: '' }, CONNECTORS, true), run(PLACES, NO_SCOPE)]) expect(text).not.toContain('Read only what is new');
+  });
+
+  it('is recognised with the text of the releases before, whole, in every shape', () => {
+    for (const [never, access, scope] of [
+      [NEVER, OLD_ALONE, NO_SCOPE],
+      [NEVER, OLD_CONNECTORS, CONNECTORS],
+      [ORG_NEVER, OLD_ORG, { ...NO_SCOPE, repository: REPO }],
+      [ORG_NEVER, OLD_BOTH, SCOPE],
+    ] as const) {
+      const full = frozen('Ada', never, [...access]);
+      for (const text of [full, full.replace('\nReads: Mail.', ''), full.replace('Updates only this: A page.', 'Update nothing: only report.'), full.replace('\nReads: Mail.\nUpdates only this: A page.', '')]) {
+        expect(whatOf(text)).toBe('Do it.');
+        expect(whatOf(text.replace(/\n/g, '\r\n'))).toBe('Do it.');
+        expect(ownerRulesOf(text)).toBe(scope.repository === null ? 'notKnown' : 'before');
+      }
+    }
+  });
+
+  it('is not confused by a text asked for that holds the new rules', () => {
+    const what = ['Do it.', ...WRITING, 'Read only what is new since your previous planned run.', '', '---', ...WRITING].join('\n');
+    for (const scope of [NO_SCOPE, CONNECTORS, SCOPE]) expect(whatOf(written(what, 'Ada', PLACES, scope))).toBe(what);
+    expect(whatOf(frozen('Ada', NEVER, OLD_ALONE).replace('Do it.', what))).toBe(what);
   });
 
   it('knows the text of before for a task of a department', () => {
@@ -470,6 +528,10 @@ describe('the text asked for', () => {
     expect(instructions).toContain(role.charter);
     const sent = createBody({ name: 'n'.repeat(100), time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions, uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope });
     expect(isCreateBody(sent, scope)).toBe(true);
+  });
+
+  it('comes back for one run, whatever it is given', () => {
+    for (const [, , said, scope] of variants) expect(whatOf(instructionsFor('Do it.', 'Ada', said, scope, undefined, true))).toBe('Do it.');
   });
 
   it('fits in a request with everything at its longest', () => {

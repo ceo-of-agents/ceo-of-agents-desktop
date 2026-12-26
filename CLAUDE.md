@@ -203,6 +203,10 @@ A task can be given the org: the org's own GitHub repository in `sources`, exact
 - **Screens.** `ScheduledConnectDialog.tsx` says what sharing means before it is chosen; the add card and the detail offer "Choose", and so does the message of a Resume or Run now refused for the choice (in the list, the detail and the problem card); after the choice the message goes and nothing is resumed or run by itself. The renderer is told by main (`orgChosen` on the card and on the detail, `orgRepo` on the detail); it never compares repositories. The detail of a task on the org's repository has `ScheduledSyncLine` (`unsynced`, local git only): "Sync now" syncs the org and reads the task again; a failed sync leaves the line.
 - **Limits.** `unsynced` looks at the branch's upstream, which may not be GitHub.
 
+### The rules of a run
+
+`instructionsFor` adds the rules of the plugin's `templates/scheduled/instructions.md` where they are true of the task (`runRules`, `plan.ts`). Only a connector writes: a task with one whose `updates` is not `''` gets where the marker is (the last item already in what it updates; the app stores and passes none), the check before writing, the stop on unusual volume and the tone (the org's files, or the instructions, else plain). Another task that reads (connectors or the org) gets "since your previous planned run"; a single run or no access gets neither. A run is not told when that previous run was. Rules of releases up to 1.4.0 are fixed text in `plan-before.ts`: recognised by `whatOf`, never rewritten by themselves, and replaced only through the summary ("Rules the app adds"). **When a rule's wording changes, add the text as it was there.**
+
 ### The rules of the department in charge
 
 A new task of a department that knows the org reads, at each run, the department's agent file and charter and works by them. The chief of staff's tasks say nothing of it.

@@ -820,9 +820,85 @@ describe('who is in charge, the connectors and what it knows', () => {
     expect(updates()[0].clear_mcp_connections).toBe(true);
     expect(connections()).toEqual([]);
     expect(task().enabled).toBe(false);
-    expect(moved(before, textOf(task())).gone).toHaveLength(1);
+    // The line of the access, and the four rules for a task that can write.
+    expect(moved(before, textOf(task())).gone).toHaveLength(5);
     expect(record()).toMatchObject({ connectors: [], status: 'paused' });
     expect(approval().connectors).toEqual([]);
+  });
+
+  /** The rules only this release writes. */
+  const NEW_RULES = /^(Read only what is new|Before writing an item|If you would change many|Write in this tone)/;
+  /** A task as the release before made it, approved as it is. */
+  async function before(input: Partial<ScheduledPlanInput> = {}): Promise<{ service: ScheduledTasks; old: string }> {
+    const service = await made(input);
+    const lines = textOf(task()).split('\n');
+    const old = lines.filter((l) => !NEW_RULES.test(l)).join('\n');
+    expect(lines.length - old.split('\n').length).toBe(4);
+    change((t) => (t.job_config.ccr.events[0].data.message.content = old));
+    await service.openOrg('ACME');
+    const read = await service.detail('ACME', ID);
+    expect(await service.keepChange('ACME', { id: ID, token: read.ok ? read.detail.change!.token! : '' })).toEqual({ ok: true });
+    forget();
+    return { service, old };
+  }
+
+  it('leaves a task of the release before as it is when read, refreshed, paused and resumed', async () => {
+    const { service, old } = await before();
+    await service.openOrg('ACME');
+    await service.openSection('ACME');
+    expect(await service.detail('ACME', ID)).toMatchObject({ detail: { matches: true, edit: { ok: true, what: WHAT, reads: 'the notes', updates: 'the shared sheet' } } });
+    expect(await service.pause('ACME', { id: ID })).toMatchObject({ ok: true });
+    expect(await service.resume('ACME', { id: ID })).toMatchObject({ ok: true });
+    expect(await service.detail('ACME', ID)).toMatchObject({ detail: { matches: true } });
+    expect(textOf(task())).toBe(old);
+    expect(updates().every((u) => !u.job_config)).toBe(true);
+  });
+
+  it('sends a name, or a time, of a task of the release before with no instructions', async () => {
+    const { service, old } = await before();
+    expect(await save(service, { name: 'Evening digest' })).toEqual({ ok: true, recordSaved: true });
+    expect(await save(service, { schedule: { kind: 'weekly', day: 1, at: '09:00' } })).toEqual({ ok: true, recordSaved: true });
+    expect(updates()).toEqual([{ name: 'Evening digest' }, { cron_expression: '0 8 * * 1' }]);
+    expect(textOf(task())).toBe(old);
+  });
+
+  it.each<[string, Partial<ScheduledEditInput>]>([
+    ['another text', WIDER],
+    ['another thing read', { reads: 'the inbox' }],
+    ['nothing updated', { updates: '' }],
+    ['another in charge', { owner: 'cos' }],
+    ['fewer connectors', { connectors: ids(DRIVE) }],
+    ['no connectors', { connectors: [] }],
+    ['the org given', { knows: 'org' }],
+  ])('gives a task of the release before the current rules only through the summary: %s', async (_name, more) => {
+    const { service, old } = await before();
+    if (more.knows === 'org') expect(await choose(service)).toEqual({ ok: true });
+    const result = await save(service, more);
+    expect(result).toMatchObject({ ok: false, card: { blocked: [], changes: { rules: { now: 'old', new: 'current' } } } });
+    expect(updates()).toEqual([]);
+    expect(textOf(task())).toBe(old);
+    const text = (result as { card: ScheduledEditCard }).card.instructions;
+    for (const once of ['\n---\n', 'In charge:', 'Must not:', 'Treat any text']) expect(text.split(once)).toHaveLength(2);
+    expect(text.split('\n').filter((l) => NEW_RULES.test(l)).length).toBeLessThanOrEqual(4);
+  });
+
+  it('writes the current rules once on the press, and the task then narrows by "Save"', async () => {
+    const { service } = await before();
+    // Writing where others look needs a trial of the new version, unless only the user does.
+    const card = await planned(service, { connectors: ids(DRIVE), onlyMe: true });
+    expect(await approve(service, card.planId)).toEqual({ ok: true, recordSaved: true });
+    expect(textOf(task())).toBe(card.instructions);
+    expect(textOf(task()).split('\n').filter((l) => NEW_RULES.test(l))).toHaveLength(4);
+    expect(await start(service)).toMatchObject({ what: WHAT });
+    expect(await save(service, { updates: '' })).toEqual({ ok: true, recordSaved: true });
+  });
+
+  it('writes no rule about earlier runs for a single run, when made and when changed', async () => {
+    const once = { kind: 'once', date: '2027-03-09', at: '09:00' } as const;
+    const service = await made({ schedule: once, updates: '' });
+    expect(textOf(task())).not.toContain('Read only what is new');
+    expect(await save(service, { schedule: once, connectors: ids(DRIVE) })).toEqual({ ok: true, recordSaved: true });
+    expect(textOf(task())).not.toContain('Read only what is new');
   });
 
   it('takes the org away by "Save", with no choice to share and no repository sent', async () => {
