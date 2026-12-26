@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClaudeEvent } from '../../src/main/claude/stream';
 import { CONTINUATION_MARKER } from '../../src/main/org/continuation';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import { Thread, type ThreadOptions } from '../../src/main/org/thread';
@@ -181,6 +182,18 @@ describe('continuing in the same chat', () => {
     const before = entries(th).length;
     expect(th.continueAfterFull(plate(th).id)).toBe(t('thread.contextFull.held', { continue: t('thread.contextFull.continue') }));
     expect(entries(th)).toHaveLength(before);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('waits while a turn Claude Code started by itself is open', async () => {
+    const { th, factory } = thread();
+    await say(th, 'BIG file please');
+    const ownInit: ClaudeEvent = { kind: 'init', sessionId: 'sid-1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] };
+    (factory.sessions[0] as any).handleEvents([ownInit]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const before = entries(th).length;
+    expect(th.continueAfterFull(plate(th).id)).toBe(t('thread.contextFull.held', { continue: t('thread.contextFull.continue') }));
+    expect(entries(th)).toHaveLength(before);
+    expect(factory.sessions).toHaveLength(1);
     expect(writes()).toHaveLength(1);
   });
 

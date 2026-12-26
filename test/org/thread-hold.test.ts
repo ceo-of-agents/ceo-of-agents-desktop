@@ -4,10 +4,12 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ClaudeSession } from '../../src/main/claude/session';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClaudeSession, TURN_IDLE_MS } from '../../src/main/claude/session';
+import type { ClaudeEvent } from '../../src/main/claude/stream';
 import type { Spawner } from '../../src/main/system/exec';
 import { Thread } from '../../src/main/org/thread';
+import { t } from '../../src/shared/strings';
 import { fakeFactory, waitFor } from './helpers';
 
 let dir: string;
@@ -16,6 +18,8 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-hold-'));
 });
 afterEach(async () => {
+  // Before the threads stop: stopping them needs real timers.
+  vi.useRealTimers();
   await Promise.all(threads.splice(0).map((t) => t.stop()));
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -82,6 +86,100 @@ describe('Thread holdRestart', () => {
     expect(factory.resumeIds).toEqual([null, null]);
     expect(th.info().entries.filter((e) => e.kind === 'system').map((e) => e.text)).toEqual([held]);
     expect(th.info().entries.filter((e) => e.kind === 'session')).toHaveLength(2);
+  });
+});
+
+describe('a message sent during a turn Claude Code started by itself', () => {
+  // No message of ours is unanswered: the thread counts as idle while the process works.
+  const ownInit: ClaudeEvent = { kind: 'init', sessionId: 'sid-1', model: null, mcpFailed: [], mcpServers: [], capabilities: [] };
+  const inject = (s: ClaudeSession, ...events: ClaudeEvent[]) => (s as any).handleEvents(events); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const lines = (th: Thread) => th.info().entries.filter((e) => e.kind === 'system').map((e) => e.text);
+  const ownLine = () => t('thread.restartHeldOwnTurn', { name: 'Ada' });
+
+  it('settings changed: the process stays and says so once; the next message after the turn replaces it', async () => {
+    let changed = false;
+    const { th, factory, say } = make({ needsRestart: () => changed });
+    await say('one', 1);
+    inject(factory.sessions[0], ownInit);
+    changed = true;
+    await say('two', 2);
+    expect(factory.sessions).toHaveLength(1);
+    expect(lines(th)).toEqual([ownLine()]);
+    await say('three', 3);
+    expect(factory.sessions).toHaveLength(2);
+    expect(factory.resumeIds).toEqual([null, 'sid-1']);
+    expect(lines(th)).toEqual([ownLine()]);
+  });
+
+  it('a new session (new day) waits for the turn to end', async () => {
+    const { th, factory, say, nextDay } = make();
+    await say('one', 1);
+    inject(factory.sessions[0], ownInit);
+    nextDay();
+    await say('two', 2);
+    expect(factory.sessions).toHaveLength(1);
+    expect(lines(th)).toEqual([t('thread.newSessionHeld')]);
+    await say('three', 3);
+    expect(factory.sessions).toHaveLength(2);
+    expect(factory.resumeIds).toEqual([null, null]);
+    expect(lines(th)).toEqual([t('thread.newSessionHeld')]);
+    expect(th.info().entries.filter((e) => e.kind === 'session')).toHaveLength(2);
+  });
+
+  it('a turn that never ends and stays silent stops holding at the limit', async () => {
+    let changed = false;
+    const { th, factory, say } = make({ needsRestart: () => changed });
+    await say('one', 1);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    inject(factory.sessions[0], ownInit);
+    await vi.advanceTimersByTimeAsync(TURN_IDLE_MS);
+    vi.useRealTimers();
+    expect(th.turnRunning).toBe(true);
+    expect(th.turnActive).toBe(false);
+    changed = true;
+    await say('two', 2);
+    expect(factory.sessions).toHaveLength(2);
+    expect(lines(th)).toEqual([]);
+  });
+
+  it('requestNewSession says the new session waits for the current work', async () => {
+    const { th, factory, say } = make();
+    await say('one', 1);
+    inject(factory.sessions[0], ownInit);
+    expect(th.requestNewSession()).toBe(true);
+    expect(lines(th)).toEqual([t('thread.newSessionNextBusy')]);
+  });
+
+  it('says each reason once: the turn of its own, then background work', async () => {
+    let changed = false;
+    let hold = false;
+    const { th, factory, say } = make({ needsRestart: () => changed, holdRestart: () => hold });
+    await say('one', 1);
+    inject(factory.sessions[0], ownInit);
+    changed = true;
+    await say('two', 2);
+    hold = true;
+    await say('three', 3);
+    await say('four', 4);
+    expect(factory.sessions).toHaveLength(1);
+    expect(lines(th)).toEqual([ownLine(), t('thread.restartHeld')]);
+  });
+
+  it('a normal reply is not such a turn: no line, no new process', async () => {
+    let changed = false;
+    const gate = path.join(dir, 'reply-gate');
+    fs.writeFileSync(gate, '');
+    const { th, factory, say } = make({ needsRestart: () => changed }, { FAKE_GATE: gate });
+    await say('one', 1);
+    fs.rmSync(gate);
+    th.enqueue('two', 'user', { kind: 'user', author: 'You', text: 'two' });
+    await waitFor(() => th.turnActive);
+    changed = true;
+    th.enqueue('three', 'user', { kind: 'user', author: 'You', text: 'three' });
+    fs.writeFileSync(gate, '');
+    await waitFor(() => th.info().entries.filter((e) => e.kind === 'assistant').length >= 3 && !th.busy);
+    expect(factory.sessions).toHaveLength(1);
+    expect(lines(th)).toEqual([]);
   });
 });
 

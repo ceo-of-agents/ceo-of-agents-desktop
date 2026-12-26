@@ -175,7 +175,8 @@ export interface ThreadOptions {
   /**
    * While this returns true (background work lives in the process), a new session (`fresh`) and the `needsRestart`
    * restart wait until it returns false. No dialog: the user just sent a message. `kind` is the renewal asked about:
-   * 'continued' is for context size only, so it may wait for work that has been silent a long time.
+   * 'continued' is for context size only, so it may wait for work that has been silent a long time. A turn Claude Code
+   * started by itself holds them too, without this callback (`turnActive` while nothing is unanswered).
    */
   holdRestart?: (kind?: 'normal' | 'continued') => boolean;
   /** The MCP servers this thread's process reports changed (a new init with another list). Read them with `connectors`. */
@@ -222,8 +223,8 @@ export class Thread {
   /** The turn in flight: when it started and the plain-language steps so far. */
   private turn: { startedAt: Date; steps: TurnStep[]; current: string | null } | null = null;
   private disposed = false;
-  /** A restart was held back for background work and the thread has said so (reset when nothing holds it). */
-  private restartHeldNoted = false;
+  /** Why a restart is held back, as last said by the thread (background work, or a turn of Claude Code's own); null when nothing holds it. */
+  private restartHeldNoted: 'work' | 'ownTurn' | null = null;
   /** The process `stopSession` is ending (its exit still counts as this thread's). */
   private stopping: ClaudeSession | null = null;
   /** Fresh threads: the id of the live session (from its init), kept across technical restarts of this app run; null until the first one. */
@@ -569,7 +570,8 @@ export class Thread {
   /**
    * Decides, for a message about to be sent from idle (nothing unanswered, sessions may start), whether it starts
    * a new session. A message sent while others are unanswered continues the session they run in. Background work in the live
-   * process holds the new session back: it starts with the first message from idle after that work has ended.
+   * process, or a turn Claude Code started by itself, holds the new session back: it starts with the first message from idle
+   * after that work has ended.
    * The reasons of `freshDue` give a normal new session; only when none is due, a context that reached the size limit, or
    * a session that stopped on a full context (`full`, any chat), gives a continued one. `recent`: the messages to put
    * before the message (continued session).
@@ -581,7 +583,7 @@ export class Thread {
     if (!this.o.fresh && !full) return {};
     const normal = !!this.o.fresh && this.freshDue();
     if (!normal && !this.renewForSize && !full) return {};
-    if (this.session && this.o.holdRestart?.(normal ? 'normal' : 'continued')) {
+    if (this.heldFromIdle(normal ? 'normal' : 'continued')) {
       if (normal) this.newSessionRequested = true;
       if (!this.newSessionHeldNoted) {
         this.newSessionHeldNoted = true;
@@ -592,6 +594,14 @@ export class Thread {
     const recent = normal ? undefined : recentMessages(entries);
     this.renew(!normal);
     return { recent: recent && full ? cutRecent(recent) : recent, full };
+  }
+
+  /**
+   * With nothing unanswered: the live process still has work that replacing it would cut. An open turn is then one Claude
+   * Code started by itself.
+   */
+  private heldFromIdle(kind?: 'normal' | 'continued'): boolean {
+    return !!this.session && (this.turnActive || !!this.o.holdRestart?.(kind));
   }
 
   /** The next message goes to a new Claude Code session: the divider shows it in the chat, which stays the same chat. */
@@ -622,7 +632,7 @@ export class Thread {
     if (!request) return null;
     const reason = this.o.canStart?.() ?? null;
     if (reason) return reason;
-    if (this.session && this.o.holdRestart?.('continued')) return t('thread.contextFull.held', { continue: t('thread.contextFull.continue') });
+    if (this.heldFromIdle('continued')) return t('thread.contextFull.held', { continue: t('thread.contextFull.continue') });
     const attached = request.images?.length || request.files?.length ? (this.o.attachments?.(request) ?? null) : {};
     if (!attached) return t('thread.contextFull.attachmentGone');
     const recent = cutRecent(recentMessages(entries.slice(0, at)));
@@ -652,7 +662,7 @@ export class Thread {
   requestNewSession(): boolean {
     if (!this.o.fresh || this.disposed || this.newSessionRequested) return false;
     this.newSessionRequested = true;
-    const idle = !this.busy && !(this.session && this.o.holdRestart?.());
+    const idle = !this.busy && !this.heldFromIdle();
     this.append('system', '', idle ? t('thread.newSessionNext', { cosName: this.speaker }) : t('thread.newSessionNextBusy'));
     return true;
   }
@@ -918,15 +928,19 @@ export class Thread {
       await this.o.beforeStart();
       if (this.disposed) return;
     }
-    const hold = !!this.o.holdRestart?.();
-    // Say once per hold that a restart waits, so a new model, effort or rule does not seem ignored.
-    if (!hold) this.restartHeldNoted = false;
-    else if (this.session && !this.restartHeldNoted && this.o.needsRestart?.()) {
-      this.restartHeldNoted = true;
-      this.append('system', '', t('thread.restartHeld'));
-    }
     // The thread is idle (no message written and unanswered): a settings change or a new session may replace the process.
     const idle = !this.unanswered.some((u) => u.uuid !== null);
+    const hold = !!this.o.holdRestart?.();
+    // A turn open while idle is one of Claude Code's own. Not with a new session already decided: the replacement goes on,
+    // even over a save turn that ran out of time.
+    const ownTurn = idle && !this.freshNext && this.turnActive;
+    // Say once per reason that a restart waits, so a new model, effort or rule does not seem ignored.
+    const reason = hold ? 'work' : ownTurn ? 'ownTurn' : null;
+    if (!reason) this.restartHeldNoted = null;
+    else if (this.session && this.restartHeldNoted !== reason && this.o.needsRestart?.()) {
+      this.restartHeldNoted = reason;
+      this.append('system', '', reason === 'work' ? t('thread.restartHeld') : t('thread.restartHeldOwnTurn', { name: this.speaker }));
+    }
     // A new session of a fresh thread (decided in enqueue, so nothing was unanswered): the idle process is replaced.
     if (this.freshNext) {
       this.freshNext = false;
@@ -939,7 +953,7 @@ export class Thread {
     }
     // The chat's model or effort changed: the idle process is replaced, the conversation continues with --resume.
     let liveId: string | null = null;
-    if (!this.disposed && this.session && idle && !hold && this.o.needsRestart?.()) {
+    if (!this.disposed && this.session && idle && !reason && this.o.needsRestart?.()) {
       liveId = this.session.sessionId;
       await this.stopSession();
     }
