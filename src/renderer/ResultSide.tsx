@@ -12,10 +12,12 @@ import { currentAnswer, fullPicture, loadFullPicture, usePictureAnswer, usePictu
 import { isWindows } from './platform';
 import { changedText, resultMeta, revealLabel } from './result-logic';
 import { loadResult, resultKeyOf, useResultContent } from './result-content-store';
-import { holdHeading } from './result-reading';
+import { whenFullViewGone } from './result-full';
+import { carryHeading, holdHeading } from './result-reading';
 import { markResultClosed, markResultSeen } from './result-seen';
 import { useResultPage } from './result-page';
 import { ResultBody, ResultPicture } from './ResultBody';
+import { ResultFull, type ResultFullShown } from './ResultFull';
 import type { ResultSideState, SideTarget } from './result-side-state';
 
 export interface ResultSideProps {
@@ -39,9 +41,9 @@ export interface ResultSideProps {
 /** What one kind of thing puts in the preview. */
 type Shown = Pick<ResultPreviewProps, 'title' | 'meta' | 'status' | 'loadingLabel' | 'message' | 'notice' | 'pager' | 'children' | 'bodyLayout'> & { actions: ReactNode };
 
-function Action({ label, icon, onClick, buttonRef }: { label: string; icon: IconName; onClick(): void; buttonRef?: React.Ref<HTMLButtonElement> }) {
+function Action({ label, icon, onClick, buttonRef, placement }: { label: string; icon: IconName; onClick(): void; buttonRef?: React.Ref<HTMLButtonElement>; /** In full screen tooltips open downwards: nothing the app draws can sit on a page. */ placement?: 'bottom' }) {
   return (
-    <Tooltip content={label}>
+    <Tooltip content={label} placement={placement}>
       <IconButton ref={buttonRef} size="sm" label={label} onClick={onClick}>
         <Icon name={icon} size={16} />
       </IconButton>
@@ -65,7 +67,13 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
   };
   const closeButton = <Action label={t('result.close')} icon="close" onClick={close} />;
 
-  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered });
+  const full = !!open?.full && target?.kind === 'result';
+  const { setFull } = side;
+  // Gone with the side area itself: it does not come back over the app with it.
+  const leaveFull = useRef(setFull);
+  leaveFull.current = setFull;
+  useEffect(() => () => leaveFull.current(false), []);
+  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered, full, setFull });
   const picture = usePictureShown(without(target, 'picture') as Extract<SideTarget, { kind: 'picture' }> | null, { side, onToast, closeButton });
   const one = target?.kind === 'picture' ? picture : result;
   const shown = one.shown;
@@ -106,7 +114,8 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
         onEscape={close}
         {...(open ? shown : {})}
       />
-      {one.full}
+      {result.full}
+      {picture.full}
     </>
   );
 }
@@ -123,13 +132,18 @@ function useResultShown(
     closeButton: ReactNode;
     close(): void;
     covered: boolean;
+    full: boolean;
+    setFull(full: boolean): void;
   },
 ): { shown: Shown | null; full: ReactNode; fileId?: string } {
   // Where the reader was, noted before new content is drawn.
   const restore = useRef<(() => void) | null>(null);
   const bodyRef = o.body;
+  const { full, setFull } = o;
+  const fullBody = useRef<HTMLDivElement>(null);
   const hold = useCallback(() => {
-    restore.current = bodyRef.current ? holdHeading(bodyRef.current) : null;
+    const held = [bodyRef.current, fullBody.current].flatMap((box) => (box ? [holdHeading(box)] : []));
+    restore.current = () => held.forEach((put) => put());
   }, [bodyRef]);
   const { view: read, content, gone, failed } = useResultContent(target?.address ?? null, hold);
   useLayoutEffect(() => {
@@ -149,10 +163,13 @@ function useResultShown(
   // Where the keyboard was in the header, for F6 back from the page.
   const before = useRef<HTMLElement | null>(null);
   const page = useResultPage(isPage ? (target?.address ?? null) : null, (key) => {
-    if (key === 'Escape') return o.close();
-    const last = before.current?.isConnected ? before.current : o.titleRef.current;
+    // From a page, Escape leaves only full screen: the result stays open.
+    if (key === 'Escape') return full ? setFull(false) : o.close();
+    const last = before.current?.isConnected ? before.current : full ? null : o.titleRef.current;
     last?.focus();
-    if (!last || document.activeElement !== last) document.querySelector<HTMLElement>(`.ds-result-preview__actions button[aria-label="${t('result.close')}"]`)?.focus();
+    if (last && document.activeElement === last) return;
+    const close = full ? `.ds-result-full-view__actions button[aria-label="${t('images.lightbox.close')}"]` : `.ds-result-preview__actions button[aria-label="${t('result.close')}"]`;
+    document.querySelector<HTMLElement>(close)?.focus();
   });
   const pageReady = page.phase === 'ok';
   const at = target?.address;
@@ -160,24 +177,67 @@ function useResultShown(
     if (!at || !pageReady) return;
     const onKey = (e: KeyboardEvent) => {
       const from = e.target as Element;
-      if (e.key !== 'F6' || e.defaultPrevented || !from.closest?.('.ds-result-preview') || from.closest('.ds-result-preview__panel')) return;
+      if (e.key !== 'F6' || e.defaultPrevented) return;
+      // Over the whole window the keyboard may have fallen on the body.
+      const inside = full ? from === document.body || from.closest?.('.ds-result-full-view') : from.closest?.('.ds-result-preview') && !from.closest('.ds-result-preview__panel');
+      if (!inside) return;
       e.preventDefault();
-      before.current = from as HTMLElement;
+      // The page's box is not a place of the header: coming back from it goes to Close.
+      before.current = from === document.body || from === fullBody.current ? null : (from as HTMLElement);
+      void api().focusPage(at.orgId, at.threadId, at.entryId, at.n)?.catch(() => undefined);
+    };
+    // Tab reaches the page too: its box passes the keyboard on.
+    const onBox = (e: FocusEvent) => {
+      const from = e.relatedTarget as HTMLElement | null;
+      if (e.target !== fullBody.current || !from?.closest('.ds-result-full-view')) return;
+      before.current = from;
       void api().focusPage(at.orgId, at.threadId, at.entryId, at.n)?.catch(() => undefined);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [at, pageReady]);
+    if (full) document.addEventListener('focusin', onBox);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onBox);
+    };
+  }, [at, pageReady, full]);
   const bodyEl = o.body;
   const stoppedFocus = page.phase === 'stopped' && page.hadFocus;
   useEffect(() => {
-    if (stoppedFocus) bodyEl.current?.querySelector('button')?.focus();
+    if (!stoppedFocus) return;
+    (full ? document.querySelector<HTMLElement>('.ds-result-full-view__message button') : bodyEl.current?.querySelector('button'))?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the page stops, not when the view opens or closes
   }, [stoppedFocus, bodyEl]);
+
+  // Going in and coming back, the reader is at the same heading; the keyboard's last place is of one header only.
+  const wasFull = useRef(full);
+  useLayoutEffect(() => {
+    if (wasFull.current === full) return;
+    wasFull.current = full;
+    before.current = null;
+    const [from, to] = full ? [bodyEl.current, fullBody.current] : [fullBody.current, bodyEl.current];
+    if (!isPage && from && to) carryHeading(from, to);
+  }, [full, isPage, bodyEl]);
+  // Escape with the keyboard fallen on the body, which the view does not hear.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.target !== document.body) return;
+      e.preventDefault();
+      setFull(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full, setFull]);
 
   // The full screen's button, to give focus back to.
   const enlarge = useRef<HTMLButtonElement>(null);
-  const [full, setFull] = useState<string | null>(null);
-  if (!target) return { shown: null, full: null };
+  // A picture keeps the lightbox: the answer's pictures and a picture result alike.
+  const [zoomed, setZoomed] = useState<string | null>(null);
+  const fullView = (fullShown: ResultFullShown | null) => (
+    <ResultFull open={full} shown={fullShown} onClose={() => setFull(false)} bodyRef={fullBody} returnFocus={enlarge} fallbackFocus={o.titleRef} />
+  );
+  // One shape with and without a target: the view stays mounted while it fades out.
+  if (!target) return { shown: null, full: <>{false}{fullView(null)}</> };
 
   const { address, about } = target;
   const view: ResultView | undefined = read ?? about?.view;
@@ -185,7 +245,13 @@ function useResultShown(
   const changed = view?.changedAt ? changedText(view.changedAt, new Date()) : '';
   const by = resultMeta(view?.kind ?? 'document', about?.author ?? '');
   const meta = changed ? t('result.metaChanged', { by, changed }) : by;
-  const ask = () => o.onAsk(address.threadId, t('result.askFindMessage', { title: heading }));
+  const write = () => o.onAsk(address.threadId, t('result.askFindMessage', { title: heading }));
+  const ask = () => {
+    if (!full) return write();
+    // The composer is under the view: it closes first.
+    setFull(false);
+    whenFullViewGone(write);
+  };
   const askAction = { actionLabel: t('result.askFind', { cosName: o.cosName }), onAction: ask };
   const call = (what: 'openResultOutside' | 'revealResult') => () => {
     const ran = api()[what](address.orgId, address.threadId, address.entryId, address.n);
@@ -219,6 +285,14 @@ function useResultShown(
     // The button goes with the line: the keyboard stays in the header.
     o.titleRef.current?.focus();
   };
+  const actions = (placement?: 'bottom') => (
+    <>
+      {there && view.kind === 'document' && view.canOpen && <Action placement={placement} label={t('result.openApp')} icon="external-link" onClick={openOutside} />}
+      {there && <Action placement={placement} label={revealLabel(isWindows())} icon="folder-open" onClick={call('revealResult')} />}
+    </>
+  );
+  // Only what there is to see larger: not while it loads, not a message.
+  const enlargeable = !!content && !message && (!isPage || pageReady);
   const goneNotice = gone ? (
     <Banner role="alert" {...askAction}>
       {t('result.error.missing')}
@@ -246,9 +320,8 @@ function useResultShown(
     pager: undefined,
     actions: (
       <>
-        {picture && <Action buttonRef={enlarge} label={t('pictures.enlarge')} icon="expand" onClick={() => setFull(resultKeyOf(address))} />}
-        {there && view.kind === 'document' && view.canOpen && <Action label={t('result.openApp')} icon="external-link" onClick={openOutside} />}
-        {there && <Action label={revealLabel(isWindows())} icon="folder-open" onClick={call('revealResult')} />}
+        {enlargeable && <Action buttonRef={enlarge} label={t('pictures.enlarge')} icon="expand" onClick={() => (picture ? setZoomed(resultKeyOf(address)) : setFull(true))} />}
+        {actions()}
         {o.closeButton}
       </>
     ),
@@ -257,16 +330,37 @@ function useResultShown(
   return {
     fileId: view?.fileId ?? about?.view.fileId,
     shown,
-    full: picture && (
-      <ImageLightbox
-        items={[{ src: picture.dataUrl, label: heading, name: heading, width: picture.width, height: picture.height }]}
-        index={0}
-        open={full === resultKeyOf(address)}
-        onIndex={() => undefined}
-        onClose={() => setFull(null)}
-        fallbackFocus={enlarge}
-        zoom={{ inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') }}
-      />
+    full: (
+      <>
+        {picture && (
+          <ImageLightbox
+            items={[{ src: picture.dataUrl, label: heading, name: heading, width: picture.width, height: picture.height }]}
+            index={0}
+            open={zoomed === resultKeyOf(address)}
+            onIndex={() => undefined}
+            onClose={() => setZoomed(null)}
+            fallbackFocus={enlarge}
+            zoom={{ inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') }}
+          />
+        )}
+        {fullView(
+          picture
+            ? null
+            : {
+                address,
+                kind: view?.kind === 'page' ? 'page' : 'document',
+                title: heading,
+                meta,
+                actions: actions('bottom'),
+                banner: goneNotice,
+                message: shown.status === 'message' ? message : undefined,
+                content,
+                pageReady,
+                newVersion,
+                onUpdate: page.update,
+              },
+        )}
+      </>
     ),
   };
 }

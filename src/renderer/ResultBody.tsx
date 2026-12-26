@@ -8,10 +8,10 @@ import { components } from './Markdown';
 import type { ResultShownContent } from './result-content-store';
 import { ResultPage, type ResultPagePlace } from './ResultPage';
 
-export function ResultBody({ content, title, page }: { content: ResultShownContent; title: string; page?: ResultPagePlace }) {
+export function ResultBody({ content, title, page, wide }: { content: ResultShownContent; title: string; page?: ResultPagePlace; /** Full screen: a wide table may grow past the column. */ wide?: boolean }) {
   switch (content.kind) {
     case 'document':
-      return <ResultDocument text={content.text} pictures={content.pictures} />;
+      return <ResultDocument text={content.text} pictures={content.pictures} wide={wide} />;
     case 'picture':
       return <ResultPicture src={content.dataUrl} alt={title} width={content.width} height={content.height} />;
     case 'page':
@@ -32,7 +32,7 @@ export function ResultPicture({ src, alt, width, height, description, backing }:
  * A document, with the chat's safe Markdown: https links only, no raw HTML. Its pictures are the `data:` URLs that came with it,
  * never loaded from a path or the network; one that could not be read shows its description.
  */
-const ResultDocument = memo(function ResultDocument({ text, pictures }: { text: string; pictures: ReadonlyArray<{ src: string; dataUrl: string | null }> }) {
+const ResultDocument = memo(function ResultDocument({ text, pictures, wide }: { text: string; pictures: ReadonlyArray<{ src: string; dataUrl: string | null }>; wide?: boolean }) {
   const own = useMemo<Components>(() => {
     // The renderer percent-encodes a path the main process gives as written.
     const byPath = new Map(pictures.map((p) => [resultKey(p.src), p.dataUrl]));
@@ -45,7 +45,7 @@ const ResultDocument = memo(function ResultDocument({ text, pictures }: { text: 
     };
   }, [pictures]);
   return (
-    <MarkdownBody>
+    <MarkdownBody wideTables={wide}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={own} urlTransform={(url, key) => (key === 'src' ? url : defaultUrlTransform(url))}>
         {text}
       </ReactMarkdown>

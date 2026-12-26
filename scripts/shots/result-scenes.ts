@@ -117,6 +117,49 @@ function pageScenes(orgId: string, state: (question: string, intro: string, made
   ];
 }
 
+/** A document with enough to scroll in full screen, and one with a table wider than the text column. */
+const longText = `${planText}\n\n## After the first month\n\n${Array.from({ length: 8 }, (_, i) => `${i + 1}. We keep what sold and drop what did not, then we tell the two suppliers what changes and ask for new dates.`).join('\n')}`;
+const months = ['July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March'];
+const wideText = [
+  '# Orders by area',
+  '',
+  'The table is wider than the text, so it grows on both sides of the column.',
+  '',
+  `| Area of the delivery | ${months.join(' | ')} |`,
+  `| --- |${months.map(() => ' --- |').join('')}`,
+  ...['North and lakes', 'Centre', 'South, coast and islands'].map((area, row) => `| ${area} | ${months.map((_, i) => `€ ${12 + row}.${480 + i * 35}`).join(' | ')} |`),
+  '',
+  'The list is checked again at the end of each month.',
+].join('\n');
+
+/** A result over the whole window: a document, a wide table, a page (a stand-in, as beside the chat), its states and a file gone. */
+function fullScenes(orgId: string, state: (question: string, intro: string, made: Made[], patch?: Partial<SceneState>) => SceneState): Scene[] {
+  const open: Step[] = [{ waitFor: '.ds-result-card' }, { wait: 500 }, { click: { selector: '.ds-result-card__open' } }, { waitFor: '.ds-result-preview__head' }, { wait: 500 }];
+  const enlarge: Step[] = [{ click: { selector: '.ds-result-preview__actions button[aria-label="Enlarge"]' } }, { waitFor: '.ds-result-full-view' }, { wait: 700 }];
+  const scene = (name: string, s: SceneState, after: Step[] = []): Scene => ({ name: `full-${name}`, state: s, steps: [...open, ...after, { wait: 700 }], now: '2026-01-05T15:00:00' });
+  const document = (text: string) =>
+    state('Is the launch plan ready?', 'The plan is ready.', [plan], {
+      resultContents: { 'cos|r|1': { kind: 'document', text, version: '1', pictures: [{ src: 'front.png', dataUrl: sign('#7c2d12', 'Corner Shop') }, { src: 'map.png', dataUrl: null }] } },
+    });
+  const gone = views([{ ...plan, view: { ...plan.view, state: 'missing', opens: 'none', size: null, changedAt: null, canOpen: undefined } }]);
+  const content = (version: string): Record<string, ResultContent> => ({ 'cos|r|1': { kind: 'page', fileName: 'index.html', size: 4200, changedAt: '2026-01-05T10:46:00', version } });
+  const site = (patch: Partial<SceneState> = {}) =>
+    state('Is the sign-up page ready?', 'The sign-up page is ready.', [page], { resultContents: content('v1'), pageOpened: { state: 'ok', id: 1, version: 'v1', blocked: false }, ...patch });
+  const draw: Step = { measure: { as: 'stand-in', script: standInPage.replace("'.result-page'", "'.ds-result-full-view .result-page'") } };
+  const pageFull = (name: string, s: SceneState, after: Step[]): Scene => scene(name, s, [{ waitFor: '.result-page' }, ...enlarge, { waitFor: '.ds-result-full-view .result-page' }, draw, ...after]);
+  // Reached by keyboard, so the ring is drawn; on a button its tooltip too, which must end above the page.
+  const ring = (selector: string): Step => ({ focus: { selector } });
+  return [
+    scene('document', document(longText), [...enlarge, ring('.ds-result-full-view__scroll'), { scroll: { selector: '.ds-result-full-view__scroll', to: 'top' } }]),
+    scene('document-wide-table', document(wideText), enlarge),
+    pageFull('page', site(), [ring('.ds-result-full-view__actions button[aria-label="Close"]')]),
+    pageFull('page-new-version', site({ resultContents: content('v2') }), [ring('.ds-result-full-view .ds-page-line button')]),
+    // Stopped while it is in full screen: there is no Enlarge on a page already stopped.
+    scene('page-stopped', site(), [{ waitFor: '.result-page' }, ...enlarge, { emit: { type: 'page-stopped', orgId, threadId: 'cos', entryId: 'r', n: 1, reason: 'frozen', hadFocus: true } }, { waitFor: '.ds-result-full-view .ds-empty' }]),
+    scene('gone', { ...document(longText), resultsLater: { 'cos|r': gone } }, [...enlarge, { emit: { type: 'result-changed', orgId, threadId: 'cos', entryId: 'r', n: 1, state: 'missing' } }, { waitFor: '.ds-result-full-view .ds-banner' }]),
+  ];
+}
+
 /** What opens beside the chat. */
 function panelScenes(h: TimelineHelpers, state: (question: string, intro: string, made: Made[], patch?: Partial<SceneState>) => SceneState): Scene[] {
   const scene = (name: string, s: SceneState, steps: Step[]): Scene => ({ name: `result-panel-${name}`, state: s, steps: [...steps, { wait: 700 }], now: '2026-01-05T15:00:00' });
@@ -193,5 +236,6 @@ export function resultScenes(h: TimelineHelpers): Scene[] {
     scene('result-menu', state('What is ready?', 'The plan is ready.', [plan]), [{ click: { selector: '.ds-result-card__more button' } }, { waitFor: '.ds-menu__item' }]),
     scene('result-focus', state('What is ready?', 'The plan is ready.', [plan, front]), [{ focus: { selector: '.ds-result-card__open' } }]),
     ...panelScenes(h, state),
+    ...fullScenes(h.org, state),
   ];
 }
