@@ -343,15 +343,25 @@ function scanBashArgs(parts: string[][], cwd?: string, platform: Platform = proc
 
 /** A part of `commandParts`: the sign that opens it, then the rest. */
 const PART_SIGN = /^\s*(\|\||\|&|\||&&|;;&|;;|;&|;|&)?/;
-/** Programs that, alone after a `cd`, keep an exact rule from stopping the prompt. */
-const AFTER_CD = new Set(['touch', 'mkdir', 'cp', 'mv', 'rm']);
+/** Programs that stop the prompt even with their exact rule, when the rest of the line is of `needsNoApproval`. */
+const FILE_COMMANDS = new Set(['touch', 'mkdir', 'cp', 'mv', 'rm']);
+
+/** A part Claude Code runs without asking: `echo`; bare `true`, `false`, `pwd`; `cd <dir>` and `ls` inside the folder. */
+function needsNoApproval([prog, ...args]: string[], cwd?: string): boolean {
+  const inside = (a: string) => !GLOB_CHARS.test(a) && !outsideHq(a, cwd);
+  if (prog === 'echo') return true;
+  if (prog === 'true' || prog === 'false' || prog === 'pwd') return args.length === 0;
+  if (prog === 'cd') return args.length === 1 && !args[0].startsWith('-') && inside(args[0]);
+  return prog === 'ls' && args.every((a) => a.startsWith('-') || inside(a));
+}
 
 /**
- * False for a one-line command whose exact rule never stops Claude Code's prompt (checked with Claude Code 2.1.354, 2.1.357
- * and 2.1.358): a pipe (`|`, `|&`), a lone `&`, a `cd` followed by a `git`, or just `cd <dir>` and then one of `AFTER_CD`.
+ * False for a one-line command whose exact rule never stops Claude Code's prompt (checked with Claude Code 2.1.354 and
+ * 2.1.358): a pipe (`|`, `|&`), a lone `&`, a `cd` followed by a `git`, or one of `FILE_COMMANDS` with nothing else
+ * than a trailing `;` or parts that need no approval.
  * In doubt it answers true, so the rule is still offered. Not for deny rules, nor for judging a rule that is already saved.
  */
-export function exactRuleCanMatch(command: string): boolean {
+export function exactRuleCanMatch(command: string, cwd?: string): boolean {
   const parts = commandParts(command.trim(), 'bash')
     .map((p) => {
       const [all, sign = ''] = PART_SIGN.exec(p) ?? [''];
@@ -361,7 +371,9 @@ export function exactRuleCanMatch(command: string): boolean {
   const run = parts.map((p) => p.words).filter((w) => w.length > 0);
   const cd = run.findIndex((w) => w[0] === 'cd');
   if (cd >= 0 && run.slice(cd + 1).some((w) => w[0] === 'git')) return false;
-  return !(run.length === 2 && run[0][0] === 'cd' && run[0].length === 2 && AFTER_CD.has(run[1][0]));
+  const rest = run.filter((w) => !FILE_COMMANDS.has(w[0]));
+  const semi = parts.some((p) => p.sign === ';' && p.words.length === 0);
+  return !(run.length - rest.length === 1 && (rest.length > 0 || semi) && rest.every((w) => needsNoApproval(w, cwd)));
 }
 
 /** The Bash rule "Always allow" would propose, or '' when none is safe. */
@@ -373,7 +385,7 @@ function bashRule(command: string, cwd: string): string {
   if (!first) return '';
   const prog = first[0];
   if (ASSIGN.test(prog) || (prog.includes('/') && prog !== '.') || prog.startsWith('~')) return '';
-  const exact = () => (c.includes('*') || !exactRuleCanMatch(c) ? '' : `Bash(${c})`);
+  const exact = () => (c.includes('*') || !exactRuleCanMatch(c, cwd) ? '' : `Bash(${c})`);
   const scan = scanBashArgs(parts, cwd);
   if (scan.sensitive) return '';
   if (isDangerousProgram(prog) || isExactOnlyWords(first) || scan.readerOutside) return exact();
@@ -535,7 +547,7 @@ export function validateRule(rule: unknown, toolName: string, cwd?: string, plat
   if (ruleTool === 'Bash') {
     if (arg === undefined || !validBashRule(arg, cwd, platform)) return false;
     // An exact rule that would never match is not saved.
-    return /(?::| )\*$/.test(arg.trim()) || exactRuleCanMatch(arg);
+    return /(?::| )\*$/.test(arg.trim()) || exactRuleCanMatch(arg, cwd);
   }
   if (ruleTool === 'Artifact') return SAFE_ARTIFACT_ACTIONS.some((a) => artifactRuleFor(a) === r);
   if (READ_TOOLS.has(ruleTool)) return false;
