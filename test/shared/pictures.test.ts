@@ -174,6 +174,45 @@ describe('hideOpenPicture', () => {
   });
 });
 
+describe('a Windows path', () => {
+  const temp = 'C:\\Users\\x\\AppData\\Local\\Temp\\claude\\-home-me-hq\\s\\scratchpad\\a.png';
+  const cases: Array<[string, string]> = [
+    [temp, temp],
+    ['C:\\x\\.claude\\a.png', 'C:\\x\\.claude\\a.png'],
+    ['C:\\x\\_x\\a.png', 'C:\\x\\_x\\a.png'],
+    ['<C:\\My Files\\-x\\.y z\\a.png>', 'C:\\My Files\\-x\\.y z\\a.png'],
+    ['C:\\x\\a\\(1\\).png', 'C:\\x\\a(1).png'],
+    ['C:\\\\Users\\\\x\\\\.claude\\\\a.png', 'C:\\Users\\x\\.claude\\a.png'],
+    ['C:\\x\\..\\a.png', 'C:\\x\\..\\a.png'],
+    // Not a drive and a backslash: the escapes are read as before.
+    ['shots\\-a\\_b.png', 'shots-a_b.png'],
+    ['/home/x/\\.claude/a\\_b.png', '/home/x/.claude/a_b.png'],
+    ['C:/x/\\-a.png', 'C:/x/-a.png'],
+  ];
+
+  it('keeps its backslashes', () => {
+    for (const [written, src] of cases) expect(srcs(`![a](${written})`), written).toEqual([src]);
+  });
+
+  it('has the same key where the chat renders it', () => {
+    for (const [written] of cases) {
+      const text = `See ![a](${written}) here`;
+      const refs = pictureRefs(text);
+      for (const plugin of [remarkPictures, [remarkPictures, { refs }]]) {
+        let key = '';
+        const components = {
+          'picture-link': ({ refkey }: { refkey: string }) => {
+            key = refkey;
+            return null;
+          },
+        };
+        renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm, plugin as never], components: components as never }, text));
+        expect(key, written).toBe(pictureKey(refs[0]));
+      }
+    }
+  });
+});
+
 describe('remarkPictures with the list of the whole answer', () => {
   it('numbers and limits a part by that list', () => {
     const part = '![b](b.png)\n\n![over](over.png)';

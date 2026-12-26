@@ -2,7 +2,7 @@
 // chat renders with (remark-parse + remark-gfm), so both see the same references.
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
-import { unified } from 'unified';
+import { unified, type Data, type Processor } from 'unified';
 
 /** At most this many pictures in one answer; the others stay as their description. */
 export const MAX_PICTURES = 12;
@@ -36,7 +36,26 @@ interface MdNode {
   data?: { hName?: string; hProperties?: Record<string, string> };
 }
 
+type FromMarkdownExtension = NonNullable<Data['fromMarkdownExtensions']>[number];
+
+// A backslash before punctuation is a Markdown escape, so `C:\x\.claude` would lose one: a drive path keeps them, but for `\ ( ) < >`.
+const windowsPaths: FromMarkdownExtension = {
+  exit: {
+    resourceDestinationString(token) {
+      const read = this.resume();
+      const raw = this.sliceSerialize(token);
+      (this.stack[this.stack.length - 1] as MdNode).url = /^[A-Za-z]:\\/.test(raw) ? raw.replace(/\\([\\()<>])/g, '$1') : read;
+    },
+  },
+};
+
+function keepWindowsPaths(processor: Processor): void {
+  const data = processor.data();
+  (data.fromMarkdownExtensions ??= []).push(windowsPaths);
+}
+
 const parser = unified().use(remarkParse).use(remarkGfm);
+keepWindowsPaths(parser as unknown as Processor);
 const parse = (text: string): MdNode => parser.parse(text) as unknown as MdNode;
 
 /** A path on this computer: no URL scheme (a Windows drive is not one) and no `//host`. */
@@ -156,7 +175,9 @@ function group(node: MdNode, refs: ReadonlyMap<string, PictureRef>): void {
  * other text a `picture-link`. It goes before the streaming caret's plugin. An answer drawn in parts gives `refs`, the list of the whole
  * answer (`pictureRefs`): a part parsed alone would number and limit only its own.
  */
-export function remarkPictures(options: { refs?: readonly PictureRef[] } = {}) {
+export function remarkPictures(this: Processor | void, options: { refs?: readonly PictureRef[] } = {}) {
+  // Run by a processor, it also sets how that one reads a path, as `parser` does.
+  if (this) keepWindowsPaths(this);
   return (tree: unknown) => {
     const root = tree as MdNode;
     group(root, new Map((options.refs ?? collect(root)).map((ref) => [pictureKey(ref), ref])));
