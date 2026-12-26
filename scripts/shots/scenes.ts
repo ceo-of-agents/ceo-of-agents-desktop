@@ -9,7 +9,7 @@ import type { TrialState } from '../../src/shared/scheduled-trial';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
-import type {
+import type { PageOpened,
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
@@ -132,6 +132,8 @@ export interface SceneState {
   resultsOnOpen?: Record<string, ResultView[]>;
   /** Replaces `results` for a key once its `result-changed` event is sent. */
   resultsLater?: Record<string, ResultView[]>;
+  /** Set, pages open beside the chat and `openPage` answers this. */
+  pageOpened?: PageOpened;
   orgs: OrgSummary[];
   activeOrgId: OrgId | null;
   views: Record<OrgId, OrgView>;
