@@ -152,6 +152,17 @@ describe('createPageView', () => {
     expect(onKeyOut.mock.calls).toEqual([['Escape'], ['F6']]);
   });
 
+  it('lets Escape through while text is composed, not F6', () => {
+    const onKeyOut = vi.fn();
+    const { contents } = create({ onKeyOut });
+    for (const key of ['Escape', 'F6']) {
+      const event = { preventDefault: vi.fn() };
+      contents.emit('before-input-event', event, { key, type: 'keyDown', isAutoRepeat: false, isComposing: true });
+      expect(event.preventDefault).toHaveBeenCalledTimes(key === 'F6' ? 1 : 0);
+    }
+    expect(onKeyOut.mock.calls).toEqual([['F6']]);
+  });
+
   it('says how a page ended, and nothing after close', () => {
     const gone = vi.fn();
     create({ onGone: gone }).contents.emit('destroyed');

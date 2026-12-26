@@ -20,10 +20,11 @@ export interface PageViewOptions {
   onGone?: (reason: PageGone) => void;
   /**
    * Something the page tried was refused by the app (for a notice). What its own policy stops inside the page, such as most
-   * network requests, never reaches the app and is not reported.
+   * network requests, never reaches the app and is not reported. Called once for every refused try, so a page can call it
+   * thousands of times: the caller must limit what it shows.
    */
   onBlocked?: () => void;
-  /** Escape or F6 pressed in the page: these keys belong to the app and the page never gets them. */
+  /** Escape or F6 pressed in the page: these keys belong to the app and the page never gets them (Escape does while it composes text). */
   onKeyOut?: (key: PageKey) => void;
   limits?: Partial<WatchdogLimits>;
 }
@@ -114,6 +115,8 @@ export function createPageView(options: PageViewOptions): PageView {
   });
   contents.on('before-input-event', (event, input) => {
     if (input.key !== 'Escape' && input.key !== 'F6') return;
+    // While text is being composed Escape belongs to the text. F6 stays the app's.
+    if (input.key === 'Escape' && input.isComposing) return;
     event.preventDefault();
     if (input.type === 'keyDown' && !input.isAutoRepeat) options.onKeyOut?.(input.key);
   });
