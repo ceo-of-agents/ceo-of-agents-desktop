@@ -82,6 +82,19 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+describe('the dialog that connects the org', () => {
+  it('reads the GitHub name again each time it opens', async () => {
+    await show({ knows: 'instructions' });
+    orgAccess.mockResolvedValue({ ...READY, githubAccount: 'ada-example' });
+    await press(choice(t('scheduled.plan.knowsOrg')));
+    expect(connect()!.textContent).toContain('ada-example');
+    await press(button(t('scheduled.connect.useInstructions'), connect()!));
+    orgAccess.mockResolvedValue({ ...READY, githubAccount: null });
+    await press(choice(t('scheduled.plan.knowsOrg')));
+    expect(connect()!.textContent).not.toContain('ada-example');
+  });
+});
+
 describe('what it reads and updates', () => {
   it('says that an empty Updates needs a trial only where it is not stated', async () => {
     // As "Schedule again" opens a record that does not say what it updates.

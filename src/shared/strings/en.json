@@ -2869,6 +2869,8 @@
   "scheduled.plan.repoRules": "Claude works from these instructions and from its repositories. What you write in the chat afterwards does not reach it.",
   "scheduled.connect.title": "Let Claude access this org",
   "scheduled.connect.githubAccount": "GitHub account",
+  "scheduled.connect.githubFrom": "The one set up on this computer. The browser and Claude may use another: check the name on GitHub before you choose.",
+  "scheduled.connect.githubUnknown": "The repo belongs to {owner}. On GitHub, use an account that can manage it.",
   "scheduled.connect.toChoose": "To choose on GitHub",
   "scheduled.connect.canRead": "What it can read",
   "scheduled.connect.notChecked": "We could not check what Claude can read. Check on GitHub.",

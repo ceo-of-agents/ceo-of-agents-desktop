@@ -14,7 +14,6 @@ const PRIVACY_URL = 'https://claude.ai/settings/data-privacy-controls';
 interface Props {
   /** With `ready`. */
   access: ScheduledOrgAccess;
-  githubAccount?: string;
   /** For a task that is there already: there is no "only the instructions", so the other button cancels. */
   adding?: boolean;
   onUse(): Promise<ScheduledOrgChoiceResult>;
@@ -22,10 +21,11 @@ interface Props {
   onClose(): void;
 }
 
-export function ScheduledConnectDialog({ access, githubAccount, adding, onUse, onInstructions, onClose }: Props) {
+export function ScheduledConnectDialog({ access, adding, onUse, onInstructions, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const repo = access.repository ?? '';
+  const github = access.githubAccount;
   const out = (label: string, url: string) => ({ label, accessibleName: `${label}, ${t('scheduled.opensBrowser')}`, onClick: () => void api().openExternal(url) });
 
   const use = async () => {
@@ -59,7 +59,13 @@ export function ScheduledConnectDialog({ access, githubAccount, adding, onUse, o
       <FactList
         items={[
           ...(access.account ? [{ id: 'account', label: t('scheduled.plan.account'), value: access.account }] : []),
-          ...(githubAccount ? [{ id: 'github', label: t('scheduled.connect.githubAccount'), value: githubAccount }] : []),
+          {
+            id: 'github',
+            label: t('scheduled.connect.githubAccount'),
+            value: github || t('scheduled.connector.unknown'),
+            // The repository's owner is a hint only, never the account.
+            detail: github ? t('scheduled.connect.githubFrom') : t('scheduled.connect.githubUnknown', { owner: repo.split('/')[0] }),
+          },
           { id: 'choose', label: t('scheduled.connect.toChoose'), value: repo, action: out(t('scheduled.connect.link'), GITHUB_APP_URL) },
           { id: 'read', label: t('scheduled.connect.canRead'), value: t('scheduled.connect.notChecked') },
           { id: 'happens', label: t('scheduled.connect.happensLabel'), value: t('scheduled.connect.happens') },
