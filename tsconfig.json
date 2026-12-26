@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "scripts/*.mts", "scripts/shots/*.ts", "vitest.config.ts"]
+  "include": ["src", "test", "scripts/*.mts", "scripts/shots/*.ts", "scripts/pages/*.ts", "vitest.config.ts"]
 }

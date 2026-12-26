@@ -17,7 +17,8 @@
     "lint": "eslint . && npm run typecheck",
     "test": "vitest run",
     "check": "npm run lint && npm test",
-    "shots": "node scripts/shots/shoot.mjs"
+    "shots": "node scripts/shots/shoot.mjs",
+    "test:pages": "node scripts/pages/run.mjs"
   },
   "engines": {
     "node": ">=20"
