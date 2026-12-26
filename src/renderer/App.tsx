@@ -993,6 +993,7 @@ export function App() {
         onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
         onFocusLost={() => setFocusNonce((n) => n + 1)}
         onTitle={setResultTitle}
+        covered={mainView !== 'chat' || settingsOpen || skillsOpen || createOpen}
       />
     ) : (
       usualPanel

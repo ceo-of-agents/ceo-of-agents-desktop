@@ -575,3 +575,150 @@ describe('an answer’s pictures', () => {
     expect(q('.ds-lightbox')).not.toBeNull();
   });
 });
+
+describe('a page beside the chat', () => {
+  const page: ResultContent = { kind: 'page', fileName: 'site.html', size: 10, changedAt: CHANGED, version: 'v1' };
+  const PAGE_STOPPED = () => t('result.pageStopped');
+  const note = () => q('.result-page-note');
+  const line = () => q('.ds-page-line')?.textContent ?? null;
+  const address = { orgId: 'o1', threadId: 'cos' as const, entryId: 'r', n: 1 };
+  const names = (name: string) => named(name).map((c) => c.slice(1));
+  const places = () => named('placePage').map((c) => c[5]);
+  const key = async (el: Element, k: string) => {
+    await act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+    await settle();
+  };
+
+  beforeEach(() => {
+    results = [view(1, 'Site', { kind: 'page', fileName: 'site.html', canOpen: undefined }), view(2, 'Price list')];
+    contents = { 1: page, 2: doc('Twelve products.') };
+    answers.getAbout = () => ({ resultPreview: true, resultPages: true });
+    answers.openPage = () => ({ state: 'ok', id: 1, version: 'v1', blocked: false });
+    answers.updatePage = () => ({ state: 'ok', id: 2, version: 'v2', blocked: false });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const on = this.classList.contains('result-page');
+      return { x: on ? 700 : 0, y: on ? 120 : 0, width: on ? 500 : 0, height: on ? 600 : 0, left: on ? 700 : 0, top: on ? 120 : 0, right: on ? 1200 : 0, bottom: on ? 720 : 0 } as DOMRect;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('opens by address, says it is isolated, is placed, and has no default app', async () => {
+    await open();
+    expect(names('openPage')).toEqual([['o1', 'cos', 'r', 1]]);
+    expect(line()).toBe(t('result.isolated'));
+    expect(note()).toBeNull();
+    expect(actions()).toEqual([expect.stringMatching(/^Show in /), t('result.close')]);
+    expect(q('.ds-result-preview__body--fill .result-page')).not.toBeNull();
+    expect(places().at(-1)).toEqual({ x: 700, y: 120, width: 500, height: 600 });
+    await click(action(t('result.close'))!);
+    expect(names('closePage')).toEqual([['o1', 'cos', 'r', 1]]);
+  });
+
+  it('hides it for the panel tab and a dialog, without loading it again', async () => {
+    await open();
+    await click(tab('Panel'));
+    expect(places().at(-1)).toBeNull();
+    await click(tab('Result'));
+    expect(places().at(-1)).not.toBeNull();
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    await act(async () => void document.body.appendChild(dialog));
+    await settle();
+    expect(places().at(-1)).toBeNull();
+    await act(async () => dialog.remove());
+    await settle();
+    expect(places().at(-1)).not.toBeNull();
+    expect(names('openPage')).toHaveLength(1);
+  });
+
+  it('closes it with another result and with another org', async () => {
+    await open();
+    await click(cardButton(1));
+    expect(names('closePage')).toEqual([['o1', 'cos', 'r', 1]]);
+    await click(cardButton(0));
+    await click(orgTile('Bolt'));
+    expect(names('closePage')).toHaveLength(2);
+  });
+
+  it('shows the note about the internet once', async () => {
+    answers.openPage = () => ({ state: 'ok', id: 1, version: 'v1', blocked: true });
+    await open();
+    await emit({ type: 'page-blocked', ...address });
+    expect(all('.result-page-note').map((e) => e.textContent)).toEqual([t('result.error.blocked')]);
+  });
+
+  it('says there is a new version and loads it only on Update', async () => {
+    await open();
+    contents[1] = { ...page, version: 'v2' };
+    await changed();
+    expect(line()).toContain(t('result.newVersion'));
+    expect(names('updatePage')).toEqual([]);
+    await click(all<HTMLButtonElement>('.ds-page-line button')[0]);
+    expect(names('updatePage')).toEqual([['o1', 'cos', 'r', 1]]);
+    expect(line()).toBe(t('result.isolated'));
+    expect(names('openPage')).toHaveLength(1);
+  });
+
+  it('keeps the page and says the file is gone', async () => {
+    await open();
+    results = [view(1, 'Site', { kind: 'page', state: 'missing' })];
+    await changed();
+    expect(bodyText()).not.toContain(t('result.error.missing'));
+    expect(q('.result-page')).not.toBeNull();
+    expect(q('.ds-result-preview__notice')!.textContent).toContain(t('result.error.missing'));
+    expect(names('closePage')).toEqual([]);
+  });
+
+  it('says it stopped, gives the button the keyboard it had, and opens it again', async () => {
+    await open();
+    await emit({ type: 'page-stopped', ...address, reason: 'frozen', hadFocus: true });
+    expect(bodyText()).toContain(PAGE_STOPPED());
+    expect(line()).toBe(t('result.isolated'));
+    const again = q<HTMLButtonElement>('.ds-result-preview__body button')!;
+    expect(again.textContent).toBe(t('result.pageReopen'));
+    expect(document.activeElement).toBe(again);
+    await click(again);
+    expect(names('openPage')).toHaveLength(2);
+    expect(bodyText()).not.toContain(PAGE_STOPPED());
+  });
+
+  it('gives the existing message for a file too large to load', async () => {
+    answers.openPage = () => ({ state: 'tooLarge' });
+    await open();
+    expect(bodyText()).toContain('too large to show here');
+    expect(line()).toBe(t('result.isolated'));
+  });
+
+  it('moves the keyboard with F6 and closes with Escape from the page', async () => {
+    await open(0, 0);
+    const card = cardButton(0);
+    expect(document.activeElement).toBe(q('.ds-result-preview__title'));
+    const show = all<HTMLButtonElement>('.ds-result-preview__actions button')[0];
+    show.focus();
+    await key(show, 'F6');
+    expect(names('focusPage')).toEqual([['o1', 'cos', 'r', 1]]);
+    q<HTMLElement>('.ds-result-preview__title')!.focus();
+    await emit({ type: 'page-key', ...address, key: 'F6' });
+    expect(document.activeElement).toBe(show);
+    await emit({ type: 'page-key', ...address, key: 'Escape' });
+    await settle(60);
+    expect(isPreview()).toBe(false);
+    expect(document.activeElement).toBe(card);
+  });
+
+  it('does not open where pages are not shown, nor with the preview off', async () => {
+    answers.getAbout = () => ({ resultPreview: true, resultPages: false });
+    await open();
+    expect(isPreview()).toBe(false);
+    expect(named('revealResult')).toHaveLength(1);
+    expect(named('openPage')).toEqual([]);
+  });
+
+  it('asks for no page with the preview off', async () => {
+    flag = false;
+    answers.getAbout = () => ({});
+    await start();
+    expect(cardButton(0)).toBeUndefined();
+    expect(named('openPage')).toEqual([]);
+  });
+});

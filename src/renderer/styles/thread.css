@@ -135,6 +135,9 @@ button:disabled > .mode-menu-chevron { color: var(--color-text-disabled); }
 .result-cards-list { display: flex; flex-direction: column; gap: var(--space-8); inline-size: 100%; }
 
 /* A picture beside the chat: fitted, never drawn over its own size, its description under it. */
+/* An isolated page is a native view laid over this: calm while it is hidden. */
+.result-page { block-size: 100%; background: var(--color-bg-page); }
+.result-page-note { margin: 0; }
 .result-picture { display: flex; flex-direction: column; align-items: center; gap: var(--space-12); margin: 0; }
 .result-picture img { display: block; max-inline-size: 100%; block-size: auto; }
 .result-picture figcaption { align-self: stretch; color: var(--color-text-secondary); font: var(--font-small); letter-spacing: var(--tracking-small); }

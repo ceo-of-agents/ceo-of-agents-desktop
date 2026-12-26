@@ -3105,5 +3105,11 @@
   "result.metaChanged": "{by}, {changed}",
   "result.status": "Result open: {title}",
   "result.resize": "Result width",
-  "result.position": "{n} of {total}"
+  "result.position": "{n} of {total}",
+  "result.isolated": "Isolated page: no internet and no access to your files",
+  "result.newVersion": "There is a new version",
+  "result.update": "Update",
+  "result.error.blocked": "This page asks for the internet, so part of it may be missing.",
+  "result.pageStopped": "This page stopped responding, so the app closed it.",
+  "result.pageReopen": "Open it again"
 }

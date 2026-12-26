@@ -96,8 +96,8 @@ export function resultPreviewEnabled(packaged: boolean, env: NodeJS.ProcessEnv =
 }
 /** Where pages may be shown. Windows waits until the hostile-page test passes there. */
 export const resultPagesSupported = (platform: NodeJS.Platform): boolean => platform === 'darwin';
-/** Whether the side area shows pages. Off until it does: a page's card only shows the file in its folder. */
-export const RESULT_PAGES_IN_PANEL: boolean = false;
+/** Whether the side area shows pages, where they are supported (the preview itself has its own flag). */
+export const RESULT_PAGES_IN_PANEL: boolean = true;
 
 /** Development overrides, read from the environment. */
 export const DEV = {

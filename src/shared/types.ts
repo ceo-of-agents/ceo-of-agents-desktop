@@ -392,6 +392,16 @@ export interface ResultView {
 }
 
 /** A result read to be shown. `version` changes with the content. `none`: nothing to show (`state` says why, `ok` for a kind not shown). */
+/** A page loaded in its isolated view, or why it is not. `blocked`: its HTML names something on the internet. */
+export type PageOpened = { state: 'ok'; id: number; version: string; blocked: boolean } | { state: Exclude<ResultState, 'ok'> | 'stopped' };
+
+export interface PagePlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export type ResultContent =
   | { kind: 'document'; text: string; version: string; pictures: Array<{ src: string; dataUrl: string | null }> }
   | { kind: 'picture'; dataUrl: string; width: number; height: number; version: string }
@@ -1107,6 +1117,14 @@ export type AppEvent =
   | { type: 'thread-delta'; orgId: OrgId; threadId: ThreadId; text: string }
   /** The pictures of an entry (or of the text being streamed, `live`) changed: ask with `getPictures`. */
   | { type: 'pictures-changed'; orgId: OrgId; threadId: ThreadId; entryId: string }
+  /** The isolated page ended by itself or was ended: frozen, too big, crashed or closed by its own script. */
+  | { type: 'page-stopped'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number; reason: 'frozen' | 'memory' | 'crashed' | 'closed'; hadFocus: boolean }
+  /** Escape or F6 pressed in the page. */
+  | { type: 'page-key'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number; key: 'Escape' | 'F6' }
+  /** The app refused something the page tried: sent once per loaded page. */
+  | { type: 'page-blocked'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number }
+  /** The page was hidden by the main process: place it again. */
+  | { type: 'page-place-again'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number }
   /** The watched result changed (see `watchResult`). */
   | { type: 'result-changed'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number; state: ResultState }
   | { type: 'thread-state'; state: ThreadState }
@@ -1216,6 +1234,12 @@ export interface CoaApi {
   /** Watches one result's file, ending any watch before it; changes arrive as `result-changed`. */
   watchResult(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
   unwatchResult(): Promise<void>;
+  /** The isolated page of a page result (one at a time). It opens hidden; `placePage` shows it, in the window's CSS pixels. */
+  openPage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<PageOpened>;
+  updatePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<PageOpened>;
+  placePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number, place: PagePlace | null, visible: boolean): Promise<void>;
+  focusPage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<void>;
+  closePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<void>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
   openFile(orgId: OrgId, file: { id: string; name: string }): Promise<boolean>;
   /** The org's icon (`company/icon.png` in its hq) as a `data:` URL, or null when there is none or it is not usable. */

@@ -1,4 +1,4 @@
-// What the side area shows of a result, by the kind of its content. A page's body will be one more case here.
+// What the side area shows of a result, by the kind of its content.
 import { memo, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -6,16 +6,16 @@ import { MarkdownBody } from '@ceo-of-agents/design-system';
 import { resultKey } from '../shared/results';
 import { components } from './Markdown';
 import type { ResultShownContent } from './result-content-store';
+import { ResultPage, type ResultPagePlace } from './ResultPage';
 
-export function ResultBody({ content, title }: { content: ResultShownContent; title: string }) {
+export function ResultBody({ content, title, page }: { content: ResultShownContent; title: string; page?: ResultPagePlace }) {
   switch (content.kind) {
     case 'document':
       return <ResultDocument text={content.text} pictures={content.pictures} />;
     case 'picture':
       return <ResultPicture src={content.dataUrl} alt={title} width={content.width} height={content.height} />;
     case 'page':
-      // Pages are not shown here yet (`RESULT_PAGES_IN_PANEL`): their card shows them in their folder.
-      return null;
+      return page ? <ResultPage {...page} /> : null;
   }
 }
 

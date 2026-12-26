@@ -317,3 +317,60 @@ describe('what the card needs', () => {
   });
 });
 
+
+describe('the isolated page of a result', () => {
+  const METHODS_OF_PAGE = ['openPage', 'updatePage', 'placePage', 'focusPage', 'closePage'] as const;
+  const seen: unknown[][] = [];
+  const mainFrame = {};
+  const webContents = { mainFrame };
+  const note = (name: string) => (...args: unknown[]) => {
+    seen.push([name, ...args]);
+    return Promise.resolve({ state: 'stopped' as const });
+  };
+  const startPages = () => {
+    handlers.clear();
+    seen.length = 0;
+    const pages = { open: note('open'), update: note('update'), place: note('place'), focus: note('focus'), close: note('close') };
+    registerIpc({ win: () => ({ isDestroyed: () => false, webContents }) as never, orgs: {} as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never, resultPreview: true, pages: pages as never });
+  };
+  const from = (event: unknown, name: string, ...args: unknown[]) => Promise.resolve(handlers.get(name)!(event, ...args));
+
+  it('takes calls only from the main frame of the app window', async () => {
+    startPages();
+    for (const name of METHODS_OF_PAGE) {
+      for (const event of [{ sender: {}, senderFrame: mainFrame }, { sender: webContents, senderFrame: {} }, { sender: webContents, senderFrame: null }]) await from(event, name, 'o1', 'cos', ID, 1);
+    }
+    expect(seen).toEqual([]);
+    await from({ sender: webContents, senderFrame: mainFrame }, 'openPage', 'o1', 'cos', ID, 1);
+    expect(seen).toEqual([['open', { orgId: 'o1', threadId: 'cos', entryId: ID, n: 1 }]]);
+  });
+
+  it('takes an address, never a path', async () => {
+    startPages();
+    const event = { sender: webContents, senderFrame: mainFrame };
+    for (const name of METHODS_OF_PAGE) {
+      await from(event, name, '/etc/passwd');
+      await from(event, name, 'o1', '../x', ID, 1);
+      await from(event, name, 'o1', 'cos', '/hq/page.html', 1);
+      await from(event, name, 'o1', 'cos', ID, 0);
+    }
+    expect(seen).toEqual([]);
+  });
+
+  it('gives the file of a page result only, inside the allowed folders, and only with the preview on', () => {
+    write('page.html', '<img src="https://example.com/a.png">');
+    write('note.md', '# A');
+    write(path.join(out, 'far.html'), '<p>x</p>');
+    answer('page.html', 'note.md', path.join(out, 'far.html'));
+    const orgs = { hqPathFor: () => hq, session: () => ({ thread: () => ({ entries: () => entries }) }) };
+    const of = (resultPreview: boolean, n: number) => {
+      handlers.clear();
+      const results = registerIpc({ win: () => null, orgs: orgs as never, broker: {} as never, emit: () => undefined, guard: {} as never, setup: {} as never, appUpdate: {} as never, claudeUpdate: {} as never, resultPreview });
+      return results.pageFile({ orgId: 'o1', threadId: 'cos', entryId: ID, n });
+    };
+    expect(of(true, 1)).toMatchObject({ state: 'ok', file: path.join(hq, 'page.html'), blocked: true });
+    expect(of(true, 2)).toEqual({ state: 'missing' });
+    expect(of(true, 3)).toEqual({ state: 'outside' });
+    expect(of(false, 1)).toEqual({ state: 'missing' });
+  });
+});
