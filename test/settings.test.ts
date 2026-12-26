@@ -370,6 +370,75 @@ describe('migration of the old app-wide file', () => {
   });
 });
 
+describe("the org's app settings file that cannot be used", () => {
+  const legacy = () => path.join(data, 'settings.json');
+  const orgFile = () => path.join(data, 'orgs', 'a', 'settings.json');
+  const put = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  /** Every writer of the file, then the migration of an old app-wide file. */
+  const writeAll = (hq: string) => {
+    const st = store();
+    st.set('a', hq, { autoPush: false, timelineOpen: true, tips: false });
+    st.dismissTip('a', 'some-tip');
+    st.dismissChapterBackfill('a');
+    st.migrateLegacy([{ id: 'a', path: hq }]);
+    return st.get('a', hq);
+  };
+
+  it.each([
+    ['damaged JSON', '{ "autoPush": ', false],
+    ['JSON that is not an object', '[1]', false],
+    ['a file that cannot be read', '{"autoPush":true,"tipsDismissed":["kept"]}', true],
+  ])('%s: left as it is, default values, the old file kept', (_name, text, unreadable) => {
+    const hq = mkHq('a');
+    put(orgFile(), text);
+    put(legacy(), '{"autoPush":false}');
+    const spy = unreadable ? denyRead(orgFile()) : null;
+    try {
+      expect(writeAll(hq)).toMatchObject({ autoPush: true, timelineOpen: false, tips: true });
+    } finally {
+      spy?.mockRestore();
+    }
+    expect(fs.readFileSync(orgFile(), 'utf8')).toBe(text);
+    expect(fs.readdirSync(path.dirname(orgFile()))).toEqual(['settings.json']);
+    expect(fs.existsSync(legacy())).toBe(true);
+  });
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('leaves a file without read permission as it is (chmod)', () => {
+    const hq = mkHq('a');
+    const text = '{"tipsDismissed":["kept"]}';
+    put(orgFile(), text);
+    put(legacy(), '{"autoPush":false}');
+    fs.chmodSync(orgFile(), 0o000);
+    try {
+      writeAll(hq);
+    } finally {
+      fs.chmodSync(orgFile(), 0o600);
+    }
+    expect(fs.readFileSync(orgFile(), 'utf8')).toBe(text);
+    expect(fs.existsSync(legacy())).toBe(true);
+  });
+
+  it.each([
+    ['the old app-wide file', () => legacy()],
+    ["the hq's shared settings.json", () => path.join(root, 'a', '.claude', 'settings.json')],
+  ])('keeps the old file when %s cannot be read', (_name, file) => {
+    const hq = mkHq('a');
+    put(legacy(), '{"permissionMode":"plan"}');
+    put(path.join(hq, '.claude', 'settings.json'), '{"permissions":{"defaultMode":"acceptEdits"}}');
+    const spy = denyRead(file());
+    try {
+      store().migrateLegacy([{ id: 'a', path: hq }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.existsSync(legacy())).toBe(true);
+    expect(fs.existsSync(localFile(hq))).toBe(false);
+  });
+});
+
 describe('userArtifactSettings', () => {
   it('keeps only enableArtifact and env.CLAUDE_CODE_DISABLE_ARTIFACT of the user file', () => {
     fs.writeFileSync(userFile, JSON.stringify({ model: 'x', enableArtifact: false, env: { CLAUDE_CODE_DISABLE_ARTIFACT: '1', SECRET: 'y' }, permissions: { deny: ['A'] } }));
