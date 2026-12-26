@@ -100,7 +100,7 @@ function useHealthProps(
     actions.push({ id: 'connect', label: t('health.connect'), disabled: true, tooltip: t('health.connect.tooltip'), variant: 'quiet' });
   }
 
-  // Saved permission rules the app ignores (too broad): informational, it never changes the indicator.
+  // Saved permission rules that are too broad for the app to pass on (Claude Code may still apply them): informational, it never changes the indicator.
   const ignored = ignoredRulesCounts(health);
   const broad = broadRulesCounts(health);
   const local = ignored.local + broad.local; // what Clean up removes
@@ -109,7 +109,7 @@ function useHealthProps(
   const groups: NonNullable<HealthPopoverProps['rules']>['groups'] = [];
   if (broad.local > 0) groups.push({ heading: t('health.rules.broad.local'), note: t('health.rules.broad.localNote'), rules: broadRules.local });
   if (broad.project > 0) groups.push({ heading: t('health.rules.broad.project'), note: t('health.rules.broad.projectNote', { cosName }), rules: broadRules.project });
-  if (ignored.local > 0) groups.push({ heading: t('health.rules.local'), rules: dropped.local });
+  if (ignored.local > 0) groups.push({ heading: t('health.rules.local'), note: t('health.rules.localNote', { cleanUp: t('health.rules.cleanUp') }), rules: dropped.local });
   if (ignored.project > 0) groups.push({ heading: t('health.rules.project'), note: t('health.rules.projectNote', { cosName }), rules: dropped.project });
   const rules: HealthPopoverProps['rules'] =
     ignored.total + broad.total === 0

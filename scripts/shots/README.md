@@ -105,10 +105,10 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `waiting-focus-empty` | The only item approved from the focus view: the empty state with a Close button, and the undo strip ("Approving ACME-A1…") in the footer |
 | `panel-undo` | A waiting card 1.5 s into its 4 s undo window: "Approving…", Undo, the shrinking bar |
 | `panel-lower` | Same panel scrolled down to the departments |
-| `health-green`, `health-syncing`, `health-yellow`, `health-orange`, `health-red`, `health-diverged`, `health-askfix-sent`, `health-pushfail` | The health popover open in each state (ignored rules in a needs-sync popover, a conflict and a divergence with "Ask Ada to fix it" in red, that button disabled after a click, a failing auto push with "Try again") |
-| `health-rules` | Healthy indicator, popover with the one line "8 saved permission rules are ignored", collapsed: Show and Clean up |
+| `health-green`, `health-syncing`, `health-yellow`, `health-orange`, `health-red`, `health-diverged`, `health-askfix-sent`, `health-pushfail` | The health popover open in each state (too-broad rules in a needs-sync popover, a conflict and a divergence with "Ask Ada to fix it" in red, that button disabled after a click, a failing auto push with "Try again") |
+| `health-rules` | Healthy indicator, popover with the one line "8 saved permission rules are too broad", collapsed: Show and Clean up |
 | `health-rules-shown` | The same list shown: "Saved on this computer" (long rule cut with an ellipsis, full text in the tooltip) and "From the hq's committed settings" with the chief of staff note and no Clean up |
-| `health-rules-confirm` | The inline confirm after Clean up: "Remove 6 ignored rules from this org's local settings?", Cancel focused |
+| `health-rules-confirm` | The inline confirm after Clean up: "Remove 6 rules that are too broad from this org's local settings?", Cancel focused |
 | `prereqs` | Prerequisites screen: Claude Code OK, not signed in, git OK, plugin missing |
 | `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |
@@ -168,7 +168,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `dispatch-row-no-time` | A department row and a helper whose dispatch has an unknown time: "Unknown: <task>", no time and no trailing comma |
 | `dispatch-done` | A finished task: the toast "Max finished: ..." with its button, the done mark and the duration on the node and in the panel row |
 | `settings` | The Settings view (full window, replaces the chat area): the org switcher and the sections in the 220 px left column, General selected (default effort, default CoS model, auto push, the "applies from the next message" line) |
-| `settings-permissions` | Settings, Permissions: mode radios, "Allowed by this hq" (one rule marked "Ignored by the app: too broad"), "Saved with Always allow" with a Remove button on each, "Denied" from the hq and from the user, read-only |
+| `settings-permissions` | Settings, Permissions: mode radios, "Allowed by this hq" (one rule marked "Too broad: Claude Code can still apply it"), "Saved with Always allow" with a Remove button on each, "Denied" from the hq and from the user, read-only |
 | `settings-permissions-lower` | The same section scrolled to the bottom: the "Denied" list, hq rules and the user's own (marked as such), no buttons |
 | `settings-general`, `settings-general-reduced-motion`, `skill-detail`, `skill-editor`, `skills-dialog-delete` | Screen-named copies of `settings`, `skills-detail` and `skills-edit`, and the delete-a-draft confirm on the Skills detail |
 | `skills-rows`, `skills-rows-open`, `skills-rows-960`, `skills-rows-narrow` | The skills list with every kind of line under a row (copy, adapted, original changed, draft, copy of a copy, long org name, missing original, same name twice): default, more copies shown, the smallest window, and a list under 560 px |

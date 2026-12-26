@@ -733,8 +733,8 @@ export interface HealthStatus {
   autoPushFailing: boolean;
   syncing: boolean;
   /**
-   * Allow rules the app ignores because they are too broad (informational: never changes `color`), by file: `local` is the
-   * git-ignored `.claude/settings.local.json` (can be cleaned up with `cleanUpIgnoredRules`), `project` the committed
+   * Allow rules too broad for the app to pass on (`--allowedTools`); Claude Code reads the files itself and can still apply them
+   * (informational: never changes `color`). By file: `local` is the git-ignored `.claude/settings.local.json` (can be cleaned up with `cleanUpIgnoredRules`), `project` the committed
    * `.claude/settings.json` (the hq's own: the app never changes it). Absent when both are empty.
    */
   droppedRules?: { local: string[]; project: string[] };
@@ -911,7 +911,7 @@ export interface Dispatch {
   by?: DispatchBy;
 }
 
-/** One allow rule as the Settings window lists it. `dropped`: the app does not pass it to Claude Code (too broad), as `filterHqAllowRules` decides for sessions. */
+/** One allow rule as the Settings window lists it. `dropped`: too broad for the app to pass on the command line, as `filterHqAllowRules` decides for sessions; Claude Code can still apply it from the file. */
 export interface AllowRuleEntry {
   rule: string;
   dropped: boolean;
@@ -1281,7 +1281,7 @@ export interface CoaApi {
   /** Chat > New Session: the chief of staff's next message sent from idle starts a new Claude Code session. Resolves false when one is already requested. */
   newSession(orgId: OrgId): Promise<boolean>;
   /**
-   * Removes the ignored allow rules from this org's `.claude/settings.local.json` only (the main process recomputes which
+   * Removes the allow rules that are too broad from this org's `.claude/settings.local.json` only (the main process recomputes which
    * ones; it never touches `settings.json`), refreshes health and returns how many it removed. Rejects when the file is
    * missing or not valid JSON.
    */

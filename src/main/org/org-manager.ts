@@ -916,7 +916,7 @@ export class OrgManager {
     return this.session(orgId).newCosSession();
   }
 
-  /** The "Clean up" button: removes the ignored rules from the org's settings.local.json (only), then refreshes health. */
+  /** The "Clean up" button: removes the too-broad rules from the org's settings.local.json (only), then refreshes health. */
   async cleanUpIgnoredRules(orgId: OrgId): Promise<number> {
     const e = this.registry.get(orgId);
     if (!e || !isHq(e.path)) throw new Error('Unknown org.');

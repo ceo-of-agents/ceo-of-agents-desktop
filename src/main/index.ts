@@ -164,6 +164,12 @@ async function main(): Promise<void> {
 
   broker.on('resolved', (requestId: string) => emit({ type: 'permission-resolved', requestId }));
 
+  // "Always allow" that could not be written. The setup run saves no rule, so this is always an org's chat.
+  broker.on('rule-not-saved', (threadKey: string) => {
+    const { orgId } = OrgManager.parseThreadKey(threadKey);
+    emit({ type: 'notice', orgId, text: t('notice.ruleNotSaved', { file: '.claude/settings.local.json' }) });
+  });
+
   guard = new RunGuard({
     items: (scope) => [...orgs.runningItems(scope), ...(scope === 'all' ? setup.runningItems() : [])],
     ask: async (text) => {
