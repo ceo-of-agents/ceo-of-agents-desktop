@@ -353,9 +353,14 @@ export class Thread {
     return !!this.session?.turnRunning;
   }
 
-  /** When the turn in flight started (ISO), or null. */
+  /** Like `turnRunning`, but not for a turn silent past its idle limit (`ClaudeSession.turnActive`): work that an action would cut. */
+  get turnActive(): boolean {
+    return !!this.session?.turnActive;
+  }
+
+  /** When the turn in flight started (ISO), one of Claude Code's own included, or null. */
   get turnStartedAt(): string | null {
-    return this.turn ? this.turn.startedAt.toISOString() : null;
+    return (this.turn?.startedAt ?? this.session?.turnOpenedAt)?.toISOString() ?? null;
   }
 
   /** Handoffs sent behind another unanswered message that Claude Code has not started yet. */
@@ -439,7 +444,7 @@ export class Thread {
   }
 
   state(): ThreadState {
-    return { canWithdraw: this.canWithdraw(), messageStates: this.messageStates(), orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, modeInEffect: this.modeInEffect, autoOffBy: this.autoOffBy, reportPending: !!this.session?.reportPending, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
+    return { canWithdraw: this.canWithdraw(), messageStates: this.messageStates(), orgId: this.orgId, threadId: this.threadId, busy: this.busy, handoffsWaiting: this.handoffsWaiting, handoffTabs: this.handoffTabs, activity: this.activity(), resolvedModel: this.resolvedModel, modeInEffect: this.modeInEffect, autoOffBy: this.autoOffBy, reportPending: !!this.session?.reportPending, turnActive: this.turnActive, commands: [...this.commands.values()].map(({ id, command, startedAt }) => ({ id, command, startedAt })), ...this.o.runInfo?.() };
   }
 
   private activity(): ThreadActivity | null {
@@ -652,7 +657,7 @@ export class Thread {
     return true;
   }
 
-  /** Stops the process after every message is answered (used after a plugin update). */
+  /** Stops the process after every message is answered and no turn runs in it (used after a plugin update). */
   async restart(): Promise<void> {
     await this.idle();
     await this.stopSession();
@@ -689,7 +694,7 @@ export class Thread {
   idle(): Promise<void> {
     return new Promise((resolve) => {
       const check = () => {
-        if (!this.busy) resolve();
+        if (!this.busy && !this.turnActive) resolve();
         else setTimeout(check, 200);
       };
       check();
@@ -1102,7 +1107,10 @@ export class Thread {
     s.on('exit', () => {
       // Only this thread's live process, or one it is stopping: an older process never touches the current dispatches.
       if (this.session === s || this.stopping === s) this.o.onSessionExit?.();
-      if (this.session === s) this.session = null;
+      if (this.session !== s) return;
+      this.session = null;
+      // The session's own last state comes after this and is ignored: say here that a turn of its own ended with it.
+      this.emitState();
     });
   }
 

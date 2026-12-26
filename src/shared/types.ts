@@ -459,6 +459,8 @@ export interface ThreadState {
   activity?: ThreadActivity | null;
   /** A background agent ended and the turn that reports on it has not ended yet (CoS thread; see ClaudeSession.reportPending). */
   reportPending?: boolean;
+  /** A turn runs in the chat's process, one Claude Code started on its own included (not one silent past its idle limit): closing the chat would cut it. */
+  turnActive?: boolean;
   /**
    * User messages Claude Code has not answered yet, by entry id: `queued` (waiting in its queue) or `taken` (the running
    * turn absorbed it, or its own turn started). Only what Claude Code reported; a message with no report is absent.

@@ -22,6 +22,10 @@ export interface ClaudeSessionOptions {
   reportIdleMs?: number;
   /** How long a message with no lifecycle state waits, with the stream silent, after a turn end that did not name it before it counts as answered (ms, default `ABSORBED_MS`). */
   absorbedMs?: number;
+  /** How long an open turn may be silent before it stops counting as running (ms, default `TURN_IDLE_MS`). */
+  turnIdleMs?: number;
+  /** True while a permission card or a question of this chat is open: the turn is silent because it waits for the user, so that time does not count towards the idle limit. */
+  waitsForUser?: () => boolean;
 }
 
 export interface TurnEnd {
@@ -136,6 +140,15 @@ export const ABSORBED_MS = 15_000;
 /** A pending report with no stream event at all for this long is given up (ms). */
 export const REPORT_IDLE_MS = 120_000;
 
+/**
+ * An open turn with no stream event for this long no longer counts as running (`turnActive`, ms), so whatever waits for it
+ * never waits for ever. Long on purpose: a foreground shell command is silent for at most 10 minutes and a compaction for
+ * some minutes. Nothing is stopped.
+ */
+export const TURN_IDLE_MS = 15 * 60_000;
+/** The idle limit is counted in this many looks, so that `waitsForUser` is seen during it and not only at its end. */
+const TURN_IDLE_LOOKS = 15;
+
 /** Final statuses of a background agent after which Claude Code reports on it. */
 const REPORTED_STATUSES = new Set(['completed', 'failed', 'error']);
 
@@ -204,6 +217,11 @@ export class ClaudeSession extends EventEmitter {
   private seq = 0;
   /** A turn is running on the stream: an init arrived after the last result. */
   private turnOpen = false;
+  /** When the open turn started (null with no open turn). */
+  private turnOpenedTime: Date | null = null;
+  /** The open turn has been silent for the whole idle limit; any later stream event clears it. */
+  private turnStalled = false;
+  private turnTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * Background agents whose report has not ended yet, by task id, oldest first. `folded`: the notification came while
    * our own message's turn ran (or that turn started after it), so that turn's end carries the report. `ends`: turns
@@ -233,6 +251,14 @@ export class ClaudeSession extends EventEmitter {
   /** A turn runs on the stream, a message's or one Claude Code started on its own (an init arrived and no result yet). */
   get turnRunning(): boolean {
     return this.turnOpen;
+  }
+  /** When the open turn started, or null when no turn is open. */
+  get turnOpenedAt(): Date | null {
+    return this.turnOpenedTime;
+  }
+  /** A turn is open and has not been silent for the idle limit (see `TURN_IDLE_MS`): work that an action would cut. */
+  get turnActive(): boolean {
+    return this.turnOpen && !this.turnStalled;
   }
   /** The last lifecycle state of a pending message (null: none seen yet); undefined when the message is not pending. */
   stateOf(uuid: string): string | null | undefined {
@@ -386,7 +412,7 @@ export class ClaudeSession extends EventEmitter {
     this.child = child;
     this.parser = new StreamParser();
     this.resetText();
-    this.turnOpen = false;
+    this.closeTurn();
     child.stdout?.setEncoding('utf8');
     child.stdout?.on('data', (c: string) => this.handleEvents(this.parser.feed(c)));
     child.stdout?.on('end', () => this.handleEvents(this.parser.flush()));
@@ -409,6 +435,40 @@ export class ClaudeSession extends EventEmitter {
     });
     child.on('close', (code) => onGone(code));
     return true;
+  }
+
+  /** No turn is open: its start, its stalled mark and its idle timer go. */
+  private closeTurn(): void {
+    this.turnOpen = false;
+    this.turnOpenedTime = null;
+    this.turnStalled = false;
+    this.clearTurnTimer();
+  }
+
+  private clearTurnTimer(): void {
+    if (this.turnTimer) clearTimeout(this.turnTimer);
+    this.turnTimer = null;
+  }
+
+  /**
+   * (Re)starts the idle limit of the open turn, `silent` looks into it. A look that finds the turn waiting for the user
+   * sets the count back to 0: after an answer the limit starts over within one step.
+   */
+  private armTurnTimer(silent = 0): void {
+    this.clearTurnTimer();
+    if (!this.turnOpen || !this.child) return;
+    const step = Math.ceil((this.o.turnIdleMs ?? TURN_IDLE_MS) / TURN_IDLE_LOOKS);
+    this.turnTimer = setTimeout(() => this.onTurnIdle(silent), step);
+    this.turnTimer.unref?.();
+  }
+
+  private onTurnIdle(silent: number): void {
+    this.turnTimer = null;
+    const looks = this.o.waitsForUser?.() ? 0 : silent + 1;
+    if (looks < TURN_IDLE_LOOKS) return this.armTurnTimer(looks);
+    // Only the count changes: holds, reports and messages go on as they are. The state says so, and listeners look again.
+    this.turnStalled = true;
+    this.emitState();
   }
 
   private resetText(): void {
@@ -594,6 +654,9 @@ export class ClaudeSession extends EventEmitter {
   }
 
   private handleEvents(events: ClaudeEvent[]): void {
+    if (events.length === 0) return;
+    const wasStalled = this.turnStalled;
+    this.turnStalled = false;
     for (const ev of events) {
       this.seq++;
       if (this.reports.size > 0) this.updateReports(() => undefined);
@@ -603,6 +666,7 @@ export class ClaudeSession extends EventEmitter {
           break;
         case 'init':
           if (this.reports.size > 0) this.updateReports(() => this.initFor());
+          if (!this.turnOpen) this.turnOpenedTime = new Date();
           this.turnOpen = true;
           this._sessionId = ev.sessionId;
           if (ev.model) this._model = ev.model;
@@ -705,7 +769,7 @@ export class ClaudeSession extends EventEmitter {
           break;
         }
         case 'compacted':
-          // Claude Code shrank the context inside the running turn: only a notice, the turn goes on (a compaction can be silent for minutes; no timer watches an open turn).
+          // Claude Code shrank the context inside the running turn: only a notice, the turn goes on (a compaction can be silent for minutes; only the long idle limit `TURN_IDLE_MS` watches an open turn, and it stops nothing).
           this.emit('compacted', ev.trigger, ev.preTokens);
           break;
         case 'rate-limit':
@@ -714,6 +778,7 @@ export class ClaudeSession extends EventEmitter {
           break;
         case 'result': {
           this.turnOpen = false;
+          this.turnOpenedTime = null;
           this.emit('stream', ev);
           // The context size after the last model call of this result (a turn's end or an aside), no turn accounting.
           if (ev.contextTokens !== null) this.emit('context', ev.contextTokens);
@@ -770,6 +835,10 @@ export class ClaudeSession extends EventEmitter {
         }
       }
     }
+    // Once per batch, not per event: the idle limit of an open turn starts over.
+    this.armTurnTimer();
+    // The turn counts again.
+    if (wasStalled && this.turnOpen) this.emitState();
   }
 
   private handleExit(child: ChildProcess, code: number | null): void {
@@ -796,7 +865,7 @@ export class ClaudeSession extends EventEmitter {
     // No timer outlives the process.
     this.dropHeld();
     this.clearAbsorbed();
-    this.turnOpen = false;
+    this.closeTurn();
     this.resetText();
     // No stderr text: it may be an old warning.
     const aside = cut && asideOf({ ...cut, isError: true, resultText: '', fromStderr: true }, true);

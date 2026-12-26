@@ -3,7 +3,7 @@ import type {
   AppUpdateStatus,
   ClaudeUpdateStatus,
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
-  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, WaitingEntry, WaitingItem, ScheduledTrialRun } from '../shared/types';
+  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState, WaitingEntry, WaitingItem, ScheduledTrialRun } from '../shared/types';
 import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
@@ -113,6 +113,11 @@ export function closeTargetFor(threadId: string, visible: TabInfo[]): string | n
 export type CloseDecision = 'ask-handover' | 'confirm-busy' | 'close';
 export function closeDecision(tab: Pick<TabInfo, 'pendingWork'>, busy: boolean): CloseDecision {
   return tab.pendingWork || busy ? 'ask-handover' : 'close';
+}
+
+/** Closing the chat would cut a turn: a reply to a message, or a turn Claude Code started on its own. */
+export function chatWorking(thread: Pick<ThreadState, 'busy' | 'turnActive'> | undefined): boolean {
+  return !!thread && (thread.busy || !!thread.turnActive);
 }
 
 /** The three choices of the close dialog. */
@@ -477,6 +482,7 @@ export function reducer(s: AppState, a: Action): AppState {
         ...(a.state.inbox ? { inbox: a.state.inbox, inboxHeld: a.state.inboxHeld ?? [] } : {}),
         activity: a.state.activity ?? null,
         reportPending: !!a.state.reportPending,
+        turnActive: !!a.state.turnActive,
         ticks: nextTicks(old.ticks, a.state.messageStates),
         commands: a.state.commands ?? [],
         ...(a.state.runDefaults ? { model: a.state.model, effort: a.state.effort, runChoice: a.state.runChoice, runPending: a.state.runPending, runDefaults: a.state.runDefaults, modelTiers: a.state.modelTiers, permissionMode: a.state.permissionMode, startedMode: a.state.startedMode } : {}),

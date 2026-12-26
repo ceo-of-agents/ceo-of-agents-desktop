@@ -49,6 +49,12 @@ describe('thread events', () => {
     expect(s.threads[K].entries.map((e) => e.id)).toEqual(['old', 'new']);
     expect(s.threads[K].title).toBe('Ada (Chief of Staff)');
   });
+  it('carries whether a turn runs, and drops it when the state no longer says so', () => {
+    const state = { orgId: 'o1', threadId: 'cos' as const, busy: false, handoffsWaiting: 0 };
+    const s = run([{ type: 'thread-state', state: { ...state, turnActive: true } }]);
+    expect(s.threads[K].turnActive).toBe(true);
+    expect(reducer(s, { type: 'thread-state', state }).threads[K].turnActive).toBe(false);
+  });
   it('applies thread-state and clears streaming when idle', () => {
     const s = run([
       { type: 'thread-delta', orgId: 'o1', threadId: 'cos', text: 'x' },

@@ -363,7 +363,7 @@ export class SetupManager {
       pluginDir: run.pluginDir,
     });
     run.exited = false;
-    return new ClaudeSession({ claudePath: run.claudePath, cwd: run.folder, args, env: childEnv(appSessionEnv()), spawner: this.d.spawner });
+    return new ClaudeSession({ claudePath: run.claudePath, cwd: run.folder, args, env: childEnv(appSessionEnv()), spawner: this.d.spawner, waitsForUser: () => this.d.broker.pending(run.threadKey).length > 0 });
   }
 
   /** Detects the facts again (folder only) and emits the state. Never throws. */
@@ -433,10 +433,10 @@ export class SetupManager {
     return this.d.addFromFolder(folder);
   }
 
-  /** The quit guard's view: one item while the wizard is replying. */
+  /** The quit guard's view: one item while the wizard is replying (a turn Claude Code started on its own included). */
   runningItems(): RunningItem[] {
     const run = this.current;
-    if (!run || !run.thread.busy) return [];
+    if (!run || !(run.thread.busy || run.thread.turnActive)) return [];
     return [{ orgId: SETUP_ORG_ID, orgName: t('setup.guard.org'), who: t('setup.speaker'), what: t('guard.what.replying'), startedAt: run.thread.turnStartedAt ?? new Date().toISOString(), kind: 'cos-turn' }];
   }
 
