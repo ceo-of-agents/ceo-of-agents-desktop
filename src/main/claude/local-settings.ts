@@ -38,25 +38,28 @@ export function writeFileAtomic(file: string, text: string): void {
 /**
  * Edits <hq>/.claude/settings.local.json by merging: reads the file, lets `mutate` change the object
  * (return false for "nothing changed": then nothing is written), and writes it back atomically.
- * Every key `mutate` does not touch is kept. A file that exists but is not valid JSON is left alone (throws).
+ * Every key `mutate` does not touch is kept. Only a missing or blank file starts empty: one that exists but cannot be read, is not
+ * valid JSON or does not hold a JSON object is left alone (throws).
  */
 export function updateHqLocalSettings(hqPath: string, mutate: (data: JsonObject) => boolean | void): void {
   const file = hqLocalSettingsFile(hqPath);
   let data: JsonObject = {};
-  let text: string | null = null;
+  let text = '';
   try {
     text = fs.readFileSync(file, 'utf8');
-  } catch {
-    text = null;
+  } catch (e) {
+    // Any other error means there may be a file: the rename in writeFileAtomic would replace it even without permission on it.
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(t('settings.error.localUnreadable'));
   }
-  if (text !== null && text.trim() !== '') {
+  if (text.trim() !== '') {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
       throw new Error(t('settings.error.localInvalid'));
     }
-    data = asObject(parsed);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error(t('settings.error.localInvalid'));
+    data = parsed as JsonObject;
   }
   if (mutate(data) === false) return;
   writeFileAtomic(file, JSON.stringify(data, null, 2) + '\n');

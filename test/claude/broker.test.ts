@@ -6,6 +6,7 @@ import { build } from 'esbuild';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PermissionBroker, defaultSocketPath, type BrokerRequest } from '../../src/main/claude/permissions';
 import { handleMessage } from '../../src/mcp/permission-server';
+import { denyRead } from '../helpers-unreadable';
 
 let tmp: string;
 let bundle: string;
@@ -252,6 +253,23 @@ describe('broker + MCP server', () => {
       expect(fs.readdirSync(path.dirname(local()))).toEqual(['settings.local.json']);
       expect(await call('Bash', input)).toEqual({ behavior: 'allow', updatedInput: input });
       expect(requests).toHaveLength(0);
+    });
+
+    it.each([
+      ['JSON that is not an object', '[]', false],
+      ['a file that cannot be read', '{"env":{"A":"1"}}', true],
+    ])('%s: allowed, told, the file untouched', async (_name, text, unreadable) => {
+      await startServer();
+      fs.mkdirSync(path.dirname(local()), { recursive: true });
+      fs.writeFileSync(local(), text);
+      const spy = unreadable ? denyRead(local()) : null;
+      try {
+        expect(await always()).toEqual(['cos']);
+      } finally {
+        spy?.mockRestore();
+      }
+      expect(fs.readFileSync(local(), 'utf8')).toBe(text);
+      expect(fs.readdirSync(path.dirname(local()))).toEqual(['settings.local.json']);
     });
 
     it('a folder that cannot be written: allowed, told, nothing changed', async () => {

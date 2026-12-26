@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { addAlwaysAllowRule, defaultSocketPath, PermissionBroker, ruleFor, summarize, type BrokerRequest } from '../../src/main/claude/permissions';
+import { denyRead } from '../helpers-unreadable';
 
 const CWD = '/tmp/hq';
 
@@ -68,6 +69,59 @@ describe('addAlwaysAllowRule', () => {
       permissions: { allow: ['X', 'Bash(ls)'], deny: ['Y'], defaultMode: 'plan' },
       other: [1],
     });
+  });
+
+  const put = (text: string) => {
+    fs.mkdirSync(path.dirname(file()), { recursive: true });
+    fs.writeFileSync(file(), text);
+  };
+  const untouched = (text: string) => {
+    expect(fs.readFileSync(file(), 'utf8')).toBe(text);
+    expect(fs.readdirSync(path.dirname(file()))).toEqual(['settings.local.json']);
+  };
+
+  it('writes over an empty or blank file', () => {
+    for (const text of ['', ' \n ']) {
+      put(text);
+      addAlwaysAllowRule(hq, 'Bash(ls)');
+      expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual({ permissions: { allow: ['Bash(ls)'] } });
+    }
+  });
+
+  it('leaves damaged JSON and JSON that is not an object alone', () => {
+    for (const text of ['{ "permissions": ', '[]', '["Bash(ls)"]', '"x"', '7', 'null']) {
+      put(text);
+      expect(() => addAlwaysAllowRule(hq, 'Bash(ls)')).toThrow(/settings\.local\.json is not valid JSON.*did not change it/);
+      untouched(text);
+    }
+  });
+
+  it('leaves a file that cannot be read alone, with a plain error', () => {
+    const text = '{"env":{"A":"1"}}';
+    put(text);
+    const spy = denyRead(file());
+    let message = '';
+    try {
+      addAlwaysAllowRule(hq, 'Bash(ls)');
+    } catch (e) {
+      message = (e as Error).message;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(message).toBe('settings.local.json could not be read; the app did not change it.');
+    untouched(text);
+  });
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('leaves a file without read permission alone (chmod)', () => {
+    const text = '{"env":{"A":"1"}}';
+    put(text);
+    fs.chmodSync(file(), 0o000);
+    try {
+      expect(() => addAlwaysAllowRule(hq, 'Bash(ls)')).toThrow(/could not be read/);
+    } finally {
+      fs.chmodSync(file(), 0o600);
+    }
+    untouched(text);
   });
 });
 
