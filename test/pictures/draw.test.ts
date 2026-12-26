@@ -130,3 +130,13 @@ describe('the picture drawer', () => {
     expect(windows).toHaveLength(1);
   });
 });
+
+describe('a thumbnail box', () => {
+  it('covers the box without enlarging a bitmap, bounds a very wide one and draws nothing else', () => {
+    const box = { width: 112, height: 112 };
+    expect(drawSizes({ width: 400, height: 300, scalable: false, box })).toMatchObject({ tile: { width: 149, height: 112 }, full: null });
+    expect(drawSizes({ width: 40, height: 30, scalable: false, box }).tile).toEqual({ width: 40, height: 30 });
+    expect(drawSizes({ width: 4000, height: 100, scalable: false, box }).tile.width).toBe(448);
+    expect(drawSizes({ width: 40, height: 40, scalable: true, box }).tile).toEqual(box);
+  });
+});

@@ -53,6 +53,12 @@ export const APP_SESSION_PROMPT =
 export const PICTURES_PROMPT =
   'When a picture is asked for or says more than words (a trend, a comparison, a flow, a visual choice), save an SVG or PNG with large text and no outside files, in pictures/ if it only explains, and write ![what it shows, with the key figures](path "short name") alone on a line, alternatives on consecutive lines. Only pictures inside the org folder or its registered repos are shown: copy one made anywhere else (a screenshot, a temporary folder) into pictures/ first. Otherwise use words.';
 
+/**
+ * Added after it in the same chats while the preview of results is on (`resultPreviewEnabled`): naming `coa:result` is what
+ * makes the plugin write the link form (its rule for results is its own).
+ */
+export const RESULTS_PROMPT = 'Write a finished result file as [title](coa:result/<path>).';
+
 /** Added after `APP_SESSION_PROMPT` while a task can be created from the app: in the chief of staff's chat. */
 export const SCHEDULED_COS_PROMPT = `When the user asks for a scheduled task (recurring, or to run later), ask for what is missing, then call ${PLAN_TOOL}; do not use RemoteTrigger to create one. The task has no web, files or commands and only the connectors you name; nothing is created until the user presses the button, and the card may ask for a trial first.`;
 /** The same, in a department chat. */
@@ -77,8 +83,9 @@ export const SCHEDULED_TRIAL: 'required' | 'offered' = 'required';
 
 /**
  * The preview flag, off for users, for two things: the results of answers, the files an answer declares (`coa:result/`,
- * src/main/answer-results/), and the isolated view that shows a page made by an agent (src/main/preview/). Nothing in the
- * interface uses either yet; with the flag off no result is read and the app changes no start setting.
+ * src/main/answer-results/), and the isolated view that shows a page made by an agent (src/main/preview/). The chat shows
+ * the results as cards; nothing shows a page yet. With the flag off no result is read, the chats are not told of the mark and
+ * the app changes no start setting.
  */
 export const RESULT_PREVIEW: boolean = false;
 /** Development runs only (ignored in a packaged build): `1` switches the flag on. */
@@ -89,6 +96,8 @@ export function resultPreviewEnabled(packaged: boolean, env: NodeJS.ProcessEnv =
 }
 /** Where pages may be shown. Windows waits until the hostile-page test passes there. */
 export const resultPagesSupported = (platform: NodeJS.Platform): boolean => platform === 'darwin';
+/** Whether the side area shows pages. Off until it does: a page's card only shows the file in its folder. */
+export const RESULT_PAGES_IN_PANEL: boolean = false;
 
 /** Development overrides, read from the environment. */
 export const DEV = {

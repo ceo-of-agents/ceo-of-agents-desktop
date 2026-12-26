@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_SESSION_PROMPT } from '../../src/main/config';
+import { APP_SESSION_PROMPT, RESULTS_PROMPT } from '../../src/main/config';
 import { OrgSession } from '../../src/main/org/org-session';
 import type { PluginInfo } from '../../src/main/skills/sources';
 import type { Settings } from '../../src/shared/types';
@@ -252,3 +252,22 @@ describe('mid-turn compaction in chat processes', () => {
     expect(pending('cos', null)).toBe(true);
   });
 });
+
+describe('the mark of a finished result', () => {
+  const lineOf = (threadId: string, agent: string | null): string => pair(argsOf(threadId, agent), '--append-system-prompt');
+
+  it('leaves the session line as it is while the preview is off', () => {
+    expect(lineOf('cos', null)).toBe(APP_SESSION_PROMPT);
+    expect(lineOf('tab:1', 'max')).toBe(APP_SESSION_PROMPT);
+  });
+
+  it('names coa:result with the preview on, in the chief of staff and department chats, the same every time', () => {
+    (org as any).deps.resultPreview = true; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(RESULTS_PROMPT).toContain('[title](coa:result/<path>)');
+    for (const [threadId, agent] of [['cos', null], ['tab:1', 'max']] as const) {
+      expect(lineOf(threadId, agent)).toBe(`${APP_SESSION_PROMPT} ${RESULTS_PROMPT}`);
+      expect(lineOf(threadId, agent)).toBe(lineOf(threadId, agent));
+    }
+  });
+});
+

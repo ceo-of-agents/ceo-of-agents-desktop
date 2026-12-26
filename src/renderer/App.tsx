@@ -349,11 +349,14 @@ export function App() {
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const stored = orgId ? viewFor(mainViews, orgId) : 'chat';
   const mainView = stored === 'scheduled' && !scheduledOn ? 'chat' : stored;
+  // The preview of results (off for users), read with the same call; app-wide.
+  const [results, setResults] = useState<{ pages: boolean } | null>(null);
   useEffect(() => {
     if (!orgId || scheduledOn) return;
     api()
       .getAbout(orgId)
       .then((about) => {
+        if (about?.resultPreview) setResults({ pages: !!about.resultPages });
         if (!about?.scheduledSection) return;
         setScheduledOn(true);
         setCreateOn(!!about.scheduledCreate);
@@ -1031,6 +1034,7 @@ export function App() {
           speakerFallback={tab ? tab.persona : cosName}
           isCos={!tab}
           cosName={cosName}
+          results={results}
           tabStatus={tab?.status ?? null}
           persona={tab?.persona ?? ''}
           permissions={permissionsFor(state, orgId, threadId)}

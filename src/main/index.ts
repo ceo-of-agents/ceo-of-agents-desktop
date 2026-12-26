@@ -128,6 +128,7 @@ async function main(): Promise<void> {
   // Made at the first picture, once for every org.
   let drawer: PictureDrawer | null = null;
   const orgs = new OrgManager({
+    resultPreview,
     pictureDrawer: () => (drawer ??= createElectronDrawer()),
     onPrereq: () => claudeUpdate?.prereqChanged(),
     dataDir,

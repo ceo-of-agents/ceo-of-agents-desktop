@@ -296,3 +296,24 @@ describe('who may ask', () => {
     expect(reads).toBe(0);
   });
 });
+
+describe('what the card needs', () => {
+  it('gives a picture a small thumbnail, drawn once for the same content', async () => {
+    write('a.png', png('chart', 400, 300));
+    answer('a.png');
+    const [view] = await list();
+    expect(view.thumbnail).toMatch(/^data:image\/png;base64,/);
+    expect(drawer.inputs.map((i) => i.box)).toEqual([{ width: 112, height: 112 }]);
+    await list();
+    expect(drawer.inputs).toHaveLength(1);
+  });
+
+  it('says whether the default app would take the file, never a page', async () => {
+    write('a.md', '# A');
+    write('b.html', '<p>x</p>');
+    write('c.zip', 'PK');
+    answer('a.md', 'b.html', 'c.zip');
+    expect((await list()).map((v) => v.canOpen)).toEqual([true, undefined, undefined]);
+  });
+});
+

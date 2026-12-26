@@ -43,6 +43,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     scheduledSection: s.scheduled?.[orgId] !== undefined,
     // Creating is on wherever the section is.
     scheduledCreate: s.scheduledCreate !== undefined || s.scheduled?.[orgId] !== undefined,
+    // A scene with results has their preview on.
+    ...(s.results ? { resultPreview: true, resultPages: false } : {}),
   });
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
@@ -80,7 +82,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getPicture: (_orgId, _threadId, entryId, n) => Promise.resolve(s.pictureData?.[`${entryId}|${n}`] ?? null),
     saveAnswerPicture: () => Promise.resolve({ status: 'cancelled' as const }),
     revealPicture: () => Promise.resolve(false),
-    getResults: () => Promise.resolve([]),
+    getResults: (_orgId, threadId, entryId) => Promise.resolve(s.results?.[`${threadId}|${entryId}`] ?? []),
     readResult: () => Promise.resolve({ kind: 'none' as const, state: 'missing' as const }),
     openResultOutside: () => Promise.resolve(false),
     revealResult: () => Promise.resolve(false),

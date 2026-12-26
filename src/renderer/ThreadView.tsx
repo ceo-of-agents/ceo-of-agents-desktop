@@ -45,6 +45,8 @@ import { ComposerFileItems, MessageFiles, hasVideo, videoHintText } from './Comp
 import { ComposerThumbItems, MessageImages } from './ComposerImages';
 import { ImageLightbox } from './ImageLightbox';
 import { AnswerPictures, PictureChatContext, PictureViewer, type PictureChat, type PictureToast, type PictureViewing } from './AnswerPictures';
+import { AnswerResults, ResultChatContext, type ResultChat } from './AnswerResults';
+import { refreshChatResults } from './result-store';
 import { hideOpenPicture } from '../shared/pictures';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
@@ -444,13 +446,15 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
             </>
           }
         >
-          {entry.pictures ? (
-            <AnswerPictures entryId={entry.id} text={entry.text} agent={stripMarkdown(entry.author || speaker)} fresh={fresh}>
-              {body}
-            </AnswerPictures>
-          ) : (
-            body
-          )}
+          <AnswerResults entryId={entry.id} text={entry.text} author={stripMarkdown(entry.author || speaker)} pictures={!!entry.pictures}>
+            {entry.pictures ? (
+              <AnswerPictures entryId={entry.id} text={entry.text} agent={stripMarkdown(entry.author || speaker)} fresh={fresh}>
+                {body}
+              </AnswerPictures>
+            ) : (
+              body
+            )}
+          </AnswerResults>
         </ChatMessage>
       );
     }
@@ -796,6 +800,8 @@ interface Props {
   rightPanelOpen?: boolean;
   /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
   timelineSaved?: boolean;
+  /** The preview of results is on (off for users); `pages`: the side area shows pages. */
+  results?: { pages: boolean } | null;
 }
 
 function storage(): Storage | null {
@@ -1421,6 +1427,22 @@ export function ThreadView(p: Props) {
     [p.orgId, p.threadId, canWrite],
   );
   const pictureFallback = useCallback(() => inputRef.current, []);
+  // ----- the results of answers (off for users) -----
+  const resultsOn = !!p.results;
+  const resultPages = !!p.results?.pages;
+  const resultChat = useMemo<ResultChat | null>(
+    () =>
+      resultsOn
+        ? { orgId: p.orgId, threadId: p.threadId, pages: resultPages, cosName: p.cosName, ...(canWrite ? { ask: (sentence: string) => pictureLatest.current.ask(sentence) } : {}) }
+        : null,
+    [resultsOn, resultPages, p.orgId, p.threadId, p.cosName, canWrite],
+  );
+  // A turn ended: the files of the results on screen may have changed.
+  const wasBusy = useRef(!!thread?.busy);
+  useEffect(() => {
+    if (resultsOn && wasBusy.current && !thread?.busy) refreshChatResults(p.orgId, p.threadId);
+    wasBusy.current = !!thread?.busy;
+  }, [resultsOn, thread?.busy, p.orgId, p.threadId]);
 
   const fillDraft = (text: string) => {
     draftText.set(draftKey, text);
@@ -1498,6 +1520,7 @@ export function ThreadView(p: Props) {
 
   return (
     <ItemCodeContext.Provider value={chapterCtx}>
+    <ResultChatContext.Provider value={resultChat}>
     <PictureChatContext.Provider value={pictureChat}>
     <section className="thread">
     <ComposerDropZone canWrite={canWrite} onDropFiles={addFiles}>
@@ -1797,6 +1820,7 @@ export function ThreadView(p: Props) {
     </ComposerDropZone>
     </section>
     </PictureChatContext.Provider>
+    </ResultChatContext.Provider>
     </ItemCodeContext.Provider>
   );
 }

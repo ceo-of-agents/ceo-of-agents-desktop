@@ -1,8 +1,10 @@
 import { createContext, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { LinkButton, MarkdownBody, StreamingCaret, TopicLink } from '@ceo-of-agents/design-system';
 import { parseChapterHref } from '../shared/chapters';
+import { parseResultHref, RESULT_PREFIX } from '../shared/results';
+import { ResultAnswerContext, ResultLink } from './AnswerResults';
 import { api } from './api';
 import { PictureGroupElement, PictureLinkElement, PictureRefsContext } from './AnswerPictures';
 import { CopyButton } from './CopyButton';
@@ -156,6 +158,9 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false, caret 
   const titles = useRef(codes?.titles);
   titles.current = codes?.titles;
   const active = !!codes;
+  // Only inside an answer that declares results, with their preview on; elsewhere a result link is as any unknown one.
+  const answerResults = useContext(ResultAnswerContext);
+  const results = itemCodes && !!answerResults;
   // Only agents' answers that have pictures are given their references.
   const answerRefs = useContext(PictureRefsContext);
   const pictures = itemCodes ? answerRefs : null;
@@ -163,7 +168,7 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false, caret 
     () => [remarkGfm, ...(prefix ? [[remarkItemCodes, { prefix }] as never] : []), ...(pictures ? [[remarkPictures, { refs: pictures }] as never] : []), ...(caret ? [remarkStreamCaret] : [])],
     [prefix, pictures, caret],
   );
-  const comps = useMemo<Components>(
+  const codeComps = useMemo<Components>(
     () =>
       active
         ? ({
@@ -220,6 +225,11 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false, caret 
         : components,
     [prefix, active],
   );
+  const comps = useMemo<Components>(() => {
+    if (!results) return codeComps;
+    const Anchor = (codeComps.a ?? DefaultLink) as (props: { href?: string; children?: ReactNode }) => ReactNode;
+    return { ...codeComps, a: (props) => (props.href && parseResultHref(props.href) !== null ? <ResultLink href={props.href}>{props.children}</ResultLink> : <Anchor {...props} />) };
+  }, [codeComps, results]);
   // While the reply streams, a paragraph that is only a chapter link is a topic marker on its way to becoming a divider: text only, no buttons.
   const withCaret = useMemo<Components>(
     () =>
@@ -242,7 +252,11 @@ export const Markdown = memo(function Markdown({ text, itemCodes = false, caret 
         : comps,
     [comps, caret],
   );
-  const urlTransform = useMemo(() => (active ? coaUrlTransform(prefix) : undefined), [active, prefix]);
+  const urlTransform = useMemo(() => {
+    const coa = active ? coaUrlTransform(prefix) : undefined;
+    if (!results) return coa;
+    return (url: string, key: string) => (key === 'href' && url.startsWith(RESULT_PREFIX) ? url : coa ? coa(url, key) : defaultUrlTransform(url));
+  }, [active, prefix, results]);
   return (
     <ReactMarkdown remarkPlugins={plugins} components={withCaret} urlTransform={urlTransform}>
       {text}
