@@ -963,9 +963,10 @@ export class Thread {
       if (this.session === s) this.emitState();
     });
     const mcpReported = new Set<string>();
-    s.on('init', (id: string, model?: string | null, mcpFailed?: string[], mcpServers?: McpServerInfo[]) => {
+    s.on('init', (id: string, model?: string | null, mcpFailed?: string[], mcpServers?: McpServerInfo[], scratchpad?: string | null) => {
       if (this.session !== s) return;
       this.lastActive = this.now();
+      this.o.pictures?.sessionFolder(scratchpad ? { path: scratchpad, sessionId: id } : null);
       const list = (mcpServers ?? []).filter((m) => m.name !== 'coa');
       const json = JSON.stringify(list);
       // The first init of the thread counts as a change too: the Settings view then knows connectors are real.

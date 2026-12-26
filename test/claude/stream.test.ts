@@ -392,6 +392,17 @@ describe('StreamParser sub-agent tool calls', () => {
   });
 });
 
+describe('StreamParser scratchpad_path', () => {
+  const init = (extra: object) => new StreamParser().feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', ...extra }) + '\n')[0];
+
+  it('is the session folder of an init, and absent without a non-empty string', () => {
+    expect(init({ scratchpad_path: '/tmp/claude-1/p/s/scratchpad' })).toMatchObject({ kind: 'init', scratchpad: '/tmp/claude-1/p/s/scratchpad' });
+    for (const extra of [{}, { scratchpad_path: '' }, { scratchpad_path: 7 }, { scratchpad_path: null }, { scratchpad_path: ['/x'] }]) {
+      expect(init(extra), JSON.stringify(extra)).not.toHaveProperty('scratchpad');
+    }
+  });
+});
+
 describe('control_response and capabilities', () => {
   it('reads the capabilities of an init message and the cancelled uuids of a control_response', () => {
     const feed = (o: unknown) => new StreamParser().feed(JSON.stringify(o) + '\n');

@@ -672,7 +672,7 @@ export class ClaudeSession extends EventEmitter {
           if (ev.model) this._model = ev.model;
           if (ev.claudeVersion) this.claudeVersion = ev.claudeVersion;
           this.cancelQueuedOk = ev.capabilities.includes('interrupt_cancel_queued_v1');
-          this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers);
+          this.emit('init', ev.sessionId, ev.model, ev.mcpFailed, ev.mcpServers, ev.scratchpad ?? null);
           // A turn of Claude Code's own starts (no message waits): the state says it runs.
           if (!this.busy) this.emitState();
           break;

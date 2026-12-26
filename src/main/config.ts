@@ -51,7 +51,7 @@ export const APP_SESSION_PROMPT =
 
 /** Added after `APP_SESSION_PROMPT` in the chief of staff's chat and in department chats, which show the pictures an answer names (#272). */
 export const PICTURES_PROMPT =
-  'When a picture is asked for or says more than words (a trend, a comparison, a flow, a visual choice), save an SVG or PNG with large text and no outside files, in pictures/ if it only explains, and write ![what it shows, with the key figures](path "short name") alone on a line, alternatives on consecutive lines. Otherwise use words.';
+  'When a picture is asked for or says more than words (a trend, a comparison, a flow, a visual choice), save an SVG or PNG with large text and no outside files, in pictures/ if it only explains, and write ![what it shows, with the key figures](path "short name") alone on a line, alternatives on consecutive lines. Only pictures inside the org folder or its registered repos are shown: copy one made anywhere else (a screenshot, a temporary folder) into pictures/ first. Otherwise use words.';
 
 /** Added after `APP_SESSION_PROMPT` while a task can be created from the app: in the chief of staff's chat. */
 export const SCHEDULED_COS_PROMPT = `When the user asks for a scheduled task (recurring, or to run later), ask for what is missing, then call ${PLAN_TOOL}; do not use RemoteTrigger to create one. The task has no web, files or commands and only the connectors you name; nothing is created until the user presses the button, and the card may ask for a trial first.`;

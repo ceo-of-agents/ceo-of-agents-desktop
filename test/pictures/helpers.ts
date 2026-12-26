@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { DrawInput, Drawing, PictureDrawer } from '../../src/main/pictures/draw';
 
 export const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
@@ -16,6 +18,15 @@ export function png(salt = '', width = 40, height = 20): Buffer {
 }
 
 export const svg = (text = ''): string => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><text>${text}</text></svg>`;
+
+export const SESSION_ID = '0a1b2c3d-1111-2222-3333-444455556666';
+
+/** A session's temporary folder, made under `base` as Claude Code lays it out. */
+export function scratchpad(base: string, sessionId = SESSION_ID): string {
+  const dir = path.join(base, 'claude-501', '-home-me-hq', sessionId, 'scratchpad');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 export interface FakeDrawer extends PictureDrawer {
   inputs: DrawInput[];

@@ -1,12 +1,14 @@
-// Which file a picture reference may open (#272). Only files inside the hq folder and the registered repo folders; links are resolved
+// Which file a picture reference may open (#272). Only files inside the hq folder, the registered repo folders and the session's temporary folder (#301); links are resolved
 // first. The folder check comes before anything else: every refusal is 'outside', whether or not the file exists. No Electron.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { sessionFolderRoot, type SessionFolder } from './session-folder';
 
 export interface PictureRoots {
   hqPath: string;
   repoPaths: readonly string[];
+  sessionFolder?: SessionFolder | null;
   /** The home folder (tests). */
   home?: string;
 }
@@ -113,12 +115,12 @@ function resolveOne(src: string, roots: readonly Root[], hq: Root | null): Resol
   return best ? walk(roots, best.root.real, best.rel) : OUTSIDE;
 }
 
-function rootsOf({ hqPath, repoPaths, home = os.homedir() }: PictureRoots): { roots: Root[]; hq: Root | null } {
+function rootsOf({ hqPath, repoPaths, sessionFolder, home = os.homedir() }: PictureRoots): { roots: Root[]; hq: Root | null } {
   const hq = rootOf(hqPath);
   // A repo folder that is the home folder, or holds it, is not a repo: it would open everything of the user's.
   const realHome = rootOf(home)?.real ?? path.resolve(home);
   const repos = repoPaths.map(rootOf).filter((r) => r !== null && partBelow(r.real, realHome) === null);
-  return { hq, roots: [hq, ...repos].filter((r): r is Root => r !== null) };
+  return { hq, roots: [hq, ...repos, sessionFolderRoot(sessionFolder)].filter((r): r is Root => r !== null) };
 }
 
 /** The real file a reference names. A relative path is under the hq; it is tried as written, then percent-decoded. Never throws. */

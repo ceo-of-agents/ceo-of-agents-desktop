@@ -5,6 +5,7 @@
 // FAKE_TOOL_RESULTS=1 (a tool_result user message after each tool_use), FAKE_TEXT_DELAY_MS (wait between the last tool and the text),
 // A tool may also carry `write` (a string: the file at input.file_path is written with it when the tool runs, unless `error` is set)
 // and `error: true` (its tool_result has is_error: true). Set FAKE_TOOL_RESULTS=1 for tool results at all.
+// FAKE_SCRATCHPAD (the init of each message's turn carries it as `scratchpad_path`),
 // FAKE_MCP_FAILED (comma list: init carries `mcp_servers` with these names as failed, plus a connected `coa`),
 // A tool may also carry `writePath` (an absolute path written instead of input.file_path: for a Bash tool that writes a file).
 // FAKE_SUB_TOOLS (JSON array of tools like FAKE_TOOLS, `write` honoured): run by a foreground sub-agent, so every line carries
@@ -57,7 +58,7 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   if (process.env.FAKE_LOG) fs.appendFileSync(process.env.FAKE_LOG, line + '\n');
   chain = chain.then(async () => {
-    out({ type: 'system', subtype: 'init', session_id: sid, ...(process.env.FAKE_MODEL ? { model: process.env.FAKE_MODEL } : {}), ...(process.env.FAKE_MCP_FAILED ? { mcp_servers: [{ name: 'coa', status: 'connected' }, ...process.env.FAKE_MCP_FAILED.split(',').map((name) => ({ name, status: 'failed' }))] } : {}) });
+    out({ type: 'system', subtype: 'init', session_id: sid, ...(process.env.FAKE_SCRATCHPAD ? { scratchpad_path: process.env.FAKE_SCRATCHPAD } : {}), ...(process.env.FAKE_MODEL ? { model: process.env.FAKE_MODEL } : {}), ...(process.env.FAKE_MCP_FAILED ? { mcp_servers: [{ name: 'coa', status: 'connected' }, ...process.env.FAKE_MCP_FAILED.split(',').map((name) => ({ name, status: 'failed' }))] } : {}) });
     if (delay) await sleep(delay);
     const full = process.env.FAKE_FULL ? JSON.parse(process.env.FAKE_FULL) : null;
     if (full && line.includes(full.on) && !(full.once && fs.existsSync(full.once))) {

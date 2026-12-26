@@ -13,6 +13,7 @@ import type { PictureDrawer } from './draw';
 import { inspectPicture, type PictureType } from './inspect';
 import type { PictureItem, PictureRecord, PictureStore } from './picture-store';
 import { openPicture, resolvePicture, type PictureRoots } from './resolve';
+import type { SessionFolder } from './session-folder';
 
 /** The streamed text is parsed at most once in this time. */
 export const PARSE_EVERY_MS = 300;
@@ -28,6 +29,8 @@ export interface ThreadPictures {
   dropLive(): void;
   /** The turn ended (also stopped or failed). */
   turnEnded(): void;
+  /** The temporary folder of the session that runs now, null when it has none. */
+  sessionFolder(folder: SessionFolder | null): void;
 }
 
 type Copy =
@@ -45,6 +48,8 @@ interface Turn {
   entries: Map<string, PictureRecord>;
   /** Contents that could not be drawn in this turn: not tried twice. */
   failed: Set<string>;
+  /** The session's temporary folder while this turn ran: a read queued after it ended still uses it. */
+  folder: SessionFolder | null;
 }
 
 interface Chat {
@@ -70,7 +75,7 @@ export interface AnswerPicturesDeps {
   clearTimer?: (timer: unknown) => void;
 }
 
-const newTurn = (): Turn => ({ reads: new Map(), live: [], entries: new Map(), failed: new Set() });
+const newTurn = (folder: SessionFolder | null = null): Turn => ({ reads: new Map(), live: [], entries: new Map(), failed: new Set(), folder });
 
 /** The index after the `)` that closes a destination opened before `from`; -1 when the line or the text ends first. */
 function closeOf(text: string, from: number): number {
@@ -131,6 +136,7 @@ export class AnswerPictures {
       take: (entryId, text) => safe(false, (c) => this.take(threadId, c, entryId, text)),
       dropLive: () => safe(undefined, (c) => this.dropLive(c)),
       turnEnded: () => safe(undefined, (c) => this.turnEnded(threadId, c)),
+      sessionFolder: (folder) => safe(undefined, (c) => void (c.turn.folder = folder)),
     };
   }
 
@@ -191,7 +197,7 @@ export class AnswerPictures {
   views(threadId: ThreadId, entryId: string): PictureView[] {
     const items = this.items(threadId, entryId);
     if (items.length === 0) return [];
-    const roots = this.roots();
+    const roots = this.rootsNow(threadId);
     return items.map((i) => {
       const gone = i.status === 'ready' && !(i.tile && this.d.store.has(i.tile) && i.original && this.d.store.has(i.original));
       // An outside path is not looked at: nothing says whether it exists.
@@ -233,7 +239,7 @@ export class AnswerPictures {
   revealTarget(threadId: ThreadId, entryId: string, n: number): string | null {
     const item = this.items(threadId, entryId).find((i) => i.n === n);
     if (!item) return null;
-    const found = resolvePicture(item.src, this.roots());
+    const found = resolvePicture(item.src, this.rootsNow(threadId));
     return found.ok ? found.file : null;
   }
 
@@ -273,8 +279,13 @@ export class AnswerPictures {
     return this.d.now ? this.d.now() : Date.now();
   }
 
-  private roots(): PictureRoots {
-    return { hqPath: this.d.hqPath, repoPaths: this.d.repoPaths() };
+  private roots(sessionFolder: SessionFolder | null): PictureRoots {
+    return { hqPath: this.d.hqPath, repoPaths: this.d.repoPaths(), sessionFolder };
+  }
+
+  /** The roots of the chat's current turn; asking makes no chat. */
+  private rootsNow(threadId: ThreadId): PictureRoots {
+    return this.roots(this.chats.get(threadId)?.turn.folder ?? null);
   }
 
   private streamed(threadId: ThreadId, chat: Chat, text: string): void {
@@ -342,7 +353,7 @@ export class AnswerPictures {
   private turnEnded(threadId: ThreadId, chat: Chat): void {
     const turn = chat.turn;
     this.dropLive(chat);
-    chat.turn = newTurn();
+    chat.turn = newTurn(turn.folder);
     chat.open.add(chat.turn);
     if (turn.entries.size === 0) chat.open.delete(turn);
     else this.finish(threadId, chat, turn);
@@ -410,7 +421,7 @@ export class AnswerPictures {
   private async read(turn: Turn, src: string): Promise<Copy> {
     let file: string | null = null;
     try {
-      const opened = openPicture(src, this.roots());
+      const opened = openPicture(src, this.roots(turn.folder));
       if (!opened.ok) return { ok: false, problem: opened.problem, file: null };
       file = opened.file;
       let info: ReturnType<typeof inspectPicture>;
