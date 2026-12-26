@@ -55,6 +55,7 @@ import { createTask, planTask, settleCreations, type CreateHost, type Plan, type
 import { creationsFile, lateOf, putCreation, readCreations } from './creations-store';
 import { ownerRulesOf, whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
+import { missingOf, seemsMissing } from './missing';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
 import { githubAccountOf } from './github-account';
 import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
@@ -419,9 +420,11 @@ export class ScheduledTasks {
     const mark = current ?? store?.account;
     const held = this.unsavedCards.get(orgId);
     for (const id of held?.keys() ?? []) if (!done.get(id)?.unsaved) held!.delete(id);
+    const rows = new Map((foreign ? [] : (store?.tasks ?? [])).map((t) => [t.id, t]));
     return problemsOf({
       refs: refs.values(),
-      rows: new Map((foreign ? [] : (store?.tasks ?? [])).map((t) => [t.id, t])),
+      rows,
+      zone: this.zoneFor(rows.values()),
       approvals,
       records: new Map((org ? readRecords(org.hq).tasks : []).map((t) => [t.id, t])),
       actions: done,
@@ -432,6 +435,11 @@ export class ScheduledTasks {
       now: this.now(),
       ...(detail || !held ? {} : { held }),
     });
+  }
+
+  /** The zone of the expressions, from the next runs kept and listed. */
+  private zoneFor(rows: Iterable<StoredTask>): Zone | null {
+    return zoneOf([...rows, ...(this.listing?.tasks.values() ?? [])], this.now());
   }
 
   private check(orgId: string): void {
@@ -496,6 +504,7 @@ export class ScheduledTasks {
       ({ reason }) => {
         if (reason !== null && reason !== 'morePages') return;
         this.collect(orgId, opts.force === true);
+        this.confirmMissing(orgId);
         this.offer(orgId, before);
       },
       () => undefined,
@@ -521,6 +530,35 @@ export class ScheduledTasks {
       }
     };
     this.collecting = this.collecting.then(work).catch(() => undefined);
+  }
+
+  /**
+   * The list of runs of the tasks that seem to miss one and have no reading of it since: without it there is no card. Once
+   * per app run for each missed time, until "Check now".
+   */
+  private confirmMissing(orgId: string): void {
+    if (!this.enabled) return;
+    const work = async () => {
+      let tasks = 0;
+      for (const id of this.context(orgId).refs.keys()) {
+        if (tasks >= SECTION_TASKS) return;
+        // Looked at first from what is kept: nothing is asked for a task that misses nothing.
+        if (this.unconfirmed(orgId, id) === null) continue;
+        if (await this.queued(orgId, () => this.readRuns(orgId, id, 'missing'))) tasks++;
+      }
+    };
+    this.collecting = this.collecting.then(work).catch(() => undefined);
+  }
+
+  /** The missed time of a task whose list of runs was not read since, as the key it is looked for once by; else null. */
+  private unconfirmed(orgId: string, id: string): string | null {
+    const { rows } = this.load(orgId, this.context(orgId), this.email, true);
+    const row = rows.get(id);
+    if (!row) return null;
+    const zone = this.zoneFor(rows.values());
+    const seen = seemsMissing(row, zone);
+    const key = seen && `${orgId}\n${id}\nmissing\n${seen.first}`;
+    return !key || this.looked.has(key) || missingOf(row, zone) ? null : key;
   }
 
   /** A task's detail was opened: its list of runs, then the logs of the newest ended runs with no report held. */
@@ -559,6 +597,7 @@ export class ScheduledTasks {
       }
     };
     this.collecting = this.collecting.then(work).catch(() => undefined);
+    this.confirmMissing(orgId);
     this.offer(orgId);
   }
 
@@ -676,18 +715,24 @@ export class ScheduledTasks {
 
   /**
    * Reads the runs of one of the org's tasks and their reports: of the newest ones for its detail, of the last one only when
-   * collecting (`last`), of the new ones after the org was opened (`new`, oldest first, within `budget`). Only with the account
+   * collecting (`last`), of the new ones after the org was opened (`new`, oldest first, within `budget`); `missing` reads the
+   * list only. Only with the account
    * the task was read with, looked up again after every call. True when a process ran.
    */
-  private async readRuns(orgId: string, id: string, what: 'detail' | 'last' | 'new', budget = { logs: 0 }): Promise<boolean> {
+  private async readRuns(orgId: string, id: string, what: 'detail' | 'last' | 'new' | 'missing', budget = { logs: 0 }): Promise<boolean> {
     const context = this.context(orgId);
     if (!context.refs.has(id)) return false;
     const account = await this.account();
     const mark = markOf(account.email);
     if (account.signedOut || mark === undefined || elsewhere(context.approvals.get(id), mark)) return false;
     const { rows, save } = this.load(orgId, context, account.email);
-    const row = rows.get(id);
+    let row = rows.get(id);
     if (!row || row.gone) return false;
+    if (what === 'missing') {
+      const key = this.unconfirmed(orgId, id);
+      if (key === null) return false;
+      this.looked.add(key);
+    }
     let held = this.heldRuns(orgId, id, mark);
     let runs = row.runs ?? withRun([], row.lastRun);
     const last = what === 'last' ? row.lastRun : undefined;
@@ -704,6 +749,7 @@ export class ScheduledTasks {
     const toLook = () => (record ? runsToLook({ record, runs, handed: this.handedOf(orgId, id) }, { held, unread: this.unreadLogs }) : []);
     const wanted = toLook().filter((l) => l.due && !this.looked.has(lookKey(orgId, id, l.run)));
     if (what === 'new' && wanted.length === 0) return false;
+    const asked = this.now().toISOString();
     const listed = await this.call(orgId, { action: 'list_runs', id });
     if (!(await this.stillSame(account))) return true;
     const found = listed.ok ? parseRuns(listed.raw, id) : null;
@@ -715,14 +761,27 @@ export class ScheduledTasks {
     const keepRuns = (next: ScheduledRun[]) => {
       if (JSON.stringify(next) === JSON.stringify(runs)) return;
       runs = next;
-      rows.set(id, { ...row, runs });
+      row = { ...row!, runs };
+      rows.set(id, row);
       save();
       changed = true;
     };
+    const zone = this.zoneFor(rows.values());
+    const missed = () => JSON.stringify(missingOf(row!, zone));
+    const before = missed();
+    // A run with no start cannot be placed: then the list has not said which runs there are.
+    if (found.runs.every((r) => r.startedAt !== undefined)) {
+      row = { ...row, runsReadAt: asked };
+      rows.set(id, row);
+      save();
+    }
     keepRuns(withFound(runs, found.runs));
+    if (missed() !== before) changed = true;
     const target = last && sameRun(runs, last)?.session;
     const due =
-      what === 'new'
+      what === 'missing'
+        ? []
+        : what === 'new'
         ? toLook().map((l) => l.run)
         : runs.filter((r) => outcomeOf(r.status) !== 'running' && (what === 'detail' || r.session === target));
     const unheld = due.map((r) => r.session).filter((s): s is string => s !== undefined && !held.some((h) => h.session === s));
@@ -954,13 +1013,15 @@ export class ScheduledTasks {
     const name = ref.name ?? row?.name ?? approval?.name;
     let task: ScheduledOwnTask;
     if (row) {
-      const { gone: _gone, runs: _runs, pausedOutside, readAt, ...facts } = row;
+      const { gone: _gone, runs: _runs, pausedOutside, onSince: _since, runsReadAt: _listed, readAt, ...facts } = row;
       task = { ...factsOf(facts), readAt, owner: ref.owner, ...(this.failed.get(orgId)?.has(ref.id) ? { stale: true as const } : {}) };
       if (task.lastRun) task.lastRun = this.recordedRuns(orgId, record, [this.shownLast(orgId, ref.id, task.lastRun, row.runs ?? [], mark)])[0];
       if (pausedOutside !== undefined && !timeIsUp(row, this.now())) task.pausedOnClaude = true;
       const time = this.enabled ? this.timeInfo(orgId, row, zone, other) : undefined;
       if (time) task.time = time;
       if (!other && mark !== undefined && this.canChange(orgId) && this.canRun(row, context, record)) task.canRun = true;
+      const missing = this.enabled && !other ? missingOf(row, zone) : null;
+      if (missing) task.missing = missing;
     } else {
       const cron = ref.cron ?? approval?.cron;
       const once = ref.once ?? approval?.once;

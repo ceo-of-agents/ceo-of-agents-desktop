@@ -256,7 +256,7 @@ describe('states', () => {
   });
 
   it('a task that is on with later runs missing says so on its row, never a plain good result', async () => {
-    await show(full({ own: [own('a', 'Quiet lately', { lastRun: { startedAt: at(1, 9), status: 'succeeded' } })] }));
+    await show(full({ own: [own('a', 'Quiet lately', { lastRun: { startedAt: at(1, 9), status: 'succeeded' }, missing: { first: at(2, 9), count: 2, after: at(1, 9) } })] }));
     const mark = rowNamed('Quiet lately').querySelector('.ds-status-mark--unknown')!;
     expect(mark.textContent).toContain('later runs not confirmed');
     expect(rowNamed('Quiet lately').textContent).not.toContain('Finished');
@@ -726,9 +726,41 @@ describe('one task opened', () => {
     expect(all('.ds-run')).toHaveLength(12);
   });
 
-  it('later runs not confirmed has its banner', async () => {
-    await open(view_({}, { lastRun: { startedAt: at(1, 9), status: 'succeeded' } }));
-    expect(q('.ds-scheduled-detail .ds-banner')!.textContent).toMatch(/Last run on 1 March, later runs not confirmed.*Check on Claude/);
+  const lately = (missing: ScheduledOwnTask['missing']) => ({ own: [own('a', 'Morning numbers', { canRun: true, missing })] });
+  const MISSING = { first: at(10, 9), count: 1 };
+
+  it('a run not found has its banner with the words of the card, from the list', async () => {
+    await open(view_(), lately(MISSING));
+    const banner = q('.ds-scheduled-detail .ds-banner')!;
+    expect(banner.textContent).toContain('Morning numbers: no run found for today at 09:00');
+    expect(banner.textContent).toContain('It was due then, but we found no run on Claude.');
+    await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Check on Claude')!);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it('more than one planned time after a known run says since when', async () => {
+    await open(view_(), lately({ first: at(2, 9), count: 2, after: at(1, 9) }));
+    const banner = q('.ds-scheduled-detail .ds-banner')!;
+    expect(banner.textContent).toContain('Morning numbers: no run found after 1 March');
+    expect(banner.textContent).toContain('It was due more than once since then');
+  });
+
+  it('"Run now" asks first, with focus on Cancel, and sends nothing on Cancel', async () => {
+    const runScheduledTask = vi.fn(async () => ({ ok: true, running: false, recordSaved: true }));
+    (window as unknown as { coa: Record<string, unknown> }).coa.runScheduledTask = runScheduledTask;
+    await open(view_({}, { canRun: true }), lately(MISSING));
+    await click(button('Run now'));
+    await settle();
+    const bar = q('.ds-scheduled-detail .ds-confirm-bar')!;
+    expect(bar.textContent).toMatch(/We found no run for today at 09:00( AM)?, but there may have been one\. Running now may do the same things twice\./);
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    await click(document.activeElement!);
+    await settle();
+    expect([q('.ds-confirm-bar'), runScheduledTask.mock.calls]).toEqual([null, []]);
+    await click(button('Run now'));
+    await settle();
+    await click([...q('.ds-confirm-bar')!.querySelectorAll('button')].find((b) => b.textContent === 'Run now')!);
+    expect(runScheduledTask.mock.calls).toEqual([[expect.any(String), { id: 'a' }]]);
   });
 
   const change = { token: 't1', instructions: { now: 'New text', approved: 'Old text' }, connectors: { now: ['mail'], approved: ['mail'], address: true as const }, when: { now: { cron: '0 9 * * *', nextRun: at(11, 9) }, approved: { cron: '0 7 * * *' } } };
@@ -892,7 +924,8 @@ describe('what a run reported', () => {
   it('says the word on the row of the list too, and later runs missing win over a good one only', async () => {
     const report: HeldReport = { kind: 'report', report: REPORT };
     const old = (word: ReportWord) => ({ ...ran(word, report), startedAt: at(1, 9) });
-    await show(full({ own: [own('a', 'Fresh', { lastRun: ran('done', report) }), own('b', 'Old', { lastRun: old('done') }), own('c', 'Old check', { lastRun: old('check') })] }));
+    const missing = { first: at(2, 9), count: 2, after: at(1, 9) };
+    await show(full({ own: [own('a', 'Fresh', { lastRun: ran('done', report) }), own('b', 'Old', { lastRun: old('done'), missing }), own('c', 'Old check', { lastRun: old('check'), missing })] }));
     expect(rowNamed('Fresh').textContent).toContain('Done');
     expect(rowNamed('Old').textContent).toContain('later runs not confirmed');
     expect(rowNamed('Old check').textContent).toContain('Check this');

@@ -209,18 +209,22 @@ export function useProblemCards({ orgId, problems, cosName, ownerOfRole, onOpenT
         return [{ id: 'again', label, busy, onClick: pressed(p, () => void run(p, () => actions.run(task))) }];
     }
   };
+  const checkOf = (p: ScheduledProblem): WaitingProblemAction => ({ id: 'check', label: t('scheduled.checkOnClaude'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)) });
+  const openOf = (p: ScheduledProblem): WaitingProblemAction => ({ id: 'open', label: t('scheduled.wait.open'), onClick: pressed(p, () => onOpenTask?.(p.taskId)) });
   const actionsOf = (p: ScheduledProblem): WaitingProblemAction[] => {
+    // A run not found: Claude is where to look. No "Run now" here.
+    if (p.kind === 'missing') return [checkOf(p), openOf(p)];
     const notice = actions.notices[p.taskId];
     // Refused for want of the choice: the button for it takes the place of "Open".
     if (notice?.kind === 'failed' && notice.choose && !actions.alarms[p.taskId]) return [{ id: 'choose', label: t('scheduled.org.choose'), onClick: pressed(p, () => setChoosing(p.taskId)) }, ...offered(p)];
     // A message that says to check on Claude: the button for it takes the place of "Open".
     const open: WaitingProblemAction | null = actions.alarms[p.taskId] || saysCheck(actions.notices[p.taskId])
-      ? { id: 'check', label: t('scheduled.checkOnClaude'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)) }
+      ? checkOf(p)
       : p.notSaved
         ? null
         : p.runUrl
           ? { id: 'run', label: t('scheduled.runs.full'), externalHint: t('scheduled.opensBrowser'), onClick: pressed(p, () => void api().openExternal(p.runUrl!)) }
-          : { id: 'open', label: t('scheduled.wait.open'), onClick: pressed(p, () => onOpenTask?.(p.taskId)) };
+          : openOf(p);
     if (!open) return offered(p);
     // A failure reads first, then stops; the others act first.
     return p.kind === 'failed' ? [open, ...offered(p)] : [...offered(p), open];

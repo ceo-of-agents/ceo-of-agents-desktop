@@ -3558,6 +3558,13 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene(name, scheduled, steps, { scheduledTasks: { [`${ORG}|a`]: view({}, scheduled.own[0]) }, ...patch });
   const openRunnable: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }];
   const unconfirmed: Partial<SceneState> = { scheduledActions: { run: { ok: false, reason: 'unconfirmed', running: false } } };
+  const missingFacts: Partial<ScheduledOwnTask> = { lastRun: run(9, 8), missing: { first: at(10, 8, 30), count: 1 } };
+  const missingScene = (name: string, steps: Step[] = []): Scene => {
+    const scheduled = runnable(missingFacts);
+    // No run of today among them.
+    const runs = [{ ...run(9, 8), url: 'https://claude.ai/code/session_sample' }, run(8, 8, 'cancelled')];
+    return { ...runScene(name, scheduled, [...openRunnable, ...steps], { scheduledTasks: { [`${ORG}|a`]: view({ runs }, scheduled.own[0]) } }), height: 1100 };
+  };
   const retry: ScheduledProblem[] = [{ ...problem('a', 'failed', 'Weekly numbers', 'engineering', 'https://claude.ai/code/session_sample'), action: 'run' }];
   const retryScene = (name: string, patch: Partial<SceneState> = {}, steps: Step[] = []): Scene => {
     const base = problemScene(name, retry, waitingFull.slice(0, 1));
@@ -3641,6 +3648,10 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-long', longNames, waitingFull.slice(0, 1)),
     problemScene('waiting-problems-only', threeKinds, []),
+    // A run not found: the card, the detail with its banner, and "Run now" asking first.
+    problemScene('waiting-problems-missing', [{ ...problem('a', 'missing', 'Decisions from the channel', 'cos'), missing: { first: at(10, 8, 30), count: 1 } }], waitingFull.slice(0, 1)),
+    missingScene('scheduled-detail-missing'),
+    missingScene('scheduled-detail-missing-run', [{ click: { selector: '.ds-scheduled-detail button', text: 'Run now' } }, { waitFor: '.ds-confirm-bar' }]),
     actingScene('waiting-problems-actions'),
     actingScene('waiting-problems-delete', [cardButton('Delete'), { waitFor: '.ds-dialog' }]),
     actingScene('waiting-problems-error', [cardButton('Resume'), { waitFor: '.ds-waiting-problem .ds-waiting-card__body' }], { scheduledActions: { resume: { ok: false, reason: 'changed', running: false } } }),

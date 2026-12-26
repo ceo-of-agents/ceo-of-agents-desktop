@@ -1,7 +1,7 @@
 // Run in several computer time zones: every expectation is built from the same instants the rules see.
 import { describe, expect, it } from 'vitest';
 import { changeRows } from '../../src/renderer/scheduled-detail-logic';
-import { frequencyOf, groupsOf, otherRows, resultOf, scheduledState, whenText } from '../../src/renderer/scheduled-logic';
+import { frequencyOf, groupsOf, laterRunsMissing, otherRows, resultOf, scheduledState, whenText } from '../../src/renderer/scheduled-logic';
 import { formatDayMonth, formatTime } from '../../src/shared/format';
 import type { ScheduledOwnTask, ScheduledViewData } from '../../src/shared/scheduled';
 
@@ -85,20 +85,20 @@ describe('the last run', () => {
 
   const stale = (day: number) => ({ text: `Last run on ${formatDayMonth(at(day, 9), 'long', false, L)}, later runs not confirmed`, tone: 'unknown' });
 
-  it('says later runs are not confirmed after two planned times with no run', () => {
+  it('says later runs are not confirmed: of the org as main found it, of another after two planned times with no run', () => {
     const daily = { cron: '0 9 * * *', enabled: true };
-    expect(mark({ ...daily, ...ran(at(7, 9), 'succeeded') })).toEqual(stale(7));
-    expect(mark({ ...daily, ...ran(at(7, 9)) })).toEqual(stale(7));
-    expect(mark({ ...daily, ...ran(at(7, 9), 'failed') })?.text).toBe('Failed');
-    expect(mark({ ...daily, enabled: false, ...ran(at(7, 9), 'succeeded') })?.text).toBe('Finished');
-    expect(mark({ cron: '0 9 * * *', ...ran(at(7, 9), 'succeeded') })?.text).toBe('Finished');
-    // One planned time only since then, read either way.
-    expect(mark({ cron: '0 9 * * *', enabled: true, ...ran(at(9, 9), 'succeeded') })?.text).toBe('Finished');
+    const missing = { first: iso(at(8, 9)), count: 2, after: iso(at(7, 9)) };
+    expect(mark({ ...daily, missing, ...ran(at(7, 9), 'succeeded') })).toEqual(stale(7));
+    expect(mark({ ...daily, missing, ...ran(at(7, 9)) })).toEqual(stale(7));
+    expect(mark({ ...daily, missing, ...ran(at(7, 9), 'failed') })?.text).toBe('Failed');
+    expect(mark({ ...daily, missing: { first: iso(at(8, 9)), count: 1 } })?.text).toBe('Not confirmed');
+    // A task of the org says it only as main found it.
+    expect(mark({ ...daily, ...ran(at(7, 9), 'succeeded') })?.text).toBe('Finished');
     expect(otherRows([{ id: 'o', ...daily, ...ran(at(7, 9), 'succeeded') }], true, NOW, L)[0].lastRun).toBe(stale(7).text);
   });
 
   it('counts with lists, ranges, steps, Sunday as 7 and day of month or day of week', () => {
-    const since = (cron: string, day: number) => mark({ cron, enabled: true, ...ran(at(day, 12), 'succeeded') })?.text !== 'Finished';
+    const since = (cron: string, day: number) => laterRunsMissing(task('o', { cron, enabled: true, ...ran(at(day, 12), 'succeeded') }), NOW);
     expect(since('0 12 * * 1,2', 1)).toBe(true);
     expect(since('0 12 * * 1,2', 8)).toBe(false);
     expect(since('*/30 8-10 * * *', 9)).toBe(true);

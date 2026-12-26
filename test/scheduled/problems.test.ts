@@ -24,6 +24,7 @@ const input = (stored: StoredTask[], more: Partial<ProblemInput> = {}): ProblemI
   sameAccount: true,
   dismissed: new Map(),
   now: NOW,
+  zone: null,
   ...more,
 });
 const kinds = (i: ProblemInput) => problemsOf(i).map((p) => p.kind);
@@ -154,5 +155,23 @@ describe('which problems there are', () => {
     expect(kinds(input([all], { refs: [] }))).toEqual([]);
     expect(kinds(input([{ ...all, gone: true }]))).toEqual([]);
     expect(kinds(input([all], { approvals: new Map([['a', { ...approval, account: fingerprint('other@example.com') }]]) }))).toEqual([]);
+  });
+});
+
+describe('a run not found', () => {
+  const missed = (more: Partial<StoredTask> = {}) => row({ readAt: '2027-03-10T11:00:00Z', runsReadAt: '2027-03-10T11:00:00Z', onSince: { at: '2027-03-09T12:00:00Z', cron: '0 7 * * *' }, ...more });
+  const of = (stored: StoredTask, more: Partial<ProblemInput> = {}) => problemsOf(input([stored], { zone: 'utc', ...more }));
+
+  it('is one card with nothing to do from it, held back by a dismissal until a run is found', () => {
+    expect(of(missed())).toEqual([{ taskId: 'a', kind: 'missing', key: 'none', owner: 'mkt', name: 'Kept name', missing: { first: '2027-03-10T07:00:00.000Z', count: 1 } }]);
+    expect(of(missed(), { dismissed: hide('missing', 'none') })).toEqual([]);
+    const after = missed({ lastRun: run(9, 'succeeded'), onSince: { at: '2027-03-01T00:00:00Z', cron: '0 7 * * *' } });
+    expect(of(after, { dismissed: hide('missing', 'none') })).toMatchObject([{ kind: 'missing', key: '2027-03-09T07:00:00.000Z' }]);
+  });
+
+  it('comes after a failed run', () => {
+    const both = missed({ lastRun: run(8, 'failed'), onSince: { at: '2027-03-01T00:00:00Z', cron: '0 7 * * *' } });
+    expect(of(both).map((p) => p.kind)).toEqual(['failed']);
+    expect(of(both, { dismissed: hide('failed', run(8, 'failed').startedAt!) }).map((p) => p.kind)).toEqual(['missing']);
   });
 });
