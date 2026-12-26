@@ -23,6 +23,16 @@ export interface ScheduledRun {
   recorded?: { at?: string };
 }
 
+/** A planned time for which the app found no run: see `main/scheduled/missing.ts`. It does not say there was none. */
+export interface ScheduledMissing {
+  /** The first such planned time (ISO). */
+  first: string;
+  /** How many planned times have none: 1, or 2 for more. */
+  count: number;
+  /** When the last known run started (ISO); absent when none is known. */
+  after?: string;
+}
+
 export interface ScheduledTask {
   id: string;
   name?: string;
@@ -106,6 +116,8 @@ export type ScheduledOwnTask = ScheduledTaskFacts & {
   time?: ScheduledTimeInfo;
   /** "Run now" can be offered: a repeating task, on and as approved, in an open org. */
   canRun?: true;
+  /** A run was not found: what the row and the detail say, the same as the card. */
+  missing?: ScheduledMissing;
   /** A change confirmed on Claude is not saved in the org yet. */
   notSaved?: true;
   runAttempt?: RunAttemptState;
@@ -272,7 +284,7 @@ export interface ScheduledTaskView {
 
 export type ScheduledTaskViewResult = { ok: true; detail: ScheduledTaskView } | { ok: false; reason: ScheduledFailure };
 
-export const SCHEDULED_PROBLEM_KINDS = ['switchedOn', 'changed', 'paused', 'failed'] as const;
+export const SCHEDULED_PROBLEM_KINDS = ['switchedOn', 'changed', 'paused', 'failed', 'missing'] as const;
 export type ScheduledProblemKind = (typeof SCHEDULED_PROBLEM_KINDS)[number];
 
 /** A problem of one of the org's tasks, shown in "Waiting on you". The app makes it from the last reading: the hq does not hold it. */
@@ -284,6 +296,8 @@ export interface ScheduledProblem {
   /** A department id, or the chief of staff's. */
   owner: string;
   name?: string;
+  /** Of `missing`: what the card says. */
+  missing?: ScheduledMissing;
   /** The failed run on claude.ai. */
   runUrl?: string;
   /** What the card offers to do; only what can work now. `pause`: a third failure in a row or later; `run`: before that. */

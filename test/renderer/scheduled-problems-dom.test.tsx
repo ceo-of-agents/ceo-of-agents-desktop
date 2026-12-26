@@ -83,6 +83,21 @@ describe('problem cards', () => {
     for (const start of ['Task b', 'Task c', 'Task with']) expect(buttons(cardOf(start))).toEqual(['Open', 'Dismiss']);
   });
 
+  it('a run not found: what was not found, where to look, no run button', () => {
+    const first = new Date(2027, 2, 1, 9).toISOString();
+    panel([problem('a', 'missing', { missing: { first, count: 1 } }), problem('b', 'missing', { missing: { first, count: 2, after: first } })]);
+    expect(titles()).toEqual([expect.stringMatching(/^Task a: no run found for .*09:00/), expect.stringMatching(/^Task b: no run found after .*March/)]);
+    expect(cardOf('Task a').textContent).toContain('It was due then, but we found no run on Claude. Claude\'s list may be missing some, so check there.');
+    expect(cardOf('Task b').textContent).toContain('It was due more than once since then');
+    expect(buttons(cardOf('Task a'))).toEqual([expect.stringContaining('Check on Claude'), 'Open', 'Dismiss']);
+    expect(cardOf('Task a').textContent).toContain('opens in the browser');
+    press(button(cardOf('Task a'), 'Check on Claude'));
+    press(button(cardOf('Task a'), 'Open'));
+    expect([openExternal.mock.calls, onOpen.mock.calls, run.mock.calls]).toEqual([[[CLAUDE_AI_SCHEDULED_URL]], [['a']], []]);
+    act(() => button(cardOf('Task b'), 'Dismiss').click());
+    expect(dismiss.mock.calls).toEqual([['o1', { taskId: 'b', kind: 'missing', key: 'missing-1' }]]);
+  });
+
   it('count with the items, in the header and in the shared count', () => {
     panel(THREE, [item]);
     expect(badge()).toBe('4');

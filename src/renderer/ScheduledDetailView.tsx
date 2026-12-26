@@ -11,7 +11,7 @@ import type { PersonAvatar } from './ds-avatar';
 import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { approvedText, changeRows, ownerRulesNote, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
-import { laterRunsMissing, nameOf, nextText, staleText, whenLabel } from './scheduled-logic';
+import { missingWords, nameOf, nextText, whenLabel, whenText } from './scheduled-logic';
 import { useEscapeBack } from './use-escape-back';
 
 const RUNS_SHOWN = 10;
@@ -174,6 +174,10 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
     }
   };
 
+  /** A run was not found: "Run now" asks first. */
+  const [warned, setWarned] = useState(false);
+  const run = () => (listed.missing ? setWarned(true) : onRun());
+
   const openNote = async () => {
     setError('');
     onStatus('');
@@ -215,7 +219,9 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const runs = detail && task.readAt !== null ? runLines(detail, now, locale) : null;
   const askChoice = refusedChoice || (changes.length > 0 && detail?.orgRepo === true && detail.orgChosen === false);
   const openClaude = { label: t('scheduled.checkOnClaude'), onClick: onOpenClaude };
-  // The other two kinds have their own banners below.
+  // From the list, as the row says it; it stays after the card is dismissed.
+  const missing = listed.missing && missingWords(listed.name, listed.missing, now, locale);
+  // The other kinds have their own banners below.
   const found = detail?.problem;
   const problem = !task.notSaved && (found?.kind === 'failed' || found?.kind === 'paused') ? found : undefined;
 
@@ -233,7 +239,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         actions={[
           ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting && !starting }] : []),
           ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : onEdit }] : []),
-          ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), onClick: acting ? undefined : onRun, busy: starting }] : []),
+          ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), onClick: acting ? undefined : run, busy: starting }] : []),
           ...(onAgain ? [{ id: 'again', label: t('scheduled.again'), onClick: onAgain }] : []),
         ]}
         more={{
@@ -248,7 +254,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
           <>
             {notice}
             {task.notSaved && <NotSavedBanner name={nameOf(task)} busy={acting} onSave={onSave} />}
-            {problem && <ProblemBanner problem={problem} busy={acting} starting={starting} act={{ resume: onResume, pause: onPause, run: onRun, delete: onDelete }} />}
+            {problem && <ProblemBanner problem={problem} busy={acting} starting={starting} act={{ resume: onResume, pause: onPause, run, delete: onDelete }} />}
             {asking && confirmRun && can.run && (
               <ConfirmBar
                 key={asking.startedAt}
@@ -261,6 +267,22 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 }}
                 onCancel={() => {
                   onRunCancel();
+                  toRun();
+                }}
+              />
+            )}
+            {warned && listed.missing && can.run && (
+              <ConfirmBar
+                question={t('scheduled.missing.runWarn', { when: whenText(new Date(listed.missing.first), now, locale) })}
+                confirmLabel={t('scheduled.runNow')}
+                cancelLabel={t('tab.closeDialog.cancel')}
+                onConfirm={() => {
+                  setWarned(false);
+                  onRun();
+                  toRun();
+                }}
+                onCancel={() => {
+                  setWarned(false);
                   toRun();
                 }}
               />
@@ -309,9 +331,9 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 {t('scheduled.changedOutside')}
               </Banner>
             )}
-            {!problem && detail && task.readAt !== null && laterRunsMissing(task, now) && (
-              <Banner tone="neutral" actionLabel={openClaude.label} onAction={openClaude.onClick}>
-                {staleText(task, now, locale)}
+            {missing && (
+              <Banner tone="neutral" heading={missing.title} actionLabel={openClaude.label} onAction={openClaude.onClick}>
+                {missing.body}
               </Banner>
             )}
             <ScheduledSyncLine unsynced={detail?.unsynced} onSync={() => void sync()} />

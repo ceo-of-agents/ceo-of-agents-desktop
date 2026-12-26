@@ -22,6 +22,10 @@ export type StoredTask = ScheduledTaskSummary & {
   gone?: true;
   /** It was on and a reading found it off, not by the app (the time of that reading); kept while it stays off. */
   pausedOutside?: string;
+  /** Since when (`at`) the app knows the task was on with this time; removed while it is off. Never sent to the renderer. */
+  onSince?: { at: string; cron?: string; once?: string };
+  /** When the list of its runs was last read whole enough to say which there are. Never sent to the renderer. */
+  runsReadAt?: string;
 };
 
 export interface ScheduledStore {
@@ -67,6 +71,8 @@ function runsOf(v: unknown): ScheduledRun[] | undefined {
   return v.slice(0, MAX_RUNS).map(runOf).filter((r): r is ScheduledRun => r?.startedAt !== undefined);
 }
 
+const onSinceOf = (v: unknown): StoredTask['onSince'] => (isObj(v) && isTime(v.at) ? defined({ at: v.at, cron: str(v.cron), once: str(v.once) }) : undefined);
+
 /** Field by field: whatever else a file holds is left behind. */
 function taskOf(v: unknown): StoredTask | null {
   if (!isObj(v)) return null;
@@ -76,6 +82,8 @@ function taskOf(v: unknown): StoredTask | null {
     id,
     readAt: v.readAt,
     pausedOutside: isTime(v.pausedOutside) ? v.pausedOutside : undefined,
+    onSince: onSinceOf(v.onSince),
+    runsReadAt: isTime(v.runsReadAt) ? v.runsReadAt : undefined,
     gone: v.gone === true ? (true as const) : undefined,
     name: str(v.name),
     cron: str(v.cron),

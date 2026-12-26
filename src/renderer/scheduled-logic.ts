@@ -1,7 +1,7 @@
 // The Scheduled view's rules: groups, result of the last run, when-texts and which state to show. Pure.
 // A fact that is not known is never shown as good or bad, and no text says that a task did not run.
 import { formatDayMonth, formatDayMonthTime, formatTime, formatWeekday } from '../shared/format';
-import type { ScheduledOwnTask, ScheduledTaskFacts, ScheduledTimeInfo, ScheduledViewData } from '../shared/scheduled';
+import type { ScheduledMissing, ScheduledOwnTask, ScheduledTaskFacts, ScheduledTimeInfo, ScheduledViewData } from '../shared/scheduled';
 import type { ScheduleForm } from '../shared/scheduled-form';
 import type { ReportWord } from '../shared/scheduled-report';
 import { byClaude, hasEnded, LATE_MS, outcomeOf } from '../shared/scheduled-rules';
@@ -61,7 +61,10 @@ export function reportMark(word: ReportWord): ResultMark {
   return { text: t('scheduled.result.failed'), tone: 'failed' };
 }
 
-/** A task that is on had at least two planned times since its last run. The zone of the expression is not established: the smaller count holds. */
+/**
+ * For a task of no org: it is on and had at least two planned times since its last run. The zone of the expression is not
+ * established: the smaller count holds. A task of the org has main's `missing` instead.
+ */
 export function laterRunsMissing(task: ScheduledTaskFacts, now: Date): boolean {
   const last = time(task.lastRun?.startedAt);
   if (task.enabled !== true || task.cron === undefined || Number.isNaN(last)) return false;
@@ -69,10 +72,19 @@ export function laterRunsMissing(task: ScheduledTaskFacts, now: Date): boolean {
   return cron !== null && (['utc', 'local'] as const).every((zone) => planned(cron, zone, last, now.getTime() - LATE_MS, 2).length >= 2);
 }
 
-export const staleText = (task: ScheduledTaskFacts, now: Date, locale: string): string => {
-  const at = new Date(time(task.lastRun?.startedAt));
-  return t('scheduled.result.stale', { date: formatDayMonth(at, 'long', at.getFullYear() !== now.getFullYear(), locale) });
+const dayOf = (iso: string | undefined, now: Date, locale: string): string => {
+  const at = new Date(time(iso));
+  return formatDayMonth(at, 'long', at.getFullYear() !== now.getFullYear(), locale);
 };
+
+export const staleText = (lastRun: string | undefined, now: Date, locale: string): string => t('scheduled.result.stale', { date: dayOf(lastRun, now, locale) });
+
+/** The words of a run not found, on the card and in the detail. */
+export function missingWords(name: string | undefined, { first, count, after }: ScheduledMissing, now: Date, locale: string = intlLocale()): { title: string; body: string } {
+  return count > 1 && after !== undefined
+    ? { title: t('scheduled.missing.many', { name: nameOf({ name }), date: dayOf(after, now, locale) }), body: t('scheduled.missing.manyBody') }
+    : { title: t('scheduled.missing.one', { name: nameOf({ name }), when: whenText(new Date(first), now, locale) }), body: t('scheduled.missing.oneBody') };
+}
 
 /** When something was read, as a time of today or with its day. */
 export const readTime = (readAt: string, now: Date, locale: string = intlLocale()): string => {
@@ -81,11 +93,14 @@ export const readTime = (readAt: string, now: Date, locale: string = intlLocale(
 };
 
 /** What the last run gave; null when there is nothing to say. */
-export function resultOf(task: ScheduledTaskFacts & { readAt: string | null; switchedOn?: true }, now: Date, locale: string = intlLocale()): ResultMark | null {
+export function resultOf(task: ScheduledTaskFacts & { readAt: string | null; switchedOn?: true; missing?: ScheduledMissing }, now: Date, locale: string = intlLocale()): ResultMark | null {
   // A deleted task that is on again says that, in place of its last result.
   if (task.switchedOn) return { text: t('scheduled.result.switchedOn'), tone: 'action' };
   const mark = lastResult(task, now, locale);
-  if (mark?.tone !== 'failed' && mark?.tone !== 'action' && laterRunsMissing(task, now)) return { text: staleText(task, now, locale), tone: 'unknown' };
+  const { missing } = task;
+  if (mark?.tone !== 'failed' && mark?.tone !== 'action' && missing) {
+    return { text: missing.after === undefined ? t('scheduled.result.unconfirmed') : staleText(missing.after, now, locale), tone: 'unknown' };
+  }
   return mark;
 }
 
@@ -199,7 +214,7 @@ export function otherRows(tasks: ScheduledTaskFacts[], current: boolean, now: Da
         name: task.name,
         frequency: whenLabel(task, now, locale),
         next: current ? nextText(task, now, locale) : undefined,
-        lastRun: missing ? staleText(task, now, locale) : Number.isNaN(last) ? undefined : t('scheduled.lastRun', { when: whenText(new Date(last), now, locale) }),
+        lastRun: missing ? staleText(task.lastRun?.startedAt, now, locale) : Number.isNaN(last) ? undefined : t('scheduled.lastRun', { when: whenText(new Date(last), now, locale) }),
         laterMissing: missing || undefined,
         byClaude: byClaude(task),
         task,

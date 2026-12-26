@@ -1,12 +1,14 @@
 // The problems of an org's tasks, from what was last read: one card per task in "Waiting on you". Pure: it starts nothing and
 // reads nothing. A task is looked at only when the org's record names it and the app has a reading of it.
 import type { OrgTaskRef, ScheduledProblem, ScheduledRun } from '../../shared/scheduled';
+import type { Zone } from '../../shared/scheduled-form';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../../shared/scheduled-rules';
 import { attemptPending, runRefusal } from './act';
 import { runAttemptOf, type TaskAction } from './actions-store';
 import { elsewhere, type Approval } from './approved';
 import { compare, tokenOf } from './compare';
 import { keptKey, type Dismissed } from './dismissed';
+import { missingOf } from './missing';
 import { claudeUrl } from './parse';
 import type { OrgRecord } from './record';
 import type { StoredTask } from './store';
@@ -26,6 +28,9 @@ function failedRuns({ runs = [], lastRun }: StoredTask): ScheduledRun[] {
 /** From this many failures in a row the card offers Pause. */
 const REPEATED = 3;
 
+/** The key of a run not found when no run is known: a dismissal holds until one is. */
+const NO_RUN = 'none';
+
 export interface ProblemInput {
   /** The tasks the org's record names. */
   refs: Iterable<OrgTaskRef>;
@@ -43,12 +48,14 @@ export interface ProblemInput {
   sameAccount: boolean;
   dismissed: Dismissed;
   now: Date;
+  /** The zone of the expressions, when a next run shows it. */
+  zone: Zone | null;
   /** Cards whose action was done on Claude and is not saved yet: they stay as they are. */
   held?: ReadonlyMap<string, ScheduledProblem>;
 }
 
-/** At most one per task: the first of switched on again, changed, paused and failed that was not dismissed. */
-export function problemsOf({ refs, rows, approvals, records, actions, closed, mark, sameAccount, dismissed, now, held }: ProblemInput): ScheduledProblem[] {
+/** At most one per task: the first of switched on again, changed, paused, failed and run not found that was not dismissed. */
+export function problemsOf({ refs, rows, approvals, records, actions, closed, mark, sameAccount, dismissed, now, zone, held }: ProblemInput): ScheduledProblem[] {
   const out: ScheduledProblem[] = [];
   for (const ref of refs) {
     const kept = held?.get(ref.id);
@@ -59,7 +66,7 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
     const row = rows.get(ref.id);
     const approval = approvals.get(ref.id);
     if (!row || row.gone || elsewhere(approval, mark)) continue;
-    const found: Pick<ScheduledProblem, 'kind' | 'key' | 'runUrl' | 'action' | 'running'>[] = [];
+    const found: Pick<ScheduledProblem, 'kind' | 'key' | 'runUrl' | 'action' | 'running' | 'missing'>[] = [];
     const record = records.get(ref.id);
     const done = actions.get(ref.id);
     // Whether an action on the task can work at all.
@@ -91,6 +98,8 @@ export function problemsOf({ refs, rows, approvals, records, actions, closed, ma
       const attempt = runAttemptOf(done, now);
       found.push({ ...(attempt ? { runAttempt: attempt } : {}), kind: 'failed', key: run.startedAt ?? run.finishedAt ?? run.url ?? row.readAt, ...(url === undefined ? {} : { runUrl: url }), ...(offered ? { action: repeated ? ('pause' as const) : ('run' as const) } : {}) });
     }
+    const missing = missingOf(row, zone);
+    if (missing) found.push({ kind: 'missing', key: missing.after ?? NO_RUN, missing });
     const hidden = dismissed.get(ref.id);
     const first = found.find((p) => hidden?.[p.kind] !== keptKey(p.key));
     if (!first) continue;
