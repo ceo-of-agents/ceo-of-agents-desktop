@@ -127,7 +127,7 @@ export function registerIpc(d: IpcDeps): void {
     // A reloaded window has lost its permission cards: send the ones still waiting for this thread again.
     setImmediate(() => {
       for (const r of d.broker.pending(threadKey(orgId, threadId))) {
-        d.emit({ type: 'permission', request: { requestId: r.requestId, orgId, threadId, toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule } });
+        d.emit({ type: 'permission', request: { requestId: r.requestId, orgId, threadId, toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule, details: r.details } });
       }
     });
     return info;
@@ -357,6 +357,7 @@ export function registerIpc(d: IpcDeps): void {
     if (!['allow', 'always', 'deny'].includes(decision)) return;
     d.broker.respond(requestId, decision, typeof rule === 'string' ? rule : undefined);
   });
+  h('checkPermissionRule', (requestId: string, rule: string) => typeof requestId === 'string' && typeof rule === 'string' && d.broker.checkRule(requestId, rule));
   h('answerQuestion', (requestId: string, answers: Record<string, string>) => {
     if (typeof requestId !== 'string' || !answers || typeof answers !== 'object' || Array.isArray(answers)) return false;
     if (!Object.values(answers).every((v) => typeof v === 'string')) return false;
@@ -500,7 +501,7 @@ export function registerIpc(d: IpcDeps): void {
     if (info) {
       setImmediate(() => {
         for (const r of d.broker.pending(threadKey(SETUP_ORG_ID, setupThreadId(runId)))) {
-          d.emit({ type: 'permission', request: { requestId: r.requestId, orgId: SETUP_ORG_ID, threadId: setupThreadId(runId), toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule } });
+          d.emit({ type: 'permission', request: { requestId: r.requestId, orgId: SETUP_ORG_ID, threadId: setupThreadId(runId), toolName: r.toolName, input: r.input, summary: r.summary, rule: r.rule, details: r.details } });
         }
       });
     }

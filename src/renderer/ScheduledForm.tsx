@@ -132,6 +132,19 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
     };
   }, [orgId, creating]);
 
+  // The GitHub name is read again each time the dialog opens.
+  useEffect(() => {
+    if (!connecting) return;
+    let current = true;
+    api()
+      .getScheduledOrgAccess(orgId)
+      .then((found) => current && found.state === 'ready' && setAccess((held) => held && { ...held, githubAccount: found.githubAccount }))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [orgId, connecting]);
+
   useEffect(() => {
     if (!creating) return;
     let current = true;

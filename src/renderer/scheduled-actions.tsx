@@ -4,12 +4,12 @@
 import { useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { Banner, ConfirmDialog } from '@ceo-of-agents/design-system';
 import type { ScheduleForm } from '../shared/scheduled-form';
-import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledOwnTask, ScheduledProblem, ScheduledProblemKind } from '../shared/scheduled';
+import type { ScheduledActionError, ScheduledActionResult, ScheduledAlarm, ScheduledMissing, ScheduledOwnTask, ScheduledProblem, ScheduledProblemKind } from '../shared/scheduled';
 import { byClaude, hasEnded, outcomeOf, timeIsUp } from '../shared/scheduled-rules';
 import { t } from '../shared/strings';
 import type { CoaApi, OrgId } from '../shared/types';
 import { api } from './api';
-import { nameOf, readTime } from './scheduled-logic';
+import { missingWords, nameOf, readTime } from './scheduled-logic';
 
 export interface Available {
   pause: boolean;
@@ -109,12 +109,14 @@ export function saysCheck(notice: TaskNotice | undefined): boolean {
 export const checksOnClaude = (text: string): boolean => [actionErrorText('account'), actionErrorText('writeFailed'), actionErrorText('unconfirmed'), t('scheduled.keep.refused')].includes(text);
 
 /** The words of a problem, on its card and in the detail. */
-export function problemTitle(kind: ScheduledProblemKind, task: { name?: string }): string {
+export function problemTitle(kind: ScheduledProblemKind, task: { name?: string; missing?: ScheduledMissing }): string {
+  if (kind === 'missing') return missingWords(task.name, task.missing!, new Date()).title;
   const name = nameOf(task);
   const keys = { switchedOn: 'scheduled.wait.switchedOn', changed: 'scheduled.wait.changed', paused: 'scheduled.wait.paused', failed: 'scheduled.wait.failed' };
   return t(keys[kind], { name });
 }
-export const problemNote = (p: ScheduledProblem): string | undefined => (p.kind === 'failed' && p.action === 'pause' ? t('scheduled.wait.repeat') : undefined);
+export const problemNote = (p: ScheduledProblem): string | undefined =>
+  p.kind === 'missing' ? missingWords(p.name, p.missing!, new Date()).body : p.kind === 'failed' && p.action === 'pause' ? t('scheduled.wait.repeat') : undefined;
 export const problemActionLabel = (action: NonNullable<ScheduledProblem['action']>): string =>
   t(action === 'run' ? 'scheduled.runAgain' : action === 'delete' ? 'scheduled.delete.action' : `scheduled.${action}`);
 

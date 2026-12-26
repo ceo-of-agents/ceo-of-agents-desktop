@@ -14,7 +14,7 @@ import type { ConnectorFacts } from '../../src/main/scheduled/connectors';
 import { orgTasksOf, readRecords } from '../../src/main/scheduled/record';
 import { ScheduledTasks, type ScheduledDeps } from '../../src/main/scheduled/service';
 import { Trials } from '../../src/main/scheduled/trial-state';
-import { fingerprint } from '../../src/main/scheduled/store';
+import { fingerprint, scheduledFile } from '../../src/main/scheduled/store';
 import { NO_SCOPE } from '../../src/main/scheduled/plan';
 import type { ClaudeAccount } from '../../src/main/skills/account';
 import type { ScheduledEditCard, ScheduledEditInput, ScheduledEditStart } from '../../src/shared/scheduled-edit';
@@ -715,5 +715,57 @@ describe('what is kept', () => {
     expect(approval()).toEqual(before);
     fs.writeFileSync(actionsFile(data, 'ACME'), JSON.stringify({ schema: 'scheduled-actions/1', tasks: [{ id: ID, slug: 's', owner: 'mkt', account: fingerprint('a'), off: '2027-01-01T00:00:00Z' }] }));
     expect(readActions(actionsFile(data, 'ACME')).get(ID)).toEqual({ id: ID, slug: 's', owner: 'mkt', account: fingerprint('a'), off: '2027-01-01T00:00:00Z' });
+  });
+});
+
+// "A run was not found" against a change: the date it counts from, and what a form starts from.
+describe('a change and a run not found', () => {
+  const kept = () => (JSON.parse(fs.readFileSync(scheduledFile(data, 'ACME'), 'utf8')) as { tasks: { id: string; onSince?: { at: string }; runsReadAt?: string }[] }).tasks.find((x) => x.id === ID)!;
+  const look = async (service: ScheduledTasks, at: string) => {
+    time = new Date(at);
+    await service.openSection('ACME', { force: true });
+    await (service as unknown as { collecting: Promise<void> }).collecting;
+  };
+  const cards = (service: ScheduledTasks) => service.problems('ACME').map((p) => p.kind);
+  const missing = (service: ScheduledTasks) => service.stored('ACME').own[0].missing;
+
+  it('a new time counts from the change: no card for a time before it', async () => {
+    const service = await created();
+    await look(service, '2027-03-05T12:00:00Z');
+    expect(missing(service)).toMatchObject({ count: 2 });
+    expect(cards(service)).toContain('missing');
+    expect(await save(service, { schedule: { kind: 'daily', at: '07:00' } })).toEqual({ ok: true, recordSaved: true });
+    expect(kept().onSince).toEqual({ at: time.toISOString(), cron: '0 6 * * *' });
+    expect(missing(service)).toBeUndefined();
+    expect(cards(service)).not.toContain('missing');
+    await look(service, '2027-03-05T18:00:00Z');
+    expect(missing(service)).toBeUndefined();
+    await look(service, '2027-03-06T12:00:00Z');
+    expect(missing(service)).toMatchObject({ first: '2027-03-06T06:00:00.000Z', count: 1 });
+  });
+
+  it('a change that ends switched off leaves none', async () => {
+    const service = await created();
+    await look(service, '2027-03-05T12:00:00Z');
+    expect(missing(service)).toBeDefined();
+    const card = await planned(service, WIDER);
+    fs.writeFileSync(script, JSON.stringify({ runs: [{}, { also: { name: 'Theirs' } }, {}] }));
+    forget();
+    expect(await approve(service, card.planId)).toEqual({ ok: false, reason: 'switchedOff' });
+    expect(kept().onSince).toBeUndefined();
+    expect(missing(service)).toBeUndefined();
+    on({});
+    await look(service, '2027-03-09T12:00:00Z');
+    expect(missing(service)).toBeUndefined();
+    expect(cards(service)).not.toContain('missing');
+  });
+
+  it('a reading of the runs does not make an open form out of date', async () => {
+    const service = await created();
+    const open = await formed(service, WIDER);
+    const before = kept().runsReadAt;
+    await look(service, '2027-03-05T12:00:00Z');
+    expect(kept().runsReadAt).not.toBe(before);
+    expect(await service.planEdit('ACME', open)).toMatchObject({ ok: true });
   });
 });

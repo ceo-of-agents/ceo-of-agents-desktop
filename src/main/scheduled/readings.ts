@@ -1,5 +1,5 @@
 // What a reading of one task means beside the app's own actions: paused on Claude, what became of a time saved in the
-// app, and whether a run it asked for started. Every reading that reaches the kept rows passes through `observe`.
+// app, whether a run it asked for started, and since when it is on with its time. Every reading that reaches the kept rows passes through `observe`.
 import { localTimeZone } from '../../shared/format';
 import type { OrgTaskRef } from '../../shared/scheduled';
 import type { Zone } from '../../shared/scheduled-form';
@@ -58,6 +58,18 @@ export function timeWords(row: StoredTask, now: Date, zone?: Zone): string | und
   return recordWhen({ cron: row.cron, once: row.once, nextRun }, now);
 }
 
+/**
+ * Kept while the task stays on with the same time; set to this reading's time when it is first seen on, on again, or at
+ * another time; removed once it is off. A view from memory sets and removes nothing.
+ */
+function onSinceOf({ commit }: Reading, old: StoredTask | undefined, row: StoredTask): StoredTask['onSince'] {
+  const kept = old && !old.gone ? old.onSince : undefined;
+  if (!commit || row.enabled === undefined) return kept;
+  if (!row.enabled) return undefined;
+  if (kept && kept.cron === row.cron && sameTime(kept.once, row.once)) return kept;
+  return { at: row.readAt, ...(row.cron === undefined ? {} : { cron: row.cron }), ...(row.once === undefined ? {} : { once: row.once }) };
+}
+
 /** `row` as it is to be kept, after `old`. `recordSaved` is false when a saved time could not be written down. */
 export function observe(r: Reading, old: StoredTask | undefined, row: StoredTask): { row: StoredTask; recordSaved: boolean } {
   const action = r.context.actions.get(row.id);
@@ -72,6 +84,9 @@ export function observe(r: Reading, old: StoredTask | undefined, row: StoredTask
   }
   const { pausedOutside: _before, ...facts } = row;
   const out: StoredTask = since === undefined ? facts : { ...facts, pausedOutside: since };
+  const onSince = onSinceOf(r, old, row);
+  if (onSince) out.onSince = onSince;
+  if (old?.runsReadAt !== undefined) out.runsReadAt = old.runsReadAt;
   let recordSaved = true;
   if (r.commit && action && action.account === r.mark) {
     const next = { ...action };

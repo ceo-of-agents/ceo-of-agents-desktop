@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { ASK_USER_QUESTION, parseQuestions } from '../../shared/questions';
+import { requestPath, type PermissionDetails } from '../../shared/permission-card';
 import { t } from '../../shared/strings';
 import { REMOTE_TRIGGER, remoteTriggerSummary } from '../../shared/remote-trigger';
 import { PLAN_TOOL } from '../../shared/remote-trigger-name';
@@ -13,7 +14,7 @@ import { matchesPattern } from '../hq/pattern';
 import type { PermissionDecision } from '../../shared/types';
 import { updateHqLocalSettings } from './local-settings';
 import { artifactSummary } from './artifact-actions';
-import { EDIT_TOOLS, editPath, isDenied, readHqPermissionRules, relPath, requestHasShortName, ruleFor, validateRule } from './rules';
+import { EDIT_TOOLS, editPath, isDenied, parseBash, readHqPermissionRules, relPath, requestHasShortName, ruleFor, validateRule } from './rules';
 import { reportError } from '../system/unexpected-errors';
 
 export { ruleFor };
@@ -54,6 +55,16 @@ export function summarize(toolName: string, input: unknown, cwd: string): string
   }
   if (json.length > 120) json = json.slice(0, 119) + '…';
   return json && json !== '{}' && json !== 'null' ? `${toolName} ${json}` : toolName;
+}
+
+/** What the permission card needs and only main can compute. */
+export function permissionDetails(toolName: string, input: unknown, cwd: string): PermissionDetails | undefined {
+  if (toolName === 'Bash') {
+    const command = str(asObj(input).command);
+    return command ? { parts: parseBash(command).parts } : undefined;
+  }
+  const file = requestPath(toolName, input);
+  return file === undefined ? undefined : { path: relPath(file, cwd) };
 }
 
 /** Adds an allow rule to <hq>/.claude/settings.local.json, keeping every other key. */
@@ -109,6 +120,7 @@ export interface BrokerRequest {
   input: unknown;
   summary: string;
   rule: string;
+  details?: PermissionDetails;
 }
 
 interface Pending extends BrokerRequest {
@@ -232,7 +244,13 @@ export class PermissionBroker extends EventEmitter {
   pending(threadKey: string): BrokerRequest[] {
     return [...this.pendingById.values()]
       .filter((p) => p.threadKey === threadKey)
-      .map(({ requestId, threadKey: k, toolName, input, summary, rule }) => ({ requestId, threadKey: k, toolName, input, summary, rule }));
+      .map(({ requestId, threadKey: k, toolName, input, summary, rule, details }) => ({ requestId, threadKey: k, toolName, input, summary, rule, details }));
+  }
+
+  /** Whether `respond` would save `rule` as the edited "Always allow" rule of this pending request. Changes nothing. */
+  checkRule(requestId: string, rule: string): boolean {
+    const p = this.pendingById.get(requestId);
+    return !!p && !!p.rule && validateRule(rule, p.toolName, p.cwd);
   }
 
   /**
@@ -262,7 +280,8 @@ export class PermissionBroker extends EventEmitter {
         try {
           addAlwaysAllowRule(p.cwd, rule);
         } catch {
-          // the exact repeat below still applies for this run
+          // The exact repeat below still applies for this run. The person is told; the error may quote the file, so it is not passed on.
+          this.emit('rule-not-saved', p.threadKey);
         }
         let list = this.approved.get(p.cwd);
         if (!list) this.approved.set(p.cwd, (list = []));
@@ -400,7 +419,8 @@ export class PermissionBroker extends EventEmitter {
     }
     const requestId = randomUUID();
     const summary = summarize(toolName, input, thread.cwd);
-    this.pendingById.set(requestId, { requestId, threadKey, toolName, input, summary, rule, cwd: thread.cwd, reply });
-    this.emit('request', { requestId, threadKey, toolName, input, summary, rule } satisfies BrokerRequest);
+    const details = permissionDetails(toolName, input, thread.cwd);
+    this.pendingById.set(requestId, { requestId, threadKey, toolName, input, summary, rule, details, cwd: thread.cwd, reply });
+    this.emit('request', { requestId, threadKey, toolName, input, summary, rule, details } satisfies BrokerRequest);
   }
 }

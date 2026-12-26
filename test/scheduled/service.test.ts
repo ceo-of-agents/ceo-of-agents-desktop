@@ -1069,6 +1069,111 @@ describe('problem cards', () => {
   });
 });
 
+describe('a run not found', () => {
+  let dataFile: string;
+  let read: number;
+  const NEXT = '2027-03-02T07:00:00Z';
+  const ran = (day: number) => ({ started_at: `2027-03-0${day}T07:00:20Z`, status: 'succeeded' });
+  const task = (id: string, more: object = {}) => one(id, { next_run_at: NEXT, ...more });
+  const world = (tasks: Record<string, object>, history: object = {}, on: object = {}) => {
+    fs.writeFileSync(dataFile, JSON.stringify({ tasks, history }));
+    fs.writeFileSync(script, JSON.stringify({ runs: [{}], on }));
+  };
+  const reading = () =>
+    make({
+      onRead: () => void read++,
+      spawn: () => (cmd, args, opts) => spawn(process.execPath, [cmd, ...args], { ...opts, env: { ...opts.env, FAKE_CLAUDE_LOG: callLog, FAKE_SCRIPT: script, FAKE_DATA: dataFile, FAKE_NOW: time.toISOString() } }),
+    });
+  const asked = () => runs().map((r) => JSON.parse(r.prompt!.split('\n').find((l) => l.startsWith('{'))!) as { action: string; trigger_id?: string });
+  const listed = () => asked().filter((c) => c.action === 'list_runs').map((c) => c.trigger_id);
+  const kinds = (s: ScheduledTasks) => s.problems('ACME').map((p) => `${p.taskId} ${p.kind}`);
+  /** The org opened at that time, with what runs behind it. */
+  const openAt = async (s: ScheduledTasks, day: number, h: number, m: number) => {
+    time = new Date(Date.UTC(2027, 2, day, h, m));
+    fs.rmSync(callLog, { force: true });
+    await s.openOrg('ACME');
+    await s.idle();
+  };
+
+  beforeEach(() => {
+    dataFile = path.join(tmp, 'claude.json');
+    read = 0;
+    record = own('trig_a');
+  });
+
+  it('asks the list of runs only for the task that seems to miss one, then has its card', async () => {
+    record = own('trig_a', 'trig_b');
+    world({ trig_a: task('trig_a'), trig_b: task('trig_b') });
+    const service = reading();
+    await openAt(service, 1, 10, 0);
+    expect([listed(), kinds(service)]).toEqual([[], []]);
+    world({ trig_a: task('trig_a'), trig_b: task('trig_b', { last_run: ran(2) }) });
+    await openAt(service, 2, 8, 5);
+    expect(listed()).toEqual(['trig_a']);
+    expect(kinds(service)).toEqual(['trig_a missing']);
+    expect(read).toBe(1);
+    const [own_] = service.stored('ACME').own;
+    expect(own_.missing).toEqual({ first: '2027-03-02T07:00:00.000Z', count: 1 });
+    expect(own_).not.toHaveProperty('onSince');
+    expect(own_).not.toHaveProperty('runsReadAt');
+  });
+
+  it('has none while the list cannot be read, asked once until "Check now"', async () => {
+    world({ trig_a: task('trig_a') });
+    const service = reading();
+    await openAt(service, 1, 10, 0);
+    world({ trig_a: task('trig_a') }, {}, { list_runs: { fail: true } });
+    await openAt(service, 2, 8, 5);
+    expect([listed(), kinds(service)]).toEqual([['trig_a'], []]);
+    expect(service.stored('ACME').own[0]).not.toHaveProperty('missing');
+    await openAt(service, 2, 8, 20);
+    expect(listed()).toEqual([]);
+    world({ trig_a: task('trig_a') });
+    await service.openSection('ACME', { force: true });
+    await service.idle();
+    expect(kinds(service)).toEqual(['trig_a missing']);
+  });
+
+  it('a run that only the list gives is found', async () => {
+    world({ trig_a: task('trig_a') });
+    const service = reading();
+    await openAt(service, 1, 10, 0);
+    world({ trig_a: task('trig_a') }, { trig_a: [{ id: 'cse_1', status: 'archived', created_at: '2027-03-02T06:59:00Z' }] });
+    await openAt(service, 2, 8, 5);
+    expect([listed(), kinds(service)]).toEqual([['trig_a'], []]);
+  });
+
+  it('a detail opened reads the list too', async () => {
+    world({ trig_a: task('trig_a') });
+    const service = reading();
+    await openAt(service, 1, 10, 0);
+    world({ trig_a: task('trig_a') }, {}, { list_runs: { fail: true } });
+    await openAt(service, 2, 8, 5);
+    expect(kinds(service)).toEqual([]);
+    world({ trig_a: task('trig_a') });
+    await service.reports('ACME', 'trig_a');
+    expect(kinds(service)).toEqual(['trig_a missing']);
+  });
+
+  it('dismissed, it stays away over the next planned time, until a run is found and another is not', async () => {
+    world({ trig_a: task('trig_a') });
+    const service = reading();
+    await openAt(service, 1, 10, 0);
+    await openAt(service, 2, 8, 5);
+    expect(service.dismiss('ACME', service.problems('ACME')[0])).toBe(true);
+    await openAt(service, 3, 8, 5);
+    expect(kinds(service)).toEqual([]);
+    // The row still says it.
+    expect(service.stored('ACME').own[0].missing).toBeDefined();
+    world({ trig_a: task('trig_a', { last_run: ran(4) }) });
+    await openAt(service, 4, 8, 5);
+    expect(service.stored('ACME').own[0]).not.toHaveProperty('missing');
+    await openAt(service, 5, 8, 5);
+    expect(listed()).toEqual(['trig_a']);
+    expect(kinds(service)).toEqual(['trig_a missing']);
+  });
+});
+
 describe('what the runs reported', () => {
   const RUN_AT = '2027-03-01T07:00:00Z';
   const URL = (s: string) => `https://claude.ai/code/${s.replace('cse_', 'session_')}`;

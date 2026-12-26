@@ -526,3 +526,25 @@ describe('the rows of a change', () => {
     expect([of('rules').now, of('rules').next]).toEqual(['The ones you approved on 1 Mar 2027', t('scheduled.edit.rulesNew')]);
   });
 });
+
+describe('a task with a run not found', () => {
+  it('in the detail has its banner, "Run now" that asks first, and "Edit"', async () => {
+    list = [own({ canRun: true, missing: { first: at(10, 9), count: 1 } })];
+    const run = vi.fn(async () => ({ ok: true, running: false, recordSaved: true }));
+    (window as unknown as { coa: Record<string, unknown> }).coa.runScheduledTask = run;
+    await open();
+    await click(rowButton());
+    expect(banners().join()).toContain('Numbers: no run found for today at 09:00');
+    const bar = () => document.querySelector('.ds-scheduled-detail .ds-confirm-bar');
+    const inBar = (label: string) => [...bar()!.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    await click(detailButton(t('scheduled.runNow'))!);
+    expect(bar()!.textContent).toContain('but there may have been one');
+    await click(inBar(t('tab.closeDialog.cancel')));
+    expect([bar(), run.mock.calls]).toEqual([null, []]);
+    await click(detailButton(t('scheduled.runNow'))!);
+    await click(inBar(t('scheduled.runNow')));
+    expect(run.mock.calls).toEqual([['o1', { id: 'a' }]]);
+    await click(detailButton('Edit')!);
+    expect(dialog()!.textContent).toContain('Edit Numbers');
+  });
+});
