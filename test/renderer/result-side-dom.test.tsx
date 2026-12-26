@@ -172,7 +172,7 @@ describe('opening a result', () => {
     expect(meta()).toMatch(/^Document, by Ada, last changed on /);
     expect(tab('Panel').getAttribute('aria-label')).toBe('Panel, 1 waiting on you');
     expect(tab('Result').getAttribute('aria-selected')).toBe('true');
-    expect(actions()).toEqual([t('result.openApp'), expect.stringMatching(/^Show in /), t('result.close')]);
+    expect(actions()).toEqual([t('pictures.enlarge'), t('result.openApp'), expect.stringMatching(/^Show in /), t('result.close')]);
     expect(bodyText()).toContain('We open in March.');
     expect(seenResult('o1', 'plan.md')).toBe(CHANGED);
     expect(all('[role="status"]').map((e) => e.textContent)).toContain('Result open: Launch plan');
@@ -292,7 +292,7 @@ describe('following the file', () => {
     await changed();
     expect(q('.ds-result-preview .ds-banner')!.textContent).toContain(t('result.error.missing'));
     expect(bodyText()).toContain('We open in March.');
-    expect(actions()).toEqual([t('result.close')]);
+    expect(actions()).toEqual([t('pictures.enlarge'), t('result.close')]);
   });
 
   it('keeps what it shows when the chat is closed, never "not found"', async () => {
@@ -607,7 +607,7 @@ describe('a page beside the chat', () => {
     expect(names('openPage')).toEqual([['o1', 'cos', 'r', 1]]);
     expect(line()).toBe(t('result.isolated'));
     expect(note()).toBeNull();
-    expect(actions()).toEqual([expect.stringMatching(/^Show in /), t('result.close')]);
+    expect(actions()).toEqual([t('pictures.enlarge'), expect.stringMatching(/^Show in /), t('result.close')]);
     expect(q('.ds-result-preview__body--fill .result-page')).not.toBeNull();
     expect(places().at(-1)).toEqual({ x: 700, y: 120, width: 500, height: 600 });
     await click(action(t('result.close'))!);

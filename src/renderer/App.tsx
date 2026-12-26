@@ -32,6 +32,7 @@ import { SidePanel } from './SidePanel';
 import { usePreviewResize, useSideResize } from './side-width';
 import { ResultPanelContext } from './result-panel';
 import { ResultSide } from './ResultSide';
+import { whenFullViewGone } from './result-full';
 import { useResultSide } from './result-side-state';
 import { shownOrgId, useHeldDepartments } from './side-departments';
 import { useTip } from './TipCard';
@@ -78,6 +79,8 @@ const timeOf = (iso: string | undefined): number | null => {
 };
 
 const NO_DEPARTMENTS: Department[] = [];
+
+const NO_NOTICES: Notice[] = [];
 
 export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
@@ -587,13 +590,15 @@ export function App() {
   // Hide or show the whole side panel (top bar button and Cmd+Option+S); the choice is remembered per org.
   const { toggleHidden } = resultSide;
   const resultOpen = !!resultSide.open;
+  // A result in full screen: nothing opens over it but "Waiting on you". What does closes it first.
+  const fullOpen = !!resultSide.open?.full;
   const togglePanel = useCallback(() => {
-    if (!orgId) return;
+    if (!orgId || fullOpen) return;
     if (resultOpen) return toggleHidden();
     const next = !(panelHiddenState[orgId] ?? loadPanelHidden(localStorage, orgId));
     savePanelHidden(localStorage, orgId, next);
     setPanelHiddenState((h) => ({ ...h, [orgId]: next }));
-  }, [orgId, panelHiddenState, resultOpen, toggleHidden]);
+  }, [orgId, panelHiddenState, resultOpen, fullOpen, toggleHidden]);
   const panelShortcut = useRef(togglePanel);
   panelShortcut.current = togglePanel;
   useEffect(() => {
@@ -609,6 +614,11 @@ export function App() {
   // Cmd+W comes from the application menu; the handler always sees the latest state.
   const menuClose = useRef<() => void>(() => undefined);
   menuClose.current = () => {
+    // Full screen closes, not the chat tab behind it. With "Waiting on you" over it, nothing does.
+    if (fullOpen) {
+      if (focusOrg === null) resultSide.setFull(false);
+      return;
+    }
     // With Settings open, Cmd+W closes it (like a preferences window) and leaves the tabs alone.
     if (settingsOpen) {
       setSettingsOpen(false);
@@ -667,17 +677,30 @@ export function App() {
   menuNewSession.current = () => {
     if (orgId) void api().newSession(orgId);
   };
+  // Runs once full screen is gone; "Waiting on you" over it goes first.
+  const leaveFull = useRef<(run: () => void) => void>((run) => run());
+  leaveFull.current = (run) => {
+    if (!fullOpen) return whenFullViewGone(run);
+    const close = () => {
+      resultSide.setFull(false);
+      whenFullViewGone(run);
+    };
+    if (focusOrg === null) return close();
+    closeFocus();
+    setTimeout(close, 0);
+  };
   useEffect(
     () =>
       api().onEvent((e) => {
         if (e.type !== 'menu') return;
+        // Read when it runs: after full screen has gone, the state is another.
         if (e.command === 'close-tab') menuClose.current();
-        else if (e.command === 'org-chart') menuView.current('chart');
-        else if (e.command === 'scheduled') menuView.current('scheduled');
-        else if (e.command === 'settings') menuSettings.current();
-        else if (e.command === 'new-session') menuNewSession.current();
+        else if (e.command === 'org-chart') leaveFull.current(() => menuView.current('chart'));
+        else if (e.command === 'scheduled') leaveFull.current(() => menuView.current('scheduled'));
+        else if (e.command === 'settings') leaveFull.current(() => menuSettings.current());
+        else if (e.command === 'new-session') leaveFull.current(() => menuNewSession.current());
         else if (e.command === 'focus-waiting') menuFocusWaiting.current();
-        else if (e.command === 'toggle-timeline') requestTimelineToggle('menu');
+        else if (e.command === 'toggle-timeline') leaveFull.current(() => requestTimelineToggle('menu'));
       }),
     [],
   );
@@ -768,7 +791,7 @@ export function App() {
   const answerFromFocus = (code: string | null, text?: string) => {
     // The focus view closes first; the composer takes focus once its own focus return is done.
     closeFocus();
-    setTimeout(() => answer(code, text), 0);
+    setTimeout(() => leaveFull.current(() => answer(code, text)), 0);
   };
   const answer = (code: string | null, text?: string) => {
     if (!orgId) return;
@@ -1293,7 +1316,8 @@ export function App() {
           onClose={scheduledPlans.closeForm}
         />
       )}
-      <Toasts notices={state.notices} onDone={onDone} onAction={onToastAction} />
+      {/* They wait for full screen to close: their time starts then. */}
+      <Toasts notices={fullOpen ? NO_NOTICES : state.notices} onDone={onDone} onAction={onToastAction} />
     </div>
     </ResultPanelContext.Provider>
     </LooksContext.Provider>

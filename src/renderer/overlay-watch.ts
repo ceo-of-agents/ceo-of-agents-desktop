@@ -52,6 +52,36 @@ export function somethingOpen(): boolean {
   return false;
 }
 
+/** The highest stacking order on the way up to the body: an element of a `z-index` above another's is painted over it. */
+function stackOf(el: Element): number {
+  let top = 0;
+  for (let at: Element | null = el; at && at !== document.body; at = at.parentElement) {
+    const z = Number(getComputedStyle(at).zIndex);
+    if (z > top) top = z;
+  }
+  return top;
+}
+
+const bodyChildOf = (el: Element): Element => {
+  let at = el;
+  while (at.parentElement && at.parentElement !== document.body) at = at.parentElement;
+  return at;
+};
+
+/**
+ * What lies under the modal layer that holds the slot (a full screen view): inert, put in the body before the layer and not
+ * stacked above it. Anything else may be over it, a dialog opened on top or one still fading out.
+ */
+function underneath(layer: Element | null): (el: Element) => boolean {
+  if (!layer) return () => false;
+  const own = bodyChildOf(layer);
+  const height = stackOf(layer);
+  return (el) => {
+    const top = bodyChildOf(el);
+    return top !== own && top.hasAttribute('inert') && !!(top.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING) && stackOf(el) <= height;
+  };
+}
+
 /** `own`: what belongs to the place although it lies beside it in the tree (the side area's resize handle, over its edge). */
 export function isCovered(slot: Element, dragging = false, own?: string): boolean {
   if (dragging || !slot.isConnected) return true;
@@ -64,14 +94,18 @@ export function isCovered(slot: Element, dragging = false, own?: string): boolea
   const place = slot.getBoundingClientRect();
   if (place.width <= 0 || place.height <= 0) return true;
 
-  for (const el of document.querySelectorAll(MODAL)) if (drawn(el)) return true;
+  // A layer that holds the place (full screen) does not cover it, nor does what it covers itself.
+  const layer = slot.closest(MODAL);
+  const below = underneath(layer);
+  for (const el of document.querySelectorAll(MODAL)) if (!el.contains(slot) && drawn(el) && !below(el)) return true;
 
   const beside = (el: Element): boolean => !el.contains(slot) && !slot.contains(el);
-  for (const el of document.querySelectorAll(FLOATING)) if (beside(el) && overlaps(el, place)) return true;
+  for (const el of document.querySelectorAll(FLOATING)) if (beside(el) && overlaps(el, place) && !below(el)) return true;
 
   // Anything put in the body outside the app's own tree.
   for (const child of document.body.children) {
-    if (child.contains(slot) || child.tagName === 'SCRIPT') continue;
+    // Under the layer: the app's own tree is larger than a portal and is not looked into.
+    if (child.contains(slot) || child.tagName === 'SCRIPT' || below(child)) continue;
     const inside = child.getElementsByTagName('*');
     if (inside.length > PORTAL_LIMIT) return true;
     if (overlaps(child, place)) return true;

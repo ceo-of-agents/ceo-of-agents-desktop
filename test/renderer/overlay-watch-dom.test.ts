@@ -112,3 +112,49 @@ describe('what covers the page', () => {
     stop();
   });
 });
+
+describe('a slot inside a modal layer (full screen)', () => {
+  let layer: HTMLElement;
+  let own: Element;
+  beforeEach(() => {
+    layer = add(document.body, '<div role="dialog" aria-modal="true" style="z-index: 30"></div>') as HTMLElement;
+    own = box(add(layer, '<div></div>'), 0, 92, 1280, 700);
+    app.setAttribute('inert', '');
+  });
+
+  it('is not covered by its layer, nor by what lies inert under it, however large the app is', () => {
+    box(layer, 0, 0, 1280, 800);
+    box(app, 0, 0, 1280, 800);
+    for (let i = 0; i < 450; i++) box(add(app, '<span></span>'), 10, 100, 20, 20);
+    box(add(app, '<div role="dialog" aria-modal="true"></div>'), 0, 0, 1280, 800);
+    box(add(app, '<div role="menu"></div>'), 100, 100, 200, 200);
+    expect(isCovered(own)).toBe(false);
+    // The panel's own place under the layer is covered.
+    expect(isCovered(slot)).toBe(true);
+  });
+
+  it('is covered by what is stacked above the layer, even from under it', () => {
+    box(add(app, '<div role="tooltip" style="z-index: 90"></div>'), 900, 80, 100, 30);
+    expect(isCovered(own)).toBe(true);
+  });
+
+  it('is covered by a dialog, a menu, a tooltip over it, a toast or anything portalled on top', () => {
+    for (const html of ['<div role="dialog" aria-modal="true"></div>', '<div role="menu"></div>', '<div role="tooltip"></div>', '<div class="ds-toast-stack"><div></div></div>', '<div><div></div></div>']) {
+      const el = add(document.body, html);
+      box(el, 900, 650, 200, 40);
+      expect(isCovered(own), html).toBe(true);
+      el.remove();
+    }
+  });
+
+  it('is covered once a later layer makes it inert, or once it closes', () => {
+    layer.setAttribute('inert', '');
+    expect(isCovered(own)).toBe(true);
+    layer.removeAttribute('inert');
+    expect(isCovered(own)).toBe(false);
+  });
+
+  it('is covered by a drag', () => {
+    expect(isCovered(own, true)).toBe(true);
+  });
+});

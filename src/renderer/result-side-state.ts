@@ -1,7 +1,7 @@
 // What the side area shows beside the chat, per org, in memory only (nothing is restored after a restart): a result or an answer's
 // picture, the chosen tab, and whether the area is hidden. The panel's own hidden choice is never touched, so closing goes back to
 // what was there before: the panel at its width, or hidden.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import type { OrgId } from '../shared/types';
 import { pictureButton } from './AnswerPictures';
 import type { PictureAnswer } from './picture-store';
@@ -20,6 +20,8 @@ export interface SideOpen {
   origin: HTMLElement | null;
   /** Opened from the keyboard and not yet focused: focus goes to the title. */
   wantsFocus: boolean;
+  /** A document or a page over the whole window. Another target, and another org on screen, end it. */
+  full: boolean;
 }
 
 export interface ResultSideState {
@@ -30,6 +32,7 @@ export interface ResultSideState {
   close(fallback: () => void): void;
   setTab(tab: SideOpen['tab']): void;
   toggleHidden(): void;
+  setFull(full: boolean): void;
   /** Shows the usual panel in the area (the CEO node of the org chart). */
   showPanel(): void;
   focused(): void;
@@ -61,7 +64,7 @@ export function useResultSide(orgId: OrgId | null): ResultSideState {
     [orgId],
   );
   const put = useCallback((org: OrgId, target: SideTarget, options: { fromKeyboard: boolean; origin: HTMLElement | null }) => {
-    setAll((a) => ({ ...a, [org]: { target, tab: 'result', hidden: false, origin: options.origin, wantsFocus: options.fromKeyboard } }));
+    setAll((a) => ({ ...a, [org]: { target, tab: 'result', hidden: false, origin: options.origin, wantsFocus: options.fromKeyboard, full: false } }));
   }, []);
 
   const current = open?.target.kind === 'result' ? open.target.address : null;
@@ -90,6 +93,14 @@ export function useResultSide(orgId: OrgId | null): ResultSideState {
     [orgId, open],
   );
   const setTab = useCallback((tab: SideOpen['tab']) => patch((o) => ({ ...o, tab })), [patch]);
+  const setFull = useCallback((full: boolean) => patch((o) => (o.full === full ? o : { ...o, full })), [patch]);
+  // Leaving the org ends its full screen: coming back shows the panel.
+  useLayoutEffect(
+    () => () => {
+      if (orgId) setAll((a) => (a[orgId]?.full ? { ...a, [orgId]: { ...a[orgId]!, full: false } } : a));
+    },
+    [orgId],
+  );
   const toggleHidden = useCallback(() => patch((o) => ({ ...o, hidden: !o.hidden })), [patch]);
   const showPanel = useCallback(() => patch((o) => ({ ...o, tab: 'panel', hidden: false })), [patch]);
   const focused = useCallback(() => patch((o) => (o.wantsFocus ? { ...o, wantsFocus: false } : o)), [patch]);
@@ -99,5 +110,5 @@ export function useResultSide(orgId: OrgId | null): ResultSideState {
     [patch],
   );
 
-  return { open, panel, close, setTab, toggleHidden, showPanel, focused, showPicture };
+  return { open, panel, close, setTab, setFull, toggleHidden, showPanel, focused, showPicture };
 }
