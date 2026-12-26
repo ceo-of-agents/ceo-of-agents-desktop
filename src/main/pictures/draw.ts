@@ -15,7 +15,11 @@ export interface DrawWindow {
 
 export type OpenDrawWindow = () => Promise<DrawWindow>;
 
-export type DrawInput = Pick<PictureInfo, 'type' | 'bytes' | 'width' | 'height' | 'scalable'> & { animated?: boolean };
+export type DrawInput = Pick<PictureInfo, 'type' | 'bytes' | 'width' | 'height' | 'scalable'> & {
+  animated?: boolean;
+  /** For a thumbnail: the tile covers this box (long side at most four times its longer side) and there is no full drawing. */
+  box?: { width: number; height: number };
+};
 
 export interface Drawing {
   /** For the chat: fits `TILE_BOX`. */
@@ -39,7 +43,11 @@ type Box = { width: number; height: number };
 const sized = (w: number, h: number, scale: number): Box => ({ width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) });
 
 /** The sizes to draw at: an SVG grows to fill, a bitmap is never enlarged. */
-export function drawSizes({ width, height, scalable, animated }: Pick<DrawInput, 'width' | 'height' | 'scalable' | 'animated'>): { tile: Box; full: Box | null; sample: Box } {
+export function drawSizes({ width, height, scalable, animated, box }: Pick<DrawInput, 'width' | 'height' | 'scalable' | 'animated' | 'box'>): { tile: Box; full: Box | null; sample: Box } {
+  if (box) {
+    const cover = Math.min(Math.max(box.width / width, box.height / height), (4 * Math.max(box.width, box.height)) / Math.max(width, height));
+    return { tile: sized(width, height, scalable ? cover : Math.min(cover, 1)), full: null, sample: sized(width, height, SAMPLE_SIDE / Math.max(width, height)) };
+  }
   const fit = Math.min(TILE_BOX.width / width, TILE_BOX.height / height);
   const long = Math.max(width, height);
   return {

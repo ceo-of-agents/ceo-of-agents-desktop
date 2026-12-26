@@ -27,6 +27,11 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     }, eventDelayMs);
   };
 
+  const swapResults = (from: Scene['state']['results'], key: string) => {
+    const next = from?.[key];
+    if (next && s.results) s.results[key] = next;
+  };
+
   const view = (orgId: string): OrgView | null => s.views[orgId] ?? null;
   const stub = (orgId: string, threadId: ThreadId): ThreadInfo => ({
     orgId, threadId, busy: false, handoffsWaiting: 0, title: '', speaker: '', entries: [], streaming: '',
@@ -43,6 +48,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     scheduledSection: s.scheduled?.[orgId] !== undefined,
     // Creating is on wherever the section is.
     scheduledCreate: s.scheduledCreate !== undefined || s.scheduled?.[orgId] !== undefined,
+    // A scene with results has their preview on.
+    ...(s.results ? { resultPreview: true, resultPages: false } : {}),
   });
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
@@ -56,6 +63,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
         const later = s.picturesLater?.[key];
         if (later && s.pictures) s.pictures[key] = later;
       }
+      if (event.type === 'result-changed') swapResults(s.resultsLater, `${event.threadId}|${event.entryId}`);
       for (const l of [...listeners]) l(event);
     },
     listOrgs: () => (s.hang?.listOrgs ? never() : Promise.resolve({ orgs: s.orgs, activeOrgId: s.activeOrgId })),
@@ -80,11 +88,17 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getPicture: (_orgId, _threadId, entryId, n) => Promise.resolve(s.pictureData?.[`${entryId}|${n}`] ?? null),
     saveAnswerPicture: () => Promise.resolve({ status: 'cancelled' as const }),
     revealPicture: () => Promise.resolve(false),
-    getResults: () => Promise.resolve([]),
-    readResult: () => Promise.resolve({ kind: 'none' as const, state: 'missing' as const }),
+    getResults: (_orgId, threadId, entryId) => Promise.resolve(s.results?.[`${threadId}|${entryId}`] ?? []),
+    readResult: (_orgId, threadId, entryId, n) => {
+      const content = s.resultContents?.[`${threadId}|${entryId}|${n}`];
+      return content ? Promise.resolve(content) : never();
+    },
     openResultOutside: () => Promise.resolve(false),
     revealResult: () => Promise.resolve(false),
-    watchResult: () => Promise.resolve(false),
+    watchResult: (_orgId, threadId, entryId) => {
+      swapResults(s.resultsOnOpen, `${threadId}|${entryId}`);
+      return Promise.resolve(true);
+    },
     unwatchResult: () => Promise.resolve(),
     revealSaved: () => Promise.resolve(false),
     getOrgIcon: (orgId) => Promise.resolve(s.orgIcons?.[orgId] ?? null),

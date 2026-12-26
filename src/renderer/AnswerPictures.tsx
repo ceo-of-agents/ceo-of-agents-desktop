@@ -9,6 +9,7 @@ import { api } from './api';
 import { ImageLightbox, type LightboxItem } from './ImageLightbox';
 import { isWindows } from './platform';
 import { restoreReading } from './reading-position';
+import { useResultPanel } from './result-panel';
 import { currentAnswer, fullPicture, loadFullPicture, pictureState, refreshPictures, usePictureAnswer, usePicturesVersion, type PictureAnswer, type PictureAnswerState, type PictureSlot } from './picture-store';
 
 /** A short notice, with at most one button. */
@@ -20,7 +21,9 @@ export interface PictureChat {
   threadId: ThreadId;
   /** Writes a sentence in the composer, after what is there; absent where nothing can be written. */
   ask?(sentence: string): void;
-  open(at: PictureAnswer, key: string, opener: HTMLElement | null): void;
+  open(at: PictureAnswer, key: string, opener: HTMLElement | null, how: { fromKeyboard: boolean; agent: string }): void;
+  /** A press opens beside the chat, not full screen (the preview of results is on). */
+  beside?: true;
   toast(toast: PictureToast): void;
 }
 
@@ -78,7 +81,13 @@ const revealLabel = (): string => t(isWindows() ? 'skills.reveal.win' : 'skills.
 
 export const numberedName = (ref: { number: number | null; name: string }): string => (ref.number === null ? ref.name : t('pictures.numbered', { n: ref.number, name: ref.name }));
 
-export async function saveCopy(chat: PictureChat, at: PictureAnswer, n: number): Promise<void> {
+/** The same answer, also when one of the two still names its live text. */
+export function samePictureAnswer(a: PictureAnswer, b: PictureAnswer): boolean {
+  const [x, y] = [currentAnswer(a), currentAnswer(b)];
+  return x.orgId === y.orgId && x.threadId === y.threadId && x.entryId === y.entryId;
+}
+
+export async function saveCopy(chat: Pick<PictureChat, 'toast'>, at: PictureAnswer, n: number): Promise<void> {
   const result = await api().saveAnswerPicture(at.orgId, at.threadId, at.entryId, n).catch(() => ({ status: 'failed' as const }));
   if (result.status === 'failed') chat.toast({ text: t('pictures.saveFailed') });
   if (result.status !== 'saved') return;
@@ -95,6 +104,8 @@ function useTile(): (ref: PictureRef) => PictureTileProps & { id: string } {
   const answer = useContext(AnswerContext)!;
   const { at, state, chat, agent } = answer;
   const live = at.entryId === 'live';
+  const shownThere = useResultPanel().currentPicture;
+  const isShown = (key: string): boolean => !!shownThere && shownThere.key === key && samePictureAnswer(shownThere.at, at);
   return (ref) => {
     const id = pictureKey(ref);
     const name = numberedName(ref);
@@ -143,7 +154,9 @@ function useTile(): (ref: PictureRef) => PictureTileProps & { id: string } {
       status: 'ready',
       src: slot.tile,
       openLabel: t('images.open', { name }),
-      onOpen: () => chat.open(at, id, document.activeElement as HTMLElement | null),
+      // The tile hands on the click: one from the keyboard has no count.
+      onOpen: (e?: { detail?: number }) => chat.open(at, id, document.activeElement as HTMLElement | null, { fromKeyboard: e?.detail === 0, agent }),
+      ...(chat.beside ? { opensBeside: true, shownBeside: isShown(id) } : {}),
       // A live text has no entry to save from yet.
       menuItems: live
         ? []
@@ -176,7 +189,7 @@ export function PictureLinkElement({ refkey, children }: { refkey?: string; chil
   const slot = refkey ? answer?.state.slots.get(refkey) : undefined;
   if (!answer || !refkey || slot?.view.status !== 'ready' || slot.tile === null) return <span>{children}</span>;
   return (
-    <LinkButton type="button" variant="reference" data-picture={slot.view.n} onClick={(e) => answer.chat.open(answer.at, refkey, e.currentTarget)}>
+    <LinkButton type="button" variant="reference" data-picture={slot.view.n} onClick={(e) => answer.chat.open(answer.at, refkey, e.currentTarget, { fromKeyboard: e.detail === 0, agent: answer.agent })}>
       {children}
     </LinkButton>
   );
@@ -189,6 +202,15 @@ export function pictureSet(state: PictureAnswerState): Array<[string, PictureVie
     .filter(([, s]) => s.view.status === 'ready' && typeof s.tile === 'string')
     .map(([k, s]): [string, PictureView] => [k, s.view])
     .sort((a, b) => rank(a[1]) - rank(b[1]));
+}
+
+/** The button that shows a picture in its answer's row now: its tile's, or its name in a sentence. */
+export function pictureButton(at: PictureAnswer, key: string): HTMLElement | null {
+  const now = currentAnswer(at);
+  const n = pictureState(now).slots.get(key)?.view.n;
+  const places = [...document.querySelectorAll<HTMLElement>(`[data-entry-id="${now.entryId}"] [data-picture]`)];
+  const place = places.find((e) => e.dataset.picture === String(n));
+  return (place?.matches('button') ? place : place?.querySelector('button')) ?? null;
 }
 
 export interface PictureViewing {
@@ -236,10 +258,7 @@ export function PictureViewer({ viewing, chat, onChange, fallback }: { viewing: 
     () => ({
       get current(): HTMLElement | null {
         if (viewing.opener?.isConnected) return viewing.opener;
-        const places = [...document.querySelectorAll<HTMLElement>(`[data-entry-id="${currentAnswer(viewing.at).entryId}"] [data-picture]`)];
-        const n = pictureState(currentAnswer(viewing.at)).slots.get(viewing.key)?.view.n;
-        const place = places.find((e) => e.dataset.picture === String(n));
-        return (place?.matches('button') ? place : place?.querySelector('button')) ?? fallback();
+        return pictureButton(viewing.at, viewing.key) ?? fallback();
       },
     }),
     [viewing, fallback],

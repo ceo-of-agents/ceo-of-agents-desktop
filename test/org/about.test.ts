@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildAbout } from '../../src/main/org/about';
 import type { PluginStatus, PrereqStatus } from '../../src/shared/types';
 
-const section = vi.hoisted(() => ({ on: true, create: true }));
+const section = vi.hoisted(() => ({ on: true, create: true, pagesInPanel: false }));
 vi.mock('../../src/main/config', () => ({
   get SCHEDULED_SECTION() {
     return section.on;
@@ -10,6 +10,10 @@ vi.mock('../../src/main/config', () => ({
   get SCHEDULED_CREATE() {
     return section.create;
   },
+  get RESULT_PAGES_IN_PANEL() {
+    return section.pagesInPanel;
+  },
+  resultPagesSupported: (platform: string) => platform === 'darwin',
 }));
 
 const plugin = { installed: '1.4.0', latest: '1.5.0', source: 'installed', bundledVersion: '1.3.0' } as PluginStatus;
@@ -74,3 +78,21 @@ describe('buildAbout', () => {
     expect(a).toMatchObject({ claudeVersion: null, claudeRange: null, pluginInstalled: null, pluginLatest: null });
   });
 });
+
+describe('the preview of results', () => {
+  const of = (patch: { resultPreview?: boolean; platform?: NodeJS.Platform }) => buildAbout({ appVersion: '0.3.0', prereq: null, plugin: null, frameworkVersion: null, hqPath: '/tmp/hq', ...patch });
+
+  it('says nothing while the preview is off', () => {
+    expect(of({})).not.toHaveProperty('resultPreview');
+    expect(of({ resultPreview: false })).not.toHaveProperty('resultPages');
+  });
+
+  it('shows pages only once the side area does, and on macOS', () => {
+    expect(of({ resultPreview: true, platform: 'darwin' })).toMatchObject({ resultPreview: true, resultPages: false });
+    section.pagesInPanel = true;
+    expect(of({ resultPreview: true, platform: 'darwin' }).resultPages).toBe(true);
+    expect(of({ resultPreview: true, platform: 'win32' }).resultPages).toBe(false);
+    section.pagesInPanel = false;
+  });
+});
+

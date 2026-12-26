@@ -6,10 +6,10 @@ import path from 'node:path';
 import { resultKey, resultKind, resultRefs, type ResultKind, type ResultRef } from '../../shared/results';
 import type { OrgId, ResultContent, ResultOpens, ResultState, ResultView, ThreadEntry, ThreadId } from '../../shared/types';
 import { openAllowed, resolveAllowed, resolveAllowedFolder, type AllowedRoots } from '../files/allowed-path';
-import type { PictureDrawer } from '../pictures/draw';
+import type { DrawInput, PictureDrawer } from '../pictures/draw';
 import { readRepoPaths } from '../pictures/repo-paths';
 import { documentPictures, pictureUrl } from './document-pictures';
-import { describeDocument, lookAt, mayOpenOutside, versionOf, type Looked } from './inspect-result';
+import { describeDocument, lookAt, mayOpenOutside, versionOf, type Looked, type ResultPicture } from './inspect-result';
 import { watchFile, type WatchFolder, type WatchTimes } from './watch';
 
 export interface AnswerResultsDeps {
@@ -42,18 +42,49 @@ interface Found {
 
 const nameOf = (src: string): string => resultKey(src).split(/[\\/]/).filter(Boolean).pop() ?? src;
 
+/** Twice the card's 56 px thumbnail, for sharp screens. */
+const THUMBNAIL_BOX = { width: 112, height: 112 };
+const THUMBNAILS_KEPT = 100;
+
 const NONE = (state: ResultState): ResultContent => ({ kind: 'none', state });
 
 export class AnswerResults {
   private stopWatch: (() => void) | null = null;
   private disposed = false;
+  /** By the picture's content; least recently used first. Null: it cannot be drawn. */
+  private readonly thumbnails = new Map<string, string | null>();
 
   constructor(private readonly d: AnswerResultsDeps) {}
 
   async getResults(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<ResultView[]> {
     const answer = this.answer(orgId, threadId, entryId);
     if (!answer) return [];
-    return answer.refs.map((ref) => this.find(ref, answer.roots).view);
+    const views: ResultView[] = [];
+    for (const ref of answer.refs) {
+      const { view, looked } = this.find(ref, answer.roots);
+      const thumbnail = view.kind === 'picture' && looked?.state === 'ok' && looked.picture ? await this.thumbnail(looked.picture) : null;
+      views.push(thumbnail ? { ...view, thumbnail } : view);
+    }
+    return views;
+  }
+
+  private async thumbnail(picture: ResultPicture): Promise<string | null> {
+    const key = versionOf(picture.bytes);
+    const had = this.thumbnails.get(key);
+    if (had !== undefined) {
+      this.thumbnails.delete(key);
+      this.thumbnails.set(key, had);
+      return had;
+    }
+    const drawer = this.d.drawer?.();
+    if (!drawer) return null;
+    // A GIF is not a type of the answers' pictures, but the window that draws decodes it (its first frame).
+    const input: DrawInput = { ...picture, type: picture.type as DrawInput['type'], scalable: picture.svg, box: THUMBNAIL_BOX };
+    const drawing = await drawer.draw(input);
+    const url = drawing === 'unreadable' ? null : `data:image/png;base64,${drawing.tile.toString('base64')}`;
+    this.thumbnails.set(key, url);
+    if (this.thumbnails.size > THUMBNAILS_KEPT) this.thumbnails.delete(this.thumbnails.keys().next().value as string);
+    return url;
   }
 
   async readResult(at: ResultAddress): Promise<ResultContent> {
@@ -161,10 +192,11 @@ export class AnswerResults {
       const changedAt = fs.fstatSync(open.fd).mtime.toISOString();
       const looked = lookAt(open, kind);
       const inPanel = looked.state === 'ok' && (kind === 'document' || kind === 'picture' || kind === 'page');
-      const opens: ResultOpens = inPanel ? 'panel' : mayOpenOutside(open) ? 'app' : 'folder';
+      const outside = kind !== 'page' && mayOpenOutside(open);
+      const opens: ResultOpens = inPanel ? 'panel' : outside ? 'app' : 'folder';
       const about = looked.state === 'ok' && looked.text !== undefined ? describeDocument(looked.text) : {};
       return {
-        view: { n: ref.n, title: ref.title || about.heading || fileName, fileName, kind, state: looked.state, size: open.size, changedAt, opens, ...(about.excerpt ? { excerpt: about.excerpt } : {}) },
+        view: { n: ref.n, title: ref.title || about.heading || fileName, fileName, kind, state: looked.state, size: open.size, changedAt, opens, ...(outside ? { canOpen: true as const } : {}), ...(about.excerpt ? { excerpt: about.excerpt } : {}) },
         looked,
         file: open.file,
       };

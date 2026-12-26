@@ -383,6 +383,10 @@ export interface ResultView {
   size: number | null;
   changedAt: string | null;
   opens: ResultOpens;
+  /** `openResultOutside` would take it (never a page). Absent: it would not. */
+  canOpen?: true;
+  /** Pictures: a small PNG as a `data:` URL, for the card. */
+  thumbnail?: string;
   /** Documents: the first sentence, plain text, one line. */
   excerpt?: string;
 }
@@ -984,6 +988,10 @@ export interface AboutInfo {
   scheduledSection: boolean;
   /** Whether a task can be created from the app (`SCHEDULED_CREATE`, only with the section on). */
   scheduledCreate: boolean;
+  /** The preview of results (off for users). Off: the window asks for no result and a result link is plain text. */
+  resultPreview?: boolean;
+  /** The side area shows pages (macOS only). Off: a page's card shows the file in its folder. Both absent with the preview off. */
+  resultPages?: boolean;
 }
 
 /** Why a department's chats run under the MCP lock, from its agent file's `tools:` line. */

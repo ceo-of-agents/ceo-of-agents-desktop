@@ -13,6 +13,7 @@ import type {
   AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
+  ResultContent, ResultView,
   DispatchHelper,
   HeldNoteText,
   ScheduledTrialRunState,
@@ -30,6 +31,7 @@ import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
 import { pictureScenes } from './picture-scenes';
+import { resultScenes } from './result-scenes';
 import { permissionScenes } from './permission-scenes';
 import { permissionEvent } from './permission-request';
 import type { SkillSource } from '../../src/shared/skills';
@@ -122,6 +124,14 @@ export interface SceneState {
   pictureData?: Record<string, string>;
   /** Replaces `pictures` for a key once its `pictures-changed` event is sent. */
   picturesLater?: Record<string, PictureView[]>;
+  /** `getResults`, keyed `${threadId}|${entryId}`; set, the preview of results is on. */
+  results?: Record<string, ResultView[]>;
+  /** `readResult`, keyed `${threadId}|${entryId}|${n}`; a result with no content stays loading. */
+  resultContents?: Record<string, ResultContent>;
+  /** Replaces `results` for a key when its result is watched, as it is opened. */
+  resultsOnOpen?: Record<string, ResultView[]>;
+  /** Replaces `results` for a key once its `result-changed` event is sent. */
+  resultsLater?: Record<string, ResultView[]>;
   orgs: OrgSummary[];
   activeOrgId: OrgId | null;
   views: Record<OrgId, OrgView>;
@@ -2866,6 +2876,7 @@ export function buildScenes(): Scene[] {
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...pictureScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...resultScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...permissionScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
 
   // ---- Review scenes `hand2-*`: DOM measurements (`measure`), per-frame samplers (`sampleStart`/`sampleStop`, `bootSample`) and motion frames (`snap`) ----

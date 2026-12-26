@@ -22,7 +22,7 @@ import { agentToolsLine, readAgentFile, toolsLineOfText } from '../hq/connectors
 import { readUserAgentFile, userAgentsJson } from '../hq/user-agent';
 import { agentEffort, agentModel } from '../hq/agent-effort';
 import { sessionDeny } from '../claude/session-deny';
-import { ALLOWED_TOOLS, appSessionEnv, DEV, PICTURES_PROMPT, PLUGIN_ID, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../config';
+import { ALLOWED_TOOLS, appSessionEnv, DEV, PICTURES_PROMPT, PLUGIN_ID, RESULTS_PROMPT, SCHEDULED_COS_PROMPT, SCHEDULED_DEPARTMENT_PROMPT } from '../config';
 import { PLAN_TOOL } from '../../shared/remote-trigger-name';
 import { buildRoleSessionSkills, syncSessionSkillsFile, type PluginRoot, type RoleSessionSkills } from '../skills/session-prompt';
 import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
@@ -85,6 +85,8 @@ export interface OrgSessionDeps {
   planTask?: (input: unknown) => Promise<{ ok: boolean; message: string }>;
   /** Draws the pictures of answers. Without it answers keep no pictures and the chats are not told to make any. */
   pictureDrawer?: () => PictureDrawer;
+  /** `resultPreviewEnabled`: the chats are told to write the result mark (`RESULTS_PROMPT`). */
+  resultPreview?: boolean;
   /** Grace period of the image clean-up in ms (default 10 minutes; tests). */
   imageGraceMs?: number;
   /** Bundled MCP permission server and the Node runtime that runs it (Electron as Node). */
@@ -1116,7 +1118,7 @@ export class OrgSession {
       agentsJson,
       appendSystemPromptFile: skillsFile,
       appPromptExtra:
-        [this.deps.planTask ? (agent === null ? SCHEDULED_COS_PROMPT : SCHEDULED_DEPARTMENT_PROMPT) : null, this.pictures ? PICTURES_PROMPT : null].filter(Boolean).join(' ') || null,
+        [this.deps.planTask ? (agent === null ? SCHEDULED_COS_PROMPT : SCHEDULED_DEPARTMENT_PROMPT) : null, this.pictures ? PICTURES_PROMPT : null, this.deps.resultPreview ? RESULTS_PROMPT : null].filter(Boolean).join(' ') || null,
       model: run.model,
       effort: run.effort,
       pluginDir,

@@ -101,6 +101,8 @@ export interface OrgManagerDeps {
   nodePath: string;
   /** See `OrgSessionDeps.pictureDrawer`. */
   pictureDrawer?: () => PictureDrawer;
+  /** `resultPreviewEnabled`: the chats are told to write the result mark, and About says it is on. */
+  resultPreview?: boolean;
   emit: (e: AppEvent) => void;
   notify?: (title: string, body: string) => void;
   /** How often a wait for the chief of staff checks that the org and message are still there (ms, default 1000). */
@@ -438,6 +440,7 @@ export class OrgManager {
       serverScript: this.d.serverScript,
       nodePath: this.d.nodePath,
       pictureDrawer: this.d.pictureDrawer,
+      resultPreview: this.d.resultPreview,
       planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
       results: this.resultsSource(orgId),
@@ -1029,7 +1032,7 @@ export class OrgManager {
     } catch {
       // no readable org.yaml: unknown
     }
-    return buildAbout({ appVersion, prereq: this.prereq, plugin: this.rt.get(orgId)?.plugin ?? null, frameworkVersion, hqPath });
+    return buildAbout({ appVersion, prereq: this.prereq, plugin: this.rt.get(orgId)?.plugin ?? null, frameworkVersion, hqPath, resultPreview: this.d.resultPreview });
   }
 
   /** What the Scheduled section shows for the org (see `scheduled/service.ts`). */
