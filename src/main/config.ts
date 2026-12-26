@@ -76,8 +76,9 @@ export const SCHEDULED_CREATE: boolean = true;
 export const SCHEDULED_TRIAL: 'required' | 'offered' = 'required';
 
 /**
- * Pages made by an agent, shown beside the chat in an isolated view (src/main/preview/). Off: nothing in the interface uses
- * the engine yet, and with the flag off the app changes no start setting.
+ * The preview flag, off for users, for two things: the results of answers, the files an answer declares (`coa:result/`,
+ * src/main/answer-results/), and the isolated view that shows a page made by an agent (src/main/preview/). Nothing in the
+ * interface uses either yet; with the flag off no result is read and the app changes no start setting.
  */
 export const RESULT_PREVIEW: boolean = false;
 /** Development runs only (ignored in a packaged build): `1` switches the flag on. */

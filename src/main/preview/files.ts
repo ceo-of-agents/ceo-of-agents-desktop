@@ -2,7 +2,7 @@
 // any level. The check is made again on the opened file, and only that descriptor is read. No Electron.
 import fs from 'node:fs';
 import path from 'node:path';
-import { closeQuietly, openSameFile, partBelow } from '../pictures/resolve';
+import { closeQuietly, openSameFile, partBelow } from '../files/allowed-path';
 import { ASSET_MAX_BYTES, PAGE_MAX_BYTES, PAGE_TYPE, assetType, refusedName } from './policy';
 
 export interface PageLocation {

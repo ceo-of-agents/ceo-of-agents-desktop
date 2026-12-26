@@ -1,11 +1,13 @@
-// Which file a picture reference may open (#272). Only files inside the hq folder, the registered repo folders and the session's temporary folder (#301); links are resolved
-// first. The folder check comes before anything else: every refusal is 'outside', whether or not the file exists. No Electron.
+// Which file a path written by an agent may open (pictures of answers, #272; the files an answer declares as results). Only files inside
+// the hq folder and the registered repo folders, and for pictures the session's temporary folder (#301); links are resolved first. The
+// folder check comes before anything else: every refusal is 'outside', whether or not the file exists. The isolated pages open their
+// files with `openSameFile` (preview/files.ts). No Electron.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sessionFolderRoot, type SessionFolder } from './session-folder';
+import { sessionFolderRoot, type SessionFolder } from '../pictures/session-folder';
 
-export interface PictureRoots {
+export interface AllowedRoots {
   hqPath: string;
   repoPaths: readonly string[];
   sessionFolder?: SessionFolder | null;
@@ -13,9 +15,9 @@ export interface PictureRoots {
   home?: string;
 }
 
-export type PictureProblem = 'outside' | 'missing';
-export type ResolvedPicture = { ok: true; file: string } | { ok: false; problem: PictureProblem };
-export type OpenPicture = { ok: true; file: string; fd: number; size: number } | { ok: false; problem: PictureProblem };
+export type PathProblem = 'outside' | 'missing';
+export type ResolvedPath = { ok: true; file: string } | { ok: false; problem: PathProblem };
+export type OpenedPath = { ok: true; file: string; fd: number; size: number } | { ok: false; problem: PathProblem };
 
 const MAX_SRC = 4096;
 // Windows has no O_NOFOLLOW or O_NONBLOCK: 0 there, and the check after opening still applies.
@@ -75,7 +77,7 @@ const notThere = (e: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((e as N
  * Follows `rel` below an allowed folder one name at a time: nothing is looked up below a point that is outside, so what is there
  * never shows in the answer.
  */
-function walk(roots: readonly Root[], from: string, rel: string): ResolvedPicture {
+function walk(roots: readonly Root[], from: string, rel: string, folder = false): ResolvedPath {
   let real = from;
   for (const name of rel.split(path.sep).filter((s) => s !== '' && s !== '.')) {
     const next = path.join(real, name);
@@ -94,15 +96,16 @@ function walk(roots: readonly Root[], from: string, rel: string): ResolvedPictur
     if (!inside(roots, real)) return OUTSIDE;
   }
   try {
-    return fs.statSync(real).isFile() ? { ok: true, file: real } : MISSING;
+    const stat = fs.statSync(real);
+    return (folder ? stat.isDirectory() : stat.isFile()) ? { ok: true, file: real } : MISSING;
   } catch (e) {
     return notThere(e) ? MISSING : OUTSIDE;
   }
 }
 
-function resolveOne(src: string, roots: readonly Root[], hq: Root | null): ResolvedPicture {
+function resolveOne(src: string, roots: readonly Root[], hq: Root | null, folder = false): ResolvedPath {
   if (refusedSrc(src)) return OUTSIDE;
-  if (!path.isAbsolute(src)) return hq ? walk(roots, hq.real, path.normalize(src)) : OUTSIDE;
+  if (!path.isAbsolute(src)) return hq ? walk(roots, hq.real, path.normalize(src), folder) : OUTSIDE;
   const file = path.resolve(src);
   // The longest folder that holds it by its text, as registered or by its real path.
   let best: { root: Root; rel: string } | null = null;
@@ -112,10 +115,10 @@ function resolveOne(src: string, roots: readonly Root[], hq: Root | null): Resol
       if (rel !== null && (!best || rel.length < best.rel.length)) best = { root, rel };
     }
   }
-  return best ? walk(roots, best.root.real, best.rel) : OUTSIDE;
+  return best ? walk(roots, best.root.real, best.rel, folder) : OUTSIDE;
 }
 
-function rootsOf({ hqPath, repoPaths, sessionFolder, home = os.homedir() }: PictureRoots): { roots: Root[]; hq: Root | null } {
+function rootsOf({ hqPath, repoPaths, sessionFolder, home = os.homedir() }: AllowedRoots): { roots: Root[]; hq: Root | null } {
   const hq = rootOf(hqPath);
   // A repo folder that is the home folder, or holds it, is not a repo: it would open everything of the user's.
   const realHome = rootOf(home)?.real ?? path.resolve(home);
@@ -123,8 +126,18 @@ function rootsOf({ hqPath, repoPaths, sessionFolder, home = os.homedir() }: Pict
   return { hq, roots: [hq, ...repos, sessionFolderRoot(sessionFolder)].filter((r): r is Root => r !== null) };
 }
 
+/** The real folder a path names, by the same rules; `.` is the hq. The path is taken as written. Never throws. */
+export function resolveAllowedFolder(src: string, opts: AllowedRoots): ResolvedPath {
+  try {
+    const { roots, hq } = rootsOf(opts);
+    return resolveOne(src, roots, hq, true);
+  } catch {
+    return OUTSIDE;
+  }
+}
+
 /** The real file a reference names. A relative path is under the hq; it is tried as written, then percent-decoded. Never throws. */
-export function resolvePicture(src: string, opts: PictureRoots): ResolvedPicture {
+export function resolveAllowed(src: string, opts: AllowedRoots): ResolvedPath {
   try {
     if (typeof src !== 'string' || refusedSrc(src)) return OUTSIDE;
     const { roots, hq } = rootsOf(opts);
@@ -175,8 +188,8 @@ export function closeQuietly(fd: number): void {
  * Resolves and opens the file for reading; the caller reads from `fd` only and closes it. After opening, the file is looked up again
  * and must still be inside and the one that was opened, so a swap between check and open is refused. Never throws.
  */
-export function openPicture(src: string, opts: PictureRoots): OpenPicture {
-  const found = resolvePicture(src, opts);
+export function openAllowed(src: string, opts: AllowedRoots): OpenedPath {
+  const found = resolveAllowed(src, opts);
   if (!found.ok) return found;
   try {
     const opened = openSameFile(found.file, (real) => inside(rootsOf(opts).roots, real));

@@ -100,7 +100,8 @@ describe('the flag', () => {
   it('the app changes its start settings only behind the flag, before it is ready', () => {
     const index = source('index.ts');
     expect(index.match(/preparePagePreviews\(/g)).toHaveLength(1);
-    expect(index).toContain('if (resultPreviewEnabled(packaged) && resultPagesSupported(process.platform)) preparePagePreviews(');
+    expect(index).toContain('const resultPreview = resultPreviewEnabled(packaged);');
+    expect(index).toContain('if (resultPreview && resultPagesSupported(process.platform)) preparePagePreviews(');
     // Top level of the module: nothing of it runs after an await.
     expect(index.indexOf('preparePagePreviews({')).toBeLessThan(index.indexOf('async function main()'));
   });

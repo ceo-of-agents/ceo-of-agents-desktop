@@ -12,7 +12,7 @@ import type { PictureProblem, PictureView, ThreadEntry, ThreadId } from '../../s
 import type { PictureDrawer } from './draw';
 import { inspectPicture, type PictureType } from './inspect';
 import type { PictureItem, PictureRecord, PictureStore } from './picture-store';
-import { openPicture, resolvePicture, type PictureRoots } from './resolve';
+import { openAllowed, resolveAllowed, type AllowedRoots } from '../files/allowed-path';
 import type { SessionFolder } from './session-folder';
 
 /** The streamed text is parsed at most once in this time. */
@@ -201,7 +201,7 @@ export class AnswerPictures {
     return items.map((i) => {
       const gone = i.status === 'ready' && !(i.tile && this.d.store.has(i.tile) && i.original && this.d.store.has(i.original));
       // An outside path is not looked at: nothing says whether it exists.
-      const hasFile = i.status !== 'making' && i.problem !== 'outside' && resolvePicture(i.src, roots).ok;
+      const hasFile = i.status !== 'making' && i.problem !== 'outside' && resolveAllowed(i.src, roots).ok;
       const problem = gone ? 'copyGone' : i.problem;
       return {
         n: i.n, number: i.number, src: i.src, alt: i.alt, title: i.title, name: i.name, block: i.block,
@@ -239,7 +239,7 @@ export class AnswerPictures {
   revealTarget(threadId: ThreadId, entryId: string, n: number): string | null {
     const item = this.items(threadId, entryId).find((i) => i.n === n);
     if (!item) return null;
-    const found = resolvePicture(item.src, this.rootsNow(threadId));
+    const found = resolveAllowed(item.src, this.rootsNow(threadId));
     return found.ok ? found.file : null;
   }
 
@@ -279,12 +279,12 @@ export class AnswerPictures {
     return this.d.now ? this.d.now() : Date.now();
   }
 
-  private roots(sessionFolder: SessionFolder | null): PictureRoots {
+  private roots(sessionFolder: SessionFolder | null): AllowedRoots {
     return { hqPath: this.d.hqPath, repoPaths: this.d.repoPaths(), sessionFolder };
   }
 
   /** The roots of the chat's current turn; asking makes no chat. */
-  private rootsNow(threadId: ThreadId): PictureRoots {
+  private rootsNow(threadId: ThreadId): AllowedRoots {
     return this.roots(this.chats.get(threadId)?.turn.folder ?? null);
   }
 
@@ -421,7 +421,7 @@ export class AnswerPictures {
   private async read(turn: Turn, src: string): Promise<Copy> {
     let file: string | null = null;
     try {
-      const opened = openPicture(src, this.roots(turn.folder));
+      const opened = openAllowed(src, this.roots(turn.folder));
       if (!opened.ok) return { ok: false, problem: opened.problem, file: null };
       file = opened.file;
       let info: ReturnType<typeof inspectPicture>;

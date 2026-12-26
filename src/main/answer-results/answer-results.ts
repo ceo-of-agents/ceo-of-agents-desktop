@@ -1,0 +1,190 @@
+// The results of answers: the files an agent declares as finished (`coa:result/`, see shared/results.ts). Nothing is stored: each request
+// names an entry and a result's number, the entry's own text is read from the chat's log and the path comes from there. The window never
+// sends a path and never gets a full one. With the preview off nothing is read and every request is refused. No Electron.
+import fs from 'node:fs';
+import path from 'node:path';
+import { resultKey, resultKind, resultRefs, type ResultKind, type ResultRef } from '../../shared/results';
+import type { OrgId, ResultContent, ResultOpens, ResultState, ResultView, ThreadEntry, ThreadId } from '../../shared/types';
+import { openAllowed, resolveAllowed, resolveAllowedFolder, type AllowedRoots } from '../files/allowed-path';
+import type { PictureDrawer } from '../pictures/draw';
+import { readRepoPaths } from '../pictures/repo-paths';
+import { documentPictures, pictureUrl } from './document-pictures';
+import { describeDocument, lookAt, mayOpenOutside, versionOf, type Looked } from './inspect-result';
+import { watchFile, type WatchFolder, type WatchTimes } from './watch';
+
+export interface AnswerResultsDeps {
+  enabled: boolean;
+  hqPath: (orgId: OrgId) => string | null;
+  /** The entries of an open chat; null for an unknown or closed one. */
+  entries: (orgId: OrgId, threadId: ThreadId) => ThreadEntry[] | null;
+  drawer?: () => PictureDrawer;
+  openPath: (file: string) => Promise<string>;
+  showItemInFolder: (file: string) => void;
+  changed: (event: { orgId: OrgId; threadId: ThreadId; entryId: string; n: number; state: ResultState }) => void;
+  watch?: WatchFolder;
+  watchTimes?: WatchTimes;
+}
+
+/** Which result of which answer. */
+export interface ResultAddress {
+  orgId: OrgId;
+  threadId: ThreadId;
+  entryId: string;
+  n: number;
+}
+
+interface Found {
+  view: ResultView;
+  looked: Looked | null;
+  /** The real file, when there is one inside the allowed folders. */
+  file: string | null;
+}
+
+const nameOf = (src: string): string => resultKey(src).split(/[\\/]/).filter(Boolean).pop() ?? src;
+
+const NONE = (state: ResultState): ResultContent => ({ kind: 'none', state });
+
+export class AnswerResults {
+  private stopWatch: (() => void) | null = null;
+  private disposed = false;
+
+  constructor(private readonly d: AnswerResultsDeps) {}
+
+  async getResults(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<ResultView[]> {
+    const answer = this.answer(orgId, threadId, entryId);
+    if (!answer) return [];
+    return answer.refs.map((ref) => this.find(ref, answer.roots).view);
+  }
+
+  async readResult(at: ResultAddress): Promise<ResultContent> {
+    const one = this.one(at);
+    if (!one) return NONE('missing');
+    const found = this.find(one.ref, one.roots);
+    const { view, looked, file } = found;
+    if (looked?.state !== 'ok' || !file) return NONE(view.state);
+    if (view.kind === 'document' && looked.text !== undefined && looked.bytes) {
+      const pictures = await documentPictures(looked.text, path.dirname(file), one.roots, () => this.d.drawer?.() ?? null);
+      return { kind: 'document', text: looked.text, version: versionOf(looked.bytes), pictures };
+    }
+    if (view.kind === 'picture' && looked.picture) {
+      const { picture } = looked;
+      const dataUrl = await pictureUrl(picture, picture.svg ? (this.d.drawer?.() ?? null) : null);
+      if (!dataUrl) return NONE('unreadable');
+      return { kind: 'picture', dataUrl, width: Math.round(picture.width), height: Math.round(picture.height), version: versionOf(picture.bytes) };
+    }
+    if (view.kind === 'page' && looked.bytes) {
+      return { kind: 'page', fileName: view.fileName, size: looked.bytes.length, changedAt: view.changedAt, version: versionOf(looked.bytes) };
+    }
+    return NONE(view.state);
+  }
+
+  /** Hands the file to the system's default app, only for the types of `mayOpenOutside`, checked now. */
+  async openResultOutside(at: ResultAddress): Promise<boolean> {
+    const one = this.one(at);
+    if (!one) return false;
+    const open = openAllowed(one.ref.src, one.roots);
+    if (!open.ok) return false;
+    let allowed = false;
+    try {
+      allowed = mayOpenOutside(open);
+    } finally {
+      fs.closeSync(open.fd);
+    }
+    return allowed && (await this.d.openPath(open.file)) === '';
+  }
+
+  /** Shows the file in its folder, whatever its type, checked now. */
+  async revealResult(at: ResultAddress): Promise<boolean> {
+    const one = this.one(at);
+    const found = one && resolveAllowed(one.ref.src, one.roots);
+    if (!found?.ok) return false;
+    this.d.showItemInFolder(found.file);
+    return true;
+  }
+
+  /** Watches one result at a time: a new call ends the watch before it, also when it starts none. */
+  async watchResult(at: ResultAddress): Promise<boolean> {
+    this.unwatchResult();
+    const one = this.disposed ? null : this.one(at);
+    if (!one) return false;
+    const file = this.watchTarget(one.ref.src, one.roots);
+    if (!file) return false;
+    const { orgId, threadId, entryId, n } = at;
+    this.stopWatch = watchFile(file, () => this.d.changed({ orgId, threadId, entryId, n, state: this.find(one.ref, one.roots).view.state }), {
+      watch: this.d.watch,
+      times: this.d.watchTimes,
+    });
+    return true;
+  }
+
+  unwatchResult(): void {
+    this.stopWatch?.();
+    this.stopWatch = null;
+  }
+
+  /** The app is ending: no watch starts after this. */
+  dispose(): void {
+    this.disposed = true;
+    this.unwatchResult();
+  }
+
+  private answer(orgId: OrgId, threadId: ThreadId, entryId: string): { refs: ResultRef[]; roots: AllowedRoots } | null {
+    if (!this.d.enabled) return null;
+    try {
+      const entry = this.d.entries(orgId, threadId)?.find((e) => e.id === entryId);
+      if (entry?.kind !== 'assistant') return null;
+      const refs = resultRefs(entry.text);
+      const hqPath = refs.length > 0 ? this.d.hqPath(orgId) : null;
+      return hqPath ? { refs, roots: { hqPath, repoPaths: readRepoPaths(hqPath) } } : null;
+    } catch (e) {
+      console.error('could not read the results of an answer', e);
+      return null;
+    }
+  }
+
+  private one({ orgId, threadId, entryId, n }: ResultAddress): { ref: ResultRef; roots: AllowedRoots } | null {
+    const answer = this.answer(orgId, threadId, entryId);
+    const ref = answer?.refs.find((r) => r.n === n);
+    return answer && ref ? { ref, roots: answer.roots } : null;
+  }
+
+  private find(ref: ResultRef, roots: AllowedRoots): Found {
+    const problem = (state: ResultState): Found => {
+      const fileName = nameOf(ref.src);
+      return { view: { n: ref.n, title: ref.title || fileName, fileName, kind: resultKind(fileName), state, size: null, changedAt: null, opens: 'none' }, looked: null, file: null };
+    };
+    const open = openAllowed(ref.src, roots);
+    if (!open.ok) return problem(open.problem);
+    try {
+      const fileName = path.basename(open.file);
+      const kind: ResultKind = resultKind(fileName);
+      const changedAt = fs.fstatSync(open.fd).mtime.toISOString();
+      const looked = lookAt(open, kind);
+      const inPanel = looked.state === 'ok' && (kind === 'document' || kind === 'picture' || kind === 'page');
+      const opens: ResultOpens = inPanel ? 'panel' : mayOpenOutside(open) ? 'app' : 'folder';
+      const about = looked.state === 'ok' && looked.text !== undefined ? describeDocument(looked.text) : {};
+      return {
+        view: { n: ref.n, title: ref.title || about.heading || fileName, fileName, kind, state: looked.state, size: open.size, changedAt, opens, ...(about.excerpt ? { excerpt: about.excerpt } : {}) },
+        looked,
+        file: open.file,
+      };
+    } catch (e) {
+      console.error('could not read a result', e);
+      return problem('unreadable');
+    } finally {
+      fs.closeSync(open.fd);
+    }
+  }
+
+  /** The path to watch: the real file, or where a missing one would appear (its folder has to be there, inside the allowed ones). */
+  private watchTarget(src: string, roots: AllowedRoots): string | null {
+    const found = resolveAllowed(src, roots);
+    if (found.ok) return found.file;
+    if (found.problem !== 'missing') return null;
+    for (const form of new Set([src, resultKey(src)])) {
+      const folder = resolveAllowedFolder(path.dirname(form), roots);
+      if (folder.ok) return path.join(folder.file, path.basename(form));
+    }
+    return null;
+  }
+}

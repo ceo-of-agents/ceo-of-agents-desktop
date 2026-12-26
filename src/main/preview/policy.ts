@@ -1,5 +1,5 @@
 // The fixed rules of an isolated page: its scheme, what may be asked for, the headers of every answer. Pure: no Electron.
-import { refusedSrc } from '../pictures/resolve';
+import { refusedSrc } from '../files/allowed-path';
 
 export const PAGE_SCHEME = 'coa-preview';
 
