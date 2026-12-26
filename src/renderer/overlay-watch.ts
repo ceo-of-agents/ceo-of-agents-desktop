@@ -46,7 +46,14 @@ function overlaps(el: Element, place: DOMRect): boolean {
   return r.left < place.right && r.right > place.left && r.top < place.bottom && r.bottom > place.top && drawn(el);
 }
 
-export function isCovered(slot: Element, dragging = false): boolean {
+/** A dialog, a menu or a popover is open somewhere in the window, whatever its place. */
+export function somethingOpen(): boolean {
+  for (const el of document.querySelectorAll(`${MODAL}, ${FLOATING}`)) if (!el.matches('[role="tooltip"], .tooltip, .ds-toast-stack > *') && drawn(el)) return true;
+  return false;
+}
+
+/** `own`: what belongs to the place although it lies beside it in the tree (the side area's resize handle, over its edge). */
+export function isCovered(slot: Element, dragging = false, own?: string): boolean {
   if (dragging || !slot.isConnected) return true;
   // The slot itself is not on show: the area hidden, the other tab, or still moving.
   if (slot.closest('[hidden], [inert], .ds-app-shell__side[data-glide]')) return true;
@@ -79,7 +86,7 @@ export function isCovered(slot: Element, dragging = false): boolean {
         const y = place.top + 1 + ((place.height - 2) * r) / (ROWS - 1);
         for (const el of document.elementsFromPoint(x, y)) {
           if (slot.contains(el)) break;
-          if (!el.contains(slot)) return true;
+          if (!el.contains(slot) && !(own && (el.closest(own) || el.querySelector(own)))) return true;
         }
       }
     }

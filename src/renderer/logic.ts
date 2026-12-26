@@ -434,6 +434,13 @@ function patchThread(s: AppState, orgId: OrgId, threadId: ThreadId, fn: (t: Thre
   return { ...s, threads: { ...s.threads, [key]: fn(s.threads[key] ?? stubThread(orgId, threadId)) } };
 }
 
+/** The turn in flight takes note of an entry that arrives: entries loaded from the log are never part of it. */
+function turnWith(old: ThreadInfo, entry: ThreadEntry): Pick<ThreadInfo, 'turn'> {
+  if (!old.busy || !old.turn) return {};
+  if (entry.kind === 'assistant') return { turn: { ...old.turn, entryIds: [...old.turn.entryIds, entry.id] } };
+  return entry.kind === 'error' || entry.kind === 'system' ? { turn: { ...old.turn, failed: true } } : {};
+}
+
 export function reducer(s: AppState, a: Action): AppState {
   switch (a.type) {
     case 'orgs':
@@ -468,13 +475,14 @@ export function reducer(s: AppState, a: Action): AppState {
     case 'thread-entry':
       return patchThread(s, a.orgId, a.threadId, (old) => {
         if (old.entries.some((e) => e.id === a.entry.id)) return old;
-        return { ...old, entries: [...old.entries, a.entry], streaming: a.entry.kind === 'assistant' ? '' : old.streaming };
+        return { ...old, entries: [...old.entries, a.entry], streaming: a.entry.kind === 'assistant' ? '' : old.streaming, ...turnWith(old, a.entry) };
       });
     case 'thread-delta':
       return patchThread(s, a.orgId, a.threadId, (old) => ({ ...old, streaming: old.streaming + a.text }));
     case 'thread-state':
       return patchThread(s, a.state.orgId, a.state.threadId, (old) => ({
         ...old,
+        ...(!old.busy && a.state.busy ? { turn: { entryIds: [], failed: false } } : {}),
         busy: a.state.busy,
         handoffsWaiting: a.state.handoffsWaiting,
         handoffTabs: a.state.handoffTabs,

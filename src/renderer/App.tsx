@@ -1134,6 +1134,9 @@ export function App() {
           headSlot={headSlot}
           rightPanelOpen={!panelHidden}
           resultShown={resultOpen}
+          covered={
+            settingsOpen || skillsOpen || createOpen || !!rolePanel || focusOrg !== null || !!decisionView?.open || !!dispatchView || !!lookTarget || !!closeAsk || !!confirmClose || !!scheduledPlans.form || activeOrgId !== orgId
+          }
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
           closed={!!view?.closed}

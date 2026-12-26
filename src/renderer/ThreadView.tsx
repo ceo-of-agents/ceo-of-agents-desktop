@@ -48,7 +48,10 @@ import { AnswerPictures, PictureChatContext, PictureViewer, type PictureChat, ty
 import { AnswerResults, ResultChatContext, type ResultChat } from './AnswerResults';
 import { refreshChatResults } from './result-store';
 import { useResultPanel } from './result-panel';
-import { hideOpenPicture } from '../shared/pictures';
+import { autoOpenResult, isComposing, watchComposing, type AutoOpenPick } from './result-auto-run';
+import type { AutoOpenPlace } from './result-auto';
+import { isCovered, somethingOpen } from './overlay-watch';
+import { hideOpenPicture, pictureKey } from '../shared/pictures';
 import { MAX_IMAGES, imageProblemText, type ImageProblem } from '../shared/images';
 import { MAX_FILES, fileProblemText, screenFiles } from '../shared/attachments';
 import { draftBytes, draftFiles, readAttachment, splitFiles, type DraftFile } from './composer-files';
@@ -76,7 +79,7 @@ import { useChaptersInfo } from './useChapters';
 import { Timeline } from './Timeline';
 import { jumpToRow } from './jump-scroll';
 import { useReadingPosition, useVirtualReading } from './reading-position';
-import { READING_OFFSET, topicInView } from './timeline-logic';
+import { READING_OFFSET, timelineMode, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
 import { useTimelineShortcut } from './timeline-shortcut';
 import { plainLines, stripMarkdown } from './markdown-safety';
@@ -805,6 +808,8 @@ interface Props {
   results?: { pages: boolean } | null;
   /** A result or a picture is shown beside the chat now: the timeline docks only where it keeps its room. */
   resultShown?: boolean;
+  /** Something of the app's is over this chat (another view, a dialog): no result opens by itself. */
+  covered?: boolean;
 }
 
 function storage(): Storage | null {
@@ -1449,11 +1454,61 @@ export function ThreadView(p: Props) {
         : null,
     [resultsOn, resultPages, p.orgId, p.threadId, p.cosName, canWrite],
   );
-  // A turn ended: the files of the results on screen may have changed.
+  // What opening a result by itself looks at, as it is when asked.
+  const place = (): AutoOpenPlace => {
+    const side = document.querySelector('.ds-app-shell__side');
+    const focused = document.activeElement;
+    const input = inputRef.current;
+    // A docked timeline that the wider side area would push over the chat.
+    const timelineOver = p.isCos && timeline.open && (timeline.mode !== 'docked' || timelineMode(window.innerWidth, true, true) !== 'docked');
+    return {
+      windowWidth: window.innerWidth,
+      windowActive: document.hasFocus() && document.visibilityState !== 'hidden',
+      chatAtEnd: stick.state().pinned,
+      resultOpen: !!p.resultShown,
+      panelHidden: !p.rightPanelOpen,
+      pointerInPanel: !!side?.matches(':hover'),
+      focus: !focused || focused === document.body ? 'body' : focused === input ? 'composer' : 'elsewhere',
+      composing: isComposing(),
+      composerEmpty: !draftText.get(draftKey) && !input?.value && imgsRef.current.length === 0 && flsRef.current.length === 0 && !draftContext.get(draftKey) && !p.reply,
+      covered: !!p.covered || !canWrite || timelineOver || confirmWithdraw || confirmAuto > 0 || somethingOpen() || !side || isCovered(side, false, '.ds-resize-handle'),
+    };
+  };
+  const openByItself = (pick: AutoOpenPick) => {
+    const author = stripMarkdown(pick.entry.author || speaker);
+    const at = { orgId: p.orgId, threadId: p.threadId, entryId: pick.entry.id };
+    // As a press, by pointer: the focus stays where it is, and closing goes back to the card or the tile.
+    const how = { fromKeyboard: false, origin: null };
+    if (pick.kind === 'picture') sidePanel.openPicture?.({ at, key: pictureKey(pick.view) }, { ...how, author });
+    else sidePanel.open({ ...at, n: pick.view.n }, { ...how, about: { view: pick.view, src: pick.src, author } });
+  };
+  const autoOpen = useRef({ place, open: openByItself });
+  autoOpen.current = { place, open: openByItself };
+  const dropAutoOpen = useRef<() => void>(() => undefined);
+  useEffect(() => () => dropAutoOpen.current(), []);
+  useEffect(() => (resultsOn ? watchComposing() : undefined), [resultsOn]);
+  // A turn ended: the files of the results on screen may have changed, and its one result may open by itself.
   const wasBusy = useRef(!!thread?.busy);
+  const turn = thread?.turn;
   useEffect(() => {
-    if (resultsOn && wasBusy.current && !thread?.busy) refreshChatResults(p.orgId, p.threadId);
+    const ended = wasBusy.current && !thread?.busy;
     wasBusy.current = !!thread?.busy;
+    if (thread?.busy) dropAutoOpen.current();
+    if (!resultsOn || !ended) return;
+    if (turn) {
+      const ids = new Set(turn.entryIds);
+      dropAutoOpen.current = autoOpenResult({
+        orgId: p.orgId,
+        threadId: p.threadId,
+        pages: resultPages,
+        entries: entries.filter((e) => ids.has(e.id)),
+        failed: turn.failed,
+        place: () => autoOpen.current.place(),
+        open: (pick) => autoOpen.current.open(pick),
+      });
+    }
+    refreshChatResults(p.orgId, p.threadId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the end of a turn
   }, [resultsOn, thread?.busy, p.orgId, p.threadId]);
 
   const fillDraft = (text: string) => {

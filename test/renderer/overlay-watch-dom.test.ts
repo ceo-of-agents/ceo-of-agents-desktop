@@ -71,6 +71,14 @@ describe('what covers the page', () => {
     expect(isCovered(slot)).toBe(true);
   });
 
+  it('not what belongs to the place, such as the resize handle over its edge', () => {
+    const wrap = add(app, '<div><div class="ds-resize-handle"><div></div></div></div>');
+    const handle = wrap.firstElementChild!;
+    (document as unknown as { elementsFromPoint: unknown }).elementsFromPoint = () => [handle.firstElementChild, wrap, handle, slot];
+    expect(isCovered(slot)).toBe(true);
+    expect(isCovered(slot, false, '.ds-resize-handle')).toBe(false);
+  });
+
   it('a slot that is not on show, moving, empty, or a drag', () => {
     const aside = slot.closest('aside')!;
     aside.hidden = true;
