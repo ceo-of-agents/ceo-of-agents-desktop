@@ -1,4 +1,4 @@
-// The time of one task, changed in the app: nothing else of it is. The kind (repeating or once) never changes. When the
+// The time of one task, changed in the app where nothing else of it can be, which it says. The kind (repeating or once) never changes. When the
 // time is not one of the form's shapes, the fields start empty and what is written on Claude is shown.
 import { useId, useRef, useState } from 'react';
 import { Button, Dialog, LinkButton } from '@ceo-of-agents/design-system';
@@ -15,6 +15,8 @@ export interface TimeTarget {
   cron?: string;
   once?: string;
   form: ScheduleForm | null;
+  /** Why nothing else of the task can be changed here. */
+  why: 'changed' | 'notComparable' | 'text';
 }
 
 /** A time that is not one of the form's shapes starts the fields empty. */
@@ -98,7 +100,7 @@ export function ScheduledTimeDialog({ target, onSave, onClose, onOpenClaude }: P
         {!target.form && written !== undefined && <p className="scheduled-line scheduled-text">{t('scheduled.diff.expression', { expression: written })}</p>}
         <ScheduleFields values={values} errors={errors} onChange={set} kinds={target.cron === undefined ? undefined : REPEATING} own={target.form} />
         <p className="scheduled-line">
-          {t('scheduled.form.restOnClaude')}{' '}
+          {t(`scheduled.edit.onlyTime.${target.why}`)}{' '}
           <LinkButton aria-label={`${t('scheduled.openOnClaude')}, ${t('scheduled.opensBrowser')}`} onClick={onOpenClaude}>
             {t('scheduled.openOnClaude')}
           </LinkButton>

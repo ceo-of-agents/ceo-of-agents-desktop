@@ -2,7 +2,7 @@
 // tool's own result, never the model's words. Same hardening as `chapters/run.ts`: a fresh temporary folder outside every hq,
 // no settings from any scope, nothing saved, CLAUDE.md files and auto memory off, the prompt on stdin.
 // Three barriers keep it to that one call:
-// 0. For `create`, `update` and `run`, a PreToolUse hook (`hook.ts`), which runs before any permission check: the asked call once, nothing
+// 0. For `create`, `update` (an edit is one) and `run`, a PreToolUse hook (`hook.ts`), which runs before any permission check: the asked call once, nothing
 //    else. It marks that it let the call through, and the gate below refuses without the mark.
 // 1. The permission gate. Permission mode `default`, no allow rule, `permissions.ask` for the tool, and the app's own permission
 //    server answering with a policy that allows the asked call once and denies everything else.
@@ -28,11 +28,12 @@ import { makeTempFolder, removeTempFolder } from '../system/temp-folders';
 import { isUpdateBody } from './act';
 import { callHash, isAskedCall, callInput, type HookCall, type ScheduledCall } from './call';
 import { isTaskId, statusOf } from './parse';
+import { isEditBody } from './edit-body';
 import { isCreateBody } from './plan';
 
 export const SCHEDULED_DEFAULT_MODEL = 'haiku';
 export const SCHEDULED_TIMEOUT_MS = 90_000;
-/** A `create` writes the whole instructions out: a model that copies them exactly, and more time for it. */
+/** A `create` or an edit writes the whole instructions out: a model that copies them exactly, and more time for it. */
 export const SCHEDULED_CREATE_MODEL = 'sonnet';
 export const CREATE_TIMEOUT_MS = 120_000;
 /** The statuses of a request turned down as it is: nothing was made. Any other error leaves it unknown. */
@@ -206,12 +207,13 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
     } else if (!isTaskId(call.id)) return never('other');
     if (call.action === 'list_runs' && call.cursor !== undefined && !isCursor(call.cursor)) return never('other');
     if (call.action === 'update' && !isUpdateBody(call.body)) return never('other');
+    if (call.action === 'edit' && !isEditBody(call.body, call.version, call.scope)) return never('other');
     const base = real(o.tmpRoot ?? os.tmpdir());
     if (o.hqPaths.some((h) => inside(base, real(h)))) return never('unsafeFolder');
     const cwd = (tmp = makeTempFolder(base, 'scheduled'));
     const hook: Hook | undefined =
-      call.action === 'update' || call.action === 'run' || call.action === 'create'
-        ? { nodePath: o.nodePath, script: o.hookScript ?? path.join(path.dirname(o.serverScript), HOOK_FILE), call: call.action === 'create' ? { action: 'create', hash: callHash(callInput(call))! } : call, marker: path.join(cwd, 'asked-call') }
+      call.action === 'update' || call.action === 'run' || call.action === 'create' || call.action === 'edit'
+        ? { nodePath: o.nodePath, script: o.hookScript ?? path.join(path.dirname(o.serverScript), HOOK_FILE), call: call.action === 'create' || call.action === 'edit' ? { action: call.action, hash: callHash(callInput(call))! } : call, marker: path.join(cwd, 'asked-call') }
         : undefined;
     const mcpConfig = o.broker.register(key, {
       serverScript: o.serverScript,
@@ -308,7 +310,7 @@ export async function runScheduledCall(o: RunOptions, call: ScheduledCall): Prom
         }
       };
 
-      const timer = setTimeout(() => fail('timeout'), o.timeoutMs ?? (call.action === 'create' ? CREATE_TIMEOUT_MS : SCHEDULED_TIMEOUT_MS));
+      const timer = setTimeout(() => fail('timeout'), o.timeoutMs ?? (call.action === 'create' || call.action === 'edit' ? CREATE_TIMEOUT_MS : SCHEDULED_TIMEOUT_MS));
       try {
         child = o.spawn(o.claudePath, scheduledArgs(o.model, mcpConfig, hook), spawnOpts);
       } catch {

@@ -278,6 +278,10 @@ export function useScheduledActions({ orgId, alive, refresh, say, onChanged, onD
     /** What Claude did beside what was asked; stays until closed, or until the task is acted on again. */
     alarms,
     dismissAlarm: (id: string) => setAlarm(store, orgId, id, null),
+    /** What Claude did beside a change sent from elsewhere. */
+    raise: (id: string, name: string, reason: ScheduledAlarm) => setAlarm(store, orgId, id, { name, reason }),
+    /** An action that did not happen, said on the task. */
+    fail: (id: string, name: string, reason: ScheduledActionError) => failed(id, name, reason),
     /** "Check now" reads everything again: what was said of earlier actions is out of date. */
     clear: () => setNotices({}),
     forget: (id: string) => note(id, null),

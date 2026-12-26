@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { line } from '../../shared/remote-trigger';
 import type { ScheduledDetail, ScheduledTask, ScheduledTaskSummary } from '../../shared/scheduled';
-import { cronOf, formOf, onceAt, zoneOf, type ScheduleForm, type Zone } from '../../shared/scheduled-form';
-import { CREATE_LEAD_MS, planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgVisibility, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
+import { cronOf, formOf, onceAt, zoneOf, type Zone, normal } from '../../shared/scheduled-form';
+export { normal };
+import { CREATE_LEAD_MS, placeRecorded, planInputOf, readsOthers, writesShared, type ScheduledConnectorChoice, type ScheduledCreateError, type ScheduledCreateResult, type ScheduledLateCreation, type ScheduledOrgVisibility, type ScheduledPlanBlock, type ScheduledPlanCard, type ScheduledPlanInput, type ScheduledPlanResult } from '../../shared/scheduled-plan';
 import { byClaude } from '../../shared/scheduled-rules';
 import { parseCron, planned } from '../../shared/scheduled-when';
 import { COS_ROLE } from '../../shared/skills';
@@ -38,11 +39,10 @@ const LISTED_READS = 2;
 type Stated = { never: string; ifUnsure: string; reads?: string; updates?: string; knows?: 'org' };
 
 function statedOf(scope: PlanScope, { reads, updates }: Pick<ScheduledPlanInput, 'reads' | 'updates'> = {}): Stated {
-  const said = (v: string | undefined) => (v === '' ? 'none' : v);
   return {
     ...statedDefaults(scope),
-    ...(reads === undefined ? {} : { reads: said(reads) }),
-    ...(updates === undefined ? {} : { updates: said(updates) }),
+    ...(reads === undefined ? {} : { reads: placeRecorded(reads) }),
+    ...(updates === undefined ? {} : { updates: placeRecorded(updates) }),
     ...(scope.repository === null ? {} : { knows: 'org' as const }),
   };
 }
@@ -76,7 +76,7 @@ export interface CreateHost {
   orgChosen(orgId: string, name: string, mark: string, visibility: ScheduledOrgVisibility): boolean;
   switchOff(orgId: string, id: string): Promise<RunResult>;
   /** Takes a task read back into the org. False when it cannot be written. */
-  record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: Stated }): boolean;
+  record(orgId: string, input: { owner: string; task: ScheduledTask; account: ClaudeAccount; mark: string; stated: Stated; onlyMe?: boolean }): boolean;
 }
 
 export interface Plan {
@@ -98,22 +98,19 @@ export interface Plan {
 
 export type Plans = Map<string, Plan>;
 
-const emailOf = (account: ClaudeAccount): string | null => (account.signedOut ? null : account.email);
-const markOf = (email: string): string => fingerprint(email.toLowerCase());
-const subjectOf = (body: CreateBody, scope: PlanScope, account: string, role?: RoleFiles): TrialSubject => ({ instructions: body.job_config.ccr.events[0].data.message.content, scope, account, ...(role ? { role } : {}) });
-const isOwner = (org: ScheduledOrg, owner: string): boolean => owner === COS_ROLE || org.departments.some((d) => d.id === owner);
+export const emailOf = (account: ClaudeAccount): string | null => (account.signedOut ? null : account.email);
+export const markOf = (email: string): string => fingerprint(email.toLowerCase());
+export const subjectOf = (body: CreateBody, scope: PlanScope, account: string, role?: RoleFiles): TrialSubject => ({ instructions: body.job_config.ccr.events[0].data.message.content, scope, account, ...(role ? { role } : {}) });
+export const isOwner = (org: ScheduledOrg, owner: string): boolean => owner === COS_ROLE || org.departments.some((d) => d.id === owner);
 
-function ownerName(org: ScheduledOrg, owner: string): string {
+export function ownerName(org: ScheduledOrg, owner: string): string {
   const department = org.departments.find((d) => d.id === owner);
   const name = department ? department.displayName || department.agent : org.cosName || owner;
   return line(name, 100).text;
 }
 
-/** The form as its expression says it: the last run of a window is the last step in it. */
-const normal = (form: ScheduleForm): ScheduleForm => (form.kind === 'hours' ? { ...form, to: form.from + Math.floor((form.to - form.from) / form.every) * form.every } : form);
-
 /** Why the first run of this time is too close, or null. With a `guessed` zone, under either reading. */
-function tooClose(time: { cron?: string; once?: string }, zone: Zone | undefined, guessed: boolean, now: Date): 'past' | 'tooSoon' | null {
+export function tooClose(time: { cron?: string; once?: string }, zone: Zone | undefined, guessed: boolean, now: Date): 'past' | 'tooSoon' | null {
   const soon = now.getTime() + CREATE_LEAD_MS;
   if (time.once !== undefined) {
     const at = Date.parse(time.once);
@@ -163,7 +160,7 @@ const BLOCK_OF = { forbidden: 'connectorForbidden', unclear: 'connectorUnclear',
  * What a task of this input would be given by what is known now; null when it names a connector nothing knows. With
  * anything in `blocked` the scope is only for showing what was picked: it is never sent.
  */
-function scopeFor(h: CreateHost, orgId: string, input: ScheduledPlanInput, repository: string | null): { scope: PlanScope; picked: ScheduledConnectorChoice[]; blocked: ScheduledPlanBlock[] } | null {
+export function scopeFor(h: Pick<CreateHost, 'connectors'>, orgId: string, input: Pick<ScheduledPlanInput, 'owner' | 'connectors'>, repository: string | null): { scope: PlanScope; picked: ScheduledConnectorChoice[]; blocked: ScheduledPlanBlock[] } | null {
   const ids = input.connectors ?? [];
   if (ids.length === 0) return { scope: { ...NO_SCOPE, repository }, picked: [], blocked: [] };
   const { catalogue, facts, complete } = h.connectors(orgId, input.owner);
@@ -309,7 +306,7 @@ export async function planTask(h: CreateHost, plans: Plans, orgId: string, raw: 
 }
 
 /** The task as it is after a change: read again while it cannot be. `changed`: the account is not the same any more. */
-async function readBack(h: CreateHost, orgId: string, id: string, account: ClaudeAccount): Promise<ScheduledDetail | 'changed'> {
+export async function readBack(h: Pick<CreateHost, 'read' | 'stillSame' | 'wait'>, orgId: string, id: string, account: ClaudeAccount): Promise<ScheduledDetail | 'changed'> {
   for (let i = 1; ; i++) {
     const read = await h.read(orgId, id);
     if (!(await h.stillSame(account))) return 'changed';
@@ -391,7 +388,7 @@ export async function createTask(h: CreateHost, plans: Plans, orgId: string, pla
   if (read === 'changed') return fail('unconfirmed');
   const { task } = read;
   if (task && asExpected(task, want, attempt)) {
-    const saved = h.record(orgId, { owner, task, account, mark: attempt.account, stated: statedOf(scope, input) });
+    const saved = h.record(orgId, { owner, task, account, mark: attempt.account, stated: statedOf(scope, input), onlyMe: input.onlyMe });
     plans.delete(planId);
     putCreation(file, planId, saved ? undefined : { ...attempt, taskId: id, verified: true });
     const firstRun = task.once ?? task.nextRun;

@@ -19,7 +19,7 @@ process.stdin.on('end', () => {
     if (tool_name === 'ToolSearch' || tool_name === PERMISSION_TOOL) return;
     const [call, marker] = process.argv.slice(2);
     const asked = tool_name === REMOTE_TRIGGER ? (JSON.parse(call) as HookCall) : null;
-    if (asked && (asked.action === 'create' ? callHash(tool_input) === asked.hash : isAskedCall(tool_input, asked))) {
+    if (asked && ('hash' in asked ? callHash(tool_input) === asked.hash : isAskedCall(tool_input, asked))) {
       // Fails when the call was let through before.
       fs.writeFileSync(marker, '', { flag: 'wx' });
       return;

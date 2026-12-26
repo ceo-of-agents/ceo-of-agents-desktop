@@ -15,6 +15,7 @@ import { isEnvironment, isModel, parseTask } from './parse';
 import { reportRequest } from './report-request';
 import type { RoleFiles } from './role-files';
 import { fingerprint, isObj, MAX_BLOCKED_TOOLS } from './store';
+import type { EditFacts } from './actions-store';
 
 export type { ConnectorRef };
 
@@ -166,20 +167,45 @@ const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && 
 
 const lower = (list: string[]): string[] => list.map((x) => x.toLowerCase());
 
+/** The same items, or both not said. */
+const sameSaid = (a: string[] | undefined, b: string[] | undefined): boolean => (a === undefined || b === undefined ? a === b : sameSet(a, b));
+
 /**
  * Whether a task read is the one asked for. A fact it does not give is not the one asked for; with a `guessed` zone the next
  * run must be there, as it is what shows the expression was written for the right one. No `sources` at all is read as none.
  */
 export function asExpected(task: ScheduledTask, want: Expected, { zone, guessed }: { zone?: Zone; guessed?: boolean }): boolean {
-  if (task.name === undefined || fingerprint(task.name) !== want.nameHash || task.instructionsHash !== want.instructionsHash) return false;
   if (task.enabled !== true || (guessed && want.cron !== undefined && task.nextRun === undefined)) return false;
-  if (!atTime(task, want, zone)) return false;
   // '' stands for what could not be read, on either side: it is never what was asked.
   if (want.connectors.includes('') || want.repositories.includes('')) return false;
-  if (!task.connectors || !sameSet(task.connectors, want.connectors) || !sameSet(lower(task.repositories ?? []), lower(want.repositories))) return false;
+  if (!task.connectors || !task.blockedTools) return false;
   // The same names with another address or uuid are other connectors.
-  if (want.connectors.length > 0 && (task.connectorsHash === undefined || task.connectorsHash !== want.connectorsHash)) return false;
-  return lockHeld(task.blockedTools, want.blockedTools);
+  if (want.connectors.length > 0 && task.connectorsHash === undefined) return false;
+  return holds(task, want.connectors.length > 0 ? want : { ...want, connectorsHash: task.connectorsHash }, zone);
+}
+
+/** The facts of a task, but for whether it is on. What `want` does not say, the task does not say either. */
+function holds(task: ScheduledTask, want: EditFacts, zone: Zone | undefined): boolean {
+  if (fingerprint(task.name ?? '') !== want.nameHash || task.instructionsHash !== want.instructionsHash) return false;
+  if (!atTime(task, want, zone)) return false;
+  if (!sameSaid(task.connectors, want.connectors) || !sameSet(lower(task.repositories ?? []), lower(want.repositories ?? []))) return false;
+  if (task.connectorsHash !== want.connectorsHash) return false;
+  return want.blockedTools === undefined ? task.blockedTools === undefined : lockHeld(task.blockedTools, want.blockedTools);
+}
+
+/** Whether a task read after a change is as asked, on or off as `on` says. */
+export const asEdited = (task: ScheduledTask, want: EditFacts, on: boolean, zone: Zone | undefined): boolean => task.enabled === on && holds(task, want, zone);
+
+/** What the app's rules at the end of instructions say a task reads and updates; nothing for a line that is not there. */
+export function placesIn(instructions: string): { reads?: string; updates?: string } {
+  const text = instructions.replace(/\r\n?/g, '\n');
+  const lines = text.slice(text.lastIndexOf(RULES_MARK) + RULES_MARK.length).split('\n');
+  const of = (key: 'scheduled.text.reads' | 'scheduled.text.updates', hole: 'reads' | 'updates'): string | undefined => {
+    const pattern = new RegExp(`^${literal(t(key, { [hole]: '\0' })).split('\0').join('(.*)')}$`);
+    return lines.map((l) => pattern.exec(l)?.[1]).find((v) => v !== undefined);
+  };
+  const [reads, updates] = [of('scheduled.text.reads', 'reads'), of('scheduled.text.updates', 'updates')];
+  return { ...(reads === undefined ? {} : { reads }), ...(updates === undefined ? {} : { updates }) };
 }
 
 /** What the record states, and the instructions say, of every task created. */

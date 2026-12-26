@@ -61,6 +61,9 @@ function timesOf(form: Exclude<ScheduleForm, { kind: 'once' }>): number[] {
   return out;
 }
 
+/** The form as its expression says it: the last run of a window is the last step in it. */
+export const normal = (form: ScheduleForm): ScheduleForm => (form.kind === 'hours' ? { ...form, to: form.from + Math.floor((form.to - form.from) / form.every) * form.every } : form);
+
 export const runsPerDay = (form: ScheduleForm): number => (form.kind === 'once' ? 1 : timesOf(form).length);
 
 /** The next local day with that clock time for which `on` holds. */

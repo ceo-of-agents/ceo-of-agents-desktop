@@ -151,7 +151,7 @@ export interface Group {
 const city = (): string => (localTimeZone().split('/').pop() ?? '').replace(/_/g, ' ');
 
 /** Never absent: what is approved says its schedule, as written when the words cannot say it or carry no time. */
-function whenRow(task: ScheduledTaskView['task'], now: Date, locale: string): Row {
+export function whenRow(task: Pick<ScheduledTaskView['task'], 'cron' | 'once' | 'nextRun' | 'time' | 'owner' | 'id' | 'readAt'>, now: Date, locale: string): Row {
   const row = { id: 'when', label: t('scheduled.plan.when') };
   const late = t('scheduled.plan.late');
   const words = wordsOf(task, now, locale);
@@ -224,7 +224,9 @@ interface PlanRows {
  * The rows of a task that is not created yet, all from the card main made: what is set on Claude, then what it is asked to
  * do. The row `text` is shown whole, line breaks kept.
  */
-export function planGroups(card: ScheduledPlanCard, now: Date, locale: string = intlLocale(), { owner = '', onChangeKnows }: PlanRows = {}): Group[] {
+export type PlanSource = Pick<ScheduledPlanCard, 'scope' | 'stated' | 'account' | 'task' | 'like'> & { input: Pick<ScheduledPlanCard['input'], 'owner' | 'what' | 'reads' | 'updates'> };
+
+export function planGroups(card: PlanSource, now: Date, locale: string = intlLocale(), { owner = '', onChangeKnows }: PlanRows = {}): Group[] {
   const { input, scope, stated, account } = card;
   const task = { ...card.task, owner: input.owner, readAt: now.toISOString() };
   const org = scope.knows === 'org';

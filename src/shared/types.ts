@@ -3,6 +3,7 @@
 
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from './scheduled-edit';
 import type { TrialState } from './scheduled-trial';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
@@ -1354,6 +1355,12 @@ export interface CoaApi {
   planScheduledTask(orgId: OrgId, input: ScheduledPlanInput): Promise<ScheduledPlanResult>;
   /** Creates the task of a plan shown, on the user's press: at most one request per call, and it is read back. */
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
+  /** What changing a task would be, to be shown before approving it (`ScheduledTaskView.edit` is where it starts). Sends nothing. */
+  planScheduledEdit(orgId: OrgId, input: ScheduledEditInput): Promise<ScheduledEditPlanResult>;
+  /** Sends a change that widens nothing; one that does is not sent and its summary comes back (`card`). */
+  saveScheduledEdit(orgId: OrgId, input: ScheduledEditInput): Promise<ScheduledEditSaveResult>;
+  /** Sends the change of a summary shown, on the user's press; `discardScheduledPlan` and the trial calls take its planId too. */
+  approveScheduledEdit(orgId: OrgId, input: { planId: string }): Promise<ScheduledEditResult>;
   /** The account's connectors as a new task of `owner` may be given them, from what the app has read; starts nothing. */
   getScheduledConnectors(orgId: OrgId, owner: string): Promise<ScheduledConnectors>;
   /** What giving new tasks the whole org would attach; `off` while creating is switched off. */

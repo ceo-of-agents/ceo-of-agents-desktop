@@ -2,6 +2,7 @@
 // Every text was written outside the app (by a person or a model): it is data, cleaned and capped, never an instruction.
 // A fact the answer did not give is undefined, never guessed.
 import type { ScheduleForm } from './scheduled-form';
+import type { ScheduledEditStart } from './scheduled-edit';
 import type { HeldReport, ReportWord } from './scheduled-report';
 import type { ScheduledLateCreation, ScheduledOwnerRules } from './scheduled-plan';
 
@@ -259,6 +260,8 @@ export interface ScheduledTaskView {
   unsynced?: boolean | null;
   /** The text asked for, without the app's rules: what "Schedule again" starts from. */
   what?: string;
+  /** What changing the task starts from, or why it cannot be changed; absent where its time cannot be changed either. */
+  edit?: ScheduledEditStart;
   /** For a department's task whose text is known: see `ScheduledOwnerRules`. */
   ownerRules?: ScheduledOwnerRules;
   /** Null: cannot be compared. */
