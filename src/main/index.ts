@@ -60,11 +60,11 @@ app.on('will-quit', () => {
   ledger.killAllSync('SIGTERM');
 });
 
+// `app.isPackaged` alone can be false in the shipped Mac app (system/app-update.ts).
+const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
+const resultPreview = resultPreviewEnabled(packaged);
 // Isolated result pages (off for now): their scheme and app-wide network settings can only be set before the app is ready.
-{
-  const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
-  if (resultPreviewEnabled(packaged) && resultPagesSupported(process.platform)) preparePagePreviews({ commandLine: app.commandLine, protocol, packaged });
-}
+if (resultPreview && resultPagesSupported(process.platform)) preparePagePreviews({ commandLine: app.commandLine, protocol, packaged });
 
 let win: BrowserWindow | null = null;
 app.on('second-instance', () => {
@@ -195,7 +195,7 @@ async function main(): Promise<void> {
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
     // The in-app update is macOS only: off elsewhere it reports a dev build and the UI hides it.
-    packaged: isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged }) && process.platform === 'darwin',
+    packaged: packaged && process.platform === 'darwin',
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,
@@ -206,7 +206,6 @@ async function main(): Promise<void> {
   setInterval(() => void appUpdate.check(), 60 * 60 * 1000).unref();
 
   // A newer Claude Code (system/claude-updater.ts).
-  const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
   const updater = new ClaudeUpdater({
     claude: () => orgs.lastPrereq()?.claude,
     refresh: () => orgs.refreshPrereqs(orgs.registry.activeId()),
@@ -235,7 +234,7 @@ async function main(): Promise<void> {
   orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
   // The first automatic check, once the first requirements check has ended.
   void orgsReady.then(() => updater.start(), () => undefined);
-  registerIpc({ ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
+  const results = registerIpc({ resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
 
   win = new BrowserWindow({
     width: 1280,
@@ -272,6 +271,11 @@ async function main(): Promise<void> {
     }
     if (details.reason !== 'clean-exit' && win && !win.isDestroyed()) win.reload();
   });
+  // The watch on a result ends with the page that asked for it (closed, reloaded or dead) and at quit.
+  win.on('closed', () => results.unwatchResult());
+  win.webContents.on('did-start-loading', () => results.unwatchResult());
+  win.webContents.on('render-process-gone', () => results.unwatchResult());
+  app.on('will-quit', () => results.dispose());
   // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts).
   win.on('focus', () => orgs.refreshStalePlugin());
   // Links never open inside the app.

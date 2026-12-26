@@ -3,8 +3,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { AnswerResults, type ResultAddress } from './answer-results/answer-results';
+import type { PictureDrawer } from './pictures/draw';
 import { ENTRY_ID } from './pictures/picture-store';
 import { MAX_PICTURES } from '../shared/pictures';
+import { MAX_RESULTS } from '../shared/results';
 import { scheduleFormOf } from '../shared/scheduled-form';
 import type { PermissionBroker } from './claude/permissions';
 import type { OrgManager } from './org/org-manager';
@@ -33,7 +36,7 @@ import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, L
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
-import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
+import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, ResultContent, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 /** What a request gets when the app could not finish loading its orgs. */
 export const START_FAILED = 'The app could not finish starting.';
@@ -69,9 +72,14 @@ export interface IpcDeps {
   userDataDir?: string;
   /** The Skills backend; made from `userDataDir` when not given (tests inject one on temp folders). */
   skills?: SkillsService;
+  /** Whether the results of answers are read at all (`resultPreviewEnabled` in config.ts). */
+  resultPreview?: boolean;
+  /** Draws the SVG pictures of results. */
+  pictureDrawer?: () => PictureDrawer;
 }
 
-export function registerIpc(d: IpcDeps): void {
+/** Returns what the window's own lifecycle has to stop: the watch on a result. */
+export function registerIpc(d: IpcDeps): AnswerResults {
   let signIn: SignInFlow | null = null;
   const connectors = new ConnectorEditor({
     claudePath: () => d.orgs.lastPrereq()?.claude.path || undefined,
@@ -335,6 +343,44 @@ export function registerIpc(d: IpcDeps): void {
     shell.showItemInFolder(file);
     return true;
   });
+  // ---- Results of answers. As with pictures: the org, the chat, the entry and the result's number, never a path.
+  const results = new AnswerResults({
+    enabled: d.resultPreview === true,
+    hqPath: (orgId) => d.orgs.hqPathFor(orgId),
+    entries: (orgId, threadId) => d.orgs.session(orgId).thread(threadId)?.entries() ?? null,
+    drawer: d.pictureDrawer,
+    openPath: (file) => shell.openPath(file),
+    showItemInFolder: (file) => shell.showItemInFolder(file),
+    changed: (event) => d.emit({ type: 'result-changed', ...event }),
+  });
+  const result = (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown = 1): ResultAddress | null => {
+    if (typeof orgId !== 'string' || typeof threadId !== 'string' || typeof entryId !== 'string' || !ENTRY_ID.test(entryId)) return null;
+    if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > MAX_RESULTS) return null;
+    return threadId === 'cos' || threadId.startsWith('tab:') ? { orgId, threadId: threadId as ThreadId, entryId, n: n as number } : null;
+  };
+  h('getResults', (orgId: unknown, threadId: unknown, entryId: unknown) => {
+    const at = result(orgId, threadId, entryId);
+    return at ? results.getResults(at.orgId, at.threadId, at.entryId) : [];
+  });
+  h('readResult', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown): Promise<ResultContent> | ResultContent => {
+    const at = result(orgId, threadId, entryId, n);
+    return at ? results.readResult(at) : { kind: 'none', state: 'missing' };
+  });
+  h('openResultOutside', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown) => {
+    const at = result(orgId, threadId, entryId, n);
+    return at ? results.openResultOutside(at) : false;
+  });
+  h('revealResult', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown) => {
+    const at = result(orgId, threadId, entryId, n);
+    return at ? results.revealResult(at) : false;
+  });
+  h('watchResult', (orgId: unknown, threadId: unknown, entryId: unknown, n: unknown) => {
+    const at = result(orgId, threadId, entryId, n);
+    if (at) return results.watchResult(at);
+    results.unwatchResult();
+    return false;
+  });
+  h('unwatchResult', () => results.unwatchResult());
   // Opens the app's own stored copy of a sent file in the system's default app. The renderer sends an id and a name, never a path.
   h('openFile', async (orgId: OrgId, file: { id: string; name: string }) => {
     const target = d.orgs.session(orgId).attachedFilePath(file);
@@ -521,4 +567,5 @@ export function registerIpc(d: IpcDeps): void {
   h('openExternal', (url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
   });
+  return results;
 }

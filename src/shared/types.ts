@@ -2,6 +2,7 @@
 // The renderer never spawns processes: everything goes through the API below (see src/preload.ts).
 
 import type { PermissionDetails } from './permission-card';
+import type { ResultKind } from './results';
 import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
 import type { TrialState } from './scheduled-trial';
@@ -362,6 +363,36 @@ export interface PictureView {
 }
 
 export type PictureSaveResult = { status: 'saved'; name: string; token: string } | { status: 'cancelled' } | { status: 'failed' };
+
+/** A file an answer declares as finished (shared/results.ts): what it is now. */
+export type ResultState = 'ok' | 'missing' | 'outside' | 'tooLarge' | 'empty' | 'unreadable';
+/** What a press on it can do: show it beside the chat, open it in another app, show it in its folder, or nothing. */
+export type ResultOpens = 'panel' | 'app' | 'folder' | 'none';
+
+/** What the window knows of one result. No path. */
+export interface ResultView {
+  /** 1-based, in document order: how the other result methods name it. */
+  n: number;
+  /** The link words, else the document's first heading, else the file name. */
+  title: string;
+  fileName: string;
+  kind: ResultKind;
+  /** `outside` says nothing about whether the file exists. */
+  state: ResultState;
+  /** Bytes and ISO 8601; null when the file is missing or outside. */
+  size: number | null;
+  changedAt: string | null;
+  opens: ResultOpens;
+  /** Documents: the first sentence, plain text, one line. */
+  excerpt?: string;
+}
+
+/** A result read to be shown. `version` changes with the content. `none`: nothing to show (`state` says why, `ok` for a kind not shown). */
+export type ResultContent =
+  | { kind: 'document'; text: string; version: string; pictures: Array<{ src: string; dataUrl: string | null }> }
+  | { kind: 'picture'; dataUrl: string; width: number; height: number; version: string }
+  | { kind: 'page'; fileName: string; size: number; changedAt: string | null; version: string }
+  | { kind: 'none'; state: ResultState };
 
 export interface ThreadEntry {
   id: string;
@@ -1068,6 +1099,8 @@ export type AppEvent =
   | { type: 'thread-delta'; orgId: OrgId; threadId: ThreadId; text: string }
   /** The pictures of an entry (or of the text being streamed, `live`) changed: ask with `getPictures`. */
   | { type: 'pictures-changed'; orgId: OrgId; threadId: ThreadId; entryId: string }
+  /** The watched result changed (see `watchResult`). */
+  | { type: 'result-changed'; orgId: OrgId; threadId: ThreadId; entryId: string; n: number; state: ResultState }
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
@@ -1165,6 +1198,16 @@ export interface CoaApi {
   revealPicture(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
   /** Shows a copy saved by `saveAnswerPicture` in the file manager. */
   revealSaved(token: string): Promise<boolean>;
+  /** The results an answer's entry declares. Empty while the preview of results is off, as are the methods below refused. */
+  getResults(orgId: OrgId, threadId: ThreadId, entryId: string): Promise<ResultView[]>;
+  readResult(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<ResultContent>;
+  /** Opens the file in the system's default app: only documents, plain text, PDF and bitmaps, told by name and content. */
+  openResultOutside(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
+  /** Shows the file in the file manager. */
+  revealResult(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
+  /** Watches one result's file, ending any watch before it; changes arrive as `result-changed`. */
+  watchResult(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
+  unwatchResult(): Promise<void>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
   openFile(orgId: OrgId, file: { id: string; name: string }): Promise<boolean>;
   /** The org's icon (`company/icon.png` in its hq) as a `data:` URL, or null when there is none or it is not usable. */
