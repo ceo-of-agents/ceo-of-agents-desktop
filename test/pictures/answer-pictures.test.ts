@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as shared from '../../src/shared/pictures';
 import type { ThreadEntry } from '../../src/shared/types';
 import { AnswerPictures, type AnswerPicturesDeps } from '../../src/main/pictures/answer-pictures';
+import { sweepPictures } from '../../src/main/pictures/picture-cleanup';
 import { PictureStore } from '../../src/main/pictures/picture-store';
-import { fakeDrawer, png, sha, svg, type FakeDrawer } from './helpers';
+import { fakeDrawer, png, scratchpad, SESSION_ID, sha, svg, type FakeDrawer } from './helpers';
 
 const posix = process.platform !== 'win32';
 
@@ -314,5 +315,79 @@ describe('a turn', () => {
     pictures.forThread('cos').streamed('![a](a.png)');
     await pictures.idle();
     expect(pictures.inUse(sha(png('1')))).toBe(true);
+  });
+});
+
+describe('the session’s temporary folder', () => {
+  const OTHER = 'ffffffff-1111-2222-3333-444455556666';
+  let tmp: string;
+  let folder: string;
+
+  const put = (dir: string, name: string, data: string | Uint8Array = png(name)) => {
+    fs.writeFileSync(path.join(dir, name), data);
+    return path.join(dir, name);
+  };
+  const inSession = (pictures: AnswerPictures, dir = folder, sessionId = SESSION_ID) => {
+    pictures.forThread('cos').sessionFolder({ path: dir, sessionId });
+    return pictures;
+  };
+
+  beforeEach(() => {
+    tmp = path.join(root, 'tmp');
+    folder = scratchpad(tmp);
+  });
+
+  it('keeps the copy shown after the folder is gone and the chat is reopened', async () => {
+    const good = put(folder, 'a.png', png('a'));
+    const text = put(folder, 'b.png', 'not a picture');
+    const big = put(folder, 'c.png', png('', 100_000, 100_000));
+    const pictures = inSession(make());
+    const { id, views } = await answer(pictures, `![a](${good})\n![b](${text})\n![c](${big})`);
+    expect(views.map((v) => v.problem ?? v.status)).toEqual(['ready', 'unreadable', 'tooBig']);
+    expect(views[0].hasFile).toBe(true);
+    expect(pictures.revealTarget('cos', id, 1)).toBe(good);
+
+    fs.rmSync(tmp, { recursive: true });
+    const again = make();
+    again.settle('cos', [{ id, pictures: true } as ThreadEntry]);
+    await again.idle();
+    expect(again.views('cos', id)[0]).toMatchObject({ status: 'ready', hasFile: false });
+    expect(again.data('cos', id, 1, 'tile')).not.toBeNull();
+    expect(again.revealTarget('cos', id, 1)).toBeNull();
+  });
+
+  it('keeps the blobs and the record while the log has the entry', async () => {
+    const pictures = inSession(make());
+    const { id } = await answer(pictures, `![a](${put(folder, 'a.png')})`);
+    fs.rmSync(tmp, { recursive: true });
+    const log = path.join(root, 'data', 'cos.jsonl');
+    fs.writeFileSync(log, JSON.stringify({ id, kind: 'assistant', text: '', pictures: true }) + '\n');
+    expect(await sweepPictures(dir, () => Promise.resolve([log]), { now: Date.now() + 3_600_000, graceMs: 0 })).toBe(0);
+    expect(make().data('cos', id, 1, 'tile')).not.toBeNull();
+  });
+
+  it('reads an ended turn from its own session’s folder, never a new turn from the old one', async () => {
+    const old = put(folder, 'a.png');
+    const next = scratchpad(tmp, OTHER);
+    const pictures = inSession(make());
+    const chat = pictures.forThread('cos');
+    const id = randomUUID();
+    chat.take(id, `![a](${old})`);
+    chat.turnEnded();
+    inSession(pictures, next, OTHER); // before the queued reads ran
+    const later = randomUUID();
+    chat.take(later, `![a](${old})`);
+    chat.turnEnded();
+    await pictures.idle();
+    expect(pictures.views('cos', id)).toMatchObject([{ status: 'ready' }]);
+    expect(pictures.views('cos', later)).toMatchObject([{ status: 'problem', problem: 'outside', hasFile: false }]);
+  });
+
+  it('stays for the next turn until told there is none', async () => {
+    const file = put(folder, 'a.png');
+    const pictures = inSession(make());
+    for (let i = 0; i < 2; i++) expect((await answer(pictures, `![a](${file})`)).views).toMatchObject([{ status: 'ready' }]);
+    pictures.forThread('cos').sessionFolder(null);
+    expect((await answer(pictures, `![a](${file})`)).views).toMatchObject([{ problem: 'outside' }]);
   });
 });

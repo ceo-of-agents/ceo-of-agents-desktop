@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openPicture, partBelow, refusedSrc, resolvePicture, type PictureRoots } from '../../src/main/pictures/resolve';
 import { readRepoPaths } from '../../src/main/pictures/repo-paths';
+import { scratchpad, SESSION_ID } from './helpers';
 
 const posix = process.platform !== 'win32';
 const OUTSIDE = { ok: false, problem: 'outside' };
@@ -262,5 +263,38 @@ describe('readRepoPaths', () => {
     fs.rmSync(file);
     link(write(path.join(out, 'accounts.yaml'), `repo_paths:\n  a: ${out}\n`), file);
     expect(readRepoPaths(hq, home)).toEqual([]);
+  });
+});
+
+describe('the session’s temporary folder', () => {
+  let folder: string;
+  let session: PictureRoots;
+  beforeEach(() => {
+    folder = scratchpad(path.join(root, 'tmp'));
+    session = { ...opts, sessionFolder: { path: folder, sessionId: SESSION_ID } };
+  });
+
+  it('opens what is in it, and nothing without it', () => {
+    for (const file of [write(path.join(folder, 'a.png')), write(path.join(folder, 'deep', 'b.png'))]) {
+      const opened = openPicture(file, session);
+      expect(opened).toMatchObject({ ok: true, file });
+      if (opened.ok) fs.closeSync(opened.fd);
+      expect(openPicture(file, opts)).toEqual(OUTSIDE);
+      expect(openPicture(file, { ...opts, sessionFolder: null })).toEqual(OUTSIDE);
+    }
+    expect(openPicture(path.join(folder, 'none.png'), session)).toEqual(MISSING);
+  });
+
+  it('opens nothing beside it, of another session or elsewhere', () => {
+    const other = write(path.join(scratchpad(path.join(root, 'tmp'), 'ffffffff-1111-2222-3333-444455556666'), 'a.png'));
+    const beside = write(path.join(path.dirname(folder), 'a.png'));
+    for (const file of [other, beside, path.join(out, 'secret.png')]) expect(openPicture(file, session), file).toEqual(OUTSIDE);
+    expect(openPicture('a.png', session)).toEqual(MISSING); // a relative path stays under the hq
+  });
+
+  it.runIf(posix)('opens nothing a link in it leads out to', () => {
+    link(path.join(out, 'secret.png'), path.join(folder, 'file.png'));
+    link(out, path.join(folder, 'dir'), 'dir');
+    for (const rel of ['file.png', 'dir/secret.png']) expect(openPicture(path.join(folder, rel), session), rel).toEqual(OUTSIDE);
   });
 });

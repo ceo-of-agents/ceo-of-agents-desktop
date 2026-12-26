@@ -18,7 +18,7 @@ import { PICTURES_PROMPT } from '../../src/main/config';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import type { AppEvent, PictureSaveResult, PictureView, ThreadEntry, ThreadId } from '../../src/shared/types';
 import { fakeFactory, waitFor } from '../org/helpers';
-import { fakeDrawer, png } from './helpers';
+import { fakeDrawer, png, scratchpad, SESSION_ID } from './helpers';
 
 const ORG_YAML = 'org:\n  id: T\n  name: Test Org\ncos:\n  display_name: "Ada"\ndepartments:\n  - id: engineering\n    agent: max\n    display_name: Max\n';
 const TEXT = 'Look ![chart](pictures/a.png "Chart")';
@@ -46,7 +46,7 @@ afterEach(async () => {
   await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-function open(reply = TEXT, extra: Partial<OrgSessionDeps> = {}) {
+function open(reply = TEXT, extra: Partial<OrgSessionDeps> = {}, env: Record<string, string> = {}) {
   events = [];
   const drawer = fakeDrawer();
   const org = new OrgSession('o1', hq, data, {
@@ -62,7 +62,7 @@ function open(reply = TEXT, extra: Partial<OrgSessionDeps> = {}) {
   });
   orgs.push(org);
   const make = (org as any).makeSession.bind(org); // eslint-disable-line @typescript-eslint/no-explicit-any
-  const factory = fakeFactory(hq, { FAKE_REPLY: reply });
+  const factory = fakeFactory(hq, { FAKE_REPLY: reply, ...env });
   (org as any).makeSession = (_t: string, resumeId: string | null) => factory.makeSession(resumeId); // eslint-disable-line @typescript-eslint/no-explicit-any
   const ipc = { session: () => org };
   handlers.clear();
@@ -114,6 +114,15 @@ describe('pictures of an org', () => {
     electron.showSaveDialog.mockRejectedValue(new Error('no'));
     vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     expect(await call('saveAnswerPicture', 'o1', 'cos', entry.id, 1)).toEqual({ status: 'failed' });
+  });
+
+  it('shows a picture of the session’s temporary folder, named by the init message', async () => {
+    const folder = scratchpad(path.join(root, 'tmp'));
+    const file = path.join(folder, 'shot.png');
+    fs.writeFileSync(file, png('shot'));
+    const { org } = open(`![shot](${file.split(path.sep).join('/')})`, {}, { FAKE_SID: SESSION_ID, FAKE_SCRATCHPAD: folder });
+    const entry = await ask(org, 'cos');
+    expect(await call('getPictures', 'o1', 'cos', entry.id)).toMatchObject([{ status: 'ready', hasFile: true }]);
   });
 
   it('refuses bad arguments and another chat’s entry', async () => {
@@ -180,6 +189,10 @@ describe('pictures of an org', () => {
     const { org } = open();
     await org.pictures!.idle();
     expect(JSON.parse(fs.readFileSync(file, 'utf8')).final).toBe(true);
+  });
+
+  it('tells the agent which pictures are shown', () => {
+    expect(PICTURES_PROMPT).toContain('Only pictures inside the org folder or its registered repos are shown');
   });
 
   it('tells the agent its rule in the chief of staff’s chat and in department chats only', () => {

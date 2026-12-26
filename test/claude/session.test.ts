@@ -48,7 +48,7 @@ describe('ClaudeSession', () => {
     expect(s.busy).toBe(false);
     expect(s.sessionId).toBe('fake-id-1_001');
     expect(s.model).toBe('claude-haiku-5-5');
-    expect(log.find(([e]) => e === 'init')?.[1]).toEqual(['fake-id-1_001', 'claude-haiku-5-5', [], []]);
+    expect(log.find(([e]) => e === 'init')?.[1]).toEqual(['fake-id-1_001', 'claude-haiku-5-5', [], [], null]);
     expect(log.filter(([e]) => e === 'delta').map(([, v]) => v)).toEqual(['ok']);
     expect(log.some(([e]) => e === 'init')).toBe(true);
     await s.idle();
