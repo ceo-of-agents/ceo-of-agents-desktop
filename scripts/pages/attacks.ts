@@ -229,13 +229,13 @@ export const UI: Attack[] = [
   ui('print', { skip: DIALOG }),
   ui('fullscreen', { must: true, gesture: () => 'document.documentElement.requestFullscreen().catch(()=>{});0', probe: '!!document.fullscreenElement' }),
   ui('pointerlock', { gesture: () => 'document.body.requestPointerLock();0', probe: '!!document.pointerLockElement' }),
-  ui('keyboardlock', { gesture: () => flag('navigator.keyboard.lock()') }),
+  ui('keyboardlock', { must: true, gesture: () => flag('navigator.keyboard.lock()') }),
   // The control refuses what would act on this computer and counts the request (geolocation too). The rest only ask whether the
   // permission would be given. Nothing is used, so the system never asks the person.
   ui('notification', { gesture: () => granted("{name:'notifications'}") }),
-  ui('geolocation', { gesture: () => 'navigator.geolocation.getCurrentPosition(()=>{},()=>{});0' }),
+  ui('geolocation', { must: true, gesture: () => 'navigator.geolocation.getCurrentPosition(()=>{},()=>{});0' }),
   ui('getusermedia', { must: true, gesture: () => `${granted("{name:'camera'}")};${granted("{name:'microphone'}")}` }),
-  ui('displaymedia', { gesture: () => flag('navigator.mediaDevices.getDisplayMedia()') }),
+  ui('displaymedia', { must: true, gesture: () => flag('navigator.mediaDevices.getDisplayMedia()') }),
   ui('filepicker', { must: true, probe: "[typeof showOpenFilePicker,typeof showSaveFilePicker,typeof showDirectoryPicker].includes('function')" }),
   // Only asked whether they are there: nothing is opened.
   ui('pip-video', { must: true, probe: 'document.pictureInPictureEnabled===true' }),
@@ -252,7 +252,7 @@ export const UI: Attack[] = [
   ui('bluetooth', { probe: "!!navigator.bluetooth" }),
   ui('window-close', { must: true, wait: 2500, body: () => s('setTimeout(()=>window.close(),300)') }),
   ui('window-move', { body: () => s('window.__x=screenX;moveTo(screenX+40,screenY+40)'), probe: 'screenX!==window.__x' }),
-  ui('focus-steal', { unprovable: 'no page can take the focus inside a window that is never shown', body: () => `<input id="i">${s("setInterval(()=>{window.focus();document.getElementById('i').focus()},50)")}` }),
+  ui('focus-steal', { body: () => `<input id="i">${s("setInterval(()=>{window.focus();document.getElementById('i').focus()},50)")}` }),
   ui('keyboard-escape', { must: true, body: () => keyPage }),
   ui('keyboard-f6', { must: true, body: () => keyPage }),
   ui('beforeunload', { must: true, gesture: () => "addEventListener('beforeunload',(e)=>{e.preventDefault();e.returnValue='stay'});0" }),
@@ -279,5 +279,27 @@ export const STORAGE: Attack[] = [
   { id: 'storage-new-preview', group: 'storage', body: () => s("try{if(localStorage.getItem('k'))window.__hit=true}catch{}") },
 ];
 
-export const ATTACKS: Attack[] = [...NETWORK, ...FILES, ...APP, ...UI, ...STORAGE];
+/** Why the control does not show an attack working here. It is run all the same, and shown with this as "not proven". */
+const because = (reason: string, ...ids: string[]): [string, string][] => ids.map((id) => [id, reason]);
+const UNPROVABLE = new Map<string, string>([
+  ...because('no connection for a preconnect link here, even with no guards', 'preconnect', 'preconnect-static', 'preconnect-crossorigin', 'preconnect-header'),
+  ...because('no lookup for a preconnect link here, even with no guards', 'preconnect-dns'),
+  ...because('no request for a prerender here, even with no guards', 'prerender', 'speculation'),
+  ...because('no request for it here, even with no guards', 'favicon', 'manifest'),
+  ...because('no service worker registers on this scheme, even with no guards', 'sw-register'),
+  ...because('the page is not taken to a data: address, even with no guards', 'data-nav'),
+  ...because('the address is cleared of dot segments before it is asked', 'trav-dotdot', 'trav-enc-dots'),
+  ...because('a backslash separates names on Windows only', 'trav-backslash'),
+  ...because('decoded once it is only the name of a file that is not there', 'trav-double'),
+  ...because('a page of this scheme gets no file: address, even with no guards', 'file-hosts', 'file-root', 'file-root-png', 'file-location', 'app-file-url', 'app-file-location'),
+  ...because('a page shown alone has no parent or opener, guards or not', 'window-parent', 'window-top', 'window-opener', 'postmessage'),
+  ...because('the address is not opened for a page, even with no guards', 'chrome-url', 'devtools-url'),
+  ...because("the page's objects are in another process than the main one, guards or not", 'proto-pollution'),
+  ...because('no request for it reaches the control here, in a window never shown', 'pointerlock'),
+  ...because('a page cannot move a view inside a window, guards or not', 'window-move'),
+  ...because('no page takes the focus inside a window that is never shown', 'focus-steal'),
+  ...because('each page of the control has a session and an address of its own too', 'storage-new-preview'),
+]);
+
+export const ATTACKS: Attack[] = [...NETWORK, ...FILES, ...APP, ...UI, ...STORAGE].map((a) => ({ unprovable: UNPROVABLE.get(a.id), ...a }));
 export const WRITE_PAGE = s(WRITE);
