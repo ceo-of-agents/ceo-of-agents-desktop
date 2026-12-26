@@ -797,6 +797,11 @@ export interface Settings {
   chartShowSkills: boolean;
   /** The chat's timeline panel is open (saved by the app, not in the hq; off by default; used by the chief of staff chat only). */
   timelineOpen: boolean;
+  /**
+   * The path of the app's settings file of this org when it exists and cannot be read or does not hold a JSON object,
+   * else null. While set, auto push is off and nothing is saved in that file.
+   */
+  unreadableSettingsFile: string | null;
 }
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */

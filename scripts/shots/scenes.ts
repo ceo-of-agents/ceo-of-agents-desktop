@@ -374,7 +374,7 @@ const healthGreen: HealthStatus = {
 
 const settingsBase: Settings = {
   permissionMode: 'default', permissionModeSource: 'hq-local', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, unreadableSettingsFile: null,
 };
 
 const sampleRules: PermissionRules = {
@@ -1903,6 +1903,16 @@ export function buildScenes(): Scene[] {
       steps: suffix ? [{ waitFor: '.ds-org-tile__busy' }, { scroll: { selector: '.ds-org-rail__orgs', to: 'bottom' } }, { wait: 300 }] : [{ waitFor: '.ds-org-tile__busy' }, { wait: 300 }],
     });
   }
+
+  // Settings of an org whose app settings file cannot be read: the banner with its path, the rows kept in it disabled.
+  scenes.push({
+    name: 'settings-unreadable',
+    state: {
+      ...scenes.find((x) => x.name === 'settings')!.state,
+      settings: { ...settingsBase, autoPush: false, unreadableSettingsFile: '/Users/you/Library/Application Support/CEO of Agents/orgs/6f1c2a9e-4b7d-4e21-9a53-0c8d7b1e2f44/settings.json' },
+    },
+    steps: [{ click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView }, { wait: 300 }, { scroll: { selector: '.ds-settings__main', to: 'bottom' } }, { wait: 300 }],
+  });
 
   // Settings opened on the second of three orgs (the main window's org is BOLT); its settings differ from the others'.
   scenes.push({

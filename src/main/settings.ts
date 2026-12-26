@@ -55,6 +55,8 @@ export interface ResolveInput {
   chartShowSkills?: boolean;
   /** The timeline panel is open (default closed). */
   timelineOpen?: boolean;
+  /** The path of the org's app settings file when it cannot be used (see SettingsStore.unreadableFile). */
+  unreadableSettingsFile?: string | null;
   /** models.cos and models.tiers from the hq's org.yaml. */
   orgYamlModel: string | null;
   modelTiers: string[];
@@ -96,6 +98,7 @@ export function resolveSettings(i: ResolveInput): Settings {
     tips: i.tips !== false,
     chartShowSkills: i.chartShowSkills === true,
     timelineOpen: i.timelineOpen === true,
+    unreadableSettingsFile: i.unreadableSettingsFile ?? null,
   };
 }
 
@@ -166,8 +169,15 @@ export class SettingsStore {
     return out;
   }
 
-  /** The org's auto push setting (default on). */
+  /** The org's app file when it exists and cannot be read or does not hold a JSON object, else null. */
+  unreadableFile(orgId: OrgId): string | null {
+    const file = this.orgFile(orgId);
+    return readJsonStrict(file) ? null : file;
+  }
+
+  /** The org's auto push setting (default on; off while the file cannot be used, as it may hold an "off"). */
   autoPush(orgId: OrgId): boolean {
+    if (this.unreadableFile(orgId)) return false;
     const v = readJsonObject(this.orgFile(orgId)).autoPush;
     return typeof v === 'boolean' ? v : DEFAULTS.autoPush;
   }
@@ -240,6 +250,7 @@ export class SettingsStore {
       tips: this.tipsOn(orgId),
       chartShowSkills: this.chartShowSkills(orgId),
       timelineOpen: this.timelineOpen(orgId),
+      unreadableSettingsFile: this.unreadableFile(orgId),
       orgYamlModel: org.models.cos,
       modelTiers: org.models.tiers,
     });
