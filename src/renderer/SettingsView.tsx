@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Button, Checkbox, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
+import { Banner, Button, Checkbox, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
 import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
@@ -174,6 +174,8 @@ function OrgIconRow({ orgId, orgName, iconStamp, cosName }: Pick<SectionProps, '
 
 function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending, applying, onChange, onApply, onError }: SectionProps) {
   const sourceAndWhen = (source: string, when: string) => `${source}. ${when}`;
+  // The four rows below the model live in the app's own file: while it cannot be read, a change there is not saved.
+  const unreadable = settings?.unreadableSettingsFile ?? null;
   return (
     <>
       {settings && <SettingsApplyBar note={t('settings.appliesNote', { org: orgName })} pendingNote={t('settings.applyNote')} applyLabel={t('settings.apply')} applyingLabel={t('settings.applying')} pending={pending} applying={applying} onApply={onApply} />}
@@ -194,9 +196,16 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
               )}
             </SettingsRow>
             <SettingsModelRow orgId={orgId} settings={settings} onChange={onChange} />
+            {unreadable && (
+              <Banner heading={t('settings.file.unreadable.heading')}>
+                <span className="setting-line">{t('settings.file.unreadable.effect')}</span>
+                <span className="setting-line">{unreadable}</span>
+                <span className="setting-line">{t('settings.file.unreadable.fix', { settings: t('sidebar.settings') })}</span>
+              </Banner>
+            )}
             <SettingsRow label={t('settings.newSessionAfter')} note={sourceAndWhen(t('settings.source.autoPush'), t('settings.when.now'))}>
               {(control) => (
-                <Select {...control} width="setting" value={settings.newSessionAfterMinutes} onChange={(e) => onChange({ newSessionAfterMinutes: Number(e.target.value) })}>
+                <Select {...control} width="setting" disabled={!!unreadable} value={settings.newSessionAfterMinutes} onChange={(e) => onChange({ newSessionAfterMinutes: Number(e.target.value) })}>
                   {[15, 30, 60, 120, 240, 0].map((m) => (
                     <option key={m} value={m}>
                       {t(`settings.newSessionAfter.${m}`, { chat: t('menu.chat'), newSession: t('menu.newSession') })}
@@ -215,7 +224,7 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
               }
             >
               {(control) => (
-                <Select {...control} width="setting" value={settings.renewSessionAtTokens} onChange={(e) => onChange({ renewSessionAtTokens: Number(e.target.value) })}>
+                <Select {...control} width="setting" disabled={!!unreadable} value={settings.renewSessionAtTokens} onChange={(e) => onChange({ renewSessionAtTokens: Number(e.target.value) })}>
                   {[50000, 100000, 150000, 200000, 400000, 0].map((n) => (
                     <option key={n} value={n}>
                       {t(`settings.renewSessionAt.${n}`)}
@@ -225,10 +234,10 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
               )}
             </SettingsRow>
             <SettingsRow label={t('settings.autoPush')} note={sourceAndWhen(t('settings.source.autoPush'), t('settings.when.now'))}>
-              {(control) => <Checkbox {...control} checked={settings.autoPush} onChange={(e) => onChange({ autoPush: e.target.checked })} />}
+              {(control) => <Checkbox {...control} disabled={!!unreadable} checked={settings.autoPush} onChange={(e) => onChange({ autoPush: e.target.checked })} />}
             </SettingsRow>
             <SettingsRow label={t('settings.tips')} note={`${t('settings.tips.hint')}. ${t('settings.when.now')}`}>
-              {(control) => <Checkbox {...control} checked={settings.tips} onChange={(e) => onChange({ tips: e.target.checked })} />}
+              {(control) => <Checkbox {...control} disabled={!!unreadable} checked={settings.tips} onChange={(e) => onChange({ tips: e.target.checked })} />}
             </SettingsRow>
           </>
         )}

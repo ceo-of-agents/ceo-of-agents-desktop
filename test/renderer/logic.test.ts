@@ -236,7 +236,7 @@ describe('shorten and tabActivity', () => {
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
   permissionMode: 'default', permissionModeSource: 'default', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, ...over,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, unreadableSettingsFile: null, ...over,
 });
 
 describe('settings helpers', () => {

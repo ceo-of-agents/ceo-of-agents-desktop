@@ -388,6 +388,16 @@ describe("the org's app settings file that cannot be used", () => {
   };
 
   it.each([
+    ['is missing', null],
+    ['is blank', ' \n'],
+  ])('a file that %s keeps auto push on and reports nothing', (_name, text) => {
+    const hq = mkHq('a');
+    if (text !== null) put(orgFile(), text);
+    expect(store().autoPush('a')).toBe(true);
+    expect(store().get('a', hq)).toMatchObject({ autoPush: true, unreadableSettingsFile: null });
+  });
+
+  it.each([
     ['damaged JSON', '{ "autoPush": ', false],
     ['JSON that is not an object', '[1]', false],
     ['a file that cannot be read', '{"autoPush":true,"tipsDismissed":["kept"]}', true],
@@ -397,13 +407,23 @@ describe("the org's app settings file that cannot be used", () => {
     put(legacy(), '{"autoPush":false}');
     const spy = unreadable ? denyRead(orgFile()) : null;
     try {
-      expect(writeAll(hq)).toMatchObject({ autoPush: true, timelineOpen: false, tips: true });
+      expect(writeAll(hq)).toMatchObject({ autoPush: false, timelineOpen: false, tips: true, unreadableSettingsFile: orgFile() });
+      expect(store().autoPush('a')).toBe(false);
     } finally {
       spy?.mockRestore();
     }
     expect(fs.readFileSync(orgFile(), 'utf8')).toBe(text);
     expect(fs.readdirSync(path.dirname(orgFile()))).toEqual(['settings.json']);
     expect(fs.existsSync(legacy())).toBe(true);
+  });
+
+  it('a change while the file cannot be used is not reported as made and leaves the bytes alone', () => {
+    const hq = mkHq('a');
+    put(orgFile(), '{ "autoPush": false,, }');
+    const before = fs.readFileSync(orgFile());
+    const after = store().set('a', hq, { autoPush: true, newSessionAfterMinutes: 60, renewSessionAtTokens: 50000, tips: false });
+    expect(after).toMatchObject({ autoPush: false, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true });
+    expect(fs.readFileSync(orgFile()).equals(before)).toBe(true);
   });
 
   it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('leaves a file without read permission as it is (chmod)', () => {
@@ -413,10 +433,13 @@ describe("the org's app settings file that cannot be used", () => {
     put(legacy(), '{"autoPush":false}');
     fs.chmodSync(orgFile(), 0o000);
     try {
-      writeAll(hq);
+      expect(store().autoPush('a')).toBe(false);
+      expect(writeAll(hq)).toMatchObject({ autoPush: false, unreadableSettingsFile: orgFile() });
     } finally {
       fs.chmodSync(orgFile(), 0o600);
     }
+    // Repaired: the next read has the file's own values again.
+    expect(store().get('a', hq)).toMatchObject({ autoPush: true, unreadableSettingsFile: null });
     expect(fs.readFileSync(orgFile(), 'utf8')).toBe(text);
     expect(fs.existsSync(legacy())).toBe(true);
   });

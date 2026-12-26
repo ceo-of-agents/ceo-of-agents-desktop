@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AutoPusher, isNonFastForward, isRebaseConflict, shortError } from '../../src/main/git/autopush';
+import { SettingsStore } from '../../src/main/settings';
 import { run, type Runner } from '../../src/main/system/exec';
 import { waitFor as poll } from '../org/helpers';
 import { cleanup, commit, makeFixture, sh, type Fixture } from './helpers';
@@ -55,6 +56,21 @@ describe('AutoPusher', () => {
     await moved; // the check ran: it stops at the disabled gate
     await poll(() => !checking(ap), WAIT_MS);
     expect(pushed).toBe(false);
+    expect(sh(f.bare, 'log', '--oneline', 'main').trim().split('\n')).toHaveLength(1);
+  });
+
+  it("does not push while the org's app settings file cannot be used", async () => {
+    f = makeFixture();
+    const dataDir = path.join(path.dirname(f.hq), 'app-data');
+    fs.mkdirSync(path.join(dataDir, 'orgs', 'a'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir, 'orgs', 'a', 'settings.json'), '{ "autoPush": ');
+    const settings = new SettingsStore({ dataDir });
+    ap = new AutoPusher(f.hq, { enabled: () => settings.autoPush('a') });
+    await ap.start();
+    const moved = waitFor(ap, 'head-moved');
+    commit(f.hq, 'b.md');
+    await moved;
+    await poll(() => !checking(ap), WAIT_MS);
     expect(sh(f.bare, 'log', '--oneline', 'main').trim().split('\n')).toHaveLength(1);
   });
 
