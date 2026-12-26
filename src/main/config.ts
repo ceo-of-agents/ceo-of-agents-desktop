@@ -75,6 +75,20 @@ export const SCHEDULED_CREATE: boolean = true;
 /** Whether a task that writes in a shared place needs a trial before it is created. */
 export const SCHEDULED_TRIAL: 'required' | 'offered' = 'required';
 
+/**
+ * Pages made by an agent, shown beside the chat in an isolated view (src/main/preview/). Off: nothing in the interface uses
+ * the engine yet, and with the flag off the app changes no start setting.
+ */
+export const RESULT_PREVIEW: boolean = false;
+/** Development runs only (ignored in a packaged build): `1` switches the flag on. */
+export const RESULT_PREVIEW_ENV = 'COA_RESULT_PREVIEW';
+/** `packaged` is `isPackagedBuild(...)`, not `app.isPackaged`: the latter is false in the shipped Mac app. */
+export function resultPreviewEnabled(packaged: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  return RESULT_PREVIEW || (!packaged && env[RESULT_PREVIEW_ENV] === '1');
+}
+/** Where pages may be shown. Windows waits until the hostile-page test passes there. */
+export const resultPagesSupported = (platform: NodeJS.Platform): boolean => platform === 'darwin';
+
 /** Development overrides, read from the environment. */
 export const DEV = {
   /** Path to the claude binary. */

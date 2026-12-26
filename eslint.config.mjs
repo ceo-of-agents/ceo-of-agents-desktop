@@ -38,5 +38,5 @@ export default tseslint.config(
   // Live-check scripts are run by hand against hq copies; keep them readable, not strict.
   { files: ['scripts/**'], rules: { 'no-console': 'off', '@typescript-eslint/no-unused-vars': 'off', 'no-empty': 'off' } },
   // The harness main process is plain CommonJS (Electron loads it directly).
-  { files: ['scripts/shots/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
+  { files: ['scripts/shots/*.cjs', 'scripts/pages/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
 );

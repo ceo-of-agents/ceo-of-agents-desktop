@@ -8,6 +8,11 @@ export const BREW_CASK_URL = 'https://formulae.brew.sh/api/cask';
 export const WINGET_VERSIONS_URL = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/a/Anthropic/ClaudeCode';
 /** Development runs only: replaces the native base URL. */
 export const RELEASES_URL_ENV = 'COA_CLAUDE_RELEASES_URL';
+/**
+ * Every address above: all the app asks for through Chromium's network (`net.fetch` in index.ts). While result pages are
+ * switched on, Chromium can look up only these hosts (preview/startup.ts), so a new address MUST be added here.
+ */
+export const CHROMIUM_FETCH_URLS: readonly string[] = [NATIVE_RELEASES_URL, NPM_DIST_TAGS_URL, BREW_CASK_URL, WINGET_VERSIONS_URL];
 
 const TIMEOUT_MS = 10_000;
 /** The WinGet listing, the largest answer, is about 320 KB. */

@@ -143,31 +143,48 @@ export function resolvePicture(src: string, opts: PictureRoots): ResolvedPicture
 }
 
 /**
+ * Opens `file` for reading without following a link at its end, then looks it up again: it must still be `allowed` and be the
+ * file that was opened, so a swap between check and open is refused (null). The caller reads from `fd` only and closes it.
+ * Throws what `fs` throws. Also used by the result pages (preview/files.ts).
+ */
+export function openSameFile(file: string, allowed: (real: string) => boolean): { fd: number; real: string; stat: fs.BigIntStats } | null {
+  const fd = fs.openSync(file, OPEN_FLAGS);
+  let keep = false;
+  try {
+    const stat = fs.fstatSync(fd, { bigint: true });
+    const real = fs.realpathSync.native(file);
+    if (!allowed(real)) return null;
+    const now = fs.statSync(real, { bigint: true });
+    if (now.dev !== stat.dev || now.ino !== stat.ino) return null;
+    keep = true;
+    return { fd, real, stat };
+  } finally {
+    if (!keep) closeQuietly(fd);
+  }
+}
+
+export function closeQuietly(fd: number): void {
+  try {
+    fs.closeSync(fd);
+  } catch {
+    // already closed
+  }
+}
+
+/**
  * Resolves and opens the file for reading; the caller reads from `fd` only and closes it. After opening, the file is looked up again
  * and must still be inside and the one that was opened, so a swap between check and open is refused. Never throws.
  */
 export function openPicture(src: string, opts: PictureRoots): OpenPicture {
   const found = resolvePicture(src, opts);
   if (!found.ok) return found;
-  let fd = -1;
-  let result: OpenPicture = OUTSIDE;
   try {
-    fd = fs.openSync(found.file, OPEN_FLAGS);
-    const opened = fs.fstatSync(fd, { bigint: true });
-    const real = fs.realpathSync.native(found.file);
-    if (inside(rootsOf(opts).roots, real)) {
-      const now = fs.statSync(real, { bigint: true });
-      if (now.dev === opened.dev && now.ino === opened.ino) result = opened.isFile() ? { ok: true, file: real, fd, size: Number(opened.size) } : MISSING;
-    }
+    const opened = openSameFile(found.file, (real) => inside(rootsOf(opts).roots, real));
+    if (!opened) return OUTSIDE;
+    if (opened.stat.isFile()) return { ok: true, file: opened.real, fd: opened.fd, size: Number(opened.stat.size) };
+    closeQuietly(opened.fd);
+    return MISSING;
   } catch (e) {
-    result = notThere(e) ? MISSING : OUTSIDE;
+    return notThere(e) ? MISSING : OUTSIDE;
   }
-  if (!result.ok && fd >= 0) {
-    try {
-      fs.closeSync(fd);
-    } catch {
-      // already closed
-    }
-  }
-  return result;
 }
