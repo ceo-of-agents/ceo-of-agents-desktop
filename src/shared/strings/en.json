@@ -2814,6 +2814,7 @@
   "scheduled.edit.onlyTime.changed": "This task is not as you approved it, so here you can change only the time. Check what changed first.",
   "scheduled.edit.onlyTime.notComparable": "We could not compare this task with what you approved, so here you can change only the time. For the rest, use Claude.",
   "scheduled.edit.onlyTime.text": "The instructions of this task are too long or could not be read, so here you can change only the time. For the rest, use Claude.",
+  "scheduled.edit.knowsShared": "Others write what it reads and see what it writes, so it works without the org.",
   "scheduled.edit.rest": "Everything else stays as you approved it on {date}.",
   "scheduled.edit.untilOn": "Until you approve, it keeps running as it is now.",
   "scheduled.edit.untilOff": "It is paused, and approving does not turn it on.",

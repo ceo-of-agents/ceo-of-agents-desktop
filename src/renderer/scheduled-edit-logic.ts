@@ -222,7 +222,9 @@ export function editNotes(card: ScheduledEditCard, now: Date, locale: string = i
   const changedWhen = !!card.changes.when;
   const warnings = rows.flatMap((r) => {
     if (r.id === 'when' && changedWhen) return [];
-    return [...(r.id === 'knows' || r.id === 'when' ? [r.detail] : []), r.warning].filter((x): x is string => typeof x === 'string');
+    // The task exists already: the create summary's "it starts without the org" does not fit a change.
+    const detail = r.id === 'knows' && card.scope.knows !== 'org' && r.detail ? t('scheduled.edit.knowsShared') : r.detail;
+    return [...(r.id === 'knows' || r.id === 'when' ? [detail] : []), r.warning].filter((x): x is string => typeof x === 'string');
   });
   return [
     t('scheduled.edit.rest', { date: day(card.approvedOn, locale) }),
