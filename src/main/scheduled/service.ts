@@ -56,6 +56,7 @@ import { creationsFile, lateOf, putCreation, readCreations } from './creations-s
 import { ownerRulesOf, whatOf } from './plan';
 import { dismissedFile, keptKey, readDismissed, writeDismissed } from './dismissed';
 import { choiceHolds, orgChoiceFile, readOrgChoice, writeOrgChoice } from './org-choice';
+import { githubAccountOf } from './github-account';
 import { githubRepository, insideAnother, unsynced, visibilityOf, type OrgRepo } from './org-repo';
 import { connectionsIn, isTaskId, parseList, parseTask, settingsOf, type RunSettings } from './parse';
 import type { TrialSubject } from './plan';
@@ -107,6 +108,8 @@ export interface ScheduledDeps extends Omit<RunOptions, 'claudePath' | 'model' |
   visibility?: (name: string) => Promise<ScheduledOrgVisibility>;
   /** Whether the hq has changes GitHub may not have; asks git unless a test says otherwise. */
   unsynced?: (hq: string) => Promise<boolean | null>;
+  /** The GitHub name this computer is set up with for the hq's repository; reads local settings unless a test says otherwise. */
+  githubAccount?: (hq: string) => Promise<string | null>;
   account: () => Promise<ClaudeAccount>;
   spawn: (orgId: string) => Spawner;
   hqPaths: () => readonly string[];
@@ -1236,7 +1239,11 @@ export class ScheduledTasks {
     let email = account.signedOut ? null : account.email;
     const found = await this.orgRepo(org.hq);
     if (found.state !== 'ready') return { state: found.state, account: email };
-    const [visibility, behind] = await Promise.all([this.visibility(found.name), this.unsynced(org.hq)]);
+    const [visibility, behind, githubAccount] = await Promise.all([
+      this.visibility(found.name),
+      this.unsynced(org.hq),
+      this.deps.githubAccount?.(org.hq) ?? githubAccountOf(org.hq),
+    ]);
     // Never a choice of one account beside the name of another.
     if (email !== null && !(await this.stillSame(account))) email = null;
     const mark = markOf(email);
@@ -1244,7 +1251,7 @@ export class ScheduledTasks {
     if (mark === undefined) this.shownFor.delete(orgId);
     else this.shownFor.set(orgId, mark);
     const chosen = mark !== undefined && choiceHolds(choice, found.name, mark, visibility);
-    return { state: 'ready', repository: found.name, visibility, ...(chosen ? { chosenOn: localDay(new Date(choice.at)) } : {}), unsynced: behind, account: email };
+    return { state: 'ready', repository: found.name, visibility, ...(chosen ? { chosenOn: localDay(new Date(choice.at)) } : {}), unsynced: behind, githubAccount, account: email };
   }
 
   /** Records the choice, only while what was on screen is what is known now. */

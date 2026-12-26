@@ -3643,11 +3643,14 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     scene('scheduled-add-dialog', data(), openAdd),
     scene('scheduled-add-error', data(), [...openAdd, { type: { selector: '.ds-dialog input', value: 'https://example.com/a-page' } }, { click: { selector: '.ds-dialog button', text: 'Read the task' } }, { waitFor: '.ds-dialog [aria-invalid="true"]' }]),
     added('scheduled-add-card', addCard()),
-    // "Choose" on the card of a task that reads the org: what sharing means, with who can read it not known.
-    scene('scheduled-connect-dialog', data(), [...assignSteps, { click: { selector: '.ds-schedule-plan button', text: 'Choose' } }, { waitFor: '.ds-dialog .ds-fact-list' }], {
-      scheduledAdd: { [ORG]: addCard({ orgRepo: true, orgChosen: false, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: [], repositories: ['acme/hq'] } }) },
-      scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'unknown', unsynced: false, account: 'sam@example.com' } },
-    }),
+    // "Choose" on the card of a task that reads the org: what sharing means, with who can read it not known; the GitHub name
+    // of this computer not known, and read.
+    ...[['scheduled-connect-dialog', null], ['scheduled-connect-dialog-github', 'ada-example']].map(([name, githubAccount]) =>
+      scene(name!, data(), [...assignSteps, { click: { selector: '.ds-schedule-plan button', text: 'Choose' } }, { waitFor: '.ds-dialog .ds-fact-list' }], {
+        scheduledAdd: { [ORG]: addCard({ orgRepo: true, orgChosen: false, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30), connectors: [], repositories: ['acme/hq'] } }) },
+        scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'unknown', unsynced: false, githubAccount, account: 'sam@example.com' } },
+      }),
+    ),
     added('scheduled-add-card-end', addCard(), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-add-card-blocked', addCard({ orgRepo: true, task: { id: 'o1', name: 'Morning press review', cron: '30 7 * * *', enabled: true, nextRun: at(11, 7, 30) } }), [{ wait: 300 }, { scroll: { selector: '.thread-body', to: 'bottom' } }]),
     added('scheduled-added', addCard(), [{ click: { selector: '.ds-schedule-plan button', text: 'Add to ACME' } }, { waitFor: '.scheduled-add .ds-chat-sysline' }]),
