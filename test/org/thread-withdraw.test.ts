@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ClaudeSession } from '../../src/main/claude/session';
+import type { ClaudeEvent } from '../../src/main/claude/stream';
 import type { Spawner } from '../../src/main/system/exec';
 import { Thread } from '../../src/main/org/thread';
 import { waitFor } from './helpers';
@@ -24,6 +25,7 @@ afterEach(async () => {
 
 function make(env: Record<string, string> = {}, extra: Partial<ConstructorParameters<typeof Thread>[0]> = {}) {
   let sessions = 0;
+  let live: ClaudeSession | null = null;
   const th = new Thread({
     orgId: 'o1',
     threadId: 'cos',
@@ -33,7 +35,7 @@ function make(env: Record<string, string> = {}, extra: Partial<ConstructorParame
     makeSession: () => {
       sessions++;
       const spawner: Spawner = (_c, _a, opts) => spawn(process.execPath, [FAKE], { ...opts, env: { ...process.env, FAKE_SCENARIO: 'cancel-queued', ...env } });
-      return new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner });
+      return (live = new ClaudeSession({ claudePath: 'claude', cwd: dir, args: ['-p'], spawner }));
     },
     sessions: { get: () => null, set: () => undefined, clear: () => undefined },
     emit: () => undefined,
@@ -42,7 +44,7 @@ function make(env: Record<string, string> = {}, extra: Partial<ConstructorParame
   threads.push(th);
   const say = (text: string) => th.enqueue(text, 'user', { kind: 'user', author: 'You', text });
   const userIds = () => th.info().entries.filter((e) => e.kind === 'user').map((e) => e.id);
-  return { th, say, userIds, sessions: () => sessions };
+  return { th, say, userIds, sessions: () => sessions, live: () => live! };
 }
 
 describe('Thread.withdrawQueued', () => {
@@ -90,6 +92,23 @@ describe('Thread.withdrawQueued', () => {
     expect(th.info().entries.filter((e) => e.kind === 'system')).toHaveLength(0);
     hold = false;
     expect(await th.withdrawQueued()).not.toBeNull();
+  });
+
+  it('is offered during a normal reply and during a turn Claude Code started by itself', async () => {
+    const { th, say, userIds, live } = make();
+    say('long step');
+    await waitFor(() => th.state().messageStates?.[userIds()[0]!] === 'taken');
+    say('second');
+    await waitFor(() => th.canWithdraw());
+    expect(th.turnActive).toBe(true); // the normal reply
+    expect(await th.withdrawQueued()).not.toBeNull();
+    await waitFor(() => !th.busy && !th.turnActive);
+    const ownInit: ClaudeEvent = { kind: 'init', sessionId: 'sid-lc', model: null, mcpFailed: [], mcpServers: [], capabilities: ['interrupt_cancel_queued_v1'] };
+    (live() as any).handleEvents([ownInit]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    say('third');
+    await waitFor(() => th.canWithdraw());
+    expect(th.turnActive).toBe(true);
+    expect((await th.withdrawQueued())?.withdrawn.map((w) => w.text)).toEqual(['third']);
   });
 
   it('is not offered when Claude Code does not list the capability', async () => {

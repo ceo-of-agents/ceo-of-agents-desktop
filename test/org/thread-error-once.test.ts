@@ -2,8 +2,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ClaudeSession, type Aside } from '../../src/main/claude/session';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClaudeSession, TURN_IDLE_MS, type Aside } from '../../src/main/claude/session';
 import { Thread, type ThreadOptions, type TurnResult } from '../../src/main/org/thread';
 import type { Spawner } from '../../src/main/system/exec';
 import { delta, failure, init, life, nextMessage, ran, result, said, scripted, synthetic } from '../claude/scripted-claude';
@@ -16,6 +16,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-once-th-'));
 });
 afterEach(async () => {
+  vi.useRealTimers(); // first: stopping a thread needs them, also after a failed case
   await th?.stop();
   th = null;
   fs.rmSync(dir, { recursive: true, force: true });
@@ -300,6 +301,19 @@ describe('the process exits during a turn Claude Code started by itself (#232)',
       expect(idleAsides).toBe(0);
     }
 
+    /** The running turn stays silent past its idle limit, on a fake clock: it is open, but no longer counts as running. */
+    async function pastLimit() {
+      const session = (th as any).session; // eslint-disable-line @typescript-eslint/no-explicit-any
+      // Its last line has arrived: one read later would start the limit over.
+      await waitFor(() => session.blocks.some((b: { text: string }) => b.text === 'Working.'));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      session.handleEvents([{ kind: 'activity' }]); // the idle limit starts over, on the fake clock
+      await vi.advanceTimersByTimeAsync(TURN_IDLE_MS);
+      vi.useRealTimers();
+      expect(th!.turnRunning).toBe(true);
+      expect(th!.turnActive).toBe(false);
+    }
+
     it('the chat closes', async () => {
       const t = await running();
       await th!.dispose();
@@ -321,18 +335,20 @@ describe('the process exits during a turn Claude Code started by itself (#232)',
       silent(t);
     });
 
-    it('a settings restart at the next message', async () => {
+    it('a settings restart at the next message, once the turn has been silent past its limit', async () => {
       let changed = false;
       const t = await running({ needsRestart: () => changed });
       changed = true;
+      await pastLimit();
       send();
       await waitFor(() => t.results.length === 2);
       silent(t);
       expect(t.texts('assistant')).toEqual(['answer', 'again']);
     });
 
-    it('a new session at the next message', async () => {
+    it('a new session at the next message, once the turn has been silent past its limit', async () => {
       const t = await running({ fresh: { idleMs: () => 0, sizeTokens: () => 0 } });
+      await pastLimit();
       expect(th!.requestNewSession()).toBe(true);
       send();
       await waitFor(() => t.results.length === 2);

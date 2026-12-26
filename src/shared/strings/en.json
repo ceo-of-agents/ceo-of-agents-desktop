@@ -20,6 +20,7 @@
   "cos.handoff.earlierNote": "Taken from an earlier note",
   "thread.permissionCancelled": "A permission request was cancelled to apply new settings.",
   "thread.restartHeld": "A department is still working in the background: new settings for this chat apply from your first message after that work has ended.",
+  "thread.restartHeldOwnTurn": "{name} is still working: new settings for this chat apply from your first message after that work has ended.",
   "thread.connectorFailed": "The connector {name} could not start. The chat goes on without it.",
   "thread.newSession": "New session, read from hq at {time}",
   "thread.newSessionContinued": "New session (continued), read from hq at {time}",
