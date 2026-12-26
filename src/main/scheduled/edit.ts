@@ -18,9 +18,10 @@ import { MAX_PLANS, readBack, subjectOf, type CreateHost, type Plan } from './cr
 import { draftEdit, sentAs, type EditDraft } from './edit-draft';
 import { approvalMark } from './edit-rules';
 import type { RunSettings } from './parse';
-import { asEdited, placesIn } from './plan';
+import { asEdited, NO_SCOPE, placesIn, statedDefaults } from './plan';
 import { timeWords } from './readings';
-import { NOT_STATED, readRecords, updateRecord } from './record';
+import { NOT_STATED, readRecords, roleOfOwner, updateRecord } from './record';
+import { COS_ROLE } from '../../shared/skills';
 import type { RunResult } from './run';
 import type { ScheduledOrg } from './service';
 import { summaryOf, type StoredTask } from './store';
@@ -173,12 +174,26 @@ function saveConfirmed(h: EditHost, t: Target, attempt: EditAttempt, task: Sched
     return false;
   };
   const summary = summaryOf(task);
-  const next = approvalOfTask(task, summary, { id: t.id, slug: approval.slug, owner: approval.owner, mark: t.mark, day: attempt.asked ? localDay(new Date(attempt.at)) : approval.approvedOn, onlyMe: attempt.onlyMe });
+  const owner = attempt.owner ?? approval.owner;
+  const next = approvalOfTask(task, summary, { id: t.id, slug: approval.slug, owner, mark: t.mark, day: attempt.asked ? localDay(new Date(attempt.at)) : approval.approvedOn, onlyMe: attempt.onlyMe });
   if (!putApproval(file, t.id, next)) return kept();
   t.context.approvals.set(t.id, next);
-  const hq = h.org(t.orgId)?.hq;
+  const org = h.org(t.orgId);
+  const hq = org?.hq;
   const record = hq === undefined ? undefined : readRecords(hq).tasks.find((r) => r.id === t.id);
-  if (hq === undefined || !record) return kept();
+  if (!org || hq === undefined || !record) return kept();
+  // The record names the one in charge by its agent.
+  const moved = attempt.owner !== undefined && attempt.owner !== roleOfOwner(record.owner, org.departments);
+  const agent = !moved ? undefined : owner === COS_ROLE ? COS_ROLE : org.departments.find((d) => d.id === owner)?.agent;
+  if (moved && agent === undefined) return kept();
+  // What a new `job_config` carried, now read back: what it is given and the lines the app wrote.
+  const reach = attempt.heavy
+    ? {
+        ...(attempt.knows && attempt.knows !== (record.knows ?? 'instructions') ? { knows: attempt.knows } : {}),
+        ...(task.connectors && !task.connectors.includes('') ? { connectors: task.connectors } : {}),
+        ...statedDefaults({ ...NO_SCOPE, repository: task.repositories?.length ? task.repositories[0] : null }),
+      }
+    : {};
   const places = placesIn(task.instructions ?? '');
   const when = attempt.timed ? timeWords(t.row!, h.now(), attempt.zone) : undefined;
   const reads = attempt.reads && recordedPlace(attempt.reads, places.reads);
@@ -188,6 +203,8 @@ function saveConfirmed(h: EditHost, t: Target, attempt: EditAttempt, task: Sched
   const written = updateRecord(hq, record.slug, {
     id: t.id,
     ...(task.name === undefined ? {} : { name: task.name }),
+    ...(agent === undefined ? {} : { owner: agent }),
+    ...reach,
     ...(reads === undefined ? {} : { reads }),
     ...(updates === undefined ? {} : { updates }),
     ...(when === undefined ? {} : { when, timezone: localTimeZone() }),
@@ -209,6 +226,8 @@ async function send(h: EditHost, draft: EditDraft, asked: boolean): Promise<Sche
     asked,
     from: approvalMark(draft.approval),
     want,
+    owner: draft.card.input.owner,
+    knows: draft.card.input.knows,
     ...(zone ? { zone } : {}),
     ...(draft.timed ? { timed: true } : {}),
     ...draft.places,

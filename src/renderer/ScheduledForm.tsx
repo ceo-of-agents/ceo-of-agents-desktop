@@ -109,9 +109,12 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
     };
   }, []);
 
-  const owners = [COS_ROLE, ...(chart?.departments.map((d) => d.id) ?? [])];
+  const departments = chart?.departments.map((d) => d.id) ?? [];
+  // The one a task has stays offered when the org no longer has it: nothing changes unsaid, and another can be picked.
+  const gone = change && change.target.edit.owner !== COS_ROLE && !departments.includes(change.target.edit.owner) ? [change.target.edit.owner] : [];
+  const owners = [COS_ROLE, ...departments, ...gone];
   const inCharge = owners.includes(owner) ? owner : COS_ROLE;
-  const ownerName = (role: string) => chart?.departments.find((d) => d.id === role)?.displayName ?? cosName;
+  const ownerName = (role: string) => chart?.departments.find((d) => d.id === role)?.displayName ?? (role === COS_ROLE ? cosName : role);
   const kept = useRef(onChange);
   kept.current = onChange;
   useEffect(
@@ -119,9 +122,10 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
     [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen, readsSaid, updatesSaid, nothingWith],
   );
 
-  const creating = !change;
+  /** Of a change, connectors that are not known are no part of it. */
+  const choosesConnectors = !change || change.target.edit.connectors !== undefined;
+  const choosing = !change;
   useEffect(() => {
-    if (!creating) return;
     let current = true;
     api()
       .getScheduledOrgAccess(orgId)
@@ -130,7 +134,7 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
     return () => {
       current = false;
     };
-  }, [orgId, creating]);
+  }, [orgId]);
 
   // The GitHub name is read again each time the dialog opens.
   useEffect(() => {
@@ -146,25 +150,27 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
   }, [orgId, connecting]);
 
   useEffect(() => {
-    if (!creating) return;
+    if (!choosesConnectors) return;
     let current = true;
     api()
       .getScheduledConnectors(orgId, inCharge)
       .then((found) => {
         if (!current || !found) return;
         setOffered(found);
-        // Of a whole list, one that is not there is not ticked any more: nothing stays ticked unseen.
-        if (found.complete) setConnectors((ids) => (ids.every((id) => found.choices.some((c) => c.id === id)) ? ids : ids.filter((id) => found.choices.some((c) => c.id === id))));
+        // Of a whole list, one that is not there is not ticked any more: nothing stays ticked unseen. A change takes nothing
+        // away by itself: main refuses what it does not know.
+        if (found.complete && choosing) setConnectors((ids) => (ids.every((id) => found.choices.some((c) => c.id === id)) ? ids : ids.filter((id) => found.choices.some((c) => c.id === id))));
       })
       .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, [orgId, inCharge, creating]);
+  }, [orgId, inCharge, choosesConnectors, choosing]);
 
   const places = placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid: saidOfUpdates({ updatesSaid, nothingWith, connectors }, offered?.choices) });
   const attachable = access?.state === 'ready';
-  const knows: Knows = !attachable ? 'instructions' : (chosen ?? (startsWithOrg(places, true) ? 'org' : 'instructions'));
+  // What a task knows never moves by itself.
+  const knows: Knows = change ? (chosen ?? change.target.edit.knows) : !attachable ? 'instructions' : (chosen ?? (startsWithOrg(places, true) ? 'org' : 'instructions'));
   const orgReason = access ? ORG_REASONS[access.state] : undefined;
 
   const edit = <V,>(field: keyof Errors, set: (v: V) => void) => (value: V) => {
@@ -190,7 +196,8 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
     } else setFailure(text);
   };
 
-  const check = change ? checkEdit(change.target, { name, what, owner, time: time.values, reads, updates, onlyMe, connectors }, change.rules) : null;
+  const typed = { name, what, owner, time: time.values, reads, updates, onlyMe, connectors, knows };
+  const check = change ? checkEdit(change.target, typed, change.rules) : null;
 
   const submitChange = async (form: EditForm, { changed, summary, schedule }: NonNullable<typeof check>) => {
     if (sending.current || !changed) return;
@@ -207,10 +214,11 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
       if (!own) return refused('badTime', 'schedule');
       sent = form.target.form && JSON.stringify(normal(own)) === JSON.stringify(normal(form.target.form)) ? undefined : own;
     }
+    if (connectors.length > MAX_PLAN_CONNECTORS) return setErrors({ connectors: t('scheduled.form.tooManyConnectors', { limit: MAX_PLAN_CONNECTORS }) });
     sending.current = true;
     setBusy(true);
     setSaving(!summary);
-    const answer = await form.send(editInput(form.target, { name, what, owner, time: time.values, reads, updates, onlyMe: summary ? onlyMe : !!form.target.edit.onlyMe, connectors }, sent), summary);
+    const answer = await form.send(editInput(form.target, { ...typed, onlyMe: summary ? onlyMe : !!form.target.edit.onlyMe }, sent), summary);
     sending.current = false;
     if (!alive.current || answer.kind === 'closed') return;
     setBusy(false);
@@ -249,7 +257,8 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
 
   const pickKnows = (value: string) => {
     // What sharing the org means is said before it is chosen: until then the selection stays.
-    if (value === 'org' && !access?.chosenOn) return setConnecting(true);
+    // Back to what the task has is no new choice: main still asks for the one in force.
+    if (value === 'org' && !access?.chosenOn && change?.target.edit.knows !== 'org') return setConnecting(true);
     setChosen(value as Knows);
     setFailure('');
   };
@@ -346,24 +355,21 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
           )}
           {/* Slot (c), the report: its field ends this group. */}
         </div>
-        {change ? (
-          <div role="group" aria-labelledby={`${id}-when`}>
-            <h3 id={`${id}-when`}>{t('scheduled.plan.when')}</h3>
-            {!change.target.form && written !== undefined && <p className="scheduled-line scheduled-text">{t('scheduled.diff.expression', { expression: written })}</p>}
-            <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={change.target.cron === undefined ? undefined : REPEATING} own={change.target.form} />
-            <p className="scheduled-line">{t('scheduled.edit.notHere')}</p>
-          </div>
-        ) : (
         <div role="group" aria-labelledby={`${id}-when`}>
           <h3 id={`${id}-when`}>{t('scheduled.form.groupWhen')}</h3>
-          <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={KINDS} own={formFrom(start.time)} />
+          {change && !change.target.form && written !== undefined && <p className="scheduled-line scheduled-text">{t('scheduled.diff.expression', { expression: written })}</p>}
+          {change ? (
+            <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={change.target.cron === undefined ? undefined : REPEATING} own={change.target.form} />
+          ) : (
+            <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={KINDS} own={formFrom(start.time)} />
+          )}
           <FormField variant="readonly" label={t('scheduled.plan.runsOn')}>
             {t('scheduled.plan.runsOnClaude')}
           </FormField>
           <FormField group label={t('scheduled.plan.knows')}>
             {(control) => (
               <RadioGroup name={`${id}-knows`} aria-labelledby={control['aria-labelledby']} aria-describedby={control['aria-describedby']} value={knows} onValueChange={pickKnows}>
-                <Radio value="org" label={t('scheduled.plan.knowsOrg')} hint={orgReason ? t(`scheduled.org.${orgReason}`) : undefined} disabled={!attachable} />
+                <Radio value="org" label={t('scheduled.plan.knowsOrg')} hint={orgReason ? t(`scheduled.org.${orgReason}`) : undefined} disabled={!attachable && change?.target.edit.knows !== 'org'} />
                 <Radio value="instructions" label={t('scheduled.plan.knowsInstructions')} />
               </RadioGroup>
             )}
@@ -372,7 +378,8 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
             {(control) => (
               <Select {...control} value={inCharge} onChange={(e) => {
                 edit('owner', setOwner)(e.target.value);
-                setConnectors([]);
+                // Of a new task the ticks go with the owner; a change keeps them, and each says whether this one has it.
+                if (!change) setConnectors([]);
                 setOffered(null);
               }}>
                 {owners.map((role) => (
@@ -383,11 +390,14 @@ export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change,
               </Select>
             )}
           </FormField>
-          {offered && (
-            <ScheduledConnectorPicker choices={offered.choices} complete={offered.complete} ownerName={ownerName(inCharge)} value={connectors} onChange={edit('connectors', setConnectors)} error={errors.connectors} />
+          {!choosesConnectors ? (
+            <FormField variant="readonly" label={t('scheduled.plan.uses')} hint={t('scheduled.plan.unsaid')}>
+              {t('scheduled.connector.unknown')}
+            </FormField>
+          ) : (
+            offered && <ScheduledConnectorPicker choices={offered.choices} complete={offered.complete} ownerName={ownerName(inCharge)} value={connectors} onChange={edit('connectors', setConnectors)} error={errors.connectors} ticked={!!change} />
           )}
         </div>
-        )}
       </form>
     </Dialog>
   );

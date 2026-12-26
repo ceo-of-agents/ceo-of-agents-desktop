@@ -47,6 +47,9 @@ export interface EditAttempt {
   /** Fingerprint of the approval it started from. */
   from: string;
   want: EditFacts;
+  /** As asked: the role in charge and what it knows. */
+  owner?: string;
+  knows?: 'instructions' | 'org';
   zone?: 'utc' | 'local';
   /** The time was changed. */
   timed?: boolean;
@@ -142,7 +145,7 @@ function editOf(v: unknown): EditAttempt | undefined {
   const { at, token, on, heavy, asked, from } = v;
   if (!want || !isTime(at) || !isHash(token) || !isHash(from) || typeof on !== 'boolean' || typeof heavy !== 'boolean' || typeof asked !== 'boolean') return undefined;
   const flag = (x: unknown) => (x === true ? (true as const) : undefined);
-  return defined({ at, token, on, heavy, asked, from, want, zone: v.zone === 'utc' || v.zone === 'local' ? (v.zone as 'utc' | 'local') : undefined, timed: flag(v.timed), reads: placeKind(v.reads), updates: placeKind(v.updates), onlyMe: flag(v.onlyMe), verified: flag(v.verified) });
+  return defined({ at, token, on, heavy, asked, from, want, owner: str(v.owner), knows: v.knows === 'org' || v.knows === 'instructions' ? (v.knows as 'instructions' | 'org') : undefined, zone: v.zone === 'utc' || v.zone === 'local' ? (v.zone as 'utc' | 'local') : undefined, timed: flag(v.timed), reads: placeKind(v.reads), updates: placeKind(v.updates), onlyMe: flag(v.onlyMe), verified: flag(v.verified) });
 }
 
 function actionOf(v: unknown): TaskAction | null {

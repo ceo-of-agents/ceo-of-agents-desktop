@@ -105,21 +105,31 @@ export function planInputOf(v: unknown): ScheduledPlanInputResult {
   if (!texts.ok) return texts;
   const schedule = scheduleFormOf(o.schedule);
   if (!schedule) return { ok: false, error: 'badTime', field: 'schedule' };
-  const owner = line(textOf(o.owner), MAX_OWNER).text;
+  const owner = planOwnerOf(o.owner);
   if (!owner) return { ok: false, error: 'missing', field: 'owner' };
   const places = planPlacesOf(o);
   if (!places.ok) return places;
-  const input: ScheduledPlanInput = { name: texts.name, what: texts.what, schedule, owner, ...places.places };
+  const reach = planReachOf(o);
+  if (!reach.ok) return reach;
+  return { ok: true, input: { name: texts.name, what: texts.what, schedule, owner, ...places.places, ...reach.reach } };
+}
+
+/** Who is in charge as typed: one line, '' for none. */
+export const planOwnerOf = (v: unknown): string => line(textOf(v), MAX_OWNER).text;
+
+/** The connectors and what it knows, cleaned. An absent one is not said. */
+export function planReachOf(o: Record<string, unknown>): { ok: true; reach: Pick<ScheduledPlanInput, 'connectors' | 'knows'> } | { ok: false; error: 'badConnectors' | 'badKnows'; field: 'connectors' | 'knows' } {
+  const reach: Pick<ScheduledPlanInput, 'connectors' | 'knows'> = {};
   if (o.connectors !== undefined) {
     const ids = connectorIds(o.connectors);
     if (!ids) return { ok: false, error: 'badConnectors', field: 'connectors' };
-    input.connectors = ids;
+    reach.connectors = ids;
   }
   if (o.knows !== undefined) {
     if (o.knows !== 'instructions' && o.knows !== 'org') return { ok: false, error: 'badKnows', field: 'knows' };
-    input.knows = o.knows;
+    reach.knows = o.knows;
   }
-  return { ok: true, input };
+  return { ok: true, reach };
 }
 
 /** Each uuid once; null for anything else: a connector is never dropped unsaid. */

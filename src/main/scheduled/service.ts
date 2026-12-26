@@ -50,7 +50,7 @@ import { formOf, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { observe, type Context } from './readings';
 import { approvalOfTask, approvedFile, elsewhere, putApproval, readApprovals } from './approved';
 import { approveEdit, planEdit, saveEdit, saveVerified, settleEdits, type EditHost, type EditPlans } from './edit';
-import { editStart } from './edit-rules';
+import { connectorsOn, editStart } from './edit-rules';
 import type { ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../shared/scheduled-edit';
 import { compare, tokenOf } from './compare';
 import { catalogue, choiceOf, NO_FACTS, type ConnectorFacts, type TaskConnections } from './connectors';
@@ -268,6 +268,8 @@ export class ScheduledTasks {
   private readonly settings = new Map<string, RunSettings>();
   /** The connectors of the tasks read, by task id. In memory, of the account signed in. */
   private readonly connections = new Map<string, TaskConnections>();
+  /** Tasks whose last `get` named connectors only inside their `job_config`. */
+  private readonly nested = new Set<string>();
   /** Per org: the account last shown with the choice of giving the whole org. Never written anywhere. */
   private readonly shownFor = new Map<string, string>();
   /** The plans shown and not yet created. */
@@ -1222,7 +1224,7 @@ export class ScheduledTasks {
     // What a run would not see, said only of a task that reads the org; local git, no network.
     const behind = ofOrg.orgRepo && org ? { unsynced: await this.unsynced(org.hq) } : {};
     const time = shownTask.time;
-    const edit = this.creates && time && !time.blocked ? editStart({ approval: context.approvals.get(id), record, row, action: context.actions.get(id), mark, sameAccount, matches }) : undefined;
+    const edit = this.creates && time && !time.blocked ? editStart({ approval: context.approvals.get(id), record, row, action: context.actions.get(id), mark, sameAccount, matches, owner: ref.owner, connectors: row ? this.knownConnectors(orgId, ref.owner, id, row) : null }) : undefined;
     return {
       ok: true,
       detail: {
@@ -1640,6 +1642,15 @@ export class ScheduledTasks {
     return { choices: known.connectors.map((c) => choiceOf(c, facts)), complete };
   }
 
+  /** The task's connectors as the form ticks them, from what was read; null when not known whole. No process. */
+  private knownConnectors(orgId: string, owner: string, id: string, task: StoredTask): string[] | null {
+    const ids = connectorsOn(task, this.connections.get(id) ?? null, this.nested.has(id));
+    if (!ids?.length) return ids;
+    const { connectors } = this.connectorsNow(orgId, owner).catalogue;
+    const offered = ids.map((uuid) => connectors.find((c) => c.id.toLowerCase() === uuid.toLowerCase())?.id);
+    return offered.every((x): x is string => x !== undefined) ? offered : null;
+  }
+
   private connectorsNow(orgId: string, owner: string) {
     const facts = this.deps.connectorFacts?.(orgId, owner) ?? NO_FACTS;
     const complete = !!this.listing?.complete && this.listing.unreadable === 0 && ![...this.connections.values()].some((c) => c.unread);
@@ -2009,6 +2020,8 @@ export class ScheduledTasks {
     if (connected && epoch === this.epoch) this.connections.set(id, connected);
     const task = parseTask(r.raw, id);
     const detail: ScheduledDetail = task.ok ? { task: task.value, reason: null } : { task: null, reason: task.reason };
-    return { detail, run, connected, nested: onlyNestedConnections(r.raw, id) };
+    const nested = onlyNestedConnections(r.raw, id);
+    if (epoch === this.epoch) void (nested ? this.nested.add(id) : this.nested.delete(id));
+    return { detail, run, connected, nested };
   }
 }

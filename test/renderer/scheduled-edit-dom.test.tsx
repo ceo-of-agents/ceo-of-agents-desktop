@@ -11,6 +11,7 @@ import { editOutcome, editRows, type EditReason } from '../../src/renderer/sched
 import { ScheduledView } from '../../src/renderer/ScheduledView';
 import type { ScheduledOwnTask, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledEditCard, ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../src/shared/scheduled-edit';
+import type { ScheduledConnectorChoice } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
 import { t } from '../../src/shared/strings';
 
@@ -35,7 +36,11 @@ const own = (facts: Partial<ScheduledOwnTask> = {}): ScheduledOwnTask => ({
 
 let list: ScheduledOwnTask[];
 let edit: ScheduledTaskView['edit'];
-const START = { ok: true as const, base: 'base-1', name: 'Numbers', what: 'Sum the sheet.', reads: 'the sheet', updates: 'the board', onlyMe: true };
+let offered: (owner: string) => ScheduledConnectorChoice[];
+let chosenOn: string | undefined;
+const DRIVE: ScheduledConnectorChoice = { id: '11111111-2222-3333-4444-555555555555', name: 'Drive', state: 'ready' };
+const MAIL: ScheduledConnectorChoice = { id: '21111111-2222-3333-4444-555555555555', name: 'Mail', state: 'ready' };
+const START = { ok: true as const, base: 'base-1', name: 'Numbers', what: 'Sum the sheet.', reads: 'the sheet', updates: 'the board', onlyMe: true, owner: first.id, connectors: [] as string[], knows: 'instructions' as const };
 const data = (): ScheduledViewData => ({ account: 'sam@example.com', own: list, others: [], readAt: at(10, 11), reason: null, unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], unrecorded: { count: 0, busy: false }, canChange: true });
 const view = (): ScheduledTaskViewResult => ({ ok: true, detail: { task: { ...list[0], connectors: [], repositories: [] }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: true, ...(edit ? { edit } : {}) } });
 
@@ -135,6 +140,8 @@ beforeEach(() => {
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
   list = [own()];
   edit = START;
+  offered = () => [DRIVE, MAIL];
+  chosenOn = '2027-03-01';
   vi.clearAllMocks();
   plan.mockResolvedValue({ ok: true, card: card() });
   save.mockResolvedValue({ ok: true, recordSaved: true });
@@ -144,6 +151,8 @@ beforeEach(() => {
     getScheduledStored: async () => data(),
     getScheduledTask: async () => view(),
     getScheduledReports: async () => undefined,
+    getScheduledConnectors: async (_org: string, owner: string) => ({ choices: offered(owner), complete: true }),
+    getScheduledOrgAccess: async () => ({ state: 'ready', repository: 'example/notes', visibility: 'private', unsynced: false, account: 'sam@example.com', ...(chosenOn ? { chosenOn } : {}) }),
     planScheduledEdit: plan,
     saveScheduledEdit: save,
     approveScheduledEdit: approve,
@@ -165,14 +174,14 @@ afterEach(async () => {
 });
 
 describe('the form', () => {
-  it('opens filled, with focus on Name, only repeating times and the line for what is not here', async () => {
+  it('opens filled, with focus on Name, only repeating times', async () => {
     await fromDetail();
     expect(dialog()!.textContent).toContain('Edit Numbers');
     expect(document.activeElement).toBe(field(t('scheduled.form.name')));
     expect([field(t('scheduled.form.name'))!.value, field(t('scheduled.form.what'))!.value, field(t('scheduled.plan.reads'))!.value, field(t('scheduled.form.updates'))!.value]).toEqual(['Numbers', 'Sum the sheet.', 'the sheet', 'the board']);
     expect([...field<HTMLSelectElement>(t('scheduled.form.often'))!.options].map((o) => o.value)).toEqual(['weekdays', 'daily', 'weekly', 'monthly', 'hours']);
-    expect(dialog()!.textContent).toContain(t('scheduled.edit.notHere'));
-    for (const gone of [t('scheduled.plan.owner'), t('scheduled.plan.knows'), t('scheduled.form.onlyMe')]) expect([...dialog()!.querySelectorAll('label')].map((l) => l.textContent)).not.toContain(gone);
+    expect(field<HTMLSelectElement>(t('scheduled.plan.owner'))!.value).toBe(first.id);
+    expect([...dialog()!.querySelectorAll('label')].map((l) => l.textContent)).not.toContain(t('scheduled.form.onlyMe'));
   });
 
   it('with nothing changed, Save does nothing and says why', async () => {
@@ -228,7 +237,7 @@ describe('the form', () => {
   });
 
   it('Updates not stated says that empty needs a trial, and sends nothing for it', async () => {
-    edit = { ok: true, base: 'base-1', name: 'Numbers', what: 'Sum the sheet.' };
+    edit = { ok: true, base: 'base-1', name: 'Numbers', what: 'Sum the sheet.', owner: first.id, connectors: [], knows: 'instructions' };
     await fromRow();
     expect(dialog()!.textContent).toContain(t('scheduled.form.updatesHintUnstated'));
     await set(t('scheduled.form.name'), 'Totals');
@@ -305,6 +314,111 @@ describe('the form', () => {
     expect(dialog()).toBeNull();
     const banner = all('.ds-banner').find((b) => b.textContent!.includes(t('scheduled.edit.switchedOff')))!;
     expect(banner.getAttribute('role')).toBe('alert');
+  });
+});
+
+describe('who is in charge, the connectors and what it knows', () => {
+  const second = { id: 'cos', displayName: 'Ada' };
+  const reaching = (more: object = {}) => {
+    edit = { ...START, connectors: [DRIVE.id], ...more };
+  };
+  const box = (name: string) => [...dialog()!.querySelectorAll('.scheduled-connectors label')].find((l) => l.querySelector('.ds-checkbox__label')!.textContent === name)!.querySelector('input')!;
+  const radio = (name: 'scheduled.plan.knowsOrg' | 'scheduled.plan.knowsInstructions') => [...dialog()!.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest('label')?.textContent?.startsWith(t(name)) || document.querySelector(`label[for="${r.id}"]`)?.textContent?.startsWith(t(name)))!;
+  const tick = (name: string) => click(box(name));
+  const owner = (role: string) => set(t('scheduled.plan.owner'), role).then(settle);
+
+  it('shows them as the task has them, in the order of a new task', async () => {
+    reaching();
+    await fromRow();
+    const text = dialog()!.textContent!;
+    const order = [t('scheduled.form.often'), t('scheduled.plan.runsOn'), t('scheduled.plan.knows'), t('scheduled.plan.owner'), t('scheduled.plan.uses')].map((l) => text.indexOf(l));
+    expect(order.every((at, i) => at > (order[i - 1] ?? -1))).toBe(true);
+    expect([box('Drive').checked, box('Mail').checked, radio('scheduled.plan.knowsInstructions').checked]).toEqual([true, false, true]);
+    expect(field<HTMLSelectElement>(t('scheduled.plan.owner'))!.value).toBe(first.id);
+    expect(primary().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it.each<[string, object, () => Promise<unknown>, string, Partial<ScheduledEditInput>]>([
+    ['another in charge', {}, () => owner(second.id), 'See the summary', { owner: second.id }],
+    ['a connector added', {}, () => tick('Mail'), 'See the summary', { connectors: [DRIVE.id, MAIL.id] }],
+    ['a connector swapped', {}, async () => (await tick('Drive'), await tick('Mail')), 'See the summary', { connectors: [MAIL.id] }],
+    ['the org given', {}, () => click(radio('scheduled.plan.knowsOrg')), 'See the summary', { knows: 'org' }],
+    ['a connector only removed', {}, () => tick('Drive'), 'Save', { connectors: [] }],
+    ['the org taken away', { knows: 'org' }, () => click(radio('scheduled.plan.knowsInstructions')), 'Save', { knows: 'instructions' }],
+    ['removed, and another in charge', {}, async () => (await tick('Drive'), await owner(second.id)), 'See the summary', { owner: second.id, connectors: [] }],
+  ])('%s: the button, and only that is sent with it', async (_name, start, act_, label, sent) => {
+    reaching(start);
+    await fromRow();
+    await act_();
+    expect(primary().textContent).toBe(label);
+    await click(primary());
+    const [made, not] = label === 'Save' ? [save, plan] : [plan, save];
+    expect(not).not.toHaveBeenCalled();
+    const input = made.mock.calls[0][1];
+    expect(input).toEqual({ id: 'a', base: 'base-1', name: 'Numbers', what: 'Sum the sheet.', reads: 'the sheet', updates: 'the board', onlyMe: true, ...sent });
+  });
+
+  it('asks what sharing the org means before it is chosen', async () => {
+    chosenOn = undefined;
+    reaching();
+    await fromRow();
+    await click(radio('scheduled.plan.knowsOrg'));
+    expect(document.body.textContent).toContain(t('scheduled.connect.title'));
+    expect(radio('scheduled.plan.knowsOrg').checked).toBe(false);
+  });
+
+  it('goes back to the org a task has with no new question', async () => {
+    chosenOn = undefined;
+    reaching({ knows: 'org' });
+    await fromRow();
+    await click(radio('scheduled.plan.knowsInstructions'));
+    await click(radio('scheduled.plan.knowsOrg'));
+    expect(document.body.textContent).not.toContain(t('scheduled.connect.title'));
+    expect(primary().getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps the ticks under another owner, each saying whether that one has it', async () => {
+    offered = (role) => [role === second.id ? { ...DRIVE, state: 'notGiven' } : DRIVE, MAIL];
+    reaching();
+    await fromRow();
+    expect([...field<HTMLSelectElement>(t('scheduled.plan.owner'))!.options].map((o) => o.textContent)).toEqual(['Ada', ...chart.departments.map((d) => d.displayName)]);
+    await owner(second.id);
+    expect([box('Drive').checked, box('Drive').disabled]).toEqual([true, false]);
+    expect(dialog()!.textContent).toContain(t('scheduled.connector.notGiven', { owner: second.displayName }));
+  });
+
+  it('connectors that are not known are a plain line and no part of the change', async () => {
+    reaching({ connectors: undefined });
+    await fromRow();
+    expect(dialog()!.querySelector('.scheduled-connectors')).toBeNull();
+    for (const said of [t('scheduled.connector.unknown'), t('scheduled.plan.unsaid')]) expect(dialog()!.textContent).toContain(said);
+    await owner(second.id);
+    await click(primary());
+    expect(plan.mock.calls[0][1]).not.toHaveProperty('connectors');
+  });
+
+  it('shows the rows with both lists whole and "none", and the new owner at the top', async () => {
+    const rows = editRows(card({ changes: { connectors: { now: ['Drive', 'Mail'], new: [] }, knows: { now: 'instructions', new: 'org' }, owner: { now: 'cos', new: first.id }, name: { now: 'a', new: 'b' }, when: { now: { form: null, cron: '0 8 * * *' }, new: { form: null, cron: '0 9 * * *' } } } }), (text) => text, NOW, 'en-GB', (role) => `the ${role}`);
+    expect(rows.map((r) => r.label)).toEqual(['Name', 'In charge', 'Knows', 'When', 'Can use']);
+    const of = (id: string) => rows.find((r) => r.id === id)!.change!;
+    expect([of('owner').now, of('owner').next]).toEqual(['the cos', `the ${first.id}`]);
+    expect([of('uses').now, of('uses').next]).toEqual(['Drive\nMail', t('scheduled.plan.usesNone')]);
+    expect([of('knows').now, of('knows').next]).toEqual([t('scheduled.plan.knowsInstructions'), t('scheduled.plan.knowsOrg')]);
+  });
+
+  it.each<[ScheduledEditCard['blocked'][number], () => string]>([
+    ['connectorNotGiven', () => t('scheduled.create.connectorNotGiven', { owner: first.displayName, names: 'Mail', button: t('scheduled.create.change') })],
+    ['connectorForbidden', () => t('scheduled.create.connectorForbidden', { names: 'Drive', button: t('scheduled.create.change') })],
+    ['connectorUnclear', () => t('scheduled.create.connectorUnclear', { button: t('scheduled.create.change') })],
+  ])('blocked by %s: the words of a new task', async (block, words) => {
+    const shown = card({ blocked: [block] });
+    await summary({ ...shown, scope: { ...shown.scope, connectors: [{ ...DRIVE, state: 'forbidden' }, { ...MAIL, state: 'notGiven' }] } });
+    expect(theCard().textContent).toContain(words());
+    expect(inCard('Approve the change').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('a department no longer in the org: what to do', () => {
+    expect(editOutcome('badOwner').text).toBe(t('scheduled.edit.badOwner', { button: t('scheduled.create.change') }));
   });
 });
 
@@ -392,7 +506,7 @@ describe('the summary', () => {
     expect(document.activeElement).toBe(field(t('scheduled.form.name')));
   });
 
-  it.each<[ScheduledEditCard['blocked'][number]]>([['connectorsUnread'], ['otherRepository'], ['unbuildable'], ['noEnvironment'], ['connectorNotGiven']])('blocked by %s: only what is true of a change', async (block) => {
+  it.each<[ScheduledEditCard['blocked'][number]]>([['connectorsUnread'], ['otherRepository'], ['unbuildable'], ['noEnvironment'], ['roleFiles']])('blocked by %s: only what is true of a change', async (block) => {
     await summary(card({ blocked: [block] }));
     expect(theCard().textContent).toContain(t('scheduled.edit.blocked', { button: t('scheduled.create.change') }));
     expect(inCard('Approve the change').getAttribute('aria-disabled')).toBe('true');
