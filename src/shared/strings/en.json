@@ -253,6 +253,12 @@
   "menu.scheduled": "Scheduled",
   "menu.closeTab": "Close Tab",
   "menu.view": "View",
+  "menu.reload": "Reload",
+  "menu.forceReload": "Force Reload",
+  "menu.toggleDevTools": "Toggle Developer Tools",
+  "menu.resetZoom": "Actual Size",
+  "menu.zoomIn": "Zoom In",
+  "menu.zoomOut": "Zoom Out",
   "menu.substitutions": "Substitutions",
   "menu.speech": "Speech",
   "menu.checkForUpdates": "Check for Updates…",
@@ -3105,5 +3111,11 @@
   "result.metaChanged": "{by}, {changed}",
   "result.status": "Result open: {title}",
   "result.resize": "Result width",
-  "result.position": "{n} of {total}"
+  "result.position": "{n} of {total}",
+  "result.isolated": "Isolated page: no internet and no access to your files",
+  "result.newVersion": "There is a new version",
+  "result.update": "Update",
+  "result.error.blocked": "This page asks for the internet, so part of it may be missing.",
+  "result.pageStopped": "This page stopped responding, so the app closed it.",
+  "result.pageReopen": "Open it again"
 }

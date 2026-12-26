@@ -16,6 +16,8 @@ import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { sweepTempFolders } from './system/temp-folders';
 import { findLatest } from './system/claude-latest';
 import { preparePagePreviews } from './preview/startup';
+import { createPageHost } from './preview/page-host';
+import { createPageView } from './preview/view';
 import { resultPagesSupported, resultPreviewEnabled } from './config';
 import { readUpdatePolicy } from './system/claude-update-policy';
 import { ClaudeUpdater } from './system/claude-updater';
@@ -31,6 +33,7 @@ import { SettingsStore } from './settings';
 import { createElectronDrawer } from './pictures/draw-window';
 import type { PictureDrawer } from './pictures/draw';
 import { registerIpc } from './ipc';
+import type { AnswerResults } from './answer-results/answer-results';
 import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
@@ -235,7 +238,25 @@ async function main(): Promise<void> {
   orgsReady.catch(() => undefined); // the failure is reported where it is awaited below
   // The first automatic check, once the first requirements check has ended.
   void orgsReady.then(() => updater.start(), () => undefined);
-  const results = registerIpc({ resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
+  // The isolated page of the side area: one at a time, in a view of its own above the window's.
+  const pages = createPageHost({
+    enabled: resultPreview && resultPagesSupported(process.platform),
+    file: (at) => results.pageFile(at),
+    create: createPageView,
+    window: () => {
+      const w = win;
+      if (!w || w.isDestroyed()) return null;
+      return {
+        add: (view) => w.contentView.addChildView(view),
+        remove: (view) => w.contentView.removeChildView(view),
+        contentSize: () => w.getContentBounds(),
+        zoomFactor: () => w.webContents.getZoomFactor(),
+        focusApp: () => w.webContents.focus(),
+      };
+    },
+    emit,
+  });
+  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
 
   win = new BrowserWindow({
     width: 1280,
@@ -277,12 +298,19 @@ async function main(): Promise<void> {
   win.webContents.on('did-start-loading', () => results.unwatchResult());
   win.webContents.on('render-process-gone', () => results.unwatchResult());
   app.on('will-quit', () => results.dispose());
+  // The page ends with the window that shows it, and hides while that window does not answer.
+  win.on('closed', () => pages.closeAll());
+  win.webContents.on('did-start-loading', () => pages.closeAll());
+  win.webContents.on('render-process-gone', () => pages.closeAll());
+  win.webContents.on('unresponsive', () => pages.hide());
+  win.webContents.on('responsive', () => pages.askPlace());
+  app.on('will-quit', () => pages.dispose());
   // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts).
   win.on('focus', () => orgs.refreshStalePlugin());
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  setAppMenu(emit, () => void checkForUpdatesDialog());
+  setAppMenu(emit, () => void checkForUpdatesDialog(), resultPreview && resultPagesSupported(process.platform));
   // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.
   win.once('ready-to-show', () => {
     win?.show();

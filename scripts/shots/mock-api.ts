@@ -49,7 +49,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     // Creating is on wherever the section is.
     scheduledCreate: s.scheduledCreate !== undefined || s.scheduled?.[orgId] !== undefined,
     // A scene with results has their preview on.
-    ...(s.results ? { resultPreview: true, resultPages: false } : {}),
+    ...(s.results ? { resultPreview: true, resultPages: !!s.pageOpened } : {}),
   });
 
   const noTrial: TrialState = { fingerprint: '', needed: true, canCreate: false, status: 'failed', failure: 'off' };
@@ -100,6 +100,12 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
       return Promise.resolve(true);
     },
     unwatchResult: () => Promise.resolve(),
+    // The isolated page is a native view: a scene draws only what the app draws around it.
+    openPage: () => Promise.resolve(s.pageOpened ?? { state: 'ok' as const, id: 1, version: 'v1', blocked: false }),
+    updatePage: () => Promise.resolve({ state: 'ok' as const, id: 2, version: 'v1', blocked: false }),
+    placePage: () => Promise.resolve(),
+    focusPage: () => Promise.resolve(),
+    closePage: () => Promise.resolve(),
     revealSaved: () => Promise.resolve(false),
     getOrgIcon: (orgId) => Promise.resolve(s.orgIcons?.[orgId] ?? null),
     pickOrgIcon: () => Promise.resolve(null),

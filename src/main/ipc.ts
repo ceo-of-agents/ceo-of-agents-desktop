@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { AnswerResults, type ResultAddress } from './answer-results/answer-results';
+import type { PageHost } from './preview/page-host';
 import type { PictureDrawer } from './pictures/draw';
 import { ENTRY_ID } from './pictures/picture-store';
 import { MAX_PICTURES } from '../shared/pictures';
@@ -36,7 +37,7 @@ import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, L
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
-import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, ResultContent, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
+import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, PageOpened, ResultContent, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
 
 /** What a request gets when the app could not finish loading its orgs. */
 export const START_FAILED = 'The app could not finish starting.';
@@ -74,6 +75,8 @@ export interface IpcDeps {
   skills?: SkillsService;
   /** Whether the results of answers are read at all (`resultPreviewEnabled` in config.ts). */
   resultPreview?: boolean;
+  /** The isolated page of the side area; without it every page call is refused. */
+  pages?: PageHost;
   /** Draws the SVG pictures of results. */
   pictureDrawer?: () => PictureDrawer;
 }
@@ -381,6 +384,21 @@ export function registerIpc(d: IpcDeps): AnswerResults {
     return false;
   });
   h('unwatchResult', () => results.unwatchResult());
+  // ---- The isolated page of a result. By address too, and only from the app's own window: its main frame.
+  const page = <T>(name: string, refused: T, fn: (pages: PageHost, at: ResultAddress, ...rest: unknown[]) => T | Promise<T>): void => {
+    ipcMain.handle(name, (e, orgId: unknown, threadId: unknown, entryId: unknown, n: unknown, ...rest: unknown[]) => {
+      const w = d.win();
+      if (!w || w.isDestroyed() || e.sender !== w.webContents || e.senderFrame !== w.webContents.mainFrame) return refused;
+      const at = result(orgId, threadId, entryId, n);
+      return at && d.pages ? fn(d.pages, at, ...rest) : refused;
+    });
+  };
+  const noPage: PageOpened = { state: 'unreadable' };
+  page<PageOpened>('openPage', noPage, (pages, at) => pages.open(at));
+  page<PageOpened>('updatePage', noPage, (pages, at) => pages.update(at));
+  page<void>('placePage', undefined, (pages, at, place, visible) => pages.place(at, place, visible));
+  page<void>('focusPage', undefined, (pages, at) => pages.focus(at));
+  page<void>('closePage', undefined, (pages, at) => pages.close(at));
   // Opens the app's own stored copy of a sent file in the system's default app. The renderer sends an id and a name, never a path.
   h('openFile', async (orgId: OrgId, file: { id: string; name: string }) => {
     const target = d.orgs.session(orgId).attachedFilePath(file);

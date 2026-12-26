@@ -1,4 +1,4 @@
-// The view that shows one local HTML page, isolated. Nothing in the interface uses it yet (RESULT_PREVIEW in config.ts).
+// The view that shows one local HTML page, isolated. `page-host.ts` puts it in the side area (off for users, RESULT_PREVIEW).
 //
 // Known and left open: a click by the person on a file field in the page opens the system's file window, and the page can
 // read the file they pick (it cannot send it). A click in the page can also put text on the clipboard, as on any website.
@@ -37,6 +37,8 @@ export interface PageView {
   setBounds(bounds: Rectangle): void;
   setVisible(visible: boolean): void;
   focus(): void;
+  /** The keyboard is in the page. */
+  hasFocus(): boolean;
   close(): void;
 }
 
@@ -52,6 +54,7 @@ export function createPageView(options: PageViewOptions): PageView {
   let closed = false;
   let gone = false;
   let loaded = false;
+  let focused = false;
   let stopWatchdog = (): void => undefined;
   const blocked = (): void => {
     if (!closed) options.onBlocked?.();
@@ -120,6 +123,12 @@ export function createPageView(options: PageViewOptions): PageView {
     event.preventDefault();
     if (input.type === 'keyDown' && !input.isAutoRepeat) options.onKeyOut?.(input.key);
   });
+  contents.on('focus', () => {
+    focused = true;
+  });
+  contents.on('blur', () => {
+    focused = false;
+  });
   // No `console-message` listener: a page that logs in a loop would stall the main process.
   contents.once('did-finish-load', () => {
     loaded = true;
@@ -158,6 +167,7 @@ export function createPageView(options: PageViewOptions): PageView {
     focus() {
       if (alive()) contents.focus();
     },
+    hasFocus: () => focused,
     close() {
       if (closed) return;
       closed = true;

@@ -79,6 +79,44 @@ const signs: Array<{ path: string; name: string; alt: string; src: string }> = [
 ];
 const signViews: PictureView[] = signs.map((s, i) => ({ n: i + 1, number: i + 1, src: s.path, alt: s.alt, title: s.name, name: s.name, block: true, status: 'ready', width: 640, height: 420, scalable: false, backing: null, hasFile: true }));
 
+/**
+ * In the app the page is a native view of the main process, which this harness has none of: these scenes draw a stand-in of a page
+ * in its place, only for the picture. What is around it is the app's own.
+ */
+const standInPage = `(() => {
+  const page = document.createElement('div');
+  page.style.cssText = 'block-size:100%;box-sizing:border-box;overflow:hidden;background:#fdf6e3;color:#1f2933;padding:32px;font:16px sans-serif';
+  page.innerHTML = '<h1 style="margin:0 0 8px;font-size:28px">Corner Shop opens in March</h1><p style="margin:0 0 24px">Leave your name and we will tell you the day.</p><p style="margin:0 0 6px">Your name</p><div style="border:1px solid #9aa5b1;background:#fff;block-size:36px;max-inline-size:280px;margin:0 0 16px"></div><div style="display:inline-block;background:#14532d;color:#fff;padding:10px 20px">Tell me</div>';
+  document.querySelector('.result-page').appendChild(page);
+  return true;
+})()`;
+
+function pageScenes(orgId: string, state: (question: string, intro: string, made: Made[], patch?: Partial<SceneState>) => SceneState): Scene[] {
+  const content = (version: string): Record<string, ResultContent> => ({ 'cos|r|1': { kind: 'page', fileName: 'index.html', size: 4200, changedAt: '2026-01-05T10:46:00', version } });
+  const gone = views([{ ...page, view: { ...page.view, state: 'missing', opens: 'none', size: null, changedAt: null } }]);
+  const scene = (name: string, patch: Partial<SceneState>, after: Step[], drawn = true): Scene => ({
+    name: `result-page${name}`,
+    state: state('Is the sign-up page ready?', 'The sign-up page is ready.', [page], { resultContents: content('v1'), pageOpened: { state: 'ok', id: 1, version: 'v1', blocked: false }, ...patch }),
+    steps: [
+      { waitFor: '.ds-result-card' },
+      { wait: 500 },
+      { click: { selector: '.ds-result-card__open' } },
+      { waitFor: '.ds-result-preview__head' },
+      ...(drawn ? [{ waitFor: '.result-page' }, { measure: { as: 'stand-in', script: standInPage } }] : []),
+      ...after,
+      { wait: 700 },
+    ],
+    now: '2026-01-05T15:00:00',
+  });
+  return [
+    scene('', {}, []),
+    scene('-new-version', { resultContents: content('v2') }, []),
+    scene('-internet', { pageOpened: { state: 'ok', id: 1, version: 'v1', blocked: true } }, []),
+    scene('-stopped', { pageOpened: { state: 'stopped' } }, [{ waitFor: '.ds-result-preview .ds-empty' }], false),
+    scene('-gone', { resultsLater: { 'cos|r': gone } }, [{ emit: { type: 'result-changed', orgId, threadId: 'cos', entryId: 'r', n: 1, state: 'missing' } }, { waitFor: '.ds-result-preview .ds-banner' }]),
+  ];
+}
+
 /** What opens beside the chat. */
 function panelScenes(h: TimelineHelpers, state: (question: string, intro: string, made: Made[], patch?: Partial<SceneState>) => SceneState): Scene[] {
   const scene = (name: string, s: SceneState, steps: Step[]): Scene => ({ name: `result-panel-${name}`, state: s, steps: [...steps, { wait: 700 }], now: '2026-01-05T15:00:00' });
@@ -125,7 +163,8 @@ export function resultScenes(h: TimelineHelpers): Scene[] {
     scene('result-documents', documents, [], { storage: seen }),
     scene('result-more', documents, [{ click: { selector: '.result-cards > button' } }, { wait: 300 }], { storage: seen, height: 900 }),
     scene('result-picture', state('Can I see the shop front?', 'Here is a first idea for the front.', [front])),
-    scene('result-page', state('Is the sign-up page ready?', 'The sign-up page is ready.', [page])),
+    scene('result-card-page', state('Is the sign-up page ready?', 'The sign-up page is ready.', [page])),
+    ...pageScenes(h.org, state),
     scene('result-pdf', state('I need the flyer for the printer.', 'The flyer is ready to print.', [flyer])),
     scene('result-missing', state('Where is the delivery calendar?', 'This is the one I wrote last week.', [gone])),
     scene('result-too-large', state('Send me the photo of the street.', 'This is the photo.', [huge])),

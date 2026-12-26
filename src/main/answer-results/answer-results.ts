@@ -7,6 +7,8 @@ import { resultKey, resultKind, resultRefs, type ResultKind, type ResultRef } fr
 import type { OrgId, ResultContent, ResultOpens, ResultState, ResultView, ThreadEntry, ThreadId } from '../../shared/types';
 import { openAllowed, resolveAllowed, resolveAllowedFolder, type AllowedRoots } from '../files/allowed-path';
 import type { DrawInput, PictureDrawer } from '../pictures/draw';
+import { asksNetwork } from '../preview/asks-network';
+import type { PageFileAnswer } from '../preview/page-host';
 import { readRepoPaths } from '../pictures/repo-paths';
 import { documentPictures, pictureUrl } from './document-pictures';
 import { describeDocument, lookAt, mayOpenOutside, versionOf, type Looked, type ResultPicture } from './inspect-result';
@@ -107,6 +109,16 @@ export class AnswerResults {
       return { kind: 'page', fileName: view.fileName, size: looked.bytes.length, changedAt: view.changedAt, version: versionOf(looked.bytes) };
     }
     return NONE(view.state);
+  }
+
+  /** The file of a page result, for the isolated view only (`preview/page-host.ts`): it never goes to the window. */
+  pageFile(at: ResultAddress): PageFileAnswer {
+    const one = this.one(at);
+    if (!one) return { state: 'missing' };
+    const { view, looked, file } = this.find(one.ref, one.roots);
+    if (view.kind !== 'page') return { state: 'missing' };
+    if (looked?.state !== 'ok' || !file || !looked.bytes) return { state: view.state === 'ok' ? 'unreadable' : view.state };
+    return { state: 'ok', file, version: versionOf(looked.bytes), blocked: asksNetwork(looked.bytes) };
   }
 
   /** Hands the file to the system's default app, only for the types of `mayOpenOutside`, checked now. */

@@ -1,7 +1,7 @@
 // The side area while a result or an answer's picture is open beside the chat (off for users): the design system's `ResultPreview`
 // around the usual panel. It wraps the panel at all times, so the panel is never remounted.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Banner, Icon, IconButton, Menu, ResultPreview, Tooltip, type IconName, type ResultPreviewProps } from '@ceo-of-agents/design-system';
+import { Banner, Icon, IconButton, Menu, PageLine, ResultPreview, Tooltip, type IconName, type ResultPreviewProps } from '@ceo-of-agents/design-system';
 import { sizeText } from '../shared/attachments';
 import { t } from '../shared/strings';
 import type { PictureView, ResultView } from '../shared/types';
@@ -14,6 +14,7 @@ import { changedText, resultMeta, revealLabel } from './result-logic';
 import { loadResult, resultKeyOf, useResultContent } from './result-content-store';
 import { holdHeading } from './result-reading';
 import { markResultSeen } from './result-seen';
+import { useResultPage } from './result-page';
 import { ResultBody, ResultPicture } from './ResultBody';
 import type { ResultSideState, SideTarget } from './result-side-state';
 
@@ -31,10 +32,12 @@ export interface ResultSideProps {
   onFocusLost(): void;
   /** The title of what is shown, for the status sentence. */
   onTitle(title: string): void;
+  /** The centre shows something else than the chat (org chart, Scheduled): an isolated page hides. */
+  covered?: boolean;
 }
 
 /** What one kind of thing puts in the preview. */
-type Shown = Pick<ResultPreviewProps, 'title' | 'meta' | 'status' | 'loadingLabel' | 'message' | 'notice' | 'pager' | 'children'> & { actions: ReactNode };
+type Shown = Pick<ResultPreviewProps, 'title' | 'meta' | 'status' | 'loadingLabel' | 'message' | 'notice' | 'pager' | 'children' | 'bodyLayout'> & { actions: ReactNode };
 
 function Action({ label, icon, onClick, buttonRef }: { label: string; icon: IconName; onClick(): void; buttonRef?: React.Ref<HTMLButtonElement> }) {
   return (
@@ -48,7 +51,7 @@ function Action({ label, icon, onClick, buttonRef }: { label: string; icon: Icon
 
 const without = (o: SideTarget | null, kind: SideTarget['kind']) => (o?.kind === kind ? o : null);
 
-export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast, onFocusLost, onTitle }: ResultSideProps) {
+export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast, onFocusLost, onTitle, covered = false }: ResultSideProps) {
   const open = side.open;
   const target = open?.target ?? null;
   const body = useRef<HTMLDivElement>(null);
@@ -56,7 +59,7 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
   const close = () => side.close(onFocusLost);
   const closeButton = <Action label={t('result.close')} icon="close" onClick={close} />;
 
-  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, cosName, onAsk, closeButton });
+  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered });
   const picture = usePictureShown(without(target, 'picture') as Extract<SideTarget, { kind: 'picture' }> | null, { side, onToast, closeButton });
   const one = target?.kind === 'picture' ? picture : result;
   const shown = one.shown;
@@ -105,7 +108,15 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
 
 function useResultShown(
   target: Extract<SideTarget, { kind: 'result' }> | null,
-  o: { body: React.RefObject<HTMLDivElement>; cosName: string; onAsk: ResultSideProps['onAsk']; closeButton: ReactNode },
+  o: {
+    body: React.RefObject<HTMLDivElement>;
+    titleRef: React.RefObject<HTMLHeadingElement>;
+    cosName: string;
+    onAsk: ResultSideProps['onAsk'];
+    closeButton: ReactNode;
+    close(): void;
+    covered: boolean;
+  },
 ): { shown: Shown | null; full: ReactNode } {
   // Where the reader was, noted before new content is drawn.
   const restore = useRef<(() => void) | null>(null);
@@ -125,6 +136,36 @@ function useResultShown(
   useEffect(() => {
     if (orgId && src && seenAt) markResultSeen(orgId, src, seenAt);
   }, [orgId, src, seenAt]);
+
+  // An isolated page: its view is opened once the file has been read, and stays while it is the result shown.
+  const isPage = content?.kind === 'page';
+  // Where the keyboard was in the header, for F6 back from the page.
+  const before = useRef<HTMLElement | null>(null);
+  const page = useResultPage(isPage ? (target?.address ?? null) : null, (key) => {
+    if (key === 'Escape') return o.close();
+    const last = before.current?.isConnected ? before.current : o.titleRef.current;
+    last?.focus();
+    if (!last || document.activeElement !== last) document.querySelector<HTMLElement>(`.ds-result-preview__actions button[aria-label="${t('result.close')}"]`)?.focus();
+  });
+  const pageReady = page.phase === 'ok';
+  const at = target?.address;
+  useEffect(() => {
+    if (!at || !pageReady) return;
+    const onKey = (e: KeyboardEvent) => {
+      const from = e.target as Element;
+      if (e.key !== 'F6' || e.defaultPrevented || !from.closest?.('.ds-result-preview') || from.closest('.ds-result-preview__panel')) return;
+      e.preventDefault();
+      before.current = from as HTMLElement;
+      void api().focusPage(at.orgId, at.threadId, at.entryId, at.n)?.catch(() => undefined);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [at, pageReady]);
+  const bodyEl = o.body;
+  const stoppedFocus = page.phase === 'stopped' && page.hadFocus;
+  useEffect(() => {
+    if (stoppedFocus) bodyEl.current?.querySelector('button')?.focus();
+  }, [stoppedFocus, bodyEl]);
 
   // The full screen's button, to give focus back to.
   const enlarge = useRef<HTMLButtonElement>(null);
@@ -155,19 +196,46 @@ function useResultShown(
     else if (read.state === 'empty') message = { tone: 'empty', title: t('result.error.empty') };
     else if (read.state === 'outside') message = { title: t('result.error.outside') };
   }
+  // What the page's own view says comes before what was read.
+  if (isPage && page.phase === 'stopped') message = { title: t('result.pageStopped'), actionLabel: t('result.pageReopen'), onAction: page.reopen };
+  else if (isPage && page.phase === 'refused') {
+    if (page.refusal === 'missing') message = { title: t('result.error.missing'), ...(heading ? askAction : {}) };
+    else if (page.refusal === 'tooLarge') message = { title: t('result.error.tooLarge', { size: sizeText(view?.size ?? 0) }) };
+    else if (page.refusal === 'empty') message = { tone: 'empty', title: t('result.error.empty') };
+    else if (page.refusal === 'outside') message = { title: t('result.error.outside') };
+    else message = { title: t('result.error.unreadable') };
+  }
   const there = !gone && !!view && view.state !== 'missing' && view.state !== 'outside';
+  const newVersion = isPage && !gone && page.phase === 'ok' && !!page.version && content.version !== page.version;
+  const update = () => {
+    page.update();
+    // The button goes with the line: the keyboard stays in the header.
+    o.titleRef.current?.focus();
+  };
+  const goneNotice = gone ? (
+    <Banner role="alert" {...askAction}>
+      {t('result.error.missing')}
+    </Banner>
+  ) : undefined;
   const picture = content?.kind === 'picture' ? content : null;
   const shown: Shown = {
     title: heading,
     meta,
-    status: content ? 'ready' : message ? 'message' : 'loading',
+    status: message && (isPage || !content) ? 'message' : content ? 'ready' : 'loading',
     loadingLabel: t('images.loading', { name: heading }),
     message,
-    notice: gone ? (
-      <Banner role="alert" {...askAction}>
-        {t('result.error.missing')}
-      </Banner>
-    ) : undefined,
+    notice:
+      view?.kind === 'page' ? (
+        <>
+          {goneNotice}
+          {/* Always there for a page: a page can imitate the app. */}
+          <PageLine isolated={t('result.isolated')} newVersion={newVersion ? t('result.newVersion') : undefined} updateLabel={t('result.update')} onUpdate={update} />
+          {isPage && page.blocked && <p className="result-page-note">{t('result.error.blocked')}</p>}
+        </>
+      ) : (
+        goneNotice
+      ),
+    bodyLayout: view?.kind === 'page' ? 'fill' : 'column',
     pager: undefined,
     actions: (
       <>
@@ -177,7 +245,7 @@ function useResultShown(
         {o.closeButton}
       </>
     ),
-    children: content ? <ResultBody content={content} title={heading} /> : null,
+    children: content ? <ResultBody content={content} title={heading} page={{ address, ready: pageReady, covered: o.covered }} /> : null,
   };
   return {
     shown,
