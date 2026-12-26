@@ -458,6 +458,9 @@ export function registerIpc(d: IpcDeps): void {
   h('dismissScheduledTask', (orgId: unknown, input: unknown) => d.orgs.dismissScheduledTask(text(orgId), { id: field(input, 'id') }));
   h('planScheduledTask', (orgId: unknown, input: unknown) => d.orgs.planScheduledTask(text(orgId), input));
   h('createScheduledTask', (orgId: unknown, input: unknown) => d.orgs.createScheduledTask(text(orgId), { planId: field(input, 'planId') }));
+  h('planScheduledEdit', (orgId: unknown, input: unknown) => d.orgs.planScheduledEdit(text(orgId), input));
+  h('saveScheduledEdit', (orgId: unknown, input: unknown) => d.orgs.saveScheduledEdit(text(orgId), input));
+  h('approveScheduledEdit', (orgId: unknown, input: unknown) => d.orgs.approveScheduledEdit(text(orgId), { planId: field(input, 'planId') }));
   h('getScheduledConnectors', (orgId: unknown, owner: unknown) => d.orgs.getScheduledConnectors(text(orgId), text(owner)));
   h('getScheduledOrgAccess', (orgId: unknown) => d.orgs.getScheduledOrgAccess(text(orgId)));
   h('chooseScheduledOrg', (orgId: unknown, input: unknown) => d.orgs.chooseScheduledOrg(text(orgId), { repository: field(input, 'repository'), visibility: field(input, 'visibility') }));

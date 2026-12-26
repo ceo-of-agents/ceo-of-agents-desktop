@@ -18,6 +18,7 @@ import { ownerRulesNote, planGroups } from './scheduled-detail-logic';
 import { ScheduledTrialResult } from './ScheduledTrialCard';
 import { planTrialProps, trialStateOf } from './scheduled-trial-logic';
 import { blankForm, type FormValues } from './ScheduledForm';
+import { useScheduledEdit } from './scheduled-edit';
 import { SWITCH_GUARD_MS } from './ScheduledProblemCards';
 
 /** Where a summary is drawn: in the Scheduled view, or at the end of a chat. */
@@ -86,6 +87,8 @@ export function useScheduledCreate() {
   const nonces = useRef(0);
   /** The plans whose card is in view now, with the window focused. */
   const inView = useRef(new Set<string>());
+  /** Changes of tasks that are there: their drafts and summaries. */
+  const edits = useScheduledEdit();
 
   const list = (orgId: OrgId): PlanEntry[] => all.current.get(orgId) ?? [];
   const write = (orgId: OrgId, next: PlanEntry[]) => {
@@ -210,12 +213,14 @@ export function useScheduledCreate() {
 
   return {
     form,
+    edits,
     /** The summary of this plan is still a card: not dropped, not over, not replaced by another. */
     hasCard: (orgId: OrgId, planId: string): boolean => {
+      if (edits.hasCard(orgId, planId)) return true;
       const e = planOf(orgId, planId);
       return !!e && !e.dropped && (e.outcome?.stand ?? 'card') === 'card';
     },
-    onScreen: (planId: string): boolean => inView.current.has(planId),
+    onScreen: (planId: string): boolean => inView.current.has(planId) || edits.onScreen(planId),
     see: (planId: string, on: boolean) => {
       if (on === inView.current.has(planId)) return;
       if (!on) return void inView.current.delete(planId);
@@ -224,6 +229,11 @@ export function useScheduledCreate() {
     },
     /** Asks for the card to be brought into view with the focus on it. Gives the place it is in; null with no card. */
     reveal: (orgId: OrgId, planId: string): Place | null => {
+      if (edits.reveal(orgId, planId)) {
+        open.current.add(orgId);
+        render();
+        return 'section';
+      }
       const e = planOf(orgId, planId);
       if (!e || e.dropped) return null;
       if (e.place === 'section') open.current.add(orgId);
@@ -231,7 +241,7 @@ export function useScheduledCreate() {
       return e.place;
     },
     entries: (orgId: OrgId, place: Place): PlanEntry[] => list(orgId).filter((e) => e.place === place),
-    sectionOpen: (orgId: OrgId): boolean => open.current.has(orgId) && list(orgId).some((e) => e.place === 'section'),
+    sectionOpen: (orgId: OrgId): boolean => open.current.has(orgId) && (list(orgId).some((e) => e.place === 'section') || edits.entries(orgId).length > 0),
     showSection: (orgId: OrgId) => {
       open.current.add(orgId);
       render();
@@ -239,6 +249,7 @@ export function useScheduledCreate() {
     /** Back to the list: what is over and said goes; what waits or is not certain is kept. */
     leaveSection: (orgId: OrgId) => {
       open.current.delete(orgId);
+      edits.leave(orgId);
       write(orgId, list(orgId).filter((e) => e.place !== 'section' || stays(e) || (!e.dropped && e.outcome?.stand !== 'line')));
     },
     /** The chief of staff's chat proposed one. */

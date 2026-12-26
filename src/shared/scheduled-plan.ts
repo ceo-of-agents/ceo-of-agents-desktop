@@ -56,31 +56,60 @@ export const pickable = (state: ScheduledConnectorState): boolean => state === '
 
 export type ScheduledPlanInputResult = { ok: true; input: ScheduledPlanInput } | { ok: false; error: 'missing' | 'tooLong' | 'badTime' | 'badConnectors' | 'badKnows'; field: keyof ScheduledPlanInput };
 
+/** Why a text field of a form is not one. */
+export type PlanFieldError = { ok: false; error: 'missing' | 'tooLong'; field: 'name' | 'what' | 'reads' | 'updates' };
+
+const textOf = (x: unknown): string => (typeof x === 'string' ? x : '');
+
+/** A name as it is sent. One past the limit is enough to know it is over. */
+export const planNameOf = (v: unknown): string => line(textOf(v), MAX_PLAN_NAME + 1).text.trim();
+/** What a task is asked to do, as it is sent. */
+export const planWhatOf = (v: unknown): string => multiline(textOf(v), Number.MAX_SAFE_INTEGER).text.trim();
+/** A place as it is sent; undefined, not stated, for anything but a text: '' would say "nothing". */
+export const planPlaceOf = (v: unknown): string | undefined => (typeof v === 'string' ? line(v, MAX_PLAN_PLACE + 1).text.trim() : undefined);
+
+/** The record's word for a place stated as none. */
+export const RECORD_NONE = 'none';
+export const placeRecorded = (v: string): string => (v === '' ? RECORD_NONE : v);
+/** A place as a record states it: its word for none is ''; what it does not state stays so. */
+export const placeStated = (v: string | undefined): string | undefined => (v === RECORD_NONE ? '' : v);
+
+/** The name and the text of a form, cleaned. */
+export function planTextsOf(o: Record<string, unknown>): { ok: true; name: string; what: string } | PlanFieldError {
+  const name = planNameOf(o.name);
+  if (!name) return { ok: false, error: 'missing', field: 'name' };
+  if (name.length > MAX_PLAN_NAME) return { ok: false, error: 'tooLong', field: 'name' };
+  const what = planWhatOf(o.what);
+  if (!what) return { ok: false, error: 'missing', field: 'what' };
+  if (what.length > MAX_PLAN_WHAT) return { ok: false, error: 'tooLong', field: 'what' };
+  return { ok: true, name, what };
+}
+
+/** `reads`, `updates` and "only I use it", cleaned. */
+export function planPlacesOf(o: Record<string, unknown>): { ok: true; places: Pick<ScheduledPlanInput, 'reads' | 'updates' | 'onlyMe'> } | PlanFieldError {
+  const places: Pick<ScheduledPlanInput, 'reads' | 'updates' | 'onlyMe'> = {};
+  for (const field of ['reads', 'updates'] as const) {
+    const place = planPlaceOf(o[field]);
+    if (place === undefined) continue;
+    if (place.length > MAX_PLAN_PLACE) return { ok: false, error: 'tooLong', field };
+    places[field] = place;
+  }
+  if (typeof o.onlyMe === 'boolean') places.onlyMe = o.onlyMe;
+  return { ok: true, places };
+}
+
 /** An input from anything, cleaned and field by field. Never throws. */
 export function planInputOf(v: unknown): ScheduledPlanInputResult {
   const o = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
-  const text = (x: unknown): string => (typeof x === 'string' ? x : '');
-  // One past the limit is enough to know it is over.
-  const name = line(text(o.name), MAX_PLAN_NAME + 1).text.trim();
-  if (!name) return { ok: false, error: 'missing', field: 'name' };
-  if (name.length > MAX_PLAN_NAME) return { ok: false, error: 'tooLong', field: 'name' };
-  const what = multiline(text(o.what), Number.MAX_SAFE_INTEGER).text.trim();
-  if (!what) return { ok: false, error: 'missing', field: 'what' };
-  if (what.length > MAX_PLAN_WHAT) return { ok: false, error: 'tooLong', field: 'what' };
+  const texts = planTextsOf(o);
+  if (!texts.ok) return texts;
   const schedule = scheduleFormOf(o.schedule);
   if (!schedule) return { ok: false, error: 'badTime', field: 'schedule' };
-  const owner = line(text(o.owner), MAX_OWNER).text;
+  const owner = line(textOf(o.owner), MAX_OWNER).text;
   if (!owner) return { ok: false, error: 'missing', field: 'owner' };
-  const input: ScheduledPlanInput = { name, what, schedule, owner };
-  for (const field of ['reads', 'updates'] as const) {
-    // Anything but a text is not stated: '' would say "nothing".
-    const given = o[field];
-    if (typeof given !== 'string') continue;
-    const place = line(given, MAX_PLAN_PLACE + 1).text.trim();
-    if (place.length > MAX_PLAN_PLACE) return { ok: false, error: 'tooLong', field };
-    input[field] = place;
-  }
-  if (typeof o.onlyMe === 'boolean') input.onlyMe = o.onlyMe;
+  const places = planPlacesOf(o);
+  if (!places.ok) return places;
+  const input: ScheduledPlanInput = { name: texts.name, what: texts.what, schedule, owner, ...places.places };
   if (o.connectors !== undefined) {
     const ids = connectorIds(o.connectors);
     if (!ids) return { ok: false, error: 'badConnectors', field: 'connectors' };

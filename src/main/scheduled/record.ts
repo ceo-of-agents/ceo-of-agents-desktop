@@ -278,10 +278,18 @@ export interface RecordChange {
   timezone?: string;
   connectors?: string[];
   knows?: 'instructions' | 'org';
+  name?: string;
+  owner?: string;
+  reads?: string;
+  updates?: string;
+  never?: string;
+  ifUnsure?: string;
   approved: string;
   approval: string;
   instructions: string;
 }
+
+const VALUE_KEYS = [['name', 'title'], ['owner', 'owner'], ['reads', 'reads'], ['updates', 'updates'], ['never', 'never'], ['ifUnsure', 'if_unsure']] as const;
 
 /** The line ending of a record, by its first line. */
 const eolOf = (text: string): '\n' | '\r\n' => (/^[^\n]*\r\n/.test(text) ? '\r\n' : '\n');
@@ -303,6 +311,8 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
     if (change.timezone !== undefined) doc.set('timezone', change.timezone);
     if (change.connectors !== undefined) doc.set('connectors', doc.createNode(connectorsValue(change.connectors)));
     if (change.knows !== undefined) doc.set('knows', change.knows);
+    const values = VALUE_KEYS.filter(([field]) => change[field] !== undefined);
+    for (const [field, key] of values) doc.set(key, change[field]);
     doc.set('approved', change.approved);
     doc.set('approval', change.approval);
     const eol = eolOf(read.text);
@@ -315,6 +325,9 @@ export function updateRecord(hq: string, slug: string, change: RecordChange): bo
       body = `${eol === '\r\n' ? head.replace(/\r$/, '') : head}${withEol(`\n\n${text}\n\n`, eol)}${at.results ? body.slice(at.to) : withEol('## Results\n', eol)}`;
     }
     const next = withEol(`---\n${doc.toString({ lineWidth: 0 })}---\n`, eol) + body;
+    // A value that would not read back as given refuses the whole write.
+    const written = parseRecord(slug, next);
+    if (!written || values.some(([field]) => (written[field] ?? (field === 'name' ? undefined : '')) !== change[field])) return false;
     return fitsRecord(next) && writeHqText(hq, rel, next);
   } catch {
     return false;

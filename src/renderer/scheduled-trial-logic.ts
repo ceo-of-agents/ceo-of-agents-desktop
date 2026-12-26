@@ -14,17 +14,17 @@ export interface TrialActions {
  * The trial of a card's plan: what main said last, and before it has, what the card says. A task that writes in no shared
  * place is never held back by one.
  */
-export function trialStateOf({ scope }: ScheduledPlanCard, told: TrialState | undefined): TrialState {
+export function trialStateOf({ scope }: Pick<ScheduledPlanCard, 'scope'>, told: TrialState | undefined): TrialState {
   const passed = scope.trial === 'passed';
   const state = told ?? { fingerprint: '', needed: scope.shared, status: passed ? ('passed' as const) : ('none' as const), canCreate: !scope.shared || passed };
   return scope.shared ? state : { ...state, needed: false, canCreate: true };
 }
 
 /** The parts of the plan card that depend on the trial. `state.canCreate` alone says whether the task can be created. */
-export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean; busyLabel?: string }): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
+export function planTrialProps(state: TrialState, on: TrialActions, create: { label: string; busy?: boolean; busyLabel?: string }, cannot?: string): Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> {
   const make = (onClick: () => void) => ({ label: create.label, onClick, busy: create.busy, busyLabel: create.busyLabel });
   // Nothing to try it with: a shared task that cannot be tried cannot be created.
-  if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: t('scheduled.trial.cannotCreate', { button: t('scheduled.create.change') }) } };
+  if (state.status === 'impossible') return state.canCreate ? { primary: make(() => on.create()) } : { blocked: { label: create.label, reason: cannot ?? t('scheduled.trial.cannotCreate', { button: t('scheduled.create.change') }) } };
   const tryLabel = t('scheduled.try');
   const tryIt = { label: tryLabel, onClick: () => on.tryIt() };
   const running = state.status === 'running';

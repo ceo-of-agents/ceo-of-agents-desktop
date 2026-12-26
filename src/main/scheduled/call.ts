@@ -2,16 +2,19 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { UpdateBody } from './act';
+import type { EditBody } from './edit-body';
 import type { CreateBody, PlanScope } from './plan';
 
-export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'list_runs'; id: string; cursor?: string } | { action: 'get_run_log'; session: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody; scope: PlanScope };
+export type ScheduledCall = { action: 'list'; cursor?: string } | { action: 'get'; id: string } | { action: 'list_runs'; id: string; cursor?: string } | { action: 'get_run_log'; session: string } | { action: 'update'; id: string; body: UpdateBody } | { action: 'run'; id: string } | { action: 'create'; body: CreateBody; scope: PlanScope }
+  /** A change of a task, sent as an `update`; `version` and `scope`: the whole new task its `job_config` is taken from. */
+  | { action: 'edit'; id: string; body: EditBody; version?: CreateBody; scope?: PlanScope };
 
-/** What the hook is told: of a `create` only a fingerprint, so that the instructions are never on a command line. */
-export type HookCall = Exclude<ScheduledCall, { action: 'create' }> | { action: 'create'; hash: string };
+/** What the hook is told: of a `create` or an edit only a fingerprint, so that no name or instructions are on a command line. */
+export type HookCall = Exclude<ScheduledCall, { action: 'create' | 'edit' }> | { action: 'create' | 'edit'; hash: string };
 
 /** The tool input asked for. */
 export function callInput(call: ScheduledCall): Record<string, unknown> {
-  if (call.action === 'update') return { action: 'update', trigger_id: call.id, body: call.body };
+  if (call.action === 'update' || call.action === 'edit') return { action: 'update', trigger_id: call.id, body: call.body };
   if (call.action === 'create') return { action: 'create', body: call.body };
   if (call.action === 'get' || call.action === 'run') return { action: call.action, trigger_id: call.id };
   if (call.action === 'list_runs') return { action: 'list_runs', trigger_id: call.id, ...(call.cursor === undefined ? {} : { cursor: call.cursor }) };
@@ -20,7 +23,7 @@ export function callInput(call: ScheduledCall): Record<string, unknown> {
 }
 
 /**
- * Whether `input` is exactly the call asked for. An `update` or a `create` takes its body as an object or as the same JSON
+ * Whether `input` is exactly the call asked for. An `update`, an edit or a `create` takes its body as an object or as the same JSON
  * text, and nothing else. For `list`, `get`, `list_runs` and `get_run_log` an empty `body` object says nothing and is accepted.
  * A `run` takes no `body` at all.
  */
@@ -29,7 +32,7 @@ export function isAskedCall(input: unknown, call: ScheduledCall): boolean {
   if (call.action === 'run') return isDeepStrictEqual(input, callInput(call));
   const { body, ...rest } = input as Record<string, unknown>;
   const { body: asked, ...wanted } = callInput(call);
-  if (call.action === 'update' || call.action === 'create') {
+  if (call.action === 'update' || call.action === 'create' || call.action === 'edit') {
     if (!(typeof body === 'string' ? body === JSON.stringify(asked) : isDeepStrictEqual(body, asked))) return false;
   } else if (body !== undefined && !isDeepStrictEqual(body, {})) return false;
   return isDeepStrictEqual(rest, wanted);

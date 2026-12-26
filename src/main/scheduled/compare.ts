@@ -4,6 +4,7 @@ import { fitsNext, type Zone } from '../../shared/scheduled-form';
 import { LATE_MS } from '../../shared/scheduled-rules';
 import type { UpdateBody } from './act';
 import type { Approval } from './approved';
+import type { EditBody } from './edit-body';
 import { lockHeld } from './lock';
 import type { OrgRecord } from './record';
 import { fingerprint } from './store';
@@ -33,14 +34,14 @@ export function atTime(task: { cron?: string; once?: string; enabled?: boolean; 
 }
 
 /**
- * Whether anything but the asked field of an `update` differs between the reading before and the one after. A fact that only
+ * Whether anything but the asked fields of an `update` differs between the reading before and the one after. A fact that only
  * one of them gives differs too: the update may have been taken as the whole task. Next and last run move by themselves.
  */
-export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSummary, body: UpdateBody): boolean {
+export function changedMore(before: ScheduledTaskSummary, after: ScheduledTaskSummary, body: UpdateBody | EditBody): boolean {
   const set = (list: string[] | undefined) => (list ? JSON.stringify(sorted(list)) : undefined);
   const facts = (t: ScheduledTaskSummary) => ({
-    name: t.name,
-    instructions: t.instructionsHash,
+    name: 'name' in body ? undefined : t.name,
+    instructions: 'job_config' in body ? undefined : t.instructionsHash,
     connectors: set(t.connectors),
     addresses: t.connectorsHash,
     repositories: set(t.repositories),

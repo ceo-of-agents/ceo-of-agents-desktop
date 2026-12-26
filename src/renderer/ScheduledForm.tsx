@@ -1,5 +1,6 @@
-// The form of a new task: it only asks main for a summary; nothing is created here. What was typed is handed to the caller at
-// each change. A summary that arrives after the dialog is gone is discarded.
+// The form of a task, new or being changed. It sends nothing to Claude by itself: of a new task it only asks main for a
+// summary, and a summary that arrives after the dialog is gone is discarded; of a change the caller sends (`edit.send`). What
+// was typed is handed to the caller at each change.
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Checkbox, Dialog, FormField, Radio, RadioGroup, Select, Textarea, TextInput } from '@ceo-of-agents/design-system';
 import { MAX_PLAN_CONNECTORS, startsWithOrg, type ScheduledConnectors, type ScheduledOrgAccess, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput } from '../shared/scheduled-plan';
@@ -12,6 +13,9 @@ import { checkValues, formFrom, REPEATING, ScheduleFields, plainValues, tomorrow
 import { ScheduledConnectDialog } from './ScheduledConnectDialog';
 import { ScheduledConnectorPicker } from './ScheduledConnectorPicker';
 import { placesOf, planErrorText, saidOfUpdates, type PlaceValues } from './scheduled-create-logic';
+import { checkEdit, editInput, type EditTarget } from './scheduled-edit-logic';
+import type { ScheduledEditInput } from '../shared/scheduled-edit';
+import { normal } from '../shared/scheduled-form';
 
 type Knows = NonNullable<ScheduledPlanInput['knows']>;
 
@@ -31,21 +35,37 @@ const ORG_REASONS: Partial<Record<ScheduledOrgAccess['state'], 'notOnGithub' | '
 
 const KINDS = [...REPEATING, 'once'] as const;
 
+/** What a press on the form of a change came to. `closed`: the caller has taken the dialog away. */
+export type EditAnswer =
+  | { kind: 'closed' }
+  | { kind: 'field'; field: 'name' | 'what' | 'reads' | 'updates' | 'schedule'; text: string }
+  | { kind: 'error'; text: string; action?: { label: string; run(): void } };
+
+export interface EditForm {
+  target: EditTarget;
+  /** Main said the rules the app writes change too. */
+  rules: boolean;
+  /** `summary` false: "Save". */
+  send(input: ScheduledEditInput, summary: boolean): Promise<EditAnswer>;
+}
+
 interface Props {
   orgId: OrgId;
-  cosName: string;
-  chart: OrgChart | null;
+  cosName?: string;
+  chart?: OrgChart | null;
+  /** Given: the form of a change of a task that is there. */
+  edit?: EditForm;
   start: FormValues;
   onChange(values: FormValues): void;
   /** `chosen`: what the person said it knows, when the summary says the same. `nothingWith`: as in `PlaceValues`. */
-  onPlanned(card: ScheduledPlanCard, chosen?: Knows, nothingWith?: string[]): void;
+  onPlanned?(card: ScheduledPlanCard, chosen?: Knows, nothingWith?: string[]): void;
   onClose(): void;
 }
 
 type Errors = Partial<Record<'name' | 'what' | 'reads' | 'updates' | 'owner' | 'connectors', string>>;
 const FIELDS: readonly (keyof ScheduledPlanInput)[] = ['name', 'what', 'reads', 'updates', 'owner', 'connectors'] satisfies (keyof Errors)[];
 
-export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanned, onClose }: Props) {
+export function ScheduledForm({ orgId, cosName = '', chart = null, edit: change, start, onChange, onPlanned, onClose }: Props) {
   const [name, setName] = useState(start.name);
   const [what, setWhat] = useState(start.what);
   const [owner, setOwner] = useState(start.owner);
@@ -67,10 +87,17 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
   const time = useScheduleFields(
-    // A single day that is not said yet, or has passed since, is tomorrow.
-    () => ({ ...start.time, date: start.time.date >= localDay(new Date()) ? start.time.date : tomorrow() }),
-    () => setFailure(''),
+    // A single day that is not said yet, or has passed since, is tomorrow. A change starts from the task's own.
+    () => (change ? start.time : { ...start.time, date: start.time.date >= localDay(new Date()) ? start.time.date : tomorrow() }),
+    () => {
+      setFailure('');
+      setAction(undefined);
+    },
   );
+  /** The button of the message of a change. */
+  const [action, setAction] = useState<{ label: string; run(): void }>();
+  /** A "Save" is under way: what was sent cannot be taken back. */
+  const [saving, setSaving] = useState(false);
   const sending = useRef(false);
   const alive = useRef(true);
   const id = useId();
@@ -92,7 +119,9 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     [name, what, owner, time.values, reads, updates, onlyMe, connectors, chosen, readsSaid, updatesSaid, nothingWith],
   );
 
+  const creating = !change;
   useEffect(() => {
+    if (!creating) return;
     let current = true;
     api()
       .getScheduledOrgAccess(orgId)
@@ -101,7 +130,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     return () => {
       current = false;
     };
-  }, [orgId]);
+  }, [orgId, creating]);
 
   // The GitHub name is read again each time the dialog opens.
   useEffect(() => {
@@ -117,6 +146,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
   }, [orgId, connecting]);
 
   useEffect(() => {
+    if (!creating) return;
     let current = true;
     api()
       .getScheduledConnectors(orgId, inCharge)
@@ -130,7 +160,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     return () => {
       current = false;
     };
-  }, [orgId, inCharge]);
+  }, [orgId, inCharge, creating]);
 
   const places = placesOf({ reads, updates, onlyMe, connectors, readsSaid, updatesSaid: saidOfUpdates({ updatesSaid, nothingWith, connectors }, offered?.choices) });
   const attachable = access?.state === 'ready';
@@ -141,6 +171,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     set(value);
     setErrors(({ [field]: _old, ...rest }) => rest);
     setFailure('');
+    setAction(undefined);
   };
 
   /** The person's own edit of a place: from here on the field says what it holds. */
@@ -159,7 +190,40 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     } else setFailure(text);
   };
 
+  const check = change ? checkEdit(change.target, { name, what, owner, time: time.values, reads, updates, onlyMe, connectors }, change.rules) : null;
+
+  const submitChange = async (form: EditForm, { changed, summary, schedule }: NonNullable<typeof check>) => {
+    if (sending.current || !changed) return;
+    setFailure('');
+    setAction(undefined);
+    setErrors({});
+    // A time that was not touched is not checked: it stays as it is.
+    const touched = JSON.stringify(time.values) !== JSON.stringify(start.time) || !form.target.form;
+    let sent = schedule;
+    if (touched && time.values.kind !== '') {
+      const checked = checkValues(time.values);
+      if ('errors' in checked) return time.setErrors(checked.errors);
+      const own = 'bad' in checked ? formFrom(time.values) : checked.form;
+      if (!own) return refused('badTime', 'schedule');
+      sent = form.target.form && JSON.stringify(normal(own)) === JSON.stringify(normal(form.target.form)) ? undefined : own;
+    }
+    sending.current = true;
+    setBusy(true);
+    setSaving(!summary);
+    const answer = await form.send(editInput(form.target, { name, what, owner, time: time.values, reads, updates, onlyMe: summary ? onlyMe : !!form.target.edit.onlyMe, connectors }, sent), summary);
+    sending.current = false;
+    if (!alive.current || answer.kind === 'closed') return;
+    setBusy(false);
+    setSaving(false);
+    if (answer.kind === 'error') {
+      setFailure(answer.text);
+      setAction(answer.action);
+    } else if (answer.field === 'schedule') time.setErrors({ [time.values.kind === 'hours' ? 'to' : 'at']: answer.text });
+    else setErrors({ [answer.field]: answer.text });
+  };
+
   const submit = async () => {
+    if (change) return submitChange(change, check!);
     if (sending.current) return;
     setFailure('');
     setErrors({});
@@ -179,7 +243,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
       return;
     }
     setBusy(false);
-    if (result?.ok) onPlanned(result.card, chosen === knows ? chosen : undefined, nothingWith);
+    if (result?.ok) onPlanned!(result.card, chosen === knows ? chosen : undefined, nothingWith);
     else refused(result?.error, result?.field);
   };
 
@@ -200,24 +264,55 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
     return result;
   };
 
+  // "Only I use it" is asked only where the change is shown; "Save" keeps what was said.
+  const showOnlyMe = updates.trim() !== '' && (!check || check.summary);
+  const written = change ? (change.target.cron ?? change.target.once) : undefined;
+  const submitLabel = !check || check.summary ? t('scheduled.form.submit') : t('scheduled.form.save');
+
   const form = (
     <Dialog
       open
       size="lg"
-      onClose={onClose}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
       // A click beside it is not a decision to leave the form.
       dismissOnScrim={false}
-      title={t('scheduled.form.newTitle')}
+      title={change ? t('scheduled.form.editTitle', { name: change.target.name }) : t('scheduled.form.newTitle')}
       error={failure || undefined}
+      errorActionLabel={action?.label}
+      onErrorAction={action?.run}
       actions={
-        <>
-          <Button variant="quiet" onClick={onClose}>
-            {t('tab.closeDialog.cancel')}
-          </Button>
-          <Button type="submit" form={id} variant="primary" loading={busy}>
-            {t('scheduled.form.submit')}
-          </Button>
-        </>
+        check ? (
+          <div className="scheduled-edit-actions">
+            <p id={`${id}-ok`} className="scheduled-line" role="status">
+              {check.changed && check.summary ? t('scheduled.edit.needsOk') : ''}
+            </p>
+            <div className="scheduled-edit-actions__row">
+              {!check.changed && (
+                <span id={`${id}-nothing`} className="scheduled-line">
+                  {t('scheduled.edit.nothing')}
+                </span>
+              )}
+              <Button variant="quiet" disabled={saving} onClick={onClose}>
+                {t('tab.closeDialog.cancel')}
+              </Button>
+              {/* One button whatever it says, so that it keeps the focus. */}
+              <Button type="submit" form={id} variant="primary" loading={busy} aria-disabled={!check.changed || undefined} aria-describedby={!check.changed ? `${id}-nothing` : check.summary ? `${id}-ok` : undefined}>
+                {submitLabel}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <Button variant="quiet" onClick={onClose}>
+              {t('tab.closeDialog.cancel')}
+            </Button>
+            <Button type="submit" form={id} variant="primary" loading={busy}>
+              {submitLabel}
+            </Button>
+          </>
+        )
       }
     >
       <form
@@ -241,16 +336,24 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
           <FormField label={t('scheduled.plan.reads')} hint={t('scheduled.form.readsHint')} error={errors.reads}>
             {(control) => <TextInput {...control} value={reads} onChange={(e) => editPlace('reads', e.target.value)} />}
           </FormField>
-          <FormField label={t('scheduled.form.updates')} hint={t(places.updates === undefined ? 'scheduled.form.updatesHintUnstated' : 'scheduled.form.updatesHint')} error={errors.updates}>
+          <FormField label={t('scheduled.form.updates')} hint={t((change ? change.target.edit.updates === undefined && updates.trim() === '' : places.updates === undefined) ? 'scheduled.form.updatesHintUnstated' : 'scheduled.form.updatesHint')} error={errors.updates}>
             {(control) => <TextInput {...control} value={updates} onChange={(e) => editPlace('updates', e.target.value)} />}
           </FormField>
-          {updates.trim() !== '' && (
+          {showOnlyMe && (
             <FormField variant="inline" label={t('scheduled.form.onlyMe')}>
               {(control) => <Checkbox id={control.id} label={control.label} checked={onlyMe} onChange={(e) => setOnlyMe(e.target.checked)} />}
             </FormField>
           )}
           {/* Slot (c), the report: its field ends this group. */}
         </div>
+        {change ? (
+          <div role="group" aria-labelledby={`${id}-when`}>
+            <h3 id={`${id}-when`}>{t('scheduled.plan.when')}</h3>
+            {!change.target.form && written !== undefined && <p className="scheduled-line scheduled-text">{t('scheduled.diff.expression', { expression: written })}</p>}
+            <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={change.target.cron === undefined ? undefined : REPEATING} own={change.target.form} />
+            <p className="scheduled-line">{t('scheduled.edit.notHere')}</p>
+          </div>
+        ) : (
         <div role="group" aria-labelledby={`${id}-when`}>
           <h3 id={`${id}-when`}>{t('scheduled.form.groupWhen')}</h3>
           <ScheduleFields values={time.values} errors={time.errors} onChange={time.set} kinds={KINDS} own={formFrom(start.time)} />
@@ -284,6 +387,7 @@ export function ScheduledForm({ orgId, cosName, chart, start, onChange, onPlanne
             <ScheduledConnectorPicker choices={offered.choices} complete={offered.complete} ownerName={ownerName(inCharge)} value={connectors} onChange={edit('connectors', setConnectors)} error={errors.connectors} />
           )}
         </div>
+        )}
       </form>
     </Dialog>
   );

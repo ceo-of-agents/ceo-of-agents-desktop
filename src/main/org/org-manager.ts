@@ -67,6 +67,7 @@ import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
 import { recordsResults, resultsSource, type ResultsSource } from './results-recorder';
 import { orgTasksOf } from '../scheduled/record';
+import type { ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../shared/scheduled-edit';
 import { connectorFactsOf } from '../scheduled/connector-facts';
 import { NO_FACTS } from '../scheduled/connectors';
 import { readOrgFacts } from '../skills/org-facts';
@@ -1112,6 +1113,18 @@ export class OrgManager {
 
   planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
     return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  planScheduledEdit(orgId: OrgId, input: unknown): Promise<ScheduledEditPlanResult> {
+    return this.scheduledFor(orgId).planEdit(orgId, input);
+  }
+
+  saveScheduledEdit(orgId: OrgId, input: unknown): Promise<ScheduledEditSaveResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).saveEdit(orgId, input));
+  }
+
+  approveScheduledEdit(orgId: OrgId, input: { planId: string }): Promise<ScheduledEditResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).approveEdit(orgId, input));
   }
 
   getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess> {

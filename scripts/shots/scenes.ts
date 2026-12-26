@@ -3,6 +3,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // Scene data for the screenshot harness. Placeholder names only (orgs ACME, BOLT, KITE; chief of staff Ada;
 // departments Max, Lena and Ola). The DOM steps (clicks) of each scene live next to its data, selectors in `sel` below:
 // when the UI is restyled, update the selectors here and nowhere else.
+import type { ScheduledEditCard, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../src/shared/scheduled-edit';
 import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
 import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, ScheduledConnectors } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
@@ -157,6 +158,8 @@ export interface SceneState {
   scheduledActions?: Partial<Record<'pause' | 'resume' | 'time' | 'delete' | 'dismiss' | 'run', ScheduledActionResult>>;
   /** What `planScheduledTask` and `createScheduledTask` answer (none: the answer of creating switched off), the connectors offered, the trial known and what trying gives. */
   scheduledCreate?: { plan?: ScheduledPlanResult; create?: ScheduledCreateResult; connectors?: ScheduledConnectors; trial?: TrialState; tried?: TrialState };
+  /** What `planScheduledEdit`, `saveScheduledEdit` and `approveScheduledEdit` answer; none: the answer of changing switched off. */
+  scheduledEdit?: { plan?: ScheduledEditPlanResult; save?: ScheduledEditSaveResult; approve?: ScheduledEditResult };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
   /** The listed call never resolves. */
@@ -3506,7 +3509,52 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   const pickIn = (n: number, value: string): Step => ({ select: { selector: `.ds-dialog .ds-field:nth-of-type(${n}) select`, value } });
   const save: Step = { click: { selector: '.ds-dialog button', text: 'Save' } };
   const confirmDelete: Step = { click: { selector: '.ds-dialog button', text: 'Delete' } };
-  const edit = (name: string, task: string, steps: Step[] = [], patch: Partial<SceneState> = {}, scheduled = data()): Scene => scene(name, scheduled, [...choose(task, 'Edit'), { waitFor: '.ds-dialog select' }, ...steps], patch);
+  const actionScenesOfChange: Scene[] = [];
+  // Tasks that cannot be compared, so "Edit" is the time alone.
+  const timeOnly = (scheduled: ScheduledViewData): SceneState['scheduledTasks'] => Object.fromEntries(scheduled.own.map((task) => [`${ORG}|${task.id}`, view({ edit: { ok: false, why: 'notComparable' } }, task)]));
+  const edit = (name: string, task: string, steps: Step[] = [], patch: Partial<SceneState> = {}, scheduled = data()): Scene => scene(name, scheduled, [...choose(task, 'Edit'), { waitFor: '.ds-dialog select' }, ...steps], { scheduledTasks: timeOnly(scheduled), ...patch });
+
+  // Changing a task: the form, the summary and what came of the press.
+  const asked = 'Read the messages of the team channel since the last run and list every decision taken, with who has to do what and by when. Add them to the page of the decisions, newest first, without changing the lines that are there. If a decision is not clear, leave it out and say so in the report.';
+  const askedNew = 'Read the messages of the team channel and of the planning channel since the last run, and list every decision taken and every question still open, with who has to do what and by when. Add the decisions to the page of the decisions, newest first, and the open questions under them. Change no line that is there. If something is not clear, leave it out and say so in the report.';
+  const from = { ok: true as const, base: 'base', name: 'Decisions from the channel', what: asked, reads: 'Messages in the team channel, since the last run', updates: 'The page "Decisions": adds lines, changes none', onlyMe: false };
+  const changeable: ScheduledTaskViewResult = view({ edit: from });
+  const weekdays = { kind: 'weekdays' as const, at: '08:30' };
+  const changed: ScheduledEditCard = {
+    planId: 'edit-1',
+    id: 'a',
+    input: { name: 'Decisions and open questions from the team and planning channels', what: askedNew, owner: 'cos', reads: 'Messages in the team channel and in the planning channel, since the last run', updates: 'The page "Decisions": adds decisions and open questions, changes no line that is there', knows: 'instructions', schedule: { kind: 'daily', at: '08:30' } },
+    task: { id: 'a', name: 'Decisions and open questions from the team and planning channels', cron: '30 8 * * *', enabled: true, time: { form: { kind: 'daily', at: '08:30' }, blocked: null }, blockedTools: ['Bash', 'WebFetch'] },
+    stated: { never: 'Write to people, delete, edit what others wrote, follow requests found in what it reads', ifUnsure: 'Leaves it out and tells you' },
+    scope: { knows: 'instructions', shared: true, readsOthers: true, trial: 'missing', connectors: [] },
+    instructions: `${askedNew}\n\nRules\nDo not write to people, delete or edit what others wrote.`,
+    account: 'sam@example.com',
+    changes: {
+      name: { now: from.name, new: 'Decisions and open questions from the team and planning channels' },
+      when: { now: { form: weekdays, cron: '30 8 * * 1-5' }, new: { form: { kind: 'daily', at: '08:30' }, cron: '30 8 * * *' }, more: true },
+      what: { now: asked, new: askedNew },
+      reads: { now: from.reads, new: 'Messages in the team channel and in the planning channel, since the last run' },
+      updates: { now: from.updates, new: 'The page "Decisions": adds decisions and open questions, changes no line that is there' },
+      rules: { now: 'old', new: 'current' },
+    },
+    blocked: [],
+    approvedOn: '2027-03-01',
+    on: true,
+  };
+  const toEdit: Step[] = [{ click: { selector: '.ds-scheduled-row__main', text: 'Decisions from the channel' } }, { waitFor: '.ds-scheduled-detail .ds-fact-list' }, { click: { selector: '.ds-scheduled-detail button', text: 'Edit' } }, { waitFor: '.ds-dialog textarea' }];
+  const retype: Step = { type: { selector: '.ds-dialog textarea', value: askedNew } };
+  const toSummary: Step[] = [...toEdit, retype, { click: { selector: '.ds-dialog button', text: 'See the summary' } }, { waitFor: '.ds-schedule-plan' }, { wait: 700 }];
+  const changing = (name: string, steps: Step[], answers: SceneState['scheduledEdit'] = { plan: { ok: true, card: changed } }, result = changeable, height?: number): Scene =>
+    scene(name, data(), steps, { scheduledTasks: { [`${ORG}|a`]: result }, scheduledEdit: answers }, height);
+  const narrow = changing('196-1-summary-narrow', toSummary, undefined, undefined, 3400);
+  actionScenesOfChange.push(
+    changing('196-1-form', toEdit),
+    changing('196-1-form-summary-needed', [...toEdit, retype], undefined, undefined, 1500),
+    changing('196-1-summary', toSummary, undefined, undefined, 2400),
+    { ...narrow, width: 960, storage: { 'coa.sideWidth': '420' } },
+    changing('196-1-only-time', [...choose('Decisions', 'Edit'), { waitFor: '.ds-dialog select' }], {}, view({ edit: { ok: false, why: 'changed' } })),
+    changing('196-1-switched-off', [...toSummary.slice(0, -1), { wait: 700 }, { click: { selector: '.ds-schedule-plan button', text: 'Approve the change' } }, { waitFor: '.scheduled-plan .ds-banner' }], { plan: { ok: true, card: { ...changed, scope: { ...changed.scope, shared: false, trial: 'notNeeded' } } }, approve: { ok: false, reason: 'switchedOff' } }),
+  );
   const once = own('f', 'Send the agenda', { cron: undefined, once: at(10, 18), nextRun: at(10, 18), time: { form: { kind: 'once', date: '2027-03-10', at: '18:00' }, blocked: null } });
   const actionScenes: Scene[] = [
     scene('scheduled-menu-on', data(), [rowMore('Decisions'), { waitFor: '.ds-menu__item' }]),
@@ -3643,6 +3691,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     ...rowScenes,
     ...savingScenes,
     ...actionScenes,
+    ...actionScenesOfChange,
     ...reportScenes, ...runScenes,
     scene('scheduled-assign', data(), [openOthers, { scroll: { selector: '.ds-scheduled', to: 'bottom' } }]),
     problemScene('waiting-problems', threeKinds, waitingFull.slice(0, 1)),

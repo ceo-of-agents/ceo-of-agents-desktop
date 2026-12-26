@@ -23,6 +23,11 @@
 /* The count of runs stands between two fields. */
 .scheduled-form p + * { margin-top: var(--space-24); }
 .scheduled-form [role="status"]:empty { position: absolute; margin: 0; }
+/* The buttons of the form of a change, under what is said of them. */
+.scheduled-edit-actions { display: flex; flex: 1; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.scheduled-edit-actions p { margin: 0; }
+.scheduled-edit-actions [role="status"]:empty { position: absolute; }
+.scheduled-edit-actions__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-8); }
 /* A summary, or the line or banner left in its place. */
 .scheduled-plan { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; overflow-wrap: anywhere; }
 .scheduled-plan + .scheduled-plan { margin-top: var(--space-12); }

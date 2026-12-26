@@ -5,7 +5,7 @@ import type { RunAttemptState } from '../../shared/scheduled';
 import { attemptPending, type RunAttempt } from './act';
 import type { SavedTime } from './compare';
 import { keyedFile } from './keyed';
-import { defined, isHash, isObj, isTime, str } from './store';
+import { blockedToolsOf, defined, isHash, isObj, isTime, str, strs } from './store';
 
 export const ACTIONS_SCHEMA = 'scheduled-actions/1';
 
@@ -17,6 +17,44 @@ export interface Unsaved {
   time?: { cron?: string; once?: string };
   /** The record's words for the new time. */
   when?: string;
+}
+
+/** What a task has to say when read after a change. A fact absent is one it did not say before. */
+export interface EditFacts {
+  nameHash: string;
+  instructionsHash?: string;
+  cron?: string;
+  once?: string;
+  connectors?: string[];
+  connectorsHash?: string;
+  repositories?: string[];
+  blockedTools?: string[];
+}
+
+/** How a changed place is recorded: `said`, its text is in the instructions. */
+export type PlaceKind = 'said' | 'none' | 'unsaid';
+
+/** A change sent, or about to be, and not yet ended. Fingerprints and lists only: no instructions and no email. */
+export interface EditAttempt {
+  at: string;
+  /** `tokenOf` the task before the change, and whether it was on. */
+  token: string;
+  on: boolean;
+  /** Its `job_config` was sent. */
+  heavy: boolean;
+  /** It went through the summary: a new date of approval. */
+  asked: boolean;
+  /** Fingerprint of the approval it started from. */
+  from: string;
+  want: EditFacts;
+  zone?: 'utc' | 'local';
+  /** The time was changed. */
+  timed?: boolean;
+  reads?: PlaceKind;
+  updates?: PlaceKind;
+  onlyMe?: boolean;
+  /** Read back as asked, and only the org does not say so yet. */
+  verified?: boolean;
 }
 
 export interface TaskAction {
@@ -45,6 +83,7 @@ export interface TaskAction {
   /** When the app paused it, confirmed: failures of runs before that are settled, also once it is on again. */
   settled?: string;
   unsaved?: Unsaved;
+  edit?: EditAttempt;
 }
 
 export const actionsFile = (dataDir: string, orgId: string): string => path.join(dataDir, 'orgs', orgId, 'scheduled-actions.json');
@@ -81,6 +120,31 @@ export function without(u: Unsaved | undefined, part: 'status' | 'time'): Unsave
   return status ? { status, statusAt } : undefined;
 }
 
+function factsOf(v: unknown): EditFacts | undefined {
+  if (!isObj(v) || !isHash(v.nameHash)) return undefined;
+  return defined({
+    nameHash: v.nameHash,
+    instructionsHash: isHash(v.instructionsHash) ? v.instructionsHash : undefined,
+    cron: str(v.cron),
+    once: str(v.once),
+    connectors: strs(v.connectors),
+    connectorsHash: isHash(v.connectorsHash) ? v.connectorsHash : undefined,
+    repositories: strs(v.repositories),
+    blockedTools: blockedToolsOf(v.blockedTools),
+  });
+}
+
+const placeKind = (v: unknown): PlaceKind | undefined => (v === 'said' || v === 'none' || v === 'unsaid' ? v : undefined);
+
+function editOf(v: unknown): EditAttempt | undefined {
+  if (!isObj(v)) return undefined;
+  const want = factsOf(v.want);
+  const { at, token, on, heavy, asked, from } = v;
+  if (!want || !isTime(at) || !isHash(token) || !isHash(from) || typeof on !== 'boolean' || typeof heavy !== 'boolean' || typeof asked !== 'boolean') return undefined;
+  const flag = (x: unknown) => (x === true ? (true as const) : undefined);
+  return defined({ at, token, on, heavy, asked, from, want, zone: v.zone === 'utc' || v.zone === 'local' ? (v.zone as 'utc' | 'local') : undefined, timed: flag(v.timed), reads: placeKind(v.reads), updates: placeKind(v.updates), onlyMe: flag(v.onlyMe), verified: flag(v.verified) });
+}
+
 function actionOf(v: unknown): TaskAction | null {
   if (!isObj(v)) return null;
   const [id, slug, owner] = [str(v.id), str(v.slug), str(v.owner)];
@@ -102,6 +166,7 @@ function actionOf(v: unknown): TaskAction | null {
     deletedAt: when(v.deletedAt),
     dismissedAt: when(v.dismissedAt),
     switchedOn: when(v.switchedOn),
+    edit: editOf(v.edit),
   });
 }
 
@@ -110,7 +175,7 @@ export const readActions = file.read;
 
 /** An entry that says nothing any more is removed. */
 export function putAction(path: string, id: string, action: TaskAction | undefined): boolean {
-  const says = action && (action.off || action.time || action.deletedAt || action.dismissedAt || action.switchedOn || action.run || action.runFound || action.ran || action.settled || action.unsaved);
+  const says = action && (action.off || action.time || action.deletedAt || action.dismissedAt || action.switchedOn || action.run || action.runFound || action.ran || action.settled || action.unsaved || action.edit);
   return file.put(path, id, says ? defined(action) : undefined);
 }
 

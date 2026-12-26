@@ -45,7 +45,7 @@ export interface ActionHost {
   seen(id: string, read: ScheduledDetail): void;
 }
 
-interface Target {
+export interface Target {
   orgId: string;
   id: string;
   context: Context;
@@ -61,7 +61,7 @@ const fail = (reason: ScheduledActionError, row?: LastRead): ScheduledActionResu
 const done = (row: LastRead | undefined, recordSaved: boolean): ScheduledActionResult => ({ ok: true, recordSaved, running: outcomeOf(row?.lastRun?.status) === 'running' });
 
 /** The task of the org the action is about, with who is signed in; or why there is none. */
-async function target(h: ActionHost, orgId: string, id: string): Promise<Target | ScheduledActionError> {
+export async function target(h: ActionHost, orgId: string, id: string): Promise<Target | ScheduledActionError> {
   const org = h.org(orgId);
   const context = h.context(orgId);
   if (!org || !context.refs.has(id)) return 'notFound';
@@ -77,7 +77,7 @@ async function target(h: ActionHost, orgId: string, id: string): Promise<Target 
 }
 
 /** The task's entry among the app's own actions, with `patch`. */
-function entry(t: Target, patch: Partial<TaskAction>): TaskAction {
+export function entry(t: Target, patch: Partial<TaskAction>): TaskAction {
   const old = t.context.actions.get(t.id);
   const slug = t.record?.slug ?? t.context.approvals.get(t.id)?.slug ?? old?.slug ?? t.id;
   const ref = t.context.refs.get(t.id)!;
@@ -86,10 +86,10 @@ function entry(t: Target, patch: Partial<TaskAction>): TaskAction {
 }
 
 /** Writes it down before or after a call. False when it could not be: nothing of it is kept. */
-const note = (t: Target, patch: Partial<TaskAction>): boolean => t.context.keep(entry(t, patch), false);
+export const note = (t: Target, patch: Partial<TaskAction>): boolean => t.context.keep(entry(t, patch), false);
 
 /** Claude confirmed: saves it in the org. What cannot be saved stays with the action, to be saved later. */
-function save(h: ActionHost, t: Target, part: Pick<Unsaved, 'status' | 'time' | 'when'>, patch: Partial<TaskAction> = {}): boolean {
+export function save(h: ActionHost, t: Target, part: Pick<Unsaved, 'status' | 'time' | 'when'>, patch: Partial<TaskAction> = {}): boolean {
   const next = entry(t, patch);
   const at = h.now().toISOString();
   // The new fact replaces its own part; the other part stays to be saved.
@@ -154,6 +154,9 @@ async function turnOff(h: ActionHost, orgId: string, id: string, read: () => Pro
   return { reason: off(after) ? null : after.task?.enabled === true ? 'stillOn' : 'unconfirmed', alarm };
 }
 
+/** A change of the task is not ended: it is not started or moved until it is. */
+const changing = (t: Target): boolean => t.context.actions.get(t.id)?.edit !== undefined;
+
 /** Why the task cannot be started again or moved. */
 const refused = (task: ScheduledTask, now: Date): ScheduledActionError | null => (byClaude(task) ? 'builtIn' : hasEnded(task, now) ? 'ended' : null);
 
@@ -187,6 +190,7 @@ export async function resume(h: ActionHost, orgId: string, id: string): Promise<
   if (h.org(orgId)?.closed) return fail('closedOrg');
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
+  if (changing(t)) return fail('unconfirmed', t.row);
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
   const why = refused(before.task, h.now());
@@ -209,6 +213,7 @@ export async function setTime(h: ActionHost, orgId: string, input: Omit<Schedule
   if (!form) return fail('badTime');
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
+  if (changing(t)) return fail('unconfirmed', t.row);
   const before = await fresh(h, t);
   if (!before.task) return fail(before.reason === 'account' ? 'account' : 'readFailed', t.row);
   const { task } = before;
@@ -261,7 +266,7 @@ export async function remove(h: ActionHost, orgId: string, id: string): Promise<
   const known = t.row !== undefined || t.context.approvals.get(id)?.account === t.mark;
   const { reason, alarm } = await turnOff(h, orgId, id, () => fresh(h, t), known, () => (note(t, { off: h.now().toISOString() }) ? null : 'writeFailed'));
   if (reason) return alarmed(fail(reason, t.row), alarm);
-  if (!note(t, { deletedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined, dismissedAt: undefined })) return alarmed(fail('writeFailed', t.row), alarm);
+  if (!note(t, { deletedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined, dismissedAt: undefined, edit: undefined })) return alarmed(fail('writeFailed', t.row), alarm);
   const saved = setStatus(h, t, 'removed');
   h.prune(orgId, t.email);
   return alarmed(done(t.row, saved), alarm);
@@ -295,7 +300,7 @@ export async function dismissEnded(h: ActionHost, orgId: string, id: string): Pr
   if (typeof t === 'string') return fail(t);
   if (!(t.row ? hasEnded(t.row, h.now()) : t.record?.status === 'ended')) return fail('notEnded', t.row);
   if (!(await h.stillSame(t.account))) return fail('account', t.row);
-  if (!note(t, { dismissedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined })) return fail('writeFailed', t.row);
+  if (!note(t, { dismissedAt: h.now().toISOString(), off: undefined, time: undefined, unsaved: undefined, switchedOn: undefined, edit: undefined })) return fail('writeFailed', t.row);
   const saved = setStatus(h, t, 'removed');
   h.prune(orgId, t.email);
   return done(t.row, saved);
@@ -321,6 +326,7 @@ export async function run(h: ActionHost, orgId: string, id: string, seenRunning?
   if (h.org(orgId)?.closed) return fail('closedOrg');
   const t = await target(h, orgId, id);
   if (typeof t === 'string') return fail(t);
+  if (changing(t)) return fail('unconfirmed', t.row);
   const kept = t.context.actions.get(id);
   if (kept?.runFound) {
     if (onlyCheck) return done(t.row, true);

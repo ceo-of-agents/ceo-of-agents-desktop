@@ -296,6 +296,13 @@ export function connectionsIn(raw: string, id: string): TaskConnections | null {
   return (o && first(o.id, o.trigger_id) === id && connectionsOf(o)) || null;
 }
 
+/** Whether the connectors of the answer are only inside its `job_config`: a new `job_config` would lose them. */
+export function onlyNestedConnections(raw: string, id: string): boolean {
+  const o = taskObject(raw);
+  if (!o || first(o.id, o.trigger_id) !== id) return false;
+  return arr(obj(obj(o.job_config).ccr).mcp_connections).length > 0 && arr(o.mcp_connections).length === 0;
+}
+
 /** The id of the task a `create` made: of the task in the answer, else the one id its claude.ai links name. */
 export function createdId(raw: string): string | null {
   const o = taskObject(raw);

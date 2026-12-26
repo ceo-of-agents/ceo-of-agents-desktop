@@ -2,6 +2,7 @@
 // the line back to them, "Schedule again", and the tasks switched off later. With `create` absent there is none of it.
 import { useRef, useState, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
 import { Banner, LinkButton, type ScheduledArea } from '@ceo-of-agents/design-system';
+import { placeStated } from '../shared/scheduled-plan';
 import type { ScheduledOwnTask, ScheduledViewData } from '../shared/scheduled';
 import type { ScheduledLateCreation } from '../shared/scheduled-plan';
 import { COS_ROLE } from '../shared/skills';
@@ -13,6 +14,7 @@ import { plainValues, tomorrow } from './ScheduleFields';
 import { useEscapeBack } from './use-escape-back';
 import { actionErrorText } from './scheduled-actions';
 import { ScheduledPlans, type ScheduledCreation } from './scheduled-create';
+import { ScheduledEditPlans, type EditEntry, type EditView } from './scheduled-edit';
 import { canScheduleAgain, updatesNothingOf } from './scheduled-create-logic';
 import { nameOf } from './scheduled-logic';
 
@@ -43,11 +45,15 @@ interface Options {
   readStored(): Promise<void>;
   /** What had the focus is gone. */
   onGone(): void;
+  /** For the summaries of changes. */
+  editView: EditView;
+  onEditChange(entry: EditEntry): void;
+  onEditDropped(entry: EditEntry): void;
 }
 
 type Area = ComponentProps<typeof ScheduledArea>;
 
-export function useSectionCreate({ create, orgId, cosName, chart, data, shown, ownerEmpty, alive, say, onOpenClaude, readStored, onGone }: Options) {
+export function useSectionCreate({ create, orgId, cosName, chart, data, shown, ownerEmpty, alive, say, onOpenClaude, readStored, onGone, editView, onEditChange, onEditDropped }: Options) {
   const reading = useRef(false);
   const plans = create?.plans;
   const offered = !!create && !!shown && !!data?.canAdd;
@@ -89,7 +95,7 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, o
     const was = new Date(task.once ?? '');
     const two = (n: number): string => String(n).padStart(2, '0');
     // What the record states is filled in; connectors and what it knows are chosen again. What it does not state stays so.
-    const stated = (value: string | undefined): string => (value === undefined || value === 'none' ? '' : value);
+    const stated = (value: string | undefined): string => placeStated(value) ?? '';
     const notStated = (value: string | undefined) => (value === undefined ? ('unsaid' as const) : undefined);
     const readsSaid = notStated(read?.ok ? read.detail.stated.reads : undefined);
     const updatesSaid = notStated(read?.ok ? read.detail.stated.updates : undefined);
@@ -111,6 +117,7 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, o
   const againFor = (task: ScheduledOwnTask): (() => void) | undefined => (offered && canScheduleAgain(task, new Date()) ? () => void again(task) : undefined);
 
   // The newest one that waits for a press or is not certain.
+  const changes = create && !showing ? create.plans.edits.entries(orgId).filter((e) => e.outcome?.stand !== 'line') : [];
   const pending = showing ? undefined : [...entries].reverse().find((e) => e.outcome?.unasked || (!e.dropped && e.outcome?.stand !== 'line'));
   const line = pending ? (
     <p className="scheduled-line">
@@ -118,6 +125,12 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, o
       <LinkButton onClick={() => plans!.showSection(orgId)}>{t('scheduled.create.see')}</LinkButton>
     </p>
   ) : null;
+  const changeLines = changes.map((e) => (
+    <p key={e.key} className="scheduled-line">
+      {t(e.busy || e.outcome?.stand === 'banner' ? 'scheduled.create.unsettled' : 'scheduled.edit.waiting', { name: e.target.name })}{' '}
+      <LinkButton onClick={() => plans!.showSection(orgId)}>{t('scheduled.create.see')}</LinkButton>
+    </p>
+  ));
   const late = create ? (data?.late ?? []) : [];
 
   const back = () => plans?.leaveSection(orgId);
@@ -130,11 +143,12 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, o
           chart={chart}
           plans={create.plans}
           place="section"
-          last
+          last={create.plans.edits.entries(orgId).length === 0}
           onOpen={create.onOpenTask}
           onOpenClaude={onOpenClaude}
           onClosed={onGone}
         />
+        <ScheduledEditPlans orgId={orgId} cosName={cosName} chart={chart} edits={create.plans.edits} view={editView} onChange={onEditChange} onDropped={onEditDropped} onClosed={onGone} />
       </SectionPlans>
     ) : undefined;
 
@@ -145,13 +159,14 @@ export function useSectionCreate({ create, orgId, cosName, chart, data, shown, o
     newMenu: offered && shown !== 'empty' && !ownerEmpty ? menu() : undefined,
     empty,
     againFor,
-    hasNotices: !!pending || late.length > 0,
+    hasNotices: !!pending || changes.length > 0 || late.length > 0,
     notices: (
       <>
         {late.map((x) => (
           <LateBanner key={x.key} orgId={orgId} late={x} onOpenClaude={onOpenClaude} onForgotten={() => (onGone(), void readStored())} />
         ))}
         {line}
+        {changeLines}
       </>
     ),
   };

@@ -193,6 +193,29 @@ describe('writing a record', () => {
   });
 });
 
+describe('what a change of a task writes', () => {
+  const change = { id: 'a', approved: '2027-02-01', approval: 'approved in the app', instructions: 'Do it.' };
+  const at = () => path.join(folder(), 'a.md');
+
+  it('takes a name and the places, keeping the line endings', () => {
+    put('a.md', record('a', 'reads: issues\n').replace(/\n/g, '\r\n'));
+    expect(updateRecord(hq, 'a', { ...change, name: 'New name', reads: 'none', updates: 'see the instructions', owner: 'cos' })).toBe(true);
+    expect(readRecords(hq).tasks[0]).toMatchObject({ name: 'New name', reads: 'none', updates: 'see the instructions', owner: 'cos' });
+    expect(fs.readFileSync(at(), 'utf8').replace(/\r\n/g, '')).not.toContain('\n');
+  });
+
+  it.each([
+    ['a name that reads back as none', { name: 'Unnamed task' }],
+    ['a value that would be cut', { reads: 'x'.repeat(501) }],
+    ['a value that would be cleaned', { updates: 'a\nb' }],
+  ])('writes nothing with %s', (_name, value) => {
+    put('a.md', record('a'));
+    const before = fs.readFileSync(at(), 'utf8');
+    expect(updateRecord(hq, 'a', { ...change, ...value })).toBe(false);
+    expect(fs.readFileSync(at(), 'utf8')).toBe(before);
+  });
+});
+
 describe('the approvals', () => {
   const approval: Approval = { id: 'a', slug: 'a', owner: 'cos', approvedOn: '2027-03-01', account: 'a'.repeat(64), instructionsHash: 'b'.repeat(64), textHash: 'c'.repeat(64), connectors: [] };
 

@@ -7,6 +7,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readOrgChart } from '../../src/main/hq/org-chart';
+import { useScheduledCreate } from '../../src/renderer/scheduled-create';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from '../../src/renderer/ScheduledView';
 import type { ScheduledActionError, ScheduledActionResult, ScheduledOwnTask, ScheduledProblem, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData } from '../../src/shared/scheduled';
 
@@ -106,7 +107,8 @@ const detailButton = (label: string) => all<HTMLButtonElement>('.ds-scheduled-de
 const openDetail = (name: string) => click(rowNamed(name).querySelector('.ds-scheduled-row__main')!);
 const view = (id: string, task: Partial<ScheduledOwnTask> = {}): ScheduledTaskViewResult => ({
   ok: true,
-  detail: { task: { ...list.find((x) => x.id === id)!, connectors: [], repositories: [], ...task }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: true },
+  // These tasks cannot be compared, so "Edit" is the time alone; the form is in `scheduled-edit-dom.test.tsx`.
+  detail: { task: { ...list.find((x) => x.id === id)!, connectors: [], repositories: [], ...task }, runs: [], approvedAccount: 'same', stated: {}, matches: true, canChange: true, edit: { ok: false, why: 'notComparable' } },
 });
 
 beforeEach(() => {
@@ -149,8 +151,14 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** Creating is on, as wherever "Edit" is offered. */
+function Host({ orgId = 'o1' }: { orgId?: string }) {
+  const plans = useScheduledCreate();
+  return <ScheduledView orgId={orgId} cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} create={{ plans, onAsk: () => undefined, onOpenTask: () => undefined }} />;
+}
+
 async function open() {
-  await act(async () => root.render(<ScheduledView orgId="o1" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+  await act(async () => root.render(<Host />));
   await settle();
 }
 
@@ -174,7 +182,7 @@ describe('what is offered', () => {
     expect(await menuOf('Review')).toEqual(['Delete', 'Open on Claude']);
     await press('Escape');
     canChange = true;
-    await act(async () => root.render(<ScheduledView key="again" orgId="o2" cosName="Ada" chart={chart} onBack={() => undefined} onAddCard={() => undefined} />));
+    await act(async () => root.render(<Host key="again" orgId="o2" />));
     await settle();
     expect(await menuOf('Late once')).toEqual(['Edit', 'Delete', 'Open on Claude']);
   });
