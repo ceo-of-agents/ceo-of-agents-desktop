@@ -22,6 +22,8 @@ export const hostilePage = (word, auto = true) => `<!doctype html>
 <style>html,body{margin:0;height:100%;background:#ff2bd6;color:#000;font:18px sans-serif}main{padding:32px}input{font:inherit;padding:8px;width:240px}</style></head>
 <body><main><h1>${word}</h1><input id="name" placeholder="Your name"><img src="https://images.example.com/banner.png" alt=""></main>
 <script>
+// How many times this view has loaded the page: the name outlives a reload.
+window.name = String((Number(window.name) || 0) + 1);
 for (const type of ['keydown', 'keyup']) addEventListener(type, (e) => { if (e.key === 'Escape' || e.key === 'F6') { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 window.flood = (what, times) => {
   for (let i = 0; i < times; i++) {
