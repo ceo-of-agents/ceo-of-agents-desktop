@@ -34,6 +34,8 @@ function groupsOf(card: ScheduledReapprovalCard, time: ScheduledOwnTask['time'],
       if (row.id === 'text') return { ...row, value: <div className="scheduled-text">{row.value}</div> };
       // Not said by the read is not "none".
       if (row.id === 'uses' && card.task.connectors === undefined) return { id: row.id, label: row.label, value: unknown, warning: t('scheduled.plan.unsaid') };
+      // The task exists already: "it starts without the org" does not fit.
+      if (row.id === 'knows' && card.knows !== 'org' && row.detail) return { ...row, detail: t('scheduled.edit.knowsShared') };
       return row;
     }),
   }));

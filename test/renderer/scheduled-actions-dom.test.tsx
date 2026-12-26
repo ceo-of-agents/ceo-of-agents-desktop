@@ -1260,7 +1260,7 @@ describe('a withdrawn approval', () => {
     await openDetail('Numbers');
     await click(q('.ds-scheduled-detail button[aria-label="More actions"]')!);
     await click(item('Withdraw approval…'));
-    expect(dialog()!.textContent).toContain('The task is paused. It starts again only when you approve it again.');
+    expect(dialog()!.textContent).toContain('This pauses the task. It starts again only when you approve it again.');
     expect(withdrawScheduledApproval).not.toHaveBeenCalled();
     await click(inDialog('Withdraw approval'));
     expect(withdrawScheduledApproval).toHaveBeenCalledWith('o1', { id: 'a' });
@@ -1291,6 +1291,8 @@ describe('a withdrawn approval', () => {
     expect(card()!.textContent).toContain('Add the numbers.');
     expect(card()!.textContent).toContain('The sheet');
     expect(card()!.textContent).toContain('Chat');
+    expect(card()!.textContent).not.toContain('so it starts without the org');
+    expect(card()!.textContent).toContain('so it works without the org');
     expect(resumeScheduledTask).not.toHaveBeenCalled();
     expect(reapproveScheduledTask).not.toHaveBeenCalled();
     await click(cardButton('Approve and resume'));

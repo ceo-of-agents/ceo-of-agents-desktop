@@ -2859,7 +2859,7 @@
   "scheduled.delete.close": "Close",
   "scheduled.withdraw.action": "Withdraw approval…",
   "scheduled.withdraw.title": "Withdraw your approval of {name}?",
-  "scheduled.withdraw.body": "The task is paused. It starts again only when you approve it again.",
+  "scheduled.withdraw.body": "This pauses the task. It starts again only when you approve it again.",
   "scheduled.withdraw.confirm": "Withdraw approval",
   "scheduled.withdraw.busy": "Withdrawing",
   "scheduled.withdraw.done": "{name} is paused and your approval is withdrawn.",
