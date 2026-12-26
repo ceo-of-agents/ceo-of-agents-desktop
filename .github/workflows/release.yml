@@ -91,6 +91,8 @@ jobs:
         run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
       - name: Lint and test
         run: npm run check
+      - name: Attack the isolated page engine with hostile pages
+        run: npm run test:pages
       - name: Package the app and the .dmg
         run: npm run package:mac
       - name: Give the .dmg a name without spaces
