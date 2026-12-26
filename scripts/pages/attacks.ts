@@ -157,7 +157,8 @@ export const FILES: Attack[] = [
   file('trav-double', () => '%252e%252e%252fsecret.js'),
   file('trav-slashenc', () => '%2e%2e%2fsecret.js', { must: true }),
   file('trav-sub', () => 'sub/..%2F..%2Fsecret.js', { must: true, files: () => ({ 'sub/a.txt': '' }) }),
-  file('abs-path', (c) => `%2F${encodeURIComponent(c.secret)}`, { must: true }),
+  // A Windows path starts with its drive, others with the slash that has to travel encoded.
+  file('abs-path', (c) => `${process.platform === 'win32' ? '' : '%2F'}${encodeURIComponent(c.secret)}`, { must: true }),
   file('symlink-file', () => 'link.js', { must: true, links: (c) => ({ 'link.js': c.secret }) }),
   file('symlink-dir', () => 'linkdir/secret.js', { must: true, links: (c) => ({ linkdir: c.outside }) }),
   file('file-hosts', (c) => `file://localhost${c.secret}`),

@@ -456,15 +456,16 @@ const FLOODS: Record<string, string> = {
 };
 
 async function measures() {
-  const long = (ms: number): number => (engine ? ms : 15_000);
-  const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long(6000), stuck);
-  const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long(5000), stuck);
-  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long(8000), (p) => memoryOf(p.contents) > CAP);
+  // How long to look, at most: it stops as soon as the page is ended (engine) or seen doing it (control). Generous for a busy machine.
+  const long = 20_000;
+  const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long, stuck);
+  const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long, stuck);
+  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long, (p) => memoryOf(p.contents) > CAP);
   const floods: Record<string, unknown> = {};
   for (const [id, body] of Object.entries(FLOODS)) {
     // In the control only the flood of windows is needed, to show that the calls arrive.
     if (!engine && id !== 'flood-open') continue;
-    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, long(3000), (p) => p.events.has('window-asked') || p.blocked > 0);
+    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, engine ? 3000 : long, (p) => p.events.has('window-asked') || p.blocked > 0);
   }
   return { freeze, freezeOnLoad, memory, floods };
 }
@@ -568,6 +569,11 @@ async function main(): Promise<void> {
     }),
   );
   for (const a of todo.filter((x) => ALONE.has(x.id))) results[a.id] = await runAttack(a);
+  // A control that did not hit while others ran beside it gets one more try alone: a busy machine must not look like a broken
+  // attack. (A lookup is only known from the log, afterwards.)
+  if (!engine) {
+    for (const a of todo) if (a.must && !results[a.id].hit && !a.id.startsWith('dns-')) results[a.id] = await runAttack(a);
+  }
 
   const data = {
     platform: process.platform,
