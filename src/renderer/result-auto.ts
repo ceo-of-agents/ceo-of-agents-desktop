@@ -14,7 +14,8 @@ export interface AutoOpenPlace {
   resultOpen: boolean;
   panelHidden: boolean;
   pointerInPanel: boolean;
-  focus: 'body' | 'composer' | 'elsewhere';
+  /** The focus is in the side area, or in a field other than the composer. A button or a tab outside the side area holds nothing. */
+  focusHeld: boolean;
   /** An input method is composing text. */
   composing: boolean;
   composerEmpty: boolean;
@@ -46,7 +47,7 @@ export function placeBlock(p: AutoOpenPlace): AutoOpenBlock | null {
   if (p.resultOpen) return 'result-open';
   if (p.panelHidden) return 'panel-hidden';
   if (p.pointerInPanel) return 'pointer';
-  if (p.focus === 'elsewhere') return 'focus';
+  if (p.focusHeld) return 'focus';
   if (p.composing) return 'composing';
   if (!p.composerEmpty) return 'composer';
   return p.covered ? 'covered' : null;

@@ -299,6 +299,9 @@ function messageActions(entry: ThreadEntry, name: string, copyText: string, onRe
 
 const noGo = (): void => undefined;
 
+/** A field that holds what is typed: a result does not open by itself while the focus is in one (the composer aside). */
+const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
 /** The text of a quote of a whole message: what Reply takes when no passage is selected. */
 const wholeQuote = (e: ThreadEntry, quotes: AnsweredMessage[] | undefined, started?: ReadonlySet<string>): string => copyTextWithQuotes(quotableText(e, started), quotes);
 
@@ -1468,7 +1471,7 @@ export function ThreadView(p: Props) {
       resultOpen: !!p.resultShown,
       panelHidden: !p.rightPanelOpen,
       pointerInPanel: !!side?.matches(':hover'),
-      focus: !focused || focused === document.body ? 'body' : focused === input ? 'composer' : 'elsewhere',
+      focusHeld: !!focused && focused !== input && (!!side?.contains(focused) || focused.matches(EDITABLE)),
       composing: isComposing(),
       composerEmpty: !draftText.get(draftKey) && !input?.value && imgsRef.current.length === 0 && flsRef.current.length === 0 && !draftContext.get(draftKey) && !p.reply,
       covered: !!p.covered || !canWrite || timelineOver || confirmWithdraw || confirmAuto > 0 || somethingOpen() || !side || isCovered(side, false, '.ds-resize-handle'),

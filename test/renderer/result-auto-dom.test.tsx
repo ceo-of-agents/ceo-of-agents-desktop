@@ -232,6 +232,34 @@ describe('opens by itself', () => {
     expect(isPreview()).toBe(true);
   });
 
+  it('after Send clicked with the mouse, the focus staying where it was', async () => {
+    answers.send = () => ({ ok: true });
+    await ready();
+    await type('Go');
+    const send = q<HTMLButtonElement>('.thread button[aria-label="Send"]')!;
+    send.focus();
+    await click(send);
+    expect(named('send')).toHaveLength(1);
+    expect(document.activeElement).toBe(send);
+    await turn();
+    expect(isPreview()).toBe(true);
+    expect(document.activeElement).toBe(send);
+  });
+
+  it('from the tab of another chat or a plain button outside the side area', async () => {
+    answers.listTabs = () => [{ tabId: 't1', persona: 'Nina', role: 'Research', department: 'research', agent: 'research', status: 'open', title: null, pendingWork: false }];
+    await ready();
+    const chip = all<HTMLElement>('.chat-tabs [role="tab"]')[1];
+    for (const el of [chip, panelToggle()]) {
+      el.focus();
+      expect(el.closest('.ds-app-shell__side')).toBeNull();
+    }
+    chip.focus();
+    await turn();
+    expect(isPreview()).toBe(true);
+    expect(document.activeElement).toBe(chip);
+  });
+
   it('a picture alone', async () => {
     pictures = [tile()];
     await ready();
@@ -299,7 +327,38 @@ describe('only the card', () => {
   it('a hidden panel', () => stays(() => click(panelToggle())));
   it('text in the composer, spaces too', () => stays(() => type('  ')));
   it('a quote chip', () => stays(() => act(async () => draftContext.set('o1|cos', { kind: 'quote', quote: { entryId: 'q', author: 'You', time: '2026-01-05T10:00:00Z', text: 'Ready?', own: true } }))));
-  it('focus elsewhere', () => stays(() => panelToggle().focus()));
+  it('focus in the side area', () =>
+    stays(() => {
+      const inside = q<HTMLElement>('.ds-app-shell__side button')!;
+      inside.focus();
+      expect(document.activeElement).toBe(inside);
+    }));
+
+  it('focus in a field of a question card', () =>
+    stays(async () => {
+      const input = { questions: [{ question: 'Which shop?', header: 'Shop', multiSelect: false, options: [{ label: 'North', description: '' }, { label: 'South', description: '' }] }] };
+      await emit({ type: 'permission', request: { requestId: 'r1', orgId: 'o1', threadId: 'cos', toolName: 'AskUserQuestion', input, summary: 'Which shop?', rule: '' } });
+      const field = q<HTMLInputElement>('.thread input[type="text"]')!;
+      field.focus();
+      expect(document.activeElement).toBe(field);
+    }));
+
+  it('leaving a chat while its turn runs, for one that ended with a result', async () => {
+    answers.listTabs = () => [{ tabId: 't1', persona: 'Nina', role: 'Research', department: 'research', agent: 'research', status: 'open', title: null, pendingWork: false }];
+    const old = answers.getThread as (orgId: string, threadId: string) => object;
+    entries['o1:t1'] = [at('n', 'assistant', plan, { author: 'Nina' })];
+    answers.getThread = (orgId: string, threadId: string) => (threadId === 'cos' ? old(orgId, threadId) : { ...old(orgId, threadId), threadId, title: 'Nina', speaker: 'Nina', entries: entries['o1:t1'] });
+    await ready();
+    await state(true);
+    await click(all('.chat-tabs [role="tab"]').find((e) => e.textContent!.includes('Nina'))!);
+    await settle(60);
+    expect(all('.ds-result-card')).toHaveLength(1);
+    expect(isPreview()).toBe(false);
+    // And back to the one still working.
+    await click(all('.chat-tabs [role="tab"]')[0]);
+    await settle(60);
+    expect(isPreview()).toBe(false);
+  });
   it('an input method composing', () => stays(() => act(async () => void composer().dispatchEvent(new Event('compositionstart', { bubbles: true })))));
 
   it('the pointer in the side area', async () => {

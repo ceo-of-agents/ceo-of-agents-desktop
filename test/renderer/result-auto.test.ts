@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoOpenBlock, type AutoOpenAnswer, type AutoOpenPlace } from '../../src/renderer/result-auto';
 
-const place: AutoOpenPlace = { windowWidth: 1280, windowActive: true, chatAtEnd: true, resultOpen: false, panelHidden: false, pointerInPanel: false, focus: 'composer', composing: false, composerEmpty: true, covered: false };
+const place: AutoOpenPlace = { windowWidth: 1280, windowActive: true, chatAtEnd: true, resultOpen: false, panelHidden: false, pointerInPanel: false, focusHeld: false, composing: false, composerEmpty: true, covered: false };
 const file = { fileId: 'f', version: 'v1' };
 const answer: AutoOpenAnswer = { turnFailed: false, entries: new Set(['now']), results: [{ openable: true, versions: [file] }], shown: new Map(), closed: new Set() };
 const shownBy = (entry: string, version = 'v1') => new Map([['f', new Map([[version, entry]])]]);
@@ -10,7 +10,6 @@ const shownBy = (entry: string, version = 'v1') => new Map([['f', new Map([[vers
 describe('autoOpenBlock', () => {
   it('lets one openable result through', () => {
     expect(autoOpenBlock(place, answer)).toBeNull();
-    expect(autoOpenBlock({ ...place, focus: 'body' }, answer)).toBeNull();
   });
 
   it.each<[Partial<AutoOpenPlace>, string]>([
@@ -20,7 +19,7 @@ describe('autoOpenBlock', () => {
     [{ resultOpen: true }, 'result-open'],
     [{ panelHidden: true }, 'panel-hidden'],
     [{ pointerInPanel: true }, 'pointer'],
-    [{ focus: 'elsewhere' }, 'focus'],
+    [{ focusHeld: true }, 'focus'],
     [{ composing: true }, 'composing'],
     [{ composerEmpty: false }, 'composer'],
     [{ covered: true }, 'covered'],
