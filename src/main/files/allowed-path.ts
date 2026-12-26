@@ -2,6 +2,7 @@
 // the hq folder and the registered repo folders, and for pictures the session's temporary folder (#301); links are resolved first. The
 // folder check comes before anything else: every refusal is 'outside', whether or not the file exists. The isolated pages open their
 // files with `openSameFile` (preview/files.ts). No Electron.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +24,9 @@ const MAX_SRC = 4096;
 // Windows has no O_NOFOLLOW or O_NONBLOCK: 0 there, and the check after opening still applies.
 const OPEN_FLAGS = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const DEVICE_NAME = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i;
+
+/** One id for a file however it is named: `file` is a resolved real path. It stands for the path where the window needs one. */
+export const fileIdOf = (file: string): string => createHash('sha256').update(file).digest('hex').slice(0, 32);
 
 const OUTSIDE = { ok: false, problem: 'outside' } as const;
 const MISSING = { ok: false, problem: 'missing' } as const;

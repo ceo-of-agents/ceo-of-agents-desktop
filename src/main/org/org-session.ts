@@ -219,6 +219,7 @@ export class OrgSession {
           store: this.pictureStore,
           drawer: deps.pictureDrawer,
           changed: (threadId, entryId) => deps.emit({ type: 'pictures-changed', orgId, threadId, entryId }),
+          stamp: deps.resultPreview === true,
         })
       : null;
     this.records = readTabs(this.tabsFile);

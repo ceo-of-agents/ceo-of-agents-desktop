@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as shared from '../../src/shared/pictures';
 import type { ThreadEntry } from '../../src/shared/types';
+import { fileIdOf } from '../../src/main/files/allowed-path';
 import { AnswerPictures, type AnswerPicturesDeps } from '../../src/main/pictures/answer-pictures';
 import { sweepPictures } from '../../src/main/pictures/picture-cleanup';
 import { PictureStore } from '../../src/main/pictures/picture-store';
@@ -389,5 +390,25 @@ describe('the session’s temporary folder', () => {
     for (let i = 0; i < 2; i++) expect((await answer(pictures, `![a](${file})`)).views).toMatchObject([{ status: 'ready' }]);
     pictures.forThread('cos').sessionFolder(null);
     expect((await answer(pictures, `![a](${file})`)).views).toMatchObject([{ problem: 'outside' }]);
+  });
+});
+
+describe('with the preview of results on', () => {
+  const stamp = (file: string) => ({ changedAt: fs.statSync(file).mtime.toISOString(), size: fs.statSync(file).size });
+
+  it('says which file it is, and its change time and size when it was copied, also after reopening from disk', async () => {
+    const file = write('a.png');
+    const before = stamp(file);
+    const { id, views } = await answer(make({ stamp: true }), '![a](a.png)');
+    expect(views[0]).toMatchObject({ ...before, fileId: fileIdOf(file) });
+    fs.writeFileSync(file, png('changed after the copy'));
+    expect(make({ stamp: true }).views('cos', id)[0]).toMatchObject(before);
+  });
+
+  it('keeps and says nothing of it with the preview off', async () => {
+    write('a.png');
+    const { id, views } = await answer(make(), '![a](a.png)');
+    for (const key of ['fileId', 'changedAt', 'size']) expect(views[0]).not.toHaveProperty(key);
+    expect(new PictureStore(dir).read(id)!.items[0]).not.toHaveProperty('changedAt');
   });
 });
