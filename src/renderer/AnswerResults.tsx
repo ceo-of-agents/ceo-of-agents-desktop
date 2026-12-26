@@ -12,7 +12,7 @@ import { isWindows } from './platform';
 import { restoreReading } from './reading-position';
 import { resultAction, resultCardFacts, resultIcon, resultMeta, revealLabel, type ResultAction } from './result-logic';
 import { sameResult, useResultPanel, type ResultAddress, type ResultOpenOptions } from './result-panel';
-import { markResultSeen, resultFileKey, seenResult } from './result-seen';
+import { fileVersion, markResultSeen, markShown, resultFileKey, seenResult, type FileVersion } from './result-seen';
 import { expandResults, refreshResults, useResultAnswer } from './result-store';
 
 /** Cards shown before "Show {n} more". */
@@ -138,6 +138,11 @@ export function AnswerResults({ entryId, text, author, pictures, children }: { e
   }, [state.expanded]);
 
   const visible = state.expanded ? cards : cards.slice(0, RESULTS_SHOWN);
+  // Each card drawn with a known version is remembered: that version does not open by itself again (result-auto.ts).
+  const drawnVersions = JSON.stringify(visible.flatMap(({ view }) => (view && fileVersion(view)) || []));
+  useEffect(() => {
+    if (chat) for (const version of JSON.parse(drawnVersions) as FileVersion[]) markShown(chat.orgId, version, entryId);
+  }, [chat, entryId, drawnVersions]);
   return (
     <ResultAnswerContext.Provider value={value}>
       {children}

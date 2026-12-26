@@ -13,7 +13,7 @@ import { isWindows } from './platform';
 import { changedText, resultMeta, revealLabel } from './result-logic';
 import { loadResult, resultKeyOf, useResultContent } from './result-content-store';
 import { holdHeading } from './result-reading';
-import { markResultSeen } from './result-seen';
+import { markResultClosed, markResultSeen } from './result-seen';
 import { useResultPage } from './result-page';
 import { ResultBody, ResultPicture } from './ResultBody';
 import type { ResultSideState, SideTarget } from './result-side-state';
@@ -56,13 +56,20 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
   const target = open?.target ?? null;
   const body = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const close = () => side.close(onFocusLost);
+  const file = useRef<{ orgId: string; fileId?: string }>({ orgId: '' });
+  // Close and Escape: the file does not open by itself again.
+  const close = () => {
+    const { orgId, fileId } = file.current;
+    if (orgId && fileId) markResultClosed(orgId, fileId);
+    side.close(onFocusLost);
+  };
   const closeButton = <Action label={t('result.close')} icon="close" onClick={close} />;
 
   const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered });
   const picture = usePictureShown(without(target, 'picture') as Extract<SideTarget, { kind: 'picture' }> | null, { side, onToast, closeButton });
   const one = target?.kind === 'picture' ? picture : result;
   const shown = one.shown;
+  file.current = { orgId: target ? (target.kind === 'result' ? target.address.orgId : target.at.orgId) : '', fileId: one.fileId };
 
   // Another result: from its start.
   const key = target ? (target.kind === 'result' ? resultKeyOf(target.address) : `${target.at.entryId}|${target.key}`) : '';
@@ -117,7 +124,7 @@ function useResultShown(
     close(): void;
     covered: boolean;
   },
-): { shown: Shown | null; full: ReactNode } {
+): { shown: Shown | null; full: ReactNode; fileId?: string } {
   // Where the reader was, noted before new content is drawn.
   const restore = useRef<(() => void) | null>(null);
   const bodyRef = o.body;
@@ -248,6 +255,7 @@ function useResultShown(
     children: content ? <ResultBody content={content} title={heading} page={{ address, ready: pageReady, covered: o.covered }} /> : null,
   };
   return {
+    fileId: view?.fileId ?? about?.view.fileId,
     shown,
     full: picture && (
       <ImageLightbox
@@ -280,7 +288,7 @@ export const resetResultPictures = (): void => snapshots.clear();
 function usePictureShown(
   target: Extract<SideTarget, { kind: 'picture' }> | null,
   o: { side: ResultSideState; onToast: ResultSideProps['onToast']; closeButton: ReactNode },
-): { shown: Shown | null; full: ReactNode } {
+): { shown: Shown | null; full: ReactNode; fileId?: string } {
   const version = usePicturesVersion();
   const at: PictureAnswer = target ? currentAnswer(target.at) : { orgId: '', threadId: 'cos', entryId: '' };
   const state = usePictureAnswer(at, false, !!target);
@@ -337,6 +345,7 @@ function usePictureShown(
   }));
   const missing = !view && state.loaded && !state.slots.has(key);
   return {
+    fileId: view?.fileId,
     shown: {
       title: name,
       meta: resultMeta('picture', target.author),

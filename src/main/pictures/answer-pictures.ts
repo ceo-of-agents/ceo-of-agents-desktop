@@ -12,7 +12,7 @@ import type { PictureProblem, PictureView, ThreadEntry, ThreadId } from '../../s
 import type { PictureDrawer } from './draw';
 import { inspectPicture, type PictureType } from './inspect';
 import type { PictureItem, PictureRecord, PictureStore } from './picture-store';
-import { openAllowed, resolveAllowed, type AllowedRoots } from '../files/allowed-path';
+import { fileIdOf, openAllowed, resolveAllowed, type AllowedRoots } from '../files/allowed-path';
 import type { SessionFolder } from './session-folder';
 
 /** The streamed text is parsed at most once in this time. */
@@ -34,7 +34,7 @@ export interface ThreadPictures {
 }
 
 type Copy =
-  | { ok: true; file: string; type: PictureType; width: number; height: number; scalable: boolean; backing: 'dark' | 'light' | null; original: string; tile: string; full: string | null }
+  | { ok: true; file: string; type: PictureType; width: number; height: number; scalable: boolean; backing: 'dark' | 'light' | null; original: string; tile: string; full: string | null; changedAt?: string; size?: number }
   | { ok: false; problem: PictureProblem; file: string | null };
 
 type Drawn = { tile: string; full: string | null; backing: 'dark' | 'light' | null };
@@ -70,6 +70,8 @@ export interface AnswerPicturesDeps {
   store: PictureStore;
   drawer: () => PictureDrawer;
   changed: (threadId: ThreadId, entryId: string) => void;
+  /** The preview of results is on: copies note their file's change time and size, and views say which file it is. */
+  stamp?: boolean;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -108,7 +110,7 @@ const refOf = ({ n, number, src, alt, title, name, block }: PictureItem): Pictur
 /** A good copy of an item, or nothing: a later read that fails never replaces it. */
 function copyOf(i: PictureItem): Copy | undefined {
   if (i.status !== 'ready' || !i.file || !i.type || !i.original || !i.tile) return undefined;
-  return { ok: true, file: i.file, type: i.type, width: i.width, height: i.height, scalable: i.scalable, backing: i.backing, original: i.original, tile: i.tile, full: i.full };
+  return { ok: true, file: i.file, type: i.type, width: i.width, height: i.height, scalable: i.scalable, backing: i.backing, original: i.original, tile: i.tile, full: i.full, ...(i.changedAt ? { changedAt: i.changedAt, size: i.size } : {}) };
 }
 
 export class AnswerPictures {
@@ -209,6 +211,7 @@ export class AnswerPictures {
         ...(problem ? { problem } : {}),
         ...(i.status === 'ready' && !gone ? { width: i.width, height: i.height, scalable: i.scalable, backing: i.backing } : {}),
         hasFile,
+        ...(this.d.stamp && i.file && i.problem !== 'outside' ? { fileId: fileIdOf(i.file), ...(i.changedAt && !gone ? { changedAt: i.changedAt, size: i.size } : {}) } : {}),
       };
     });
   }
@@ -425,7 +428,9 @@ export class AnswerPictures {
       if (!opened.ok) return { ok: false, problem: opened.problem, file: null };
       file = opened.file;
       let info: ReturnType<typeof inspectPicture>;
+      let version: { changedAt: string; size: number } | undefined;
       try {
+        if (this.d.stamp) version = { changedAt: fs.fstatSync(opened.fd).mtime.toISOString(), size: opened.size };
         info = inspectPicture(opened, file);
       } finally {
         fs.closeSync(opened.fd);
@@ -447,7 +452,7 @@ export class AnswerPictures {
         this.remember(hash, drawn);
       }
       const { type, width, height, scalable } = info;
-      return { ok: true, file, type, width, height, scalable, original: this.d.store.put(info.bytes), ...drawn };
+      return { ok: true, file, type, width, height, scalable, original: this.d.store.put(info.bytes), ...drawn, ...version };
     } catch (e) {
       console.error('could not copy a picture', e);
       return { ok: false, problem: 'unreadable', file };

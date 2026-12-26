@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resultKey, resultKind, resultRefs, type ResultKind, type ResultRef } from '../../shared/results';
 import type { OrgId, ResultContent, ResultOpens, ResultState, ResultView, ThreadEntry, ThreadId } from '../../shared/types';
-import { openAllowed, resolveAllowed, resolveAllowedFolder, type AllowedRoots } from '../files/allowed-path';
+import { fileIdOf, openAllowed, resolveAllowed, resolveAllowedFolder, type AllowedRoots } from '../files/allowed-path';
 import type { DrawInput, PictureDrawer } from '../pictures/draw';
 import { asksNetwork } from '../preview/asks-network';
 import type { PageFileAnswer } from '../preview/page-host';
@@ -208,7 +208,7 @@ export class AnswerResults {
       const opens: ResultOpens = inPanel ? 'panel' : outside ? 'app' : 'folder';
       const about = looked.state === 'ok' && looked.text !== undefined ? describeDocument(looked.text) : {};
       return {
-        view: { n: ref.n, title: ref.title || about.heading || fileName, fileName, kind, state: looked.state, size: open.size, changedAt, opens, ...(outside ? { canOpen: true as const } : {}), ...(about.excerpt ? { excerpt: about.excerpt } : {}) },
+        view: { n: ref.n, title: ref.title || about.heading || fileName, fileName, kind, state: looked.state, size: open.size, changedAt, fileId: fileIdOf(open.file), opens, ...(outside ? { canOpen: true as const } : {}), ...(about.excerpt ? { excerpt: about.excerpt } : {}) },
         looked,
         file: open.file,
       };

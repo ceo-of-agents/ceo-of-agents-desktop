@@ -35,6 +35,9 @@ export interface PictureItem {
   full: string | null;
   /** The type of the original. */
   type: PictureType | null;
+  /** The file's change time (ISO 8601) and size when the copy was made; only with the preview of results on. */
+  changedAt?: string;
+  size?: number;
 }
 
 export interface PictureRecord {
@@ -66,7 +69,8 @@ function isItem(v: unknown): v is PictureItem {
     (i.backing === null || i.backing === 'dark' || i.backing === 'light') &&
     (i.file === null || (text(i.file) && path.isAbsolute(i.file))) &&
     blob(i.original) && blob(i.tile) && blob(i.full) &&
-    (i.type === null || TYPES.includes(i.type))
+    (i.type === null || TYPES.includes(i.type)) &&
+    (i.changedAt === undefined || text(i.changedAt)) && (i.size === undefined || size(i.size))
   );
 }
 

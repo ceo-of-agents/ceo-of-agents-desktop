@@ -360,6 +360,10 @@ export interface PictureView {
   backing?: 'dark' | 'light' | null;
   /** The file is still there, inside the allowed folders: it can be shown in its folder. */
   hasFile: boolean;
+  /** As on `ResultView`; only with the preview of results on. `changedAt` and `size` are the file's when the copy was made. */
+  fileId?: string;
+  changedAt?: string;
+  size?: number;
 }
 
 export type PictureSaveResult = { status: 'saved'; name: string; token: string } | { status: 'cancelled' } | { status: 'failed' };
@@ -382,6 +386,8 @@ export interface ResultView {
   /** Bytes and ISO 8601; null when the file is missing or outside. */
   size: number | null;
   changedAt: string | null;
+  /** The same for one file however it is named (a hash of its real path); absent when it is missing or outside. */
+  fileId?: string;
   opens: ResultOpens;
   /** `openResultOutside` would take it (never a page). Absent: it would not. */
   canOpen?: true;
@@ -588,6 +594,8 @@ export interface ThreadActivity {
 export interface ThreadInfo extends ThreadState {
   /** Renderer only: the last state seen of each message sent in this run, kept after it was answered (a `taken` one stays `taken`). */
   ticks?: Record<string, MessageState>;
+  /** Renderer only: the assistant entries that arrived in the turn in flight (or the last one), and whether it said an error. */
+  turn?: { entryIds: string[]; failed: boolean };
   /** "<CoS name> (Chief of Staff)" or "<Persona> (<Role>)". */
   title: string;
   /** Name shown before each assistant message. */

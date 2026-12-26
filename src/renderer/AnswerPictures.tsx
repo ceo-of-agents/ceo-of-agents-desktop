@@ -10,6 +10,7 @@ import { ImageLightbox, type LightboxItem } from './ImageLightbox';
 import { isWindows } from './platform';
 import { restoreReading } from './reading-position';
 import { useResultPanel } from './result-panel';
+import { fileVersion, markShown, type FileVersion } from './result-seen';
 import { currentAnswer, fullPicture, loadFullPicture, pictureState, refreshPictures, usePictureAnswer, usePicturesVersion, type PictureAnswer, type PictureAnswerState, type PictureSlot } from './picture-store';
 
 /** A short notice, with at most one button. */
@@ -169,8 +170,19 @@ function useTile(): (ref: PictureRef) => PictureTileProps & { id: string } {
 }
 
 function Tiles({ refkeys }: { refkeys: string }) {
-  const { refs } = useContext(AnswerContext)!;
+  const { refs, at, state, chat } = useContext(AnswerContext)!;
   const tileOf = useTile();
+  // As for cards (result-auto.ts). The live text is not an answer yet: its entry draws the tile again.
+  const drawnVersions = JSON.stringify(
+    (JSON.parse(refkeys) as string[]).flatMap((key) => {
+      const slot = state.slots.get(key);
+      return (slot?.view.status === 'ready' && typeof slot.tile === 'string' && fileVersion(slot.view)) || [];
+    }),
+  );
+  useEffect(() => {
+    if (!chat.beside || at.entryId === 'live') return;
+    for (const version of JSON.parse(drawnVersions) as FileVersion[]) markShown(chat.orgId, version, at.entryId);
+  }, [chat.beside, chat.orgId, at.entryId, drawnVersions]);
   const pictures = (JSON.parse(refkeys) as string[]).flatMap((k) => {
     const ref = refs.get(k);
     return ref ? [tileOf(ref)] : [];

@@ -136,7 +136,28 @@ function panelScenes(h: TimelineHelpers, state: (question: string, intro: string
       { settings: { ...h.settings }, results: {}, pictures: { 'cos|r': signViews }, pictureData: Object.fromEntries(signs.map((s, i) => [`r|${i + 1}`, s.src])) },
     );
   const openSign: Step[] = [{ waitFor: '.ds-picture__stage' }, { wait: 500 }, { click: { selector: 'button.ds-picture__stage', index: 1 } }, { waitFor: '.result-picture img' }];
+  // Opened by itself once a turn ends: the card is marked open, the composer keeps the focus. Below 1280 only the card is there.
+  const itself = (name: string, question: string, answer: Extract<Step, { emit: unknown }>['emit'], patch: Partial<SceneState>): Scene => {
+    const busy = (on: boolean): Step => ({ emit: { type: 'thread-state', state: { orgId: h.org, threadId: 'cos', busy: on, handoffsWaiting: 0 } } });
+    const start = h.base(h.cosThread({ entries: [{ id: 'q', kind: 'user', author: 'You', text: question, time: '2026-01-05T10:47:00' }] }), { settings: { ...h.settings }, ...patch });
+    // The harness window is never shown, so it never counts as active.
+    const active: Step = { measure: { as: 'active', script: '(document.hasFocus = () => true, true)' } };
+    return scene(`itself-${name}`, start, [{ wait: 500 }, active, { focus: { selector: '.thread textarea' } }, busy(true), { wait: 100 }, { emit: answer }, busy(false), { wait: 1500 }]);
+  };
+  const answered = (text: string, pictures?: true): Extract<Step, { emit: unknown }>['emit'] => ({
+    type: 'thread-entry',
+    orgId: h.org,
+    threadId: 'cos',
+    entry: { id: 'r', kind: 'assistant', author: 'Ada', text, time: '2026-01-05T10:47:00', ...(pictures ? { pictures } : {}) },
+  });
+  const [sign1] = signs;
   return [
+    itself('document', 'Is the launch plan ready?', answered(`The plan is ready.\n\n- ${link(plan)}`), { results: { 'cos|r': views([{ ...plan, view: { ...plan.view, fileId: 'plan' } }]) }, resultContents: structuredClone(content) }),
+    itself('picture', 'Can I see the sign for the window?', answered(`Here is the sign.\n\n![${sign1.alt}](${sign1.path} "${sign1.name}")`, true), {
+      results: {},
+      pictures: { 'cos|r': [{ ...signViews[0], number: null, fileId: 'sign', changedAt: '2026-01-05T10:46:00', size: 4200 }] },
+      pictureData: { 'r|1': sign1.src },
+    }),
     scene('document', plans(), open),
     scene('picture', picturesState(), openSign),
     scene('picture-full', picturesState(), [...openSign, { wait: 400 }, { click: { selector: '.ds-result-preview__actions button[aria-label="Enlarge"]' } }, { waitFor: '.ds-lightbox' }]),

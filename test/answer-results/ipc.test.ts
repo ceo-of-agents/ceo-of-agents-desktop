@@ -374,3 +374,21 @@ describe('the isolated page of a result', () => {
     expect(of(false, 1)).toEqual({ state: 'missing' });
   });
 });
+
+describe('the id of a file', () => {
+  it.runIf(posix)('is one however the file is named, with no path in it, and another for another file', async () => {
+    const file = write('notes/plan.md', 'Plan.');
+    write('notes/other.md', 'Other.');
+    fs.symlinkSync(file, path.join(hq, 'link.md'));
+    answer('notes/plan.md', file, 'link.md', './notes/plan.md', 'notes/other.md');
+    const ids = (await list()).map((v) => v.fileId);
+    expect(new Set(ids.slice(0, 4)).size).toBe(1);
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids[4]).not.toBe(ids[0]);
+  });
+
+  it('is absent for a file that is missing or outside', async () => {
+    answer('nope.md', path.join(out, 'secret.md'));
+    expect((await list()).map((v) => v.fileId)).toEqual([undefined, undefined]);
+  });
+});

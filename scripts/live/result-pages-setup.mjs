@@ -139,7 +139,8 @@ function chatLog(userData, hq) {
   put(path.join(userData, 'orgs', orgIdOf(hq), 'cos.jsonl'), entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
 }
 
-export async function setup() {
+/** `turns`: a script that stands for `claude -p`, for a check that needs turns to run. */
+export async function setup({ turns } = {}) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'coa-pages-live-')));
   const home = path.join(tmp, 'home');
   const userData = path.join(tmp, 'data');
@@ -157,7 +158,7 @@ case "$1 $2" in
   "--version ") echo "2.1.328 (Claude Code)" ;;
   "auth status") echo '{"loggedIn":true}' ;;
   "plugin list"|"plugin marketplace") echo '[]' ;;
-  *) exit 1 ;;
+  *) ${turns ? `exec "${process.execPath}" "${turns}" "$@"` : 'exit 1'} ;;
 esac
 `,
     0o755,
