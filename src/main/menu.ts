@@ -1,11 +1,47 @@
 // The application menu. Cmd+W closes the selected department tab (the renderer decides), so the window's own
-// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), Cmd+Shift+S the Scheduled view (only with the section on), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste.
-import { app, Menu, type MenuItemConstructorOptions } from 'electron';
+// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), Cmd+Shift+S the Scheduled view (only with the section on), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste. With isolated pages on, the View menu's reload, zoom and developer tools items act on the app's window, not on the page that has the keyboard.
+import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { t } from '../shared/strings';
 import type { AppEvent } from '../shared/types';
 import { SCHEDULED_SECTION } from './config';
 
 const REPLY_ITEM = 'reply-to-selection';
+
+/**
+ * Reload, developer tools and zoom. Electron's own items (roles) act on the contents that have the keyboard: with a page beside
+ * the chat that is the page, so Cmd+R would load its file again and the zoom would change the page only. With pages on, the same
+ * items with the same keys act on the window.
+ */
+function viewItems(isMac: boolean, pages: boolean): MenuItemConstructorOptions[] {
+  const inApp = (label: string, accelerator: string, run: (contents: WebContents) => void): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: (_item, window) => {
+      const contents = (window as BrowserWindow | undefined)?.webContents;
+      if (contents) run(contents);
+    },
+  });
+  if (!pages)
+    return [
+      { role: 'reload' },
+      // Moved off its default Shift+CmdOrCtrl+R, which is "Reply to selection".
+      { role: 'forceReload', accelerator: 'Shift+F5' },
+      { role: 'toggleDevTools' },
+      { type: 'separator' },
+      { role: 'resetZoom' },
+      { role: 'zoomIn' },
+      { role: 'zoomOut' },
+    ];
+  return [
+    inApp(t('menu.reload'), 'CmdOrCtrl+R', (c) => c.reload()),
+    inApp(t('menu.forceReload'), 'Shift+F5', (c) => c.reloadIgnoringCache()),
+    inApp(t('menu.toggleDevTools'), isMac ? 'Alt+Command+I' : 'Ctrl+Shift+I', (c) => c.toggleDevTools()),
+    { type: 'separator' },
+    inApp(t('menu.resetZoom'), 'CmdOrCtrl+0', (c) => c.setZoomLevel(0)),
+    inApp(t('menu.zoomIn'), 'CmdOrCtrl+Plus', (c) => c.setZoomLevel(c.getZoomLevel() + 0.5)),
+    inApp(t('menu.zoomOut'), 'CmdOrCtrl+-', (c) => c.setZoomLevel(c.getZoomLevel() - 0.5)),
+  ];
+}
 
 export function buildMenuTemplate(
   emit: (e: AppEvent) => void,
@@ -14,6 +50,7 @@ export function buildMenuTemplate(
   onCheckForUpdates: () => void = () => undefined,
   replyAvailable = false,
   scheduledSection: boolean = SCHEDULED_SECTION,
+  pages = false,
 ): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = [];
   const checkItem: MenuItemConstructorOptions = { label: t('menu.checkForUpdates'), click: () => onCheckForUpdates() };
@@ -71,14 +108,7 @@ export function buildMenuTemplate(
         // Toggles the chat timeline of the chief of staff chat; in a department chat the renderer ignores it. The shortcut works with focus in the composer.
         { label: t('timeline.menu'), accelerator: 'CmdOrCtrl+J', click: () => emit({ type: 'menu', command: 'toggle-timeline' }) },
         { type: 'separator' },
-        { role: 'reload' },
-        // Moved off its default Shift+CmdOrCtrl+R, which is "Reply to selection".
-        { role: 'forceReload', accelerator: 'Shift+F5' },
-        { role: 'toggleDevTools' },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        ...viewItems(isMac, pages),
         { type: 'separator' },
         { role: 'togglefullscreen' },
       ],
@@ -95,13 +125,15 @@ let emitter: ((e: AppEvent) => void) | null = null;
 let focusAvailable = false;
 let replyAvailable = false;
 let checkHandler: () => void = () => undefined;
+let pagesShown = false;
 
 const rebuild = () => {
-  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler, replyAvailable)));
+  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler, replyAvailable, SCHEDULED_SECTION, pagesShown)));
 };
 
-export function setAppMenu(emit: (e: AppEvent) => void, onCheckForUpdates: () => void = () => undefined): void {
+export function setAppMenu(emit: (e: AppEvent) => void, onCheckForUpdates: () => void = () => undefined, pages = false): void {
   emitter = emit;
+  pagesShown = pages;
   checkHandler = onCheckForUpdates;
   rebuild();
 }

@@ -310,7 +310,7 @@ async function main(): Promise<void> {
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  setAppMenu(emit, () => void checkForUpdatesDialog());
+  setAppMenu(emit, () => void checkForUpdatesDialog(), resultPreview && resultPagesSupported(process.platform));
   // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.
   win.once('ready-to-show', () => {
     win?.show();

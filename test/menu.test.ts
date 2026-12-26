@@ -161,6 +161,24 @@ describe('application menu', () => {
     }
   });
 
+  it('with isolated pages on, reload, developer tools and zoom act on the window, never on what has the keyboard', () => {
+    type Item = { label?: string; role?: string; accelerator?: string; click?: (item: unknown, window: unknown, focused?: unknown) => void };
+    const viewOf = (pages: boolean) => buildMenuTemplate(vi.fn(), true, false, () => undefined, false, true, pages).find((m) => m.label === 'View')!.submenu as Item[];
+    expect(viewOf(false).map((i) => i.role)).toEqual(expect.arrayContaining(['reload', 'forceReload', 'toggleDevTools', 'resetZoom', 'zoomIn', 'zoomOut']));
+    const items = viewOf(true);
+    expect(items.some((i) => ['reload', 'forceReload', 'toggleDevTools', 'resetZoom', 'zoomIn', 'zoomOut'].includes(i.role ?? ''))).toBe(false);
+    const contents = { reload: vi.fn(), reloadIgnoringCache: vi.fn(), toggleDevTools: vi.fn(), setZoomLevel: vi.fn(), getZoomLevel: () => 1 };
+    const page = { reload: vi.fn(), setZoomLevel: vi.fn() };
+    const press = (accelerator: string) => items.find((i) => i.accelerator === accelerator)!.click!(undefined, { webContents: contents }, page);
+    for (const key of ['CmdOrCtrl+R', 'Shift+F5', 'Alt+Command+I', 'CmdOrCtrl+0', 'CmdOrCtrl+Plus', 'CmdOrCtrl+-']) press(key);
+    expect(contents.reload).toHaveBeenCalledTimes(1);
+    expect(contents.reloadIgnoringCache).toHaveBeenCalledTimes(1);
+    expect(contents.toggleDevTools).toHaveBeenCalledTimes(1);
+    expect(contents.setZoomLevel.mock.calls).toEqual([[0], [1.5], [0.5]]);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.setZoomLevel).not.toHaveBeenCalled();
+  });
+
   it('with the section off, no item and no shortcut exist', () => {
     for (const mac of [true, false]) {
       const all = JSON.stringify(buildMenuTemplate(vi.fn(), mac, false, () => undefined, false, false));
