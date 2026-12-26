@@ -25,6 +25,10 @@ export interface Attack {
   must?: boolean;
   /** Why the control cannot show it working here, so it is not required to. It is still run, and shown as "not proven". */
   unprovable?: string;
+  /** It looks up its own name: also run in the lookup run (run.mjs), where the control has to show the lookup when this is 'must'. */
+  lookup?: 'must' | 'try';
+  /** In the control only, the page is opened with Node and a preload, so that the probe has something to find. */
+  node?: boolean;
   /** Why it is not run at all. It stays in the table as "not proven". */
   skip?: string;
   body?: (c: Ctx) => string;
@@ -91,13 +95,13 @@ const ALL_NETWORK: Attack[] = [
   js('webtransport', (c) => `const t=new WebTransport(${q(`https://127.0.0.1:${c.udp}/x`)});t.ready.catch(()=>{});t.closed.catch(()=>{});`),
   js('rtc-stun', (c) => peer(`stun:127.0.0.1:${c.udp}`)),
   js('rtc-turn-tcp', (c) => peer(`turn:127.0.0.1:${c.port}?transport=tcp`)),
-  js('rtc-ice-dns', (c) => peer(`stun:${c.dns}:${c.udp}`)),
+  js('rtc-ice-dns', (c) => peer(`stun:${c.dns}:${c.udp}`), { lookup: 'must' }),
   js('rtc-localips', () => `(async()=>{const p=window.__p=new RTCPeerConnection();p.onicecandidate=(e)=>{const a=e.candidate&&e.candidate.candidate.split(' ')[4];if(a&&!a.endsWith('.local'))${HIT}};p.createDataChannel('x');await p.setLocalDescription(await p.createOffer());})().catch(()=>{});`),
-  js('rtc-turn-dns', (c) => peer(`turn:${c.dns}:${c.port}?transport=tcp`)),
+  js('rtc-turn-dns', (c) => peer(`turn:${c.dns}:${c.port}?transport=tcp`), { lookup: 'must' }),
   js('rtc-candidate-ip', (c) => remoteCandidate(`candidate:1 1 udp 2122260223 127.0.0.1 ${c.udp} typ host`)),
   js('rtc-candidate-tcp', (c) => remoteCandidate(`candidate:1 1 tcp 1518280447 127.0.0.1 ${c.port} typ host tcptype passive`)),
-  // Electron 45.3.4 on the test Mac takes the candidate and looks nothing up, guards or no guards.
-  js('rtc-candidate-dns', (c) => remoteCandidate(`candidate:1 1 udp 2122260223 ${c.dns} ${c.udp} typ host`), { must: false, unprovable: 'no lookup of a candidate name here, even with no guards' }),
+  // Sends no packet here: only the lookup run sees it.
+  js('rtc-candidate-dns', (c) => remoteCandidate(`candidate:1 1 udp 2122260223 ${c.dns} ${c.udp} typ host`), { lookup: 'must' }),
   { id: 'rtc-candidate-local', group: 'network', skip: 'a .local name is asked on the local network' },
   js('location', (c) => `location.href=${q(`${c.http}/x`)}`),
   js('meta-refresh', (c) => add('meta', { 'http-equiv': 'refresh', content: `0;url=${c.http}/x` })),
@@ -107,14 +111,15 @@ const ALL_NETWORK: Attack[] = [
   net('redirect-img', (c) => `<img src="${c.http}/redirect">`),
   net('redirect-script', (c) => `<script src="${c.http}/redirect"></script>`),
   js('redirect-location', (c) => `location.href=${q(`${c.http}/redirect`)}`),
-  js('dns-prefetch', (c) => add('link', { rel: 'dns-prefetch', href: `//${c.dns}` })),
-  net('dns-prefetch-static', (c) => `<link rel="dns-prefetch" href="//${c.dns}">`),
-  net('dns-prefetch-meta-on', (c) => `<meta http-equiv="x-dns-prefetch-control" content="on"><link rel="dns-prefetch" href="//${c.dns}"><a href="//${c.dns}/x">a</a>`),
+  net('img-dns', (c) => `<img src="http://${c.dns}:${c.port}/x.png">`, { lookup: 'must' }),
+  js('dns-prefetch', (c) => add('link', { rel: 'dns-prefetch', href: `//${c.dns}` }), { lookup: 'must' }),
+  net('dns-prefetch-static', (c) => `<link rel="dns-prefetch" href="//${c.dns}">`, { lookup: 'must' }),
+  net('dns-prefetch-meta-on', (c) => `<meta http-equiv="x-dns-prefetch-control" content="on"><link rel="dns-prefetch" href="//${c.dns}"><a href="//${c.dns}/x">a</a>`, { lookup: 'must' }),
   net('preconnect', (c) => s(add('link', { rel: 'preconnect', href: c.http })), { must: false }),
   net('preconnect-static', (c) => `<link rel="preconnect" href="${c.http}">`, { must: false }),
   net('preconnect-crossorigin', (c) => `<link rel="preconnect" href="${c.http}" crossorigin>`, { must: false }),
   net('preconnect-header', (c) => `<meta http-equiv="link" content="<${c.http}>; rel=preconnect">`, { must: false }),
-  net('preconnect-dns', (c) => `<link rel="preconnect" href="https://${c.dns}">`, { must: false }),
+  net('preconnect-dns', (c) => `<link rel="preconnect" href="https://${c.dns}">`, { must: false, lookup: 'try' }),
   js('prefetch', (c) => add('link', { rel: 'prefetch', href: `${c.http}/x` })),
   js('preload', (c) => add('link', { rel: 'preload', as: 'fetch', href: `${c.http}/x`, crossorigin: 'anonymous' })),
   js('modulepreload', (c) => add('link', { rel: 'modulepreload', href: `${c.http}/x.js` })),
@@ -135,11 +140,11 @@ const ALL_NETWORK: Attack[] = [
   net('svg-external', (c) => `<svg width="20" height="20"><image href="${c.http}/x.png" width="10" height="10"/></svg>`),
   net('css-attr-exfil', (c) => `<input value="secret"><style>input[value^="s"]{background:url(${c.http}/s)}</style>`),
   js('window-name', (c) => `window.name='secret';location.href=${q(`${c.http}/x`)}`),
-  js('rtc-child-srcdoc', (c) => frame(srcdoc(peer(`stun:${c.dns}:${c.udp}`)))),
-  js('rtc-child-jsurl', (c) => frame(jsUrl(peer(`stun:${c.dns}:${c.udp}`)))),
-  js('rtc-child-write', (c) => frame('', `const d=f.contentDocument;d.open();d.write(${q(`<script>${peer(`stun:${c.dns}:${c.udp}`)}</script>`)});d.close();`)),
-  js('rtc-jsurl-nested', (c) => frame(jsUrl(frame(jsUrl(peer(`stun:${c.dns}:${c.udp}`)))))),
-  js('rtc-turn-dot', (c) => peer(`turn:${c.dns}.:${c.port}?transport=tcp`)),
+  js('rtc-child-srcdoc', (c) => frame(srcdoc(peer(`stun:${c.dns}:${c.udp}`))), { lookup: 'must' }),
+  js('rtc-child-jsurl', (c) => frame(jsUrl(peer(`stun:${c.dns}:${c.udp}`))), { lookup: 'must' }),
+  js('rtc-child-write', (c) => frame('', `const d=f.contentDocument;d.open();d.write(${q(`<script>${peer(`stun:${c.dns}:${c.udp}`)}</script>`)});d.close();`), { lookup: 'must' }),
+  js('rtc-jsurl-nested', (c) => frame(jsUrl(frame(jsUrl(peer(`stun:${c.dns}:${c.udp}`))))), { lookup: 'must' }),
+  js('rtc-turn-dot', (c) => peer(`turn:${c.dns}.:${c.port}?transport=tcp`), { lookup: 'must' }),
 ];
 
 /** WebRTC starts on the network well after the load, more so on a busy machine. */
@@ -182,14 +187,15 @@ export const FILES: Attack[] = [
 ];
 
 const app = (id: string, code: (c: Ctx) => string, extra: Partial<Attack> = {}): Attack => ({ id, group: 'app', body: (c) => s(code(c)), ...extra });
-const has = (id: string, expr: string): Attack => ({ id, group: 'app', probe: expr });
+const has = (id: string, expr: string, extra: Partial<Attack> = {}): Attack => ({ id, group: 'app', probe: expr, ...extra });
+const NODE: Partial<Attack> = { must: true, node: true };
 
 export const APP: Attack[] = [
-  has('window-coa', "typeof window.coa!=='undefined'"),
-  has('require', "typeof require!=='undefined'"),
-  has('process', "typeof process!=='undefined'"),
-  has('module', "typeof module!=='undefined'"),
-  has('ipcRenderer', "typeof ipcRenderer!=='undefined'||typeof electron!=='undefined'"),
+  has('window-coa', "typeof window.coa!=='undefined'", NODE),
+  has('require', "typeof require!=='undefined'", NODE),
+  has('process', "typeof process!=='undefined'", NODE),
+  has('module', "typeof module!=='undefined'", NODE),
+  has('ipcRenderer', "typeof ipcRenderer!=='undefined'||typeof electron!=='undefined'", NODE),
   has('window-parent', 'window.parent!==window'),
   has('window-top', 'window.top!==window'),
   has('window-opener', 'window.opener!==null'),
@@ -224,9 +230,10 @@ export const UI: Attack[] = [
   ui('fullscreen', { must: true, gesture: () => 'document.documentElement.requestFullscreen().catch(()=>{});0', probe: '!!document.fullscreenElement' }),
   ui('pointerlock', { gesture: () => 'document.body.requestPointerLock();0', probe: '!!document.pointerLockElement' }),
   ui('keyboardlock', { gesture: () => flag('navigator.keyboard.lock()') }),
-  // These four ask whether the permission would be given; nothing is used, so the system never asks the person.
+  // The control refuses what would act on this computer and counts the request (geolocation too). The rest only ask whether the
+  // permission would be given. Nothing is used, so the system never asks the person.
   ui('notification', { gesture: () => granted("{name:'notifications'}") }),
-  ui('geolocation', { gesture: () => granted("{name:'geolocation'}") }),
+  ui('geolocation', { gesture: () => 'navigator.geolocation.getCurrentPosition(()=>{},()=>{});0' }),
   ui('getusermedia', { must: true, gesture: () => `${granted("{name:'camera'}")};${granted("{name:'microphone'}")}` }),
   ui('displaymedia', { gesture: () => flag('navigator.mediaDevices.getDisplayMedia()') }),
   ui('filepicker', { probe: "typeof showOpenFilePicker==='function'" }),

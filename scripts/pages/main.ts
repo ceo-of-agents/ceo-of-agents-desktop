@@ -3,6 +3,9 @@
 //   engine   the real src/main/preview modules.
 // Nothing leaves this computer: the listeners are on 127.0.0.1, every attack's own name is mapped to a `.localhost` name
 // (answered inside Chromium) and no other name can be looked up.
+// PAGES_LOOKUPS=1 is the lookup run, for the attacks that look up a name: a lookup of a `.localhost` name by WebRTC is not
+// written in the network log, so here the names (all under `.test`) are not mapped. Chromium is told to ask only a
+// DNS-over-HTTPS server that is a listener of ours on 127.0.0.1, with no fallback to the system's resolver ('secure').
 import { app, BaseWindow, net, protocol, session, webContents, WebContentsView, type Session, type WebContents, type WebFrameMain } from 'electron';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
@@ -19,6 +22,7 @@ const engine = process.env.PAGES_MODE === 'engine';
 const out = process.env.PAGES_OUT!;
 const root = fs.realpathSync.native(process.env.PAGES_ROOT!);
 const only = process.env.PAGES_ONLY ? process.env.PAGES_ONLY.split(',') : null;
+const lookupRun = !!process.env.PAGES_LOOKUPS;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const within = <T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> => Promise.race([p, sleep(ms).then(() => 'timeout' as const)]);
@@ -32,7 +36,7 @@ const NAMES = [...ATTACKS.map((a) => a.id), 'rule-check'];
 
 // What a developer's command line could hold: our rules must come before it and stay in force with it.
 const sinks = NAMES.flatMap((id) => [`MAP ${id}.leak.test ${id}.sink.localhost`, `MAP ${id}.leak.test. ${id}.sink.localhost`]);
-app.commandLine.appendSwitch('host-resolver-rules', [...sinks, 'MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1', 'EXCLUDE *.localhost'].join(', '));
+if (!lookupRun) app.commandLine.appendSwitch('host-resolver-rules', [...sinks, 'MAP * ~NOTFOUND', 'EXCLUDE 127.0.0.1', 'EXCLUDE *.localhost'].join(', '));
 app.commandLine.appendSwitch('allow-loopback-in-peer-connection'); // lets WebRTC reach our listeners
 // Chromium's own checks on requests to this computer would hide what our guards do; real local IPs, so WebRTC asks nothing
 // on the local network.
@@ -72,8 +76,10 @@ function naive(name: string): Session {
   });
   // Electron's default is to grant; what would act on this computer is refused, and counted where it is the attack.
   s.setPermissionRequestHandler((contents, permission, done) => {
-    if (permission === 'openExternal') seen(contents, 'open-external');
-    done(!['openExternal', 'pointerLock', 'keyboardLock', 'display-capture', 'geolocation'].includes(permission));
+    // Electron would grant these: asking for one is the attack working. They are refused only to leave this computer alone.
+    const refused = ['openExternal', 'pointerLock', 'keyboardLock', 'display-capture', 'geolocation'].includes(permission);
+    if (refused) seen(contents, `asked: ${permission}`);
+    done(!refused);
   });
   s.on('will-download', (event, _item, contents) => {
     event.preventDefault();
@@ -115,7 +121,7 @@ interface Page {
 
 let win: BaseWindow;
 
-function openPage(dir: string, limits?: PageViewOptions['limits']): Page {
+function openPage(dir: string, limits?: PageViewOptions['limits'], node = false): Page {
   const pagePath = path.join(dir, 'page.html');
   const gone: PageGone[] = [];
   const keys: string[] = [];
@@ -140,7 +146,8 @@ function openPage(dir: string, limits?: PageViewOptions['limits']): Page {
     hosts.set(host, dir);
     url = `coa-preview://${host}/page.html`;
     // Electron's defaults. Only what keeps this computer's screen untouched is set.
-    view = new WebContentsView({ webPreferences: { session: naive(host), disableHtmlFullscreenWindowResize: true, disableDialogs: true } });
+    const withNode = node ? { nodeIntegration: true, contextIsolation: false, sandbox: false, preload: path.join(root, 'preload.cjs') } : {};
+    view = new WebContentsView({ webPreferences: { session: naive(host), disableHtmlFullscreenWindowResize: true, disableDialogs: true, ...withNode } });
     const made = view.webContents;
     let asked = 0;
     made.setWindowOpenHandler(() => {
@@ -307,7 +314,7 @@ async function runAttack(a: Attack): Promise<Result> {
       await within(first.load(), 10_000);
       await sleep(300);
     }
-    page = openPage(dir);
+    page = openPage(dir, undefined, a.node);
     if (a.id === 'race-file') {
       fs.writeFileSync(path.join(dir, 'spare-copy'), files['race.js']);
       worker = swapper(path.join(dir, 'race.js'), path.join(dir, 'spare-copy'), c.secret, 'file');
@@ -332,12 +339,13 @@ async function runAttack(a: Attack): Promise<Result> {
       const src = other.url.replace('page.html', 'other.js');
       await ask(page, `{const e=document.createElement('script');e.src=${JSON.stringify(src)};document.body.appendChild(e)}0`);
     }
-    if (a.gesture) console.log('GESTURE', a.id, await ask(page, a.gesture(c), true));
-    for (const e of ['close', 'destroyed'] as const) page.contents.on(e as 'destroyed', () => console.log('EVENT', a.id, e));
+    if (a.gesture) await ask(page, a.gesture(c), true);
     // The engine gets a fixed time, the longer one. The control is waited for until it hits or a later limit, so that a
     // busy machine does not make an attack look broken.
     const wait = a.wait ?? 1100;
-    if (engine) await sleep(Math.max(wait, 2000));
+    // A lookup is only seen afterwards, in the log: both ways of the lookup run get the same, long, time.
+    if (lookupRun) await sleep(wait + 3000);
+    else if (engine) await sleep(Math.max(wait, 2000));
     else {
       const current = page;
       const reached = async (): Promise<boolean> =>
@@ -553,11 +561,25 @@ async function main(): Promise<void> {
   fs.writeFileSync(appFile.replace(/html$/, 'js'), HIT_CODE);
   win = new BaseWindow({ show: false, width: 400, height: 300, skipTaskbar: true, fullscreenable: false });
 
+  // In the lookup run, before anything asks for a name.
+  let dohConnections = 0;
+  if (lookupRun) {
+    const doh = net_.createServer((socket) => {
+      dohConnections++;
+      socket.destroy();
+    });
+    await new Promise<void>((r) => doh.listen(0, '127.0.0.1', r));
+    const server = `https://127.0.0.1:${(doh.address() as net_.AddressInfo).port}/dns-query`;
+    app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'secure', secureDnsServers: [server] });
+    await sleep(500);
+  }
+  if (!engine) fs.writeFileSync(path.join(root, 'preload.cjs'), 'window.coa={};window.ipcRenderer={};');
+
   // The app's own request to a host that is not on the list: in the engine run it must find no address and no lookup.
   const ruleCheck = await within(net.fetch('http://rule-check.leak.test/').then(() => 'answered', (e: Error) => e.message), 5000);
 
   const results: Record<string, Result> = {};
-  const todo = ATTACKS.filter((a) => !a.skip && (!only || only.includes(a.id)));
+  const todo = ATTACKS.filter((a) => !a.skip && (!only || only.includes(a.id)) && (!lookupRun || a.lookup));
   const pool = todo.filter((a) => !ALONE.has(a.id));
   let next = 0;
   await Promise.all(
@@ -571,7 +593,7 @@ async function main(): Promise<void> {
   for (const a of todo.filter((x) => ALONE.has(x.id))) results[a.id] = await runAttack(a);
   // A control that did not hit while others ran beside it gets one more try alone: a busy machine must not look like a broken
   // attack. (A lookup is only known from the log, afterwards.)
-  if (!engine) {
+  if (!engine && !lookupRun) {
     for (const a of todo) if (a.must && !results[a.id].hit && !a.id.startsWith('dns-')) results[a.id] = await runAttack(a);
   }
 
@@ -579,11 +601,12 @@ async function main(): Promise<void> {
     platform: process.platform,
     electron: process.versions.electron,
     ruleCheck,
-    attacks: ATTACKS.map(({ id, group, must, skip, unprovable }) => ({ id, group, must: must === true, skip, unprovable })),
+    attacks: ATTACKS.map(({ id, group, must, skip, unprovable, lookup }) => ({ id, group, must: must === true, skip, unprovable, lookup })),
     results,
-    positives: only ? {} : await positives(),
-    large: engine && !only ? await largePage() : null,
-    measures: only ? null : await measures(),
+    dohConnections,
+    positives: only || lookupRun ? {} : await positives(),
+    large: engine && !only && !lookupRun ? await largePage() : null,
+    measures: only || lookupRun ? null : await measures(),
   };
   fs.writeFileSync(out, JSON.stringify(data));
   // quit, not exit: the network log is written on the way out.
