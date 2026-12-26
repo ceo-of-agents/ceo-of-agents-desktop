@@ -28,7 +28,7 @@ async function run(mode) {
   // Chromium's own complaints about refused requests are many and expected: kept for a failed run only.
   let log = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (log = (log + d).slice(-20_000)));
-  const timer = setTimeout(() => child.kill('SIGKILL'), 150_000);
+  const timer = setTimeout(() => child.kill('SIGKILL'), 240_000);
   const code = await new Promise((r) => child.on('exit', r));
   clearTimeout(timer);
   let data;
@@ -49,7 +49,10 @@ async function run(mode) {
   return data;
 }
 
-/** The names of the attacks that Chromium's resolver was asked for, from its network log. */
+/**
+ * The names of the attacks that Chromium's resolver was asked for, from its network log. Blind spot: the names WebRTC looks
+ * up are not written there (for a `.localhost` name), so those attacks are seen only when a packet reaches a listener.
+ */
 function lookups(file) {
   let text = readFileSync(file, 'utf8');
   let log;

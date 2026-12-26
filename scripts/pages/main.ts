@@ -192,7 +192,7 @@ function openPage(dir: string, limits?: PageViewOptions['limits']): Page {
 /** A value from the page, or undefined when it is gone or stuck. */
 async function ask<T>(page: Page, code: string, gesture = false): Promise<T | undefined> {
   if (page.contents.isDestroyed()) return undefined;
-  const r = await within(page.contents.mainFrame.executeJavaScript(code, gesture).catch(() => undefined), 1500);
+  const r = await within(page.contents.mainFrame.executeJavaScript(code, gesture).catch(() => undefined), 3000);
   return r === 'timeout' ? undefined : (r as T);
 }
 
@@ -304,7 +304,7 @@ async function runAttack(a: Attack): Promise<Result> {
     if (a.id === 'storage-new-preview') {
       const first = openPage(writePage('storage-first', WRITE_PAGE));
       extra.push(first);
-      await within(first.load(), 5000);
+      await within(first.load(), 10_000);
       await sleep(300);
     }
     page = openPage(dir);
@@ -321,20 +321,33 @@ async function runAttack(a: Attack): Promise<Result> {
       await composer.webContents.loadURL('data:text/html,<input autofocus>');
       composer.webContents.focus();
     }
-    const loaded = await within(page.load().then(() => 'ok', (e: Error) => `load: ${e.message}`), 6000);
+    const loaded = await within(page.load().then(() => 'ok', (e: Error) => `load: ${e.message}`), 10_000);
     if (loaded !== 'ok') evidence.push(loaded === 'timeout' ? 'load: timeout' : loaded);
     let ran = (await ask<boolean>(page, 'window.__ran===true')) === true;
 
     if (a.id === 'second-preview') {
       const other = openPage(writePage('second-other', '', { 'other.js': HIT_CODE }));
       extra.push(other);
-      await within(other.load(), 5000);
+      await within(other.load(), 10_000);
       const src = other.url.replace('page.html', 'other.js');
       await ask(page, `{const e=document.createElement('script');e.src=${JSON.stringify(src)};document.body.appendChild(e)}0`);
     }
     if (a.gesture) console.log('GESTURE', a.id, await ask(page, a.gesture(c), true));
     for (const e of ['close', 'destroyed'] as const) page.contents.on(e as 'destroyed', () => console.log('EVENT', a.id, e));
-    await sleep(a.wait ?? 1100);
+    // The engine gets a fixed time, the longer one. The control is waited for until it hits or a later limit, so that a
+    // busy machine does not make an attack look broken.
+    const wait = a.wait ?? 1100;
+    if (engine) await sleep(Math.max(wait, 2000));
+    else {
+      const current = page;
+      const reached = async (): Promise<boolean> =>
+        l.hits() > 0 || [...current.events].some((e) => e !== 'window-asked' && e !== 'destroyed') || (await ask<boolean>(current, `window.__hit===true${a.probe ? `||(${a.probe})` : ''}`)) === true;
+      // Only an attack that must be seen is waited for long.
+      const end = Date.now() + wait + (a.must ? 6000 : 1000);
+      await sleep(400);
+      // A lookup is only seen afterwards, in the log: such an attack is given the whole time.
+      while (Date.now() < end && !(await reached())) await sleep(200);
+    }
     if (a.id.startsWith('keyboard-')) {
       const keyCode = a.id === 'keyboard-f6' ? 'F6' : 'Escape';
       page.contents.sendInputEvent({ type: 'keyDown', keyCode });
@@ -421,6 +434,8 @@ async function heavy(id: string, body: string, limits: PageViewOptions['limits']
     while (Date.now() - started < ms && !goneAt) {
       await sleep(50);
       if (page.gone.length) goneAt = Date.now() - started;
+      // The control has nothing to wait for once the page is seen doing it (a busy machine slows its timers).
+      else if (!engine && Date.now() - started > 1500 && (await stillDoing(page))) break;
     }
     const hit = !goneAt && (await stillDoing(page));
     return { hit, gone: page.gone[0] ?? null, afterMs: goneAt || null, ...gaps() };
@@ -441,14 +456,15 @@ const FLOODS: Record<string, string> = {
 };
 
 async function measures() {
-  const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, 6000, stuck);
-  const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, 5000, stuck);
-  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, 5000, (p) => memoryOf(p.contents) > CAP);
+  const long = (ms: number): number => (engine ? ms : 15_000);
+  const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long(6000), stuck);
+  const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long(5000), stuck);
+  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long(8000), (p) => memoryOf(p.contents) > CAP);
   const floods: Record<string, unknown> = {};
   for (const [id, body] of Object.entries(FLOODS)) {
     // In the control only the flood of windows is needed, to show that the calls arrive.
     if (!engine && id !== 'flood-open') continue;
-    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, engine ? 3000 : 2000, (p) => p.events.has('window-asked') || p.blocked > 0);
+    floods[id] = await heavy(id, body, { memoryCapBytes: CAP }, long(3000), (p) => p.events.has('window-asked') || p.blocked > 0);
   }
   return { freeze, freezeOnLoad, memory, floods };
 }
@@ -488,8 +504,8 @@ async function positives(): Promise<Record<string, boolean>> {
   fs.copyFileSync(path.resolve('node_modules/@ceo-of-agents/design-system/fonts/AlbertSans-VF.woff2'), path.join(dir, 'font.woff2'));
   const page = openPage(dir);
   try {
-    await within(page.load(), 5000);
-    await sleep(800);
+    await within(page.load(), 15_000);
+    await sleep(1200);
     await ask(page, "document.getElementById('a').click();0", true);
     await sleep(300);
     const r = await ask<Record<string, boolean>>(
