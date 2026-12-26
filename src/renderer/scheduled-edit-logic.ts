@@ -6,7 +6,6 @@ import { CREATE_LEAD_MS, planNameOf, planPlaceOf, planWhatOf, type ScheduledPlan
 import { cronOf, normal, type ScheduleForm } from '../shared/scheduled-form';
 import { formatDate } from '../shared/format';
 import { intlLocale, t } from '../shared/strings';
-import { COS_ROLE } from '../shared/skills';
 import { blockedText } from './scheduled-create-logic';
 import { planGroups, whenRow } from './scheduled-detail-logic';
 import type { FormValues } from './ScheduledForm';
@@ -35,7 +34,7 @@ export function timeValuesOf({ form, cron }: Pick<EditTarget, 'form' | 'cron'>):
 
 export function editValuesOf(target: EditTarget): FormValues {
   const { edit } = target;
-  return { name: edit.name, what: edit.what, owner: COS_ROLE, time: timeValuesOf(target), reads: edit.reads ?? '', updates: edit.updates ?? '', onlyMe: !!edit.onlyMe, connectors: [] };
+  return { name: edit.name, what: edit.what, owner: edit.owner, time: timeValuesOf(target), reads: edit.reads ?? '', updates: edit.updates ?? '', onlyMe: !!edit.onlyMe, connectors: edit.connectors ?? [], knows: edit.knows };
 }
 
 /** A place as it is sent: one that was not stated and is left empty stays so. */
@@ -43,6 +42,14 @@ const placeSent = (field: string, was: string | undefined): string | undefined =
   const value = planPlaceOf(field)!;
   return value === '' && was === undefined ? undefined : value;
 };
+
+/** Who is in charge, the connectors and what it knows, where they differ from what the form started from. */
+function reachOf({ edit }: EditTarget, { owner, connectors, knows }: FormValues): Pick<ScheduledEditInput, 'owner' | 'connectors' | 'knows'> {
+  const had = new Set(edit.connectors?.map((id) => id.toLowerCase()));
+  // Not known: no part of the change.
+  const other = !!edit.connectors && (connectors.length !== had.size || connectors.some((id) => !had.has(id.toLowerCase())));
+  return { ...(owner === edit.owner ? {} : { owner }), ...(other ? { connectors } : {}), ...(!knows || knows === edit.knows ? {} : { knows }) };
+}
 
 export interface EditCheck {
   /** Something differs from what the form started from. */
@@ -65,9 +72,13 @@ export function checkEdit(target: EditTarget, values: FormValues, rules: boolean
   const schedule = form && !same ? form : undefined;
   // How many runs a day does not depend on the zone an expression is written in.
   const cron = schedule && target.cron !== undefined ? (cronOf(schedule, 'local', now) ?? undefined) : target.cron;
-  const text = what !== edit.what || reads !== edit.reads || updates !== edit.updates;
+  const reach = reachOf(target, values);
+  // What makes the app write the instructions again.
+  const text = what !== edit.what || reads !== edit.reads || updates !== edit.updates || Object.keys(reach).length > 0;
   const changed = text || planNameOf(values.name) !== edit.name || (touched && !same);
-  const summary = widens({ what: edit.what, reads: edit.reads, updates: edit.updates, cron: target.cron }, { what, reads, updates, cron }) || (rules && text);
+  const was = { what: edit.what, reads: edit.reads, updates: edit.updates, cron: target.cron, owner: edit.owner, connectors: edit.connectors, knows: edit.knows };
+  const next = { what, reads, updates, cron, owner: values.owner, connectors: edit.connectors && values.connectors, knows: values.knows ?? edit.knows };
+  const summary = widens(was, next) || (rules && text);
   return { changed, summary, ...(schedule ? { schedule } : {}) };
 }
 
@@ -84,6 +95,7 @@ export function editInput(target: EditTarget, values: FormValues, schedule: Sche
     ...(reads === undefined ? {} : { reads }),
     ...(updates === undefined ? {} : { updates }),
     ...(values.onlyMe && updates ? { onlyMe: true } : {}),
+    ...reachOf(target, values),
   };
 }
 
@@ -121,8 +133,7 @@ const OUTCOMES: Record<EditReason, Spec> = {
   recordUnread: card(() => t('scheduled.edit.recordUnread'), 'approve'),
   taskChanged: gone(() => t('scheduled.edit.taskChanged'), 'open'),
   scopeChanged: card(() => t('scheduled.edit.scopeChanged', { button: again() }), 'again'),
-  // Who is in charge cannot be changed here: no way out is promised.
-  badOwner: blocked,
+  badOwner: card(() => t('scheduled.edit.badOwner', { button: change() })),
   past: card(() => t('scheduled.edit.past', { button: change() })),
   tooSoon: card(() => t('scheduled.edit.tooSoon', { button: change(), minutes: CREATE_LEAD_MS / 60_000 })),
   trial: card(() => t('scheduled.edit.trial', { button: t('scheduled.try') }), 'trial'),
@@ -154,7 +165,7 @@ export function editOutcome(reason: EditReason | undefined): EditOutcome {
 // ---------- the summary ----------
 
 /** Blocks whose words of a new task are true of a change too; any other says only that it cannot be made. */
-const SAME_WORDS: readonly string[] = ['connectorMissing', 'listUnread', 'unknownAccount', 'orgNotOnGithub', 'orgSeveralRepos', 'orgInsideAnother'] satisfies ScheduledPlanBlock[];
+const SAME_WORDS: readonly string[] = ['connectorMissing', 'connectorNotGiven', 'connectorForbidden', 'connectorUnclear', 'listUnread', 'unknownAccount', 'orgNotOnGithub', 'orgSeveralRepos', 'orgInsideAnother'] satisfies ScheduledPlanBlock[];
 
 export function editBlockedText({ blocked: list, scope }: ScheduledEditCard, owner: string): string | undefined {
   const [first] = list;
@@ -174,13 +185,16 @@ const whenOf = (card: ScheduledEditCard, time: ScheduledEditTime, now: Date, loc
   whenRow({ id: card.id, owner: card.input.owner, readAt: now.toISOString(), ...(time.cron === undefined ? {} : { cron: time.cron }), ...(time.once === undefined ? {} : { once: time.once }), time: { form: time.form, blocked: null } }, now, locale);
 
 /** One row for each thing that changes, in the order of the full summary. `plain`: how a text is drawn whole. */
-export function editRows(card: ScheduledEditCard, plain: (text: string) => Fact['value'], now: Date, locale: string = intlLocale()): Fact[] {
+export function editRows(card: ScheduledEditCard, plain: (text: string) => Fact['value'], now: Date, locale: string = intlLocale(), ownerName: (role: string) => string = (role) => role): Fact[] {
   const { changes } = card;
   const rows: Fact[] = [];
   const row = (id: string, label: string, was: string, next: string, extra: Partial<Fact> = {}) =>
     rows.push({ id, label, change: { nowLabel: t('scheduled.diff.now'), now: plain(was), newLabel: t('scheduled.diff.new'), next: plain(next) }, ...extra });
   const unknown = t('scheduled.connector.unknown');
   if (changes.name) row('name', t('scheduled.form.name'), changes.name.now || t('scheduled.noName'), changes.name.new);
+  if (changes.owner) row('owner', t('scheduled.plan.owner'), ownerName(changes.owner.now), ownerName(changes.owner.new));
+  const knows = (value: 'instructions' | 'org') => t(value === 'org' ? 'scheduled.plan.knowsOrg' : 'scheduled.plan.knowsInstructions');
+  if (changes.knows) row('knows', t('scheduled.plan.knows'), knows(changes.knows.now), knows(changes.knows.new));
   if (changes.when) {
     const [was, next] = [whenOf(card, changes.when.now, now, locale), whenOf(card, changes.when.new, now, locale)];
     const lines = (value: Fact['value']): string => (Array.isArray(value) ? value.join('\n') : String(value ?? unknown));
@@ -188,6 +202,8 @@ export function editRows(card: ScheduledEditCard, plain: (text: string) => Fact[
     const warning = next.warning ?? was.warning;
     row('when', t('scheduled.plan.when'), lines(was.value), lines(next.value), { ...(detail ? { detail } : {}), ...(warning ? { warning } : {}) });
   }
+  const uses = (names: readonly string[]) => names.join('\n') || t('scheduled.plan.usesNone');
+  if (changes.connectors) row('uses', t('scheduled.plan.uses'), uses(changes.connectors.now), uses(changes.connectors.new));
   // The words say what is removed, never what is left.
   if (changes.tools) row('tools', t('scheduled.diff.tools'), changes.tools.now === null ? unknown : t('scheduled.diff.toolsOpen'), t('scheduled.diff.toolsOff'));
   if (changes.what) row('text', t('scheduled.create.text'), changes.what.now, changes.what.new);
@@ -217,4 +233,4 @@ export function editNotes(card: ScheduledEditCard, now: Date, locale: string = i
 }
 
 /** The instructions, the repository or the tools are sent again: the org is given with them. */
-export const sendsVersion = ({ changes }: ScheduledEditCard): boolean => !!(changes.what || changes.reads || changes.updates || changes.rules || changes.tools);
+export const sendsVersion = ({ changes }: ScheduledEditCard): boolean => !!(changes.what || changes.reads || changes.updates || changes.owner || changes.knows || changes.connectors || changes.rules || changes.tools);

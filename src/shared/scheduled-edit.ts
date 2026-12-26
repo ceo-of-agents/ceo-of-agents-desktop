@@ -1,5 +1,5 @@
 // Changing a task that is there: what the renderer sends and gets back. The same checks as the form of a new task.
-import { planPlacesOf, planTextsOf, type ScheduledPlanBlock, type ScheduledPlanCard } from './scheduled-plan';
+import { planOwnerOf, planPlacesOf, planReachOf, planTextsOf, type ScheduledPlanBlock, type ScheduledPlanCard } from './scheduled-plan';
 import { moreRuns, scheduleFormOf, type ScheduleForm } from './scheduled-form';
 
 export interface ScheduledEditVersion {
@@ -7,7 +7,20 @@ export interface ScheduledEditVersion {
   reads?: string;
   updates?: string;
   cron?: string;
+  /** `cos` or a department id. */
+  owner?: string;
+  /** Uuids; absent when the task's connectors are not known. */
+  connectors?: readonly string[];
+  knows?: 'instructions' | 'org';
 }
+
+/** Some connector of `next` is not one of `now`: added, or swapped for another. */
+const adds = (now: readonly string[] | undefined, next: readonly string[] | undefined): boolean => {
+  if (!next) return false;
+  if (!now) return true;
+  const had = new Set(now.map((id) => id.toLowerCase()));
+  return next.some((id) => !had.has(id.toLowerCase()));
+};
 
 /** The expression of `next` runs more often than the one on Claude or the one approved. */
 export const moreOften = (now: string | undefined, next: string | undefined, approved?: string): boolean =>
@@ -15,11 +28,14 @@ export const moreOften = (now: string | undefined, next: string | undefined, app
 
 /**
  * Whether a change lets the task do more than what was approved: then it is shown and approved. The name never does; nor do
- * fewer runs, another date of a single run, or saying it updates nothing where it stated what it updates. The screen uses it
- * to say so before the press; the main process decides.
+ * fewer runs, another date of a single run, saying it updates nothing where it stated what it updates, connectors only
+ * removed, or the org taken away. Another one in charge always does, and so does a connector added or swapped and the org
+ * given. The screen uses it to say so before the press; the main process decides.
  */
 export function widens(now: ScheduledEditVersion, next: ScheduledEditVersion, approvedCron?: string): boolean {
   if (now.what !== next.what || now.reads !== next.reads) return true;
+  if (now.owner !== next.owner) return true;
+  if (adds(now.connectors, next.connectors) || (next.knows === 'org' && now.knows !== 'org')) return true;
   if (now.updates !== next.updates && !(next.updates === '' && now.updates !== undefined)) return true;
   return moreOften(now.cron, next.cron, approvedCron);
 }
@@ -27,7 +43,8 @@ export function widens(now: ScheduledEditVersion, next: ScheduledEditVersion, ap
 /** What the form of a change starts from (`ScheduledTaskView.edit`), or why the task cannot be changed. */
 export type ScheduledEditStart =
   /** `base`: opaque, sent back with the change. A place that is absent is not stated; '' says none. */
-  | { ok: true; base: string; name: string; what: string; reads?: string; updates?: string; onlyMe?: boolean }
+  /** `connectors`: the task's, by uuid; absent when they are not known whole, and then they are no part of the change. */
+  | { ok: true; base: string; name: string; what: string; reads?: string; updates?: string; onlyMe?: boolean; owner: string; connectors?: string[]; knows: 'instructions' | 'org' }
   /** `changed`: it is not as approved. `text`: its text or name cannot be shown whole in the form. */
   | { ok: false; why: 'changed' | 'notComparable' | 'text' };
 
@@ -41,6 +58,10 @@ export interface ScheduledEditInput {
   reads?: string;
   updates?: string;
   onlyMe?: boolean;
+  /** Each of these three, absent: it stays as it is. */
+  owner?: string;
+  connectors?: string[];
+  knows?: 'instructions' | 'org';
 }
 
 export type ScheduledEditInputResult =
@@ -48,7 +69,7 @@ export type ScheduledEditInputResult =
   /** `badInput`: it carries what cannot be changed here. */
   | { ok: false; error: 'badInput' | 'missing' | 'tooLong' | 'badTime'; field?: keyof ScheduledEditInput };
 
-const KEYS = ['id', 'base', 'name', 'what', 'schedule', 'reads', 'updates', 'onlyMe'];
+const KEYS = ['id', 'base', 'name', 'what', 'schedule', 'reads', 'updates', 'onlyMe', 'owner', 'connectors', 'knows'];
 
 /** An input from anything, cleaned as that of a new task. Never throws. */
 export function editInputOf(v: unknown): ScheduledEditInputResult {
@@ -62,7 +83,11 @@ export function editInputOf(v: unknown): ScheduledEditInputResult {
   if (schedule === null) return { ok: false, error: 'badTime', field: 'schedule' };
   const places = planPlacesOf(o);
   if (!places.ok) return places;
-  return { ok: true, input: { id, base, name: texts.name, what: texts.what, ...(schedule ? { schedule } : {}), ...places.places } };
+  const owner = o.owner === undefined ? undefined : planOwnerOf(o.owner);
+  if (owner === '') return { ok: false, error: 'missing', field: 'owner' };
+  const reach = planReachOf(o);
+  if (!reach.ok) return { ok: false, error: 'badInput', field: reach.field };
+  return { ok: true, input: { id, base, name: texts.name, what: texts.what, ...(schedule ? { schedule } : {}), ...places.places, ...(owner === undefined ? {} : { owner }), ...reach.reach } };
 }
 
 export interface ScheduledEditTime {
@@ -75,6 +100,11 @@ export interface ScheduledEditTime {
 /** Only what changes, each as it is and as it would be. A place absent is not stated. */
 export interface ScheduledEditChanges {
   name?: { now: string; new: string };
+  /** `cos` or department ids. */
+  owner?: { now: string; new: string };
+  knows?: { now: 'instructions' | 'org'; new: 'instructions' | 'org' };
+  /** The names, each list whole. */
+  connectors?: { now: string[]; new: string[] };
   /** `more`: it would run more often. */
   when?: { now: ScheduledEditTime; new: ScheduledEditTime; more?: true };
   /** The tools removed from the task; `now` null: it does not say. */

@@ -20,7 +20,7 @@ const BODY = { name: version.name, job_config: version.job_config };
 const CALL: Extract<ScheduledCall, { action: 'edit' }> = { action: 'edit', id: 'trig_a', body: BODY, version, scope: NO_SCOPE };
 
 describe('what widens', () => {
-  const old = { what: 'a', reads: 'x', updates: 'sheet', cron: '0 8 * * *' };
+  const old = { what: 'a', reads: 'x', updates: 'sheet', cron: '0 8 * * *', owner: 'mkt', connectors: ['u1', 'u2'], knows: 'instructions' as const };
   it.each<[string, object, boolean]>([
     ['nothing', {}, false],
     ['another text', { what: 'b' }, true],
@@ -34,8 +34,20 @@ describe('what widens', () => {
     ['as many runs at another time', { cron: '0 9 * * *' }, false],
     ['more runs', { cron: '0 8,9 * * *' }, true],
     ['narrower and wider at once', { updates: '', what: 'b' }, true],
+    ['another in charge', { owner: 'cos' }, true],
+    ['a connector added', { connectors: ['u1', 'u2', 'u3'] }, true],
+    ['a connector swapped', { connectors: ['u1', 'u3'] }, true],
+    ['connectors only removed', { connectors: ['u1'] }, false],
+    ['every connector removed', { connectors: [] }, false],
+    ['the same connectors, written otherwise', { connectors: ['U2', 'u1'] }, false],
+    ['the org given', { knows: 'org' }, true],
+    ['a connector removed and the org given', { connectors: ['u1'], knows: 'org' }, true],
   ])('%s', (_name, more, wider) => {
     expect(widens(old, { ...old, ...more })).toBe(wider);
+  });
+
+  it('takes the org away as narrowing', () => {
+    expect(widens({ ...old, knows: 'org' }, { ...old, knows: 'instructions' })).toBe(false);
   });
 
   it('counts from not stated to anything, and runs beyond those approved', () => {
@@ -49,8 +61,19 @@ describe('the input', () => {
   it('is cleaned as that of a new task', () => {
     expect(editInputOf({ ...input, updates: '  ' })).toEqual({ ok: true, input: { ...input, name: 'N', what: 'w\nx', updates: '' } });
   });
-  it.each(['owner', 'connectors', 'knows', 'enabled'])('refuses one that carries %s', (key) => {
-    expect(editInputOf({ ...input, [key]: 'x' })).toEqual({ ok: false, error: 'badInput' });
+  it('takes who is in charge, the connectors and what it knows, cleaned as those of a new task', () => {
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    expect(editInputOf({ ...input, owner: ' mkt\n', connectors: [uuid, uuid.toUpperCase()], knows: 'org' })).toEqual({ ok: true, input: { ...input, name: 'N', what: 'w\nx', owner: 'mkt', connectors: [uuid], knows: 'org' } });
+  });
+  it.each<[string, unknown, object]>([
+    ['enabled', true, { error: 'badInput' }],
+    ['repository', 'https://github.com/example/x', { error: 'badInput' }],
+    ['owner', ' ', { error: 'missing', field: 'owner' }],
+    ['connectors', ['Drive'], { error: 'badInput', field: 'connectors' }],
+    ['connectors', 'x', { error: 'badInput', field: 'connectors' }],
+    ['knows', 'all', { error: 'badInput', field: 'knows' }],
+  ])('refuses %s as %s', (key, value, why) => {
+    expect(editInputOf({ ...input, [key]: value })).toEqual({ ok: false, ...why });
   });
 });
 
@@ -77,7 +100,7 @@ describe('the body of a change', () => {
     ['nothing', {}],
     ['an array', []],
     ['enabled', { name: 'N', enabled: true }],
-    ['the connectors', { name: 'N', clear_mcp_connections: true }],
+    ['the connectors with no job_config', { name: 'N', clear_mcp_connections: true }],
     ['another key', { name: 'N', prompt: 'x' }],
     ['an empty name', { name: '' }],
     ['a name not clean', { name: ' N' }],
@@ -97,6 +120,58 @@ describe('the body of a change', () => {
 
   it('refuses a job_config with no version', () => {
     expect(isEditBody({ job_config: version.job_config })).toBe(false);
+  });
+});
+
+const DRIVE = { uuid: '11111111-2222-3333-4444-555555555555', name: 'Drive', url: 'https://drive.example.com/mcp' };
+const MAIL = { uuid: '99999999-2222-3333-4444-555555555555', name: 'Mail', url: 'https://mail.example.com/mcp' };
+const REPO = 'https://github.com/example/notes';
+const REACHING = { connectors: [DRIVE, MAIL], others: ['Chat'], repository: REPO };
+const reaching = createBody({ name: 'NAME-MARKER digest', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'Summarise the WHAT-MARKER notes.', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: REACHING });
+const cleared = createBody({ name: 'N', time: { cron_expression: '0 8 * * *' }, environment: 'env_1', instructions: 'i', uuid: '0b7a3f5e-1c2d-4e5f-8a9b-0c1d2e3f4a5b', scope: NO_SCOPE });
+const LIST = reaching.mcp_connections!;
+const SENT = { mcp_connections: LIST, job_config: reaching.job_config };
+
+describe('the body of a change of the connectors and the repository', () => {
+  const bent = (change: (b: any) => void) => {
+    const body = structuredClone(SENT) as any;
+    change(body);
+    return body;
+  };
+  const sources = (b: any) => b.job_config.ccr.session_context;
+
+  it('takes exactly those of its version, and "none" only when it has none', () => {
+    expect(isEditBody(SENT, reaching, REACHING)).toBe(true);
+    expect(isEditBody(bent((b) => (b.mcp_connections = b.mcp_connections.map((c: any) => ({ url: c.url, name: c.name, connector_uuid: c.connector_uuid })))), reaching, REACHING)).toBe(true);
+    expect(isEditBody({ clear_mcp_connections: true, job_config: cleared.job_config }, cleared, NO_SCOPE)).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ['a connector altered', bent((b) => (b.mcp_connections[0].name = 'Drive2'))],
+    ['a connector with one key more', bent((b) => (b.mcp_connections[0].extra = 1))],
+    ['a connector added', bent((b) => b.mcp_connections.push({ connector_uuid: '88888888-2222-3333-4444-555555555555', name: 'Chat', url: 'https://chat.example.com/mcp' }))],
+    ['a connector removed', bent((b) => b.mcp_connections.pop())],
+    ['the connectors in another order', bent((b) => b.mcp_connections.reverse())],
+    ['another address', bent((b) => (b.mcp_connections[0].url = 'https://drive.example.org/mcp'))],
+    ['another uuid', bent((b) => (b.mcp_connections[0].connector_uuid = MAIL.uuid))],
+    ['an empty list', bent((b) => (b.mcp_connections = []))],
+    ['"none" with a list present', bent((b) => (b.clear_mcp_connections = true))],
+    ['"none" in place of the list', bent((b) => (delete b.mcp_connections, (b.clear_mcp_connections = true)))],
+    ['the connectors with no job_config', { mcp_connections: LIST }],
+    ['another repository', bent((b) => (sources(b).sources = [{ git_repository: { url: 'https://github.com/example/other' } }]))],
+    ['one repository more', bent((b) => sources(b).sources.push({ git_repository: { url: 'https://github.com/example/other' } }))],
+    ['the repository taken out', bent((b) => delete sources(b).sources)],
+  ])('refuses %s', (_name, body) => {
+    expect(isEditBody(body, reaching, REACHING)).toBe(false);
+    const call: ScheduledCall = { action: 'edit', id: 'trig_a', body: body as any, version: reaching, scope: REACHING };
+    expect(callHash({ action: 'update', trigger_id: 'trig_a', body })).not.toBe(callHash(callInput({ ...call, body: SENT })));
+  });
+
+  it.each<[string, unknown]>([
+    ['a list where it has none', { mcp_connections: LIST, job_config: cleared.job_config }],
+    ['"none" as another value', { clear_mcp_connections: 1, job_config: cleared.job_config }],
+  ])('refuses, of one with no connector, %s', (_name, body) => {
+    expect(isEditBody(body, cleared, NO_SCOPE)).toBe(false);
   });
 });
 
@@ -173,6 +248,22 @@ describe('the one call', () => {
   ])('starts no process with %s', async (_name, call) => {
     expect(await runScheduledCall(options(), call)).toMatchObject({ ok: false });
     expect(spawned).toEqual([]);
+  });
+
+  const REACH: ScheduledCall = { action: 'edit', id: 'trig_a', body: SENT, version: reaching, scope: REACHING };
+
+  it('with connectors and a repository is allowed once', async () => {
+    on({ second: true });
+    expect(await runScheduledCall(options(), REACH)).toMatchObject({ ok: false, reason: 'unexpectedCall' });
+    expect(task().mcp_connections).toEqual(LIST);
+    expect(entries().filter((e) => e.decision === 'allow')).toHaveLength(1);
+    expect(JSON.stringify(spawned)).not.toMatch(/drive\.example|WHAT-MARKER/);
+  });
+
+  it('with connectors is denied altered', async () => {
+    on({ alter: 'connectors' });
+    expect(await runScheduledCall(options(), REACH)).toMatchObject({ ok: false, reason: 'unexpectedCall' });
+    expect(task()).toEqual({ id: 'trig_a', name: 'Old', enabled: false });
   });
 
   it('is the only update that carries such a body', async () => {

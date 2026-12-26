@@ -796,6 +796,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         <ScheduledForm
           key={changing.nonce}
           orgId={orgId}
+          cosName={cosName}
+          chart={chart}
           start={changing.start}
           onChange={(values) => edits!.typed(orgId, changing.target, values, changing.rules)}
           onClose={closeForm}

@@ -2,7 +2,7 @@
 // after the last one, so that nothing is waited for between these checks and the request. Refuses rather than guesses.
 import { isDeepStrictEqual } from 'node:util';
 import type { ScheduledTask } from '../../shared/scheduled';
-import { MAX_PLAN_CONNECTORS, planNameOf, planWhatOf, readsOthers, writesShared, type ScheduledOrgVisibility } from '../../shared/scheduled-plan';
+import { planNameOf, planWhatOf, readsOthers, writesShared, type ScheduledOrgVisibility } from '../../shared/scheduled-plan';
 import type { ScheduledEditBlock, ScheduledEditCard, ScheduledEditChanges, ScheduledEditError, ScheduledEditInput } from '../../shared/scheduled-edit';
 import { cronOf, formOf, onceAt, zoneOf, type Zone } from '../../shared/scheduled-form';
 import { byClaude, hasEnded } from '../../shared/scheduled-rules';
@@ -12,11 +12,11 @@ import type { Target } from './actions';
 import type { EditFacts, PlaceKind } from './actions-store';
 import type { Approval } from './approved';
 import { compare } from './compare';
-import type { TaskConnections } from './connectors';
+import type { ConnectorRef } from './connectors';
 import { emailOf, isOwner, markOf, normal, ownerName, scopeFor, subjectOf, tooClose } from './create';
 import { isEditBody, type EditBody } from './edit-body';
 import type { EditHost } from './edit';
-import { approvalMark, baseOf, moreOften, statedPlaces, unfinished, widens } from './edit-rules';
+import { approvalMark, baseOf, connectorsOn, moreOften, statedPlaces, unfinished, widens } from './edit-rules';
 import { lockFor, lockHeld } from './lock';
 import type { OrgRepo } from './org-repo';
 import { isTaskId } from './parse';
@@ -52,14 +52,18 @@ const no = (reason: ScheduledEditError, field?: keyof ScheduledEditInput): Draft
 const kindOf = (v: string | undefined): PlaceKind => (v === undefined ? 'unsaid' : v === '' ? 'none' : 'said');
 const lines = (text: string): string => text.replace(/\r\n?/g, '\n').trim();
 
-/** The connectors a reading puts on the task, each once; null when they are not known whole. */
-function connectorsOn(task: ScheduledTask, connected: TaskConnections | null, nested: boolean): string[] | null {
-  if (!task.connectors || nested) return null;
-  if (task.connectors.length === 0) return [];
-  if (!connected || connected.unread || connected.other.length > 0) return null;
-  const ids = [...new Map(connected.refs.map((r) => [r.uuid.toLowerCase(), r.uuid])).values()];
-  return ids.length > 0 && ids.length <= MAX_PLAN_CONNECTORS ? ids : null;
+const lower = (ids: readonly string[]): string[] => ids.map((id) => id.toLowerCase());
+
+/** The same connectors, however written or ordered. */
+const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && lower(a).every((id) => lower(b).includes(id));
+
+/** Those the task has, in its own order, so that the line naming them keeps it; then the added ones. */
+function inOrder(had: readonly string[], picked: readonly string[]): string[] {
+  const [before, wanted] = [lower(had), lower(picked)];
+  return [...had.filter((id) => wanted.includes(id.toLowerCase())), ...picked.filter((id) => !before.includes(id.toLowerCase()))];
 }
+
+const notReady = (found: OrgRepo | undefined): ScheduledEditBlock => (found?.state === 'several' ? 'orgSeveralRepos' : found?.state === 'insideAnother' ? 'orgInsideAnother' : 'orgNotOnGithub');
 
 export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEditInput, ids: { planId: string; uuid: string }): Promise<Drafted> {
   const { id } = input;
@@ -87,12 +91,13 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   const { row } = h.apply(orgId, early, email, summaryOf(task));
 
   const knowsOrg = readRecords(first.hq).tasks.find((r) => r.id === id)?.knows === 'org';
+  const givesOrg = input.knows === undefined ? knowsOrg : input.knows === 'org';
   let found: OrgRepo | undefined;
   let visibility: ScheduledOrgVisibility = 'unknown';
   let unsynced: boolean | null = null;
-  if (knowsOrg) {
+  if (knowsOrg || givesOrg) {
     found = await h.orgRepo(first.hq);
-    if (found.state === 'ready') [visibility, unsynced] = await Promise.all([h.visibility(found.name), h.unsynced(first.hq)]);
+    if (givesOrg && found.state === 'ready') [visibility, unsynced] = await Promise.all([h.visibility(found.name), h.unsynced(first.hq)]);
     if (!(await h.stillSame(account))) return no('account');
   }
 
@@ -141,16 +146,35 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   const text = record.instructions;
   const oldWhat = whatOf(text);
   const stated = statedPlaces(record);
-  const changed = { name: input.name !== planNameOf(task.name), what: input.what !== planWhatOf(oldWhat), reads: input.reads !== stated.reads, updates: input.updates !== stated.updates };
-  const heavy = changed.what || changed.reads || changed.updates;
+  // Who is in charge, the connectors and what it knows: as they are, and as they would be.
+  const oldRole = roleOfOwner(record.owner, org.departments);
+  const role = input.owner ?? oldRole;
+  const knew = knowsOrg ? ('org' as const) : ('instructions' as const);
+  const knows = givesOrg ? ('org' as const) : ('instructions' as const);
+  const currentIds = connectorsOn(task, whole.connected, whole.nested);
+  const nextIds = input.connectors === undefined ? currentIds : inOrder(currentIds ?? [], input.connectors);
+  const changed = {
+    name: input.name !== planNameOf(task.name),
+    what: input.what !== planWhatOf(oldWhat),
+    reads: input.reads !== stated.reads,
+    updates: input.updates !== stated.updates,
+    owner: role !== oldRole,
+    // Not known on the task and sent: it differs, and cannot be made.
+    connectors: input.connectors !== undefined && !(currentIds && sameIds(currentIds, input.connectors)),
+    knows: knows !== knew,
+  };
+  const heavy = changed.what || changed.reads || changed.updates || changed.owner || changed.connectors || changed.knows;
   if (!changed.name && !heavy && !moved) return no('nothing');
   const next = { what: changed.what ? input.what : oldWhat, reads: changed.reads ? input.reads : stated.reads, updates: changed.updates ? input.updates : stated.updates };
-  const wider = widens({ what: oldWhat, ...stated, cron: task.cron }, { ...next, cron }, approval.cron);
+  const wider = widens(
+    { what: oldWhat, ...stated, cron: task.cron, owner: oldRole, knows: knew, ...(currentIds ? { connectors: currentIds } : {}) },
+    { ...next, cron, owner: role, knows, ...(nextIds ? { connectors: nextIds } : {}) },
+    approval.cron,
+  );
 
   if (single && (moved || heavy) && Date.parse(once!) <= now.getTime()) return no('past', 'schedule');
 
-  // Where it runs and what it is given: the task's own, as this reading has them.
-  const role = roleOfOwner(record.owner, org.departments);
+  // Where it runs and what it is given: the task's own, but for what was chosen.
   const blocked = new Set<ScheduledEditBlock>();
   let repository: string | null = null;
   const repositories = task.repositories ?? [];
@@ -158,14 +182,19 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   // None, or the org's own for a task recorded as knowing it: anything else would be lost with the new `job_config`.
   let wrong: ScheduledEditBlock | undefined;
   if (!knowsOrg) wrong = repositories.length > 0 ? 'otherRepository' : undefined;
-  else if (found?.state !== 'ready') wrong = found?.state === 'several' ? 'orgSeveralRepos' : found?.state === 'insideAnother' ? 'orgInsideAnother' : 'orgNotOnGithub';
-  else if (repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase()) wrong = 'otherRepository';
-  else repository = found.repository;
+  else if (found?.state === 'ready') wrong = repositories.length !== 1 || repositories[0].toLowerCase() !== found.name.toLowerCase() ? 'otherRepository' : undefined;
+  // Taking the org away needs no look at where it is.
+  else wrong = givesOrg ? notReady(found) : repositories.length !== 1 ? 'otherRepository' : undefined;
+  if (givesOrg && !wrong) {
+    if (found?.state === 'ready') repository = found.repository;
+    else wrong = notReady(found);
+  }
   if (heavy && wrong) blocked.add(wrong);
-  const connectorIds = connectorsOn(task, whole.connected, whole.nested);
-  const given = connectorIds ? scopeFor(h, orgId, { owner: role, connectors: connectorIds }, repository) : null;
+  const given = nextIds ? scopeFor(h, orgId, { owner: role, connectors: nextIds }, repository) : null;
+  // What was approved, to compare the text and the tools with. Only whether it had the org counts there, not where it is.
+  const had = currentIds ? scopeFor(h, orgId, { owner: oldRole, connectors: currentIds }, knowsOrg ? 'org' : null) : null;
   if (heavy) {
-    if (!given) blocked.add('connectorsUnread');
+    if (!given || !currentIds) blocked.add('connectorsUnread');
     for (const block of given?.blocked ?? []) blocked.add(block);
     if (!whole.run) blocked.add('noEnvironment');
   }
@@ -174,19 +203,20 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   let files: RoleFiles | undefined;
   let notKnown = false;
   if (role !== COS_ROLE) {
-    if (!knowsOrg) notKnown = true;
+    if (!givesOrg) notKnown = true;
     else if (repository !== null) {
       files = roleFilesOf(org.hq, org.departments, role) ?? undefined;
       if (!files && heavy) blocked.add('roleFiles');
     }
   }
-  const written = (what: string, places: { reads?: string; updates?: string }) => instructionsFor(what, ownerName(org, role), places, scope, files ?? (notKnown ? 'notKnown' : undefined));
-  const instructions = heavy ? written(next.what, next) : (task.instructions ?? '');
+  const oldFiles = oldRole === COS_ROLE ? undefined : !knowsOrg ? ('notKnown' as const) : (roleFilesOf(org.hq, org.departments, oldRole) ?? undefined);
+  const instructions = heavy ? instructionsFor(next.what, ownerName(org, role), next, scope, files ?? (notKnown ? 'notKnown' : undefined)) : (task.instructions ?? '');
   // The rules the app would write for what was approved: any other text is more than the user's change.
   // Not asked of a change that cannot be sent: what would be written is not known.
-  const rulesKept = !heavy || blocked.size > 0 || written(oldWhat, stated) === lines(text);
+  const rulesKept = !heavy || blocked.size > 0 || (!!had && instructionsFor(oldWhat, ownerName(org, oldRole), stated, had.scope, oldFiles) === lines(text));
   const tools = heavy && blocked.size === 0 ? lockFor(scope) : undefined;
-  const toolsKept = !tools || lockHeld(task.blockedTools, tools);
+  // Tools that differ by the connectors chosen are the choice; the task not having those of what was approved is not.
+  const toolsKept = !tools || (!!had && lockHeld(task.blockedTools, lockFor(had.scope)));
   const summary = wider || !rulesKept || !toolsKept;
 
   const name = changed.name ? input.name : planNameOf(task.name);
@@ -196,13 +226,17 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
     const run = whole.run!;
     const body = createBody({ name, time, environment: run.environment, ...(run.model === undefined ? {} : { model: run.model }), instructions, uuid: ids.uuid, scope });
     const same = isScope(scope) ? expectedOf(body) : null;
-    // The connectors sent back are the ones on the task, by name, address and uuid.
-    if (!same || !isDeepStrictEqual([...same.connectors].sort(), [...task.connectors!].sort()) || (same.connectors.length > 0 && same.connectorsHash !== task.connectorsHash)) blocked.add('connectorsUnread');
+    // A connector the task has is sent back as the task has it, by name, address and uuid; unchanged, they all are.
+    const own = new Map<string, ConnectorRef>(whole.connected?.refs.map((r) => [r.uuid.toLowerCase(), r]));
+    const otherwise = scope.connectors.some((c) => own.has(c.uuid.toLowerCase()) && !isDeepStrictEqual(c, own.get(c.uuid.toLowerCase())));
+    const differs = !changed.connectors && !!same && (!isDeepStrictEqual([...same.connectors].sort(), [...task.connectors!].sort()) || (same.connectors.length > 0 && same.connectorsHash !== task.connectorsHash));
+    if (!same || otherwise || differs) blocked.add('connectorsUnread');
     else version = body;
   }
   const body: EditBody = {
     ...(changed.name ? { name } : {}),
     ...(moved ? time : {}),
+    ...(version && changed.connectors ? (version.mcp_connections ? { mcp_connections: version.mcp_connections } : { clear_mcp_connections: true as const }) : {}),
     ...(version ? { job_config: version.job_config } : {}),
   };
   if (blocked.size === 0 && !isEditBody(body, version, version ? scope : undefined)) blocked.add('unbuildable');
@@ -229,6 +263,9 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
   const recordedNever = record.never === NOT_STATED ? undefined : record.never;
   const changes: ScheduledEditChanges = {
     ...(changed.name ? { name: { now: task.name ?? '', new: name } } : {}),
+    ...(changed.owner ? { owner: { now: oldRole, new: role } } : {}),
+    ...(changed.knows ? { knows: { now: knew, new: knows } } : {}),
+    ...(changed.connectors && given && currentIds ? { connectors: { now: had?.picked.map((c) => c.name) ?? task.connectors ?? [], new: given.picked.map((c) => c.name) } } : {}),
     ...(moved
       ? { when: { now: { form: current, ...(task.cron === undefined ? {} : { cron: task.cron }), ...(task.once === undefined ? {} : { once: task.once }) }, new: { form: shownForm, ...(newCron === undefined ? {} : { cron: newCron }), ...(newOnce === undefined ? {} : { once: newOnce }) }, ...(moreOften(task.cron, cron, approval.cron) ? { more: true as const } : {}) } }
       : {}),
@@ -236,7 +273,7 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
     ...(changed.what ? { what: { now: oldWhat, new: next.what } } : {}),
     ...(changed.reads ? { reads: { ...(stated.reads === undefined ? {} : { now: stated.reads }), ...(next.reads === undefined ? {} : { new: next.reads }) } } : {}),
     ...(changed.updates ? { updates: { ...(stated.updates === undefined ? {} : { now: stated.updates }), ...(next.updates === undefined ? {} : { new: next.updates }) } } : {}),
-    ...(rulesKept || never === recordedNever ? {} : { never: { ...(recordedNever === undefined ? {} : { now: recordedNever }), new: never } }),
+    ...((rulesKept && !changed.knows) || never === recordedNever ? {} : { never: { ...(recordedNever === undefined ? {} : { now: recordedNever }), new: never } }),
     ...(rulesKept ? {} : { rules: { now: oldWhat === text ? ('none' as const) : ('old' as const), new: 'current' as const } }),
   };
 
@@ -248,8 +285,8 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
     ...(next.reads === undefined ? {} : { reads: next.reads }),
     ...(next.updates === undefined ? {} : { updates: next.updates }),
     ...(input.onlyMe === undefined ? {} : { onlyMe: input.onlyMe }),
-    ...(connectorIds?.length ? { connectors: connectorIds } : {}),
-    knows: knowsOrg ? ('org' as const) : ('instructions' as const),
+    ...(nextIds?.length ? { connectors: nextIds } : {}),
+    knows,
   };
   const shared = writesShared(planInput);
   const tried = !version || !summary || !shared ? 'notNeeded' : h.trialPassed(orgId, subjectOf(version, scope, mark, files)) ? 'passed' : 'missing';
@@ -266,7 +303,7 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
     scope: {
       knows: planInput.knows,
       ...(repository === null ? {} : { repository }),
-      ...(found?.state === 'ready' ? { org: { repository: found.name, visibility, chosen: h.orgChosen(orgId, found.name, mark, visibility), unsynced } } : {}),
+      ...(givesOrg && found?.state === 'ready' ? { org: { repository: found.name, visibility, chosen: h.orgChosen(orgId, found.name, mark, visibility), unsynced } } : {}),
       shared,
       readsOthers: readsOthers(planInput),
       trial: tried,
@@ -294,7 +331,7 @@ export async function draftEdit(h: EditHost, orgId: string, input: ScheduledEdit
       ...(version ? { version } : {}),
       scope,
       ...(files ? { role: files } : {}),
-      ...(found?.state === 'ready' ? { visibility } : {}),
+      ...(givesOrg && found?.state === 'ready' ? { visibility } : {}),
       want,
       ...(zone ? { zone } : {}),
       timed: moved,

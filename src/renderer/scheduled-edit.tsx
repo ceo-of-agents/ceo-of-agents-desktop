@@ -7,6 +7,7 @@ import type { ScheduledAlarm } from '../shared/scheduled';
 import type { ScheduledEditCard, ScheduledEditInput, ScheduledEditResult } from '../shared/scheduled-edit';
 import type { TrialState } from '../shared/scheduled-trial';
 import { whenText } from '../shared/scheduled-when';
+import { COS_ROLE } from '../shared/skills';
 import { intlLocale, t } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
@@ -158,7 +159,7 @@ export function useScheduledEdit() {
     const field = refused && 'field' in refused ? refused.field : undefined;
     if (field) {
       const text = fieldText(reason, field);
-      if (text && field !== 'id' && field !== 'base' && field !== 'onlyMe') return { kind: 'field', field, text };
+      if (text && (field === 'name' || field === 'what' || field === 'reads' || field === 'updates' || field === 'schedule')) return { kind: 'field', field, text };
     }
     const outcome = editOutcome(reason);
     if (reason === 'taskChanged') {
@@ -474,7 +475,8 @@ const plain = (text: string): Fact['value'] => <div className="scheduled-text">{
 function Card({ orgId, cosName, chart, entry, edits, view, last, cardRef, inside, onChoose, onChange, onDropped }: EntryProps & { cardRef: Ref<HTMLElement>; inside(): boolean; onChoose(): void }) {
   const { card, outcome, key } = entry;
   const owner = card.input.owner;
-  const ownerName = chart?.departments.find((d) => d.id === owner)?.displayName ?? cosName;
+  const nameOf = (role: string) => chart?.departments.find((d) => d.id === role)?.displayName ?? (role === COS_ROLE ? cosName : role);
+  const ownerName = nameOf(owner);
   const avatars = useDsAvatars(orgId, chart ? [ownerSubject(owner, chart, cosName)] : []);
   const now = new Date();
 
@@ -533,7 +535,7 @@ function Card({ orgId, cosName, chart, entry, edits, view, last, cardRef, inside
       ref={cardRef}
       title={nameIn(card)}
       owner={{ label: t('scheduled.plan.owner'), name: ownerName, avatar: avatars[owner], note: ownerRulesNote(card.ownerRules, ownerName) }}
-      groups={[{ id: 'changes', title: t('scheduled.diff.title'), items: editRows(card, plain, now), notes: editNotes(card, now) }]}
+      groups={[{ id: 'changes', title: t('scheduled.diff.title'), items: editRows(card, plain, now, intlLocale(), nameOf), notes: editNotes(card, now) }]}
       instructions={{ label: t('scheduled.plan.full'), text: card.instructions }}
       banner={banner}
       {...actions()}

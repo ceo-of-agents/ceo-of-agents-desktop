@@ -5,7 +5,7 @@ export { SAMPLE_MODELS } from '../../test/renderer/model-picker-sample';
 // when the UI is restyled, update the selectors here and nowhere else.
 import type { ScheduledEditCard, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../src/shared/scheduled-edit';
 import type { HeldReport, ReportWord } from '../../src/shared/scheduled-report';
-import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, ScheduledConnectors } from '../../src/shared/scheduled-plan';
+import type { ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanResult, ScheduledConnectors, ScheduledConnectorChoice } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
 import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, ScheduledOwnTask, ScheduledProblem, ScheduledTaskFacts, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../../src/shared/scheduled';
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
@@ -3511,7 +3511,7 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
   // Changing a task: the form, the summary and what came of the press.
   const asked = 'Read the messages of the team channel since the last run and list every decision taken, with who has to do what and by when. Add them to the page of the decisions, newest first, without changing the lines that are there. If a decision is not clear, leave it out and say so in the report.';
   const askedNew = 'Read the messages of the team channel and of the planning channel since the last run, and list every decision taken and every question still open, with who has to do what and by when. Add the decisions to the page of the decisions, newest first, and the open questions under them. Change no line that is there. If something is not clear, leave it out and say so in the report.';
-  const from = { ok: true as const, base: 'base', name: 'Decisions from the channel', what: asked, reads: 'Messages in the team channel, since the last run', updates: 'The page "Decisions": adds lines, changes none', onlyMe: false };
+  const from = { ok: true as const, base: 'base', name: 'Decisions from the channel', what: asked, reads: 'Messages in the team channel, since the last run', updates: 'The page "Decisions": adds lines, changes none', onlyMe: false, owner: 'cos', knows: 'instructions' as const };
   const changeable: ScheduledTaskViewResult = view({ edit: from });
   const weekdays = { kind: 'weekdays' as const, at: '08:30' };
   const changed: ScheduledEditCard = {
@@ -3548,6 +3548,49 @@ function scheduledScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     { ...narrow, width: 960, storage: { 'coa.sideWidth': '420' } },
     changing('196-1-only-time', [...choose('Decisions', 'Edit'), { waitFor: '.ds-dialog select' }], {}, view({ edit: { ok: false, why: 'changed' } })),
     changing('196-1-switched-off', [...toSummary.slice(0, -1), { wait: 700 }, { click: { selector: '.ds-schedule-plan button', text: 'Approve the change' } }, { waitFor: '.scheduled-plan .ds-banner' }], { plan: { ok: true, card: { ...changed, scope: { ...changed.scope, shared: false, trial: 'notNeeded' } } }, approve: { ok: false, reason: 'switchedOff' } }),
+  );
+  // Changing who is in charge, what it can use and what it knows.
+  const uses = [
+    { id: '11111111-1111-4111-8111-111111111111', name: 'Chat', address: 'chat.example.com', state: 'ready' as const },
+    { id: '22222222-2222-4222-8222-222222222222', name: 'Pages and databases of the planning team', address: 'pages.example.com', state: 'ready' as const },
+    { id: '33333333-3333-4333-8333-333333333333', name: 'Customer support requests archive', address: 'support.example.com', state: 'ready' as const },
+  ];
+  const reaching: ScheduledTaskViewResult = view({ edit: { ...from, connectors: [uses[0].id, uses[1].id] } });
+  const reachState = (choices: ScheduledConnectorChoice[] = uses): Partial<SceneState> => ({ scheduledCreate: { connectors: { choices, complete: true } }, scheduledOrgAccess: { [ORG]: { state: 'ready', repository: 'acme/hq', visibility: 'private', unsynced: false, account: 'sam@example.com', chosenOn: '2027-03-01' } } });
+  const designer = departments.find((d) => d.id === 'design-brand')!.id;
+  const reached: ScheduledEditCard = {
+    ...changed,
+    input: { ...changed.input, owner: designer, knows: 'org', connectors: [uses[0].id, uses[2].id] },
+    scope: { knows: 'org', repository: 'https://github.com/acme/hq', org: { repository: 'acme/hq', visibility: 'private', chosen: true, unsynced: false }, shared: true, readsOthers: true, trial: 'missing', connectors: [uses[0], uses[2]] },
+    changes: {
+      name: changed.changes.name,
+      owner: { now: 'cos', new: designer },
+      knows: { now: 'instructions', new: 'org' },
+      connectors: { now: [uses[0].name, uses[1].name], new: [uses[0].name, uses[2].name] },
+      what: changed.changes.what,
+      never: { now: 'Write to people, delete, edit what others wrote', new: 'Write to people, delete, edit what others wrote, change the org' },
+    },
+    ownerRules: 'read',
+  };
+  const notGiven = [uses[0], { ...uses[1], state: 'notGiven' as const }, uses[2]];
+  const reachedBlocked: ScheduledEditCard = {
+    ...reached,
+    input: { ...reached.input, name: from.name, what: asked, knows: 'instructions', connectors: [uses[0].id, uses[1].id] },
+    scope: { knows: 'instructions', shared: true, readsOthers: true, trial: 'missing', connectors: [notGiven[0], notGiven[1]] },
+    instructions: `${asked}\n\nRules\nDo not write to people, delete or edit what others wrote.`,
+    changes: { owner: { now: 'cos', new: designer } },
+    ownerRules: 'notKnown',
+    blocked: ['connectorNotGiven'],
+  };
+  const inChargeStep: Step = { select: { selector: '.ds-dialog select:has(option[value="design-brand"])', value: designer } };
+  const reachSummary: Step[] = [...toEdit, inChargeStep, { click: { selector: '.ds-dialog button', text: 'See the summary' } }, { waitFor: '.ds-schedule-plan' }, { wait: 700 }];
+  const reach = (name: string, steps: Step[], card: ScheduledEditCard, choices: ScheduledConnectorChoice[] = uses, height?: number): Scene =>
+    scene(name, data(), steps, { scheduledTasks: { [`${ORG}|a`]: reaching }, scheduledEdit: { plan: { ok: true, card } }, ...reachState(choices) }, height);
+  actionScenesOfChange.push(
+    reach('196-4-form', [...toEdit, inChargeStep, { wait: 400 }], reached, notGiven, 1800),
+    reach('196-4-summary', reachSummary, reached, uses, 3200),
+    { ...reach('196-4-summary-narrow', reachSummary, reached, uses, 3800), width: 960, storage: { 'coa.sideWidth': '420' } },
+    reach('196-4-not-given', reachSummary, reachedBlocked, notGiven, 1600),
   );
   const once = own('f', 'Send the agenda', { cron: undefined, once: at(10, 18), nextRun: at(10, 18), time: { form: { kind: 'once', date: '2027-03-10', at: '18:00' }, blocked: null } });
   const actionScenes: Scene[] = [

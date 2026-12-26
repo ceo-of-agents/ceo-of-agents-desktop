@@ -107,6 +107,8 @@ function apply(input, run) {
   for (const key of run.drop ?? []) delete task[key];
   if (input.name !== undefined) task.name = input.name;
   if (input.mcp_connections !== undefined) task.mcp_connections = input.mcp_connections;
+  // As in a creation: cleared is none, unless the run says what is left.
+  if (body.clear_mcp_connections && run.also?.mcp_connections === undefined) task.mcp_connections = [];
   if (body.cron_expression !== undefined || body.run_once_at !== undefined) task.next_run_at = next ?? body.run_once_at;
   fs.writeFileSync(process.env.FAKE_DATA, JSON.stringify(data));
 }
