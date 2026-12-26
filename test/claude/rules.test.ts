@@ -586,6 +586,20 @@ describe('exact rules that would never match', () => {
     expect(exactRuleCanMatch('cd /other && rm a', HQ)).toBe(true);
     expect(r(`cd ${HQ}/sub && rm a`)).toBe('');
   });
+  it('counts the folder itself as inside on Windows too (injected platform)', () => {
+    const hq = 'C:\\Users\\x\\hq';
+    // Git Bash reads an unquoted backslash as an escape, so an unquoted `C:\...` path does not name the folder.
+    for (const p of ['C:/Users/x/hq', 'C:/Users/x/hq/', "'C:\\Users\\x\\hq'", '"c:/users/x/HQ"', '/c/Users/x/hq']) {
+      expect(exactRuleCanMatch(`cp a b && ls ${p}`, hq, 'win32'), p).toBe(false);
+      expect(validateRule(`Bash(cp a b && ls ${p})`, 'Bash', hq, 'win32'), p).toBe(false);
+    }
+    for (const p of ['C:/Users/x', 'C:/Users/x/hq2', 'D:/Users/x/hq', 'C:\\Users\\x\\hq']) {
+      expect(exactRuleCanMatch(`cp a b && ls ${p}`, hq, 'win32'), p).toBe(true);
+    }
+    expect(exactRuleCanMatch('cp a b && ls /tmp/hq', '/tmp/hq', 'win32')).toBe(false);
+    expect(validateRule('Bash(grep a C:/Users/x/hq *)', 'Bash', hq, 'win32')).toBe(true);
+    expect(validateRule('Bash(grep a C:/Users/x *)', 'Bash', hq, 'win32')).toBe(false);
+  });
   it('accepts no edited exact rule that would never match', () => {
     for (const c of never) expect(validateRule(`Bash(${c})`, 'Bash', HQ), c).toBe(false);
     for (const c of ['rm -f a && touch b', 'cd sub && make', 'touch "a|b"']) expect(validateRule(`Bash(${c})`, 'Bash', HQ), c).toBe(true);
