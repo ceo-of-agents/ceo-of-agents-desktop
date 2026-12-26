@@ -12,6 +12,7 @@ Rules (see `CLAUDE.md`):
 | Script | What it checks | Uses Claude turns |
 |---|---|---|
 | `result-pages.mjs` | an isolated page beside the chat never covers what the app draws, its keys, menu, floods and end (preview flag on; a fake Claude Code and a temporary HOME and org of its own, none of the variables above; the window takes no focus and is invisible) | no |
+| `result-opens.mjs` | a result that opens by itself beside the chat: in the real layout, once per version, not over the person, a page gets no focus of the web contents (same throwaway world as `result-pages.mjs`, with a fake Claude Code that answers) | no |
 | `smoke.mjs` | the app starts, scans, shows the org view | no |
 | `send-one.mjs` | one CoS message, streaming, reply | 1 |
 | `crash-probe.mjs` | Settings open/close then a message, repeated (renderer stability) | `ROUNDS` |
