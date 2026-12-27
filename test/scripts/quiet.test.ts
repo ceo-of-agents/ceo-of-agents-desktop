@@ -122,6 +122,25 @@ describe('every run goes through them', () => {
     for (const f of launchers) expect(read(f), f).toContain('quiet.launchQuiet(electron');
   });
 
+  // The plain Electron of node_modules shows a Dock icon before any code of a script runs. A script's Electron main
+  // process takes names from 'electron'; any other use of it is a start, which goes through quiet.cjs.
+  const code = () =>
+    files('scripts')
+      // quiet.cjs makes the quiet copy; the packaging scripts only copy the bundle.
+      .filter((f) => /\.[cm]?[jt]s$/.test(f) && !/\/quiet\.cjs$|^scripts\/package-(mac|win)\.mjs$/.test(f))
+      .map((f) => [f, read(f).replace(/^\s*(\/\/|\/\*|\*).*$/gm, '')] as const);
+
+  it('no script starts the plain Electron of node_modules', () => {
+    const names = /(const \{[^}]*\} = (await import|require)\('electron'\)|import \{[^}]*\} from 'electron'|external: \['electron'\])/g;
+    for (const [f, text] of code()) expect(text.replace(names, ''), f).not.toMatch(/['"`]electron['"` ]|node_modules\/(electron|\.bin\/electron)\b|npx electron/);
+    expect(code().filter(([, text]) => /_electron|playwright/.test(text)).map(([f]) => f).sort()).toEqual(['scripts/live/launch.mjs', 'scripts/live/result-pages-setup.mjs']);
+  });
+
+  // Electron's focus calls also focus the window, or the app itself.
+  it('no script makes a focus call that can bring the app forward', () => {
+    for (const [f, text] of code()) expect(text, f).not.toMatch(/(webContents|contents|\bwc)\??\.focus\(|\bapp\??\.focus\(/);
+  });
+
   // A window shown by its constructor does not go through `show`, so the stubs could not hide it.
   it('every window of the app is created hidden', () => {
     const made = files('src/main').flatMap((f) => [...read(f).matchAll(/new (?:BrowserWindow|BaseWindow)\(\{[\s\S]{0,400}/g)].map((m) => [f, m[0]] as const));

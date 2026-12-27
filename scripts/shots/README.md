@@ -187,7 +187,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `media-scene-org-chart` | Landing page scene, recorded 6 s loop: the org chart with Max, Lena and Nora changing status (chat open, working, handing over, handoff waiting) and back |
 | `media-scene-department-chat` | Landing page scene, recorded: Max finishes a task, the pointer presses Hand over, "Handing over to Ada" |
 | `media-scene-orgs` | Landing page scene, recorded: the pointer switches ACME, BOLT, KITE, ACME in the rail, each with its own thread and waiting list |
-| `media-skills-add` | Social clip, recorded (960 x 960, 11.6 s, no toasts): Skills view, "Write a new skill" typed in, Connect to the chief of staff, the new row with its avatar and tooltip. Mock keeps the writes (`skills.live`) |
+| `media-skills-add` | Social clip, recorded (960 x 960, 11.6 s, no toasts): Skills view, "Write a new skill" typed in, Connect to the chief of staff, the new row with its "Copy in ACME" line and avatar, hovered. Mock keeps the writes (`skills.live`) |
 | `timeline-closed-1440` | Chat timeline, closed: the 56 px column with two-line period labels and the teal bar on the period in view, the sticky topic line, side panel hidden. Page clock fixed at 10 Dec 2026 (`now`), data in `timeline-data.ts` |
 | `timeline-open-1440` | The 360 px docked panel with the side panel open: header, search box, "This week" open with lines, a stale line and a "Picked up from" link, summaries clamped on the closed rows |
 | `timeline-open-1280` | 1280 x 800, side panel hidden: the panel restored open at launch (saved `timelineOpen`), docked |

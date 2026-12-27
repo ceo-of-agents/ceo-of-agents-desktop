@@ -15,7 +15,9 @@ const bundle = path.resolve('out/pages-test/harness.cjs');
 const report = path.resolve('out/pages-test.json');
 mkdirSync(path.dirname(bundle), { recursive: true });
 await build({ entryPoints: ['scripts/pages/main.ts'], outfile: bundle, bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'], logLevel: 'warning' });
-const electron = createRequire(import.meta.url)('electron');
+// Dock-less on macOS: the Dock icon would show before any code runs. Only the executable: quiet.cjs's stubs are not loaded,
+// as they replace calls the attacks are measured with.
+const electron = createRequire(import.meta.url)('../live/quiet.cjs').quietElectron();
 const only = !!process.env.PAGES_ONLY;
 
 async function run(mode, lookupRun = false) {

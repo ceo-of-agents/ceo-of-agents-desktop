@@ -64,7 +64,8 @@ if (process.versions.electron) {
   }).catch((e) => { console.error(e); app.exit(1); });
 } else {
   for (const f of [SVG, SVG_16]) if (!existsSync(f)) throw new Error(`${f} is missing`);
-  const electron = createRequire(import.meta.url)('electron'); // path to the binary
+  // Dock-less on macOS: the Dock icon would show before any code runs.
+  const electron = createRequire(import.meta.url)('./live/quiet.cjs').quietElectron();
   const tmp = mkdtempSync(join(tmpdir(), 'coa-icon-'));
   try {
     const iconset = join(tmp, 'icon.iconset');

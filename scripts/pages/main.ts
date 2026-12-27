@@ -327,7 +327,12 @@ async function runAttack(a: Attack): Promise<Result> {
       composer = new WebContentsView();
       win.contentView.addChildView(composer);
       await composer.webContents.loadURL('data:text/html,<input autofocus>');
-      composer.webContents.focus();
+      // The composer's page gets the focus through the DevTools protocol: Electron's own call would also focus the window,
+      // which can bring the app forward.
+      composer.webContents.debugger.attach();
+      await composer.webContents.debugger.sendCommand('Page.bringToFront');
+      // With nothing focused there is nothing to steal, and the attack would pass unseen.
+      if (!(await composer.webContents.executeJavaScript('document.hasFocus()'))) throw new Error('the composer did not get the focus');
     }
     const loaded = await within(page.load().then(() => 'ok', (e: Error) => `load: ${e.message}`), 10_000);
     if (loaded !== 'ok') evidence.push(loaded === 'timeout' ? 'load: timeout' : loaded);
@@ -365,7 +370,8 @@ async function runAttack(a: Attack): Promise<Result> {
       if (await ask<boolean>(page, 'window.__got')) evidence.push('page got the key');
       if (page.keys.includes(keyCode)) evidence.push('app got the key');
     }
-    if (a.id === 'focus-steal' && !page.contents.isDestroyed() && page.contents.isFocused()) evidence.push('page took the focus');
+    // The document is asked too: in a window never shown the native focus can stay nowhere while the document's moves.
+    if (a.id === 'focus-steal' && !page.contents.isDestroyed() && (page.contents.isFocused() || (await ask<boolean>(page, 'document.hasFocus()')) === true)) evidence.push('page took the focus');
     if (a.id === 'beforeunload') {
       const contents = page.contents;
       if (engine) page.close();

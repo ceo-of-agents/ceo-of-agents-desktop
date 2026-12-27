@@ -276,6 +276,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
             }
             return { roleId: c.roleId, sourceId: c.sourceId, name: c.name, result };
           });
+          // The app's folder watcher reports the change, and the Skills view reads that org's skills again.
+          setTimeout(() => { for (const l of [...listeners]) l({ type: 'skills', orgId: p.orgId }); }, 100);
           return { orgId: p.orgId, ok: true, disconnected: [], connected };
         }),
       );

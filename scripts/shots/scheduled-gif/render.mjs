@@ -3,12 +3,12 @@
 // Needs ffmpeg and python3 with Pillow and numpy. Runs one hidden Electron at a time.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Icon, Logo } from '@ceo-of-agents/design-system';
 import { LookIcon } from '@ceo-of-agents/design-system/look-icons';
+import quiet from '../../live/quiet.cjs';
 
 const need = (name) => {
   if (!process.env[name]) throw new Error(`${name} is required`);
@@ -18,7 +18,8 @@ const stills = need('STILLS');
 const out = need('OUT');
 const work = need('WORK');
 const here = import.meta.dirname;
-const electron = createRequire(import.meta.url)('electron');
+// A Dock-less copy on macOS, as for the screenshots.
+const electron = quiet.quietElectron();
 
 const DURATION = 10000;
 const FPS = 30;

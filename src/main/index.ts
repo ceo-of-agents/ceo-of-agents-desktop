@@ -34,6 +34,7 @@ import { createElectronDrawer } from './pictures/draw-window';
 import type { PictureDrawer } from './pictures/draw';
 import { registerIpc } from './ipc';
 import type { AnswerResults } from './answer-results/answer-results';
+import { attachFieldMenu } from './field-menu';
 import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
@@ -309,6 +310,7 @@ async function main(): Promise<void> {
   win.on('focus', () => orgs.refreshStalePlugin());
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  attachFieldMenu(win);
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   setAppMenu(emit, () => void checkForUpdatesDialog(), resultPreview && resultPagesSupported(process.platform));
   // Shown once the first frame is drawn (no blank frame), while the orgs are still loading.

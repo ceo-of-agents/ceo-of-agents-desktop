@@ -44,8 +44,8 @@ export const sel = {
   healthButton: 'button[aria-label^="hq health"]',
   settingsButton: 'button[aria-label="Settings"]',
   appIdentity: '.ds-org-rail__identity',
-  activitySummary: '.step-summary',
-  replyButton: 'button',
+  activitySummary: '.ds-turn-activity__toggle',
+  replyButton: '.ds-waiting-card button',
   tab: '[role="tab"]',
   tabClose: '.ds-tab__close',
   alertDialog: '[role="alertdialog"]',
@@ -78,7 +78,7 @@ export const sel = {
   chartNode: '.ds-org-node',
   threadBody: '.thread-body',
   threadRow: '.thread-body .row-wrap[data-kind="assistant"]',
-  jumpDot: '.jump-dot',
+  jumpDot: '.thread-jump-dot',
   focusOpen: 'button[aria-label="Open focus view"]',
   focusSheet: '.ds-focus-view',
   picker: '.ds-model-picker__trigger',
@@ -592,21 +592,6 @@ export function buildScenes(): Scene[] {
   });
 
   scenes.push({
-    name: 'thread-ticks',
-    state: thread(cosThread({
-      entries: [
-        entry('k1', 'user', 'Summarise the open items.', 4 * MIN),
-        entry('k2', 'assistant', 'Two items are open: the release notes and the login typo.', 3 * MIN),
-        entry('k3', 'user', 'Also check the login typo.', 2 * MIN),
-        entry('k4', 'user', 'And tell me when engineering is done.', 1 * MIN),
-      ],
-      busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
-      ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
-    })),
-    steps: [{ waitFor: '.ds-chat-message__delivery' }],
-  });
-
-  scenes.push({
     name: 'thread-table',
     state: thread(cosThread({ entries: [entry('t1', 'user', 'List the open items.', 3 * MIN), entry('t2', 'assistant', tablesMd, 2 * MIN)] })),
     steps: [{ wait: 400 }],
@@ -635,7 +620,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'thread-done-expanded',
     state: thread(cosThread({ entries: finishedTurn })),
-    steps: [{ click: { selector: sel.activitySummary, index: -1 } }, { wait: 400 }],
+    steps: [{ click: { selector: sel.activitySummary, index: -1 } }, { waitFor: '.ds-turn-activity__fold.is-open .ds-turn-activity__step' }, { wait: 400 }],
   });
 
   scenes.push({
@@ -752,7 +737,7 @@ export function buildScenes(): Scene[] {
         entry('e3', 'error', 'Could not reach GitHub: the request timed out.', 4 * MIN - 1000),
       ],
     })),
-    steps: [{ click: { selector: sel.activitySummary, index: -1 } }, { wait: 400 }],
+    steps: [{ click: { selector: sel.activitySummary, index: -1 } }, { waitFor: '.ds-turn-activity__fold.is-open .ds-turn-activity__step.is-failed' }, { wait: 400 }],
   });
 
   scenes.push({
@@ -1525,7 +1510,7 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'thread-handingover',
     state: tabsState,
-    steps: [{ click: { selector: sel.tab, text: 'Lena' } }, { waitFor: '.head-handing' }],
+    steps: [{ click: { selector: sel.tab, text: 'Lena' } }, { waitFor: '.ds-thread-head__busy' }],
   });
 
   // The Settings view (full window): General is the first section.
@@ -2672,7 +2657,8 @@ export function buildScenes(): Scene[] {
     const own = skillsState();
     const bySource = { ...own.bySource, computer: { sourceId: 'computer', skills: [] }, [`org-draft:${ORG}`]: { sourceId: `org-draft:${ORG}`, skills: [] } };
     const orgs = { [ORG]: { ...own.orgs![ORG], drafts: [] } };
-    const state = base(cosThread({ entries: finishedTurn }), { skills: { ...own, sources: own.sources.map((src) => (src.root ? { ...src, root: src.root.replace('/tmp/acme-app', '~/.ceo-of-agents').replace('/tmp/acme-hq', '~/orgs/acme').replace('/tmp/acme-home', '~') } : src)), bySource, orgs, live: true }, charts: { [ORG]: { chart: chartOf([max, lena]), live: noLive } } }, { departments });
+    // The list is drawn only once every org's chart has been read, so BOLT and KITE need one too.
+    const state = base(cosThread({ entries: finishedTurn }), { skills: { ...own, sources: own.sources.map((src) => (src.root ? { ...src, root: src.root.replace('/tmp/acme-app', '~/.ceo-of-agents').replace('/tmp/acme-hq', '~/orgs/acme').replace('/tmp/acme-home', '~') } : src)), bySource, orgs, live: true }, charts: Object.fromEntries([ORG, 'bolt', 'kite'].map((id) => [id, { chart: chartOf(id === ORG ? [max, lena] : []), live: noLive }])) }, { departments });
     const bolt = orgSummary('bolt', 'BOLT');
     const kite = orgSummary('kite', 'KITE');
     state.orgs = [state.orgs[0], bolt, kite];
@@ -2694,12 +2680,12 @@ export function buildScenes(): Scene[] {
     typeOut(2950, 3650, '.ds-dialog input[type="text"]', 0, skillName, 2);
     typeOut(3750, 4750, '.ds-dialog input[type="text"]', 1, skillWhat, 3);
     go(4900, '.ds-dialog button[type="submit"]');
-    go(5800, 'button', 'Connect…');
+    go(5800, '.ds-skill button', 'Connect');
     go(6600, '.ds-tree__row', 'Chief of staff');
     go(7300, '.ds-dialog__actions button', 'Apply');
     go(8400, 'button', 'All skills');
-    // The tooltip of the new row's avatar stack (who has the skill); the mouse is moved again so the hover is picked up while frames are captured.
-    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: '.ds-skills-row__orgs', text: 'ACME' } } });
+    // The line under the new row that says who has the skill; the mouse is moved again so the hover is picked up while frames are captured.
+    for (const t of [9300, 9500, 9800]) at.push({ at: t, step: { hover: { selector: `ul[id*="${skillName}"] .ds-skills-copy__main`, text: 'ACME' } } });
     scenes.push({
       name: 'media-skills-add',
       width: 960,
@@ -2864,7 +2850,7 @@ export function buildScenes(): Scene[] {
       ],
       busy: true, activity: { startedAt: ago(42_000), current: 'Reading state.md', steps: 3 },
       ticks: { k1: 'taken', k3: 'taken', k4: 'queued' }, canWithdraw: true,
-    })), [{ waitFor: '.ds-chat-message__delivery' }, { wait: 300 }]);
+    })), [{ waitFor: '.ds-chat-message__ticks.is-read' }, { waitFor: '.ds-chat-message__delivery-note button' }, { wait: 300 }]);
     chat('attachments', thread(cosThread({ entries: finishedTurn })), [
       { files: { event: 'drop', selector: '.ds-composer', items: [
         { name: 'demo-walkthrough.mp4', type: 'video/mp4', data: Buffer.from('placeholder video').toString('base64') },
@@ -3312,7 +3298,7 @@ export function buildScenes(): Scene[] {
         entry('n1', 'user', 'Where are we on the onboarding flow?', 5 * MIN),
         entry('n2', 'assistant', 'The welcome screen is ready for review.', 4 * MIN),
       ] })),
-      steps: [{ waitFor: '.ds-chat-message' }, { wait: 600 }, { hover: { selector: '.ds-chat-message', text: 'first Tuesday' } }, { wait: 300 }, { hover: { selector: '.old-actions button[aria-label="Reply"]' } }, { wait: 1200 }, { snap: 'shot' }, m('tip', `return { tips: [...document.querySelectorAll('.ds-tooltip')].map((t) => ({ text: t.textContent, hidden: t.hidden, cls: t.className, box: R(t) })), btn: [...document.querySelectorAll('.old-actions button')].map((b) => ({ label: b.getAttribute('aria-label'), title: b.getAttribute('title'), cls: b.className })) };`)],
+      steps: [{ waitFor: '.ds-chat-message' }, { wait: 600 }, { hover: { selector: '.ds-chat-message', text: 'first Tuesday' } }, { wait: 300 }, { hover: { selector: '[data-entry-id="o2"] .ds-chat-message__tools button[aria-label^="Reply to"]' } }, { waitFor: '.ds-tooltip.is-open' }, { wait: 1200 }, { snap: 'shot' }, m('tip', `return { tips: [...document.querySelectorAll('.ds-tooltip')].map((t) => ({ text: t.textContent, hidden: t.hidden, cls: t.className, box: R(t) })), btn: [...document.querySelectorAll('[data-entry-id="o2"] .ds-chat-message__tools button')].map((b) => ({ label: b.getAttribute('aria-label'), title: b.getAttribute('title'), cls: b.className })) };`)],
     });
   }
 
