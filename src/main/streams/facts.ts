@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readHqText, resolveHqPath } from '../skills/safe-fs';
 import {
-  ABOUT_MAX, EVENT_TEXT_MAX, field, len, normalized, OPEN_DAYS, OPEN_FACTS, QUESTION_MAX, realDay, shorten, splitIndex, stripCodes,
+  ABOUT_MAX, EVENT_TEXT_MAX, field, len, LINE_MAX, normalized, OPEN_DAYS, OPEN_FACTS, QUESTION_MAX, realDay, shorten, splitIndex, stripCodes,
   TITLE_MAX, TITLE_WORDS,
 } from '../hq/stream-format';
 import { cardTags, INDEX_CAP, readTopicCards, type StreamRecord } from '../hq/streams';
@@ -116,7 +116,8 @@ Optional per proposal: done_when (what would close it); similar_to (the slug of 
 not the same).
 title: what the reader sees: a noun, 1 to ${TITLE_WORDS} words, at most ${TITLE_MAX} characters, never a question.
 question: internal, for routing: the one question the stream answers, one subject, not two joined by "and", at most ${QUESTION_MAX} characters.
-about: what belongs and what does not. line: today's answer to the question; a next step only when a fact says it.
+about: what belongs and what does not, at most ${ABOUT_MAX} characters.
+line: today's answer to the question, at most ${LINE_MAX} characters; a next step only when a fact says it.
 A fact is filed only if it helps to answer the question; the same product is not enough; no stream is normal.
 Same end, same stream: a subject that would end together with another, proposed or existing, is that stream.
 Work and its estimate, or rules and their delivery, are one subject. A big stream is fine.

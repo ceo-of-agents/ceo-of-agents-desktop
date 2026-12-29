@@ -590,10 +590,12 @@ export class OrgManager {
   /**
    * Reads the active org again and sends its view only if it differs from the last one sent: the safety net for file
    * events the system dropped without saying so (the window comes back, the computer wakes). Never throws.
+   * The streams are not part of the view: `streams` is always sent, and the renderer reads them again.
    */
   refreshActiveView(): void {
     const orgId = this.registry.activeId();
     if (!orgId) return;
+    this.d.emit({ type: 'streams', orgId });
     try {
       const v = this.buildView(orgId);
       if (!v || JSON.stringify(v) === this.sentViews.get(orgId)) return;

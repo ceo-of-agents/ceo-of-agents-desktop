@@ -92,14 +92,21 @@ describe('the cards of an org', () => {
   it('are corrected when an event was missed, and left alone when nothing changed', () => {
     manager.view(id);
     manager.refreshActiveView();
-    expect(events).toEqual([]);
+    expect(types()).toEqual(['streams']);
+    events.length = 0;
     todo('Second');
     manager.refreshActiveView();
-    expect(types()).toEqual(['org-view', 'orgs']);
+    expect(types()).toEqual(['streams', 'org-view', 'orgs']);
     expect(sent()).toContain('Second');
     events.length = 0;
     manager.refreshActiveView();
-    expect(events).toEqual([]);
+    expect(types()).toEqual(['streams']);
+  });
+
+  it('ask for the streams again, whose lost events change nothing in the view', () => {
+    manager.view(id);
+    manager.refreshActiveView();
+    expect(events).toEqual([{ type: 'streams', orgId: id }]);
   });
 
   it('are watched once a folder that was missing at start appears', () => {

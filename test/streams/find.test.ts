@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SettingsStore } from '../../src/main/settings';
-import { LIST_MAX, readFacts } from '../../src/main/streams/facts';
+import { instructions, LIST_MAX, readFacts } from '../../src/main/streams/facts';
 import { STREAMS_DEFAULT_MODEL, StreamFinder, type StreamFinderDeps } from '../../src/main/streams/find';
 import { readStreamsStore, streamsFile } from '../../src/main/streams/store';
 import { salvage } from '../../src/main/streams/suggest';
@@ -167,6 +167,11 @@ describe('the search', () => {
     expect(s.suggestions.map((x) => x.title)).toEqual(['Oven repair']);
     expect(f.create(s.suggestions.map((x) => x.id)).failed).toEqual([]);
   });
+  it('tells the model how long the line and the about may be, so they are not cut', () => {
+    expect(instructions('en')).toContain("today's answer to the question, at most 160 characters");
+    expect(instructions('en')).toContain('what does not, at most 160 characters');
+  });
+
   it('asks for no split, which the app never does', async () => {
     seed();
     answer({ proposals: [] });
