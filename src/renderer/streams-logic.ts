@@ -55,30 +55,38 @@ export function streamDate(day: string | null, now: Date = new Date()): string {
   return d.getFullYear() === now.getFullYear() ? shortDate(d.toISOString()) : formatDate(d);
 }
 
-/** The date a row shows: its last event, else the day it was opened. */
-export const rowDay = (s: StreamSummary): string | null => s.lastEvent ?? s.opened;
+const rowDay = (s: StreamSummary): string | null => s.lastEvent ?? s.opened;
+
+/** Under a row's title: "Last event 27 Dec", "Opened 27 Dec" for a stream with no event, nothing without a date. */
+export function rowDate(s: StreamSummary, now: Date = new Date()): string {
+  const date = streamDate(rowDay(s), now);
+  return date && t(s.lastEvent ? 'streams.row.lastEvent' : 'streams.row.opened', { date });
+}
 
 export const lineOf = (s: Pick<StreamSummary, 'line' | 'unreadable'>): string =>
   s.unreadable ? t('streams.oneUnreadable') : (s.line ?? t('streams.noLine'));
 
-/** A row's accessible name: title, "last event {full date}", line. */
+/** A row's accessible name: title, "last event {full date}" or "opened {full date}", line. */
 export function rowName(s: StreamSummary): string {
   const d = localDay(rowDay(s) ?? '');
-  return [s.title, d ? t('streams.lastEvent', { date: formatDateLong(d) }) : '', lineOf(s)].filter(Boolean).join(', ');
+  return [s.title, d ? t(s.lastEvent ? 'streams.lastEvent' : 'streams.opened', { date: formatDateLong(d) }) : '', lineOf(s)].filter(Boolean).join(', ');
 }
 
 const URGENCY = { high: 0, normal: 1, low: 2 } as const;
 
 /**
  * The waiting items of a stream that ask the CEO (a `{wait}` group heading asks nothing): urgent first, then by due date. An item
- * that names a slug the org does not know belongs to none; a merged slug reads as the one it was merged into.
+ * whose marker names a stream the org knows belongs to that one (a merged slug reads as the one it was merged into); any other
+ * belongs to the stream that lists its code (`listed`).
  */
-export function streamWaiting(entries: readonly WaitingEntry[], aliases: Readonly<Record<string, string>>, slug: string): WaitingItem[] {
+export function streamWaiting(entries: readonly WaitingEntry[], aliases: Readonly<Record<string, string>>, slug: string, listed: readonly string[] = []): WaitingItem[] {
   const due = (i: WaitingItem) => dueEnd(i.due)?.getTime() ?? Number.MAX_SAFE_INTEGER;
   const rank = (i: WaitingItem) => URGENCY[i.urgency ?? 'normal'];
+  const mine = (i: WaitingItem) => (i.stream && Object.prototype.hasOwnProperty.call(aliases, i.stream) ? aliases[i.stream] === slug : listed.includes(i.code));
+  const seen = new Set<string>();
   return entries
     .filter(isParsedWaiting)
-    .filter((i) => asksTheCeo(i) && !!i.stream && Object.prototype.hasOwnProperty.call(aliases, i.stream) && aliases[i.stream] === slug)
+    .filter((i) => asksTheCeo(i) && mine(i) && !seen.has(i.code) && !!seen.add(i.code))
     .sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
 }
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classify } from '../../src/main/hq/watch';
 import { readStream, readStreams } from '../../src/main/hq/streams';
 import { sinceParts } from '../../src/main/hq/parse';
+import { pageProblems, parseToTag } from '../../src/main/hq/stream-format';
 import { diary, index, openRow, page, tempHq, type Hq } from './hq';
 
 let h: Hq;
@@ -47,7 +48,8 @@ describe('the list', () => {
     h.put('company/threads/README.md', 'x\n');
     const r = readStreams(h.hq);
     expect(r.state).toBe('ready');
-    expect(r.open.map((s) => [s.slug, s.lastEvent])).toEqual([['supplier-renewal', '2026-03-05'], ['spring-menu', '2026-03-01'], ['old-oven', '2026-02-20']]);
+    expect(r.open.map((s) => [s.slug, s.lastEvent])).toEqual([['supplier-renewal', '2026-03-05'], ['spring-menu', null], ['old-oven', '2026-02-20']]);
+    expect(r.open[1].opened).toBe('2026-03-01');
     expect(r.open[0]).toEqual({ slug: 'supplier-renewal', title: 'Supplier renewal', line: 'Not yet; you asked for a second quote.', lineAsOf: '2026-03-04', opened: '2026-02-16', lastEvent: '2026-03-05' });
     expect(r).toMatchObject({ everOpened: true, topicCount: 1 });
   });
@@ -112,7 +114,7 @@ describe('one stream', () => {
     expect(r.ok && r.stream.events).toEqual([]);
     h.put('elsewhere.md', diary('Menu', '- 2026-03-05 done: Linked.'));
     fs.symlinkSync(path.join(h.hq, 'elsewhere.md'), path.join(h.hq, 'streams', 'menu', 'events.md'));
-    expect(readStreams(h.hq).open[0].lastEvent).toBe('2026-02-16');
+    expect(readStreams(h.hq).open[0]).toMatchObject({ lastEvent: null, opened: '2026-02-16' });
     stream('done-one', 'Done one', { status: 'closed', closed: '2026-03-01' });
     expect(readStream(h.hq, 'done-one')).toEqual({ ok: false, reason: 'gone' });
   });
@@ -127,5 +129,41 @@ describe('around the files', () => {
   it('"stream none" names no stream', () => {
     expect(sinceParts('; stream none').stream).toBeNull();
     expect(openRow('A', 'a')).toContain('(a/stream.md)');
+  });
+});
+
+describe('to tag', () => {
+  const tags = (slug: string, title: string, section: string, over: Record<string, string> = {}) => {
+    h.put(`streams/${slug}/stream.md`, `${page(title, over)}\n## To tag\n${section}`);
+    h.put(`streams/${slug}/events.md`, diary(title));
+  };
+  it('parses tolerantly: bad lines ignored, duplicates once, blank lines fine, ends at the next section', () => {
+    const text = `${page('Lumen')}\n## To tag\n\n- topic:flour\n\n- topic:flour\n- item:LUM-A1\nnonsense\n- item:\n- topic:No Good\n- item:LUM-D2  \n## Notes\n- item:LUM-A9\n`;
+    expect(parseToTag(text)).toEqual({ topics: ['flour'], items: ['LUM-A1', 'LUM-D2'] });
+    expect(parseToTag(text.replace(/\n/g, '\r\n'))).toEqual({ topics: ['flour'], items: ['LUM-A1', 'LUM-D2'] });
+    expect(pageProblems(text.split('## Notes')[0])).toEqual([]);
+  });
+  it('is accepted after Links and Refused only, and is no Refused line', () => {
+    const links = '\n## Links\n- [Other](../other/stream.md)\n';
+    const refused = '\n## Refused\n- 2026-03-01 split: no\n';
+    const tag = '\n## To tag\n\n- topic:flour\n';
+    expect(pageProblems(page('Lumen') + links + refused + tag)).toEqual([]);
+    expect(pageProblems(page('Lumen') + tag + refused)).toContain('the To tag section is not last');
+    expect(pageProblems(page('Lumen') + tag + links)).toContain('the To tag section is not last');
+    expect(pageProblems(page('Lumen') + tag + '\n## Notes\n')).toContain('the To tag section is not last');
+  });
+  it('gives each open stream what it and the streams merged into it list, an item to one only', () => {
+    h.put('streams/README.md', index([]));
+    tags('bread', 'Bread', '\n- item:LUM-A1\n- topic:flour\n- topic:missing\n- topic:oven\n');
+    tags('cakes', 'Cakes', '\n- item:LUM-A1\n- item:LUM-A2\n');
+    tags('old', 'Old', '\n- item:LUM-A3\n- topic:yeast\n', { status: 'closed', closed: '2026-03-04', merged_into: 'cakes' });
+    tags('shut', 'Shut', '\n- item:LUM-A4\n', { status: 'closed', closed: '2026-03-04' });
+    h.put('company/threads/flour.md', '---\ntitle: Flour\nstreams: [bread]\n---\n');
+    h.put('company/threads/oven.md', '---\ntitle: Oven\n---\n');
+    h.put('company/threads/yeast.md', '---\ntitle: Yeast\n---\n');
+    const open = Object.fromEntries(readStreams(h.hq).open.map((s) => [s.slug, s.items]));
+    expect(open).toEqual({ bread: ['LUM-A1'], cakes: ['LUM-A2', 'LUM-A3'] });
+    expect(readStream(h.hq, 'bread')).toMatchObject({ ok: true, stream: { items: ['LUM-A1'], topics: ['flour', 'oven'] } });
+    expect(readStream(h.hq, 'old')).toMatchObject({ ok: true, stream: { slug: 'cakes', items: ['LUM-A2', 'LUM-A3'], topics: ['yeast'] } });
   });
 });

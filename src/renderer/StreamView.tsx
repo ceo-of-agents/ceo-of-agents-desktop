@@ -79,7 +79,7 @@ export function StreamView({ orgId, slug, version, info, waiting, entries = NO_E
         <StreamBody
           orgId={orgId}
           stream={stream}
-          items={streamWaiting(waiting, info?.aliases ?? {}, slug)}
+          items={streamWaiting(waiting, info?.aliases ?? {}, slug, stream.items)}
           entries={entries}
           readOnly={!!info?.readOnly}
           shown={shown}

@@ -598,7 +598,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   h('startStreamFind', (orgId: OrgId, opts?: { retry?: boolean }) => (typeof orgId === 'string' ? d.orgs.startStreamFind(orgId, { retry: typeof opts === 'object' && opts !== null && opts.retry === true }) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('pauseStreamFind', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseStreamFind(orgId) : null));
   h('createStreams', (orgId: OrgId, ids: string[]) =>
-    typeof orgId === 'string' && Array.isArray(ids) && ids.length <= 500 && ids.every((x) => typeof x === 'string' && x.length <= 20) ? d.orgs.createStreams(orgId, ids) : { created: [], failed: [] });
+    typeof orgId === 'string' && Array.isArray(ids) && ids.length <= 500 && ids.every((x) => typeof x === 'string' && x.length <= 20) ? d.orgs.createStreams(orgId, ids) : { created: [], failed: [], existing: [] });
   h('dismissStreamFind', (orgId: OrgId) => {
     if (typeof orgId === 'string') d.orgs.dismissStreamFind(orgId);
   });

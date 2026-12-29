@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SidePanel } from '../../src/renderer/SidePanel';
 import { StreamsSection, type StreamsSectionProps } from '../../src/renderer/StreamsSection';
-import { bannerOf, sectionBody, streamDate, streamWaiting, rowName } from '../../src/renderer/streams-logic';
+import { bannerOf, sectionBody, streamDate, streamWaiting, rowName, rowDate } from '../../src/renderer/streams-logic';
 import { EMPTY_STREAM_FIND, type StreamFind, type StreamsInfo } from '../../src/shared/streams';
 import { heldOf } from './held';
 import { infoOf, stream, streams, waitingItem } from './streams-sample';
@@ -41,6 +41,14 @@ describe('what the section shows', () => {
     expect(rowName(stream('a', 'Second shop', '2026-12-22'))).toBe('Second shop, last event 22 December 2026, Where Second shop stands.');
     expect(rowName(stream('a', 'New oven', '2026-12-22', { line: null }))).toContain('No summary yet');
     expect(rowName(stream('a', 'Old', '2026-12-22', { unreadable: true }))).toContain('This stream could not be read.');
+    expect(rowDate(stream('a', 'Second shop', '2026-12-27'), now)).toBe('Last event 27 Dec');
+    expect(rowDate(stream('a', 'Second shop', '2025-12-27'), now)).toBe('Last event 27 Dec 2025');
+    const quiet = stream('a', 'New oven', '2026-12-27', { lastEvent: null, opened: '2026-12-22' });
+    expect(rowDate(quiet, now)).toBe('Opened 22 Dec');
+    expect(rowName(quiet)).toBe('New oven, opened 22 December 2026, Where New oven stands.');
+    const undated = { ...quiet, opened: null };
+    expect(rowDate(undated, now)).toBe('');
+    expect(rowName(undated)).toBe('New oven, Where New oven stands.');
   });
   it('lists the items of a stream that ask: urgent first, then by due date; an unknown slug means none', () => {
     const items = [
@@ -54,6 +62,17 @@ describe('what the section shows', () => {
     expect(streamWaiting(items, { x: 'x', old: 'x' }, 'x').map((i) => i.code)).toEqual(['A2', 'A1', 'A3']);
     expect(streamWaiting(items, {}, 'x')).toEqual([]);
   });
+  it('shows a listed item unless its marker names another known stream, once', () => {
+    const items = [
+      waitingItem('A1'),
+      waitingItem('A2', { stream: 'unknown' }),
+      waitingItem('A3', { stream: 'y' }),
+      waitingItem('A4', { stream: 'x' }),
+      waitingItem('A5', { stream: 'old' }),
+    ];
+    const codes = streamWaiting(items, { x: 'x', y: 'y', old: 'x' }, 'x', ['A1', 'A2', 'A3', 'A4', 'A9']).map((i) => i.code);
+    expect(codes).toEqual(['A1', 'A2', 'A4', 'A5']);
+  });
 });
 
 let host: HTMLDivElement;
@@ -63,7 +82,7 @@ const api = {
   pauseStreamFind: vi.fn(async () => null),
   startStreamFind: vi.fn(async (..._a: unknown[]) => ({ ok: true, find: EMPTY_STREAM_FIND })),
   estimateStreamFind: vi.fn(async () => ({ ok: true, estimate: { topics: 1, calls: 1, inputTokens: 1200, outputTokens: 300, model: 'sonnet' } })),
-  createStreams: vi.fn(async (_org: string, ids: string[]) => ({ created: ids, failed: [] as string[] })),
+  createStreams: vi.fn(async (_org: string, ids: string[]) => ({ created: ids, failed: [] as string[], existing: [] as string[] })),
 };
 const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 beforeEach(() => {
@@ -261,7 +280,7 @@ describe('choosing the streams', () => {
     await click(boxes()[0]);
     await click(boxes()[2]);
     expect(primary().textContent).toBe('Create 2 streams');
-    api.createStreams.mockImplementationOnce(async () => ({ created: ['s2', 's1'], failed: [] }));
+    api.createStreams.mockImplementationOnce(async () => ({ created: ['s2', 's1'], failed: [], existing: [] }));
     await act(async () => { primary().click(); primary().click(); });
     expect(api.createStreams).toHaveBeenCalledTimes(1);
     expect(api.createStreams).toHaveBeenCalledWith('o1', ['g0', 'g2']);
@@ -276,10 +295,107 @@ describe('choosing the streams', () => {
     await open(ready(3));
     await click(boxes()[0]);
     await click(boxes()[1]);
-    api.createStreams.mockImplementationOnce(async () => ({ created: ['s1'], failed: ['g1'] }));
+    api.createStreams.mockImplementationOnce(async () => ({ created: ['s1'], failed: ['g1'], existing: [] }));
     await click(primary());
     expect($('.ds-dialog')!.textContent).toContain('1 stream could not be created. Try again.');
     expect(boxes().filter((b) => b.checked)).toHaveLength(1);
     expect(boxes()).toHaveLength(2);
+  });
+});
+
+describe('suggestions whose stream is there by now', () => {
+  const choose = async (info: StreamsInfo, extra: Partial<StreamsSectionProps> = {}) => {
+    render(info, extra);
+    button('Choose').focus();
+    await click(button('Choose'));
+  };
+  const said = () => document.querySelector('.sr-only[role="status"]')!.textContent;
+
+  it('reads again before the dialog opens, and does not open it when nothing is ready', async () => {
+    const onRefresh = vi.fn(async () => { render(fresh({ everOpened: true }), { onRefresh }); });
+    await choose(ready(2), { onRefresh });
+    await wait();
+    expect(onRefresh).toHaveBeenCalled();
+    expect($('.ds-dialog')).toBeNull();
+    expect($('[data-banner]')).toBeNull();
+    expect(document.activeElement).toBe($('.streams .ds-section-head__toggle'));
+  });
+  it('announces only what was really made', async () => {
+    await choose(ready(3));
+    await click(boxes()[0]);
+    await click(boxes()[1]);
+    api.createStreams.mockImplementationOnce(async () => ({ created: ['s1'], failed: [], existing: ['g1'] }));
+    await click(primary());
+    expect(said()).toBe('1 stream created');
+  });
+  it('stays with the remaining ones, nothing ticked, when nothing was made', async () => {
+    await choose(ready(3));
+    await click(boxes()[0]);
+    api.createStreams.mockImplementationOnce(async () => ({ created: [], failed: [], existing: ['g0'] }));
+    primary().focus();
+    await click(primary());
+    await wait();
+    expect(boxes()).toHaveLength(2);
+    expect(boxes().some((b) => b.checked)).toBe(false);
+    expect($('.ds-dialog')!.textContent).not.toContain('could not be created');
+    expect(said()).not.toContain('created');
+    expect(document.activeElement).toBe(boxes()[0]);
+  });
+  it('closes when none remain', async () => {
+    await choose(ready(1));
+    await click(boxes()[0]);
+    api.createStreams.mockImplementationOnce(async () => ({ created: [], failed: [], existing: ['g0'] }));
+    await click(primary());
+    render(fresh({ everOpened: true }));
+    await wait();
+    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    expect($('.ds-dialog')).toBeNull();
+    expect(said()).not.toContain('created');
+    expect(document.activeElement).toBe($('.streams .ds-section-head__toggle'));
+  });
+  it('moves the focus to the header when the banner goes while it holds it', async () => {
+    render(ready(1));
+    button('Choose').focus();
+    render(fresh({ everOpened: true }));
+    expect(document.activeElement).toBe($('.streams .ds-section-head__toggle'));
+  });
+});
+
+describe('the banner and its dialogs with the keyboard', () => {
+  const escape = () => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  const gone = () => act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+  it.each([
+    ['Find my streams', fresh()],
+    ['Choose', ready(2)],
+  ])('Escape closes only the dialog of %s and returns to its button', async (name, info) => {
+    const escaped = vi.fn();
+    window.addEventListener('keydown', escaped);
+    render(info);
+    button(name).focus();
+    await click(button(name));
+    await wait();
+    expect($('.ds-dialog')).not.toBeNull();
+    await escape();
+    await gone();
+    window.removeEventListener('keydown', escaped);
+    expect($('.ds-dialog')).toBeNull();
+    expect(escaped).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button(name));
+  });
+  it('puts the focus on the header after Start', async () => {
+    render(fresh(), { onRefresh: async () => { render(fresh({ find: find({ status: 'running', total: 2 }) })); } });
+    button('Find my streams').focus();
+    await click(button('Find my streams'));
+    await wait();
+    await click(button('Start'));
+    await gone();
+    expect(document.activeElement).toBe($('.streams .ds-section-head__toggle'));
+  });
+  it('keeps the focus on the banner through Try again', async () => {
+    render(fresh({ find: find({ status: 'failed', done: 1, total: 4, error: 'timeout' }) }));
+    button('Continue').focus();
+    await click(button('Continue'));
+    render(fresh({ find: find({ status: 'running', done: 1, total: 4 }) }));
+    expect(document.activeElement).toBe(button('Pause'));
   });
 });

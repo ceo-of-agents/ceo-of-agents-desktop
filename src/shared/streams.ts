@@ -11,9 +11,11 @@ export const STREAM_EVENT_KINDS = ['decision', 'done', 'delivery', 'result', 'po
 export type StreamEventKind = (typeof STREAM_EVENT_KINDS)[number];
 export interface StreamEvent { date: string; kind: StreamEventKind; text: string }
 
-/** An open stream as the panel lists it. */
-export interface StreamSummary { slug: string; title: string; line: string | null; lineAsOf: string | null; opened: string | null; lastEvent: string | null; unreadable?: true }
-/** Events newest first; `topics` are topic card slugs. */
+/** An open stream as the panel lists it. `lastEvent` is the day of its newest event, null when it has none (the panel then says when it was `opened`). */
+export interface StreamSummary { slug: string; title: string; line: string | null; lineAsOf: string | null; opened: string | null; lastEvent: string | null; unreadable?: true;
+  /** Item codes its page (or a page merged into it) lists under `## To tag`. */
+  items?: string[] }
+/** Events newest first; `topics` are topic card slugs, tagged on the card or listed by the page. */
 export interface StreamDetail extends StreamSummary { events: StreamEvent[]; topics: string[] }
 
 export type StreamFindStatus = 'none' | 'running' | 'paused' | 'failed' | 'ready' | 'nothing';
@@ -25,7 +27,7 @@ export const EMPTY_STREAM_FIND: StreamFind = { status: 'none', done: 0, total: 0
 export interface StreamsInfo {
   /** `hidden`: the org has no `streams/README.md`. */
   state: 'hidden' | 'unreadable' | 'ready';
-  /** Newest last event first. */
+  /** Newest last event first, a stream with none by the day it was opened. */
   open: StreamSummary[];
   /** A stream exists, open or closed. */
   everOpened: boolean;
@@ -51,5 +53,5 @@ export type StreamFindEstimateResult = { ok: true; estimate: StreamFindEstimate 
 export type StreamFindResult = { ok: true; find: StreamFind } | { ok: false; reason: StreamFindFailure };
 export type StreamDetailResult = { ok: true; stream: StreamDetail } | { ok: false; reason: 'gone' | 'unreadable' };
 export type StreamCloseResult = { ok: true } | { ok: false; reason: 'gone' | 'closedOrg' | 'changed' | 'failed' };
-/** `created`: new slugs; `failed`: suggestion ids. */
-export interface StreamCreateResult { created: string[]; failed: string[] }
+/** `created`: new slugs; `failed` and `existing` (the stream was there already): suggestion ids. */
+export interface StreamCreateResult { created: string[]; failed: string[]; existing: string[] }

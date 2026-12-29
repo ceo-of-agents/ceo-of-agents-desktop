@@ -6,7 +6,7 @@ import { api } from './api';
 import { backfillReason } from './ChapterBackfill';
 import { useHeldOrder } from './held-order';
 import { ChooseStreamsDialog, FindStreamsDialog } from './StreamsDialogs';
-import { lineOf, refusedText, rowDay, rowName, searchProgress, sectionBody, streamDate, visibleRows, type BannerKind } from './streams-logic';
+import { lineOf, refusedText, rowDate, rowName, searchProgress, sectionBody, visibleRows, type BannerKind } from './streams-logic';
 
 export interface StreamsSectionProps {
   orgId: string;
@@ -37,9 +37,21 @@ interface BannerProps {
   onPause(): void;
   onContinue(): void;
   onChoose(): void;
+  /** The banner went while it held the focus. */
+  onGone(): void;
 }
 
-function Banner({ kind, info, cosName, problem, onFind, onDismiss, onPause, onContinue, onChoose }: BannerProps) {
+function Banner({ kind, info, cosName, problem, onFind, onDismiss, onPause, onContinue, onChoose, onGone }: BannerProps) {
+  const card = useRef<HTMLElement>(null);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  useLayoutEffect(() => {
+    const node = card.current;
+    // Run before the card leaves the page, so the focus it holds can still be seen.
+    return () => {
+      if (node?.contains(document.activeElement)) gone.current();
+    };
+  }, []);
   const { find } = info;
   const progress = searchProgress(find);
   const main = (label: string, run: () => void) => <Button size="sm" variant="quiet" onClick={run}>{label}</Button>;
@@ -73,7 +85,7 @@ function Banner({ kind, info, cosName, problem, onFind, onDismiss, onPause, onCo
       break;
   }
   return (
-    <Card compact actions={actions} data-banner={kind}>
+    <Card ref={card} compact actions={actions} data-banner={kind}>
       {text}
       {problem ? <> {problem}</> : null}
     </Card>
@@ -86,6 +98,8 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
   const [showAll, setShowAll] = useState(false);
   const [finding, setFinding] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  // The org whose list was asked for and read again: the dialog opens if it is still ready.
+  const [asked, setAsked] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
   const [said, setSaid] = useState('');
   const [created, setCreated] = useState<string[] | null>(null);
@@ -117,6 +131,12 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
     const sixth = rows[STREAMS_SHOWN];
     if (sixth) streamRow(sixth.slug)?.focus();
   }, [showAll, rows]);
+
+  useEffect(() => {
+    if (!asked) return;
+    setAsked(null);
+    if (asked === orgId && banner === 'ready') setChoosing(true);
+  }, [asked, orgId, banner]);
 
   // The first of the new rows takes the focus once the list has it and the dialog is gone.
   const slugs = rows.map(keyOf).join(' ');
@@ -164,6 +184,13 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
       else await onRefresh();
     });
 
+  // Read again first: a suggestion whose stream is there by now is not offered.
+  const choose = () =>
+    once(async () => {
+      await onRefresh();
+      setAsked(orgId);
+    });
+
   const count = body.kind === 'content' && !banner ? rows.length : undefined;
   return (
     <>
@@ -182,7 +209,7 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
           )}
           {body.kind === 'unreadable' && <EmptyState title={t('streams.unreadable')} actionLabel={t('streams.tryAgain')} onAction={() => void onRefresh()} />}
           {banner && info && (
-            <Banner kind={banner} info={info} cosName={cosName} problem={problem} onFind={() => setFinding(true)} onDismiss={dismiss} onPause={pause} onContinue={resume} onChoose={() => setChoosing(true)} />
+            <Banner kind={banner} info={info} cosName={cosName} problem={problem} onFind={() => setFinding(true)} onDismiss={dismiss} onPause={pause} onContinue={resume} onChoose={choose} onGone={() => head()?.focus()} />
           )}
           {shown.length > 0 && (
             <ul className="ds-timeline-topics streams__rows" ref={listRef}>
@@ -191,7 +218,7 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
                   key={s.slug}
                   data-stream-row={s.slug}
                   title={s.title}
-                  dateRange={streamDate(rowDay(s))}
+                  dateRange={rowDate(s)}
                   summary={lineOf(s)}
                   here={s.slug === openSlug}
                   aria-label={rowName(s)}

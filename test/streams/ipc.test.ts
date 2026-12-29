@@ -27,7 +27,7 @@ describe('stream calls', () => {
       expect(await call('getStream', 'o', slug)).toEqual({ ok: false, reason: 'gone' });
       expect(await call('closeStream', 'o', slug)).toEqual({ ok: false, reason: 'gone' });
     }
-    for (const ids of ['s1', [1], Array(501).fill('s1')]) expect(await call('createStreams', 'o', ids)).toEqual({ created: [], failed: [] });
+    for (const ids of ['s1', [1], Array(501).fill('s1')]) expect(await call('createStreams', 'o', ids)).toEqual({ created: [], failed: [], existing: [] });
     expect(orgs.getStream).not.toHaveBeenCalled();
     expect(orgs.closeStream).not.toHaveBeenCalled();
     expect(orgs.createStreams).not.toHaveBeenCalled();

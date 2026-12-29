@@ -155,6 +155,39 @@ describe('the stream view', () => {
   });
 });
 
+describe('the banner under an open view', () => {
+  const offering = () => {
+    infos.o1 = { ...infos.o1, everOpened: false, topicCount: 8 };
+  };
+  const reread = () => emit({ type: 'streams', orgId: 'o1' } as AppEvent);
+  it('Escape on a banner button closes the view and focuses the row', async () => {
+    await start();
+    offering();
+    await reread();
+    await openFlour();
+    button('Find my streams').focus();
+    await key('Escape');
+    await settle();
+    expect(view()).toBeNull();
+    expect(document.activeElement).toBe(row('flour'));
+  });
+  it('Escape in the dialog closes the dialog only', async () => {
+    await start();
+    offering();
+    await reread();
+    await openFlour();
+    button('Find my streams').focus();
+    await click(button('Find my streams'));
+    await settle();
+    expect(q('.ds-dialog')).not.toBeNull();
+    await key('Escape');
+    await act(async () => { await new Promise((r) => setTimeout(r, 600)); });
+    expect(q('.ds-dialog')).toBeNull();
+    expect(view()).not.toBeNull();
+    expect(document.activeElement).toBe(button('Find my streams'));
+  });
+});
+
 describe('closing a stream', () => {
   it('hides the row, focuses the composer and writes only when the undo time ends, once', async () => {
     await start();

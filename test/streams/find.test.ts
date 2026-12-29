@@ -77,10 +77,18 @@ describe('facts and estimate', () => {
     seed();
     h.put('company/threads/filed.md', '---\ntitle: Filed\nstreams: [menu]\n---\n');
     h.put('company/threads/broken.md', 'no frontmatter\n');
-    const facts = readFacts(h.hq, [{ slug: 'menu' }] as never);
+    const facts = readFacts(h.hq, [{ slug: 'menu', toTag: { topics: [], items: [] } }] as never);
     expect(facts.map((f) => f.id)).toEqual(['topic:oven', 'decision:0006', 'decision:0005', 'decision:0004', 'decision:0003', 'item:ACME-A1', 'decision:0002', 'decision:0001']);
     expect(facts[0].line).toBe('topic:oven | 2026-03-07 | Oven: You are waiting for a part.');
     expect(facts[5].line).toBe('item:ACME-A1 | 2026-03-02 | Call the repairer');
+  });
+  it('leaves out an open item an existing stream lists to be tagged, or its marker names', () => {
+    seed();
+    h.put('company/todo.md', '## Open\n\n- ACME-T1 [normal]: **Order parts** (since 2026-03-03; stream menu)\n- ACME-T2 [normal]: **Print menus** (since 2026-03-03; stream nowhere)\n');
+    const items = (listed: string[]) =>
+      readFacts(h.hq, [{ slug: 'menu', toTag: { topics: [], items: listed } }] as never).map((f) => f.id).filter((id) => id.startsWith('item:'));
+    expect(items([])).toEqual(['item:ACME-T2', 'item:ACME-A1']);
+    expect(items(['ACME-A1'])).toEqual(['item:ACME-T2']);
   });
   it('estimates with no call; nothing is called before start', () => {
     seed();
@@ -156,7 +164,7 @@ describe('the search', () => {
     const f = make();
     expect(await finished(f)).toMatchObject({ status: 'failed', error: 'badOutput', done: 0 });
     expect(await finished(f)).toMatchObject({ status: 'ready', incomplete: false });
-    expect(f.create(['s1'])).toEqual({ created: ['stream-1'], failed: [] });
+    expect(f.create(['s1'])).toEqual({ created: ['stream-1'], failed: [], existing: [] });
   });
   it('leaves out what the write would refuse, so nothing offered fails when ticked', async () => {
     seed();
@@ -230,7 +238,7 @@ describe('create and dismiss', () => {
     const f = await ready();
     const before = h.get('company/state.md');
     const card = h.get('company/threads/oven.md');
-    expect(f.create(['s1'])).toEqual({ created: ['oven-repair'], failed: [] });
+    expect(f.create(['s1'])).toEqual({ created: ['oven-repair'], failed: [], existing: [] });
     const events = h.get('streams/oven-repair/events.md');
     expect(events.match(/^- /gm)).toHaveLength(5);
     expect(events).toContain('- 2026-03-01 decision: You chose to repair the oven. (see decisions/0001-oven-1.md)');
@@ -241,12 +249,15 @@ describe('create and dismiss', () => {
     expect(f.status()).toMatchObject({ status: 'none', suggestions: [] });
   });
   it('keeps a failed one, and does not file a decision twice', async () => {
-    const f = await ready();
-    fs.mkdirSync(path.join(h.hq, 'streams', 'oven-repair'));
-    expect(f.create(['s1', 's2', 'zz'])).toEqual({ created: ['spring-menu'], failed: ['zz', 's1'] });
+    seed();
+    answer({ proposals: [OVEN, MENU] });
+    let broken = true;
+    const f = make({ writeHooks: { rename: (from, to) => { if (broken && fs.readFileSync(from, 'utf8').includes('oven-repair/')) { throw new Error('disk'); } fs.renameSync(from, to); } } });
+    await finished(f);
+    expect(f.create(['s1', 's2', 'zz'])).toEqual({ created: ['spring-menu'], failed: ['zz', 's1'], existing: [] });
     expect(f.status()).toMatchObject({ status: 'ready', suggestions: [{ id: 's1' }] });
-    fs.rmdirSync(path.join(h.hq, 'streams', 'oven-repair'));
-    expect(f.create(['s1'])).toEqual({ created: ['oven-repair'], failed: [] });
+    broken = false;
+    expect(f.create(['s1'])).toEqual({ created: ['oven-repair'], failed: [], existing: [] });
     expect(h.get('streams/oven-repair/events.md').match(/^- /gm)).toHaveLength(1);
   });
   it('skips a record with no day, a future day or gone, and one already in a diary', async () => {
@@ -262,7 +273,7 @@ describe('create and dismiss', () => {
   it('creates nothing in a closed org', async () => {
     const f = await ready();
     closed = true;
-    expect(f.create(['s1', 's2'])).toEqual({ created: [], failed: ['s1', 's2'] });
+    expect(f.create(['s1', 's2'])).toEqual({ created: [], failed: ['s1', 's2'], existing: [] });
     expect(h.has('streams/oven-repair')).toBe(false);
   });
   it('dismiss drops everything and is kept by the settings across a restart', async () => {
@@ -278,5 +289,81 @@ describe('create and dismiss', () => {
     settings().dismissStreamsIntro('a');
     expect(settings().streamsIntroDismissed('a')).toBe(true);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ tips: false, streamsIntroDismissed: true });
+  });
+});
+
+describe('to tag', () => {
+  const card = (slug: string, extra = '') => h.put(`company/threads/${slug}.md`, `---\ntitle: ${slug}\nupdated: 2026-03-07\n${extra}---\n`);
+  const tagged = (slug: string) => h.get(`streams/${slug}/stream.md`).split('## To tag\n')[1];
+  const item = (code: string, marker = '') => `- ${code} [normal] {do}: **${code}**: now (due 2026-03-20) (since 2026-03-02${marker})`;
+  const items = (...lines: string[]) => h.put('company/state.md', `## Waiting on the CEO\n\n${lines.join('\n')}\n`);
+  const TOPICS = ['topic:oven'];
+  const searched = async (...list: unknown[]): Promise<StreamFinder> => {
+    answer({ proposals: list });
+    const f = make();
+    await finished(f);
+    return f;
+  };
+
+  it('lists the topics and open items of the proposal, topics first, and writes no card or item', async () => {
+    seed();
+    const f = await searched(OVEN);
+    const state = h.get('company/state.md');
+    expect(f.create(['s1']).created).toEqual(['oven-repair']);
+    expect(h.get('streams/oven-repair/stream.md')).toMatch(/\n# Oven repair\n\n## To tag\n\n- topic:oven\n- item:ACME-A1\n$/);
+    expect(h.get('company/state.md')).toBe(state);
+    expect(h.get('company/threads/oven.md')).not.toContain('streams');
+  });
+  it('reads the hq again: a card or an item that is gone is left out, and with none there is no section', async () => {
+    seed();
+    const f = await searched(OVEN);
+    fs.rmSync(path.join(h.hq, 'company/threads/oven.md'));
+    items(item('ACME-A2'));
+    expect(f.create(['s1']).created).toEqual(['oven-repair']);
+    expect(h.get('streams/oven-repair/stream.md')).not.toContain('To tag');
+  });
+  it('gives an item one stream at most, a topic as many as name it', async () => {
+    seed();
+    card('menu');
+    items(item('ACME-A1'), item('ACME-A2', '; stream other'), item('ACME-A3'), item('ACME-A4', '; stream gone'));
+    h.put('streams/other/stream.md', `${page('Other')}\n## To tag\n\n- item:ACME-A3\n`);
+    h.put('streams/other/events.md', diary('Other'));
+    const facts = [...IDS.slice(0, 5), ...TOPICS, 'item:ACME-A1', 'item:ACME-A2', 'item:ACME-A3', 'item:ACME-A4'];
+    const f = await searched(proposal('Oven repair', facts), proposal('Spring menu', [...IDS.slice(1), ...TOPICS, 'item:ACME-A1', 'topic:menu']));
+    expect(f.create(['s2', 's1']).created).toEqual(['oven-repair', 'spring-menu']);
+    expect(tagged('oven-repair')).toBe('\n- topic:oven\n- item:ACME-A1\n- item:ACME-A4\n');
+    expect(tagged('spring-menu')).toBe('\n- topic:oven\n- topic:menu\n');
+  });
+});
+
+describe('a suggestion whose stream is there by now', () => {
+  const two = async (): Promise<StreamFinder> => {
+    seed();
+    answer({ proposals: [OVEN, MENU] });
+    const f = make();
+    await finished(f);
+    return f;
+  };
+  it('is not offered: a folder in any case, or an index line', async () => {
+    const f = await two();
+    fs.mkdirSync(path.join(h.hq, 'streams', 'Oven-Repair'));
+    expect(f.status().suggestions.map((s) => s.title)).toEqual(['Spring menu']);
+    h.put('streams/README.md', index([], ['- [Spring menu](spring-menu/stream.md)']));
+    const written = h.get('streams/README.md');
+    emitted = 0;
+    expect(f.status()).toMatchObject({ status: 'none', suggestions: [] });
+    expect(emitted).toBe(0);
+    expect(readStreamsStore(streamsFile(data, 'ACME')).status).toBe('none');
+    expect(h.get('streams/README.md')).toBe(written);
+    // An open list may still ask for them.
+    expect(f.create(['s1', 's2'])).toEqual({ created: [], failed: [], existing: ['s1', 's2'] });
+  });
+  it('is not a failure on create: the unticked stay when nothing was made', async () => {
+    const f = await two();
+    fs.mkdirSync(path.join(h.hq, 'streams', 'oven-repair'));
+    expect(f.create(['s1'])).toEqual({ created: [], failed: [], existing: ['s1'] });
+    expect(f.status()).toMatchObject({ status: 'ready', suggestions: [{ id: 's2' }] });
+    expect(f.create(['s1', 's2'])).toEqual({ created: ['spring-menu'], failed: [], existing: ['s1'] });
+    expect(f.status().status).toBe('none');
   });
 });

@@ -2,14 +2,15 @@
 // part (see `chapters/run.ts`), and suggests the streams worth following. Resumable (the facts are fixed at the start; the subjects found and the parts
 // done are saved together after each call), pausable, never started by itself: only `start`, which the UI calls after the user saw `estimate`.
 // The only writes to the hq are the streams the user ticks (`create`): no card, item, record or other stream is touched.
+import fs from 'node:fs';
 import type { Spawner } from '../system/exec';
 import { isStreamSlug, type StreamFind, type StreamFindEstimateResult, type StreamFindResult, type StreamCreateResult } from '../../shared/streams';
 import { abortCall, runBackfillCall, type CallHandle } from '../chapters/run';
 import { createStream, type NewStream, type WriteHooks } from '../hq/stream-write';
-import { EVENT_LINE_MAX, EVENT_TEXT_MAX, indexEntries, realDay, referencePath, shorten, stripCodes } from '../hq/stream-format';
-import { INDEX_CAP, readStreamRecords, readTopicCards, streamsState, type StreamRecord } from '../hq/streams';
-import { readHqText } from '../skills/safe-fs';
-import { estimateTokens, instructions, listHead, listParts, partText, readDecisionFiles, readFacts, type DecisionFile } from './facts';
+import { EVENT_LINE_MAX, EVENT_TEXT_MAX, realDay, referencePath, shorten, splitIndex, stripCodes } from '../hq/stream-format';
+import { INDEX_CAP, readStreamRecords, readTopicCards, streamsState } from '../hq/streams';
+import { readHqText, resolveHqPath } from '../skills/safe-fs';
+import { estimateTokens, instructions, listHead, listParts, partText, readDecisionFiles, readFacts, readOpenItems, type DecisionFile } from './facts';
 import { emptyStreamsStore, readStreamsStore, writeStreamsStore, type StreamsStore } from './store';
 import { factDates, makeSuggestions, mergeFound, salvage, type Proposal, type Suggestion } from './suggest';
 
@@ -46,6 +47,10 @@ export interface StreamFinderDeps {
 export class StreamFinder {
   private store: StreamsStore;
   private running: { handle: CallHandle; done: Promise<void> } | null = null;
+  /** Suggestion ids dropped because their stream was there already: an open list may still ask for them. */
+  private gone = new Set<string>();
+  /** A `create` of this list has made a stream. */
+  private made = false;
 
   constructor(private readonly d: StreamFinderDeps) {
     this.store = readStreamsStore(d.file);
@@ -57,13 +62,25 @@ export class StreamFinder {
   }
 
   status(): StreamFind {
-    const s = this.store;
+    let s = this.store;
+    let offered = s.suggestions;
+    // A suggestion whose stream is there by now (opened in the chat, say) is never offered.
+    if (s.status === 'ready') {
+      const taken = this.takenSlugs();
+      offered = offered.filter((x) => !taken.has(x.slug));
+      if (offered.length === 0) {
+        s.suggestions.forEach((x) => this.gone.add(x.id));
+        // Only the app's own file, with no event: whoever reads this gets the result.
+        s = this.store = emptyStreamsStore();
+        writeStreamsStore(this.d.file, s);
+      }
+    }
     return {
       status: s.status,
       done: s.done,
       total: s.total,
       error: s.error,
-      suggestions: s.suggestions.map((x) => ({ id: x.id, title: x.title, line: x.line, facts: x.facts.length })),
+      suggestions: offered.map((x) => ({ id: x.id, title: x.title, line: x.line, facts: x.facts.length })),
       incomplete: s.incomplete,
     };
   }
@@ -122,6 +139,8 @@ export class StreamFinder {
         : { ...emptyStreamsStore(), snapshot: this.snapshot() };
     const parts = base.snapshot!.parts;
     this.store = base;
+    this.gone.clear();
+    this.made = false;
     // Nothing to read: no call.
     if (parts.every((p) => p.length === 0)) {
       this.save({ status: 'nothing', done: 0, total: 0, error: null, snapshot: null, model: null });
@@ -176,15 +195,27 @@ export class StreamFinder {
     if (!handle.aborted && this.store.status === 'running') this.finish(this.store.found, this.store.cut, { part: parts.length - 1, found: this.store.found });
   }
 
-  /** Slugs a new stream may not take: the folders, and what the index lists. */
-  private takenSlugs(streams: readonly StreamRecord[]): Set<string> {
+  /** Slugs a new stream may not take, in lower case: any entry of `streams/`, and what the index lists as open or closed. */
+  private takenSlugs(): Set<string> {
+    const out = new Set<string>();
+    try {
+      const root = resolveHqPath(this.d.hqPath, ['streams'], false);
+      if (root?.exists) for (const name of fs.readdirSync(root.abs)) out.add(name.toLowerCase());
+    } catch {
+      // no folder to look into
+    }
     const index = readHqText(this.d.hqPath, ['streams', 'README.md'], INDEX_CAP);
-    return new Set([...streams.map((s) => s.slug), ...(index.kind === 'ok' ? indexEntries(index.text).keys() : [])]);
+    const sections = index.kind === 'ok' ? splitIndex(index.text).sections : new Map<string, string[]>();
+    for (const line of [...(sections.get('Open') ?? []), ...(sections.get('Closed') ?? [])]) {
+      const m = /^- \[.+?\]\(([^/()]+)\/stream\.md\)/.exec(line);
+      if (m) out.add(m[1].toLowerCase());
+    }
+    return out;
   }
 
   private finish(found: Proposal[], cut: StreamsStore['cut'], last: NonNullable<StreamsStore['cut']>): void {
     const total = this.store.snapshot!.parts.length;
-    const made = makeSuggestions(found, factDates(this.store.snapshot!.parts), this.takenSlugs(readStreamRecords(this.d.hqPath)), this.d.today());
+    const made = makeSuggestions(found, factDates(this.store.snapshot!.parts), this.takenSlugs(), this.d.today());
     const incomplete = cut !== null || made.dropped;
     // A subject left out for its values: a retry reads the last part again.
     const at = cut ?? (made.dropped ? last : null);
@@ -223,20 +254,30 @@ export class StreamFinder {
   dismiss(): void {
     if (this.running) abortCall(this.running.handle);
     this.d.dismissed();
+    this.gone.clear();
+    this.made = false;
     this.save(emptyStreamsStore());
   }
 
   /** Creates the streams of the ticked suggestions, most facts first. */
   create(ids: readonly string[]): StreamCreateResult {
     const wanted = new Set(ids);
-    const out: StreamCreateResult = { created: [], failed: [] };
+    const out: StreamCreateResult = { created: [], failed: [], existing: [] };
     if (wanted.size === 0) return out;
-    if (this.store.status !== 'ready' || this.refusal()) return { created: [], failed: [...wanted] };
-    const known = new Set(this.store.suggestions.map((s) => s.id));
-    out.failed.push(...[...wanted].filter((id) => !known.has(id)));
+    if (this.refusal()) return { ...out, failed: [...wanted] };
+    const known = new Set(this.store.status === 'ready' ? this.store.suggestions.map((s) => s.id) : []);
+    for (const id of wanted) if (!known.has(id)) (this.gone.has(id) ? out.existing : out.failed).push(id);
+    if (this.store.status !== 'ready') return out;
     const records = new Map(readDecisionFiles(this.d.hqPath).map((r) => [r.number, r] as const));
+    const streams = readStreamRecords(this.d.hqPath);
     // Records some diary already points to: a decision is in one stream only.
-    const filed = new Set(readStreamRecords(this.d.hqPath).flatMap((s) => s.events.flatMap((e) => (e.ref ? [referencePath(e.ref)] : []))));
+    const filed = new Set(streams.flatMap((s) => s.events.flatMap((e) => (e.ref ? [referencePath(e.ref)] : []))));
+    // What can be listed to be tagged, as the hq is now. An item belongs to one stream at most.
+    const cards = new Set(readTopicCards(this.d.hqPath).map((c) => c.slug));
+    const slugs = new Set(streams.map((s) => s.slug));
+    const items = new Set(readOpenItems(this.d.hqPath).filter((i) => !i.stream || !slugs.has(i.stream)).map((i) => i.code));
+    for (const s of streams) if (s.status === 'open') s.toTag.items.forEach((code) => items.delete(code));
+    const taken = this.takenSlugs();
     const today = this.d.today();
     const left: Suggestion[] = [];
     for (const s of this.store.suggestions) {
@@ -244,26 +285,38 @@ export class StreamFinder {
         left.push(s);
         continue;
       }
+      if (taken.has(s.slug)) {
+        out.existing.push(s.id);
+        continue;
+      }
       const events: NewStream['events'] = [];
       const used: string[] = [];
+      const toTag: string[] = [];
       for (const id of s.facts) {
-        const record = id.startsWith('decision:') ? records.get(id.slice('decision:'.length)) : undefined;
+        const [kind, key] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+        if ((kind === 'topic' && cards.has(key)) || (kind === 'item' && items.has(key))) toTag.push(id);
+        const record = kind === 'decision' ? records.get(key) : undefined;
         const event = record && !filed.has(`decisions/${record.file}`) ? decisionEvent(record, today) : null;
         if (!event) continue;
         events.push(event);
         used.push(`decisions/${record!.file}`);
       }
-      const stream: NewStream = { slug: s.slug, title: s.title, question: s.question, about: s.about, line: s.line, keywords: s.keywords, events, ...(s.doneWhen ? { doneWhen: s.doneWhen } : {}), ...(s.similarTo ? { similarTo: s.similarTo } : {}) };
-      if (isStreamSlug(s.slug) && createStream(this.d.hqPath, stream, today, this.d.writeHooks) === 'ok') {
+      const stream: NewStream = { slug: s.slug, title: s.title, question: s.question, about: s.about, line: s.line, keywords: s.keywords, events, toTag, ...(s.doneWhen ? { doneWhen: s.doneWhen } : {}), ...(s.similarTo ? { similarTo: s.similarTo } : {}) };
+      const result = isStreamSlug(s.slug) ? createStream(this.d.hqPath, stream, today, this.d.writeHooks) : 'failed';
+      if (result === 'ok') {
         out.created.push(s.slug);
         used.forEach((ref) => filed.add(ref));
-      } else {
+        toTag.forEach((id) => id.startsWith('item:') && items.delete(id.slice('item:'.length)));
+      } else if (result === 'exists') out.existing.push(s.id);
+      else {
         out.failed.push(s.id);
         left.push(s);
       }
     }
-    // All done: the unticked ones leave no trace.
-    if (out.failed.length === 0) this.save(emptyStreamsStore());
+    out.existing.forEach((id) => this.gone.add(id));
+    this.made ||= out.created.length > 0;
+    // All done: the unticked ones leave no trace. With nothing made they stay to be chosen.
+    if (left.length === 0 || (out.failed.length === 0 && this.made)) this.save(emptyStreamsStore());
     else this.save({ suggestions: left });
     return out;
   }

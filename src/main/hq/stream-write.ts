@@ -9,7 +9,7 @@ import { isStreamSlug, type StreamEventKind } from '../../shared/streams';
 import { readRegularFile, resolveHqPath } from '../skills/safe-fs';
 import {
   CODE_RE, DONE_WHEN_MAX, EVENT_RE, EVENT_TEXT_MAX, field, indexEntries, indexWellFormed, keywordsOf, len, newProblems, oneLine, PAGE_SCHEMA,
-  pageProblems, parseEvents, quote, quoteList, realDay, shorten, slugWords, splitCard, stripCodes,
+  pageProblems, parseEvents, parseToTag, quote, quoteList, realDay, shorten, slugWords, splitCard, stripCodes, TAG_LINE_RE,
 } from './stream-format';
 import { DIARY_CAP, INDEX_CAP, PAGE_CAP, streamsState } from './streams';
 
@@ -33,6 +33,8 @@ export interface NewStream {
   events: Array<{ date: string; kind: StreamEventKind; text: string; ref?: string }>;
   /** An existing stream that is close but not the same: named under `## Links`. */
   similarTo?: string;
+  /** `topic:<slug>` and `item:<code>` for the chief of staff to tag: written under `## To tag`. */
+  toTag?: string[];
 }
 
 interface Loaded {
@@ -242,6 +244,7 @@ function planClose(hqPath: string, slug: string, today: string): Change[] | 'gon
   const said = shorten(stripCodes(pageTitle) || slugWords(slug), 140);
   const before = parseEvents(diary.text);
   const taken = new Set(before.events.map((e) => e.raw));
+  // The app writes this text in English: the chief of staff rewrites it in the org's language when committing.
   const lineOf = (words: string): string => `- ${today} position: ${words}`;
   let line = lineOf(`You closed "${said}".`);
   for (let n = 1; taken.has(line); n++) line = lineOf(`You closed "${said}" again${n === 1 ? '' : ` (${n})`}.`);
@@ -302,7 +305,11 @@ export function newStreamFiles(s: NewStream, today: string, similarTitle?: strin
     ['updated', today],
   ];
   const links = s.similarTo && similarTitle ? `\n## Links\n- [${similarTitle}](../${s.similarTo}/stream.md)\n` : '';
-  const page = `---\n${fields.map(([k, v]) => `${k}: ${v}\n`).join('')}---\n\n# ${s.title}\n${links}`;
+  const listed = [...new Set(s.toTag ?? [])];
+  if (listed.some((l) => !TAG_LINE_RE.test(`- ${l}`))) return null;
+  const tags = [...listed.filter((l) => l.startsWith('topic:')), ...listed.filter((l) => l.startsWith('item:'))];
+  const toTag = tags.length > 0 ? `\n## To tag\n\n${tags.map((l) => `- ${l}\n`).join('')}` : '';
+  const page = `---\n${fields.map(([k, v]) => `${k}: ${v}\n`).join('')}---\n\n# ${s.title}\n${links}${toTag}`;
   let diary = `# Events: ${s.title}\n\nNewest first, one line per event.\n\n- none\n`;
   for (const e of s.events) {
     const line = `- ${e.date} ${e.kind}: ${e.text}${e.ref ? ` (see ${e.ref})` : ''}`;
@@ -310,6 +317,8 @@ export function newStreamFiles(s: NewStream, today: string, similarTitle?: strin
     if (!diary.split('\n').includes(line)) diary = addEvent(diary, line);
   }
   if (pageProblems(page).length > 0 || parseEvents(diary).problems.length > 0) return null;
+  const read = parseToTag(page);
+  if (read.topics.length + read.items.length !== tags.length) return null;
   // What a reader gets back must be what was meant (a value YAML reads another way would not be).
   const front = splitCard(page).front;
   const same = field(front, 'title') === s.title && field(front, 'question') === s.question && field(front, 'about') === s.about && field(front, 'line') === s.line;

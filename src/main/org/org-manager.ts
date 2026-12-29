@@ -1406,7 +1406,7 @@ export class OrgManager {
   }
 
   createStreams(orgId: OrgId, ids: string[]): StreamCreateResult {
-    const out = this.finder(orgId)?.create(ids) ?? { created: [], failed: ids };
+    const out = this.finder(orgId)?.create(ids) ?? { created: [], failed: ids, existing: [] };
     if (out.created.length > 0) this.d.emit({ type: 'streams', orgId });
     return out;
   }

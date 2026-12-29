@@ -8,7 +8,7 @@ import { dict, own } from '../../shared/own';
 import { isStreamSlug, type StreamDetailResult, type StreamsInfo, type StreamSummary } from '../../shared/streams';
 import { isChapterSlug } from '../../shared/chapters';
 import { readHqText, resolveHqPath } from '../skills/safe-fs';
-import { field, indexEntries, oneLine, parseEvents, realDay, slugWords, splitCard, type DiaryLine } from './stream-format';
+import { field, indexEntries, oneLine, parseEvents, parseToTag, realDay, slugWords, splitCard, type DiaryLine, type ToTag } from './stream-format';
 import { MAX_CARD_BYTES, MAX_CARDS } from './threads';
 
 export const PAGE_CAP = 64 * 1024;
@@ -57,6 +57,8 @@ export interface StreamRecord {
   question: string;
   /** Valid events, in file order. */
   events: DiaryLine[];
+  /** The `## To tag` section of the page. */
+  toTag: ToTag;
 }
 
 /** Every stream folder of the hq, in name order. Empty when the streams are not `ready`. */
@@ -103,13 +105,14 @@ function readOne(hqPath: string, slug: string, listedClosed: boolean): StreamRec
     mergedInto: isStreamSlug(merged) ? merged : null,
     question: str('question', 500),
     events,
+    toTag: readable ? parseToTag(page ?? '') : { topics: [], items: [] },
     summary: {
       slug,
       title: str('title', 200) || slugWords(slug),
       line: str('line', 500) || null,
       lineAsOf: readable ? realDay(field(front, 'line_as_of')) : null,
       opened,
-      lastEvent: newest ?? opened,
+      lastEvent: newest,
       ...(readable ? {} : { unreadable: true as const }),
     },
   };
@@ -130,6 +133,26 @@ export function resolveAliases(records: readonly StreamRecord[]): Record<string,
   }
   return out;
 }
+
+/**
+ * What each open stream lists under `## To tag`, its own page's and those of the streams merged into it. An item listed by several
+ * open streams goes to the first by slug.
+ */
+export function listedByStream(records: readonly StreamRecord[], aliases: Readonly<Record<string, string>>): Map<string, ToTag> {
+  const out = new Map<string, ToTag>();
+  const taken = new Set<string>();
+  // The records come in slug order.
+  for (const target of records) {
+    if (target.status !== 'open') continue;
+    const from = records.filter((r) => own(aliases, r.slug) === target.slug);
+    const items = [...new Set(from.flatMap((r) => r.toTag.items))].filter((c) => !taken.has(c));
+    items.forEach((c) => taken.add(c));
+    out.set(target.slug, { topics: [...new Set(from.flatMap((r) => r.toTag.topics))], items });
+  }
+  return out;
+}
+
+const withItems = (summary: StreamSummary, listed: ToTag | undefined): StreamSummary => (listed?.items.length ? { ...summary, items: listed.items } : summary);
 
 export interface TopicCard {
   slug: string;
@@ -165,8 +188,8 @@ export function cardTags(front: Record<string, unknown> | null): string[] {
 }
 
 const newestFirst = (a: StreamSummary, b: StreamSummary): number => {
-  const x = a.lastEvent ?? '';
-  const y = b.lastEvent ?? '';
+  const x = a.lastEvent ?? a.opened ?? '';
+  const y = b.lastEvent ?? b.opened ?? '';
   return x !== y ? (x < y ? 1 : -1) : a.title.localeCompare(b.title) || (a.slug < b.slug ? -1 : 1);
 };
 
@@ -175,11 +198,13 @@ export type StreamsRead = Pick<StreamsInfo, 'state' | 'open' | 'everOpened' | 'a
 export function readStreams(hqPath: string): StreamsRead {
   const state = streamsState(hqPath);
   const records = readStreamRecords(hqPath);
+  const aliases = resolveAliases(records);
+  const listed = listedByStream(records, aliases);
   return {
     state,
-    open: records.filter((r) => r.status === 'open').map((r) => r.summary).sort(newestFirst),
+    open: records.filter((r) => r.status === 'open').map((r) => withItems(r.summary, listed.get(r.slug))).sort(newestFirst),
     everOpened: records.length > 0,
-    aliases: resolveAliases(records),
+    aliases,
     topicCount: readTopicCards(hqPath).length,
   };
 }
@@ -195,13 +220,15 @@ export function readStream(hqPath: string, slug: string): StreamDetailResult {
   if (r.summary.unreadable) return { ok: false, reason: 'unreadable' };
   // Newest first; among one day the file's order stays.
   const events = [...r.events].sort((a, b) => (a.date! < b.date! ? 1 : a.date! > b.date! ? -1 : 0));
+  const listed = listedByStream(records, aliases).get(r.slug);
+  const listedTopics = new Set(listed?.topics);
   return {
     ok: true,
     stream: {
-      ...r.summary,
+      ...withItems(r.summary, listed),
       events: events.map((e) => ({ date: e.date!, kind: e.kind, text: stripMarkdown(e.text) })),
       topics: readTopicCards(hqPath)
-        .filter((c) => cardTags(c.front).some((t) => own(aliases, t) === r.slug))
+        .filter((c) => listedTopics.has(c.slug) || cardTags(c.front).some((t) => own(aliases, t) === r.slug))
         .map((c) => c.slug),
     },
   };

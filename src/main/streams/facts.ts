@@ -2,6 +2,7 @@
 // and decision record, newest first, in parts that fit one call. Reads are hardened and a file that cannot be read is skipped.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sinceParts } from '../hq/parse';
 import { readHqText, resolveHqPath } from '../skills/safe-fs';
 import {
   ABOUT_MAX, EVENT_TEXT_MAX, field, len, LINE_MAX, normalized, OPEN_DAYS, OPEN_FACTS, QUESTION_MAX, realDay, shorten, splitIndex, stripCodes,
@@ -63,9 +64,17 @@ export function readDecisionFiles(hqPath: string): DecisionFile[] {
   }
 }
 
-/** The open items of `company/state.md` and `company/todo.md`: code, since date, title. */
-export function readOpenItems(hqPath: string): Array<{ code: string; since: string; title: string }> {
-  const out: Array<{ code: string; since: string; title: string }> = [];
+export interface OpenItem {
+  code: string;
+  since: string;
+  title: string;
+  /** The stream its since marker names. */
+  stream: string | null;
+}
+
+/** The open items of `company/state.md` and `company/todo.md`. */
+export function readOpenItems(hqPath: string): OpenItem[] {
+  const out: OpenItem[] = [];
   for (const rel of [['company', 'state.md'], ['company', 'todo.md']]) {
     let open = false;
     for (const line of normalized(text(hqPath, rel, ITEMS_CAP) ?? '').split('\n')) {
@@ -78,15 +87,21 @@ export function readOpenItems(hqPath: string): Array<{ code: string; since: stri
       if (!code) continue;
       const bold = /\*\*(.+?)\*\*/.exec(line)?.[1];
       const rest = line.split(/ \((?:due|since) /)[0].replace(/^\s*- \S+( \[\w+\])?( \{\w+\})?:?\s*/, '');
-      out.push({ code, since: /\(since (\d{4}-\d{2}-\d{2})/.exec(line)?.[1] ?? '', title: bold ?? rest });
+      const marker = /\(since (\d{4}-\d{2}-\d{2})([^()]*)/.exec(line);
+      out.push({ code, since: marker?.[1] ?? '', title: bold ?? rest, stream: sinceParts(marker?.[2]).stream });
     }
   }
   return out;
 }
 
-/** The facts of the hq, newest first. A topic card already tagged with an existing stream is none. */
+/**
+ * The facts of the hq, newest first. What is filed already is none: a topic card tagged with an existing stream, an open item whose
+ * marker names one, and a card or item an existing stream lists to be tagged.
+ */
 export function readFacts(hqPath: string, streams: readonly StreamRecord[]): Fact[] {
   const slugs = new Set(streams.map((s) => s.slug));
+  const listed = new Set(streams.flatMap((s) => s.toTag.topics));
+  const listedItems = new Set(streams.flatMap((s) => s.toTag.items));
   const facts: Fact[] = [];
   const add = (id: string, date: string, title: string, summary = ''): void => {
     let words = shorten(stripCodes(title), ABOUT_MAX);
@@ -94,13 +109,16 @@ export function readFacts(hqPath: string, streams: readonly StreamRecord[]): Fac
     facts.push({ id, date, line: `${id} | ${date} | ${words}` });
   };
   for (const card of readTopicCards(hqPath)) {
-    if (!card.front || cardTags(card.front).some((t) => slugs.has(t))) continue;
+    if (!card.front || listed.has(card.slug) || cardTags(card.front).some((t) => slugs.has(t))) continue;
     const line = field(card.front, 'line');
     const summary = typeof line === 'string' && line ? line : (/^## Summary\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(card.body)?.[1] ?? '');
     const title = field(card.front, 'title');
     add(`topic:${card.slug}`, realDay(field(card.front, 'updated')) ?? '', typeof title === 'string' && title ? title : card.slug, summary);
   }
-  for (const item of readOpenItems(hqPath)) add(`item:${item.code}`, item.since, item.title);
+  for (const item of readOpenItems(hqPath)) {
+    if (listedItems.has(item.code) || (item.stream && slugs.has(item.stream))) continue;
+    add(`item:${item.code}`, item.since, item.title);
+  }
   for (const r of readDecisionFiles(hqPath)) add(`decision:${r.number}`, r.date ?? '', r.title, r.summary);
   // Stable: facts of one day keep the order they were read in.
   return facts.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));

@@ -227,7 +227,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     estimateStreamFind: () => Promise.resolve(s.streams?.estimate ?? { ok: false, reason: 'updateOrg' }),
     startStreamFind: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
     pauseStreamFind: () => Promise.resolve(null),
-    createStreams: () => Promise.resolve({ created: [], failed: [] }),
+    createStreams: () => Promise.resolve({ created: [], failed: [], existing: [] }),
     dismissStreamFind: done,
     listSkillSources: () => Promise.resolve(s.skills?.sources ?? []),
     listSkills: (sourceId) => Promise.resolve(s.skills?.bySource[sourceId] ?? { sourceId, skills: [] }),

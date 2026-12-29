@@ -124,6 +124,26 @@ describe('close', () => {
   });
 });
 
+describe('to tag', () => {
+  const SECTION = '\n## To tag\n\n- topic:flour\n- item:ACME-A1\nstray line\n';
+  it('stays byte for byte through a close, with CRLF too', () => {
+    for (const eol of ['\n', '\r\n']) {
+      seed();
+      h.put(PAGE, (page('Supplier renewal') + SECTION).replace(/\n/g, eol));
+      expect(closeStream(h.hq, 'supplier-renewal', TODAY)).toBe('ok');
+      expect(h.get(PAGE).endsWith(SECTION.replace(/\n/g, eol))).toBe(true);
+    }
+  });
+  it('is written after Links, topics first, each once; nothing to list means no section', () => {
+    seed();
+    expect(createStream(h.hq, { ...NEW, toTag: ['item:ACME-A1', 'topic:flour', 'item:ACME-A1', 'topic:oven'] }, TODAY)).toBe('ok');
+    expect(h.get('streams/oven-repair/stream.md')).toMatch(/\n## Links\n- \[Spring menu\]\(\.\.\/spring-menu\/stream\.md\)\n\n## To tag\n\n- topic:flour\n- topic:oven\n- item:ACME-A1\n$/);
+    expect(createStream(h.hq, { ...NEW, slug: 'bare', toTag: [] }, TODAY)).toBe('ok');
+    expect(h.get('streams/bare/stream.md')).not.toContain('To tag');
+    expect(createStream(h.hq, { ...NEW, slug: 'bad', toTag: ['item:x\n## Links'] }, TODAY)).toBe('failed');
+  });
+});
+
 describe('create', () => {
   it('writes the page, the diary and the index line', () => {
     seed();
@@ -192,7 +212,7 @@ describe.skipIf(!canCheck)('the format check of the plugin', () => {
     h.put('decisions/0002-price.md', 'x\n');
     const check = (): string => execFileSync('python3', ['-B', CHECK!, h.hq, '--today', TODAY], { encoding: 'utf8' });
     expect(createStream(h.hq, { ...NEW, similarTo: undefined }, TODAY)).toBe('ok');
-    expect(createStream(h.hq, { ...NEW, slug: 'spring-menu', title: 'Spring menu', events: [], similarTo: 'oven-repair', doneWhen: 'The menu: printed.', keywords: ['a: b', 'menu'] }, TODAY)).toBe('ok');
+    expect(createStream(h.hq, { ...NEW, slug: 'spring-menu', title: 'Spring menu', events: [], similarTo: 'oven-repair', doneWhen: 'The menu: printed.', keywords: ['a: b', 'menu'], toTag: ['topic:flour', 'item:ACME-A1'] }, TODAY)).toBe('ok');
     expect(check()).toContain('verdict: ok');
     expect(closeStream(h.hq, 'oven-repair', TODAY)).toBe('ok');
     const out = check();

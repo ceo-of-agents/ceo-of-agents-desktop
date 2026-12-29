@@ -1,6 +1,7 @@
 // The file formats of streams (plugin schema `stream/1`): limits, the shape of a page, a diary and the index, and the text rules of a value.
 // Pure: no file access. The app's writes are checked with the same rules the plugin checks them with, so what it writes passes there.
 import { parse as parseYaml } from 'yaml';
+import { isChapterSlug } from '../../shared/chapters';
 import { own } from '../../shared/own';
 import { isStreamSlug, STREAM_EVENT_KINDS, STREAM_SLUG_RE, type StreamEventKind } from '../../shared/streams';
 
@@ -144,7 +145,33 @@ function refusedProblems(body: string): string[] {
     }
   }
   if (headings.includes('Refused') && headings.includes('Links') && headings.indexOf('Refused') < headings.indexOf('Links')) out.push('the Refused section comes after Links');
+  const tags = headings.indexOf('To tag');
+  if (tags >= 0 && tags < headings.length - 1) out.push('the To tag section is not last');
   return out;
+}
+
+/** What a page lists under `## To tag`: topic card slugs and item codes to be tagged with the stream. */
+export interface ToTag {
+  topics: string[];
+  items: string[];
+}
+
+export const TAG_LINE_RE = /^- (?:topic:([a-z0-9-]+)|item:([A-Za-z0-9]+-[ADT]\d+))$/;
+
+/** The `## To tag` section of a page, each entry once; a line that is not one is ignored. */
+export function parseToTag(text: string): ToTag {
+  const topics = new Set<string>();
+  const items = new Set<string>();
+  let inside = false;
+  for (const line of splitCard(text).body.split('\n')) {
+    if (line.startsWith('## ')) inside = line.slice(3).trim() === 'To tag';
+    else if (inside) {
+      const m = TAG_LINE_RE.exec(line.trimEnd());
+      if (m?.[1] && isChapterSlug(m[1])) topics.add(m[1]);
+      else if (m?.[2]) items.add(m[2]);
+    }
+  }
+  return { topics: [...topics], items: [...items] };
 }
 
 export interface DiaryLine {

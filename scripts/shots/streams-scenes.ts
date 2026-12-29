@@ -12,12 +12,12 @@ const NOW = '2026-12-29T15:00:00';
 const row = (slug: string, title: string, day: string, line: string | null, extra: Partial<StreamSummary> = {}): StreamSummary => ({ slug, title, line, lineAsOf: day, opened: '2026-10-02', lastEvent: day, ...extra });
 
 const OPEN: StreamSummary[] = [
-  row('supplier-renewal', 'Supplier renewal', '2026-12-27', 'Two of three contracts signed: flour is missing.'),
+  row('supplier-renewal', 'Supplier renewal', '2026-12-27', 'Two of three contracts signed: flour is missing.', { items: ['LUM-A2'] }),
   row('second-shop', 'Second shop', '2026-12-22', 'Site chosen, waiting for the permit from the town hall.'),
   row('spring-menu', 'Spring menu', '2026-12-18', 'Twelve recipes tried, eight approved.'),
   row('website-orders', 'Website and online orders for holidays, weddings and the two weekly markets', '2026-12-11', 'Platform chosen, the product photos are still missing and the delivery area has to be agreed with the courier.'),
   row('hiring', 'Hiring for the night shift', '2026-12-04', 'Two interviews done, the third is booked.'),
-  row('oven', 'New oven', '2026-11-20', null),
+  row('oven', 'New oven', '2026-11-20', null, { opened: '2026-11-20', lastEvent: null }),
   row('opening-hours', 'Opening hours', '2026-11-02', 'Trying a 7:00 opening for one month.'),
   row('loyalty-card', 'Loyalty card', '2025-12-15', 'On hold until after the second shop opens.'),
 ];
@@ -45,7 +45,8 @@ const suggestions = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `s
 const item = (code: string, title: string, patch: Partial<Extract<WaitingEntry, { code: string }>> = {}): WaitingEntry => ({ code, kind: 'A', urgency: 'normal', action: 'do', title, text: '', since: '2026-12-20', escalate: false, ...patch });
 const WAITING: WaitingEntry[] = [
   item('LUM-A1', 'Sign the flour contract', { urgency: 'high', action: 'ok', due: '2026-12-30', stream: 'supplier-renewal' }),
-  item('LUM-A2', 'Send the delivery hours to the dairy', { due: '2027-01-08', stream: 'supplier-renewal' }),
+  // No marker: the stream's page lists it.
+  item('LUM-A2', 'Send the delivery hours to the dairy', { due: '2027-01-08' }),
 ];
 
 const DETAIL: StreamDetail = {

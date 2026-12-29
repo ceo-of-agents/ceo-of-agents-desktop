@@ -441,7 +441,7 @@ export function App() {
   const onScreenNow = useRef({ orgId, chat: false });
   onScreenNow.current = { orgId, chat: mainView === 'chat' && !settingsOpen && !skillsOpen && !createOpen };
   const closeStream = (id: OrgId, slug: string) => {
-    const open = streamWaiting(waitingItems, streamsInfo?.aliases ?? {}, slug).length;
+    const open = streamWaiting(waitingItems, streamsInfo?.aliases ?? {}, slug, streamsInfo?.open.find((s) => s.slug === slug)?.items).length;
     streamClosing.close(id, slug, open, () => {
       if (onScreenNow.current.orgId === id && onScreenNow.current.chat) openStream(id, slug);
     });

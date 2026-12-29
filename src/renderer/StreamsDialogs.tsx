@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BackfillDialog, Button, Checkbox, Dialog } from '@ceo-of-agents/design-system';
 import { SUGGESTIONS_SHOWN, type StreamFind, type StreamFindEstimate } from '../shared/streams';
 import { t, tn } from '../shared/strings';
@@ -88,9 +88,9 @@ interface ChooseProps {
   onRetried(): void;
   /** The retry did not start: why, as a sentence. The dialog is gone by then. */
   onRefused(reason: string): void;
-  /** Every ticked stream was made: their new slugs. */
+  /** Nothing failed and streams were made: their new slugs. */
   onCreated(slugs: string[]): void;
-  /** Some were made and some were not: the dialog stays. */
+  /** Not all were made: the org's streams are to be read again. */
   onPartly(): void;
   fallbackFocus(): HTMLElement | null;
 }
@@ -107,6 +107,12 @@ export function ChooseStreamsDialog({ orgId, open, find, onClose, onRetried, onR
   const claimed = useRef(false);
   const made = useRef<string[]>([]);
   const fallback = useRef<HTMLElement | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const [refocus, setRefocus] = useState(0);
+  // The filled button turns disabled with nothing ticked: the first of the remaining boxes takes the focus.
+  useLayoutEffect(() => {
+    if (refocus) listRef.current?.querySelector('input')?.focus();
+  }, [refocus]);
   useEffect(() => {
     if (!open) return;
     claimed.current = false;
@@ -137,11 +143,15 @@ export function ChooseStreamsDialog({ orgId, open, find, onClose, onRetried, onR
       .then((res) => {
         settle();
         made.current = [...made.current, ...res.created];
-        if (res.failed.length === 0) return onCreated(made.current);
+        if (res.failed.length === 0 && made.current.length > 0) return onCreated(made.current);
         const failed = new Set(res.failed);
-        setList((l) => l.filter((s) => failed.has(s.id) || !ticked.has(s.id)));
+        // What was made or was there already leaves the list.
+        const left = list.filter((s) => failed.has(s.id) || (!ticked.has(s.id) && !res.existing.includes(s.id)));
+        setList(left);
         setTicked(failed);
-        setError(failedText(res.failed.length));
+        if (failed.size > 0) setError(failedText(failed.size));
+        else if (left.length === 0) onClose();
+        else setRefocus((n) => n + 1);
         onPartly();
       })
       .catch(() => {
@@ -175,7 +185,7 @@ export function ChooseStreamsDialog({ orgId, open, find, onClose, onRetried, onR
       }
     >
       <div className="streams-choose">
-        <ul className="streams-choose__list">
+        <ul className="streams-choose__list" ref={listRef}>
           {shown.map((s) => (
             <li key={s.id}>
               <Checkbox
