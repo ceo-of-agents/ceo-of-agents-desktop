@@ -5,7 +5,7 @@ import path from 'node:path';
 import { findHqs, scanUsualPlaces, usualPlaces } from '../../src/main/hq/discover';
 import { isHq, loadHq, orgIdFor } from '../../src/main/hq/read';
 import { OrgRegistry } from '../../src/main/hq/registry';
-import { watchHq } from '../../src/main/hq/watch';
+import { watchHq, type WatchFn } from '../../src/main/hq/watch';
 
 const FX = path.join(__dirname, '..', 'fixtures', 'hq');
 let tmp: string;
@@ -178,30 +178,58 @@ describe('watchHq', () => {
     while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
   };
 
-  it('fires for state, initiatives, org and inbox, ignores .git', async () => {
+  it('fires for state, org and inbox, not for initiatives or .git', async () => {
     const d = mkHq(path.join(tmp, 'hq'));
     for (const sub of ['company', 'initiatives/x', 'inbox', '.git']) fs.mkdirSync(path.join(d, sub), { recursive: true });
     const seen: string[] = [];
+    /** Every name the system reported, before the watcher reads it. */
+    const raw: string[] = [];
+    // macOS can deliver the creation of a folder made just before the watch started as a late `rename`, and for
+    // `company` or the hq folder the watcher rightly answers `all`, which also absorbs the other kinds. This test never
+    // replaces either, so those two events are its own setup: only they are kept from the watcher.
+    const made = new Set(['company', path.basename(d)]);
+    const watch: WatchFn = (dir, options, listener) =>
+      fs.watch(dir, options, (event, filename) => {
+        const name = filename?.toString().split('\\').join('/') ?? '';
+        raw.push(name);
+        if (event === 'rename' && made.has(name)) return;
+        listener(event, filename);
+      });
     // Short debounce: the debounce itself is checked deterministically in the next test.
-    const w = watchHq(d, (k) => seen.push(k), 100);
+    const w = watchHq(d, (k) => seen.push(k), 100, { watch });
     // macOS starts a recursive watch asynchronously and can miss the first writes, and a loaded run delivers events
     // late: write again until the event arrives, instead of writing once and hoping.
-    const writeUntil = async (kind: string, file: string) => {
-      for (let i = 0; i < 12 && !seen.includes(kind); i++) {
+    const writeUntil = async (done: () => boolean, file: string) => {
+      for (let i = 0; i < 12 && !done(); i++) {
         fs.writeFileSync(path.join(d, file), `v${i}`);
-        await waitFor(() => seen.includes(kind), 750);
+        await waitFor(done, 750);
+      }
+    };
+    /** No new event for longer than the debounce: what was written so far has been handled. */
+    const quiet = async () => {
+      let count = -1;
+      for (let i = 0; i < 10 && count !== raw.length; i++) {
+        count = raw.length;
+        await new Promise((r) => setTimeout(r, 600));
       }
     };
     try {
-      fs.writeFileSync(path.join(d, '.git', 'index'), 'x');
-      await writeUntil('state', 'company/state.md');
-      await writeUntil('inbox', 'inbox/n.md');
-      await writeUntil('org', 'org.yaml');
+      for (const [kind, file] of [['state', 'company/state.md'], ['inbox', 'inbox/n.md'], ['org', 'org.yaml']]) await writeUntil(() => seen.includes(kind), file);
       expect([...new Set(seen)].sort()).toEqual(['inbox', 'org', 'state']);
+      for (const [folder, file] of [['.git', '.git/index'], ['initiatives', 'initiatives/x/status.md']]) {
+        await quiet();
+        const before = seen.length;
+        const reported = () => raw.some((name) => name.startsWith(`${folder}/`));
+        await writeUntil(reported, file);
+        // Some systems may never report a path: then the silence below proves nothing about it.
+        if (!reported()) console.warn(`watchHq test: no event for ${file} on this platform`);
+        await quiet();
+        expect(seen.slice(before), file).toEqual([]);
+      }
     } finally {
       w.close();
     }
-  }, 40000);
+  }, 60000);
 
   it('debounces: several events of one kind within the window give one call per kind', () => {
     vi.useFakeTimers();

@@ -51,6 +51,8 @@ describe('which changes count', () => {
     start();
     for (const name of ['company', 'my-hq']) {
       seen.length = 0;
+      // A pending change of one kind is absorbed.
+      fake.last().change('change', 'company/state.md');
       fake.last().change('rename', name);
       tick(200);
       expect(seen).toEqual(['all']);
