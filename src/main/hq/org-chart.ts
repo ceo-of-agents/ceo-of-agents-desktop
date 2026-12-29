@@ -241,7 +241,7 @@ export function readOrgChart(hqPath: string, now: Date = new Date()): OrgChart {
 }
 
 /** True for the hq changes that can change the chart. */
-export const affectsChart = (what: HqChange): boolean => what === 'org' || what === 'agents' || what === 'look';
+export const affectsChart = (what: HqChange): boolean => what === 'org' || what === 'agents' || what === 'look' || what === 'all';
 
 /** Everything of a chart except when it was read: two reads of the same files are the same chart. */
 const signature = (c: OrgChart): string => JSON.stringify({ ...c, readAt: null });

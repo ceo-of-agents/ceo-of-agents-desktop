@@ -14,8 +14,8 @@ import { buildAbout } from './about';
 import { orgIconStamp } from '../hq/org-icon';
 import { isHq, loadHq, readDecisionRecord, type LoadedHq } from '../hq/read';
 import { findHqs, scanUsualPlaces } from '../hq/discover';
-import { OrgRegistry } from '../hq/registry';
-import { watchHq } from '../hq/watch';
+import { OrgRegistry, type OrgEntry } from '../hq/registry';
+import { failureLog, watchHq, type HqChange } from '../hq/watch';
 import { affectsChart, ChartTracker } from '../hq/org-chart';
 import { hqMcpServerNames, readConnectors } from '../hq/connectors';
 import { readLocalConnectors } from '../hq/local-connectors';
@@ -171,6 +171,9 @@ export class OrgManager {
   private readonly backfills = new Map<OrgId, ChapterBackfill>();
   /** The user's cloud scheduled tasks; starts no process while the section is off. */
   private readonly scheduled: ScheduledTasks;
+  /** The last view of each org given to the renderer, serialised (see `refreshActiveView`). */
+  private readonly sentViews = new Map<OrgId, string>();
+  private readonly viewRefreshFailed = failureLog((line) => this.d.log?.(line));
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -319,21 +322,23 @@ export class OrgManager {
   // ---------- orgs ----------
 
   summaries(): OrgSummary[] {
-    return this.registry.list().map((e) => {
-      const available = isHq(e.path);
-      if (!available) return { id: e.id, path: e.path, name: path.basename(e.path), cosName: t('cos.role'), waitingCount: 0, lastOpened: e.lastOpened, available, iconStamp: null };
-      const hq = loadHq(e.path);
-      return {
-        id: e.id,
-        path: e.path,
-        name: hq.org.name || path.basename(e.path),
-        cosName: hq.org.cosName,
-        waitingCount: countOnYou(hq.waiting, this.scheduled.problems(e.id)),
-        lastOpened: e.lastOpened,
-        available,
-        iconStamp: orgIconStamp(e.path),
-      };
-    });
+    return this.registry.list().map((e) => this.summary(e));
+  }
+
+  private summary(e: OrgEntry): OrgSummary {
+    const available = isHq(e.path);
+    if (!available) return { id: e.id, path: e.path, name: path.basename(e.path), cosName: t('cos.role'), waitingCount: 0, lastOpened: e.lastOpened, available, iconStamp: null };
+    const hq = loadHq(e.path);
+    return {
+      id: e.id,
+      path: e.path,
+      name: hq.org.name || path.basename(e.path),
+      cosName: hq.org.cosName,
+      waitingCount: countOnYou(hq.waiting, this.scheduled.problems(e.id)),
+      lastOpened: e.lastOpened,
+      available,
+      iconStamp: orgIconStamp(e.path),
+    };
   }
 
   /** The org to show: the last used one, else the first available one. */
@@ -362,11 +367,18 @@ export class OrgManager {
     return first;
   }
 
+  /** The org's view, for the renderer: what is returned here counts as sent. */
   view(orgId: OrgId): OrgView | null {
+    const v = this.buildView(orgId);
+    if (v) this.sentViews.set(orgId, JSON.stringify(v));
+    return v;
+  }
+
+  private buildView(orgId: OrgId): OrgView | null {
     const e = this.registry.get(orgId);
     if (!e || !isHq(e.path)) return null;
     const hq = loadHq(e.path);
-    const org = this.summaries().find((s) => s.id === orgId)!;
+    const org = this.summary(e);
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
     const trial = this.scheduled.currentTrial(orgId);
     return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
@@ -509,23 +521,26 @@ export class OrgManager {
   private watch(orgId: OrgId): void {
     const r = this.runtime(orgId);
     const e = this.registry.get(orgId);
-    if (r.watcher || !e || !fs.existsSync(e.path)) return;
+    if (r.watcher || !e) return;
+    // A folder that is missing now is retried by the watcher.
     r.watcher = watchHq(e.path, (what) => {
-      if (what === 'org') r.session?.refreshNames();
-      if (what === 'org') void this.scheduled.orgChanged(orgId).catch(() => undefined);
-      if (what === 'inbox') r.session?.refreshInbox();
-      if (what === 'skills') this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
-      if (what === 'threads') this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
-      if (what === 'scheduled') {
+      const is = (...kinds: HqChange[]) => what === 'all' || kinds.includes(what);
+      if (is('org')) r.session?.refreshNames();
+      if (is('org')) void this.scheduled.orgChanged(orgId).catch(() => undefined);
+      if (is('inbox')) r.session?.refreshInbox();
+      if (is('skills')) this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
+      if (is('threads')) this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
+      if (is('scheduled')) {
         this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
         this.scheduled.recordChanged(orgId);
       }
-      if (what === 'state' || what === 'org' || what === 'icon') this.emitOrgs();
-      if (what === 'org') void this.refreshPrereqs(orgId);
-      if (what === 'settings') void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
-      if (what !== 'inbox' && what !== 'agents' && what !== 'look' && what !== 'settings' && what !== 'icon' && what !== 'threads') this.emitView(orgId);
+      if (is('org')) void this.refreshPrereqs(orgId);
+      if (is('settings')) void this.refreshHealth(orgId, false); // a rule added by hand or by a pull
+      if (is('state', 'org', 'skills', 'scheduled')) this.emitView(orgId);
       if (affectsChart(what)) this.emitChart(orgId);
-    });
+      // Last: it reads every org, and a throw here must not leave this one stale.
+      if (is('state', 'org', 'icon')) this.emitOrgs();
+    }, undefined, { log: (line) => this.d.log?.(`org ${orgId}: ${line}`) });
   }
 
   private chartTracker(orgId: OrgId): ChartTracker | null {
@@ -561,6 +576,23 @@ export class OrgManager {
   private emitView(orgId: OrgId): void {
     const v = this.view(orgId);
     if (v) this.d.emit({ type: 'org-view', orgId, view: v });
+  }
+
+  /**
+   * Reads the active org again and sends its view only if it differs from the last one sent: the safety net for file
+   * events the system dropped without saying so (the window comes back, the computer wakes). Never throws.
+   */
+  refreshActiveView(): void {
+    const orgId = this.registry.activeId();
+    if (!orgId) return;
+    try {
+      const v = this.buildView(orgId);
+      if (!v || JSON.stringify(v) === this.sentViews.get(orgId)) return;
+      this.emitView(orgId);
+      this.emitOrgs();
+    } catch (e) {
+      this.viewRefreshFailed(`org ${orgId}: view refresh`, e);
+    }
   }
 
   // ---------- prerequisites and plugin ----------

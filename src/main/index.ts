@@ -35,6 +35,7 @@ import type { PictureDrawer } from './pictures/draw';
 import { registerIpc } from './ipc';
 import type { AnswerResults } from './answer-results/answer-results';
 import { attachFieldMenu } from './field-menu';
+import { refreshOnReturn } from './refresh-on-return';
 import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
@@ -306,8 +307,9 @@ async function main(): Promise<void> {
   win.webContents.on('unresponsive', () => pages.hide());
   win.webContents.on('responsive', () => pages.askPlace());
   app.on('will-quit', () => pages.dispose());
-  // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts).
-  win.on('focus', () => orgs.refreshStalePlugin());
+  // A plugin updated from a terminal shows up when the window comes back (the list is cached, see system/plugin.ts),
+  // and so does anything whose file events were lost.
+  refreshOnReturn(win, powerMonitor, orgs);
   // Links never open inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   attachFieldMenu(win);
