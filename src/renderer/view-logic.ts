@@ -1,12 +1,12 @@
-// What the main column shows: a chat (the chief of staff or a department), the Org chart or the Scheduled view. The last
-// two are views, not tabs: the tab strip holds chats only, and one value per org says what replaces the thread, so they
+// What the main column shows: a chat (the chief of staff or a department), the Org chart, the Scheduled view or one stream. The last
+// three are views, not tabs: the tab strip holds chats only, and one value per org says what replaces the thread, so they
 // exclude each other. The last chat stays remembered meanwhile, so closing a view goes back to it. Pure helpers, no React.
 import type { OrgId } from '../shared/types';
 
 /** The id of the Org chart view (never a tab id). */
 export const CHART_VIEW = 'org-chart';
 
-export type MainView = 'chat' | 'chart' | 'scheduled';
+export type MainView = 'chat' | 'chart' | 'scheduled' | 'stream';
 
 /** Per org: what the main column shows. A missing org shows the chat. */
 export type MainViews = Record<OrgId, MainView>;
@@ -29,6 +29,12 @@ export function showView(views: MainViews, orgId: OrgId, view: MainView): MainVi
 
 /** Back to the chat for an org. Returns the same object when it already shows it. */
 export const closeView = (views: MainViews, orgId: OrgId): MainViews => showView(views, orgId, 'chat');
+
+/** The stream view does not outlive the org on screen: every org shows its chat again. Returns the same object when none had it. */
+export function closeStreamViews(views: MainViews): MainViews {
+  const ids = Object.keys(views).filter((id) => views[id] === 'stream');
+  return ids.length === 0 ? views : ids.reduce(closeView, views);
+}
 
 /** Open a view, or go back to the chat when it is the one shown. */
 export const toggleView = (views: MainViews, orgId: OrgId, view: MainView): MainViews => showView(views, orgId, viewFor(views, orgId) === view ? 'chat' : view);

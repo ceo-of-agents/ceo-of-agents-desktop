@@ -25,6 +25,7 @@ import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
 import { waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
+import { StreamsSection, type StreamsSectionProps } from './StreamsSection';
 
 interface Props {
   orgId: string;
@@ -86,6 +87,8 @@ interface Props {
   onNextTip?(): void;
   /** How many tips apply (the "Next tip" button shows from 2). */
   tipCount?: number;
+  /** The Streams section between "Waiting on you" and Departments; absent: none. */
+  streams?: StreamsSectionProps;
 }
 
 interface PanelCtx {
@@ -434,6 +437,7 @@ export function SidePanel(p: Props) {
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} trials={placed.cos} unknownTrials={placed.unknown} cosName={p.cosName} onOpen={p.onOpenDispatch} onOpenTrial={p.onOpenTrial} fallbackFocus={waitingHead} />
         <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} />
+        {p.streams && <StreamsSection key={`s-${p.streams.orgId}`} {...p.streams} open={open.streams} onToggle={() => toggle('streams')} />}
         <Departments
           held={p.held}
           departments={p.departments}

@@ -77,7 +77,7 @@ describe('the cards of an org', () => {
   it('refreshes everything once when anything may have changed', () => {
     todo('Second');
     change('rename', 'company');
-    expect(types().sort()).toEqual(['chapters', 'org-chart', 'org-view', 'orgs', 'scheduled', 'skills']);
+    expect(types().sort()).toEqual(['chapters', 'org-chart', 'org-view', 'orgs', 'scheduled', 'skills', 'streams']);
     expect(sent()).toContain('Second');
   });
 

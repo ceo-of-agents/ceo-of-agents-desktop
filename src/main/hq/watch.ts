@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** `all`: anything may have changed (the event could not say what, or events were lost), so refresh everything once. */
-export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon' | 'skills' | 'threads' | 'scheduled' | 'all';
+export type HqChange = 'state' | 'org' | 'agents' | 'look' | 'inbox' | 'settings' | 'icon' | 'skills' | 'threads' | 'streams' | 'scheduled' | 'all';
 
 export function classify(relPath: string): HqChange | null {
   const p = relPath.split('\\').join('/');
@@ -15,6 +15,7 @@ export function classify(relPath: string): HqChange | null {
   if (p === 'company/looks.yaml' || p === 'company/avatars' || p.startsWith('company/avatars/')) return 'look';
   if (p === 'company/skills.yaml' || ['.claude/skills', 'company/skill-drafts', 'company/skill-origins'].some((d) => p === d || p.startsWith(`${d}/`))) return 'skills';
   if (p === 'company/threads' || p.startsWith('company/threads/')) return 'threads';
+  if (p === 'streams' || p.startsWith('streams/')) return 'streams';
   if (p === 'company/scheduled' || p.startsWith('company/scheduled/')) return 'scheduled';
   if (p === '.claude/settings.json' || p === '.claude/settings.local.json') return 'settings';
   if (p === 'inbox' || p.startsWith('inbox/')) return 'inbox';

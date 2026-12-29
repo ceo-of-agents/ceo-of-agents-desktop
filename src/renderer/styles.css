@@ -11,6 +11,7 @@
 @import './styles/chapters.css';
 @import './styles/timeline.css';
 @import './styles/panel.css';
+@import './styles/streams.css';
 @import './styles/org-chart.css';
 @import './styles/scheduled.css';
 @import './styles/overlays.css';

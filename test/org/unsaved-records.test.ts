@@ -14,7 +14,7 @@ describe('unsaved record changes before a renewal', () => {
     const calls: Array<{ cmd: string; args: string[]; timeoutMs?: number }> = [];
     const r: Runner = async (cmd, args, opts) => (calls.push({ cmd, args, timeoutMs: opts?.timeoutMs }), { code: 0, stdout: '', stderr: '', error: null });
     await unsavedRecordPaths('/hq', r);
-    expect(calls).toEqual([{ cmd: 'git', args: ['-C', '/hq', 'status', '--porcelain', '--', 'company', 'decisions', 'initiatives', 'inbox'], timeoutMs: 5000 }]);
+    expect(calls).toEqual([{ cmd: 'git', args: ['-C', '/hq', 'status', '--porcelain', '--', 'company', 'decisions', 'initiatives', 'streams', 'inbox'], timeoutMs: 5000 }]);
   });
 
   it('clean, not a repo, git missing, a timeout or a throw: nothing to save', async () => {

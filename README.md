@@ -141,7 +141,7 @@ Open a chat with one department for longer work. Chats with different department
 ## Your account and your data
 
 - **Your Claude Code, your sign-in.** The app drives the Claude Code you already use. It never asks for a password or an API key, never reads your credentials and never calls the Claude API itself. Your plan, your limits and your permission rules stay as they are.
-- **Local.** Chats and settings stay on your computer. The app changes your hq only through your chats and, if you turn it on, an automatic push of the hq.
+- **Local.** Chats and settings stay on your computer. The app changes your hq only through your chats, what you do in its own screens (such as setting a picture, adding a skill, or creating or closing a stream) and, if you turn it on, an automatic push of the hq.
 - **Independent.** CEO of Agents is an independent open-source project. It is not made by, affiliated with or endorsed by Anthropic. Claude Code is a product of Anthropic.
 
 ## Part of ceo-of-agents

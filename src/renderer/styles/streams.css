@@ -1,0 +1,28 @@
+/* Streams: the panel section and the view of one stream. The rows, buttons, cards and empty states are the package's; here is only
+   where they stand. Nothing here animates. */
+.streams__body { display: flex; flex-direction: column; gap: var(--space-8); }
+.streams__loading, .streams__skeleton { display: flex; flex-direction: column; }
+.streams__loading { gap: var(--space-16); }
+.streams__skeleton { gap: var(--space-8); padding: var(--space-8) var(--space-12); }
+.streams__more { align-self: flex-start; }
+.streams__empty { margin: 0; padding: 0 var(--space-8); color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
+/* The org's own words: a long one wraps rather than widening the panel. */
+.streams__rows { min-width: 0; overflow-wrap: anywhere; }
+.streams-choose { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-12); }
+.streams-choose__list { display: flex; flex-direction: column; gap: var(--space-12); width: 100%; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+/* A ghost button's own side padding goes into the margin, so its words line up with the list. */
+.streams-choose__more { margin-inline-start: calc(var(--space-12) * -1); }
+.streams-choose__incomplete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin: 0; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
+
+.stream-view__stand, .stream-view__group { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.stream-view__line, .stream-view__nothing { margin: 0; font: var(--font-body); letter-spacing: var(--tracking-body); overflow-wrap: anywhere; }
+.stream-view__nothing { color: var(--color-text-muted); }
+/* The button stands at the end of the date's line, and under it when the column is narrow. */
+.stream-view__asof { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
+.stream-view__group { margin-block-start: var(--space-8); }
+.stream-view__heading { margin: 0; font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); }
+/* The rows' text lines up with the headings: their own side padding goes into the margin. */
+.stream-view__rows { margin-inline: calc(var(--space-12) * -1); overflow-wrap: anywhere; }
+/* The button's own side padding goes into the margin, so its words line up with the rows above. */
+.stream-view__more { align-self: flex-start; margin-inline-start: calc(var(--space-12) * -1); }
+.stream-view__loading { display: flex; flex-direction: column; gap: var(--space-12); }

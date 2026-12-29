@@ -77,7 +77,7 @@ function describeCommand(command: string): string {
 
 function describeSkill(raw: string): string {
   const name = raw.includes(':') ? raw.slice(raw.lastIndexOf(':') + 1) : raw;
-  const known = ['session-start', 'intake', 'record-decision', 'weekly-brief', 'hq-version', 'departments', 'initiatives', 'product-repos'];
+  const known = ['session-start', 'intake', 'record-decision', 'weekly-brief', 'hq-version', 'departments', 'initiatives', 'streams', 'product-repos'];
   return known.includes(name) ? t(`activity.skill.${name}`) : t('activity.other');
 }
 

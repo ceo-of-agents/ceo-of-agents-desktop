@@ -1,7 +1,7 @@
 // Settings per org. No app-wide level.
 //  - permissionMode, effort, model: the hq's git-ignored .claude/settings.local.json (the same keys Claude Code reads),
 //    so a terminal session in that hq sees the same values. Written only when the user changes a value.
-//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed, chartShowSkills and timelineOpen (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
+//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed, streamsIntroDismissed, chartShowSkills and timelineOpen (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -217,6 +217,16 @@ export class SettingsStore {
   dismissChapterBackfill(orgId: OrgId): void {
     if (this.chapterBackfillDismissed(orgId)) return;
     this.updateOrgFile(orgId, { chapterBackfillDismissed: true });
+  }
+
+  /** The user said "No thanks" to finding streams (`streamsIntroDismissed`, default false). */
+  streamsIntroDismissed(orgId: OrgId): boolean {
+    return readJsonObject(this.orgFile(orgId)).streamsIntroDismissed === true;
+  }
+
+  dismissStreamsIntro(orgId: OrgId): void {
+    if (this.streamsIntroDismissed(orgId)) return;
+    this.updateOrgFile(orgId, { streamsIntroDismissed: true });
   }
 
   /** Ids of the tips the user chose not to see again in this org. */

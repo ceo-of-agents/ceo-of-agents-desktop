@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
@@ -30,6 +30,10 @@ interface Props {
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
   /** The chief of staff's name, for "Sent to ..." (absent: the role word). */
   cosName?: string;
+  /** What the back button says when something other than the chat is under the view. */
+  backLabel?: string;
+  /** Where focus goes on close when what opened the view is gone. */
+  fallbackFocus?: RefObject<HTMLElement>;
 }
 
 /** The focus view of "Waiting on you": one item at a time, large, over the whole window (the design system's `FocusView`). */
@@ -39,10 +43,10 @@ export function WaitingFocus(p: Props) {
 
 const titleOf = (item: WaitingItem): string => stripMarkdown(item.title ?? item.text);
 
-const labelsOf = (cosName: string): FocusViewLabels => ({
+const labelsOf = (cosName: string, back = t('view.back')): FocusViewLabels => ({
   title: t('waiting.title'),
   dialogLabel: t('waiting.focus.label'),
-  back: t('view.back'),
+  back,
   previous: t('waiting.focus.previous'),
   next: t('waiting.focus.next'),
   approve: t('waiting.approve'),
@@ -124,7 +128,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): F
   };
 }
 
-function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cosName: cos }: Props) {
+function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cosName: cos, backLabel, fallbackFocus }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const { orgId: looksOrg } = useLooksContext();
 
@@ -182,7 +186,8 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cos
           nav.current = { code: deck[index].code, index };
           rerender();
         }}
-        labels={labelsOf(cosName)}
+        labels={labelsOf(cosName, backLabel)}
+        fallbackFocus={fallbackFocus}
         onClose={onClose}
         undoWindowMs={UNDO_MS}
         onAction={(slide, action) => {

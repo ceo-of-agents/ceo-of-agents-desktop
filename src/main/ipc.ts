@@ -35,6 +35,7 @@ import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
+import { EMPTY_STREAM_FIND, isStreamSlug, type StreamsInfo } from '../shared/streams';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
 import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, PageOpened, ResultContent, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
@@ -588,6 +589,19 @@ export function registerIpc(d: IpcDeps): AnswerResults {
     if (typeof orgId === 'string') d.orgs.dismissChapterBackfill(orgId);
   });
   h('resumeChapter', (orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput) => (typeof orgId === 'string' ? d.orgs.resumeChapter(orgId, slug, text, quote) : { ok: false as const, reason: 'unknownOrg' as const }));
+  // ---- Streams. The renderer is not trusted: the org, the slug and the ids are checked again in main. The search never starts by itself, only from `startStreamFind`.
+  const noStreams = (): StreamsInfo => ({ state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false });
+  h('getStreams', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getStreams(orgId) : noStreams()));
+  h('getStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.getStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
+  h('closeStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.closeStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
+  h('estimateStreamFind', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.estimateStreamFind(orgId) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('startStreamFind', (orgId: OrgId, opts?: { retry?: boolean }) => (typeof orgId === 'string' ? d.orgs.startStreamFind(orgId, { retry: typeof opts === 'object' && opts !== null && opts.retry === true }) : { ok: false as const, reason: 'unknownOrg' as const }));
+  h('pauseStreamFind', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseStreamFind(orgId) : null));
+  h('createStreams', (orgId: OrgId, ids: string[]) =>
+    typeof orgId === 'string' && Array.isArray(ids) && ids.length <= 500 && ids.every((x) => typeof x === 'string' && x.length <= 20) ? d.orgs.createStreams(orgId, ids) : { created: [], failed: [] });
+  h('dismissStreamFind', (orgId: OrgId) => {
+    if (typeof orgId === 'string') d.orgs.dismissStreamFind(orgId);
+  });
   h('openExternal', (url: string) => {
     if (typeof url === 'string' && /^https:\/\//.test(url)) void shell.openExternal(url);
   });

@@ -29,8 +29,10 @@ import { CUSTOM_DEFAULT, resolveLook, type LooksState, type ResolvedLook } from 
 import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
+import type { StreamDetailResult, StreamFindEstimateResult, StreamsInfo } from '../../src/shared/streams';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
+import { streamsScenes } from './streams-scenes';
 import { pictureScenes } from './picture-scenes';
 import { resultScenes } from './result-scenes';
 import { permissionScenes } from './permission-scenes';
@@ -194,6 +196,8 @@ export interface SceneState {
   tip?: Tip | null;
   /** The chapters of the chief of staff chat (`getChapters`); none: no chapters, no cards, no summaries. */
   chapters?: ChaptersInfo;
+  /** The Streams section: `getStreams` (none: hidden), one stream and the estimate (none: still loading); `hang`: the first read never answers. */
+  streams?: { info?: StreamsInfo; detail?: StreamDetailResult; estimate?: StreamFindEstimateResult; hang?: boolean };
   /** The decision record `readDecision` returns (shots of the record dialog). */
   decisionRecord?: DecisionRecord;
   /** The texts of the notes set aside, by id (`readHeldNote`). */
@@ -2879,6 +2883,7 @@ export function buildScenes(): Scene[] {
 
   scenes.push(...timelineScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...sideScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
+  scenes.push(...streamsScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...pictureScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...resultScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));
   scenes.push(...permissionScenes({ org: ORG, base: (thread, patch) => base(thread, patch), cosThread, tabThread, tab, settings: settingsBase }));

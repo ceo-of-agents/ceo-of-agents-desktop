@@ -104,6 +104,7 @@ describe('describeTool: web, tasks, helpers', () => {
       'hq-version': 'Checking the hq version',
       departments: 'Preparing the department change',
       initiatives: 'Updating the initiative',
+      streams: 'Updating the streams',
       'product-repos': 'Checking the product repos',
     };
     for (const [k, v] of Object.entries(map)) {

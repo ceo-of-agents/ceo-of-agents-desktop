@@ -3,7 +3,7 @@
 import { run, type Runner } from '../system/exec';
 
 /** The hq folders that hold records. */
-export const RECORD_FOLDERS = ['company', 'decisions', 'initiatives', 'inbox'] as const;
+export const RECORD_FOLDERS = ['company', 'decisions', 'initiatives', 'streams', 'inbox'] as const;
 
 /** How many paths the save turn names before it says how many more there are. */
 export const MAX_LISTED_PATHS = 10;

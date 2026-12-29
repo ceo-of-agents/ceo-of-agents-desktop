@@ -94,6 +94,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('a topic asked for from another view', () => {
+  it('is dropped at once when none of its messages is in this chat, or there is no such topic', async () => {
+    for (const slug of ['alpha', 'nope']) {
+      const onJumpDone = vi.fn();
+      if (root) act(() => root!.unmount());
+      root = createRoot(host);
+      await act(async () => root!.render(createElement(ThreadView, { ...props(orphanAlpha), jumpTopic: { nonce: 1, slug }, onJumpDone })));
+      await flush();
+      expect(onJumpDone, slug).toHaveBeenCalled();
+    }
+  });
+});
+
 const mount = async (entries: ThreadEntry[], pending?: ReadonlySet<string> | null, prefix = 'ACME') => {
   root = createRoot(host);
   const view = createElement(ThreadView, props(entries));

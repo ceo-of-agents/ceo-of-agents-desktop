@@ -18,6 +18,8 @@ export interface OpenItem {
   ask: string | null;
   since: string;
   due: string;
+  /** Other `;` parts of the since marker, kept when the line is rewritten (a `stream` part is not: the format has none on this line). */
+  keep?: string[];
 }
 
 export interface ScheduledItem {
@@ -48,10 +50,16 @@ function sectionOf(lines: string[]): { from: number; to: number } | null {
 }
 
 function openIn(lines: string[], { from, to }: { from: number; to: number }, orgId: string, slug: string): OpenItem | null {
-  const shape = new RegExp(`^- ${escaped(orgId)}-A(\\d+) \\[(high|normal|low)\\] \\{(ok|do)\\}: \\*\\*[^*:]{1,60}\\*\\*: [^"]+?(?: "([^"]*)")?, see company/scheduled/${escaped(slug)}\\.md \\(due ([0-9Q-]+)\\) \\(since (\\d{4}-\\d{2}-\\d{2}); by cos\\)$`, 'u');
+  const shape = new RegExp(`^- ${escaped(orgId)}-A(\\d+) \\[(high|normal|low)\\] \\{(ok|do)\\}: \\*\\*[^*:]{1,60}\\*\\*: [^"]+?(?: "([^"]*)")?, see company/scheduled/${escaped(slug)}\\.md \\(due ([0-9Q-]+)\\) \\(since (\\d{4}-\\d{2}-\\d{2})((?:;[^;()]*)*)\\)$`, 'u');
   for (let at = from; at < to; at++) {
     const m = shape.exec(bare(lines[at]));
-    if (m) return { at, code: Number(m[1]), urgency: m[2], kind: m[3] as 'ok' | 'do', ask: m[4] ?? null, due: m[5], since: m[6] };
+    if (!m) continue;
+    // Ours when one part of the marker is `by cos`, wherever it is, and no other names an owner.
+    const parts = m[7].split(';').map((p) => p.trim()).filter(Boolean);
+    const owners = parts.filter((p) => /^by(\s|$)/i.test(p));
+    if (owners.length !== 1 || owners[0] !== 'by cos') continue;
+    const keep = parts.filter((p) => p !== 'by cos' && !/^stream(\s|$)/i.test(p));
+    return { at, code: Number(m[1]), urgency: m[2], kind: m[3] as 'ok' | 'do', ask: m[4] ?? null, due: m[5], since: m[6], ...(keep.length > 0 ? { keep } : {}) };
   }
   return null;
 }
@@ -97,7 +105,7 @@ export function putScheduledItem(stateText: string, item: ScheduledItem): string
   const ask = item.ask === null ? null : safeSentence(item.ask, 120);
   const write = (title: string, kind: 'ok' | 'do', quoted: string | null): string => {
     const words = quoted === null ? item.lead.bare : `${item.lead.ask} "${quoted}"`;
-    return `- ${orgId}-A${code} [${open?.urgency ?? 'normal'}] {${kind}}: **${title}**: ${words}, see company/scheduled/${slug}.md (due ${open?.due ?? dueAfter(item.today)}) (since ${open?.since ?? item.today}; by cos)`;
+    return `- ${orgId}-A${code} [${open?.urgency ?? 'normal'}] {${kind}}: **${title}**: ${words}, see company/scheduled/${slug}.md (due ${open?.due ?? dueAfter(item.today)}) (since ${open?.since ?? item.today}${(open?.keep ?? []).map((p) => `; ${p}`).join('')}; by cos)`;
   };
   // An approval is of one thing seen whole: never of an item that already waits, never without its sentence.
   const tries: Array<[number, string | null]> = ask === null ? [[60, null], [40, null]] : [[60, ask], [40, ask], [60, null], [40, null]];

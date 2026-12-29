@@ -6,6 +6,7 @@ import { validateRule } from '../../src/main/claude/rules';
 import { composeDescription } from '../../src/shared/skills-edit';
 import type { ConnectResult, SkillView } from '../../src/shared/skills-api';
 import { EMPTY_FACTS } from '../../src/shared/setup';
+import { EMPTY_STREAM_FIND } from '../../src/shared/streams';
 import { SETUP_DATA_SAMPLE } from './setup-sample';
 import type { TrialState } from '../../src/shared/scheduled-trial';
 
@@ -220,6 +221,14 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     pauseChapterBackfill: () => Promise.resolve(null),
     dismissChapterBackfill: done,
     resumeChapter: () => Promise.resolve({ ok: true }),
+    getStreams: () => (s.streams?.hang ? never() : Promise.resolve(s.streams?.info ?? { state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false })),
+    getStream: () => (s.streams?.detail ? Promise.resolve(s.streams.detail) : never()),
+    closeStream: () => Promise.resolve({ ok: true }),
+    estimateStreamFind: () => Promise.resolve(s.streams?.estimate ?? { ok: false, reason: 'updateOrg' }),
+    startStreamFind: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
+    pauseStreamFind: () => Promise.resolve(null),
+    createStreams: () => Promise.resolve({ created: [], failed: [] }),
+    dismissStreamFind: done,
     listSkillSources: () => Promise.resolve(s.skills?.sources ?? []),
     listSkills: (sourceId) => Promise.resolve(s.skills?.bySource[sourceId] ?? { sourceId, skills: [] }),
     getSkill: (sourceId, name) => {

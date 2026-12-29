@@ -59,7 +59,7 @@ import type { SkillsTarget } from './skills/role-panel-logic';
 import type { Notify } from './skills/skills-logic';
 import { useSkillsData } from './skills/useSkillsData';
 import { LoadingTopBar, TopBar, UsageSlot } from './TopBar';
-import { closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
+import { closeStreamViews, closeView, currentChat, showView, toggleView, viewFor, type MainViews } from './view-logic';
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
 import { ScheduledPlans, useScheduledCreate } from './scheduled-create';
@@ -69,6 +69,11 @@ import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
+import { StreamView } from './StreamView';
+import { streamRow } from './StreamsSection';
+import { streamWaiting } from './streams-logic';
+import { useStreams } from './useStreams';
+import { useStreamClosing } from './useStreamClosing';
 
 /** The Undo toast of the Skills view stays 8 seconds. */
 const UNDO_TOAST_MS = 8000;
@@ -87,6 +92,15 @@ export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
   const uiLang = useUiLanguage();
   const [state, dispatch] = useReducer(reducer, initialState);
+  // Before the event listener below, so both hear the main process.
+  const streams = useStreams();
+  const streamClosing = useStreamClosing({ byOrg: streams.byOrg, refresh: streams.refresh, dispatch, undoMs: UNDO_TOAST_MS });
+  // The stream the view shows, per org; its heading takes the focus.
+  const [streamSlugs, setStreamSlugs] = useState<Record<OrgId, string>>({});
+  const streamHeading = useRef<HTMLHeadingElement>(null);
+  // A topic picked in the stream view: the chat goes to it when it is back.
+  const [jumpTopic, setJumpTopic] = useState<{ nonce: number; slug: string } | null>(null);
+  const jumpNonce = useRef(0);
   // The last chat shown, per org (the tab strip holds chats only). The Org chart and Scheduled are views over it: mainViews, per org.
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
   const [mainViews, setMainViews] = useState<MainViews>({});
@@ -286,6 +300,12 @@ export function App() {
   }, [askFix, state.threads, askFixTick]);
 
   const orgSummary = state.orgs.find((o) => o.id === orgId);
+  const { refresh: refreshStreams } = streams;
+  useEffect(() => {
+    setMainViews(closeStreamViews);
+    setJumpTopic(null);
+    if (orgId) void refreshStreams(orgId);
+  }, [orgId, refreshStreams]);
   // The form is of the org on screen: another org closes it (what was typed for a new task is kept).
   useEffect(() => {
     if (scheduledPlans.form && scheduledPlans.form.orgId !== orgId) scheduledPlans.closeForm();
@@ -361,7 +381,9 @@ export function App() {
 
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const stored = orgId ? viewFor(mainViews, orgId) : 'chat';
-  const mainView = stored === 'scheduled' && !scheduledOn ? 'chat' : stored;
+  const streamSlug = orgId ? (streamSlugs[orgId] ?? null) : null;
+  const mainView = (stored === 'scheduled' && !scheduledOn) || (stored === 'stream' && !streamSlug) ? 'chat' : stored;
+  const streamsInfo = orgId ? (streams.byOrg[orgId] ?? null) : null;
   // The preview of results, read with the same call; app-wide.
   const [results, setResults] = useState<{ pages: boolean } | null>(null);
   useEffect(() => {
@@ -379,6 +401,15 @@ export function App() {
   // Back to the chat from a view. Leaving Scheduled returns focus to what opened it, or to the composer if that is gone.
   const leaveView = (id: OrgId) => {
     setMainViews((v) => closeView(v, id));
+    if (mainView === 'stream' && streamSlug) {
+      // Back to the row that shows it, or to the composer when the row is gone.
+      requestAnimationFrame(() => {
+        const row = streamRow(streamSlug);
+        if (row) row.focus();
+        else setFocusNonce((n) => n + 1);
+      });
+      return;
+    }
     if (mainView !== 'scheduled') return;
     const opener = scheduledOpener.current;
     requestAnimationFrame(() => {
@@ -401,6 +432,21 @@ export function App() {
     const at = ++scheduledJump.current;
     setScheduledStart((s) => ({ ...s, [id]: { ...start, at } }));
     setMainViews((v) => showView(v, id, 'scheduled'));
+  };
+  const openStream = (id: OrgId, slug: string) => {
+    setStreamSlugs((s) => ({ ...s, [id]: slug }));
+    setMainViews((v) => showView(v, id, 'stream'));
+  };
+  // What an Undo pressed later finds on screen.
+  const onScreenNow = useRef({ orgId, chat: false });
+  onScreenNow.current = { orgId, chat: mainView === 'chat' && !settingsOpen && !skillsOpen && !createOpen };
+  const closeStream = (id: OrgId, slug: string) => {
+    const open = streamWaiting(waitingItems, streamsInfo?.aliases ?? {}, slug).length;
+    streamClosing.close(id, slug, open, () => {
+      if (onScreenNow.current.orgId === id && onScreenNow.current.chat) openStream(id, slug);
+    });
+    setMainViews((v) => closeView(v, id));
+    setFocusNonce((n) => n + 1);
   };
   const [tip, dismissTip, nextTip, tipCount] = useTip(orgId ?? '', !!orgId);
   // The chart's "Show skills" switch and the timeline panel's open state are remembered in the org's settings: read them as soon as the org is active,
@@ -872,7 +918,12 @@ export function App() {
     const name = stripMarkdown(state.orgs.find((o) => o.id === id)?.name ?? '');
     dispatch({ type: 'notice', orgId: id, text: railNoticeText(n, name) });
   };
-  const onDone = useCallback((id: number) => dispatch({ type: 'notice-dismiss', id }), []);
+  const notices = useRef(state.notices);
+  notices.current = state.notices;
+  const onDone = useCallback((id: number) => {
+    notices.current.find((n) => n.id === id)?.onExpire?.();
+    dispatch({ type: 'notice-dismiss', id });
+  }, []);
   // A toast's button: the org's chief of staff thread (switching org first when the toast is about another one).
   const onToastAction = (n: Notice) => {
     dispatch({ type: 'notice-dismiss', id: n.id });
@@ -1007,6 +1058,16 @@ export function App() {
         onDismissTip={dismissTip}
         onNextTip={nextTip}
         tipCount={tipCount}
+        streams={{
+          orgId,
+          cosName,
+          info: streamsInfo,
+          hasStreams: view?.hasStreams,
+          openSlug: mainView === 'stream' ? streamSlug : null,
+          closing: streamClosing.hiddenOf(orgId),
+          onOpen: (slug) => openStream(orgId, slug),
+          onRefresh: () => refreshStreams(orgId),
+        }}
       />
       </ItemCodeContext.Provider>
     );
@@ -1056,6 +1117,25 @@ export function App() {
             onDeletedByCardClose={() => setScheduledDeleted(({ [orgId]: _closed, ...rest }) => rest)}
             onAddCard={(card, inCharge) => void showAddCard(orgId, card, inCharge)}
             create={createOn ? { plans: scheduledPlans, onAsk: insertTipPhrase, onOpenTask: (task) => openScheduled(orgId, { task }) } : undefined}
+          />
+        ) : mainView === 'stream' && streamSlug ? (
+          <StreamView
+            key={`${orgId}:${streamSlug}`}
+            orgId={orgId}
+            slug={streamSlug}
+            version={streams.versions[orgId] ?? 0}
+            info={streamsInfo}
+            waiting={view?.waiting ?? []}
+            entries={state.threads[threadKey(orgId, 'cos')]?.entries ?? []}
+            headingRef={streamHeading}
+            onBack={() => leaveView(orgId)}
+            onClose={() => closeStream(orgId, streamSlug)}
+            onOpenItem={openItem}
+            onOpenTopic={(slug) => {
+              select(orgId, 'cos');
+              setJumpTopic({ nonce: ++jumpNonce.current, slug });
+              setFocusNonce((n) => n + 1);
+            }}
           />
         ) : mainView === 'chart' ? (
           <OrgChartView
@@ -1150,6 +1230,8 @@ export function App() {
           insertRequest={tab ? null : insertRequest}
           claudeUpdate={state.claudeUpdate}
           onInsertDone={() => setInsertRequest(null)}
+          jumpTopic={tab ? null : jumpTopic}
+          onJumpDone={() => setJumpTopic(null)}
           pendingWork={!!tab?.pendingWork}
           onHandOver={() => tab && void api().handOver(orgId, tab.tabId)}
           onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
@@ -1291,6 +1373,8 @@ export function App() {
           onReply={answerFromFocus}
           ownerOf={ownerOf}
           cosName={cosName}
+          backLabel={mainView === 'stream' ? t('streams.view.backFromItem') : undefined}
+          fallbackFocus={mainView === 'stream' ? streamHeading : undefined}
         />
       )}
       {decisionView && decisionView.orgId === orgId && (

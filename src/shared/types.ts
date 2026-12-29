@@ -11,6 +11,7 @@ import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
 import type { BackfillCap, BackfillMode, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
+import type { StreamCloseResult, StreamCreateResult, StreamDetailResult, StreamFind, StreamFindEstimateResult, StreamFindResult, StreamsInfo } from './streams';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
 import type { SkillSource } from './skills';
@@ -157,6 +158,8 @@ export interface OrgView {
   orgUnreadable?: boolean;
   /** `org.status: closed` in org.yaml. */
   closed?: boolean;
+  /** The hq has streams (`streams/README.md`): before the first read of them, only such an org shows the section. */
+  hasStreams?: boolean;
   /** The problem cards of the org's scheduled tasks (`ScheduledProblem`); empty with the section off. */
   scheduledProblems: ScheduledProblem[];
   /** The trial of a scheduled task running now, on this computer. */
@@ -1170,6 +1173,8 @@ export type AppEvent =
   | { type: 'skills'; orgId: OrgId }
   /** `company/threads/` of the org changed on disk (a card was added, edited or removed): the renderer asks again with `getChapters`. */
   | { type: 'chapters'; orgId: OrgId }
+  /** Something about the org's streams changed: ask again. */
+  | { type: 'streams'; orgId: OrgId }
   /** `company/scheduled/` of the org changed on disk: the renderer asks again. */
   | { type: 'scheduled'; orgId: OrgId }
   | { type: 'scheduled-trial'; orgId: OrgId; trial: ScheduledTrialRun }
@@ -1509,6 +1514,22 @@ export interface CoaApi {
   dismissChapterBackfill(orgId: OrgId): Promise<void>;
   /** Continues a chapter in the chief of staff chat: the thread shows only `text` (with "Resumed from" and the quote), the chief of staff gets the resume message. */
   resumeChapter(orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput): Promise<ResumeResult>;
+  /** The org's open streams and the state of the search for the first ones. Changes arrive as `streams` events. */
+  getStreams(orgId: OrgId): Promise<StreamsInfo>;
+  /** One stream with its events and topics. */
+  getStream(orgId: OrgId, slug: string): Promise<StreamDetailResult>;
+  /** Closes a stream: nothing is deleted. */
+  closeStream(orgId: OrgId, slug: string): Promise<StreamCloseResult>;
+  /** What the search for streams would read and cost in tokens, with no model call. */
+  estimateStreamFind(orgId: OrgId): Promise<StreamFindEstimateResult>;
+  /** Starts or continues the search; with `retry` reads again the part whose answer was cut. Only ever called after the user saw the estimate. */
+  startStreamFind(orgId: OrgId, opts?: { retry?: boolean }): Promise<StreamFindResult>;
+  /** Pauses a running search. */
+  pauseStreamFind(orgId: OrgId): Promise<StreamFind | null>;
+  /** Creates the streams of the ticked suggestions. */
+  createStreams(orgId: OrgId, ids: string[]): Promise<StreamCreateResult>;
+  /** "No thanks": the search is not offered again for this org. */
+  dismissStreamFind(orgId: OrgId): Promise<void>;
   openExternal(url: string): Promise<void>;
   /** The catalog and approval gates of the installed plugin, for the "Create a new org" screens; `error` (raw text) and `code` (the cause) when no copy is usable. */
   setupData(): Promise<SetupData | SetupDataError>;

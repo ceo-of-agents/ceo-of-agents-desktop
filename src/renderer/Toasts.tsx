@@ -12,7 +12,7 @@ export function Toasts({ notices, onDone, onAction }: { notices: Notice[]; onDon
     () =>
       notices.map((n) => ({
         id: String(n.id),
-        tone: 'plain',
+        tone: n.tone ?? 'plain',
         text: n.text,
         duration: n.durationMs ?? TOAST_MS,
         ...(n.action && onAction ? { actionLabel: n.action.label, onAction: () => onAction(n) } : {}),

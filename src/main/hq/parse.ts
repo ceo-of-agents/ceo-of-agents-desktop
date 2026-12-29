@@ -1,5 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import type { Department, Urgency, WaitingAction, WaitingEntry } from '../../shared/types';
+import { isStreamSlug } from '../../shared/streams';
 
 export interface ParsedDepartment {
   id: string;
@@ -159,8 +160,6 @@ const ESCALATE_RE = /\s*\[escalate: holding\]/;
 const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})((?:\s*;[^;()]*)*)\s*\)\s*$/;
 const BY_PART_RE = /^by\s+(.*)$/i;
 const STREAM_PART_RE = /^stream\s+(\S+)$/i;
-/** A stream slug (plugin schema `stream/1`), the same shape as a chapter slug. */
-const STREAM_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 
 /** The `;` parts of a since marker (the text after the date): the first owner (`by <owner>`) and the first valid stream (`stream <slug>`). */
 export function sinceParts(rest: string | undefined): { owner: string | null; stream: string | null } {
@@ -174,7 +173,7 @@ export function sinceParts(rest: string | undefined): { owner: string | null; st
       continue;
     }
     const st = STREAM_PART_RE.exec(part);
-    if (st && stream === null && STREAM_SLUG_RE.test(st[1])) stream = st[1];
+    if (st && stream === null && isStreamSlug(st[1])) stream = st[1];
   }
   return { owner, stream };
 }

@@ -777,6 +777,9 @@ interface Props {
   claudeUpdate?: ClaudeUpdateStatus | null;
   /** The insert request was applied: the app drops it, so a later mount of this chat does not apply it again. */
   onInsertDone?(): void;
+  /** A topic picked outside the thread (the stream view): the thread goes to it once its chapters are known. */
+  jumpTopic?: { nonce: number; slug: string } | null;
+  onJumpDone?(): void;
   onClearReply(): void;
   /** Puts a reply chip back (after a refused send). */
   onRestoreReply(target: ReplyTarget): void;
@@ -1138,6 +1141,22 @@ export function ThreadView(p: Props) {
     setDialogPass(pass);
     setDialogOpen(true);
   }, []);
+  // A topic asked for from another view: this thread has just mounted, so it waits for the chapters and one frame for the scroll box.
+  const jumpNonce = p.jumpTopic?.nonce;
+  const jumpSlug = p.jumpTopic?.slug;
+  const jumpReady = !!jumpSlug && !!bySlug.get(jumpSlug)?.startEntryId;
+  // No such topic, or none of its messages is in this chat: dropped, not kept for a later day.
+  const jumpNowhere = !!jumpSlug && !!chInfo && !!p.thread && !jumpReady;
+  useEffect(() => {
+    if (jumpNowhere) p.onJumpDone?.();
+    if (!jumpReady) return undefined;
+    const id = requestAnimationFrame(() => {
+      chLatest.current.goToSlug(jumpSlug);
+      p.onJumpDone?.();
+    });
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, when the topic is there
+  }, [jumpNonce, jumpReady, jumpNowhere]);
   const onJumpTopic = useCallback((topic: TimelineTopic) => chLatest.current.jump(topic), []);
   const onDetailsTopic = useCallback((topic: TimelineTopic) => chLatest.current.openCard(topic.id, topic.title), []);
   const chRows = useMemo<ChapterRowsInfo | undefined>(

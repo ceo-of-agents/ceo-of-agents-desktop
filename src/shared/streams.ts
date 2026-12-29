@@ -1,0 +1,55 @@
+// Streams: long-running subjects of an org. The shapes shared by main, the renderer and the IPC contract (`CoaApi` in `types.ts`).
+
+/** A stream slug (plugin schema `stream/1`), the same shape as a chapter slug. */
+export const STREAM_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
+/** True for a usable slug: `none` is not one. */
+export function isStreamSlug(s: unknown): s is string {
+  return typeof s === 'string' && s !== 'none' && STREAM_SLUG_RE.test(s);
+}
+
+export const STREAM_EVENT_KINDS = ['decision', 'done', 'delivery', 'result', 'position', 'fact'] as const;
+export type StreamEventKind = (typeof STREAM_EVENT_KINDS)[number];
+export interface StreamEvent { date: string; kind: StreamEventKind; text: string }
+
+/** An open stream as the panel lists it. */
+export interface StreamSummary { slug: string; title: string; line: string | null; lineAsOf: string | null; opened: string | null; lastEvent: string | null; unreadable?: true }
+/** Events newest first; `topics` are topic card slugs. */
+export interface StreamDetail extends StreamSummary { events: StreamEvent[]; topics: string[] }
+
+export type StreamFindStatus = 'none' | 'running' | 'paused' | 'failed' | 'ready' | 'nothing';
+/** Most facts first. */
+export interface StreamSuggestion { id: string; title: string; line: string; facts: number }
+export interface StreamFind { status: StreamFindStatus; done: number; total: number; error: string | null; suggestions: StreamSuggestion[]; incomplete: boolean }
+export const EMPTY_STREAM_FIND: StreamFind = { status: 'none', done: 0, total: 0, error: null, suggestions: [], incomplete: false };
+
+export interface StreamsInfo {
+  /** `hidden`: the org has no `streams/README.md`. */
+  state: 'hidden' | 'unreadable' | 'ready';
+  /** Newest last event first. */
+  open: StreamSummary[];
+  /** A stream exists, open or closed. */
+  everOpened: boolean;
+  /** Every known slug -> the slug it reads as (`merged_into` resolved, no loop); an unknown slug is absent. */
+  aliases: Record<string, string>;
+  /** Topic cards of the org. */
+  topicCount: number;
+  /** The org is closed: nothing can be written. */
+  readOnly: boolean;
+  find: StreamFind;
+  /** "No thanks", per org. */
+  dismissed: boolean;
+}
+
+export const MIN_TOPICS_TO_OFFER = 5;
+export const STREAMS_SHOWN = 5;
+export const SUGGESTIONS_SHOWN = 30;
+export const EVENTS_SHOWN = 10;
+
+export interface StreamFindEstimate { topics: number; calls: number; inputTokens: number; outputTokens: number; model: string }
+export type StreamFindFailure = 'updateOrg' | 'unknownOrg' | 'cantStart' | 'closedOrg';
+export type StreamFindEstimateResult = { ok: true; estimate: StreamFindEstimate } | { ok: false; reason: StreamFindFailure };
+export type StreamFindResult = { ok: true; find: StreamFind } | { ok: false; reason: StreamFindFailure };
+export type StreamDetailResult = { ok: true; stream: StreamDetail } | { ok: false; reason: 'gone' | 'unreadable' };
+export type StreamCloseResult = { ok: true } | { ok: false; reason: 'gone' | 'closedOrg' | 'changed' | 'failed' };
+/** `created`: new slugs; `failed`: suggestion ids. */
+export interface StreamCreateResult { created: string[]; failed: string[] }
