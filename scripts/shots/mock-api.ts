@@ -224,6 +224,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getStreams: () => (s.streams?.hang ? never() : Promise.resolve(s.streams?.info ?? { state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false })),
     getStream: () => (s.streams?.detail ? Promise.resolve(s.streams.detail) : never()),
     closeStream: () => Promise.resolve({ ok: true }),
+    setPendingStreamCloses: done,
     estimateStreamFind: () => Promise.resolve(s.streams?.estimate ?? { ok: false, reason: 'updateOrg' }),
     startStreamFind: () => Promise.resolve({ ok: false, reason: 'updateOrg' }),
     pauseStreamFind: () => Promise.resolve(null),

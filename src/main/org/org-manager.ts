@@ -59,7 +59,7 @@ import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, D
 import { countOnYou } from '../../shared/waiting';
 import { EMPTY_BACKFILL, localDayOf, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
-import { EMPTY_STREAM_FIND, type StreamCloseResult, type StreamCreateResult, type StreamDetailResult, type StreamFind, type StreamFindEstimateResult, type StreamFindResult, type StreamsInfo } from '../../shared/streams';
+import { EMPTY_STREAM_FIND, type PendingStreamClose, type StreamCloseResult, type StreamCreateResult, type StreamDetailResult, type StreamFind, type StreamFindEstimateResult, type StreamFindResult, type StreamsInfo } from '../../shared/streams';
 import { readPeriodSummaries } from '../hq/period-summaries';
 import { dict } from '../../shared/own';
 import { ChapterBackfill } from '../chapters/backfill';
@@ -182,6 +182,8 @@ export class OrgManager {
   private readonly sentViews = new Map<OrgId, string>();
   private readonly viewRefreshFailed = failureLog((line) => this.d.log?.(line));
 
+  private pendingCloses: PendingStreamClose[] = [];
+
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
     this.usage = new UsageTracker({ emit: d.emit, notify: d.notify });
@@ -277,6 +279,8 @@ export class OrgManager {
   }
 
   async shutdown(): Promise<void> {
+    // First, before anything that can wait or throw.
+    this.closePendingStreams();
     // No new process from now on (a thread that was about to start one fails its turn), then stop the ones that run.
     this.d.ledger?.close();
     if (this.timer) clearInterval(this.timer);
@@ -1382,8 +1386,28 @@ export class OrgManager {
     return e ? readStream(e.path, slug) : { ok: false, reason: 'gone' };
   }
 
+  /** The closes still in their Undo time, as the renderer last said them; in memory only, so a crash or a kill leaves those streams open. */
+  setPendingStreamCloses(pending: readonly PendingStreamClose[]): void {
+    this.pendingCloses = pending.filter((p) => this.registry.get(p.orgId)).map(({ orgId, slug }) => ({ orgId, slug }));
+  }
+
+  /** The app is quitting: carries out, synchronously and once, the closes whose Undo has not ended. A failure leaves the stream open. */
+  closePendingStreams(): void {
+    const pending = this.pendingCloses;
+    this.pendingCloses = [];
+    for (const { orgId, slug } of pending) {
+      try {
+        const r = this.closeStream(orgId, slug);
+        if (!r.ok) this.d.log?.(`stream not closed at quit: ${r.reason}`);
+      } catch (err) {
+        this.d.log?.(`stream not closed at quit: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
   /** Writes at once: the undo delay is the renderer's. */
   closeStream(orgId: OrgId, slug: string): StreamCloseResult {
+    this.pendingCloses = this.pendingCloses.filter((p) => p.orgId !== orgId || p.slug !== slug);
     const e = this.registry.get(orgId);
     if (!e) return { ok: false, reason: 'gone' };
     if (isClosed(e.path)) return { ok: false, reason: 'closedOrg' };

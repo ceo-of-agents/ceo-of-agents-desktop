@@ -35,7 +35,7 @@ import type { ConnectRequest, ConnectionPlan, DisconnectRequest, NewSkillRequest
 import type { RoleMode } from '../shared/skills-yaml';
 import type { LookEntry, LooksContext, LookSaveResult, LooksState, LookTarget, LookWriteOptions } from '../shared/looks';
 import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode } from '../shared/chapters';
-import { EMPTY_STREAM_FIND, isStreamSlug, type StreamsInfo } from '../shared/streams';
+import { EMPTY_STREAM_FIND, isStreamSlug, MAX_PENDING_CLOSES, type PendingStreamClose, type StreamsInfo } from '../shared/streams';
 import { dict } from '../shared/own';
 import type { PeriodSummary } from '../shared/periods';
 import type { AppEvent, EffortLevel, MessageQuote, PictureSaveResult, PageOpened, ResultContent, ResumeQuoteInput, FileAttachment, ImageAttachment, OrgIconPick, OrgIconResult, OrgId, PermissionDecision, SettingsPatch, ThreadId } from '../shared/types';
@@ -594,6 +594,14 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   h('getStreams', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getStreams(orgId) : noStreams()));
   h('getStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.getStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
   h('closeStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.closeStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
+  h('setPendingStreamCloses', (pending: unknown) => {
+    // A list that is not one is read as none: nothing is then closed at quit.
+    const list = Array.isArray(pending) && pending.length <= MAX_PENDING_CLOSES ? (pending as unknown[]) : [];
+    d.orgs.setPendingStreamCloses(list.filter((p): p is PendingStreamClose => {
+      const x = p as Partial<PendingStreamClose> | null;
+      return typeof x?.orgId === 'string' && isStreamSlug(x.slug);
+    }));
+  });
   h('estimateStreamFind', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.estimateStreamFind(orgId) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('startStreamFind', (orgId: OrgId, opts?: { retry?: boolean }) => (typeof orgId === 'string' ? d.orgs.startStreamFind(orgId, { retry: typeof opts === 'object' && opts !== null && opts.retry === true }) : { ok: false as const, reason: 'unknownOrg' as const }));
   h('pauseStreamFind', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.pauseStreamFind(orgId) : null));

@@ -52,6 +52,9 @@ export type StreamFindFailure = 'updateOrg' | 'unknownOrg' | 'cantStart' | 'clos
 export type StreamFindEstimateResult = { ok: true; estimate: StreamFindEstimate } | { ok: false; reason: StreamFindFailure };
 export type StreamFindResult = { ok: true; find: StreamFind } | { ok: false; reason: StreamFindFailure };
 export type StreamDetailResult = { ok: true; stream: StreamDetail } | { ok: false; reason: 'gone' | 'unreadable' };
-export type StreamCloseResult = { ok: true } | { ok: false; reason: 'gone' | 'closedOrg' | 'changed' | 'failed' };
+export type StreamCloseResult = { ok: true } | { ok: false; reason: 'gone' | 'closedOrg' | 'changed' | 'failed' | 'tooLarge' };
+export interface PendingStreamClose { orgId: string; slug: string }
+/** More closes than this cannot wait for their Undo at once; a longer list is read as none. */
+export const MAX_PENDING_CLOSES = 50;
 /** `created`: new slugs; `failed` and `existing` (the stream was there already): suggestion ids. */
 export interface StreamCreateResult { created: string[]; failed: string[]; existing: string[] }

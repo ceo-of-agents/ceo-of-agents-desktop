@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeStream, createStream, type NewStream } from '../../src/main/hq/stream-write';
+import { DIARY_CAP } from '../../src/main/hq/streams';
 import { diary, index, openRow, page, TODAY, tempHq, type Hq } from './hq';
 
 let h: Hq;
@@ -121,6 +122,22 @@ describe('close', () => {
     expect(closeStream(h.hq, 'supplier-renewal', TODAY, { rename })).toBe('failed');
     expect(snapshot()).toEqual(before);
     expect(temps()).toEqual([]);
+  });
+});
+
+describe('close with a diary at the cap', () => {
+  it('writes nothing when the diary is over it, or would go over it with the new line', () => {
+    seed();
+    const base = h.get(DIARY);
+    // Over the cap already; then 10 bytes under it, so the new line would cross it.
+    for (const size of [DIARY_CAP + 1, DIARY_CAP - 10]) {
+      h.put(DIARY, `${base}${'x'.repeat(size - base.length - 1)}\n`);
+      expect(fs.statSync(path.join(h.hq, DIARY)).size).toBe(size);
+      const before = snapshot();
+      expect(closeStream(h.hq, 'supplier-renewal', TODAY)).toBe('tooLarge');
+      expect(snapshot()).toEqual(before);
+      expect(temps()).toEqual([]);
+    }
   });
 });
 

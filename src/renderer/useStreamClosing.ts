@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { StreamsInfo } from '../shared/streams';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PendingStreamClose, StreamsInfo } from '../shared/streams';
 import type { OrgId } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
@@ -17,7 +17,8 @@ interface Deps {
 }
 
 /**
- * Closing a stream with an undo. Until the undo time ends the stream is only hidden, so a quit or a reload leaves it open. The
+ * Closing a stream with an undo. Until the undo time ends the stream is only hidden. The main process is told which closes
+ * wait, so a quit carries them out; a reload, a crash or a kill leaves those streams open. Otherwise the
  * write runs once, when the toast goes without its Undo (`onExpire`). After it the row stays hidden until a read no longer has
  * the stream, so it never flickers back and shows again if it is reopened later.
  */
@@ -31,6 +32,15 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
       return next;
     });
   }, []);
+
+  const pending = useRef(new Map<string, PendingStreamClose>());
+  const tell = useCallback(() => {
+    void api()
+      .setPendingStreamCloses([...pending.current.values()])
+      .catch(() => undefined);
+  }, []);
+  // A new page has none: what an earlier one said is forgotten.
+  useEffect(() => tell(), [tell]);
 
   useEffect(() => {
     const gone = [...hidden].filter(([key, stage]) => {
@@ -50,7 +60,15 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
       };
       void (async () => {
         try {
-          const res = await api().closeStream(orgId, slug);
+          const asked = api().closeStream(orgId, slug);
+          // Said after the write is asked for, so a quit in between cannot miss it.
+          if (pending.current.delete(key)) tell();
+          const res = await asked;
+          if (!res.ok && res.reason === 'tooLarge') {
+            set(key, null);
+            dispatch({ type: 'notice-run', tone: 'error', text: t('streams.closeTooLarge'), durationMs: undoMs });
+            return;
+          }
           if (!res.ok && res.reason !== 'gone') return failed();
         } catch {
           return failed();
@@ -59,7 +77,7 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
         await refresh(orgId);
       })();
     },
-    [set, dispatch, refresh, undoMs],
+    [set, dispatch, refresh, undoMs, tell],
   );
 
   /** Hides the stream and shows the toast. `waiting` is how many of its items still wait; `onUndo` brings the view back. */
@@ -67,6 +85,8 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
     (orgId: OrgId, slug: string, waiting: number, onUndo: () => void) => {
       const key = keyOf(orgId, slug);
       set(key, 'pending');
+      pending.current.set(key, { orgId, slug });
+      tell();
       let settled = false;
       dispatch({
         type: 'notice-run',
@@ -76,6 +96,8 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
         run: () => {
           if (settled) return;
           settled = true;
+          pending.current.delete(key);
+          tell();
           set(key, null);
           onUndo();
         },
@@ -86,7 +108,7 @@ export function useStreamClosing({ byOrg, refresh, dispatch, undoMs }: Deps) {
         },
       });
     },
-    [set, dispatch, undoMs, write],
+    [set, dispatch, undoMs, write, tell],
   );
 
   const slugs = useMemo(() => {

@@ -90,8 +90,10 @@ function readOne(hqPath: string, slug: string, listedClosed: boolean): StreamRec
   const { front } = splitCard(page ?? '');
   const status = field(front, 'status');
   const readable = field(front, 'schema') === 'stream/1' && (status === 'open' || status === 'closed');
-  const diary = text(hqPath, ['streams', slug, 'events.md'], DIARY_CAP);
-  const events = diary === null ? [] : parseEvents(diary).events.filter((e) => e.date !== null);
+  const diary = readHqText(hqPath, ['streams', slug, 'events.md'], DIARY_CAP);
+  // A diary that is there but cannot be read (over the cap, or no plain file) is not a stream without events.
+  const diaryUnreadable = diary.kind === 'tooLarge' || diary.kind === 'unreadable';
+  const events = diary.kind === 'ok' ? parseEvents(diary.text).events.filter((e) => e.date !== null) : [];
   const newest = events.reduce<string | null>((best, e) => (best === null || e.date! > best ? e.date : best), null);
   const str = (key: string, max: number): string => {
     const v = readable ? field(front, key) : undefined;
@@ -113,7 +115,7 @@ function readOne(hqPath: string, slug: string, listedClosed: boolean): StreamRec
       lineAsOf: readable ? realDay(field(front, 'line_as_of')) : null,
       opened,
       lastEvent: newest,
-      ...(readable ? {} : { unreadable: true as const }),
+      ...(readable && !diaryUnreadable ? {} : { unreadable: true as const }),
     },
   };
 }

@@ -2519,6 +2519,7 @@
   "streams.closed.items.many": "Stream closed. {count} items still wait on you.",
   "streams.closed.reopen": "You can reopen it from the chat.",
   "streams.closeFailed": "The stream could not be closed. It is still open.",
+  "streams.closeTooLarge": "The stream could not be closed: its list of events is too long. It is still open.",
   "streams.intro.offer": "See your long-running subjects here. {cosName} can work them out from your history.",
   "streams.intro.find": "Find my streams",
   "streams.intro.noThanks": "No thanks",

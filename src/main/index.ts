@@ -375,6 +375,8 @@ async function main(): Promise<void> {
     label: t('guard.action.quit'),
     pendingText: t('guard.pending.quit'),
     forceStopAll: async () => {
+      // The system is going down and stopping what runs takes time: the pending stream closes are written before it.
+      orgs.closePendingStreams();
       const label = t('guard.action.shutdown');
       for (const id of new Set(orgs.runningItems('all').map((i) => i.orgId))) await orgs.forceStop(id, label);
       await setup.shutdown();

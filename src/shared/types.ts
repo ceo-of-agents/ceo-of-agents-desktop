@@ -11,7 +11,7 @@ import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
 import type { UiLanguageInfo } from './ui-language';
 import type { BackfillCap, BackfillMode, BackfillProgress, ChapterBackfillEstimateResult, ChapterBackfillResult, ChaptersInfo, ResumeResult } from './chapters';
-import type { StreamCloseResult, StreamCreateResult, StreamDetailResult, StreamFind, StreamFindEstimateResult, StreamFindResult, StreamsInfo } from './streams';
+import type { StreamCloseResult, StreamCreateResult, StreamDetailResult, PendingStreamClose, StreamFind, StreamFindEstimateResult, StreamFindResult, StreamsInfo } from './streams';
 import type { LookEntry, LookSaveResult, LooksState, LookTarget, LookWriteOptions, ResolvedLook } from './looks';
 export type { PlanUsage, UsageWindow } from './usage';
 import type { SkillSource } from './skills';
@@ -1520,6 +1520,8 @@ export interface CoaApi {
   getStream(orgId: OrgId, slug: string): Promise<StreamDetailResult>;
   /** Closes a stream: nothing is deleted. */
   closeStream(orgId: OrgId, slug: string): Promise<StreamCloseResult>;
+  /** The closes still in their Undo time, the whole set each time it changes: a quit carries them out. */
+  setPendingStreamCloses(pending: PendingStreamClose[]): Promise<void>;
   /** What the search for streams would read and cost in tokens, with no model call. */
   estimateStreamFind(orgId: OrgId): Promise<StreamFindEstimateResult>;
   /** Starts or continues the search; with `retry` reads again the part whose answer was cut. Only ever called after the user saw the estimate. */

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classify } from '../../src/main/hq/watch';
-import { readStream, readStreams } from '../../src/main/hq/streams';
+import { DIARY_CAP, readStream, readStreams } from '../../src/main/hq/streams';
 import { sinceParts } from '../../src/main/hq/parse';
 import { pageProblems, parseToTag } from '../../src/main/hq/stream-format';
 import { diary, index, openRow, page, tempHq, type Hq } from './hq';
@@ -85,6 +85,23 @@ describe('the list', () => {
     stream('y', 'Y', { ...closed, merged_into: 'x' });
     stream('z', 'Z', { ...closed, merged_into: 'nowhere' });
     expect({ ...readStreams(h.hq).aliases }).toEqual({ a: 'c', b: 'c', c: 'c', x: 'y', y: 'x', z: 'z' });
+  });
+});
+
+describe('a diary that cannot be read', () => {
+  const DIARY = 'streams/spring-menu/events.md';
+  it('flags the stream when it is over the cap or no plain file, and not when it is missing', () => {
+    h.put('streams/README.md', index([openRow('Spring menu', 'spring-menu')]));
+    h.put('streams/spring-menu/stream.md', page('Spring menu'));
+    const summary = () => readStreams(h.hq).open[0];
+    expect(summary().unreadable).toBeUndefined();
+    expect(readStream(h.hq, 'spring-menu')).toMatchObject({ ok: true, stream: { events: [] } });
+    for (const break_ of [() => h.put(DIARY, 'x'.repeat(DIARY_CAP + 1)), () => fs.mkdirSync(path.join(h.hq, DIARY))]) {
+      break_();
+      expect(summary()).toMatchObject({ unreadable: true, title: 'Spring menu', opened: '2026-02-16', lineAsOf: '2026-03-04' });
+      expect(readStream(h.hq, 'spring-menu')).toEqual({ ok: false, reason: 'unreadable' });
+      fs.rmSync(path.join(h.hq, DIARY), { recursive: true });
+    }
   });
 });
 

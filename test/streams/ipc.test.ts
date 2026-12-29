@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
 
 import { registerIpc } from '../../src/main/ipc';
 
-const orgs = { getStream: vi.fn(), closeStream: vi.fn(), startStreamFind: vi.fn(), createStreams: vi.fn() };
+const orgs = { getStream: vi.fn(), closeStream: vi.fn(), startStreamFind: vi.fn(), createStreams: vi.fn(), setPendingStreamCloses: vi.fn() };
 
 beforeEach(() => {
   handlers.clear();
@@ -33,5 +33,13 @@ describe('stream calls', () => {
     expect(orgs.createStreams).not.toHaveBeenCalled();
     await call('startStreamFind', 'o', { retry: 'yes' });
     expect(orgs.startStreamFind).toHaveBeenCalledWith('o', { retry: false });
+  });
+  it('takes only well formed pending closes, at most 50', async () => {
+    await call('setPendingStreamCloses', [{ orgId: 'o', slug: 'menu' }, { orgId: 1, slug: 'menu' }, { orgId: 'o', slug: '../x' }, null]);
+    expect(orgs.setPendingStreamCloses).toHaveBeenLastCalledWith([{ orgId: 'o', slug: 'menu' }]);
+    for (const bad of ['menu', Array(51).fill({ orgId: 'o', slug: 'menu' })]) {
+      await call('setPendingStreamCloses', bad);
+      expect(orgs.setPendingStreamCloses).toHaveBeenLastCalledWith([]);
+    }
   });
 });

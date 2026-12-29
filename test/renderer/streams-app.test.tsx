@@ -24,7 +24,11 @@ const closeStream = vi.fn(async (_org: string, slug: string): Promise<{ ok: true
   return { ok: true };
 });
 
+const setPendingStreamCloses = vi.fn(async (_pending: Array<{ orgId: string; slug: string }>) => undefined);
+const sets = () => setPendingStreamCloses.mock.calls.map((c) => c[0].map((p) => `${p.orgId}/${p.slug}`));
+
 const api: Record<string, unknown> = {
+  setPendingStreamCloses,
   listOrgs: async () => ({ orgs, activeOrgId: 'o1' }),
   activateOrg: async (id: string) => viewOf(orgs.find((o) => o.id === id)!),
   getThread: async (orgId: string, threadId: string) => ({ orgId, threadId, busy: false, handoffsWaiting: 0, title: '', speaker: '', entries, streaming: '' }),
@@ -56,6 +60,7 @@ const composer = () => q<HTMLTextAreaElement>('textarea');
 
 async function mount() {
   closeStream.mockClear();
+  setPendingStreamCloses.mockClear();
   listeners = [];
   infos = { o1: infoOf([stream('flour', 'Flour'), stream('shop', 'Second shop')]), o2: infoOf([stream('menu', 'Menu')]) };
   (window as unknown as { coa: unknown }).coa = new Proxy(api, { get: (t, k: string) => t[k] ?? (async () => null) });
@@ -234,7 +239,39 @@ describe('closing a stream', () => {
     expect(document.activeElement).toBe(focused);
   });
 
-  it('never writes when the app goes away during the undo time', async () => {
+  it('says which closes wait: none on load, one on press, none on Undo and when the write is asked for', async () => {
+    await start();
+    expect(sets()).toEqual([[]]);
+    await closeFlour();
+    await click(button('Undo'));
+    expect(sets()).toEqual([[], ['o1/flour'], []]);
+    setPendingStreamCloses.mockClear();
+    await click(button('Close stream'));
+    await later(9000);
+    expect(closeStream).toHaveBeenCalledTimes(1);
+    expect(sets()).toEqual([['o1/flour'], []]);
+    // A new page knows none, whatever the last one said.
+    await click(row('shop')!);
+    await later(50);
+    await click(button('Close stream'));
+    await unmount();
+    vi.useRealTimers();
+    document.body.innerHTML = '';
+    await start();
+    expect(sets()).toEqual([[]]);
+  });
+
+  it('a list of events that is too long: still open, and no Try again', async () => {
+    await start();
+    closeStream.mockImplementationOnce(async () => ({ ok: false, reason: 'tooLarge' }));
+    await closeFlour();
+    await later(9000);
+    expect(row('flour')).not.toBeNull();
+    expect(q('.ds-toast--error')!.textContent).toContain('its list of events is too long. It is still open.');
+    expect(button('Try again')).toBeUndefined();
+  });
+
+  it('never writes itself when the app goes away during the undo time', async () => {
     await start();
     await closeFlour();
     await unmount();

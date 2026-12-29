@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isStreamSlug, type StreamEventKind } from '../../shared/streams';
-import { readRegularFile, resolveHqPath } from '../skills/safe-fs';
+import { readHqText, readRegularFile, resolveHqPath } from '../skills/safe-fs';
 import {
   CODE_RE, DONE_WHEN_MAX, EVENT_RE, EVENT_TEXT_MAX, field, indexEntries, indexWellFormed, keywordsOf, len, newProblems, oneLine, PAGE_SCHEMA,
   pageProblems, parseEvents, parseToTag, quote, quoteList, realDay, shorten, slugWords, splitCard, stripCodes, TAG_LINE_RE,
@@ -19,7 +19,7 @@ export interface WriteHooks {
   rename?: (from: string, to: string) => void;
 }
 
-export type CloseWrite = 'ok' | 'gone' | 'changed' | 'failed';
+export type CloseWrite = 'ok' | 'gone' | 'changed' | 'failed' | 'tooLarge';
 export type CreateWrite = 'ok' | 'exists' | 'changed' | 'failed';
 
 export interface NewStream {
@@ -227,7 +227,7 @@ function commit(changes: readonly Change[], hooks: WriteHooks): 'ok' | 'changed'
 
 // ---------- close ----------
 
-function planClose(hqPath: string, slug: string, today: string): Change[] | 'gone' | 'failed' {
+function planClose(hqPath: string, slug: string, today: string): Change[] | 'gone' | 'failed' | 'tooLarge' {
   const page = load(hqPath, ['streams', slug, 'stream.md'], PAGE_CAP);
   if (page === 'missing') return 'gone';
   if (page === 'bad') return 'failed';
@@ -236,7 +236,9 @@ function planClose(hqPath: string, slug: string, today: string): Change[] | 'gon
   const status = field(front, 'status');
   if (status === 'closed' || field(front, 'merged_into') !== undefined) return 'gone';
   if (status !== 'open' || field(front, 'schema') !== PAGE_SCHEMA) return 'failed';
-  const diary = load(hqPath, ['streams', slug, 'events.md'], DIARY_CAP);
+  const diaryRel = ['streams', slug, 'events.md'];
+  if (readHqText(hqPath, diaryRel, DIARY_CAP).kind === 'tooLarge') return 'tooLarge';
+  const diary = load(hqPath, diaryRel, DIARY_CAP);
   if (diary === 'missing' || diary === 'bad') return 'failed';
 
   const raw = field(front, 'title');
@@ -253,6 +255,8 @@ function planClose(hqPath: string, slug: string, today: string): Change[] | 'gon
   const nextPage = setFields(page.text, { status: 'closed', closed: today, line_as_of: day, updated: day });
   const nextDiary = addEvent(diary.text, line);
   if (nextPage === null) return 'failed';
+  // A diary the app could no longer read back is not written.
+  if (Buffer.byteLength(nextDiary, 'utf8') > DIARY_CAP) return 'tooLarge';
   if (newProblems(pageProblems(page.text), pageProblems(nextPage)).length > 0) return 'failed';
   if (newProblems(before.problems, parseEvents(nextDiary).problems).length > 0) return 'failed';
   const changes: Change[] = [{ file: page, next: nextPage }, { file: diary, next: nextDiary }];

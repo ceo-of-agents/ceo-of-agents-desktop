@@ -398,7 +398,7 @@ export type Action =
   | { type: 'notice-dismiss'; id: number }
   | { type: 'trial-gone'; orgId: OrgId; id: string }
   /** A toast with a button that runs a function (the Skills view's Undo): renderer only, never sent by the main process. */
-  | { type: 'notice-run'; text: string; label: string; run(): void; durationMs: number; tone?: 'error'; onExpire?(): void };
+  | { type: 'notice-run'; text: string; label?: string; run?(): void; durationMs: number; tone?: 'error'; onExpire?(): void };
 
 export const initialState: AppState = {
   loaded: false,
@@ -537,7 +537,7 @@ export function reducer(s: AppState, a: Action): AppState {
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
     }
     case 'notice-run':
-      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, action: { kind: 'run', label: a.label, run: a.run }, durationMs: a.durationMs, ...(a.tone ? { tone: a.tone } : {}), ...(a.onExpire ? { onExpire: a.onExpire } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, ...(a.run && a.label ? { action: { kind: 'run' as const, label: a.label, run: a.run } } : {}), durationMs: a.durationMs, ...(a.tone ? { tone: a.tone } : {}), ...(a.onExpire ? { onExpire: a.onExpire } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
     case 'dispatches':
       return patchOrg(s, a.orgId, { dispatches: a.dispatches });
     case 'dispatch-ended': {

@@ -178,6 +178,9 @@ describe('the search', () => {
   it('tells the model how long the line and the about may be, so they are not cut', () => {
     expect(instructions('en')).toContain("today's answer to the question, at most 160 characters");
     expect(instructions('en')).toContain('what does not, at most 160 characters');
+    expect(instructions('en')).toContain('Each text is on one line and within its limit.');
+    expect(instructions('en')).toContain('keywords: 1 to 8, each at most 40 characters, with no commas.');
+    expect(instructions('en')).toContain('done_when: at most 160 characters.');
   });
 
   it('asks for no split, which the app never does', async () => {
