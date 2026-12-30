@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
 import { pendingStore } from '../../src/renderer/pending-send';
+import { resetHeldDepartments } from '../../src/renderer/side-departments';
 import { startWaitingAction } from '../../src/renderer/waiting-actions';
 import type { AppEvent, OrgSummary, OrgView, ThreadEntry, WaitingItem } from '../../src/shared/types';
 import type { StreamsInfo } from '../../src/shared/streams';
@@ -91,6 +92,7 @@ async function start(items: WaitingItem[] = [head(), ...kids()]) {
 afterEach(async () => {
   if (mounted) await act(async () => root.unmount());
   mounted = false;
+  resetHeldDepartments();
   pendingStore.clear();
   document.body.innerHTML = '';
   globalThis.localStorage?.clear?.();
