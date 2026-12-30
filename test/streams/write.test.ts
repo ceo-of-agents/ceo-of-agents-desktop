@@ -47,6 +47,8 @@ const NEW: NewStream = {
 describe('close', () => {
   it('writes exactly the changes of a close, and nothing else', () => {
     seed();
+    const state = 'streams/supplier-renewal/state.md';
+    h.put(state, 'kept as it is  \r\n');
     expect(closeStream(h.hq, 'supplier-renewal', TODAY)).toBe('ok');
     expect(h.get(PAGE)).toBe(page('Supplier renewal', { status: 'closed', line_as_of: TODAY, updated: TODAY, owner_note: 'keep me', closed: TODAY }));
     expect(h.get(DIARY)).toBe(diary('Supplier renewal', `- ${TODAY} position: You closed "Supplier renewal".`, EVENT));
@@ -54,6 +56,8 @@ describe('close', () => {
     expect(h.get('company/state.md')).toBe(STATE);
     expect(temps()).toEqual([]);
     expect(closeStream(h.hq, 'supplier-renewal', TODAY)).toBe('gone');
+    expect(createStream(h.hq, NEW, TODAY)).toBe('ok');
+    expect(h.get(state)).toBe('kept as it is  \r\n');
   });
   it('leaves "- none" in Open, keeps CRLF and the file mode, and words a second close of one day anew', () => {
     seed();

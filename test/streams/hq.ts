@@ -57,3 +57,10 @@ export const index = (open: string[], closed: string[] = []): string =>
   `# Streams\n\nThe subjects that go on for weeks, one folder each.\n\nLast proposals: none\n\n## Open\n\n${(open.length ? open : ['- none']).join('\n')}\n\n## Closed\n\n${(closed.length ? closed : ['- none']).join('\n')}\n`;
 
 export const record = (n: string, title: string, date: string, summary = ''): string => `# ${n}. ${title}\n\n- Date: ${date}\n${summary ? `- Summary: ${summary}\n` : ''}- Stream: none\n\n## Context\n\nText.\n`;
+
+/** A `state.md`; `over` replaces frontmatter fields. */
+export const stateFile = (title: string, over: Record<string, string>, sections: Record<string, string[]>): string => {
+  const fields = { schema: 'stream-state/1', as_of: '2026-03-04', ...over };
+  const body = Object.entries(sections).map(([name, lines]) => `## ${name}\n\n${lines.map((l) => `${l}\n`).join('')}`);
+  return `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${v}\n`).join('')}---\n\n# State: ${title}\n\n${body.join('\n')}`;
+};
