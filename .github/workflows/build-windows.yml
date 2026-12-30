@@ -1,14 +1,38 @@
-# Windows build: builds the unsigned Windows installer (NSIS) with `npm run package:win`, installs it silently,
-# starts the installed app once (smoke test, never signs in to Claude) and uninstalls it again.
-# Nothing is signed (no certificate, no secrets). The installer is unsigned, so Windows SmartScreen may warn on first run.
-# It does not run on pull requests (the Windows runner is slow): it runs after the merge, on push to main and
-# redesign, and manually. It is also called by release.yml, which publishes the .exe with the .dmg.
+# Windows build. It runs:
+# - on a pull request that touches the app: the tests (in parts), lint and types. A newer push to the pull request
+#   cancels the older run.
+# - by hand and from release.yml (which publishes the .exe with the .dmg): the tests, lint and types, and the installer:
+#   built with `npm run package:win`, installed silently, started once (smoke test, never signs in to Claude) and
+#   uninstalled again. By hand, `pages` also runs the hostile-page test.
+# It has no push trigger, and it is not a required check: nobody waits for it.
+# Nothing is signed (no certificate), so Windows SmartScreen may warn on first run. No job uses a secret; on a pull
+# request from a fork the token is read-only.
 name: Windows build
 
 on:
-  push:
-    branches: [main, redesign]
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'test/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - '!scripts/**/*.md'
+      - '!assets/**/*.md'
+      - '!scripts/shots/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'plugin-pin.json'
+      - 'tsconfig.json'
+      - 'eslint.config.mjs'
+      - 'vitest.config.ts'
+      - '.github/workflows/**'
   workflow_dispatch:
+    inputs:
+      pages:
+        description: 'Also attack the isolated page engine with hostile pages'
+        type: boolean
+        required: false
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -19,64 +43,85 @@ on:
     outputs:
       version:
         description: The version from package.json
-        value: ${{ jobs.build.outputs.version }}
+        value: ${{ jobs.installer.outputs.version }}
 
 permissions:
   contents: read
 
 concurrency:
   group: windows-build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # a running manual run or release is never cancelled
 
+# The setup steps the Windows jobs share are written once, in `test`, and repeated with YAML anchors. They stay inline,
+# not in a composite action or a repo script: a release may build an older tag that would not have such a file.
 jobs:
-  build:
+  test:
+    name: Tests (part ${{ matrix.part }} of ${{ strategy.job-total }})
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # every test file is in exactly one part; to change the number of parts, change only this list
+    steps:
+      - &lf
+        name: Keep LF line endings (test fixtures must match byte for byte)
+        run: git config --global core.autocrlf false
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }} # empty: the default checkout ref
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # npm builds the design system (a git dependency with a `prepare` script) inside its cache folder. On the slow C:
+      # drive `npm ci` took 211 s; with the cache and temp folders on the work drive, where runner.temp is, 49 s.
+      - &install
+        name: Install dependencies
+        run: npm ci
+        env:
+          npm_config_cache: ${{ runner.temp }}\npm-cache
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+      - &electron
+        name: Fetch the Electron binary
+        shell: bash
+        run: test -f node_modules/electron/dist/electron.exe || node node_modules/electron/install.js
+      - name: Test
+        shell: bash
+        run: npm test -- --shard=${{ matrix.part }}/${{ strategy.job-total }}
+
+  lint:
+    name: Lint and types
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - *lf
+      - *checkout
+      - *node
+      - *install
+      - name: Lint and types
+        run: npm run lint
+
+  installer:
     name: Build and smoke-test the Windows installer
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 40
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Keep LF line endings (test fixtures must match byte for byte)
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }} # empty: the default checkout ref
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
+      - *lf
+      - *checkout
+      - *node
       - name: Read the version
         id: version
         shell: bash
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Install dependencies
-        run: npm ci
-      - name: Fetch the Electron binary
-        shell: bash
-        run: test -f node_modules/electron/dist/electron.exe || node node_modules/electron/install.js
-      - name: Lint and test
-        run: npm run check
-      # Pages are offered on macOS only, where this test blocks the release. Here it only reports: it must not block the
-      # Windows build or a release. Windows gets pages when it is green here.
-      - name: Attack the isolated page engine with hostile pages
-        id: pages
-        continue-on-error: true
-        timeout-minutes: 15
-        run: npm run test:pages
-      - name: Say that the page test failed
-        if: always() && steps.pages.outcome == 'failure'
-        continue-on-error: true
-        shell: bash
-        run: echo "::warning::The hostile-page test of the isolated pages failed on Windows. It does not block the build; see the log and the pages-test artifact."
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        continue-on-error: true
-        with:
-          name: pages-test-windows
-          path: out/pages-test.json
-          if-no-files-found: ignore
-          retention-days: 7
+      - *install
+      - *electron
       - name: Make sure NSIS is installed
         shell: pwsh
         run: |
@@ -150,4 +195,37 @@ jobs:
           name: CEO-of-Agents-${{ steps.version.outputs.version }}-windows
           path: out/CEO-of-Agents-${{ steps.version.outputs.version }}-Setup.exe
           if-no-files-found: error
+          retention-days: 7
+
+  pages:
+    name: Attack the isolated page engine (reports only)
+    if: ${{ inputs.pages }}
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - *lf
+      - *checkout
+      - *node
+      - *install
+      - *electron
+      # Pages are offered on macOS only, where this test blocks the release. Here it only reports: it must not block the
+      # Windows build or a release. Windows gets pages when it is green here.
+      - name: Attack the isolated page engine with hostile pages
+        id: pages
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm run test:pages
+      - name: Say that the page test failed
+        if: always() && steps.pages.outcome == 'failure'
+        continue-on-error: true
+        shell: bash
+        run: echo "::warning::The hostile-page test of the isolated pages failed on Windows. It does not block the build; see the log and the pages-test artifact."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        continue-on-error: true
+        with:
+          name: pages-test-windows
+          path: out/pages-test.json
+          if-no-files-found: ignore
           retention-days: 7
