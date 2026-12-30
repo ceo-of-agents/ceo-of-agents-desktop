@@ -62,6 +62,8 @@ interface Props {
   onOpen?(code: string): void;
   /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: the chief of staff, who holds the list. */
   owner?: ItemOwnerView | null;
+  /** The open stream the item belongs to: its title is the card's tag, and a click on it opens the stream. */
+  stream?: { title: string; onOpen(): void } | null;
   /** The items under this one (as cards), nested in the card. */
   group?: { count: number; children: ReactNode };
 }
@@ -70,7 +72,7 @@ interface Props {
  * One waiting item as the design system's card. The 4 s undo window and the send belong to the app's pending store, so they
  * outlive the card (another org selected, the panel hidden): the card's own window only draws it.
  */
-export function WaitingItemCard({ item, orgId, cosName, leaving, gone, onLeft, onAnswer, onOpen, owner, group }: Props) {
+export function WaitingItemCard({ item, orgId, cosName, leaving, gone, onLeft, onAnswer, onOpen, owner, stream, group }: Props) {
   const live = useSyncExternalStore(pendingStore.subscribe, () => pendingStore.get(orgId, item.code), () => undefined);
   // The card shows "Sent to ..." until its item leaves; when the store gives up on it (the chief of staff's turn ended and the item is still there), the card starts over.
   const [epoch, setEpoch] = useState(0);
@@ -112,6 +114,9 @@ export function WaitingItemCard({ item, orgId, cosName, leaving, gone, onLeft, o
       status={item.status ? t('waiting.status', { status: item.status }) : undefined}
       avatar={avatar}
       kindLabel={kindKey ? t(kindKey) : undefined}
+      tagLabel={stream?.title}
+      tagActionLabel={stream ? t('waiting.openStream', { title: stream.title }) : undefined}
+      onTagClick={stream?.onOpen}
       urgency={item.urgency ?? 'normal'}
       urgencyLabel={item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined}
       ageLabel={due ? due.text : age || undefined}

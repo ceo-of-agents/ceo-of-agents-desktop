@@ -222,6 +222,21 @@ describe('SettingsStore', () => {
     expect(resolveSettings(input()).timelineOpen).toBe(false);
   });
 
+  it('keeps how "Waiting on you" is grouped per org in the app file: by urgency by default, written and read back, other values ignored', () => {
+    const a = mkHq('a');
+    const st = store();
+    expect(st.get('a', a).waitingGroupBy).toBe('urgency');
+    expect(st.set('a', a, { waitingGroupBy: 'stream' }).waitingGroupBy).toBe('stream');
+    expect(store().waitingGroupBy('a')).toBe('stream');
+    expect(st.waitingGroupBy('b')).toBe('urgency');
+    for (const bad of ['due', true, null]) st.set('a', a, { waitingGroupBy: bad as never });
+    expect(readJson(path.join(data, 'orgs', 'a', 'settings.json'))).toEqual({ waitingGroupBy: 'stream' });
+    fs.writeFileSync(path.join(data, 'orgs', 'a', 'settings.json'), '{"waitingGroupBy":"due"}');
+    expect(st.get('a', a).waitingGroupBy).toBe('urgency');
+    expect(st.set('a', a, { waitingGroupBy: 'urgency' }).waitingGroupBy).toBe('urgency');
+    expect(fs.existsSync(localFile(a))).toBe(false);
+  });
+
   it('does not touch the user settings file', () => {
     const hq = mkHq('a');
     fs.writeFileSync(userFile, JSON.stringify({ effortLevel: 'low', secret: 'x' }));

@@ -12,6 +12,9 @@
 .dept-placeholder { display: flex; flex-direction: column; }
 .dept-placeholder__row { display: flex; align-items: center; box-sizing: border-box; min-height: calc(var(--size-control-md) + var(--space-8)); padding: var(--space-4) var(--space-8); }
 .dept-placeholder__row > * { flex: 1; }
+/* The heading of a stream over its waiting cards, in line with the section's title text. */
+.waiting-stream { margin: 0; padding-inline: var(--space-8); font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); color: var(--color-text-secondary); overflow-wrap: anywhere; }
+li:not(:first-child) > .waiting-stream { padding-block-start: var(--space-8); }
 .chev { flex: none; color: var(--text-2); transition: transform var(--dur-fast) var(--ease-move); }
 .chev.open { transform: rotate(90deg); }
 

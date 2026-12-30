@@ -111,6 +111,35 @@ describe('the stream view', () => {
     expect(document.activeElement).toBe(row('flour'));
   });
 
+  it('opens from the tag of a waiting card and of a slide, with focus on its heading and the focus view gone', async () => {
+    await start();
+    const tag = (within: string) => q(`${within} button[aria-label="Open stream: Flour"]`)!;
+    await click(tag('.ds-waiting-card'));
+    await settle();
+    expect(document.activeElement).toBe(heading());
+    await key('Escape');
+    await settle();
+    expect(view()).toBeNull();
+    await click(q('button[aria-label="Open focus view"]')!);
+    await settle();
+    await click(tag('.ds-focus-view__slide'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(q('.ds-focus-view')).toBeNull();
+    expect(view()).not.toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
+  it('saves the grouping of the waiting items and shows it', async () => {
+    const setSettings = vi.fn(async (_org: string, patch: object) => ({ ...patch }));
+    api.setSettings = setSettings;
+    await start();
+    await click(q('button[aria-label="Group by stream"]')!);
+    await settle();
+    expect(setSettings).toHaveBeenCalledExactlyOnceWith('o1', { waitingGroupBy: 'stream' });
+    expect(q('[data-waiting-stream="flour"]')!.textContent).toBe('Flour');
+    delete api.setSettings;
+  });
+
   it('closes on Cmd+W and on a change of org', async () => {
     await start();
     await openFlour();

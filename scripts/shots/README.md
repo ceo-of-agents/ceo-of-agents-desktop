@@ -94,6 +94,9 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-waiting-groups` | "Waiting on you" with parent and child items: a high parent collapsed with "3 items below", a `{wait}` group heading (GROUP chip, no buttons) with "1 item below", a plain item; the header counts the asks, children included, the heading left out |
 | `panel-waiting-groups-open` | The same, the first parent expanded: its three children nested under a rail, each with its own kind chip and buttons |
 | `waiting-group-detail`, `-due` | A click on a `{wait}` group card: the group's detail, with the title, when it is due, a text (`-due`: none) and the items under it as rows |
+| `panel-waiting-stream-tags` | The same items in an org with streams, by urgency: the stream's title as a tag on its cards, and the group toggle in the header |
+| `panel-waiting-streams`, `-open`, `-256` | The same, grouped by stream: a heading per open stream in the order of the Streams section, "No stream" last; the first parent expanded, with a child of another stream; at side width 256 |
+| `waiting-focus-stream` | The focus view with the stream's tag on the slide |
 | `panel-waiting-nested-markdown` | A parent that asks, with bold, inline code, a link and item and decision references (title only) in its title and body, and its three children nested in its card (toggle opened) |
 | `waiting-focus-markdown-title` | The focus view on a parent whose title and text are Markdown (inline code in the title, a link in the text) |
 | `panel-hidden` | The whole side panel hidden from the top bar toggle: the toggle shows the violet badge with the waiting count |

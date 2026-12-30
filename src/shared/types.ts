@@ -855,12 +855,17 @@ export interface Settings {
   chartShowSkills: boolean;
   /** The chat's timeline panel is open (saved by the app, not in the hq; off by default; used by the chief of staff chat only). */
   timelineOpen: boolean;
+  /** How the cards of "Waiting on you" are grouped (saved by the app, not in the hq; `urgency` by default). */
+  waitingGroupBy: WaitingGroupBy;
   /**
    * The path of the app's settings file of this org when it exists and cannot be read or does not hold a JSON object,
    * else null. While set, auto push is off and nothing is saved in that file.
    */
   unreadableSettingsFile: string | null;
 }
+
+/** `urgency`: one list in the pending order; `stream`: the same order under the headings of the open streams. */
+export type WaitingGroupBy = 'urgency' | 'stream';
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */
 export interface SettingsPatch {
@@ -873,6 +878,7 @@ export interface SettingsPatch {
   tips?: boolean;
   chartShowSkills?: boolean;
   timelineOpen?: boolean;
+  waitingGroupBy?: WaitingGroupBy;
 }
 
 /** The contextual tip to show above the composer: in the chat language, placeholders filled. */

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
+import type { StreamSummary } from '../shared/streams';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
@@ -27,6 +28,10 @@ interface Props {
   onReply(code: string | null, text?: string): void;
   /** Who an item belongs to, for its avatar (absent, or null for an item: the chief of staff, who holds the list). */
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
+  /** The open stream an item belongs to: its title is the slide's tag. */
+  streamOf?(item: WaitingItem): StreamSummary | null;
+  /** A click on that tag: closes the view and opens the stream. */
+  onOpenStream?(slug: string): void;
   /** The chief of staff's name, for "Sent to ..." (absent: the role word). */
   cosName?: string;
   /** What the back button says when something other than the chat is under the view. */
@@ -70,7 +75,7 @@ const stripEllipsis = (s: string): string => s.replace(/…$/, '');
 const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${a.type}`, { key: a.type === 'option' ? a.key : '' });
 
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
-function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): FocusItem {
+function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null): FocusItem {
   const kindKey = waitingKindKey(item);
   const card = item.card;
   const cardOptions = (card?.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
@@ -84,6 +89,8 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): F
     title: titleOf(item),
     titleContent: <InlineBody text={item.title ?? item.text} />,
     kindLabel: kindKey ? t(kindKey) : undefined,
+    tagLabel: stream?.title,
+    tagActionLabel: stream ? t('waiting.openStream', { title: stream.title }) : undefined,
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
     avatar,
@@ -112,7 +119,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): F
   };
 }
 
-function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cosName: cos, backLabel, fallbackFocus }: Props) {
+function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, streamOf, onOpenStream, cosName: cos, backLabel, fallbackFocus }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const { orgId: looksOrg } = useLooksContext();
 
@@ -156,7 +163,7 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cos
   const owners = deck.map((i) => ({ item: i, owner: ownerOf?.(i) }));
   const cosName = cos ?? t('orgchart.cos.role');
   const avatars = useDsAvatars(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look, name: owner?.name ?? cosName })));
-  const slides = owners.map(({ item }) => slideOf(item, items, avatars[item.code]));
+  const slides = owners.map(({ item }) => slideOf(item, items, avatars[item.code], streamOf?.(item) ?? null));
   const byCode = (code: string) => deck.find((i) => i.code === code);
 
   return (
@@ -189,6 +196,11 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, cos
           // The sheet has one Reply callback for "Answer" and "Reply": an item that is answered (a decision without options) carries no text.
           if (item.action === 'decide' && (item.options?.length ?? 0) < 2) onReply(item.code);
           else onReply(item.code, item.text || item.title);
+        }}
+        onTagClick={(slide) => {
+          const item = byCode(slide.id);
+          const stream = item && streamOf?.(item);
+          if (stream) onOpenStream?.(stream.slug);
         }}
         onOpenLink={(link) => void api().openExternal(link.url)}
       />

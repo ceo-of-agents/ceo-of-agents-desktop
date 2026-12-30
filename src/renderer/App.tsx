@@ -74,6 +74,7 @@ import type { ReplyTarget } from './thread-logic';
 import { StreamView } from './StreamView';
 import { streamRow } from './StreamsSection';
 import { streamWaiting } from './streams-logic';
+import { streamOfItem } from './waiting-streams-logic';
 import { useStreams } from './useStreams';
 import { useStreamClosing } from './useStreamClosing';
 
@@ -846,6 +847,11 @@ export function App() {
     closeFocus();
     setTimeout(() => leaveFull.current(() => answer(code, text)), 0);
   };
+  // The stream tag of a slide: the same way out, so the stream's heading takes the focus last.
+  const openStreamFromFocus = (id: OrgId, slug: string) => {
+    closeFocus();
+    setTimeout(() => leaveFull.current(() => openStream(id, slug)), 0);
+  };
   const answer = (code: string | null, text?: string) => {
     if (!orgId) return;
     select(orgId, 'cos');
@@ -1070,6 +1076,8 @@ export function App() {
           onOpen: (slug) => openStream(orgId, slug),
           onRefresh: () => refreshStreams(orgId),
         }}
+        waitingGroupBy={data?.settings?.waitingGroupBy}
+        onGroupWaiting={(by) => void changeSettings(orgId, { waitingGroupBy: by })}
       />
       </ItemCodeContext.Provider>
     );
@@ -1374,6 +1382,8 @@ export function App() {
           onClose={closeFocus}
           onReply={answerFromFocus}
           ownerOf={ownerOf}
+          streamOf={(item) => streamOfItem(item, streamsInfo, streamClosing.hiddenOf(orgId))}
+          onOpenStream={(slug) => openStreamFromFocus(orgId, slug)}
           cosName={cosName}
           backLabel={mainView === 'stream' ? t('streams.view.backFromItem') : undefined}
           fallbackFocus={mainView === 'stream' ? streamHeading : undefined}

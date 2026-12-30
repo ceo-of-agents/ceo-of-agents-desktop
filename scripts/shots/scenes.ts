@@ -30,6 +30,7 @@ import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import type { StreamDetailResult, StreamFindEstimateResult, StreamsInfo } from '../../src/shared/streams';
+import { EMPTY_STREAM_FIND } from '../../src/shared/streams';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
 import { streamsScenes } from './streams-scenes';
@@ -390,7 +391,7 @@ const healthGreen: HealthStatus = {
 
 const settingsBase: Settings = {
   permissionMode: 'default', permissionModeSource: 'hq-local', effort: 'high', effortSource: 'default', model: null, cosModel: 'opus',
-  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, unreadableSettingsFile: null,
+  cosModelSource: 'org-yaml', orgYamlModel: 'opus', modelTiers: ['opus', 'sonnet', 'haiku'], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000, tips: true, chartShowSkills: false, timelineOpen: false, waitingGroupBy: 'urgency', unreadableSettingsFile: null,
 };
 
 const sampleRules: PermissionRules = {
@@ -1116,6 +1117,24 @@ export function buildScenes(): Scene[] {
     });
   groupDetail('waiting-group-detail', { text: 'The testers get the build once the store page and the price are settled. See `docs/beta.md`.' });
   groupDetail('waiting-group-detail-due', { due: dayStr(-12) });
+  // The same items with streams: grouped by urgency with the tags, under their streams, and the tag on a slide.
+  const streamRow = (slug: string, title: string, items?: string[]) => ({ slug, title, line: `Where ${title} stands.`, lineAsOf: dayStr(2), opened: dayStr(40), lastEvent: dayStr(2), ...(items ? { items } : {}) });
+  const waitingStreams: StreamsInfo = {
+    state: 'ready', everOpened: true, topicCount: 12, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false,
+    open: [streamRow('site-relaunch', 'Site relaunch', ['ACME-A8']), streamRow('beta-launch', 'Beta launch'), streamRow('pricing', 'Pricing for teams, schools and yearly plans')],
+    aliases: { 'site-relaunch': 'site-relaunch', 'beta-launch': 'beta-launch', pricing: 'pricing' },
+  };
+  const ofStream: Record<string, string> = { 'ACME-A4': 'beta-launch', 'ACME-A5': 'beta-launch', 'ACME-D4': 'pricing' };
+  const streamItems = waitingGroups.map((w) => ('code' in w && ofStream[w.code] ? { ...w, stream: ofStream[w.code] } : w));
+  const streamsState = (waitingGroupBy: Settings['waitingGroupBy']) => base(cosThread({ entries: finishedTurn }), { streams: { info: waitingStreams }, settings: { ...settingsBase, waitingGroupBy } }, { waiting: streamItems, hasStreams: true });
+  const tagged = { waitFor: '.ds-waiting-card .ds-chip--action' };
+  scenes.push(
+    { name: 'panel-waiting-stream-tags', state: streamsState('urgency'), steps: [tagged, { wait: 300 }], height: 1100 },
+    { name: 'panel-waiting-streams', state: streamsState('stream'), steps: [tagged, { wait: 300 }], height: 1100 },
+    { name: 'panel-waiting-streams-open', state: streamsState('stream'), steps: [tagged, { click: { selector: sel.groupToggle } }, { wait: 400 }], height: 1400 },
+    { name: 'panel-waiting-streams-256', state: streamsState('stream'), steps: [tagged, { wait: 300 }], height: 1200, storage: { 'coa.sideWidth': '256' } },
+    { name: 'waiting-focus-stream', state: streamsState('urgency'), steps: [tagged, ...openFocus] },
+  );
   // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).
   const markdownState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingMarkdown });
   scenes.push({
