@@ -23,7 +23,7 @@ const OPEN: StreamSummary[] = [
 ];
 
 const aliases = Object.fromEntries(OPEN.map((s) => [s.slug, s.slug]));
-const info = (patch: Partial<StreamsInfo> = {}): StreamsInfo => ({ state: 'ready', open: OPEN, everOpened: true, aliases, topicCount: 24, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false, ...patch });
+const info = (patch: Partial<StreamsInfo> = {}): StreamsInfo => ({ state: 'ready', open: OPEN, everOpened: true, aliases, topicCount: 24, topicStreams: [], readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false, ...patch });
 const offer = (find: Partial<StreamFind> = {}, patch: Partial<StreamsInfo> = {}): StreamsInfo => info({ open: [], everOpened: false, find: { ...EMPTY_STREAM_FIND, ...find }, ...patch });
 
 const SUGGESTED = [

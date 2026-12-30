@@ -590,7 +590,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   });
   h('resumeChapter', (orgId: OrgId, slug: string, text: string, quote?: ResumeQuoteInput) => (typeof orgId === 'string' ? d.orgs.resumeChapter(orgId, slug, text, quote) : { ok: false as const, reason: 'unknownOrg' as const }));
   // ---- Streams. The renderer is not trusted: the org, the slug and the ids are checked again in main. The search never starts by itself, only from `startStreamFind`.
-  const noStreams = (): StreamsInfo => ({ state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false });
+  const noStreams = (): StreamsInfo => ({ state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, topicStreams: null, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false });
   h('getStreams', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getStreams(orgId) : noStreams()));
   h('getStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.getStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
   h('closeStream', (orgId: OrgId, slug: string) => (typeof orgId === 'string' && isStreamSlug(slug) ? d.orgs.closeStream(orgId, slug) : { ok: false as const, reason: 'gone' as const }));
