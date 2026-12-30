@@ -11,18 +11,20 @@ import {
   TimelineTopic,
   type TimelineRailPeriod,
 } from '@ceo-of-agents/design-system';
-import { t, type TimelineLocale } from '../shared/strings';
+import { t, tn, type TimelineLocale } from '../shared/strings';
 import { useUiLanguage } from './ui-language';
-import { isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic as TopicData } from '../shared/timeline';
+import { filterTimeline, isLineStale, moreTopicsText, type TimelineNode, type TimelineTopic as TopicData } from '../shared/timeline';
 import { fmtShortDate, shortcutText } from '../shared/timeline-format';
 import { pageHits, searchChat, searchEmptyText, searchStatusText, showMoreText, SEARCH_DEBOUNCE_MS, type Range, type SearchHit } from '../shared/timeline-search';
 import type { ThreadEntry } from '../shared/types';
 import type { BackfillPass } from './chapter-logic';
 import { isMac } from './platform';
 import { isModalOpen } from './timeline-shortcut';
+import { filterTopics, type TimelineStreams } from './timeline-streams-logic';
 import { FOCUSABLE, trapIndex } from './ui/hooks';
 import { autoOpenChild, chainFor, defaultOpenIds, openStateOf, railPress } from './timeline-logic';
 import type { TimelinePanel as PanelState } from './useTimelinePanel';
+import { StreamChips } from './WaitingStreamFilter';
 
 /** The search box of the panel; focus it with `focusTimelineSearch`. */
 export const TIMELINE_SEARCH_SELECTOR = '[role="region"] input[type="search"]';
@@ -68,6 +70,10 @@ interface Props {
   passes?: readonly BackfillPass[];
   /** A pass button was clicked: ThreadView opens the dialog on that pass (it shows the estimate first and starts nothing). */
   onPass?(pass: BackfillPass): void;
+  /** The stream filter of the panel; none without it. */
+  streams?: TimelineStreams;
+  /** The chat and its chapters are read, so the topics are all there. */
+  loaded?: boolean;
 }
 
 interface RowsCtx {
@@ -214,7 +220,7 @@ function PeriodRow({ node, parent, ctx }: { node: TimelineNode; parent: Timeline
  * (docked: the chat narrows beside it) or whose panel floats over the chat (overlay). The hidden side is `inert`.
  * The search box sits between the header and the list; its results replace the tree.
  */
-export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, onDetails, passes = [], onPass }: Props) {
+export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, owners, locale, inViewSlug, panel, onJump, onDetails, passes = [], onPass, streams, loaded = false }: Props) {
   useUiLanguage(); // memoized: re-render when the interface language changes
   const panelId = useId();
   const topicsById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
@@ -226,6 +232,31 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
   }
   const chain = useMemo(() => chainFor(nodes, inViewSlug), [nodes, inViewSlug]);
   const chainSet = useMemo(() => new Set(chain.ids), [chain]);
+
+  // The stream filter waits for the topics and the streams to be read: before that there is no chip, the choice is kept as it is
+  // and no visible stream is reported, so no color is freed on a partial list.
+  const info = streams?.info;
+  const selected = streams?.selected;
+  const filterReady = loaded && info?.state === 'ready' && info.topicStreams !== null;
+  const filter = useMemo(() => filterTopics(topics, filterReady ? info : null, selected ?? []), [topics, filterReady, info, selected]);
+  const { shown } = filter;
+  // The panel's tree; the rail keeps `nodes`.
+  const tree = useMemo(() => filterTimeline(nodes, shown), [nodes, shown]);
+  // The rows to open for the topic in view: as the filtered tree splits them, unless the filter hides the topic.
+  const openChain = useMemo(() => {
+    const inTree = chainFor(tree, inViewSlug);
+    return inTree.ids.length > 0 ? inTree : chain;
+  }, [tree, inViewSlug, chain]);
+  const onSelect = streams?.onSelect;
+  const onVisible = streams?.onVisible;
+  useEffect(() => {
+    if (filterReady && selected && filter.selected.length !== selected.length) onSelect?.(filter.selected);
+  }, [filterReady, selected, filter, onSelect]);
+  // With no chip to draw there is no row to say what is visible: nothing is.
+  const noChips = panel.open && filterReady && filter.streams.length === 0;
+  useLayoutEffect(() => {
+    if (noChips) onVisible?.(orgId, []);
+  }, [noChips, orgId, onVisible]);
 
   const dockRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLElement>(null);
@@ -251,7 +282,8 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
     () => (searching ? searchChat({ entries: lateEntries, owners, topics, tree: nodes, locale }, applied) : null),
     [searching, lateEntries, owners, topics, nodes, locale, applied],
   );
-  const paged = result ? pageHits(result, showAll) : null;
+  const hits = result && shown ? result.hits.filter((h) => shown.has(h.topicId)) : result?.hits;
+  const paged = hits ? pageHits({ hits, total: hits.length }, showAll) : null;
   const openHit = (hit: SearchHit) => {
     const topic = topicsById.get(hit.topicId);
     if (topic) jump({ ...topic, startEntryId: hit.targetEntryId });
@@ -264,16 +296,16 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
   useLayoutEffect(() => {
     if (!panelOpen || nodes.length === 0 || request.nonce === handled.current) return;
     handled.current = request.nonce;
-    for (const id of chain.ids) st.open.add(id);
-    if (chain.hidden && chain.ids.length > 0) st.more.add(chain.ids[chain.ids.length - 1]);
+    for (const id of openChain.ids) st.open.add(id);
+    if (openChain.hidden && openChain.ids.length > 0) st.more.add(openChain.ids[openChain.ids.length - 1]);
     if (request.periodId) {
       st.open.add(request.periodId);
-      const top = nodes.find((n) => n.id === request.periodId);
+      const top = tree.find((n) => n.id === request.periodId);
       const child = top ? autoOpenChild(top) : null;
       if (child) st.open.add(child);
     }
-    setPending({ periodId: request.periodId, slug: chain.ids.length > 0 ? inViewSlug : null, select: !request.focusSearch });
-  }, [panelOpen, request, nodes, chain, inViewSlug, st]);
+    setPending({ periodId: request.periodId, slug: openChain.ids.length > 0 ? inViewSlug : null, select: !request.focusSearch });
+  }, [panelOpen, request, nodes, tree, openChain, inViewSlug, st]);
   useLayoutEffect(() => {
     if (!pending) return;
     setPending(null);
@@ -509,7 +541,15 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
       })),
     [nodes, chainSet],
   );
-  const status = result ? (result.total === 0 ? searchEmptyText(applied) : searchStatusText(result.total)) : '';
+  let status = '';
+  if (hits) status = hits.length > 0 ? searchStatusText(hits.length) : shown ? t('timeline.filter.none') : searchEmptyText(applied);
+  else if (shown) status = tn('timeline.filter.status', topics.length, { n: shown.size, total: topics.length });
+  const chips = useRef<HTMLDivElement>(null);
+  const showEverything = () => {
+    // The link goes with the filter: the "All" chip, first of the row, takes the focus.
+    chips.current?.querySelector('button')?.focus();
+    onSelect?.([]);
+  };
 
   // The column stays beside the panel; docked, both take room from the chat, floating, the panel lies over the chat from the column's right edge.
   return (
@@ -527,6 +567,8 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
         // Every date press arrives here, panel open or closed (the empty column does nothing): closed, it opens the panel at that period; open, it takes the panel there and keeps it open.
         onSelectPeriod={(periodId) => {
           const press = railPress(periodId, panel.open);
+          // A period with nothing the filter shows: the filter goes, to show what was asked for.
+          if (press.kind !== 'none' && shown && !tree.some((n) => n.id === press.periodId)) onSelect?.([]);
           if (press.kind === 'open') panel.openPanel(press.periodId, true);
           else if (press.kind === 'goto') panel.openPanel(press.periodId, false);
         }}
@@ -546,7 +588,21 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
             query={query}
             onQueryChange={setQuery}
             clearLabel={t('timeline.searchClear')}
+            filters={
+              streams && filter.streams.length > 0 ? (
+                <StreamChips
+                  ref={chips}
+                  streams={filter.streams}
+                  none={filter.none}
+                  selected={filter.selected}
+                  colors={streams.colors}
+                  onSelectedChange={streams.onSelect}
+                  onUnfilteredChange={(ids) => streams.onVisible(orgId, ids)}
+                />
+              ) : undefined
+            }
             searchStatus={status}
+            searchStatusAction={shown ? { label: t('waiting.filter.showAll'), onAction: showEverything } : undefined}
             passes={!paged ? passes.map((pass) => ({ id: pass, label: t(`timeline.backfill.${pass}`), onPress: () => openPass(pass) })) : undefined}
             onKeyDown={onPanelKey}
             onFocus={onPanelFocus}
@@ -564,7 +620,7 @@ export const Timeline = memo(function Timeline({ orgId, topics, nodes, entries, 
               <EmptyState title={t('topic.none')} />
             ) : (
               <TimelineList>
-                {nodes.map((n) => (
+                {tree.map((n) => (
                   <PeriodRow key={n.id} node={n} parent={null} ctx={ctx} />
                 ))}
               </TimelineList>

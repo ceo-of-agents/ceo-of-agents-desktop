@@ -200,6 +200,12 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `timeline-overlay-1000` | 1000 px with the side panel open: no room to dock, the panel floats over the chat with its shadow, opened from the "November" column button |
 | `timeline-more` | November opened as weeks: the 9-15 Nov week lists 6 topics and "and 3 more topics" |
 | `timeline-search` | "beta" typed: "12 topics found", highlighted matches in titles and message snippets, "Show 5 more topics" (1440 x 980) |
+| `timeline-no-filter` | The stream chips under the search box, none on, with "+N" and "No stream"; the waiting cards beside it show the same streams in the same colors. Invented streams, one closed, one topic in two |
+| `timeline-two-on` | Two streams on: the counts of the periods, the empty periods hidden, "{n} of {total} topics. Show all" |
+| `timeline-filter-search` | One stream on and "price" typed: results of that stream only, "Show all" after the count |
+| `timeline-no-match` | One stream on and a search with no result in it: "No topics match. Show all" |
+| `timeline-floating-960` | 960 px wide: the floating panel over the chat, opened from a column button, one stream on |
+| `timeline-more-open` | The "+N" popover open over the panel's list, with the streams that do not fit in the chip rows |
 | `timeline-jump` | After a click on "Beta price" in the October rows: the chat lands on it under the sticky "October / Beta price" line, the row flashing |
 | `timeline-it-content` | Italian chat content with the app's English labels: Italian topic titles, lines and written summaries as written; "Timeline", "This week", "November", "Nov" and "and 3 more topics" in English |
 | `timeline-tooltip` | Keyboard focus on the November column button: its tooltip (name, summary, count) |
