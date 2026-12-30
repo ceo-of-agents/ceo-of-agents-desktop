@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
+import { resetHeldDepartments } from '../../src/renderer/side-departments';
 import type { AppEvent, OrgSummary, OrgView, ThreadEntry, WaitingItem } from '../../src/shared/types';
 import type { StreamsInfo } from '../../src/shared/streams';
 import { infoOf, stream, waitingItem } from './streams-sample';
@@ -79,6 +80,7 @@ const start = async () => { await mount(); mounted = true; };
 const unmount = async () => { if (mounted) await act(async () => root.unmount()); mounted = false; };
 afterEach(async () => {
   await unmount();
+  resetHeldDepartments();
   vi.useRealTimers();
   document.body.innerHTML = '';
   globalThis.localStorage?.clear?.();
