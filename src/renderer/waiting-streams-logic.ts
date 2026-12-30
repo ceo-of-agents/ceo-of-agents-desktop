@@ -51,9 +51,9 @@ const byWait = (a: StreamTally, b: StreamTally): number => (a.oldest ?? '￿').l
 // ---------- colors ----------
 
 /**
- * Slug to color. In it: the streams with a waiting item, null for one that found none free and stays neutral; and the streams
- * visible elsewhere (`others`) that have a color. One of those without a color is left out, so null always means a neutral stream
- * that waits.
+ * Slug to color. In it: the streams with a waiting item, null for one that found none free and stays neutral; and other streams
+ * that have a color, those visible elsewhere (`others`). One of those without a color is left out, so null always means a neutral
+ * stream that waits.
  */
 export type StreamColors = ReadonlyMap<string, StreamColorName | null>;
 
@@ -65,22 +65,32 @@ export type StreamColors = ReadonlyMap<string, StreamColorName | null>;
  * the one it had while it waited, or takes a free one in that order, at any later reading too. When none is free for a stream that
  * starts to wait, it takes the color of the last of `others` that has one and nothing waiting.
  *
- * A stream neither waiting nor in `others` loses its color. `prev` itself when nothing changes. Call it only with a list and
- * streams that were read.
+ * A stream neither waiting nor in `others` loses its color.
+ *
+ * `others` is null while nobody has said what is visible elsewhere. A stream not waiting then keeps its color as long as it could
+ * be visible there: it has a topic, or the topics could not be read. None of them gets a new one, and the one with the fewest
+ * topics gives its color first.
+ *
+ * `prev` itself when nothing changes. Call it only with a list and streams that were read.
  */
-export function assignColors(prev: StreamColors, waiting: readonly WaitingEntry[], info: StreamsInfo, others: readonly string[] = []): StreamColors {
+export function assignColors(prev: StreamColors, waiting: readonly WaitingEntry[], info: StreamsInfo, others: readonly string[] | null = null): StreamColors {
   if (info.state !== 'ready') return prev;
   const waitingNow = tally(asksIn(waiting), info);
   const held = new Set(waitingNow.map((x) => x.stream.slug));
   // A stream whose page could not be read may have lost the items it lists: it is left as it is.
   for (const s of info.open) if (s.unreadable && prev.has(s.slug)) held.add(s.slug);
-  const next = new Map([...prev].filter(([slug, color]) => held.has(slug) || (color !== null && others.includes(slug))));
+  const topicCounts = info.topicStreams && new Map(info.topicStreams.map((s) => [s.slug, s.topics.length]));
+  const visible = (slug: string) => (others ? others.includes(slug) : !topicCounts || (topicCounts.get(slug) ?? 0) > 0);
+  const next = new Map([...prev].filter(([slug, color]) => held.has(slug) || (color !== null && visible(slug))));
+  const count = (slug: string) => topicCounts?.get(slug) ?? 0;
+  // Most important first: the last one gives its color away first.
+  const ranked = others ?? [...next.keys()].sort((a, b) => count(b) - count(a) || a.localeCompare(b));
   const free = () => streamColorNames.find((c) => ![...next.values()].includes(c));
   const fresh = waitingNow.filter((x) => !next.has(x.stream.slug)).sort((a, b) => byWait(a, b) || a.stream.slug.localeCompare(b.stream.slug));
   for (const { stream } of fresh) {
     let color = free();
     if (!color) {
-      const last = [...others].reverse().find((slug) => !held.has(slug) && next.get(slug));
+      const last = [...ranked].reverse().find((slug) => !held.has(slug) && next.get(slug));
       if (last !== undefined) {
         color = next.get(last) ?? undefined;
         next.delete(last);
@@ -88,7 +98,7 @@ export function assignColors(prev: StreamColors, waiting: readonly WaitingEntry[
     }
     next.set(stream.slug, color ?? null);
   }
-  for (const slug of others) {
+  for (const slug of others ?? []) {
     const color = held.has(slug) || next.has(slug) ? undefined : free();
     if (color) next.set(slug, color);
   }

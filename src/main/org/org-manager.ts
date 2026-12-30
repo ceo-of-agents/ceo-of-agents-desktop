@@ -1377,7 +1377,7 @@ export class OrgManager {
   getStreams(orgId: OrgId): StreamsInfo {
     const e = this.registry.get(orgId);
     const f = this.finder(orgId);
-    if (!e || !f) return { state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false };
+    if (!e || !f) return { state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, topicStreams: null, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false };
     return { ...readStreams(e.path), readOnly: isClosed(e.path), find: f.status(), dismissed: this.d.settings.streamsIntroDismissed(orgId) };
   }
 

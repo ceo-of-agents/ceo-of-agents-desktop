@@ -81,6 +81,7 @@ import { jumpToRow } from './jump-scroll';
 import { useReadingPosition, useVirtualReading } from './reading-position';
 import { READING_OFFSET, timelineMode, topicInView } from './timeline-logic';
 import { useTimelinePanel } from './useTimelinePanel';
+import type { TimelineStreams } from './timeline-streams-logic';
 import { useTimelineShortcut } from './timeline-shortcut';
 import { plainLines, stripMarkdown } from './markdown-safety';
 import { copyTextWithQuotes, placeQuotes, splitQuoteMarkers, type PlacedQuotes } from './quote-markers';
@@ -800,6 +801,8 @@ interface Props {
   timelineSlot?: HTMLElement | null;
   /** Whether the timeline panel is open and docked now (false when this view goes). */
   onTimelineDocked?: (docked: boolean) => void;
+  /** The stream filter of the timeline (the chief of staff chat). */
+  timelineStreams?: TimelineStreams;
   /** Where the Hand over button of a department chat is drawn (the end of the tab strip row); in the thread's own head when absent. */
   headSlot?: HTMLElement | null;
   /** A requirement fails (the prerequisite banner is shown): the composer cannot send until it is fixed. */
@@ -1884,7 +1887,7 @@ export function ThreadView(p: Props) {
       />
       {p.isCos && p.timelineSlot &&
         createPortal(
-          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} onDetails={onDetailsTopic} passes={passes} onPass={onPass} />,
+          <Timeline orgId={p.orgId} topics={topics} nodes={nodes} entries={entries} owners={owners} locale={uiLoc} inViewSlug={inViewSlug} panel={timeline} onJump={onJumpTopic} onDetails={onDetailsTopic} passes={passes} onPass={onPass} streams={p.timelineStreams} loaded={!!thread && !!chInfo} />,
           p.timelineSlot,
         )}
       {p.isCos && (

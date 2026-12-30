@@ -77,7 +77,7 @@ import { StreamView } from './StreamView';
 import { streamRow } from './StreamsSection';
 import { streamWaiting } from './streams-logic';
 import { filterWaiting, shownCodes, streamOfItem } from './waiting-streams-logic';
-import { useStreamColors, useStreamSelection } from './useWaitingStreams';
+import { useOrgSelection, useStreamColors, useStreamSelection, useTimelineVisible } from './useWaitingStreams';
 import { useStreamReturn } from './useStreamReturn';
 import { useStreams } from './useStreams';
 import { useStreamClosing } from './useStreamClosing';
@@ -398,8 +398,15 @@ export function App() {
   const streamSlug = orgId ? (streamSlugs[orgId] ?? null) : null;
   const mainView = (stored === 'scheduled' && !scheduledOn) || (stored === 'stream' && !streamSlug) ? 'chat' : stored;
   const streamsInfo = orgId ? (streams.byOrg[orgId] ?? null) : null;
-  const streamColors = useStreamColors(orgId || null, data?.view, streamsInfo);
+  const [timelineVisible, reportTimelineVisible] = useTimelineVisible(orgId || null);
+  const streamColors = useStreamColors(orgId || null, data?.view, streamsInfo, timelineVisible);
   const [selectedStreams, selectStreams] = useStreamSelection(orgId || null, data?.view, streamsInfo);
+  // The Timeline's own choice of streams, apart from the one over the cards.
+  const [timelineSelected, selectTimelineStreams] = useOrgSelection(orgId || null);
+  const timelineStreams = useMemo(
+    () => ({ info: streamsInfo, colors: streamColors, selected: timelineSelected, onSelect: selectTimelineStreams, onVisible: reportTimelineVisible }),
+    [streamsInfo, streamColors, timelineSelected, selectTimelineStreams, reportTimelineVisible],
+  );
   const streamReturn = useStreamReturn(orgId || null, mainView, streamSlug, settingsOpen || skillsOpen || createOpen);
   // The preview of results, read with the same call; app-wide.
   const [results, setResults] = useState<{ pages: boolean } | null>(null);
@@ -1286,6 +1293,7 @@ export function App() {
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
           onTimelineDocked={setTimelineDocked}
+          timelineStreams={tab ? undefined : timelineStreams}
           headSlot={headSlot}
           rightPanelOpen={!panelHidden}
           resultShown={resultOpen}

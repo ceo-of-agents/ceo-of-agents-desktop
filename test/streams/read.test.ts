@@ -184,3 +184,69 @@ describe('to tag', () => {
     expect(readStream(h.hq, 'old')).toMatchObject({ ok: true, stream: { slug: 'cakes', items: ['LUM-A2', 'LUM-A3'], topics: ['yeast'] } });
   });
 });
+
+describe('the topics of each stream', () => {
+  const closed = { status: 'closed', closed: '2026-03-04' };
+  const tagged = (slug: string, title: string, section: string, over: Record<string, string> = {}) => {
+    h.put(`streams/${slug}/stream.md`, `${page(title, over)}\n## To tag\n${section}`);
+    h.put(`streams/${slug}/events.md`, diary(title));
+  };
+  const card = (slug: string, streams: string) => h.put(`company/threads/${slug}.md`, `---\ntitle: ${slug}\nstreams: ${streams}\n---\n`);
+
+  it('covers open, closed and merged streams, tags and To tag, existing cards and known streams only', () => {
+    h.put('streams/README.md', index([]));
+    tagged('bread', 'Bread', '\n- topic:flour\n- topic:missing\n- topic:oven\n- item:LUM-A1\n');
+    tagged('cakes', 'Cakes', '\n- item:LUM-A2\n');
+    tagged('old', 'Old', '\n- topic:yeast\n', { ...closed, merged_into: 'cakes' });
+    tagged('shut', 'Shut', '\n- topic:salt\n- item:LUM-A1\n- item:LUM-A2\n- item:LUM-A4\n', closed);
+    stream('quiet', 'Quiet');
+    card('flour', '[bread, cakes, nowhere, constructor]');
+    card('icing', 'old');
+    card('oven', '[]');
+    card('salt', '[]');
+    card('sugar', '[shut]');
+    card('yeast', '[cakes]');
+    const r = readStreams(h.hq);
+    expect(r.topicStreams).toEqual([
+      { slug: 'bread', title: 'Bread', topics: ['flour', 'oven'] },
+      { slug: 'cakes', title: 'Cakes', topics: ['flour', 'icing', 'yeast'] },
+      { slug: 'shut', title: 'Shut', closed: true, topics: ['salt', 'sugar'] },
+    ]);
+    expect(r.topicCount).toBe(6);
+    // A closed stream takes no waiting item from an open one.
+    expect(Object.fromEntries(r.open.map((s) => [s.slug, s.items]))).toEqual({ bread: ['LUM-A1'], cakes: ['LUM-A2'], quiet: undefined });
+  });
+  it('is empty without a topic cards folder, or without streams', () => {
+    expect(readStreams(h.hq).topicStreams).toEqual([]);
+    h.put('streams/README.md', index([]));
+    tagged('bread', 'Bread', '\n- topic:flour\n');
+    expect(readStreams(h.hq).topicStreams).toEqual([]);
+  });
+  it('is null when the topic cards or the streams cannot be read', () => {
+    h.put('streams/README.md', index([]));
+    stream('bread', 'Bread');
+    h.put('company/threads', 'not a folder\n');
+    expect(readStreams(h.hq)).toMatchObject({ state: 'ready', topicStreams: null, topicCount: 0 });
+    fs.rmSync(path.join(h.hq, 'company', 'threads'));
+    fs.mkdirSync(path.join(h.hq, 'elsewhere'));
+    fs.symlinkSync(path.join(h.hq, 'elsewhere'), path.join(h.hq, 'company', 'threads'));
+    expect(readStreams(h.hq).topicStreams).toBeNull();
+    fs.rmSync(path.join(h.hq, 'company', 'threads'));
+    fs.rmSync(path.join(h.hq, 'streams', 'README.md'));
+    fs.mkdirSync(path.join(h.hq, 'streams', 'README.md'));
+    expect(readStreams(h.hq)).toMatchObject({ state: 'unreadable', topicStreams: null });
+  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('is null when the folder, or its parent, may not be opened', () => {
+    h.put('streams/README.md', index([]));
+    card('flour', '[bread]');
+    for (const rel of ['company/threads', 'company']) {
+      const dir = path.join(h.hq, rel);
+      fs.chmodSync(dir, 0o000);
+      try {
+        expect(readStreams(h.hq).topicStreams).toBeNull();
+      } finally {
+        fs.chmodSync(dir, 0o755);
+      }
+    }
+  });
+});

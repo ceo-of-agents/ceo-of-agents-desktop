@@ -1122,7 +1122,7 @@ export function buildScenes(): Scene[] {
   // keeps them per org on the computer), so each stream has the same one in every scene.
   const streamRow = (slug: string, title: string) => ({ slug, title, line: `Where ${title} stands.`, lineAsOf: dayStr(2), opened: dayStr(40), lastEvent: dayStr(2) });
   const streamsOf = (names: Record<string, string>): StreamsInfo => ({
-    state: 'ready', everOpened: true, topicCount: 12, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false,
+    state: 'ready', everOpened: true, topicCount: 12, topicStreams: [], readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false,
     open: Object.entries(names).map(([slug, title]) => streamRow(slug, title)),
     aliases: Object.fromEntries(Object.keys(names).map((slug) => [slug, slug])),
   });

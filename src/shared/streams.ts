@@ -27,6 +27,9 @@ export interface StreamSuggestion { id: string; title: string; line: string; fac
 export interface StreamFind { status: StreamFindStatus; done: number; total: number; error: string | null; suggestions: StreamSuggestion[]; incomplete: boolean }
 export const EMPTY_STREAM_FIND: StreamFind = { status: 'none', done: 0, total: 0, error: null, suggestions: [], incomplete: false };
 
+/** A stream and its topics (topic card slugs). */
+export interface StreamTopics { slug: string; title: string; closed?: true; topics: string[] }
+
 export interface StreamsInfo {
   /** `hidden`: the org has no `streams/README.md`. */
   state: 'hidden' | 'unreadable' | 'ready';
@@ -38,6 +41,12 @@ export interface StreamsInfo {
   aliases: Record<string, string>;
   /** Topic cards of the org. */
   topicCount: number;
+  /**
+   * Every stream, open or closed, with at least one topic, by slug; a merged stream's topics count under the stream it reads as.
+   * Null when the topic cards folder is there but could not be read, or when the streams could not be read: nobody knows then,
+   * which is not the same as "no topics".
+   */
+  topicStreams: StreamTopics[] | null;
   /** The org is closed: nothing can be written. */
   readOnly: boolean;
   find: StreamFind;

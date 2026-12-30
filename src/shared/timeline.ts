@@ -105,6 +105,8 @@ export interface TimelineNode {
   to: string;
   /** Every topic under the node, hidden ones included. */
   topicCount: number;
+  /** The dates `meta` starts with, when it names them. */
+  span: string | null;
   /** "[span, ]N topics". */
   meta: string;
   summary: string;
@@ -213,6 +215,7 @@ function weekNode(ctx: Ctx, topics: TimelineTopic[], o: WeekOpts): TimelineNode 
   const sunday = numDay(dayNum(o.monday) + 6);
   const whole = o.from === o.monday && o.to === sunday;
   const key = !o.composedOnly && whole ? isoWeekKey(o.monday) : null;
+  const span = o.top ? fmtRange(o.monday, sunday, ctx.locale) : null;
   const node: TimelineNode = {
     id: o.id,
     kind: 'week',
@@ -220,7 +223,8 @@ function weekNode(ctx: Ctx, topics: TimelineTopic[], o: WeekOpts): TimelineNode 
     from: o.from,
     to: o.to,
     topicCount: topics.length,
-    meta: periodMeta(o.top ? fmtRange(o.monday, sunday, ctx.locale) : null, topics.length),
+    span,
+    meta: periodMeta(span, topics.length),
     summary: summaryOf(ctx, topics, key, o.monday, sunday),
     children: topicsChildren(topics),
   };
@@ -261,6 +265,7 @@ function monthNode(ctx: Ctx, y: number, m0: number, topics: TimelineTopic[], top
     from,
     to,
     topicCount: topics.length,
+    span: null,
     meta: countText(topics.length),
     summary: summaryOf(ctx, topics, ym(y, m0), from, to),
     children,
@@ -285,6 +290,7 @@ function quarterNode(ctx: Ctx, y: number, q: number, months: MonthMap, top: bool
     from,
     to,
     topicCount: topics.length,
+    span: null,
     meta: countText(topics.length),
     summary: summaryOf(ctx, topics, quarterKey(y, q), from, to),
     children: { type: 'periods', nodes: ms.map((m) => monthNode(ctx, y, m, months.get(m) as TimelineTopic[], false)) },
@@ -309,6 +315,7 @@ function yearNode(ctx: Ctx, y: number, months: MonthMap, top: boolean): Timeline
   }
   const from = `${y}-01-01`;
   const to = `${y}-12-31`;
+  const span = yearSpan(ms[ms.length - 1], ms[0], ctx.locale);
   const node: TimelineNode = {
     id: `year:${y}`,
     kind: 'year',
@@ -316,7 +323,8 @@ function yearNode(ctx: Ctx, y: number, months: MonthMap, top: boolean): Timeline
     from,
     to,
     topicCount: topics.length,
-    meta: periodMeta(yearSpan(ms[ms.length - 1], ms[0], ctx.locale), topics.length),
+    span,
+    meta: periodMeta(span, topics.length),
     summary: summaryOf(ctx, topics, String(y), from, to),
     children: { type: 'periods', nodes },
   };
@@ -344,6 +352,7 @@ function upToNode(ctx: Ctx, years: YearEntry[], top: boolean): TimelineNode {
     from: `${oldestYear}-01-01`,
     to: `${newestYear}-12-31`,
     topicCount: count,
+    span: null,
     meta: countText(count),
     summary: upToSummary(count, oldestYear, newestYear),
     children: { type: 'periods', nodes },
@@ -498,3 +507,29 @@ export function maxListLength(nodes: TimelineNode[]): number {
 
 /** The "and N more topics" text of a week with hidden topics. */
 export const moreTopicsText = (n: number): string => t('timeline.moreTopics', { count: n });
+
+// ---------- filtering ----------
+
+/**
+ * The tree with only the topics in `shown`; null shows all and returns `nodes` itself. It prunes and does not build again, so the
+ * periods, their ids and their names stay: a period with no topic left goes, the others count what is left, and a week splits its
+ * rows from "and N more" again.
+ */
+export function filterTimeline(nodes: TimelineNode[], shown: ReadonlySet<string> | null): TimelineNode[] {
+  if (!shown) return nodes;
+  return nodes.flatMap((node): TimelineNode[] => {
+    const c = node.children;
+    let children: TimelineChildren;
+    let count: number;
+    if (c.type === 'topics') {
+      const left = [...c.topics, ...c.hiddenTopics].filter((topic) => shown.has(topic.id));
+      children = topicsChildren(left);
+      count = left.length;
+    } else {
+      const inner = filterTimeline(c.nodes, shown);
+      children = { type: 'periods', nodes: inner };
+      count = inner.reduce((sum, n) => sum + n.topicCount, 0);
+    }
+    return count === 0 ? [] : [{ ...node, topicCount: count, meta: periodMeta(node.span, count), children }];
+  });
+}

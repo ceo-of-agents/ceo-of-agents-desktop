@@ -3,7 +3,7 @@ import { EMPTY_STREAM_FIND, type StreamsInfo } from '../shared/streams';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 
-const blank = (state: StreamsInfo['state']): StreamsInfo => ({ state, open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false });
+const blank = (state: StreamsInfo['state']): StreamsInfo => ({ state, open: [], everOpened: false, aliases: {}, topicCount: 0, topicStreams: null, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false });
 
 export interface Streams {
   /** The last good read of each org asked so far. */

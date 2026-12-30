@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { stripMarkdown } from '../../shared/strip-markdown';
 import { dict, own } from '../../shared/own';
-import { isStreamSlug, type StreamDetailResult, type StreamsInfo, type StreamSummary } from '../../shared/streams';
+import { isStreamSlug, type StreamDetailResult, type StreamsInfo, type StreamSummary, type StreamTopics } from '../../shared/streams';
 import { isChapterSlug } from '../../shared/chapters';
 import { readHqText, resolveHqPath } from '../skills/safe-fs';
 import { eventLines, field, indexEntries, oneLine, parseEvents, parseState, parseToTag, realDay, slugWords, splitCard, STATE_FILE_MAX, type DiaryLine, type ToTag } from './stream-format';
@@ -140,11 +140,11 @@ export function resolveAliases(records: readonly StreamRecord[]): Record<string,
 }
 
 /**
- * What each open stream lists under `## To tag`, its own page's and those of the streams merged into it. An item listed by several
+ * The items each open stream lists under `## To tag`, its own page's and those of the streams merged into it. An item listed by several
  * open streams goes to the first by slug.
  */
-export function listedByStream(records: readonly StreamRecord[], aliases: Readonly<Record<string, string>>): Map<string, ToTag> {
-  const out = new Map<string, ToTag>();
+export function listedByStream(records: readonly StreamRecord[], aliases: Readonly<Record<string, string>>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
   const taken = new Set<string>();
   // The records come in slug order.
   for (const target of records) {
@@ -152,12 +152,12 @@ export function listedByStream(records: readonly StreamRecord[], aliases: Readon
     const from = records.filter((r) => own(aliases, r.slug) === target.slug);
     const items = [...new Set(from.flatMap((r) => r.toTag.items))].filter((c) => !taken.has(c));
     items.forEach((c) => taken.add(c));
-    out.set(target.slug, { topics: [...new Set(from.flatMap((r) => r.toTag.topics))], items });
+    out.set(target.slug, items);
   }
   return out;
 }
 
-const withItems = (summary: StreamSummary, listed: ToTag | undefined): StreamSummary => (listed?.items.length ? { ...summary, items: listed.items } : summary);
+const withItems = (summary: StreamSummary, items: string[] | undefined): StreamSummary => (items?.length ? { ...summary, items } : summary);
 
 export interface TopicCard {
   slug: string;
@@ -166,11 +166,14 @@ export interface TopicCard {
   body: string;
 }
 
-/** The topic cards of `company/threads/` (regular files with a slug name), readable or not, in name order. */
-export function readTopicCards(hqPath: string): TopicCard[] {
+/** As `readTopicCards`, but null when the folder is there (or may be) and cannot be read. */
+function scanTopicCards(hqPath: string): TopicCard[] | null {
   try {
     const dir = resolveHqPath(hqPath, ['company', 'threads'], false);
-    if (!dir?.exists || !fs.lstatSync(dir.abs).isDirectory()) return [];
+    if (!dir) return null;
+    // `exists: false` also covers a folder that cannot be looked at.
+    if (!dir.exists) return lstat(dir.abs) === null ? [] : null;
+    if (!fs.lstatSync(dir.abs).isDirectory()) return null;
     return fs
       .readdirSync(dir.abs, { withFileTypes: true })
       .filter((e) => e.isFile() && e.name.endsWith('.md') && e.name !== 'README.md' && isChapterSlug(e.name.slice(0, -3)))
@@ -182,14 +185,42 @@ export function readTopicCards(hqPath: string): TopicCard[] {
         return { slug: name.slice(0, -3), ...(raw === null ? { front: null, body: '' } : splitCard(raw)) };
       });
   } catch {
-    return [];
+    return null;
   }
 }
+
+/** The topic cards of `company/threads/` (regular files with a slug name), readable or not, in name order. */
+export const readTopicCards = (hqPath: string): TopicCard[] => scanTopicCards(hqPath) ?? [];
 
 /** The stream slugs a topic card names (a list, or a single string). */
 export function cardTags(front: Record<string, unknown> | null): string[] {
   const v = front ? own(front, 'streams') : undefined;
   return (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string');
+}
+
+/**
+ * The topics of each stream, open or closed: the cards that name it (or a slug that reads as it) and those its page, or a page merged
+ * into it, lists under `## To tag`. A card can be in several streams; only the cards given count.
+ */
+function topicsByStream(cards: readonly TopicCard[], records: readonly StreamRecord[], aliases: Readonly<Record<string, string>>): Map<string, string[]> {
+  const listed = new Map<string, string[]>();
+  for (const r of records) {
+    for (const topic of r.toTag.topics) {
+      const to = listed.get(topic);
+      if (to) to.push(aliases[r.slug]);
+      else listed.set(topic, [aliases[r.slug]]);
+    }
+  }
+  const out = new Map<string, string[]>();
+  for (const c of cards) {
+    const tagged = cardTags(c.front).map((t) => own(aliases, t)).filter((t): t is string => t !== undefined);
+    for (const slug of new Set([...tagged, ...(listed.get(c.slug) ?? [])])) {
+      const topics = out.get(slug);
+      if (topics) topics.push(c.slug);
+      else out.set(slug, [c.slug]);
+    }
+  }
+  return out;
 }
 
 const newestFirst = (a: StreamSummary, b: StreamSummary): number => {
@@ -198,19 +229,29 @@ const newestFirst = (a: StreamSummary, b: StreamSummary): number => {
   return x !== y ? (x < y ? 1 : -1) : a.title.localeCompare(b.title) || (a.slug < b.slug ? -1 : 1);
 };
 
-export type StreamsRead = Pick<StreamsInfo, 'state' | 'open' | 'everOpened' | 'aliases' | 'topicCount'>;
+export type StreamsRead = Pick<StreamsInfo, 'state' | 'open' | 'everOpened' | 'aliases' | 'topicCount' | 'topicStreams'>;
 
 export function readStreams(hqPath: string): StreamsRead {
   const state = streamsState(hqPath);
   const records = readStreamRecords(hqPath);
   const aliases = resolveAliases(records);
   const listed = listedByStream(records, aliases);
+  const cards = scanTopicCards(hqPath);
+  let topicStreams: StreamTopics[] | null = null;
+  if (cards && state !== 'unreadable') {
+    const topics = topicsByStream(cards, records, aliases);
+    topicStreams = records.flatMap((r): StreamTopics[] => {
+      const found = topics.get(r.slug);
+      return found ? [{ slug: r.slug, title: r.summary.title, ...(r.status === 'closed' ? { closed: true as const } : {}), topics: found }] : [];
+    });
+  }
   return {
     state,
     open: records.filter((r) => r.status === 'open').map((r) => withItems(r.summary, listed.get(r.slug))).sort(newestFirst),
     everOpened: records.length > 0,
     aliases,
-    topicCount: readTopicCards(hqPath).length,
+    topicCount: cards?.length ?? 0,
+    topicStreams,
   };
 }
 
@@ -229,16 +270,13 @@ export function readStream(hqPath: string, slug: string): StreamDetailResult {
   // Newest first; among one day the file's order stays.
   const events = [...r.events].sort((a, b) => (a.date! < b.date! ? 1 : a.date! > b.date! ? -1 : 0));
   const listed = listedByStream(records, aliases).get(r.slug);
-  const listedTopics = new Set(listed?.topics);
   return {
     ok: true,
     stream: {
       ...(digest ? { digest } : {}),
       ...withItems(r.summary, listed),
       events: events.map((e) => ({ date: e.date!, kind: e.kind, text: stripMarkdown(e.text) })),
-      topics: readTopicCards(hqPath)
-        .filter((c) => listedTopics.has(c.slug) || cardTags(c.front).some((t) => own(aliases, t) === r.slug))
-        .map((c) => c.slug),
+      topics: topicsByStream(readTopicCards(hqPath), records, aliases).get(r.slug) ?? [],
     },
   };
 }
