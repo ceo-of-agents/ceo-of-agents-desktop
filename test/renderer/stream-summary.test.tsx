@@ -59,7 +59,7 @@ async function start(flour: Partial<StreamDetail> = {}, patch: Partial<StreamsIn
   info = infoOf([stream('flour', 'flour'), stream('shop', 'shop')], patch);
   waiting = waits;
   details = { flour: detail('flour', flour), shop: detail('shop', { digest: digestOf({ lines: lines(4) }) }) };
-  (window as unknown as { coa: unknown }).coa = new Proxy(api, { get: (t, k: string) => t[k] ?? (async () => null) });
+  vi.stubGlobal('coa', new Proxy(api, { get: (t, k: string) => t[k] ?? (async () => null) }));
   window.matchMedia ??= (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined })) as never;
   Element.prototype.scrollTo ??= (() => undefined) as never;
   Element.prototype.scrollIntoView ??= (() => undefined) as never;
