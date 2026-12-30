@@ -29,3 +29,12 @@
 .claude-manual { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
 .claude-manual-text { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .claude-about { display: flex; flex-direction: column; gap: var(--sp-3); }
+
+/* The detail of a `{wait}` group card (GroupDetail.tsx): the dialog's body. */
+.group-detail, .group-detail__items { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
+.group-detail { gap: var(--space-16); }
+.group-detail__when, .group-detail__text, .group-detail__empty { margin: 0; font: var(--font-body); letter-spacing: var(--tracking-body); overflow-wrap: anywhere; }
+.group-detail__when { color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
+.group-detail__heading { margin: 0; color: var(--color-text-primary); font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); }
+/* The rows are the stream view's (ItemRows.tsx). In a dialog's scrolling body their side margin would scroll it sideways. */
+.group-detail .stream-view__rows { margin-inline: 0; }

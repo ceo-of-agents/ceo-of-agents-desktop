@@ -67,6 +67,8 @@ import { useTrialRemoval } from './useTrialRemoval';
 import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
+import { useOpenItem } from './useOpenItem';
+import { GroupDetail } from './GroupDetail';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
 import { StreamView } from './StreamView';
@@ -321,7 +323,7 @@ export function App() {
     [orgId],
   );
   const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView(orgId, waitingItems, onMissing);
-  const openItem = openFocus;
+  const { openItem, groupCode, openChild, closeGroup } = useOpenItem({ orgId, items: waitingItems, openFocus });
   const codePrefix = data?.view?.codePrefix ?? '';
   // A decision record opened from a title link in chat: read first, so an unreadable one shows a notice instead of an empty dialog. Closed on any org change.
   const [decisionView, setDecisionView] = useState<{ orgId: string; record: DecisionRecord; open: boolean } | null>(null);
@@ -1245,7 +1247,7 @@ export function App() {
           rightPanelOpen={!panelHidden}
           resultShown={resultOpen}
           covered={
-            settingsOpen || skillsOpen || createOpen || !!rolePanel || focusOrg !== null || !!decisionView?.open || !!dispatchView || !!lookTarget || !!closeAsk || !!confirmClose || !!scheduledPlans.form || activeOrgId !== orgId
+            settingsOpen || skillsOpen || createOpen || !!rolePanel || focusOrg !== null || !!decisionView?.open || !!groupCode || !!dispatchView || !!lookTarget || !!closeAsk || !!confirmClose || !!scheduledPlans.form || activeOrgId !== orgId
           }
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
           sendPaused={prereqBanner}
@@ -1374,6 +1376,17 @@ export function App() {
           ownerOf={ownerOf}
           cosName={cosName}
           backLabel={mainView === 'stream' ? t('streams.view.backFromItem') : undefined}
+          fallbackFocus={mainView === 'stream' ? streamHeading : undefined}
+        />
+      )}
+      {orgId && (
+        <GroupDetail
+          key={`group:${orgId}`}
+          orgId={orgId}
+          group={waitingItems.find((i) => i.code === groupCode) ?? null}
+          items={waitingItems}
+          onOpenChild={openChild}
+          onClose={closeGroup}
           fallbackFocus={mainView === 'stream' ? streamHeading : undefined}
         />
       )}

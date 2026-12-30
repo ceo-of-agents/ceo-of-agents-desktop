@@ -447,6 +447,8 @@
   "waiting.group.one": "1 item below",
   "waiting.group.many": "{count} items below",
   "waiting.group.label": "Items under {title}",
+  "waiting.group.close": "Close",
+  "waiting.group.empty": "Nothing left to answer in this group.",
   "waiting.status": "Status: {status}",
   "waiting.moreOptions": "More options",
   "waiting.lessOptions": "Fewer options",

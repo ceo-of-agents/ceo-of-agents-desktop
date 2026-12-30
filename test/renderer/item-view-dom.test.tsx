@@ -7,6 +7,8 @@ import { ItemCodeContext, Markdown } from '../../src/renderer/Markdown';
 import { WaitingItemCard } from '../../src/renderer/WaitingCard';
 import { WaitingFocus } from '../../src/renderer/WaitingFocus';
 import { useFocusView } from '../../src/renderer/useFocusOrg';
+import { useOpenItem } from '../../src/renderer/useOpenItem';
+import { GroupDetail } from '../../src/renderer/GroupDetail';
 import { pendingStore } from '../../src/renderer/pending-send';
 import type { CoaApi, WaitingItem } from '../../src/shared/types';
 
@@ -25,22 +27,25 @@ const ITEMS = [item('ACME-A12'), D3, HEAD, KID];
 // The title each code shows in chat (App builds it from the pending list; A99 stands for a line that left the list a moment ago).
 const TITLES = new Map([...ITEMS.map((i) => [i.code, i.text] as const), ['ACME-A99', 'Old item']]);
 
-// The wiring of App: one `useFocusView`, handed to the chat codes, the panel cards, the header button and the menu.
+// The wiring of App: one `useFocusView` behind `useOpenItem`, handed to the chat codes and the panel cards, and to the header button and
+// the menu.
 let menu: () => void = () => undefined;
 let notices: string[] = [];
 function Wiring({ items = ITEMS }: { items?: WaitingItem[] }) {
   const { focusOrg, focusStart, openFocus, closeFocus } = useFocusView('org1', items, (code, title) => notices.push(title ? `${code}|${title}` : code));
+  const { openItem, groupCode, openChild, closeGroup } = useOpenItem({ orgId: 'org1', items, openFocus });
   menu = () => openFocus();
   return (
-    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openFocus, titles: TITLES }}>
+    <ItemCodeContext.Provider value={{ prefix: 'ACME', onOpen: openItem, titles: TITLES }}>
       <div id="chat">
         <Markdown text="Please look at ACME-D3, ACME-A12, ACME-A99 and ACME-A20. [Pick the plan](coa:item/ACME-D3) [Gone item](coa:item/ACME-A98)" itemCodes />
       </div>
       <div id="panel">
         <button id="header" onClick={() => openFocus()}>Focus</button>
-        <WaitingItemCard item={D3} orgId="org1" cosName="Ada" leaving={false} onAnswer={() => undefined} onOpen={openFocus} />
+        <WaitingItemCard item={D3} orgId="org1" cosName="Ada" leaving={false} onAnswer={() => undefined} onOpen={openItem} />
       </div>
       <WaitingFocus open={focusOrg === 'org1'} orgId="org1" items={items} startAt={focusStart} onClose={closeFocus} onReply={() => undefined} />
+      <GroupDetail orgId="org1" group={items.find((i) => i.code === groupCode) ?? null} items={items} onOpenChild={openChild} onClose={closeGroup} />
     </ItemCodeContext.Provider>
   );
 }
@@ -112,9 +117,12 @@ describe('one view for every way in', () => {
     expect(dialogs().length).toBe(0);
   });
 
-  it('a {wait} heading opens on its first child', () => {
+  it('a {wait} heading opens its own detail, not a child', () => {
     click(codeBtn('ACME-A20'));
-    expect(slideLabel()).toContain('Text of ACME-A21');
+    expect(document.querySelector('.ds-focus-view')).toBeNull();
+    expect(document.querySelector('.ds-dialog__title')?.textContent).toBe('Text of ACME-A20');
+    expect(document.querySelector('[data-group-item="ACME-A21"]')).not.toBeNull();
+    expect(notices).toEqual([]);
   });
 
   it('a code that is no longer pending shows a notice and opens nothing', () => {
