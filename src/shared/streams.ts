@@ -11,12 +11,15 @@ export const STREAM_EVENT_KINDS = ['decision', 'done', 'delivery', 'result', 'po
 export type StreamEventKind = (typeof STREAM_EVENT_KINDS)[number];
 export interface StreamEvent { date: string; kind: StreamEventKind; text: string }
 
+/** What `state.md` adds to the page of a stream. */
+export interface StreamDigest { asOf: string; lines: string[]; questions: string[]; /** Events of the diary that came after it was written; null when the events it was built on changed. */ newer: number | null }
+
 /** An open stream as the panel lists it. `lastEvent` is the day of its newest event, null when it has none (the panel then says when it was `opened`). */
 export interface StreamSummary { slug: string; title: string; line: string | null; lineAsOf: string | null; opened: string | null; lastEvent: string | null; unreadable?: true;
   /** Item codes its page (or a page merged into it) lists under `## To tag`. */
   items?: string[] }
-/** Events newest first; `topics` are topic card slugs, tagged on the card or listed by the page. */
-export interface StreamDetail extends StreamSummary { events: StreamEvent[]; topics: string[] }
+/** Events newest first; `topics` are topic card slugs, tagged on the card or listed by the page. `digest` is absent without a `state.md`, or with one that breaks its format. */
+export interface StreamDetail extends StreamSummary { events: StreamEvent[]; topics: string[]; digest?: StreamDigest }
 
 export type StreamFindStatus = 'none' | 'running' | 'paused' | 'failed' | 'ready' | 'nothing';
 /** Most facts first. */

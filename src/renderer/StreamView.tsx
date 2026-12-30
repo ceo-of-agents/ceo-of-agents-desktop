@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Button, EmptyState, FactList, ScheduledArea, Skeleton, SkeletonGroup, TimelineTopic } from '@ceo-of-agents/design-system';
-import { EVENTS_SHOWN, type StreamDetail, type StreamDetailResult, type StreamsInfo } from '../shared/streams';
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
+import { Button, EmptyState, FactList, GroupHeading, ScheduledArea, Skeleton, SkeletonGroup, TextList, TimelineTopic } from '@ceo-of-agents/design-system';
+import { EVENTS_SHOWN, type StreamDetail, type StreamDetailResult, type StreamDigest, type StreamsInfo } from '../shared/streams';
 import type { ThreadEntry, WaitingEntry } from '../shared/types';
-import { t, uiLocale } from '../shared/strings';
+import { t, tn, uiLocale } from '../shared/strings';
 import { chaptersFromEntries } from '../shared/chapters';
 import { topicsFromChapters } from '../shared/timeline';
 import { fmtRange } from '../shared/timeline-format';
@@ -33,12 +33,15 @@ interface Props {
 }
 
 const NO_ENTRIES: ThreadEntry[] = [];
+/** Summary lines shown before "Show full summary". */
+const SUMMARY_SHOWN = 3;
 
 /** One stream in the centre column: where it stands, what waits, what happened and the topics it came from. */
 export function StreamView({ orgId, slug, version, info, waiting, entries = NO_ENTRIES, headingRef, onBack, backLabel = t('scheduled.back'), onClose, onOpenItem, onOpenTopic }: Props) {
   const [result, setResult] = useState<StreamDetailResult | null>(null);
   const [retry, setRetry] = useState(0);
   const [shown, setShown] = useState(EVENTS_SHOWN);
+  const [wholeSummary, setWholeSummary] = useState(false);
   const seq = useRef(0);
   useEffect(() => {
     const mine = ++seq.current;
@@ -90,6 +93,11 @@ export function StreamView({ orgId, slug, version, info, waiting, entries = NO_E
             if (shown + EVENTS_SHOWN >= stream.events.length) headingRef.current?.focus({ preventScroll: true });
             setShown(shown + EVENTS_SHOWN);
           }}
+          wholeSummary={wholeSummary}
+          onWholeSummary={() => {
+            headingRef.current?.focus({ preventScroll: true });
+            setWholeSummary(true);
+          }}
           onClose={onClose}
           onOpenItem={onOpenItem}
           onOpenTopic={onOpenTopic}
@@ -107,12 +115,21 @@ interface BodyProps {
   readOnly: boolean;
   shown: number;
   onMore(): void;
+  wholeSummary: boolean;
+  onWholeSummary(): void;
   onClose(): void;
   onOpenItem(code: string): void;
   onOpenTopic(slug: string): void;
 }
 
-function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, onClose, onOpenItem, onOpenTopic }: BodyProps) {
+/** How far the summary is behind the diary, beside its heading. */
+function freshness({ asOf, newer }: StreamDigest): string {
+  const date = streamDate(asOf);
+  if (newer === null) return t('streams.view.changed', { date });
+  return newer === 0 ? t('streams.view.asOf', { date }) : tn('streams.view.newer', newer, { date });
+}
+
+function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, wholeSummary, onWholeSummary, onClose, onOpenItem, onOpenTopic }: BodyProps) {
   const { info: chapterInfo } = useChaptersInfo(orgId, stream.topics.length > 0);
   // The same topics the timeline shows, in the order the stream lists them.
   const topics = useMemo(() => {
@@ -123,6 +140,9 @@ function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, on
   }, [entries, chapterInfo, stream.topics]);
   const asOf = streamDate(stream.lineAsOf ?? stream.lastEvent ?? stream.opened);
   const events = stream.events.slice(0, shown);
+  const digest = stream.digest;
+  const summaryId = useId();
+  const questionsId = useId();
   return (
     <>
       <div className="stream-view__stand">
@@ -134,13 +154,28 @@ function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, on
       </div>
       {items.length > 0 && (
         <section className="stream-view__group">
-          <h3 className="stream-view__heading">{t('waiting.title')}</h3>
+          <GroupHeading title={t('waiting.title')} />
           <ItemRows items={items} rowAttr="data-stream-item" onOpen={onOpenItem} />
+        </section>
+      )}
+      {digest && (
+        <section className="stream-view__group">
+          <GroupHeading title={t('streams.view.summary')} note={freshness(digest)} headingId={summaryId} />
+          <TextList aria-labelledby={summaryId} items={wholeSummary ? digest.lines : digest.lines.slice(0, SUMMARY_SHOWN)} />
+          {!wholeSummary && digest.lines.length > SUMMARY_SHOWN && (
+            <Button size="sm" variant="ghost" className="stream-view__more" onClick={onWholeSummary}>{t('streams.view.fullSummary')}</Button>
+          )}
+        </section>
+      )}
+      {digest && digest.questions.length > 0 && (
+        <section className="stream-view__group">
+          <GroupHeading title={t('streams.view.questions')} headingId={questionsId} />
+          <TextList aria-labelledby={questionsId} items={digest.questions} />
         </section>
       )}
       {events.length > 0 && (
         <section className="stream-view__group">
-          <h3 className="stream-view__heading">{t('streams.view.events')}</h3>
+          <GroupHeading title={t('streams.view.events')} />
           <FactList items={events.map((e, i) => ({ id: `${stream.events.length - i}`, label: streamDate(e.date), value: stripMarkdown(e.text) }))} />
           {stream.events.length > shown && (
             <Button size="sm" variant="ghost" className="stream-view__more" onClick={onMore}>{t('streams.view.earlier')}</Button>
@@ -149,7 +184,7 @@ function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, on
       )}
       {topics.length > 0 && (
         <section className="stream-view__group">
-          <h3 className="stream-view__heading">{t('streams.view.topics')}</h3>
+          <GroupHeading title={t('streams.view.topics')} />
           <ul className="ds-timeline-topics stream-view__rows">
             {topics.map((x) => (
               <TimelineTopic
@@ -163,7 +198,7 @@ function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, on
           </ul>
         </section>
       )}
-      {items.length === 0 && events.length === 0 && topics.length === 0 && <p className="stream-view__nothing">{t('streams.view.nothing')}</p>}
+      {!digest && items.length === 0 && events.length === 0 && topics.length === 0 && <p className="stream-view__nothing">{t('streams.view.nothing')}</p>}
     </>
   );
 }

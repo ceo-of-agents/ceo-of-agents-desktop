@@ -20,7 +20,6 @@
 /* The button stands at the end of the date's line, and under it when the column is narrow. */
 .stream-view__asof { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8); color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }
 .stream-view__group { margin-block-start: var(--space-8); }
-.stream-view__heading { margin: 0; font: var(--font-ui-strong); letter-spacing: var(--tracking-ui-strong); }
 /* The rows' text lines up with the headings: their own side padding goes into the margin. */
 .stream-view__rows { margin-inline: calc(var(--space-12) * -1); overflow-wrap: anywhere; }
 /* The button's own side padding goes into the margin, so its words line up with the rows above. */

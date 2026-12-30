@@ -1,9 +1,12 @@
 // The file formats of streams (plugin schema `stream/1`): limits, the shape of a page, a diary and the index, and the text rules of a value.
+// Also the diary's fingerprint and the optional `state.md` (`stream-state/1`), which the app only reads.
 // Pure: no file access. The app's writes are checked with the same rules the plugin checks them with, so what it writes passes there.
+import { createHash } from 'node:crypto';
 import { parse as parseYaml } from 'yaml';
 import { isChapterSlug } from '../../shared/chapters';
 import { own } from '../../shared/own';
-import { isStreamSlug, STREAM_EVENT_KINDS, STREAM_SLUG_RE, type StreamEventKind } from '../../shared/streams';
+import { isStreamSlug, STREAM_EVENT_KINDS, STREAM_SLUG_RE, type StreamDigest, type StreamEventKind } from '../../shared/streams';
+import { stripMarkdown } from '../../shared/strip-markdown';
 
 export const PAGE_SCHEMA = 'stream/1';
 export const TITLE_WORDS = 4;
@@ -19,6 +22,12 @@ export const EVENT_LINE_MAX = 300;
 export const SLUG_AIM = 30;
 export const OPEN_FACTS = 5;
 export const OPEN_DAYS = 2;
+export const STATE_SCHEMA = 'stream-state/1';
+export const STATE_FILE_MAX = 4096;
+export const STATE_LINE_MAX = 300;
+export const STATE_SUMMARY = 5;
+export const STATE_STANDS = 3;
+export const STATE_MARKED = 10;
 
 export const EVENT_RE = new RegExp(`^- (\\d{4}-\\d{2}-\\d{2}) (${STREAM_EVENT_KINDS.join('|')}): (.+?)(?: \\(see ([^\\s()]+)\\))?$`);
 export const OPEN_LINE_RE = /^- \[(.+?)\]\(([A-Za-z0-9_-]+)\/stream\.md\): ([^|]+) \| ([^|]+) \| ([^|]+)$/;
@@ -239,6 +248,102 @@ export function parseEvents(raw: string): { events: DiaryLine[]; problems: strin
   }
   if (none && events.length > 0) problems.push("says '- none' but has events");
   return { events, problems };
+}
+
+// ---------- the state ----------
+
+// The plugin's check is Python: its line breaks (`str.splitlines`) and trailing whitespace (`str.rstrip`) are not JavaScript's.
+// eslint-disable-next-line no-control-regex
+const LINE_BREAK_RE = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/;
+// eslint-disable-next-line no-control-regex
+const TRAILING_SPACE_RE = /(?<![\t\x1f \xa0\u1680\u2000-\u200a\u202f\u205f\u3000])[\t\x1f \xa0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/;
+const rstrip = (s: string): string => s.replace(TRAILING_SPACE_RE, '');
+
+/** The event lines of a diary as the plugin counts and hashes them, in file order; a day that is not a real date counts too. */
+export function eventLines(raw: string): string[] {
+  return raw
+    .split(LINE_BREAK_RE)
+    .filter((l) => l.startsWith('- '))
+    .map(rstrip)
+    .filter((l) => l !== '- none' && EVENT_RE.test(l));
+}
+
+/** The fingerprint of diary lines, newest first. */
+export const eventsId = (lines: readonly string[]): string => createHash('sha1').update(lines.join('\n'), 'utf8').digest('hex').slice(0, 8);
+
+const STATE_SECTIONS = ['Summary', 'Where it stands', 'Open questions', 'Marked items'] as const;
+const CITED = `\\d{4}-\\d{2}-\\d{2} (?:${STREAM_EVENT_KINDS.join('|')})`;
+const CITES = `\\(${CITED}(?:, ${CITED})*\\)$`;
+const CITES_RE = new RegExp(CITES);
+/** The citations as they are cut from a text that is shown, with the space before them. */
+const SHOWN_CITES_RE = new RegExp(`(?:^| )${CITES}`);
+const CITED_RE = new RegExp(`(\\d{4}-\\d{2}-\\d{2}) (${STREAM_EVENT_KINDS.join('|')})`, 'g');
+const MARKED_RE = /^.+ \([A-Za-z0-9]+-[ADT]\d+\)$/;
+
+const eventKey = (day: string, kind: string): string => `${realDay(day)} ${kind}`;
+
+/** The list lines of the four sections, without their `- `; null when the body does not have that shape. */
+function stateSections(body: string): string[][] | null {
+  if (!/(?:^|\n)# \S/.test(body)) return null;
+  const headings: string[] = [];
+  const sections: string[][] = [];
+  let name = '';
+  for (const line of body.split(LINE_BREAK_RE)) {
+    if (line.startsWith('## ')) {
+      name = line.slice(3).trim();
+      headings.push(name);
+      sections.push([]);
+    } else if (name && line.startsWith('- ')) sections[sections.length - 1].push(rstrip(line.slice(2)));
+    else if (name && rstrip(line)) return null;
+  }
+  return headings.length === STATE_SECTIONS.length && STATE_SECTIONS.every((s, i) => headings[i] === s) ? sections : null;
+}
+
+const shown = (lines: readonly string[]): string[] => lines.map((l) => stripMarkdown(l.replace(SHOWN_CITES_RE, ''))).filter(Boolean);
+
+/**
+ * What a `state.md` says, or null when it breaks its format; `lines` are those of `eventLines` for the diary of its stream. A state
+ * built on events that changed, or on more than there are, is not broken: its `newer` is null.
+ */
+export function parseState(raw: string, lines: readonly string[]): StreamDigest | null {
+  // The plugin reads any line ending as `\n`, and a byte order mark hides the frontmatter from it.
+  if (raw.startsWith('\uFEFF')) return null;
+  const text = raw.replace(/\r\n?/g, '\n');
+  if (Buffer.byteLength(text, 'utf8') > STATE_FILE_MAX) return null;
+  const { front, body } = splitCard(text);
+  if (field(front, 'schema') !== STATE_SCHEMA) return null;
+  const asOf = realDay(field(front, 'as_of'));
+  const count = field(front, 'events_read');
+  const id = field(front, 'events_id');
+  if (!asOf || !/^\d{1,6}$/.test(typeof count === 'number' || typeof count === 'string' ? String(count) : '')) return null;
+  if (!/^[0-9a-f]{8}$/.test(typeof id === 'number' || typeof id === 'string' ? String(id) : '')) return null;
+  const sections = stateSections(body);
+  if (!sections) return null;
+  const [summary, stands, questions, marked] = sections;
+  const none = (l: string): boolean => l === 'none';
+  if (!summary.length || summary.some(none) || summary.length > STATE_SUMMARY) return null;
+  if (!stands.length || stands.some(none) || stands.length > STATE_STANDS) return null;
+  if (!questions.length || !marked.length || marked.length > STATE_MARKED) return null;
+  if (sections.some((s) => s.some((l) => len(l) + 2 > STATE_LINE_MAX))) return null;
+  if (!marked.every((l) => none(l) || MARKED_RE.test(l))) return null;
+  if ([...summary, ...stands, ...questions].some((l) => CODE_RE.test(l))) return null;
+
+  // The events it read are the oldest ones: the last of a diary that is newest first.
+  const read = Number(count);
+  const known = read <= lines.length ? lines.slice(lines.length - read) : null;
+  const unchanged = known !== null && eventsId(known) === String(id);
+  if (unchanged && read > 0) {
+    const events = new Set(known.map((l) => EVENT_RE.exec(l)!).map((m) => eventKey(m[1], m[2])));
+    const cited = [...summary, ...stands.slice(1), ...questions.filter((l) => !none(l))];
+    const citesRead = (line: string): boolean => {
+      const found = CITES_RE.exec(line);
+      return found !== null && [...found[0].matchAll(CITED_RE)].every((m) => events.has(eventKey(m[1], m[2])));
+    };
+    if (!cited.every(citesRead)) return null;
+  }
+  const shownSummary = shown(summary);
+  if (!shownSummary.length) return null;
+  return { asOf, lines: shownSummary, questions: shown(questions.filter((l) => !none(l))), newer: unchanged ? lines.length - read : null };
 }
 
 /** The problems of `after` that `before` did not have. */
