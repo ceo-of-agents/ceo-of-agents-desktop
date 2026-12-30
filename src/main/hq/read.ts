@@ -22,6 +22,8 @@ export interface LoadedHq {
   orgReadable: boolean;
   departments: Department[];
   waiting: WaitingEntry[];
+  /** company/state.md could not be read. */
+  waitingUnreadable: boolean;
 }
 
 function isFile(p: string): boolean {
@@ -123,7 +125,9 @@ export function loadHq(hqPath: string): LoadedHq {
   const org = orgText ? parseOrgYaml(orgText) : emptyOrg();
   const roles = parseRoutingTable(readText(path.join(hqPath, 'CLAUDE.md')));
   const cards = parseDecisionCards(readText(path.join(hqPath, 'company', 'decision-queue.md')));
-  const waiting = parseWaiting(readText(path.join(hqPath, 'company', 'state.md'))).map((w) => {
+  const statePath = path.join(hqPath, 'company', 'state.md');
+  const stateText = readText(statePath);
+  const waiting = parseWaiting(stateText).map((w) => {
     if ('unparsed' in w) return w;
     const card = cards.get(w.code);
     if (!card) return w;
@@ -144,6 +148,7 @@ export function loadHq(hqPath: string): LoadedHq {
     orgReadable: orgYamlReadable(orgText),
     departments: buildDepartments(org, roles),
     waiting: ranked,
+    waitingUnreadable: !stateText && !isFile(statePath),
   };
 }
 

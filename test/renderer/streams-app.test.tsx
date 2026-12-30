@@ -129,17 +129,6 @@ describe('the stream view', () => {
     expect(document.activeElement).toBe(heading());
   });
 
-  it('saves the grouping of the waiting items and shows it', async () => {
-    const setSettings = vi.fn(async (_org: string, patch: object) => ({ ...patch }));
-    api.setSettings = setSettings;
-    await start();
-    await click(document.querySelectorAll('[role="group"][aria-label="Group by"] button')[1]);
-    await settle();
-    expect(setSettings).toHaveBeenCalledExactlyOnceWith('o1', { waitingGroupBy: 'stream' });
-    expect(q('[data-waiting-stream="flour"] .ds-waiting-group-head__title')!.textContent).toBe('Flour');
-    delete api.setSettings;
-  });
-
   it('closes on Cmd+W and on a change of org', async () => {
     await start();
     await openFlour();

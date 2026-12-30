@@ -69,12 +69,16 @@ import { useDispatchAck } from './useDispatchAck';
 import { useFocusView } from './useFocusOrg';
 import { useOpenItem } from './useOpenItem';
 import { GroupDetail } from './GroupDetail';
+import { pendingStore } from './pending-send';
+import { startCodeFor } from './focus-logic';
 import { CloseChatDialog } from './CloseChatDialog';
 import type { ReplyTarget } from './thread-logic';
 import { StreamView } from './StreamView';
 import { streamRow } from './StreamsSection';
 import { streamWaiting } from './streams-logic';
-import { streamColors, streamOfItem } from './waiting-streams-logic';
+import { filterWaiting, shownCodes, streamOfItem } from './waiting-streams-logic';
+import { useStreamColors, useStreamSelection } from './useWaitingStreams';
+import { useStreamReturn } from './useStreamReturn';
 import { useStreams } from './useStreams';
 import { useStreamClosing } from './useStreamClosing';
 
@@ -90,6 +94,13 @@ const timeOf = (iso: string | undefined): number | null => {
 const NO_DEPARTMENTS: Department[] = [];
 
 const NO_NOTICES: Notice[] = [];
+/** The main column's first place for the focus: where a detail leaves it when what opened it is gone. */
+const mainFocus = {
+  get current(): HTMLElement | null {
+    const main = document.querySelector('main');
+    return main?.querySelector<HTMLElement>('textarea') ?? main?.querySelector<HTMLElement>('h2[tabindex]') ?? main?.querySelector<HTMLElement>('button') ?? null;
+  },
+};
 
 export function App() {
   // The whole tree re-renders in place when the interface language changes (no remount: drafts and scroll positions stay).
@@ -387,6 +398,9 @@ export function App() {
   const streamSlug = orgId ? (streamSlugs[orgId] ?? null) : null;
   const mainView = (stored === 'scheduled' && !scheduledOn) || (stored === 'stream' && !streamSlug) ? 'chat' : stored;
   const streamsInfo = orgId ? (streams.byOrg[orgId] ?? null) : null;
+  const streamColors = useStreamColors(orgId || null, data?.view, streamsInfo);
+  const [selectedStreams, selectStreams] = useStreamSelection(orgId || null, data?.view, streamsInfo);
+  const streamReturn = useStreamReturn(orgId || null, mainView, streamSlug, settingsOpen || skillsOpen || createOpen);
   // The preview of results, read with the same call; app-wide.
   const [results, setResults] = useState<{ pages: boolean } | null>(null);
   useEffect(() => {
@@ -437,9 +451,23 @@ export function App() {
     setMainViews((v) => showView(v, id, 'scheduled'));
   };
   const openStream = (id: OrgId, slug: string) => {
+    streamReturn.forget();
     setStreamSlugs((s) => ({ ...s, [id]: slug }));
     setMainViews((v) => showView(v, id, 'stream'));
   };
+  // The way back to the detail the stream was opened from, while its item still waits.
+  const returnCode = streamReturn.back && startCodeFor(waitingItems, new Set(pendingStore.list(streamReturn.back.orgId).map((x) => x.code)), streamReturn.back.code);
+  const backFromStream = () => {
+    const to = streamReturn.back;
+    if (!to || !returnCode) return leaveView(to?.orgId ?? orgId ?? '');
+    streamReturn.forget();
+    if (to.viewSlug) setStreamSlugs((s) => ({ ...s, [to.orgId]: to.viewSlug! }));
+    setMainViews((v) => showView(v, to.orgId, to.view));
+    // Once the view under it is back, so that the detail returns the focus to something of that view.
+    setTimeout(() => openRef.current(returnCode), 0);
+  };
+  const openRef = useRef(openItem);
+  openRef.current = openItem;
   // What an Undo pressed later finds on screen.
   const onScreenNow = useRef({ orgId, chat: false });
   onScreenNow.current = { orgId, chat: mainView === 'chat' && !settingsOpen && !skillsOpen && !createOpen };
@@ -710,7 +738,8 @@ export function App() {
   const escapeView = useRef<(e: KeyboardEvent) => void>(() => undefined);
   escapeView.current = (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || settingsOpen || skillsOpen || mainView === 'chat' || !orgId) return;
-    leaveView(orgId);
+    if (streamReturn.back) backFromStream();
+    else leaveView(orgId);
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => escapeView.current(e);
@@ -847,10 +876,14 @@ export function App() {
     closeFocus();
     setTimeout(() => leaveFull.current(() => answer(code, text)), 0);
   };
-  // The stream tag of a slide: the same way out, so the stream's heading takes the focus last.
-  const openStreamFromFocus = (id: OrgId, slug: string) => {
+  // The stream label of a slide: the same way out, so the stream's heading takes the focus last. Over that very stream, closing is all.
+  const openStreamFromFocus = (id: OrgId, slug: string, code: string) => {
     closeFocus();
-    setTimeout(() => leaveFull.current(() => openStream(id, slug)), 0);
+    if (mainView === 'stream' && streamSlug === slug) return;
+    setTimeout(() => leaveFull.current(() => {
+      openStream(id, slug);
+      streamReturn.remember({ orgId: id, code, slug, view: mainView, viewSlug: mainView === 'stream' ? streamSlug : null });
+    }), 0);
   };
   const answer = (code: string | null, text?: string) => {
     if (!orgId) return;
@@ -1076,8 +1109,9 @@ export function App() {
           onOpen: (slug) => openStream(orgId, slug),
           onRefresh: () => refreshStreams(orgId),
         }}
-        waitingGroupBy={data?.settings?.waitingGroupBy}
-        onGroupWaiting={(by) => void changeSettings(orgId, { waitingGroupBy: by })}
+        streamColors={streamColors}
+        selectedStreams={selectedStreams}
+        onSelectStreams={selectStreams}
       />
       </ItemCodeContext.Provider>
     );
@@ -1138,7 +1172,8 @@ export function App() {
             waiting={view?.waiting ?? []}
             entries={state.threads[threadKey(orgId, 'cos')]?.entries ?? []}
             headingRef={streamHeading}
-            onBack={() => leaveView(orgId)}
+            onBack={returnCode ? backFromStream : () => leaveView(orgId)}
+            backLabel={returnCode ? t('skills.back.plain') : undefined}
             onClose={() => closeStream(orgId, streamSlug)}
             onOpenItem={openItem}
             onOpenTopic={(slug) => {
@@ -1383,11 +1418,12 @@ export function App() {
           onReply={answerFromFocus}
           ownerOf={ownerOf}
           streamOf={(item) => streamOfItem(item, streamsInfo, streamClosing.hiddenOf(orgId))}
-          streamColors={streamColors(streamsInfo)}
-          onOpenStream={(slug) => openStreamFromFocus(orgId, slug)}
+          streamColors={streamColors}
+          onOpenStream={(slug, code) => openStreamFromFocus(orgId, slug, code)}
+          shown={shownCodes(waitingItems, filterWaiting(data?.view?.waiting ?? [], data?.view?.scheduledProblems ?? [], streamsInfo, streamClosing.hiddenOf(orgId), selectedStreams))}
           cosName={cosName}
           backLabel={mainView === 'stream' ? t('streams.view.backFromItem') : undefined}
-          fallbackFocus={mainView === 'stream' ? streamHeading : undefined}
+          fallbackFocus={mainView === 'stream' ? streamHeading : mainFocus}
         />
       )}
       {orgId && (

@@ -14,7 +14,7 @@ const org: OrgSummary = { id: 'o1', path: '/hq', name: 'Acme', cosName: 'Ada', w
 const good: Settings = {
   permissionMode: 'auto', permissionModeSource: 'default', effort: 'high', effortSource: 'default', model: null, cosModel: null,
   cosModelSource: 'default', orgYamlModel: null, modelTiers: [], autoPush: true, newSessionAfterMinutes: 30, renewSessionAtTokens: 150000,
-  tips: true, chartShowSkills: false, timelineOpen: false, waitingGroupBy: 'urgency', unreadableSettingsFile: null,
+  tips: true, chartShowSkills: false, timelineOpen: false, unreadableSettingsFile: null,
 };
 const FILE = '/data/orgs/o1/settings.json';
 

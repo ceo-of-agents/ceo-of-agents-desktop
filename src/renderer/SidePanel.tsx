@@ -1,8 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from 'react';
-import { DepartmentList, DepartmentRow, DepartmentsSection, SegmentedControl, Skeleton, useCalmRemoval, WaitingCard, WaitingGroupHead, WaitingList, type LookName } from '@ceo-of-agents/design-system';
+import { DepartmentList, DepartmentRow, DepartmentsSection, Skeleton, useCalmRemoval, WaitingCard, WaitingList, type StreamColorName } from '@ceo-of-agents/design-system';
 import type { ResolvedLook } from '../shared/looks';
-import type { Department, Dispatch, ScheduledTrialRun, TabInfo, Tip, WaitingEntry, WaitingGroupBy, WaitingItem } from '../shared/types';
-import type { StreamSummary } from '../shared/streams';
+import type { Department, Dispatch, ScheduledTrialRun, TabInfo, Tip, WaitingEntry, WaitingItem } from '../shared/types';
 import { t } from '../shared/strings';
 import { own } from '../shared/own';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
@@ -17,12 +16,13 @@ import {
   defaultPanelState, isUntagged, isWaitingItem, loadPanelState, savePanelState,
   type PanelSection, type PanelState,
 } from './logic';
-import { groupWaiting, type LeavingRow, type WaitingGroup } from './panel-logic';
-import { groupByStream, openStreams, streamColors, streamOfItem } from './waiting-streams-logic';
+import { groupWaiting, type WaitingGroup } from './panel-logic';
+import { filterWaiting, streamName, streamOfItem, type StreamColors } from './waiting-streams-logic';
+import { WaitingStreamFilter } from './WaitingStreamFilter';
 import { useLeavingRows } from './leaving-rows';
 import { useProblemCards } from './ScheduledProblemCards';
 import type { ScheduledProblem } from '../shared/scheduled';
-import { asksTheCeo, countAsks, countOnYou } from '../shared/waiting';
+import { countAsks, countOnYou } from '../shared/waiting';
 import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
 import { waitingLabels, WaitingItemCard } from './WaitingCard';
@@ -91,13 +91,14 @@ interface Props {
   tipCount?: number;
   /** The Streams section between "Waiting on you" and Departments; absent: none. */
   streams?: StreamsSectionProps;
-  /** How the waiting cards are grouped (the org's saved choice); `stream` counts only while the org has an open stream. */
-  waitingGroupBy?: WaitingGroupBy;
-  /** The "Urgency / Stream" control of the Waiting header; absent: none. */
-  onGroupWaiting?(by: WaitingGroupBy): void;
+  /** The color of each stream that waits (`useStreamColors`). */
+  streamColors?: StreamColors;
+  /** The stream chips that are on (`useStreamSelection`); without `onSelectStreams` there is no filter. */
+  selectedStreams?: readonly string[];
+  onSelectStreams?(next: string[]): void;
 }
 
-interface StreamTag { title: string; color?: LookName; onOpen(): void }
+interface StreamTag { title: string; color?: StreamColorName; onOpen(): void }
 
 interface PanelCtx {
   orgId: string;
@@ -105,8 +106,8 @@ interface PanelCtx {
   toggle(section: PanelSection): void;
   onOpenItem?(code: string): void;
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
-  /** The stream tag of an item's card, null when it has none or when the card is `under` the heading of that stream. */
-  streamTag(item: WaitingItem, under?: string | null): StreamTag | null;
+  /** The stream label of an item's card, null when it has none. */
+  streamTag(item: WaitingItem): StreamTag | null;
 }
 
 // Created in SidePanel: sections read the org id, their open state and the card hooks from here.
@@ -116,13 +117,13 @@ const keyOfItem = (w: WaitingItem) => w.code;
 const keyOfGroup = (g: WaitingGroup) => g.item.code;
 
 /** The child cards of a parent, in the order of the hq file, each with its own actions. */
-function WaitingChildren({ kids, under, gone, orgId, cosName, onAnswer }: { kids: WaitingItem[]; under?: string | null; gone: ReadonlySet<string>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
+function WaitingChildren({ kids, gone, orgId, cosName, onAnswer }: { kids: WaitingItem[]; gone: ReadonlySet<string>; orgId: string; cosName: string; onAnswer: Props['onAnswer'] }) {
   const { onOpenItem, ownerOf, streamTag } = useContext(PanelContext);
   const [rows, done] = useLeavingRows(kids, keyOfItem);
   return (
     <>
       {rows.map((r) => (
-        <WaitingItemCard key={r.key} item={r.item} gone={gone.has(r.key)} orgId={orgId} cosName={cosName} leaving={r.leaving} onLeft={() => done(r.key)} onAnswer={onAnswer} onOpen={onOpenItem} owner={ownerOf?.(r.item)} stream={streamTag(r.item, under)} />
+        <WaitingItemCard key={r.key} item={r.item} gone={gone.has(r.key)} orgId={orgId} cosName={cosName} leaving={r.leaving} onLeft={() => done(r.key)} onAnswer={onAnswer} onOpen={onOpenItem} owner={ownerOf?.(r.item)} stream={streamTag(r.item)} />
       ))}
     </>
   );
@@ -145,18 +146,10 @@ function UnparsedCard({ text, cosName, onAnswer }: { text: string; cosName: stri
 }
 
 const NO_PROBLEMS: ScheduledProblem[] = [];
-const NO_STREAMS: StreamSummary[] = [];
+const NO_COLORS: StreamColors = new Map();
+const NO_SELECTION: readonly string[] = [];
 
-function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduledProblems = NO_PROBLEMS, ownerOfRole, onOpenScheduled, onScheduledDeleted, onAnswer, onOpenFocus, sectionRef, streams = NO_STREAMS, colors, onOpenStream, streamOf, groupBy = 'urgency', onGroupBy }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'scheduledProblems' | 'ownerOfRole' | 'onOpenScheduled' | 'onScheduledDeleted' | 'onAnswer' | 'onOpenFocus'> & {
-  sectionRef: RefObject<HTMLElement>;
-  /** The open streams, in the order of their section. */
-  streams?: StreamSummary[];
-  colors: ReadonlyMap<string, LookName>;
-  onOpenStream?(slug: string): void;
-  streamOf(item: WaitingItem): StreamSummary | null;
-  groupBy?: WaitingGroupBy;
-  onGroupBy?(by: WaitingGroupBy): void;
-}) {
+function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduledProblems = NO_PROBLEMS, ownerOfRole, onOpenScheduled, onScheduledDeleted, onAnswer, onOpenFocus, sectionRef, streams, streamColors = NO_COLORS, selectedStreams = NO_SELECTION, onSelectStreams }: Pick<Props, 'orgId' | 'cosName' | 'cosBusy' | 'cosTurnStartedAt' | 'waiting' | 'scheduledProblems' | 'ownerOfRole' | 'onOpenScheduled' | 'onScheduledDeleted' | 'onAnswer' | 'onOpenFocus' | 'streams' | 'streamColors' | 'selectedStreams' | 'onSelectStreams'> & { sectionRef: RefObject<HTMLElement> }) {
   const { open, toggle, onOpenItem, ownerOf, streamTag } = useContext(PanelContext);
   const items = useMemo(() => waiting.filter(isWaitingItem), [waiting]);
   // A card that stops waiting by itself stays while the pointer or the focus is on the section, and goes in a group; one the
@@ -185,58 +178,25 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
     pendingStore.observe(orgId, cosBusy, new Set(items.map((w) => w.code)), cosTurnStartedAt);
   }, [orgId, cosBusy, cosTurnStartedAt, items, version]);
 
-  // The older-format hint goes under the cards, and only when an item has no kind tag.
-  const untagged = merged.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
-  const card = (r: LeavingRow<WaitingGroup>, under: string | null = null) => {
-    const { item, children: kids } = r.item;
-    return (
-      <WaitingItemCard
-        key={r.key}
-        item={item}
-        gone={gone.has(r.key)}
-        orgId={orgId}
-        cosName={cosName}
-        leaving={r.leaving}
-        onLeft={() => done(r.key)}
-        onAnswer={onAnswer}
-        onOpen={onOpenItem}
-        owner={ownerOf?.(item)}
-        stream={streamTag(item, under)}
-        group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} under={under} gone={gone} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
-      />
-    );
-  };
-  // Lines the app could not read and problem cards belong to no stream.
-  const others = [
-    ...unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)),
-    ...problems.cards,
-  ];
-  const byStream = groupBy === 'stream' && streams.length > 0;
-  // The counts of the headings add up to the one of the section: children count, a `{wait}` parent and a card on its way out do not.
-  const asksIn = (rows: LeavingRow<WaitingGroup>[]) =>
-    rows.filter((r) => !r.leaving).flatMap((r) => [r.item.item, ...r.item.children]).filter((i) => asksTheCeo(i) && !gone.has(i.code)).length;
-  const heading = (stream: StreamSummary | null, rows: LeavingRow<WaitingGroup>[]) => {
-    const n = asksIn(rows) + (stream ? 0 : scheduledProblems.length);
-    const open = stream ? t('waiting.openStream', { title: stream.title }) : undefined;
-    return (
-      <WaitingGroupHead
-        key={`stream:${stream?.slug ?? ''}`}
-        data-waiting-stream={stream?.slug ?? ''}
-        title={stream?.title ?? t('waiting.noStream')}
-        count={n}
-        color={stream ? colors.get(stream.slug) : undefined}
-        onOpen={stream ? () => onOpenStream?.(stream.slug) : undefined}
-        openLabel={open && n > 0 ? `${open}, ${t('orgchart.waiting', { count: n })}` : open}
-      />
-    );
-  };
-  const cards = () => {
-    if (!byStream) return [...merged.map((r) => card(r)), ...others];
-    // A group goes where its parent's stream puts it, its children with it.
-    const groupsOf = groupByStream(merged, streams, (r) => streamOf(r.item.item));
-    const headless = others.length > 0 && !groupsOf.some((g) => g.stream === null);
-    return [...groupsOf.flatMap((g) => [heading(g.stream, g.rows), ...g.rows.map((r) => card(r, g.stream?.slug))]), ...(headless ? [heading(null, [])] : []), ...others];
-  };
+  // The stream filter. A card that stays for a moment after leaving the list keeps the place it had: shown, or hidden.
+  const filter = filterWaiting(waiting, scheduledProblems, streams?.info, streams?.closing, selectedStreams);
+  const onList = new Set(items.map(keyOfItem));
+  const shownBefore = useRef<ReadonlySet<string>>(new Set());
+  const filtering = !!onSelectStreams && filter.selected.length > 0;
+  const rows = merged.filter((r) => {
+    if (!filtering) return true;
+    const family = [r.item.item, ...r.item.children];
+    return !r.leaving && family.some((i) => onList.has(i.code)) ? filter.shows(family.filter((i) => onList.has(i.code))) : shownBefore.current.has(r.key);
+  });
+  useLayoutEffect(() => {
+    shownBefore.current = new Set(rows.map((r) => r.key));
+    // A hidden card has no exit to run.
+    for (const r of merged) if (r.leaving && !shownBefore.current.has(r.key)) done(r.key);
+  });
+  const showOther = !filtering || filter.showsOther;
+
+  // The older-format hint goes under the cards, and only when an item shown has no kind tag.
+  const untagged = rows.some((r) => !r.leaving && (isUntagged(r.item.item) || r.item.children.some(isUntagged)));
   return (
     <>
       {problems.extra}
@@ -249,22 +209,36 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
         focusViewShortcut={t('waiting.focus.openShortcut')}
         // The focus view holds the org's own items only.
         onOpenFocusView={countAsks(waiting) > 0 ? onOpenFocus : undefined}
-        control={
-          onGroupBy && streams.length > 0 && merged.length > 0 ? (
-            <SegmentedControl
-              label={t('waiting.groupBy')}
-              options={[{ value: 'urgency', label: t('waiting.groupBy.urgency') }, { value: 'stream', label: t('waiting.groupBy.stream') }]}
-              value={byStream ? 'stream' : 'urgency'}
-              onValueChange={onGroupBy}
-            />
-          ) : undefined
-        }
+        filters={onSelectStreams && filter.streams.length > 0 ? <WaitingStreamFilter view={filter} colors={streamColors} onSelectedChange={onSelectStreams} /> : undefined}
         emptyLabel={t('waiting.empty')}
         oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
         open={open.waiting}
         onOpenChange={() => toggle('waiting')}
       >
-        {cards()}
+        {[
+          ...rows.map((r) => {
+            const { item, children: kids } = r.item;
+            return (
+              <WaitingItemCard
+                key={r.key}
+                item={item}
+                gone={gone.has(r.key)}
+                orgId={orgId}
+                cosName={cosName}
+                leaving={r.leaving}
+                onLeft={() => done(r.key)}
+                onAnswer={onAnswer}
+                onOpen={onOpenItem}
+                owner={ownerOf?.(item)}
+                stream={streamTag(item)}
+                group={kids.length > 0 ? { count: kids.length, children: <WaitingChildren kids={kids} gone={gone} orgId={orgId} cosName={cosName} onAnswer={onAnswer} /> } : undefined}
+              />
+            );
+          }),
+          // Lines the app could not read and problem cards belong to no stream.
+          ...(showOther ? unparsed.map((w, i) => (isWaitingItem(w) ? null : <UnparsedCard key={`u${i}`} text={w.unparsed} cosName={cosName} onAnswer={onAnswer} />)) : []),
+          ...(showOther ? problems.cards : []),
+        ]}
       </WaitingList>
     </>
   );
@@ -485,24 +459,22 @@ export function SidePanel(p: Props) {
   );
   const placed = placeTrials(p.trials ?? NO_TRIALS, p.departments);
   const { streams } = p;
-  const streamOf = (item: WaitingItem) => streamOfItem(item, streams?.info, streams?.closing);
-  const colors = streamColors(streams?.info);
   const ctx: PanelCtx = {
     orgId: p.orgId,
     open,
     toggle,
     onOpenItem: p.onOpenItem,
     ownerOf: p.ownerOf,
-    streamTag: (item, under) => {
-      const stream = streamOf(item);
-      return streams && stream && stream.slug !== under ? { title: stream.title, color: colors.get(stream.slug), onOpen: () => streams.onOpen(stream.slug) } : null;
+    streamTag: (item) => {
+      const stream = streamOfItem(item, streams?.info, streams?.closing);
+      return streams && stream ? { title: streamName(stream), color: p.streamColors?.get(stream.slug) ?? undefined, onOpen: () => streams.onOpen(stream.slug) } : null;
     },
   };
   return (
     <PanelContext.Provider value={ctx}>
       <div className="side-panel" role="region" aria-label={t('panel.label')}>
         <HelpersBlock key={`h-${p.orgId}`} dispatches={p.dispatches ?? NO_DISPATCHES} trials={placed.cos} unknownTrials={placed.unknown} cosName={p.cosName} onOpen={p.onOpenDispatch} onOpenTrial={p.onOpenTrial} fallbackFocus={waitingHead} />
-        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} streams={openStreams(streams?.info, streams?.closing)} colors={colors} onOpenStream={streams?.onOpen} streamOf={streamOf} groupBy={p.waitingGroupBy} onGroupBy={p.onGroupWaiting} />
+        <Waiting key={`w-${p.orgId}`} sectionRef={waitingRef} orgId={p.orgId} cosName={p.cosName} cosBusy={p.cosBusy} cosTurnStartedAt={p.cosTurnStartedAt} waiting={p.waiting} scheduledProblems={p.scheduledProblems} ownerOfRole={p.ownerOfRole} onOpenScheduled={p.onOpenScheduled} onScheduledDeleted={p.onScheduledDeleted} onAnswer={p.onAnswer} onOpenFocus={p.onOpenFocus} streams={p.streams} streamColors={p.streamColors} selectedStreams={p.selectedStreams} onSelectStreams={p.onSelectStreams} />
         {p.streams && <StreamsSection key={`s-${p.streams.orgId}`} {...p.streams} open={open.streams} onToggle={() => toggle('streams')} />}
         <Departments
           held={p.held}

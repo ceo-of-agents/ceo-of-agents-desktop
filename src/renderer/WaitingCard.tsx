@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { WaitingCard, type LookName, type WaitingCardLabels, type WaitingKind, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
+import { WaitingCard, type StreamColorName, type WaitingCardLabels, type WaitingKind, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import { t, tn } from '../shared/strings';
 import { useDsAvatars } from './ds-avatar';
@@ -62,8 +62,8 @@ interface Props {
   onOpen?(code: string): void;
   /** Who the item belongs to (structured attribution only, see `itemOwner`); absent: the chief of staff, who holds the list. */
   owner?: ItemOwnerView | null;
-  /** The open stream the item belongs to: its title is the card's tag, and a click on it opens the stream. */
-  stream?: { title: string; color?: LookName; onOpen(): void } | null;
+  /** The open stream the item belongs to: its name is the card's label, and a click on it opens the stream. */
+  stream?: { title: string; color?: StreamColorName; onOpen(): void } | null;
   /** The items under this one (as cards), nested in the card. */
   group?: { count: number; children: ReactNode };
 }

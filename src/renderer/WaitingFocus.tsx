@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type LookName, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
+import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type StreamColorName, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import type { StreamSummary } from '../shared/streams';
 import { t, tn } from '../shared/strings';
@@ -15,6 +15,7 @@ import { cardKindOf } from './WaitingCard';
 import { pendingStore, UNDO_MS } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
 import { asksTheCeo } from '../shared/waiting';
+import { streamName, type StreamColors } from './waiting-streams-logic';
 
 interface Props {
   open: boolean;
@@ -28,12 +29,14 @@ interface Props {
   onReply(code: string | null, text?: string): void;
   /** Who an item belongs to, for its avatar (absent, or null for an item: the chief of staff, who holds the list). */
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
-  /** The open stream an item belongs to: its title is the slide's tag. */
+  /** The open stream an item belongs to: its name is the slide's label. */
   streamOf?(item: WaitingItem): StreamSummary | null;
-  /** The dot of each open stream, by slug. */
-  streamColors?: ReadonlyMap<string, LookName>;
-  /** A click on that tag: closes the view and opens the stream. */
-  onOpenStream?(slug: string): void;
+  /** The color of each stream that waits, by slug. */
+  streamColors?: StreamColors;
+  /** A click on that label: opens the stream of the item `code`. */
+  onOpenStream?(slug: string, code: string): void;
+  /** The items the stream filter shows: the view goes through them only. Null or absent: no filter. */
+  shown?: ReadonlySet<string> | null;
   /** The chief of staff's name, for "Sent to ..." (absent: the role word). */
   cosName?: string;
   /** What the back button says when something other than the chat is under the view. */
@@ -77,7 +80,7 @@ const stripEllipsis = (s: string): string => s.replace(/…$/, '');
 const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${a.type}`, { key: a.type === 'option' ? a.key : '' });
 
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
-function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null, color?: LookName): FocusItem {
+function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null, color?: StreamColorName): FocusItem {
   const kindKey = waitingKindKey(item);
   const card = item.card;
   const cardOptions = (card?.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
@@ -91,9 +94,9 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, st
     title: titleOf(item),
     titleContent: <InlineBody text={item.title ?? item.text} />,
     kindLabel: kindKey ? t(kindKey) : undefined,
-    tagLabel: stream?.title,
+    tagLabel: stream ? streamName(stream) : undefined,
     tagColor: stream ? color : undefined,
-    tagActionLabel: stream ? t('waiting.openStream', { title: stream.title }) : undefined,
+    tagActionLabel: stream ? t('waiting.openStream', { title: streamName(stream) }) : undefined,
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
     avatar,
@@ -122,7 +125,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, st
   };
 }
 
-function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, streamOf, streamColors, onOpenStream, cosName: cos, backLabel, fallbackFocus }: Props) {
+function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, streamOf, streamColors, onOpenStream, shown, cosName: cos, backLabel, fallbackFocus }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const { orgId: looksOrg } = useLooksContext();
 
@@ -131,7 +134,17 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
   const pending = useMemo(() => pendingStore.list(orgId), [orgId, version]);
   // An item leaves the deck once its message is sent; during the undo window it stays, with the sheet's own strip.
   const sent = useMemo(() => new Set(pending.filter((x) => x.stage === 'sent').map((x) => x.code)), [pending]);
-  const deck = useMemo(() => buildDeck(items, sent), [items, sent]);
+  const full = useMemo(() => buildDeck(items, sent), [items, sent]);
+  // While a filter is on the view goes through the items it shows. An opening on an item it hides, or one that finds them all
+  // gone, goes through the whole list instead, and stays so until the view is opened again.
+  const whole = useRef(false);
+  const opening = useRef<string | null>(null);
+  const openingNow = open ? String(startAt?.nonce ?? '') : null;
+  if (openingNow !== null && openingNow !== opening.current) whole.current = !!startAt && !!shown && !shown.has(startAt.code);
+  opening.current = openingNow;
+  const filtered = shown ? full.filter((i) => shown.has(i.code)) : full;
+  if (open && filtered.length === 0 && full.length > 0) whole.current = true;
+  const deck = whole.current ? full : filtered;
 
   // Where the view stands: kept by the item's code, so a re-read of the hq never moves it.
   const nav = useRef<FocusPosition | null>(null);
@@ -144,7 +157,10 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
     appliedStart.current = startAt.nonce;
   }
   const pos = resolveFocus(deck, nav.current);
-  nav.current = pos;
+  // A view never opened has no place to keep: it opens on the first item, whatever the filter or the hq moved meanwhile.
+  const seen = useRef(false);
+  if (open) seen.current = true;
+  nav.current = seen.current ? pos : null;
   const curCode = deck.length > 0 ? deck[pos.index].code : null;
   useEffect(() => {
     if (open) rememberCode(orgId, curCode);
@@ -168,7 +184,7 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
   const avatars = useDsAvatars(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look, name: owner?.name ?? cosName })));
   const slides = owners.map(({ item }) => {
     const stream = streamOf?.(item) ?? null;
-    return slideOf(item, items, avatars[item.code], stream, stream ? streamColors?.get(stream.slug) : undefined);
+    return slideOf(item, items, avatars[item.code], stream, (stream && streamColors?.get(stream.slug)) || undefined);
   });
   const byCode = (code: string) => deck.find((i) => i.code === code);
 
@@ -206,7 +222,7 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
         onTagClick={(slide) => {
           const item = byCode(slide.id);
           const stream = item && streamOf?.(item);
-          if (stream) onOpenStream?.(stream.slug);
+          if (stream) onOpenStream?.(stream.slug, slide.id);
         }}
         onOpenLink={(link) => void api().openExternal(link.url)}
       />

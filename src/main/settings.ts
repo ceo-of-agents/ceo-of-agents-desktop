@@ -1,7 +1,7 @@
 // Settings per org. No app-wide level.
 //  - permissionMode, effort, model: the hq's git-ignored .claude/settings.local.json (the same keys Claude Code reads),
 //    so a terminal session in that hq sees the same values. Written only when the user changes a value.
-//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed, streamsIntroDismissed, chartShowSkills, timelineOpen and waitingGroupBy (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
+//  - autoPush, newSessionAfterMinutes, renewSessionAtTokens, tips, tipsDismissed, chapterBackfillDismissed, streamsIntroDismissed, chartShowSkills and timelineOpen (not Claude Code settings): <dataDir>/orgs/<orgId>/settings.json.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { parseOrgYaml } from './hq/parse';
 import { anchorPathRule, readDenyRules } from './claude/rules';
 import { asObject, hqLocalSettingsFile, hqSettingsFile, readJsonObject, updateHqLocalSettings, writeFileAtomic, type JsonObject } from './claude/local-settings';
 import { MODEL_VALUE_RE } from '../shared/model-list';
-import type { EffortLevel, ModelSource, OrgId, PermissionMode, SettingSource, Settings, SettingsPatch, WaitingGroupBy } from '../shared/types';
+import type { EffortLevel, ModelSource, OrgId, PermissionMode, SettingSource, Settings, SettingsPatch } from '../shared/types';
 
 export const MODES: PermissionMode[] = ['default', 'acceptEdits', 'auto', 'plan'];
 export const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -23,7 +23,6 @@ const isMode = (v: unknown): v is PermissionMode => MODES.includes(v as Permissi
 const isEffort = (v: unknown): v is EffortLevel => EFFORTS.includes(v as EffortLevel);
 const isNewSessionAfter = (v: unknown): v is number => typeof v === 'number' && NEW_SESSION_AFTER_MINUTES.includes(v);
 const isRenewAt = (v: unknown): v is number => typeof v === 'number' && RENEW_SESSION_AT_TOKENS.includes(v);
-const isGroupBy = (v: unknown): v is WaitingGroupBy => v === 'urgency' || v === 'stream';
 export const isModel = (v: unknown): v is string => typeof v === 'string' && MODEL_VALUE_RE.test(v);
 
 /** The only keys read from a settings file: permissions.defaultMode and effortLevel (and model, from the hq's local file). */
@@ -56,8 +55,6 @@ export interface ResolveInput {
   chartShowSkills?: boolean;
   /** The timeline panel is open (default closed). */
   timelineOpen?: boolean;
-  /** How "Waiting on you" is grouped (default by urgency). */
-  waitingGroupBy?: WaitingGroupBy;
   /** The path of the org's app settings file when it cannot be used (see SettingsStore.unreadableFile). */
   unreadableSettingsFile?: string | null;
   /** models.cos and models.tiers from the hq's org.yaml. */
@@ -101,7 +98,6 @@ export function resolveSettings(i: ResolveInput): Settings {
     tips: i.tips !== false,
     chartShowSkills: i.chartShowSkills === true,
     timelineOpen: i.timelineOpen === true,
-    waitingGroupBy: isGroupBy(i.waitingGroupBy) ? i.waitingGroupBy : 'urgency',
     unreadableSettingsFile: i.unreadableSettingsFile ?? null,
   };
 }
@@ -213,12 +209,6 @@ export class SettingsStore {
     return readJsonObject(this.orgFile(orgId)).timelineOpen === true;
   }
 
-  /** How the cards of "Waiting on you" are grouped (default by urgency). */
-  waitingGroupBy(orgId: OrgId): WaitingGroupBy {
-    const v = readJsonObject(this.orgFile(orgId)).waitingGroupBy;
-    return isGroupBy(v) ? v : 'urgency';
-  }
-
   /** The user dismissed the offer to find chapters in the old chat (`chapterBackfillDismissed`, default false). */
   chapterBackfillDismissed(orgId: OrgId): boolean {
     return readJsonObject(this.orgFile(orgId)).chapterBackfillDismissed === true;
@@ -270,7 +260,6 @@ export class SettingsStore {
       tips: this.tipsOn(orgId),
       chartShowSkills: this.chartShowSkills(orgId),
       timelineOpen: this.timelineOpen(orgId),
-      waitingGroupBy: this.waitingGroupBy(orgId),
       unreadableSettingsFile: this.unreadableFile(orgId),
       orgYamlModel: org.models.cos,
       modelTiers: org.models.tiers,
@@ -286,7 +275,6 @@ export class SettingsStore {
     if (typeof patch.tips === 'boolean') appPatch.tips = patch.tips;
     if (typeof patch.chartShowSkills === 'boolean') appPatch.chartShowSkills = patch.chartShowSkills;
     if (typeof patch.timelineOpen === 'boolean') appPatch.timelineOpen = patch.timelineOpen;
-    if (isGroupBy(patch.waitingGroupBy)) appPatch.waitingGroupBy = patch.waitingGroupBy;
     if (Object.keys(appPatch).length > 0) this.updateOrgFile(orgId, appPatch);
     const wantsMode = isMode(patch.permissionMode);
     const wantsEffort = isEffort(patch.effort);

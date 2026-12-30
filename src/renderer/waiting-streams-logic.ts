@@ -1,7 +1,9 @@
-// The streams of the waiting items: which stream an item shows, and the "Waiting on you" cards under their streams. Pure, no React.
-import type { LookName } from '@ceo-of-agents/design-system';
-import type { StreamsInfo, StreamSummary } from '../shared/streams';
-import type { WaitingItem } from '../shared/types';
+// The streams of the waiting items: which stream an item shows, its name and color, and what the stream filter shows. Pure, no React.
+import { streamColorNames, type StreamColorName } from '@ceo-of-agents/design-system';
+import { isStreamSlug, type StreamsInfo, type StreamSummary } from '../shared/streams';
+import type { ScheduledProblem } from '../shared/scheduled';
+import type { WaitingEntry, WaitingItem } from '../shared/types';
+import { asksTheCeo, isParsedWaiting } from '../shared/waiting';
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -9,14 +11,8 @@ const NONE: ReadonlySet<string> = new Set();
 export const openStreams = (info: StreamsInfo | null | undefined, closing: ReadonlySet<string> = NONE): StreamSummary[] =>
   info?.state === 'ready' ? info.open.filter((s) => !closing.has(s.slug)) : [];
 
-/** The dots of the streams: the look colours of the mockup. More streams than colours repeat them: the name is always beside the dot. */
-export const STREAM_COLORS = ['blue', 'pink', 'lime', 'fuchsia'] as const satisfies readonly LookName[];
-
-/** The colour of each open stream, by the order they were opened in, so a new event or a new stream changes no other stream's colour. */
-export function streamColors(info: StreamsInfo | null | undefined): ReadonlyMap<string, LookName> {
-  const byAge = [...openStreams(info)].sort((a, b) => (a.opened ?? '').localeCompare(b.opened ?? '') || a.slug.localeCompare(b.slug));
-  return new Map(byAge.map((s, i) => [s.slug, STREAM_COLORS[i % STREAM_COLORS.length]]));
-}
+/** The name of a stream wherever a label or a chip shows it. */
+export const streamName = (stream: Pick<StreamSummary, 'title'>): string => stream.title;
 
 /**
  * The open stream of an item, null when it has none. A marker that names a stream the org knows decides (a merged slug reads as its
@@ -32,22 +28,150 @@ export function streamOfItem(item: Pick<WaitingItem, 'code' | 'stream'>, info: S
   return openStreams(info, closing).find((s) => s.slug === slug) ?? null;
 }
 
-export interface StreamRows<T> {
-  /** Null: the rows with no stream. */
-  stream: StreamSummary | null;
-  rows: T[];
+const asksIn = (waiting: readonly WaitingEntry[]): WaitingItem[] => waiting.filter(isParsedWaiting).filter(asksTheCeo);
+
+interface StreamTally { stream: StreamSummary; count: number; oldest: string | null }
+
+/** The streams with a waiting item, with how many and since when the longest one waits. */
+function tally(items: readonly WaitingItem[], info: StreamsInfo | null | undefined, closing?: ReadonlySet<string>): StreamTally[] {
+  const bySlug = new Map<string, StreamTally>();
+  for (const item of items) {
+    const stream = streamOfItem(item, info, closing);
+    if (!stream) continue;
+    const was = bySlug.get(stream.slug) ?? { stream, count: 0, oldest: null };
+    const oldest = item.since && (!was.oldest || item.since < was.oldest) ? item.since : was.oldest;
+    bySlug.set(stream.slug, { stream, count: was.count + 1, oldest });
+  }
+  return [...bySlug.values()];
 }
 
-/** The rows under their streams, in the order of `open`, those with none last; a stream with no row is left out. Inside a group the rows keep their order. */
-export function groupByStream<T>(rows: readonly T[], open: readonly StreamSummary[], streamOf: (row: T) => StreamSummary | null): StreamRows<T>[] {
-  const bySlug = new Map<string | null, T[]>();
-  for (const row of rows) {
-    const found = streamOf(row)?.slug;
-    const slug = found !== undefined && open.some((s) => s.slug === found) ? found : null;
-    bySlug.set(slug, [...(bySlug.get(slug) ?? []), row]);
+/** Longest waiting first, an unknown day last. */
+const byWait = (a: StreamTally, b: StreamTally): number => (a.oldest ?? '￿').localeCompare(b.oldest ?? '￿');
+
+// ---------- colors ----------
+
+/** Slug to color; null: the stream found none free and stays neutral. Only streams with a waiting item are in it. */
+export type StreamColors = ReadonlyMap<string, StreamColorName | null>;
+
+/**
+ * The colors after a reading of the list. A stream keeps what it has while it has a waiting item, and loses it with the last one.
+ * One that starts to wait takes the first free color (the longest waiting first, then by slug), or stays neutral until it has
+ * nothing waiting. `prev` itself when nothing changes. Call it only with a list and streams that were read.
+ */
+export function assignColors(prev: StreamColors, waiting: readonly WaitingEntry[], info: StreamsInfo): StreamColors {
+  if (info.state !== 'ready') return prev;
+  const waitingNow = tally(asksIn(waiting), info);
+  const slugs = new Set(waitingNow.map((x) => x.stream.slug));
+  // A stream whose page could not be read may have lost the items it lists: it is left as it is.
+  for (const s of info.open) if (s.unreadable) slugs.add(s.slug);
+  const next = new Map([...prev].filter(([slug]) => slugs.has(slug)));
+  const fresh = waitingNow.filter((x) => !next.has(x.stream.slug)).sort((a, b) => byWait(a, b) || a.stream.slug.localeCompare(b.stream.slug));
+  for (const { stream } of fresh) {
+    const used = new Set(next.values());
+    next.set(stream.slug, streamColorNames.find((c) => !used.has(c)) ?? null);
   }
-  return [...open, null].flatMap((stream) => {
-    const mine = bySlug.get(stream?.slug ?? null);
-    return mine ? [{ stream, rows: mine }] : [];
-  });
+  return fresh.length === 0 && next.size === prev.size ? prev : next;
+}
+
+const colorKey = (orgId: string): string => `coa.streamColors.${orgId}`;
+
+/** The stored colors of an org. What is not a color, is a color already taken or is not a slug is dropped; anything else unreadable is empty. */
+export function loadColors(storage: Pick<Storage, 'getItem'>, orgId: string): StreamColors {
+  const out = new Map<string, StreamColorName | null>();
+  try {
+    const raw: unknown = JSON.parse(storage.getItem(colorKey(orgId)) ?? '{}');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [slug, value] of Object.entries(raw)) {
+      const color = streamColorNames.find((c) => c === value);
+      if (!isStreamSlug(slug) || (value !== null && (!color || [...out.values()].includes(color)))) continue;
+      out.set(slug, color ?? null);
+    }
+  } catch {
+    // bad JSON or no storage: start over
+  }
+  return out;
+}
+
+export function saveColors(storage: Pick<Storage, 'setItem'>, orgId: string, colors: StreamColors): void {
+  try {
+    storage.setItem(colorKey(orgId), JSON.stringify(Object.fromEntries(colors)));
+  } catch {
+    // full or no storage: the colors last as long as the app
+  }
+}
+
+// ---------- the filter ----------
+
+/** The id of the "No stream" chip; never a slug. */
+export const NO_STREAM = ':none';
+
+export interface FilterChip { id: string; label: string; count: number }
+
+export interface StreamFilterView {
+  /** The chips of the streams with a waiting item: most items first, then longest waiting, then name. Empty: no filter is shown. */
+  streams: FilterChip[];
+  /** The "No stream" chip, when something is under it. */
+  none: number | null;
+  /** The chips that are on, of those shown. Empty: all. */
+  selected: string[];
+  /** A group (a parent with its children) is shown when it or one of them matches. */
+  shows(group: readonly WaitingItem[]): boolean;
+  /** Problem cards and lines the app could not read: they go with "No stream". */
+  showsOther: boolean;
+  /** Of the header's count, how many are not shown, and how many of those are urgent. */
+  hidden: number;
+  hiddenUrgent: number;
+  /** Lines the app could not read are among what is hidden. */
+  hidesUnread: boolean;
+}
+
+/** Each parent with its children; an item whose parent is not in the list is on its own (as `groupWaiting`). */
+function families(items: readonly WaitingItem[]): WaitingItem[][] {
+  const codes = new Set(items.map((i) => i.code));
+  const top = (i: WaitingItem) => (i.parent && i.parent !== i.code && codes.has(i.parent) ? i.parent : i.code);
+  const out = new Map<string, WaitingItem[]>();
+  for (const i of items) out.set(top(i), [...(out.get(top(i)) ?? []), i]);
+  return [...out.values()];
+}
+
+export function filterWaiting(waiting: readonly WaitingEntry[], problems: readonly ScheduledProblem[], info: StreamsInfo | null | undefined, closing: ReadonlySet<string> | undefined, selected: readonly string[]): StreamFilterView {
+  const items = waiting.filter(isParsedWaiting);
+  const asks = items.filter(asksTheCeo);
+  const streams = tally(asks, info, closing)
+    .sort((a, b) => b.count - a.count || byWait(a, b) || streamName(a.stream).localeCompare(streamName(b.stream)))
+    .map((x) => ({ id: x.stream.slug, label: streamName(x.stream), count: x.count }));
+  const streamId = (item: WaitingItem) => streamOfItem(item, info, closing)?.slug ?? NO_STREAM;
+  const unread = items.length < waiting.length;
+  const count = asks.filter((i) => streamId(i) === NO_STREAM).length + problems.length;
+  const none = streams.length > 0 && (count > 0 || unread) ? count : null;
+  const ids = new Set(streams.map((s) => s.id));
+  if (none !== null) ids.add(NO_STREAM);
+  const on = streams.length > 0 ? selected.filter((id) => ids.has(id)) : [];
+  const shows = (group: readonly WaitingItem[]) => on.length === 0 || group.some((i) => on.includes(streamId(i)));
+  const showsOther = on.length === 0 || on.includes(NO_STREAM);
+  const gone = families(items).filter((g) => !shows(g)).flat().filter(asksTheCeo);
+  return {
+    streams,
+    none,
+    selected: on,
+    shows,
+    showsOther,
+    hidden: gone.length + (showsOther ? 0 : problems.length),
+    hiddenUrgent: gone.filter((i) => i.urgency === 'high').length,
+    hidesUnread: unread && !showsOther,
+  };
+}
+
+/** The codes of the items the filter shows, null while it is off. */
+export function shownCodes(waiting: readonly WaitingEntry[], view: StreamFilterView): ReadonlySet<string> | null {
+  if (view.selected.length === 0) return null;
+  return new Set(families(waiting.filter(isParsedWaiting)).filter((g) => view.shows(g)).flat().map((i) => i.code));
+}
+
+/** The selection without the streams that have nothing waiting any more; `selected` itself when all still have. */
+export function pruneSelection(selected: readonly string[], waiting: readonly WaitingEntry[], problems: readonly ScheduledProblem[], info: StreamsInfo): readonly string[] {
+  if (info.state !== 'ready') return selected;
+  // A closing that can still be undone keeps its place: `closing` is left out.
+  const next = filterWaiting(waiting, problems, info, undefined, selected).selected;
+  return next.length === selected.length ? selected : next;
 }

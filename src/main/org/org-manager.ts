@@ -393,7 +393,7 @@ export class OrgManager {
     const org = this.summary(e);
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
     const trial = this.scheduled.currentTrial(orgId);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, hasStreams: streamsState(e.path) !== 'hidden', scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, hasStreams: streamsState(e.path) !== 'hidden', scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}), ...(hq.waitingUnreadable ? { waitingUnreadable: true } : {}) };
   }
 
   /**
