@@ -111,6 +111,24 @@ describe('the stream view', () => {
     expect(document.activeElement).toBe(row('flour'));
   });
 
+  it('opens from the tag of a waiting card and of a slide, with focus on its heading and the focus view gone', async () => {
+    await start();
+    const tag = (within: string) => q(`${within} button[aria-label="Open stream: Flour"]`)!;
+    await click(tag('.ds-waiting-card'));
+    await settle();
+    expect(document.activeElement).toBe(heading());
+    await key('Escape');
+    await settle();
+    expect(view()).toBeNull();
+    await click(q('button[aria-label="Open focus view"]')!);
+    await settle();
+    await click(tag('.ds-focus-view__slide'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
+    expect(q('.ds-focus-view')).toBeNull();
+    expect(view()).not.toBeNull();
+    expect(document.activeElement).toBe(heading());
+  });
+
   it('closes on Cmd+W and on a change of org', async () => {
     await start();
     await openFlour();

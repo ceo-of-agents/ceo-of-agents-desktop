@@ -94,6 +94,11 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `panel-waiting-groups` | "Waiting on you" with parent and child items: a high parent collapsed with "3 items below", a `{wait}` group heading (GROUP chip, no buttons) with "1 item below", a plain item; the header counts the asks, children included, the heading left out |
 | `panel-waiting-groups-open` | The same, the first parent expanded: its three children nested under a rail, each with its own kind chip and buttons |
 | `waiting-group-detail`, `-due` | A click on a `{wait}` group card: the group's detail, with the title, when it is due, a text (`-due`: none) and the items under it as rows |
+| `panel-waiting-stream-tags` | A parent with its children opened in an org with streams: each card has the colored label of its own stream, under the stream filter chips with no filter on |
+| `panel-waiting-streams`, `-256` | Nine items in seven streams and one with none, at side widths 300 and 256: two chips on (the second picked from "+N" when the row has no place for it), the line that says what they hide |
+| `panel-waiting-streams-more` | The same list with one chip on and the "+N" popover open |
+| `panel-waiting-streams-long-names` | Long Italian stream names at side width 256, one chip on |
+| `waiting-focus-stream` | The focus view on a filtered list ("1 of 3") with the stream's label on the slide |
 | `panel-waiting-nested-markdown` | A parent that asks, with bold, inline code, a link and item and decision references (title only) in its title and body, and its three children nested in its card (toggle opened) |
 | `waiting-focus-markdown-title` | The focus view on a parent whose title and text are Markdown (inline code in the title, a link in the text) |
 | `panel-hidden` | The whole side panel hidden from the top bar toggle: the toggle shows the violet badge with the waiting count |

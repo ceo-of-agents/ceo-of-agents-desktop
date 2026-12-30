@@ -25,6 +25,8 @@ interface Props {
   /** The heading: takes the focus when the view opens. */
   headingRef: RefObject<HTMLHeadingElement>;
   onBack(): void;
+  /** What the back button says when it does not lead to the chat. */
+  backLabel?: string;
   onClose(): void;
   onOpenItem(code: string): void;
   onOpenTopic(slug: string): void;
@@ -33,7 +35,7 @@ interface Props {
 const NO_ENTRIES: ThreadEntry[] = [];
 
 /** One stream in the centre column: where it stands, what waits, what happened and the topics it came from. */
-export function StreamView({ orgId, slug, version, info, waiting, entries = NO_ENTRIES, headingRef, onBack, onClose, onOpenItem, onOpenTopic }: Props) {
+export function StreamView({ orgId, slug, version, info, waiting, entries = NO_ENTRIES, headingRef, onBack, backLabel = t('scheduled.back'), onClose, onOpenItem, onOpenTopic }: Props) {
   const [result, setResult] = useState<StreamDetailResult | null>(null);
   const [retry, setRetry] = useState(0);
   const [shown, setShown] = useState(EVENTS_SHOWN);
@@ -54,9 +56,9 @@ export function StreamView({ orgId, slug, version, info, waiting, entries = NO_E
   const title = stream?.title ?? summary?.title ?? slug;
 
   return (
-    <ScheduledArea className="stream-view" label={title} title={title} headingRef={headingRef} backLabel={t('scheduled.back')} onBack={onBack}>
+    <ScheduledArea className="stream-view" label={title} title={title} headingRef={headingRef} backLabel={backLabel} onBack={onBack}>
       {gone ? (
-        <EmptyState title={t('streams.view.gone')} actionLabel={t('scheduled.back')} onAction={onBack} />
+        <EmptyState title={t('streams.view.gone')} actionLabel={backLabel} onAction={onBack} />
       ) : !result ? (
         <SkeletonGroup label={t('streams.loading')} className="stream-view__loading">
           <Skeleton variant="line" />

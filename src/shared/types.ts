@@ -156,6 +156,8 @@ export interface OrgView {
   codePrefix: string;
   /** org.yaml cannot be read and no earlier good read is known (the panel says so; the chart shows the error plate). While an earlier good read is known, `departments` is that one, as in the chart. */
   orgUnreadable?: boolean;
+  /** `company/state.md` cannot be read: `waiting` then says nothing about what waits. */
+  waitingUnreadable?: boolean;
   /** `org.status: closed` in org.yaml. */
   closed?: boolean;
   /** The hq has streams (`streams/README.md`): before the first read of them, only such an org shows the section. */

@@ -30,6 +30,8 @@ import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import type { StreamDetailResult, StreamFindEstimateResult, StreamsInfo } from '../../src/shared/streams';
+import { countOnYou } from '../../src/shared/waiting';
+import { EMPTY_STREAM_FIND } from '../../src/shared/streams';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
 import { streamsScenes } from './streams-scenes';
@@ -1116,6 +1118,79 @@ export function buildScenes(): Scene[] {
     });
   groupDetail('waiting-group-detail', { text: 'The testers get the build once the store page and the price are settled. See `docs/beta.md`.' });
   groupDetail('waiting-group-detail-due', { due: dayStr(-12) });
+  // The same items with streams: the labels and the filter chips, and the label on a slide. The colors are preset (the app
+  // keeps them per org on the computer), so each stream has the same one in every scene.
+  const streamRow = (slug: string, title: string) => ({ slug, title, line: `Where ${title} stands.`, lineAsOf: dayStr(2), opened: dayStr(40), lastEvent: dayStr(2) });
+  const streamsOf = (names: Record<string, string>): StreamsInfo => ({
+    state: 'ready', everOpened: true, topicCount: 12, readOnly: false, find: EMPTY_STREAM_FIND, dismissed: false,
+    open: Object.entries(names).map(([slug, title]) => streamRow(slug, title)),
+    aliases: Object.fromEntries(Object.keys(names).map((slug) => [slug, slug])),
+  });
+  const withStreams = (names: Record<string, string>, waiting: WaitingEntry[]): SceneState =>
+    base(cosThread({ entries: finishedTurn }), { streams: { info: streamsOf(names) } }, { waiting, hasStreams: true });
+  const colorsOf = (slugs: string[]): Record<string, string> => ({
+    'coa.streamColors.acme': JSON.stringify(Object.fromEntries(slugs.map((slug, i) => [slug, ['blue', 'pink', 'lime', 'fuchsia', 'navy', 'plum'][i] ?? null]))),
+  });
+  const chip = (text: string): Step => ({ click: { selector: '.ds-stream-filter__row .ds-stream-chip', text } });
+  const more: Step = { click: { selector: '.ds-stream-filter__row [data-chip="more"]:not([data-ghost])' } };
+  const moreOption = (text: string): Step => ({ click: { selector: '.ds-stream-filter__options label', text } });
+  const tagged = { waitFor: '.ds-waiting-card .ds-chip--action' };
+
+  // Nine items in seven streams (one more than there are colors) and one with no stream.
+  const nineNames = {
+    'beta-launch': 'Beta launch', 'holiday-website': 'Holiday website launch', hiring: 'Hiring', 'office-move': 'Office move',
+    'spring-newsletter': 'Spring newsletter', 'customer-interviews': 'Customer interviews', 'supplier-contracts': 'Supplier contracts',
+  };
+  const ask = (code: string, stream: string | undefined, days: number, title: string, text: string, patch: Partial<Extract<WaitingEntry, { code: string }>> = {}): WaitingEntry =>
+    ({ code, kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(days), title, text, ...(stream ? { stream } : {}), ...patch });
+  const nine: WaitingEntry[] = [
+    ask('ACME-A1', 'holiday-website', 3, 'Approve the new home page', 'The final draft is ready for a last read before it goes out.', { urgency: 'high' }),
+    ask('ACME-A2', 'beta-launch', 3, 'Send the beta invites', 'The list and the message are ready to go out.', { urgency: 'high' }),
+    ask('ACME-D1', 'office-move', 1, 'Pick the moving day', 'Both days work for the movers.', { kind: 'D', action: 'decide', options: [{ key: 'a', label: 'Friday' }, { key: 'b', label: 'Monday' }] }),
+    ask('ACME-A3', 'beta-launch', 0, 'Try the sign-up page', 'Go through it once and note what feels slow.', { action: 'do', urgency: 'low' }),
+    ask('ACME-A4', 'hiring', 2, 'Read the two applications', 'Both are in the shared folder.', { action: 'do' }),
+    ask('ACME-A5', 'spring-newsletter', 0, 'Approve the newsletter', 'It goes out on Monday.'),
+    ask('ACME-A6', 'customer-interviews', 0, 'Pick the interview times', 'Five people said yes.', { action: 'do' }),
+    ask('ACME-A7', 'supplier-contracts', 0, 'Sign the renewal', 'The terms did not change.', { action: 'do' }),
+    ask('ACME-A8', undefined, 0, 'Order the new badges', 'The current ones run out this month.'),
+  ];
+  const nineScene = (name: string, width: string, steps: Step[], height = 1100): Scene => ({
+    name, state: withStreams(nineNames, nine), height, steps: [tagged, { wait: 300 }, ...steps],
+    storage: { 'coa.sideWidth': width, ...colorsOf(Object.keys(nineNames)) },
+  });
+  // Two chips on, the second one picked from "+N" when the row has no place for it.
+  const betaAndOffice: Step[] = [chip('Beta launch'), { wait: 200 }, more, { wait: 300 }, moreOption('Office move'), { wait: 200 }, more, { wait: 300 }];
+
+  // A group whose items are in different streams, opened.
+  const groupNames = {
+    'beta-launch': 'Beta launch', 'holiday-website': 'Holiday website launch', hiring: 'Hiring', 'office-move': 'Office move', 'supplier-contracts': 'Supplier contracts',
+  };
+  const ofStream: Record<string, string> = { 'ACME-A4': 'beta-launch', 'ACME-A5': 'holiday-website', 'ACME-D4': 'office-move', 'ACME-A6': 'hiring', 'ACME-A7': 'supplier-contracts' };
+  const groupItems = waitingGroups.map((w) => ('code' in w && ofStream[w.code] ? { ...w, stream: ofStream[w.code] } : w));
+
+  const longNames = {
+    'fornitori': 'Rinnovo del contratto con i fornitori di zona', 'beta-scuole': 'Lancio della versione beta per le scuole', 'ufficio': 'Ricerca del nuovo ufficio in centro',
+  };
+  const longItems: WaitingEntry[] = [
+    ask('ACME-A1', 'fornitori', 3, 'Approve the renewal', 'The new prices are in the note.', { urgency: 'high' }),
+    ask('ACME-A2', 'beta-scuole', 2, 'Pick the first schools', 'Three have asked to join.', { action: 'do', urgency: 'low' }),
+    ask('ACME-A3', 'ufficio', 1, 'Visit the two offices', 'Both are free on Friday.', { action: 'do' }),
+    ask('ACME-A4', 'fornitori', 0, 'Read the draft', 'A short one.'),
+    ask('ACME-A5', undefined, 0, 'Order the new badges', 'The current ones run out this month.'),
+  ];
+
+  scenes.push(
+    { name: 'panel-waiting-stream-tags', state: withStreams(groupNames, groupItems), height: 1500, storage: colorsOf(Object.keys(groupNames)), steps: [tagged, { click: { selector: sel.groupToggle } }, { wait: 500 }] },
+    nineScene('panel-waiting-streams', '300', betaAndOffice),
+    nineScene('panel-waiting-streams-256', '256', betaAndOffice, 1150),
+    nineScene('panel-waiting-streams-more', '300', [chip('Beta launch'), { wait: 200 }, more, { wait: 500 }]),
+    nineScene('waiting-focus-stream', '300', [chip('Beta launch'), { wait: 200 }, chip('Holiday website launch'), { wait: 300 }, ...openFocus], 820),
+    {
+      name: 'panel-waiting-streams-long-names', state: withStreams(longNames, longItems), height: 1100,
+      storage: { 'coa.sideWidth': '256', ...colorsOf(Object.keys(longNames)) },
+      steps: [tagged, { wait: 300 }, chip('Rinnovo del contratto'), { wait: 400 }],
+    },
+  );
   // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).
   const markdownState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingMarkdown });
   scenes.push({
@@ -3329,7 +3404,7 @@ export function buildScenes(): Scene[] {
     s.state.orgs = s.state.orgs.map((o) => {
       const view = s.state.views[o.id];
       if (!view) return o;
-      const waitingCount = view.waiting.filter((w) => 'code' in w).length + view.scheduledProblems.length;
+      const waitingCount = countOnYou(view.waiting, view.scheduledProblems);
       const next = { ...o, waitingCount };
       view.org = next;
       return next;
