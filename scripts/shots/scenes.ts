@@ -1099,6 +1099,23 @@ export function buildScenes(): Scene[] {
     state: groupsState,
     steps: [{ click: { selector: sel.groupToggle } }, { wait: 400 }],
   });
+  // The detail of a `{wait}` group heading: a click on its card. With a text under the title, and with none
+  // but a due date, as a generated heading has.
+  const groupDetail = (name: string, head: Partial<Extract<WaitingEntry, { code: string }>>) =>
+    scenes.push({
+      name,
+      state: base(cosThread({ entries: finishedTurn }), {}, {
+        waiting: [
+          { code: 'ACME-A20', kind: 'A', urgency: 'normal', action: 'wait', escalate: false, since: dayStr(9), title: 'Beta launch', text: '', ...head },
+          { code: 'ACME-A21', kind: 'A', urgency: 'normal', action: 'ok', escalate: false, since: dayStr(5), parent: 'ACME-A20', title: 'Approve the store copy', text: '', due: dayStr(-4) },
+          { code: 'ACME-D7', kind: 'D', urgency: 'normal', action: 'decide', escalate: false, since: dayStr(4), parent: 'ACME-A20', title: 'Decide the price for the first ten testers, and whether it holds after the beta', text: '' },
+          { code: 'ACME-A22', kind: 'A', urgency: 'low', action: 'do', escalate: false, since: dayStr(2), parent: 'ACME-A20', text: 'Send the invite list to the testers.' },
+        ],
+      }),
+      steps: [{ click: { selector: '.ds-waiting-card__title-button', text: 'Beta launch' } }, { waitFor: '.group-detail' }, { wait: 600 }],
+    });
+  groupDetail('waiting-group-detail', { text: 'The testers get the build once the store page and the price are settled. See `docs/beta.md`.' });
+  groupDetail('waiting-group-detail-due', { due: dayStr(-12) });
   // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).
   const markdownState = base(cosThread({ entries: finishedTurn }), {}, { waiting: waitingMarkdown });
   scenes.push({

@@ -4,7 +4,7 @@ import type { OrgId, PluginActionState, PrereqStatus, SignInState, WaitingItem }
 import { formatDayMonth, monthName } from '../shared/format';
 import { t, tn } from '../shared/strings';
 import { stripMarkdown } from './markdown-safety';
-import { prereqChecks, waitingButtons, type KeyValueStorage, type PrereqId } from './logic';
+import { ageText, prereqChecks, waitingButtons, type KeyValueStorage, type PrereqId } from './logic';
 import { isMac } from './platform';
 
 // ---------- whole-panel collapse ----------
@@ -116,6 +116,9 @@ export function groupWaiting(items: WaitingItem[], now: Date = new Date()): Wait
   }
   return sortWaiting(tops, now).map((item) => ({ item, children: kids.get(item.code) ?? [] }));
 }
+
+/** The items under `code`, in the panel's order. */
+export const childrenOf = (items: WaitingItem[], code: string): WaitingItem[] => groupWaiting(items).find((g) => g.item.code === code)?.children ?? [];
 
 /** The groups one after the other: each parent, then its children. */
 export const flattenGroups = (groups: readonly WaitingGroup[]): WaitingItem[] => groups.flatMap((g) => [g.item, ...g.children]);
@@ -272,3 +275,16 @@ export function prereqMark(id: PrereqId, p: PrereqStatus, signIn: SignInState, p
 
 /** The string key of the words that say the state of a row. */
 export const prereqMarkKey = (m: PrereqMark): string => `prereq.status.${m}`;
+
+/** When an item is due (with how late it is) and since when it waits, as one line; undefined when it says neither. */
+export function whenLabel(item: Pick<WaitingItem, 'due' | 'since'>): string | undefined {
+  const day = dayLabel(item.since);
+  const due = dueDisplay(item.due);
+  if (!due) return day ? t('waiting.focus.since', { date: day, age: ageText(item.since) }) : undefined;
+  if (due.overdue)
+    return day ? t('waiting.focus.overdue', { due: due.label, overdue: due.text, date: day }) : t('waiting.focus.overdueOnly', { due: due.label, overdue: due.text });
+  return day ? t('waiting.focus.due', { due: due.text, date: day }) : due.text;
+}
+
+/** An item's name as plain text: its bold title, else its text. */
+export const itemTitle = (item: Pick<WaitingItem, 'title' | 'text'>): string => stripMarkdown(item.title ?? item.text);

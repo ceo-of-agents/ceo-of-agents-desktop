@@ -7,10 +7,9 @@ import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { buildDeck, childCountOf, linkChipsOf, newItemCount, newItemsAnnouncement, openingPosition, recommendedKey, rememberCode, rememberedCode, resolveFocus, type FocusPosition } from './focus-logic';
 import { useLooksContext } from './look-context';
-import { ageText } from './logic';
 import { InlineBody, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
-import { dayLabel, dueDisplay, waitingKindKey } from './panel-logic';
+import { itemTitle as titleOf, waitingKindKey, whenLabel } from './panel-logic';
 import { cardKindOf } from './WaitingCard';
 import { pendingStore, UNDO_MS } from './pending-send';
 import { startWaitingAction } from './waiting-actions';
@@ -40,8 +39,6 @@ interface Props {
 export function WaitingFocus(p: Props) {
   return <FocusBody key={p.orgId} {...p} />;
 }
-
-const titleOf = (item: WaitingItem): string => stripMarkdown(item.title ?? item.text);
 
 const labelsOf = (cosName: string, back = t('view.back')): FocusViewLabels => ({
   title: t('waiting.title'),
@@ -75,24 +72,11 @@ const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
 function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): FocusItem {
   const kindKey = waitingKindKey(item);
-  const day = dayLabel(item.since);
-  const due = dueDisplay(item.due);
   const card = item.card;
   const cardOptions = (card?.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
   const itemOptions = (item.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
   const parent = item.parent ? all.find((x) => x.code === item.parent) : undefined;
   const children = childCountOf(all, item.code);
-  const slotLabel = due
-    ? due.overdue
-      ? day
-        ? t('waiting.focus.overdue', { due: due.label, overdue: due.text, date: day })
-        : t('waiting.focus.overdueOnly', { due: due.label, overdue: due.text })
-      : day
-        ? t('waiting.focus.due', { due: due.text, date: day })
-        : due.text
-    : day
-      ? t('waiting.focus.since', { date: day, age: ageText(item.since) })
-      : undefined;
   const noCard = item.action === 'decide' && !card;
   return {
     id: item.code,
@@ -103,7 +87,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar): F
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
     avatar,
-    slotLabel,
+    slotLabel: whenLabel(item),
     parentLabel: parent ? t('waiting.focus.partOf', { title: titleOf(parent) }) : undefined,
     text: item.title && item.text ? <InlineBody text={item.text} /> : undefined,
     childrenNote: children > 0 ? tn('waiting.focus.children', children) : undefined,

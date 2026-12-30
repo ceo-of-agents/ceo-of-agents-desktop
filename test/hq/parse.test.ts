@@ -260,6 +260,10 @@ describe('parent and child items (plugin schemas state/1 and todo/1)', () => {
     expect(by('ACME-D3')).toMatchObject({ kind: 'D', action: 'wait', text: 'pricing model decided (decision 0012); follow-ups below', since: '2026-01-10' });
     expect(by('ACME-D4')).toMatchObject({ action: 'wait' });
   });
+  it('a {wait} parent made of a bold title and its dates alone has an empty text', () => {
+    const r = parseWaiting('## Waiting on the CEO\n- ACME-A9 [normal] {wait}: **Beta launch**: (due 2026-03) (since 2026-03-10)\n') as WaitingItem[];
+    expect(r[0]).toMatchObject({ code: 'ACME-A9', action: 'wait', title: 'Beta launch', text: '', due: '2026-03', since: '2026-03-10' });
+  });
   it('a continuation line joins the child above it', () => {
     expect(by('ACME-A9').text).toBe('update the price in the store console, Pricing > Edit then check the preview');
     expect(by('ACME-A9').since).toBe('2026-01-15');

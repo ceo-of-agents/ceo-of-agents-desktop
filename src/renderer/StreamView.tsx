@@ -8,8 +8,8 @@ import { topicsFromChapters } from '../shared/timeline';
 import { fmtRange } from '../shared/timeline-format';
 import { api } from './api';
 import { entryOwners } from './chapter-logic';
+import { ItemRows } from './ItemRows';
 import { stripMarkdown } from './markdown-safety';
-import { dueLabel } from './panel-logic';
 import { streamDate, streamWaiting } from './streams-logic';
 import { useChaptersInfo } from './useChapters';
 
@@ -133,17 +133,7 @@ function StreamBody({ orgId, stream, items, entries, readOnly, shown, onMore, on
       {items.length > 0 && (
         <section className="stream-view__group">
           <h3 className="stream-view__heading">{t('waiting.title')}</h3>
-          <ul className="ds-timeline-topics stream-view__rows">
-            {items.map((i) => (
-              <TimelineTopic
-                key={i.code}
-                data-stream-item={i.code}
-                title={stripMarkdown(i.title ?? i.text)}
-                dateRange={dueLabel(i.due) || undefined}
-                onClick={() => onOpenItem(i.code)}
-              />
-            ))}
-          </ul>
+          <ItemRows items={items} rowAttr="data-stream-item" onOpen={onOpenItem} />
         </section>
       )}
       {events.length > 0 && (
