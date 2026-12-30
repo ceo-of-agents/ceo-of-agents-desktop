@@ -9,7 +9,7 @@
 # checks it equals package.json, builds both and publishes the Release like a tag push.
 # `macos_runner` picks the macOS arm64 image for the .dmg build (a fallback when macos-26 has no capacity).
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
-# (The Windows build runs after the merge, on push to main and redesign, see build-windows.yml.)
+# (build-windows.yml also runs on pull requests that touch the app, without the installer; it has no push trigger.)
 # After the release exists, the docs site gets a pull request with the release's What's new line (job whats-new).
 name: Release
 
