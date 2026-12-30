@@ -15,7 +15,7 @@ const orgs: OrgSummary[] = ['o1', 'o2'].map((id) => ({ id, path: `/${id}`, name:
 const ALL: WaitingItem[] = [waitingItem('LUM-A1', { stream: 'flour', title: 'Flour task' }), waitingItem('LUM-A2', { stream: 'shop', title: 'Shop task' }), waitingItem('LUM-A3', { title: 'Plain task' })];
 let waiting: Record<string, WaitingItem[]>;
 const viewOf = (org: OrgSummary): OrgView => ({ org, departments: [], waiting: waiting[org.id], frameworkVersion: null, codePrefix: 'LUM', scheduledProblems: [] });
-const entries: ThreadEntry[] = [{ id: 'e1', kind: 'assistant', author: 'Ada', text: 'Still waiting: LUM-A2.', time: '2026-12-14T09:00:00' }];
+const entries: ThreadEntry[] = [{ id: 'e1', kind: 'assistant', author: 'Ada', text: 'Still waiting: LUM-A2. See [the launch](coa:item/LUM-A9).', time: '2026-12-14T09:00:00' }];
 
 let host: HTMLDivElement;
 let root: Root;
@@ -147,6 +147,41 @@ describe('the filter in the app', () => {
     await settle();
     expect(at()).toContain('of 3: Shop task');
     expect(pressed().join()).toContain('Flour');
+  });
+});
+
+describe('a group card and the streams', () => {
+  const group = (slug?: string) => [
+    waitingItem('LUM-A9', { action: 'wait', title: 'Beta launch', ...(slug ? { stream: slug } : {}) }),
+    waitingItem('LUM-A10', { parent: 'LUM-A9', title: 'Store copy' }),
+  ];
+  const read = async (items: WaitingItem[]) => {
+    waiting.o1 = [...ALL, ...items];
+    await emit({ type: 'org-view', orgId: 'o1', view: viewOf(orgs[0]) });
+    await settle();
+  };
+  const groupCard = () => [...document.querySelectorAll('.ds-waiting-card__title')].find((x) => x.textContent === 'Beta launch');
+
+  it('opens the detail of a group the filter hides from a chat link, and a child over the whole list', async () => {
+    await read(group());
+    await click(chip('Flour'));
+    expect(groupCard()).toBeUndefined();
+    await click(byText('the launch', 'main')!);
+    await settle();
+    expect(q('.group-detail')).not.toBeNull();
+    await click(q('[data-group-item="LUM-A10"]')!);
+    await wait(600);
+    expect(at()).toBe('4 of 4: Store copy');
+    expect(pressed().join()).toContain('Flour');
+  });
+
+  it('opens the stream, not the detail, from its label', async () => {
+    await read(group('shop'));
+    await click(groupCard()!.closest('.ds-waiting-card')!.querySelector('button[aria-label="Open stream: Shop"]')!);
+    await settle();
+    expect(streamTitle()).toBe('Shop');
+    expect(q('.group-detail')).toBeNull();
+    expect(q('.ds-focus-view')).toBeNull();
   });
 });
 

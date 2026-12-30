@@ -6,19 +6,20 @@ import type { OrgId, OrgView } from '../shared/types';
 import { assignColors, loadColors, pruneSelection, saveColors, type StreamColors } from './waiting-streams-logic';
 
 const NO_SELECTION: readonly string[] = [];
+const NO_OTHERS: readonly string[] = [];
 const NO_PROBLEMS: ScheduledProblem[] = [];
 
 /** True when the list and the streams were both read: only then may a color be freed or a chip leave the selection. */
 const readable = (view: OrgView | null | undefined, info: StreamsInfo | null): view is OrgView =>
   !!view && !view.orgUnreadable && !view.waitingUnreadable && info?.state === 'ready';
 
-/** The color of each stream that waits, per org, stored on this computer. */
-export function useStreamColors(orgId: OrgId | null, view: OrgView | null | undefined, info: StreamsInfo | null): StreamColors {
+/** The color of each stream that waits, per org, stored on this computer. `others`: streams visible elsewhere (`assignColors`). */
+export function useStreamColors(orgId: OrgId | null, view: OrgView | null | undefined, info: StreamsInfo | null, others: readonly string[] = NO_OTHERS): StreamColors {
   const [saved, setSaved] = useState<Readonly<Record<OrgId, StreamColors>>>({});
   const loaded = useMemo(() => loadColors(globalThis.localStorage, orgId ?? ''), [orgId]);
   const prev = (orgId ? saved[orgId] : undefined) ?? loaded;
   const ready = !!orgId && readable(view, info);
-  const next = useMemo(() => (ready && view && info ? assignColors(prev, view.waiting, info) : prev), [ready, prev, view, info]);
+  const next = useMemo(() => (ready && view && info ? assignColors(prev, view.waiting, info, others) : prev), [ready, prev, view, info, others]);
   useEffect(() => {
     if (!orgId || !ready || saved[orgId] === next) return;
     saveColors(globalThis.localStorage, orgId, next);

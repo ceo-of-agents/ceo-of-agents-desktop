@@ -210,6 +210,8 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
         // The focus view holds the org's own items only.
         onOpenFocusView={countAsks(waiting) > 0 ? onOpenFocus : undefined}
         filters={onSelectStreams && filter.streams.length > 0 ? <WaitingStreamFilter view={filter} colors={streamColors} onSelectedChange={onSelectStreams} /> : undefined}
+        // The selection applied to the cards below, so it changes in the same render as they do.
+        filterKey={filtering ? filter.selected.join(' ') : ''}
         emptyLabel={t('waiting.empty')}
         oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
         open={open.waiting}

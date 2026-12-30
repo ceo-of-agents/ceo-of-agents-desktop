@@ -30,6 +30,7 @@ import { t, tn } from '../../src/shared/strings';
 import { EMPTY_FACTS, type SetupFacts, type SetupFolderPick } from '../../src/shared/setup';
 import type { ChaptersInfo, ThreadCard } from '../../src/shared/chapters';
 import type { StreamDetailResult, StreamFindEstimateResult, StreamsInfo } from '../../src/shared/streams';
+import { countOnYou } from '../../src/shared/waiting';
 import { EMPTY_STREAM_FIND } from '../../src/shared/streams';
 import { timelineScenes } from './timeline-scenes';
 import { sideScenes } from './side-scenes';
@@ -3403,7 +3404,7 @@ export function buildScenes(): Scene[] {
     s.state.orgs = s.state.orgs.map((o) => {
       const view = s.state.views[o.id];
       if (!view) return o;
-      const waitingCount = view.waiting.filter((w) => 'code' in w).length + view.scheduledProblems.length;
+      const waitingCount = countOnYou(view.waiting, view.scheduledProblems);
       const next = { ...o, waitingCount };
       view.org = next;
       return next;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The streams of the waiting items: which one an item shows, its color, what the stream filter shows, and the panel and focus view.
-import { act, StrictMode } from 'react';
+import { act, createElement, forwardRef, StrictMode, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { streamColorNames } from '@ceo-of-agents/design-system';
@@ -16,6 +16,17 @@ import type { OrgView, WaitingEntry, WaitingItem } from '../../src/shared/types'
 import { countOnYou } from '../../src/shared/waiting';
 import { heldOf } from './held';
 import { infoOf, stream, streams as manyStreams, waitingItem } from './streams-sample';
+
+// The list itself, unchanged; its `filterKey` is noted at each render.
+const { filterKeys } = vi.hoisted(() => ({ filterKeys: [] as (string | undefined)[] }));
+vi.mock('@ceo-of-agents/design-system', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@ceo-of-agents/design-system')>();
+  const WaitingList = forwardRef<HTMLElement, ComponentProps<typeof real.WaitingList>>((props, ref) => {
+    filterKeys.push(props.filterKey);
+    return createElement(real.WaitingList, { ...props, ref });
+  });
+  return { ...real, WaitingList };
+});
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -122,6 +133,100 @@ describe('the colors', () => {
     const broken = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } };
     expect(colorsOf(loadColors(broken, 'o1'))).toEqual({});
     expect(() => saveColors(broken, 'o1', NO_COLORS)).not.toThrow();
+  });
+});
+
+describe('the colors of streams visible elsewhere', () => {
+  const waitingOn = (...slugs: string[]) => slugs.map((slug, i) => on(slug, `2026-12-0${i + 1}`));
+  const assign = (prev: StreamColors, slugs: string[], others: string[] = []) => assignColors(prev, waitingOn(...slugs), info8, others);
+  const [c1, c2, c3, c4, c5, c6] = streamColorNames;
+  const six = ['s1', 's2', 's3', 's4', 's5', 's6'];
+
+  it('come after the waiting ones, in their order', () => {
+    expect(colorsOf(assign(NO_COLORS, ['s1', 's2'], ['s4', 's3', 's1']))).toEqual({ s1: c1, s2: c2, s4: c3, s3: c4 });
+  });
+
+  it('keep the color they have, also the one they had while they waited', () => {
+    const first = assign(NO_COLORS, ['s1', 's2']);
+    const after = assign(first, ['s1'], ['s3', 's2']);
+    expect(colorsOf(after)).toEqual({ s1: c1, s2: c2, s3: c3 });
+    expect(assign(after, ['s1'], ['s2', 's3'])).toBe(after);
+  });
+
+  it('are left out without a free color, and take one later', () => {
+    const full = assign(NO_COLORS, six, ['s7', 's8']);
+    expect([...full.keys()]).toEqual(six);
+    expect(colorsOf(assign(full, six.slice(1), ['s7', 's8']))).toEqual({ s2: c2, s3: c3, s4: c4, s5: c5, s6: c6, s7: c1 });
+  });
+
+  it('give the color of the last one to a stream that starts to wait', () => {
+    const others = ['s3', 's4', 's5', 's6', 's7'];
+    const first = assign(NO_COLORS, ['s1', 's2'], others);
+    expect(first.has('s7')).toBe(false);
+    const after = assign(first, ['s1', 's2', 's8'], others);
+    expect(colorsOf(after)).toEqual({ s1: c1, s2: c2, s3: c3, s4: c4, s5: c5, s8: c6 });
+    expect(assign(after, ['s1', 's2', 's8'], others)).toBe(after);
+    // The next one takes from the last that still has a color.
+    expect(colorsOf(assign(after, ['s1', 's2', 's8', 's7'], others))).toEqual({ s1: c1, s2: c2, s3: c3, s4: c4, s7: c5, s8: c6 });
+  });
+
+  it('never give a neutral stream that already waits a color', () => {
+    const seven = [...six, 's7'];
+    const full = assign(NO_COLORS, seven);
+    expect(full.get('s7')).toBeNull();
+    const freed = assign(full, seven.slice(1), ['s8']);
+    expect(freed.get('s7')).toBeNull();
+    expect(freed.get('s8')).toBe(c1);
+    expect(assign(freed, seven.slice(1), ['s8'])).toBe(freed);
+    // Once it waits no more it is one of the others: nothing stored without a color, one taken when free.
+    expect(assign(full, six, ['s7']).has('s7')).toBe(false);
+    expect(assign(full, seven.slice(1, 6), ['s7']).get('s7')).toBe(c1);
+  });
+
+  it('lose the color when no longer visible, and keep it when they start to wait', () => {
+    const first = assign(NO_COLORS, ['s1'], ['s2', 's3']);
+    expect(colorsOf(assign(first, ['s1'], ['s3']))).toEqual({ s1: c1, s3: c3 });
+    expect(assign(first, ['s1', 's3'], ['s2', 's3'])).toBe(first);
+  });
+
+  it('count as waiting for the first time when they had none: a free color, or one of the others', () => {
+    const others = ['s1', 's2', 's3', 's4', 's5', 's6', 's7'];
+    const full = assign(NO_COLORS, [], others);
+    expect(full.has('s7')).toBe(false);
+    expect(colorsOf(assign(full, ['s7'], others))).toEqual({ s1: c1, s2: c2, s3: c3, s4: c4, s5: c5, s7: c6 });
+    expect(assign(assign(NO_COLORS, [], ['s1']), ['s7'], ['s1', 's7']).get('s7')).toBe(c2);
+    // With nobody left to take from, neutral.
+    expect(assign(assign(NO_COLORS, six), [...six, 's7'], ['s7']).get('s7')).toBeNull();
+  });
+
+  it('hold through a random run of readings', () => {
+    let seed = 20261230;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const ten = manyStreams(10);
+    const info = infoOf(ten);
+    const slugs = ten.map((s) => s.slug);
+    let prev = NO_COLORS;
+    let waitedBefore = new Set<string>();
+    for (let step = 0; step < 2000; step++) {
+      // Mostly a small change from the reading before, sometimes a whole new one.
+      const share = random();
+      const waits = new Set(slugs.filter((slug) => (random() < 0.8 ? waitedBefore.has(slug) : random() < share)));
+      const others = slugs.filter(() => random() < 0.4).sort(() => random() - 0.5);
+      const items = [...waits].map((slug) => on(slug));
+      const next = assignColors(prev, items, info, others);
+      const used = [...next.values()].filter((c) => c !== null);
+      expect(new Set(used).size).toBe(used.length);
+      expect(used.length).toBeLessThanOrEqual(6);
+      for (const slug of waits) {
+        expect(next.has(slug)).toBe(true);
+        if (waitedBefore.has(slug)) expect(next.get(slug)).toBe(prev.get(slug));
+        else if (prev.get(slug)) expect(next.get(slug)).toBe(prev.get(slug));
+      }
+      for (const [slug, color] of next) if (!waits.has(slug)) expect(others.includes(slug) && color !== null).toBe(true);
+      expect(assignColors(next, items, info, others)).toBe(next);
+      prev = next;
+      waitedBefore = waits;
+    }
   });
 });
 
@@ -280,6 +385,18 @@ describe('the panel', () => {
     click(labelIn(cardOf('Item B4'), 'Second shop')!);
     expect(onOpen).toHaveBeenLastCalledWith('shop');
     expect(onOpenItem).not.toHaveBeenCalled();
+  });
+
+  it('gives the list a key that follows the applied selection', () => {
+    panel();
+    expect(filterKeys.at(-1)).toBe('');
+    click(chip('Second shop'));
+    expect(filterKeys.at(-1)).toBe('shop');
+    click(chip('Flour contract'));
+    expect(filterKeys.at(-1)!.split(' ').sort()).toEqual(['flour', 'shop']);
+    click(chip('Second shop'));
+    click(chip('Flour contract'));
+    expect(filterKeys.at(-1)).toBe('');
   });
 
   it('filters by the chips that are on, says what is hidden, and keeps the header count', () => {
