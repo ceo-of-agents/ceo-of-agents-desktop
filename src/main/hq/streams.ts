@@ -1,5 +1,5 @@
-// Reading the streams of an hq: `streams/README.md` (the index), `streams/<slug>/stream.md` (the page) and `events.md` (the diary), and the topic
-// cards that name a stream. Tolerant: what cannot be read is left out or flagged, a broken stream never hides the others, nothing throws.
+// Reading the streams of an hq: `streams/README.md` (the index), `streams/<slug>/stream.md` (the page), `events.md` (the diary) and, for one stream,
+// the optional `state.md`, and the topic cards that name a stream. Tolerant: what cannot be read is left out or flagged, a broken stream never hides the others, nothing throws.
 // Every read is hardened (no link on the way, inside the hq, size caps).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import { dict, own } from '../../shared/own';
 import { isStreamSlug, type StreamDetailResult, type StreamsInfo, type StreamSummary, type StreamTopics } from '../../shared/streams';
 import { isChapterSlug } from '../../shared/chapters';
 import { readHqText, resolveHqPath } from '../skills/safe-fs';
-import { field, indexEntries, oneLine, parseEvents, parseToTag, realDay, slugWords, splitCard, type DiaryLine, type ToTag } from './stream-format';
+import { eventLines, field, indexEntries, oneLine, parseEvents, parseState, parseToTag, realDay, slugWords, splitCard, STATE_FILE_MAX, type DiaryLine, type ToTag } from './stream-format';
 import { MAX_CARD_BYTES, MAX_CARDS } from './threads';
 
 export const PAGE_CAP = 64 * 1024;
@@ -57,6 +57,8 @@ export interface StreamRecord {
   question: string;
   /** Valid events, in file order. */
   events: DiaryLine[];
+  /** The text of `events.md`; empty when there is none to read. */
+  diary: string;
   /** The `## To tag` section of the page. */
   toTag: ToTag;
 }
@@ -107,6 +109,7 @@ function readOne(hqPath: string, slug: string, listedClosed: boolean): StreamRec
     mergedInto: isStreamSlug(merged) ? merged : null,
     question: str('question', 500),
     events,
+    diary: diary.kind === 'ok' ? diary.text : '',
     toTag: readable ? parseToTag(page ?? '') : { topics: [], items: [] },
     summary: {
       slug,
@@ -261,12 +264,16 @@ export function readStream(hqPath: string, slug: string): StreamDetailResult {
   const r = records.find((x) => x.slug === to);
   if (!r || r.status !== 'open') return { ok: false, reason: 'gone' };
   if (r.summary.unreadable) return { ok: false, reason: 'unreadable' };
+  // Only for this view; the cap leaves room for CRLF, the format's own limit counts the text without it.
+  const state = text(hqPath, ['streams', r.slug, 'state.md'], 2 * STATE_FILE_MAX);
+  const digest = state === null ? null : parseState(state, eventLines(r.diary));
   // Newest first; among one day the file's order stays.
   const events = [...r.events].sort((a, b) => (a.date! < b.date! ? 1 : a.date! > b.date! ? -1 : 0));
   const listed = listedByStream(records, aliases).get(r.slug);
   return {
     ok: true,
     stream: {
+      ...(digest ? { digest } : {}),
       ...withItems(r.summary, listed),
       events: events.map((e) => ({ date: e.date!, kind: e.kind, text: stripMarkdown(e.text) })),
       topics: topicsByStream(readTopicCards(hqPath), records, aliases).get(r.slug) ?? [],

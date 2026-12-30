@@ -60,6 +60,26 @@ const DETAIL: StreamDetail = {
   topics: ['flour-prices', 'dairy-contract', 'last-year-terms'],
 };
 
+// What the stream's page shows above the events: a short summary with its questions, and one of five long lines.
+const DIGEST: NonNullable<StreamDetail['digest']> = {
+  asOf: '2026-12-22',
+  lines: [
+    'Three suppliers have to sign again before January: flour, sugar and dairy.',
+    'Sugar is signed on the same terms as last year.',
+    'The flour mill asks for more, so a second quote is kept as a fallback.',
+  ],
+  questions: ['Who checks the second flour quote?', 'Does the dairy need a second delivery day?'],
+  newer: 2,
+};
+const LONG_LINES = [
+  'Three suppliers have to sign again before the end of January, flour, sugar and dairy, and the shop cannot plan the spring menu until all three prices are known.',
+  'Sugar is signed on the same terms as last year, with delivery every other Monday and payment thirty days after the invoice, so nothing changes in the back room.',
+  'The flour mill asks for about nine percent more since September, and Ada proposed keeping it for one more year with a price review in June and a second quote as a fallback.',
+  'The dairy wants a fixed delivery window in the early morning, which works on weekdays but not on Saturdays, when the first batch is still in the oven at that hour.',
+  'If the flour price is not agreed by the middle of January, the current stock lasts until the first week of February and the second mill needs ten days to deliver.',
+];
+const summarized = (patch: Partial<typeof DIGEST> = {}): StreamDetail => ({ ...DETAIL, digest: { ...DIGEST, ...patch } });
+
 const entry = (id: string, kind: 'user' | 'assistant', text: string, time: string): ThreadEntry => ({ id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time });
 const ENTRIES: ThreadEntry[] = [
   entry('s1', 'user', 'How much did flour go up since September?', '2026-12-12T09:00:00'),
@@ -89,6 +109,8 @@ export function streamsScenes(h: TimelineHelpers): Scene[] {
   const width = (px: number) => ({ storage: { 'coa.sideWidth': String(px) } });
   const ready = { waitFor: '.streams' };
   const open: Step[] = [{ waitFor: '[data-stream-row="supplier-renewal"]' }, { click: { selector: '[data-stream-row="supplier-renewal"]' } }, { waitFor: '.stream-view__asof' }, { wait: 700 }];
+  const summary = (name: string, patch: Partial<typeof DIGEST> = {}, steps: Step[] = open, extra: Partial<Scene> = {}) =>
+    scene(`summary${name}`, state(info(), { streams: { info: info(), detail: { ok: true, stream: summarized(patch) } } }, WAITING.slice(0, 1)), steps, { height: 1300, ...extra });
   const button = (text: string): Step => ({ click: { selector: '.streams button', text } });
   const estimate = { ok: true as const, estimate: { topics: 24, calls: 3, inputTokens: 18500, outputTokens: 2100, model: 'sonnet' } };
   const chooser = (find: Partial<StreamFind>): SceneState => state(offer({ status: 'ready', ...find }));
@@ -121,6 +143,12 @@ export function streamsScenes(h: TimelineHelpers): Scene[] {
     scene('view-loading', state(info(), { streams: { info: info() } }), [{ waitFor: '[data-stream-row="supplier-renewal"]' }, { click: { selector: '[data-stream-row="supplier-renewal"]' } }, { waitFor: '.stream-view__loading' }, { wait: 600 }]),
     scene('view-unreadable', state(info(), { streams: { info: info(), detail: { ok: false, reason: 'unreadable' } } }), [{ waitFor: '[data-stream-row="supplier-renewal"]' }, { click: { selector: '[data-stream-row="supplier-renewal"]' } }, { waitFor: '.stream-view .ds-empty' }, { wait: 500 }]),
     scene('view-gone', state(info(), { streams: { info: info(), detail: { ok: false, reason: 'gone' } } }), [{ waitFor: '[data-stream-row="supplier-renewal"]' }, { click: { selector: '[data-stream-row="supplier-renewal"]' } }, { waitFor: '.stream-view .ds-empty' }, { wait: 500 }]),
+    summary(''),
+    summary('-long', { lines: LONG_LINES }),
+    summary('-long-all', { lines: LONG_LINES }, [...open, { click: { selector: '.stream-view button', text: 'Show full summary' } }, { wait: 500 }]),
+    // The narrowest window the shell allows, with the widest side panel it leaves room for.
+    summary('-narrow', {}, open, { width: 960, height: 1600, ...width(480) }),
+    summary('-changed', { newer: null }),
     scene('closed-toast', state(info(), {}, WAITING), [...open, { click: { selector: '.stream-view button', text: 'Close stream' } }, { waitFor: '.ds-toast' }, { wait: 800 }]),
     scene('focus', state(info(), {}, WAITING), [...open, { click: { selector: '[data-stream-item="LUM-A1"]' } }, { waitFor: '.ds-focus-view' }, { wait: 800 }]),
   ];
