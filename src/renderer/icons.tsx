@@ -24,7 +24,6 @@ import {
   Ellipsis as LEllipsis,
   FolderOpen as LFolderOpen,
   Link as LLink,
-  LayoutList as LLayoutList,
   FolderPlus as LFolderPlus,
   Info as LInfo,
   Network as LNetwork,
@@ -93,7 +92,6 @@ export const Ellipsis = withDefaults(LEllipsis);
 export const FolderPlus = withDefaults(LFolderPlus);
 export const FolderOpen = withDefaults(LFolderOpen);
 export const Link = withDefaults(LLink);
-export const LayoutList = withDefaults(LLayoutList);
 export const Info = withDefaults(LInfo);
 export const LibraryBig = withDefaults(LLibraryBig);
 export const ShieldCheck = withDefaults(LShieldCheck);

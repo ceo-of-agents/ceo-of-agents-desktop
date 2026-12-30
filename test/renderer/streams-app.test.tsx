@@ -133,10 +133,10 @@ describe('the stream view', () => {
     const setSettings = vi.fn(async (_org: string, patch: object) => ({ ...patch }));
     api.setSettings = setSettings;
     await start();
-    await click(q('button[aria-label="Group by stream"]')!);
+    await click(document.querySelectorAll('[role="group"][aria-label="Group by"] button')[1]);
     await settle();
     expect(setSettings).toHaveBeenCalledExactlyOnceWith('o1', { waitingGroupBy: 'stream' });
-    expect(q('[data-waiting-stream="flour"]')!.textContent).toBe('Flour');
+    expect(q('[data-waiting-stream="flour"] .ds-waiting-group-head__title')!.textContent).toBe('Flour');
     delete api.setSettings;
   });
 

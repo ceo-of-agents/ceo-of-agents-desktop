@@ -1128,11 +1128,12 @@ export function buildScenes(): Scene[] {
   const streamItems = waitingGroups.map((w) => ('code' in w && ofStream[w.code] ? { ...w, stream: ofStream[w.code] } : w));
   const streamsState = (waitingGroupBy: Settings['waitingGroupBy']) => base(cosThread({ entries: finishedTurn }), { streams: { info: waitingStreams }, settings: { ...settingsBase, waitingGroupBy } }, { waiting: streamItems, hasStreams: true });
   const tagged = { waitFor: '.ds-waiting-card .ds-chip--action' };
+  const headed = { waitFor: '.ds-waiting-group-head' };
   scenes.push(
     { name: 'panel-waiting-stream-tags', state: streamsState('urgency'), steps: [tagged, { wait: 300 }], height: 1100 },
-    { name: 'panel-waiting-streams', state: streamsState('stream'), steps: [tagged, { wait: 300 }], height: 1100 },
-    { name: 'panel-waiting-streams-open', state: streamsState('stream'), steps: [tagged, { click: { selector: sel.groupToggle } }, { wait: 400 }], height: 1400 },
-    { name: 'panel-waiting-streams-256', state: streamsState('stream'), steps: [tagged, { wait: 300 }], height: 1200, storage: { 'coa.sideWidth': '256' } },
+    { name: 'panel-waiting-streams', state: streamsState('stream'), steps: [headed, { wait: 300 }], height: 1100 },
+    { name: 'panel-waiting-streams-open', state: streamsState('stream'), steps: [headed, { click: { selector: sel.groupToggle } }, { wait: 400 }], height: 1400 },
+    { name: 'panel-waiting-streams-256', state: streamsState('stream'), steps: [headed, { wait: 300 }], height: 1200, storage: { 'coa.sideWidth': '256' } },
     { name: 'waiting-focus-stream', state: streamsState('urgency'), steps: [tagged, ...openFocus] },
   );
   // Markdown in titles and bodies, and the children nested in their parent card (the toggle opens them).

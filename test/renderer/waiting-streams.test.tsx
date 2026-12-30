@@ -9,7 +9,7 @@ import { buildDeck } from '../../src/renderer/focus-logic';
 import { groupWaiting } from '../../src/renderer/panel-logic';
 import { pendingStore } from '../../src/renderer/pending-send';
 import { streamWaiting } from '../../src/renderer/streams-logic';
-import { groupByStream, openStreams, streamOfItem } from '../../src/renderer/waiting-streams-logic';
+import { groupByStream, openStreams, STREAM_COLORS, streamColors, streamOfItem } from '../../src/renderer/waiting-streams-logic';
 import type { StreamsInfo } from '../../src/shared/streams';
 import type { WaitingEntry, WaitingGroupBy, WaitingItem } from '../../src/shared/types';
 import { heldOf } from './held';
@@ -57,6 +57,21 @@ describe('the stream of an item', () => {
   it('is never the one of the parent', () => {
     expect(slugOf(waitingItem('B2', { parent: 'B1' }))).toBeNull();
   });
+});
+
+describe('the colour of a stream', () => {
+  const opened = (slug: string, day: string) => stream(slug, slug, '2026-12-20', { opened: day });
+  const four = [opened('d', '2026-10-04'), opened('b', '2026-10-02'), opened('c', '2026-10-03'), opened('a', '2026-10-01')];
+  it('follows the order they were opened in, whatever the order of the section', () => {
+    expect([...streamColors(infoOf(four))]).toEqual(['a', 'b', 'c', 'd'].map((slug, i) => [slug, STREAM_COLORS[i]]));
+    expect([...streamColors(infoOf([...four].reverse()))]).toEqual([...streamColors(infoOf(four))]);
+  });
+  it('stays when a new stream opens, which takes the next colour or starts over', () => {
+    const more = streamColors(infoOf([opened('new', '2026-12-01'), ...four]));
+    for (const [slug, color] of streamColors(infoOf(four))) expect(more.get(slug)).toBe(color);
+    expect(more.get('new')).toBe(STREAM_COLORS[0]);
+  });
+  it('is none while the streams are not read', () => expect(streamColors(null).size).toBe(0));
 });
 
 const ITEMS: WaitingItem[] = [
@@ -117,10 +132,13 @@ const panel = (info: StreamsInfo | null, groupBy: WaitingGroupBy | undefined, wa
   ));
 };
 const section = () => document.querySelector<HTMLElement>('.ds-waiting-list')!;
-const toggle = () => section().querySelector<HTMLButtonElement>('button[aria-label="Group by stream"]');
-const headings = () => [...section().querySelectorAll('[data-waiting-stream]')].map((h) => h.textContent);
+const choice = (word: 'Urgency' | 'Stream') => [...section().querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Group by"] button')].find((b) => b.textContent === word) ?? null;
+const titleOfHead = (h: Element) => h.querySelector('.ds-waiting-group-head__title')!.textContent;
+const headings = () => [...section().querySelectorAll('[data-waiting-stream]')].map(titleOfHead);
+const headOf = (slug: string) => section().querySelector<HTMLElement>(`[data-waiting-stream="${slug}"]`)!;
+const countOf = (slug: string) => headOf(slug).querySelector('.ds-waiting-group-head__count')?.textContent ?? null;
 /** The top cards and the headings, in the order of the page. */
-const rows = () => [...section().querySelectorAll('.ds-waiting-list__item')].map((li) => li.querySelector('[data-waiting-stream]')?.textContent ?? li.querySelector('.ds-waiting-card__title')?.textContent?.trim());
+const rows = () => [...section().querySelectorAll('.ds-waiting-list__item')].map((li) => li.querySelector('.ds-waiting-group-head__title')?.textContent ?? li.querySelector('.ds-waiting-card__title')?.textContent?.trim());
 const tagIn = (root_: ParentNode, title: string) => root_.querySelector<HTMLButtonElement>(`button[aria-label="Open stream: ${title}"]`);
 const cardOf = (title: string) => [...section().querySelectorAll<HTMLElement>('.ds-waiting-card')].find((c) => c.querySelector('.ds-waiting-card__title')?.textContent === title)!;
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -142,9 +160,10 @@ describe('the panel', () => {
     for (const by of [undefined, 'urgency'] as const) {
       panel(INFO, by);
       expect(rows()).toEqual(['Item B6', 'Item B1', 'Item B2', 'Item B3']);
-      expect(toggle()!.getAttribute('aria-pressed')).toBe('false');
+      expect(choice('Urgency')!.getAttribute('aria-pressed')).toBe('true');
+      expect(choice('Stream')!.getAttribute('aria-pressed')).toBe('false');
     }
-    click(toggle()!);
+    click(choice('Stream')!);
     expect(onGroup).toHaveBeenCalledExactlyOnceWith('stream');
   });
 
@@ -152,9 +171,30 @@ describe('the panel', () => {
     panel(INFO, 'stream');
     expect(rows()).toEqual(['Flour contract', 'Item B3', 'Second shop', 'Item B6', 'Item B2', 'No stream', 'Item B1']);
     expect(section().querySelector('.ds-section-head__badge')!.textContent).toBe('6');
-    expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
-    click(toggle()!);
+    expect(['flour', 'shop', ''].map(countOf)).toEqual(['3', '2', '1']);
+    expect(choice('Stream')!.getAttribute('aria-pressed')).toBe('true');
+    click(choice('Urgency')!);
     expect(onGroup).toHaveBeenCalledExactlyOnceWith('urgency');
+  });
+
+  it('a heading opens its stream and has the dot of its tags; "No stream" is plain text', () => {
+    panel(INFO, 'urgency');
+    const dot = (el: Element) => el.querySelector<HTMLElement>('.ds-look-dot')?.style.backgroundColor;
+    const onTag = dot(tagIn(cardOf('Item B6'), 'Second shop')!);
+    panel(INFO, 'stream');
+    expect(onTag).toMatch(/^var\(--color-look-/);
+    expect(dot(headOf('shop'))).toBe(onTag);
+    const button = headOf('shop').querySelector('button')!;
+    expect(button.getAttribute('aria-label')).toBe('Open stream: Second shop, 2 waiting on you');
+    click(button);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('shop');
+    expect(headOf('').querySelector('button, .ds-look-dot')).toBeNull();
+  });
+
+  it('by stream a card has no tag under its own stream; a child of another stream keeps its own', () => {
+    panel(INFO, 'stream');
+    const tags = [...section().querySelectorAll('.ds-chip--action')].map((tag) => [tag.closest('.ds-waiting-card')!.querySelector('.ds-waiting-card__title')!.textContent, tag.textContent]);
+    expect(tags).toEqual([['Item B4', 'Second shop']]);
   });
 
   it('puts a line it cannot read under "No stream", never under the last stream', () => {
@@ -167,9 +207,9 @@ describe('the panel', () => {
     ['hidden', { ...INFO, state: 'hidden' as const }],
     ['unreadable', { ...INFO, state: 'unreadable' as const }],
     ['with none open', infoOf([])],
-  ])('streams %s: no toggle, no tag and the plain list, also with "stream" saved', (_what, info) => {
+  ])('streams %s: no control, no tag and the plain list, also with "stream" saved', (_what, info) => {
     panel(info, 'stream');
-    expect(toggle()).toBeNull();
+    expect(choice('Stream')).toBeNull();
     expect(headings()).toEqual([]);
     expect(section().querySelector('.ds-chip--action')).toBeNull();
     expect(rows()).toEqual(['Item B6', 'Item B1', 'Item B2', 'Item B3']);

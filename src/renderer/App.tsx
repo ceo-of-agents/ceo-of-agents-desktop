@@ -74,7 +74,7 @@ import type { ReplyTarget } from './thread-logic';
 import { StreamView } from './StreamView';
 import { streamRow } from './StreamsSection';
 import { streamWaiting } from './streams-logic';
-import { streamOfItem } from './waiting-streams-logic';
+import { streamColors, streamOfItem } from './waiting-streams-logic';
 import { useStreams } from './useStreams';
 import { useStreamClosing } from './useStreamClosing';
 
@@ -1383,6 +1383,7 @@ export function App() {
           onReply={answerFromFocus}
           ownerOf={ownerOf}
           streamOf={(item) => streamOfItem(item, streamsInfo, streamClosing.hiddenOf(orgId))}
+          streamColors={streamColors(streamsInfo)}
           onOpenStream={(slug) => openStreamFromFocus(orgId, slug)}
           cosName={cosName}
           backLabel={mainView === 'stream' ? t('streams.view.backFromItem') : undefined}
