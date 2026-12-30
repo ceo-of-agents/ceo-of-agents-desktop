@@ -17,7 +17,7 @@ import { buildTimeline, filterTimeline, type TimelineTopic } from '../../src/sha
 import type { AppEvent, OrgSummary, OrgView, ThreadEntry, WaitingItem } from '../../src/shared/types';
 import { infoOf, stream, waitingItem } from './streams-sample';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 // Today is Thursday 2026-12-10.
 const NOW = '2026-12-10T15:00:00';
@@ -75,8 +75,8 @@ const q = <T extends Element = HTMLElement>(sel: string) => document.querySelect
 const all = <T extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const settle = () => wait(80);
-const click = async (el: Element) => {
-  await act(async () => { (el as HTMLElement).focus(); (el as HTMLElement).click(); });
+const click = async (el: HTMLElement) => {
+  await act(async () => { el.focus(); el.click(); });
   await settle();
 };
 const emit = async (e: AppEvent) => {
@@ -156,9 +156,9 @@ beforeEach(() => {
     return style;
   });
   Object.assign(window, { coa: new Proxy(api, { get: (t, k: string) => t[k] ?? (async () => null) }) });
-  window.matchMedia ??= (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined })) as never;
-  Element.prototype.scrollTo ??= (() => undefined) as never;
-  Element.prototype.scrollIntoView ??= (() => undefined) as never;
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined }));
+  Element.prototype.scrollTo ??= () => undefined;
+  Element.prototype.scrollIntoView ??= () => undefined;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', () => 0);
   host = document.createElement('div');

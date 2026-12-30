@@ -84,6 +84,13 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
     return s;
   };
 
+  const filterScenes: Array<[string, Step[]]> = [
+    ['timeline-no-filter', []],
+    ['timeline-two-on', [chip('Beta launch'), chip('Hiring')]],
+    ['timeline-filter-search', [chip('Beta launch'), searchFor('price'), { waitFor: tlSel.hit }]],
+    ['timeline-no-match', [chip('Hiring'), searchFor('cookie')]],
+  ];
+
   const scenes: Scene[] = [
     scene('timeline-closed-1440', tl('en', false), [{ waitFor: tlSel.railButton }, { wait: 500 }], { storage: sidePanelHidden }),
     scene('timeline-open-1440', tl('en', true), docked),
@@ -93,14 +100,7 @@ export function timelineScenes(h: TimelineHelpers): Scene[] {
     scene('timeline-more', tl('en', true), monthAsWeeks('November', '9-15 Nov')),
     scene('timeline-search', tl('en', true), [{ waitFor: tlSel.dockOpen }, { wait: 500 }, { type: { selector: tlSel.search, value: 'beta' } }, { waitFor: tlSel.hit }, { wait: 500 }], { height: 980 }),
     // The stream filter of the panel, beside waiting cards of the same streams: none on, two on, with a search, and no match.
-    ...(
-      [
-        ['timeline-no-filter', []],
-        ['timeline-two-on', [chip('Beta launch'), chip('Hiring')]],
-        ['timeline-filter-search', [chip('Beta launch'), searchFor('price'), { waitFor: tlSel.hit }]],
-        ['timeline-no-match', [chip('Hiring'), searchFor('cookie')]],
-      ] as Array<[string, Step[]]>
-    ).map(([name, steps]) => scene(name, streamed(), [{ waitFor: tlSel.dockOpen }, { waitFor: tlSel.chips }, { wait: 500 }, ...steps, { wait: 700 }])),
+    ...filterScenes.map(([name, steps]) => scene(name, streamed(), [{ waitFor: tlSel.dockOpen }, { waitFor: tlSel.chips }, { wait: 500 }, ...steps, { wait: 700 }])),
     // 960 px: the panel floats over the chat, opened from a column button, with one stream on.
     scene(
       'timeline-floating-960',
