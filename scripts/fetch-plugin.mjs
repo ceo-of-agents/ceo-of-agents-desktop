@@ -65,7 +65,8 @@ export function fetchPlugin(pin, target) {
   const tmp = mkdtempSync(join(tmpdir(), 'coa-plugin-'));
   try {
     const clone = join(tmp, 'ceo-of-agents');
-    git(['-c', 'advice.detachedHead=false', 'clone', '--depth', '1', '--branch', pin.tag, `https://github.com/${pin.repo}.git`, clone]);
+    // The files as published, whatever the builder's git is set to: a CRLF shell script does not run.
+    git(['-c', 'advice.detachedHead=false', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'clone', '--depth', '1', '--branch', pin.tag, `https://github.com/${pin.repo}.git`, clone]);
     const commit = git(['rev-parse', 'HEAD'], clone);
     const problems = verifyPlugin(pin, clone, commit);
     if (problems.length > 0) throw new Error(`the fetched plugin does not match plugin-pin.json: ${problems.join('; ')}`);

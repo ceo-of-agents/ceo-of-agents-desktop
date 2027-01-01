@@ -3,10 +3,11 @@
 // unsigned binaries). This is NOT a Developer ID signature and the app is not notarized.
 // The main executable and the helper apps keep their Electron names: Electron finds its helpers by name.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appManifest } from './app-manifest.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
+import { copyNew, copyNotices } from './notices.mjs';
 
 // --test: its own name and bundle id, so macOS does not confuse a local test build with the installed app (both ad-hoc signed),
 // and a marker in the app's package.json: its own data folder and no self-update (see scripts/app-manifest.mjs).
@@ -45,6 +46,11 @@ writeFileSync(join(appRes, 'package.json'), appManifest(pkg, { appName: APP_NAME
 // The app loads it with --plugin-dir when no installed copy is found (src/main/system/bundled-plugin.ts).
 cpSync(ensurePlugin(), join(resources, 'plugin', 'ceo-of-agents'), { recursive: true });
 
+// Licences, also before the signing. Electron's two files sit beside Electron.app in dist, so ditto does not bring them.
+copyNotices(resources);
+copyNew('node_modules/electron/dist/LICENSE', join(resources, 'LICENSE-Electron.txt'));
+copyNew('node_modules/electron/dist/LICENSES.chromium.html', join(resources, 'LICENSES.chromium.html'));
+
 console.log('3/6 icon');
 rmSync(join(resources, 'electron.icns'), { force: true });
 cpSync(ICON_SOURCE, join(resources, 'icon.icns'));
@@ -62,6 +68,11 @@ set('CFBundleIconFile', 'icon.icns');
 console.log('5/6 ad-hoc sign (not a Developer ID signature)');
 sh('codesign', ['--force', '--deep', '--sign', '-', appDir]);
 sh('codesign', ['--verify', '--deep', '--strict', appDir]);
+// The finished app must carry the licence notices.
+for (const name of ['THIRD_PARTY_NOTICES.md', 'LICENSE-CEO-of-Agents.txt', 'LICENSE-Electron.txt', 'LICENSES.chromium.html']) {
+  const file = join(resources, name);
+  if (!existsSync(file) || statSync(file).size === 0) throw new Error(`${file} is missing or empty`);
+}
 
 console.log('6/6 disk image (unsigned)');
 const staging = join(out, 'dmg-staging');

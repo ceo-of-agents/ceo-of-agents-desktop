@@ -179,6 +179,10 @@ export function requirementRows(i: RequirementInput): Requirement[] {
       ...(mark('signin') === 'waiting' && claudeFit(i.prereq.claude) !== 'ok' ? { waitsOnClaude: true } : {}),
     },
     { id: 'git', optional: false, mark: mark('git'), purposeKey: 'req.git.purpose', ...gitRow(i.prereq, i.windows, !!i.linux) },
+    // Only when it fails: a part of the app is missing, and only a new copy of the app brings it back.
+    ...(i.prereq.python
+      ? [{ id: 'python' as const, optional: false, mark: mark('python'), purposeKey: 'req.python.purpose', textKey: 'req.python.damaged', textVars: {}, detail: i.prereq.python.detail, download: true }]
+      : []),
     { id: 'plugin', optional: false, purposeKey: 'req.plugin.purpose', ...plugin },
     { id: 'github', optional: true, mark: 'optional', purposeKey: 'req.github.purpose', textKey: 'req.github.later', textVars: {} },
   ];

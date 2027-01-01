@@ -26,7 +26,7 @@ import { stripMarkdown } from './markdown-safety';
 import { isPanelShortcut, loadPanelHidden, savePanelHidden } from './panel-logic';
 import { Prereqs } from './Prereqs';
 import { PrereqBanner } from './PrereqBanner';
-import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner } from './prereq-passed';
+import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner, showPythonBanner } from './prereq-passed';
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
 import { SidePanel } from './SidePanel';
@@ -562,7 +562,7 @@ export function App() {
   const cosHistory = !!orgId && (state.threads[threadKey(orgId, 'cos')]?.entries?.length ?? 0) > 0;
   const prereqPassed = !!orgId && (loadPrereqPassed(localStorage, orgId) || cosHistory);
   const getReady = showGetReady(prereqBlocking, prereqPassed);
-  const prereqBanner = showPrereqBanner(prereqBlocking, prereqPassed);
+  const prereqBanner = showPrereqBanner(prereqBlocking, prereqPassed) || showPythonBanner(!!data?.prereq?.python, getReady);
   useEffect(() => {
     if (orgId && data?.prereq && !isBlocking(data.prereq)) savePrereqPassed(localStorage, orgId);
   }, [orgId, data?.prereq]);

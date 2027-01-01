@@ -259,6 +259,19 @@ describe('where the install state comes from', () => {
     await render(wizard({ ...idle, ended: 1 }));
     expect(checkPrereqs).toHaveBeenCalledTimes(3);
   });
+  it('"Create a new org" takes an answer that comes after its own check (the Python one on Windows)', async () => {
+    let send: (e: unknown) => void = () => undefined;
+    known.onEvent = (cb: (e: unknown) => void) => {
+      send = cb;
+      return () => undefined;
+    };
+    known.checkPrereqs = async () => ({ ...good, claude: noClaude, signedIn: null, plugin: null });
+    known.setupData = async () => ({ error: 'x', code: 'claude' });
+    await render(<CreateOrgView open signIn={signIn} fixes={fixes()} onClose={() => undefined} onFinished={() => undefined} />);
+    expect(document.body.textContent).not.toContain(t('req.python.damaged'));
+    await act(async () => send({ type: 'prereq', orgId: null, status: { ...good, claude: noClaude, signedIn: null, plugin: null, python: { detail: 'why' } } }));
+    expect(document.body.textContent).toContain(t('req.python.damaged'));
+  });
   const failed: PrereqFixState = { phase: 'failed', canCancel: false, error: 'no', next: 'retry' };
 
   it('a reload reads the install that is running', async () => {

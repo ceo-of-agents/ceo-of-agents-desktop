@@ -28,3 +28,6 @@ export const showGetReady = (blocking: boolean, passedBefore: boolean): boolean 
 
 /** The banner over the normal view: a check fails in an org whose checks passed before. */
 export const showPrereqBanner = (blocking: boolean, passedBefore: boolean): boolean => blocking && passedBefore;
+
+/** A failing Python pauses nothing, so it is a banner over the org whether or not the checks ever passed. */
+export const showPythonBanner = (failing: boolean, getReady: boolean): boolean => failing && !getReady;

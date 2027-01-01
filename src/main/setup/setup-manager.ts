@@ -24,6 +24,7 @@ import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../share
 import { detectFacts } from './facts';
 import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder, expandHome } from './folder';
 import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
+import { bundledPythonProblem, bundledPythonReady } from '../system/bundled-python';
 import { installPlugin, invalidatePluginList } from '../system/plugin';
 import { isAlive } from '../system/temp-folders';
 import { hasUserScopeCopy, type UserAddonRecord } from '../system/user-addon';
@@ -249,6 +250,10 @@ export class SetupManager {
   private async startRun(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
     const blocked = this.d.canStart();
     if (blocked) return { error: blocked };
+    // The run's scripts need the Python decided (Windows only).
+    await bundledPythonReady();
+    // The Get ready screen may have been passed before the checks had an answer.
+    if (bundledPythonProblem()) return { error: t('req.python.damaged') };
     const claudePath = this.d.claudePath();
     if (!claudePath) return { error: t('claude.missing.noCheck') };
     const check = checkSetupFolder(folder);

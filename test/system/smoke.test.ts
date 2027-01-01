@@ -52,13 +52,38 @@ describe('writeSmokeReport', () => {
   });
 });
 
+describe('the Python part of the report (Windows)', () => {
+  const probe = { executable: 'C:\\App\\python3.exe', version: '3.15.3', utf8Mode: 1, encoding: 'utf-8', isolated: 1 };
+  it('reports what python3 and python run, and the PATH', async () => {
+    const file = path.join(dir, 'py.json');
+    const runner = vi.fn(async (name: string) =>
+      name === 'python3' ? { code: 0, stdout: JSON.stringify(probe), stderr: '', error: null } : { code: 9009, stdout: '', stderr: 'no', error: null },
+    );
+    expect(await runSmokeIfRequested(async () => status, { env: { COA_SMOKE_FILE: file }, platform: 'win32', packaged: true, runner })).toBe(true);
+    const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(report.python).toEqual({ python3: probe, python: { error: 'exit 9009: no' } });
+    expect(typeof report.path).toBe('string');
+    expect(report.pythonState).toBeNull();
+    expect(report).toHaveProperty('pythonIoEncoding');
+    expect(runner.mock.calls.map((c) => c[0])).toEqual(['python3', 'python']);
+  });
+  it('is left out elsewhere', async () => {
+    const file = path.join(dir, 'mac.json');
+    const runner = vi.fn();
+    await runSmokeIfRequested(async () => status, { env: { COA_SMOKE_FILE: file }, platform: 'darwin', packaged: true, runner });
+    expect(runner).not.toHaveBeenCalled();
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).not.toHaveProperty('python');
+  });
+});
+
 describe('runSmokeIfRequested', () => {
   it('runs the check once and writes, only when asked', async () => {
     const check = vi.fn(async () => status);
     expect(await runSmokeIfRequested(check, { env: {}, packaged: false })).toBe(false);
     expect(check).not.toHaveBeenCalled();
     const file = path.join(dir, 's.json');
-    expect(await runSmokeIfRequested(check, { env: { COA_SMOKE_FILE: file }, packaged: false })).toBe(true);
+    const runner = vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '', error: null })); // no real Python on Windows
+    expect(await runSmokeIfRequested(check, { env: { COA_SMOKE_FILE: file }, packaged: false, runner })).toBe(true);
     expect(check).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(file)).toBe(true);
   });

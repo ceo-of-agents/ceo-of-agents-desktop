@@ -166,3 +166,5 @@ See [CLAUDE.md](CLAUDE.md) for the architecture and [CONTRIBUTING.md](CONTRIBUTI
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The Windows app includes Python, under its own licence: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

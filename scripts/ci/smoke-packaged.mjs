@@ -10,13 +10,13 @@
 // needs an executable still named "Electron" (Electron then honours NODE_OPTIONS) with that fuse on; when the quiet file
 // cannot be applied the script fails and does not start the app in the foreground. `--foreground` is the real start, taking the focus: for CI runners.
 // On Windows the app always starts as it is.
-import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import quiet from '../live/quiet.cjs';
 import { nodeOptionsFuse } from './electron-fuses.mjs';
+import { startForReport } from './smoke-run.mjs';
 
 const args = process.argv.slice(2);
 const foreground = args.includes('--foreground');
@@ -52,7 +52,6 @@ if (quietStart) {
 } else if (process.platform === 'darwin') {
   console.log('--foreground: the app starts for real, shows its window and takes the focus of this computer.');
 }
-const TIMEOUT_MS = 120_000;
 /** How long the quiet file has to say it is in place (a first launch of a new build can be slow). */
 const QUIET_MS = 30_000;
 const tmp = mkdtempSync(join(tmpdir(), 'coa-smoke-'));
@@ -81,60 +80,33 @@ if (quietStart) {
   childEnv[quiet.MARKER_ENV] = marker;
   delete childEnv[quiet.REAL_FOCUS_ENV];
 }
-const child = spawn(program, quietStart ? quiet.SWITCHES : [], {
+const run = await startForReport({
+  program,
+  args: quietStart ? quiet.SWITCHES : [],
   env: childEnv,
-  stdio: ['ignore', 'pipe', 'pipe'],
+  smokeFile,
+  refuse: (data, elapsed) => {
+    const inPlace = !quietStart || existsSync(marker);
+    return !inPlace && (data !== undefined || elapsed > QUIET_MS) ? 'smoke test failed: the quiet file was not applied, the app is stopped' : null;
+  },
 });
-let stderr = '';
-child.stdout.on('data', () => {});
-child.stderr.on('data', (d) => { stderr += d; });
-let exitCode = null;
-child.on('exit', (code, signal) => { exitCode = code ?? signal ?? 'unknown'; });
-child.on('error', (e) => { exitCode = `spawn error: ${e.message}`; });
-
-function killApp() {
-  if (exitCode !== null || !child.pid) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-  else child.kill('SIGKILL');
-}
 function finish(code, message) {
   if (message) (code === 0 ? console.log : console.error)(message);
-  killApp();
+  run.kill();
   setTimeout(() => {
     try { rmSync(tmp, { recursive: true, force: true }); } catch { /* temp folder may still be locked; ignore */ }
     process.exit(code);
   }, 1500);
 }
 
-const started = Date.now();
-const timer = setInterval(() => {
-  let data;
-  if (existsSync(smokeFile)) {
-    try {
-      data = JSON.parse(readFileSync(smokeFile, 'utf8'));
-    } catch {
-      data = undefined; // the file may be half written: try again on the next tick (the timeout still applies)
-    }
+const data = run.data;
+if (data !== undefined) {
+  console.log(JSON.stringify(data, null, 2));
+  if (data.claude?.supported === false) {
+    console.log(`::warning::Claude Code ${data.claude.version ?? '(unknown version)'} is outside the supported range`);
   }
-  const inPlace = !quietStart || existsSync(marker);
-  if (!inPlace && (data !== undefined || Date.now() - started > QUIET_MS)) {
-    clearInterval(timer);
-    finish(1, `smoke test failed: the quiet file was not applied, the app is stopped${stderr ? `\nstderr:\n${stderr}` : ''}`);
-  } else if (data !== undefined) {
-    clearInterval(timer);
-    console.log(JSON.stringify(data, null, 2));
-    if (data.claude?.supported === false) {
-      console.log(`::warning::Claude Code ${data.claude.version ?? '(unknown version)'} is outside the supported range`);
-    }
-    if (data.bundledPlugin?.found !== true || data.bundledPlugin.version !== manifestVersion) {
-      finish(1, `smoke test failed: the app did not find its bundled plugin at version ${manifestVersion} (report: ${JSON.stringify(data.bundledPlugin)})`);
-    } else if (data.ok === true && data.claude?.found === true) finish(0, `smoke test passed${quietStart ? ' (quiet start)' : ''}`);
-    else finish(1, `smoke test failed: ok=${data.ok}, claude.found=${data.claude?.found}`);
-  } else if (exitCode !== null) {
-    clearInterval(timer);
-    finish(1, `the app exited before writing ${smokeFile} (exit: ${exitCode})${stderr ? `\nstderr:\n${stderr}` : ''}`);
-  } else if (Date.now() - started > TIMEOUT_MS) {
-    clearInterval(timer);
-    finish(1, `timeout: no smoke file after ${TIMEOUT_MS / 1000} s${stderr ? `\nstderr:\n${stderr}` : ''}`);
-  }
-}, 500);
+  if (data.bundledPlugin?.found !== true || data.bundledPlugin.version !== manifestVersion) {
+    finish(1, `smoke test failed: the app did not find its bundled plugin at version ${manifestVersion} (report: ${JSON.stringify(data.bundledPlugin)})`);
+  } else if (data.ok === true && data.claude?.found === true) finish(0, `smoke test passed${quietStart ? ' (quiet start)' : ''}`);
+  else finish(1, `smoke test failed: ok=${data.ok}, claude.found=${data.claude?.found}`);
+} else finish(1, run.failure);

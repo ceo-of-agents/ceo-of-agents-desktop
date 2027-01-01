@@ -111,3 +111,56 @@ SOFTWARE.
 ## ceo-of-agents plugin
 
 The app ships a copy of the ceo-of-agents Claude Code plugin (https://github.com/ceo-of-agents/ceo-of-agents-core), fetched at the version pinned in `plugin-pin.json` and placed in the app's resources folder (`plugin/ceo-of-agents`). It is used under the MIT License; its full licence text is the `LICENSE` file inside that folder.
+
+## Python (Windows only)
+
+The Windows app ships the official embeddable Python from python.org, at the version pinned in `python-pin.json`, in the app's resources folder (`resources\python`), with these changes: two folders, `as-python3` and `as-python`, offer the names `python3` and `python`, each with a copy of the interpreter (`python.exe`, renamed to `python3.exe` in the first), the DLLs it needs to start and a `._pth` file of its own; `python.exe` and `pythonw.exe` are removed from `resources\python`. The macOS app ships no Python.
+
+Python is used under the Python Software Foundation License. In the installed app, `resources\python\LICENSE.txt` is the licence file of the Python zip, as published, and `resources\python\LICENSE-incorporated-software.txt` is the section "Licenses and Acknowledgements for Incorporated Software" of the CPython documentation at the same version. `resources\python\LICENSE-additional-software.txt` holds the licence of HACL* (MIT, used for hash functions), of libmpdec (mpdecimal, used by the `decimal` module) and of expat (MIT, used to parse XML).
+
+The Python build also includes [SQLite](https://www.sqlite.org/copyright.html) (public domain), [xz/liblzma](https://github.com/tukaani-project/xz/blob/master/COPYING) (0BSD), [zlib-ng](https://github.com/zlib-ng/zlib-ng/blob/develop/LICENSE.md) (zlib licence) and [libtommath](https://github.com/libtom/libtommath/blob/develop/LICENSE) (public domain).
+
+The zip includes Microsoft Distributable Code, under the conditions quoted below from its `LICENSE.txt`.
+
+By installing or redistributing the Windows app you agree to these conditions for the Microsoft Distributable Code. They do not limit your rights under the MIT License in the app's own code.
+
+```
+Additional Conditions for this Windows binary build
+---------------------------------------------------
+
+This program is linked with and uses Microsoft Distributable Code,
+copyrighted by Microsoft Corporation. The Microsoft Distributable Code
+is embedded in each .exe, .dll and .pyd file as a result of running
+the code through a linker.
+
+If you further distribute programs that include the Microsoft
+Distributable Code, you must comply with the restrictions on
+distribution specified by Microsoft. In particular, you must require
+distributors and external end users to agree to terms that protect the
+Microsoft Distributable Code at least as much as Microsoft's own
+requirements for the Distributable Code. See Microsoft's documentation
+(included in its developer tools and on its website at microsoft.com)
+for specific details.
+
+Redistribution of the Windows binary build of the Python interpreter
+complies with this agreement, provided that you do not:
+
+- alter any copyright, trademark or patent notice in Microsoft's
+Distributable Code;
+
+- use Microsoft's trademarks in your programs' names or in a way that
+suggests your programs come from or are endorsed by Microsoft;
+
+- distribute Microsoft's Distributable Code to run on a platform other
+than Microsoft operating systems, run-time technologies or application
+platforms; or
+
+- include Microsoft Distributable Code in malicious, deceptive or
+unlawful programs.
+
+These restrictions apply only to the Microsoft Distributable Code as
+defined above, not to Python itself or any programs running on the
+Python interpreter. The redistribution of the Python interpreter and
+libraries is governed by the Python Software License included with this
+file, or by other licenses as marked.
+```
