@@ -15,6 +15,7 @@ describe('usualBinDirs', () => {
       'C:\\Users\\x\\AppData\\Local\\Programs\\claude',
       'C:\\Program Files\\Git\\cmd',
       'C:\\Program Files\\GitHub CLI',
+      'C:\\Users\\x\\AppData\\Local\\Programs\\Git\\cmd',
     ]);
   });
 });

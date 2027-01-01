@@ -1,6 +1,6 @@
 import type { ClaudeStatus, GitStatus, PrereqStatus } from '../../shared/types';
 import { ALLOW_UNSUPPORTED_ENV, SUPPORTED_CLAUDE } from '../config';
-import { run, type Runner } from './exec';
+import { childEnv, run, setDeveloperDir, type Runner } from './exec';
 import fs from 'node:fs';
 import path from 'node:path';
 import { locateClaudeDetailed } from './locate';
@@ -64,21 +64,48 @@ function gitFailure(r: { code: number | null; stdout: string; stderr: string; er
   return { found: false, version: null, devToolsMissing: false, cause: 'failed', detail: gitDetail(r) };
 }
 
-export async function checkGit(runner: Runner = run, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): Promise<GitStatus> {
+export const COMMAND_LINE_TOOLS = '/Library/Developer/CommandLineTools';
+
+export async function checkGit(
+  runner: Runner = run,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (p: string) => boolean = fs.existsSync,
+): Promise<GitStatus> {
   if (platform === 'win32') {
-    // Git for Windows may be installed but not on this app's PATH: try its usual folders too.
-    const candidates = ['git', ...[env.ProgramFiles, env['ProgramFiles(x86)']].filter((d): d is string => !!d).map((d) => path.win32.join(d, 'Git', 'cmd', 'git.exe'))];
+    // Git for Windows may be installed but not on this app's PATH: try its usual folders too (the last one: installed for one user).
+    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined];
+    const candidates = ['git', ...roots.filter((d): d is string => !!d).map((d) => path.win32.join(d, 'Git', 'cmd', 'git.exe'))];
     for (const git of candidates) {
       const r = await runner(git, ['--version'], { timeoutMs: 10000 });
       if (r.code === 0 && !r.error) return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
     }
     return { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true };
   }
-  if (platform === 'darwin') {
-    const xc = await runner('xcode-select', ['-p'], { timeoutMs: 10000 });
-    if (xc.code !== 0 || xc.error) return { found: false, version: null, devToolsMissing: true, cause: 'devTools' };
+  if (platform !== 'darwin') return checkUnixGit(runner);
+  // First without the app's own DEVELOPER_DIR, so that it is dropped as soon as the computer no longer needs it.
+  const plain = childEnv();
+  if (!env.DEVELOPER_DIR) delete plain.DEVELOPER_DIR;
+  const xc = await runner('xcode-select', ['-p'], { timeoutMs: 10000, env: plain });
+  const first: GitStatus = xc.code !== 0 || xc.error ? { found: false, version: null, devToolsMissing: true, cause: 'devTools' } : await checkUnixGit(runner, plain);
+  if (first.found) {
+    setDeveloperDir(null);
+    return first;
   }
-  const r = await runner('git', ['--version'], { timeoutMs: 10000 });
+  // An unaccepted Xcode licence (or a broken developer folder) does not stop the Git of the Command Line Tools.
+  if (first.cause !== 'missing' && !env.DEVELOPER_DIR && exists(`${COMMAND_LINE_TOOLS}/usr/bin/git`)) {
+    const other = await checkUnixGit(runner, { ...plain, DEVELOPER_DIR: COMMAND_LINE_TOOLS });
+    if (other.found) {
+      setDeveloperDir(COMMAND_LINE_TOOLS);
+      return other;
+    }
+  }
+  setDeveloperDir(null);
+  return first;
+}
+
+async function checkUnixGit(runner: Runner, env?: NodeJS.ProcessEnv): Promise<GitStatus> {
+  const r = await runner('git', ['--version'], { timeoutMs: 10000, ...(env ? { env } : {}) });
   if (r.code !== 0 || r.error) return gitFailure(r);
   return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
 }

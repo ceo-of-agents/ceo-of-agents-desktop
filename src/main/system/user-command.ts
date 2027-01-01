@@ -63,7 +63,7 @@ export function shellFor(
   const env = o.env ?? process.env;
   if ((o.platform ?? process.platform) !== 'win32') return { file: userShell(env), args: ['-c', command] };
   const isFile = o.isFile ?? ((p: string) => fs.existsSync(p));
-  for (const root of [env.ProgramFiles, env['ProgramFiles(x86)']]) {
+  for (const root of [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined]) {
     const bash = root ? path.win32.join(root, 'Git', 'bin', 'bash.exe') : '';
     if (bash && isFile(bash)) return { file: bash, args: ['-c', command] };
   }

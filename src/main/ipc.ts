@@ -28,6 +28,7 @@ import { SkillsService } from './skills/service';
 import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
 import type { ClaudeUpdater } from './system/claude-updater';
+import { isPrereqFixId, prereqHelpUrl, type PrereqFixer } from './system/prereq-fix';
 import { openTerminal } from './system/terminal';
 import { runCommand, sendMessage, continueAfterFull } from './send';
 import type { UiLanguageStore } from './ui-language';
@@ -80,6 +81,8 @@ export interface IpcDeps {
   pages?: PageHost;
   /** Draws the SVG pictures of results. */
   pictureDrawer?: () => PictureDrawer;
+  /** Installs missing requirements. */
+  prereqFix?: PrereqFixer;
 }
 
 /** Returns what the window's own lifecycle has to stop: the watch on a result. */
@@ -441,6 +444,18 @@ export function registerIpc(d: IpcDeps): AnswerResults {
       void d.orgs.refreshPrereqs(active);
     });
     flow.start(claude);
+  });
+  // Only the fixed ids and targets go further: nothing from the window reaches a command, an address or a path.
+  h('startPrereqFix', (id: unknown) => {
+    if (isPrereqFixId(id)) void d.prereqFix?.start(id);
+  });
+  h('cancelPrereqFix', (id: unknown) => {
+    if (isPrereqFixId(id)) d.prereqFix?.cancel(id);
+  });
+  h('getPrereqFixes', () => d.prereqFix?.states() ?? { claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } });
+  h('openPrereqHelp', (target: unknown) => {
+    const url = prereqHelpUrl(target);
+    if (url) void shell.openExternal(url);
   });
   h('updateClaude', () => d.claudeUpdate.update());
   h('getClaudeUpdate', (force?: boolean) => d.claudeUpdate.check(force === true));
