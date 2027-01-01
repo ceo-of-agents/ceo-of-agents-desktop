@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MAC_REQUIREMENT, POWERSHELL_VERIFY } from '../../src/main/system/claude-install';
 import type { ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
 import { PrereqFixer, type PrereqFixDeps } from '../../src/main/system/prereq-fix';
+import { DownloadFailure, type DownloadFailureCode } from '../../src/main/system/verified-download';
 import { t } from '../../src/shared/strings';
 import type { PrereqFixStates, PrereqStatus } from '../../src/shared/types';
 import { fakeHop, fakeRunner, fakeSpawner, sha256, type Answer, type Spawned } from './fix-fakes';
@@ -163,8 +164,12 @@ describe('installing Claude Code', () => {
   });
 
   const failures: Array<[string, Record<string, Answer>, string, string]> = [
-    ['HTML instead of a version', { [`${BASE}/latest`]: { body: '<!doctype html><p>not here</p>' } }, 'prereqFix.claude.unavailable', 'openDownloadPage'],
-    ['403', { [`${BASE}/latest`]: { status: 403 } }, 'prereqFix.claude.unavailable', 'openDownloadPage'],
+    ['HTML instead of a version', { [`${BASE}/latest`]: { body: '<!doctype html><p>not here</p>' } }, 'prereqFix.claude.unavailable', 'seeCountries'],
+    ['403', { [`${BASE}/latest`]: { status: 403 } }, 'prereqFix.claude.unavailable', 'seeCountries'],
+    ['451', { [`${BASE}/latest`]: { status: 451 } }, 'prereqFix.claude.unavailable', 'seeCountries'],
+    ['404', { [`${BASE}/latest`]: { status: 404 } }, 'prereqFix.claude.unavailable', 'seeCountries'],
+    ['a version answer over the cap', { [`${BASE}/latest`]: { body: 'x'.repeat(64 * 1024 + 1) } }, 'prereqFix.claude.unavailable', 'seeCountries'],
+    ['a manifest that is not JSON', { [`${BASE}/${VERSION}/manifest.json`]: { body: '<!doctype html>' } }, 'prereqFix.claude.unavailable', 'retry'],
     ['a server error', { [`${BASE}/latest`]: { status: 500 } }, 'prereqFix.claude.unavailable', 'retry'],
     ['no connection', { [`${BASE}/latest`]: { error: new Error('getaddrinfo ENOTFOUND') } }, 'prereqFix.offline', 'retry'],
     ['a wrong hash', { [`${BASE}/${VERSION}/darwin-arm64/claude`]: { body: Buffer.from('a fake claude binarY') } }, 'prereqFix.mismatch', 'retry'],
@@ -172,9 +177,9 @@ describe('installing Claude Code', () => {
     ['a long file', { [`${BASE}/${VERSION}/darwin-arm64/claude`]: { body: Buffer.concat([BINARY, BINARY]) } }, 'prereqFix.mismatch', 'retry'],
     ['a redirect to another host', { [`${BASE}/${VERSION}/darwin-arm64/claude`]: { status: 302, location: 'https://example.com/claude' } }, 'prereqFix.mismatch', 'retry'],
     ['a redirect to http', { [`${BASE}/${VERSION}/darwin-arm64/claude`]: { status: 302, location: 'http://downloads.claude.ai/claude' } }, 'prereqFix.mismatch', 'retry'],
-    ['a manifest without this platform', { [`${BASE}/${VERSION}/manifest.json`]: { body: '{"platforms":{}}' } }, 'prereqFix.claude.unavailable', 'openDownloadPage'],
-    ['a manifest over the cap', { [`${BASE}/${VERSION}/manifest.json`]: { body: 'x'.repeat(256 * 1024 + 1) } }, 'prereqFix.claude.unavailable', 'openDownloadPage'],
-    ['a size over the maximum', { [`${BASE}/${VERSION}/manifest.json`]: { body: manifest(2 ** 31) } }, 'prereqFix.claude.unavailable', 'openDownloadPage'],
+    ['a manifest without this platform', { [`${BASE}/${VERSION}/manifest.json`]: { body: '{"platforms":{}}' } }, 'prereqFix.claude.unavailable', 'retry'],
+    ['a manifest over the cap', { [`${BASE}/${VERSION}/manifest.json`]: { body: 'x'.repeat(256 * 1024 + 1) } }, 'prereqFix.claude.unavailable', 'retry'],
+    ['a size over the maximum', { [`${BASE}/${VERSION}/manifest.json`]: { body: manifest(2 ** 31) } }, 'prereqFix.claude.unavailable', 'retry'],
   ];
   it.each(failures)('fails on %s and runs nothing', async (_name, over, key, next) => {
     const w = world({ answers: releases(over) });
@@ -183,6 +188,39 @@ describe('installing Claude Code', () => {
     neverRun(w);
     expect(w.net.asked.every((u) => u.startsWith('https://downloads.claude.ai/'))).toBe(true);
     expect(w.refreshes()).toBeGreaterThanOrEqual(2);
+  });
+
+  // Every reason a download can give, by code, at each of the three reads: a new code does not compile until it has its row.
+  type Row = [key: string, next: string];
+  const all = (key: string, next = 'retry'): [Row, Row, Row] => [[key, next], [key, next], [key, next]];
+  const away = 'prereqFix.claude.unavailable';
+  const codes: Record<DownloadFailureCode, [version: Row, manifest: Row, binary: Row]> = {
+    offline: all('prereqFix.offline'),
+    stall: all('prereqFix.stalled'),
+    diskFull: all('prereqFix.diskFull'),
+    write: all('prereqFix.writeFailed'),
+    mismatch: all('prereqFix.mismatch'),
+    blocked: all('prereqFix.mismatch'),
+    status: all(away),
+    cancelled: all(away),
+    forbidden: all(away, 'seeCountries'),
+    notFound: all(away, 'seeCountries'),
+    tooLarge: [[away, 'seeCountries'], [away, 'retry'], [away, 'retry']],
+  };
+  const reads = [`${BASE}/latest`, `${BASE}/${VERSION}/manifest.json`, `${BASE}/${VERSION}/darwin-arm64/claude`];
+  it.each(Object.entries(codes))('download failure "%s" at each read', async (code, rows) => {
+    for (const [i, [key, next]] of rows.entries()) {
+      const w = world({ answers: releases({ [reads[i]]: { error: new DownloadFailure(code as DownloadFailureCode) } }) });
+      await w.fixer.start('claude');
+      expect(w.state(), reads[i]).toMatchObject({ phase: 'failed', error: t(key), next });
+      neverRun(w);
+    }
+  });
+
+  it('only explains on a computer it cannot be installed on', async () => {
+    const w = world({ deps: { platform: 'linux' } });
+    await w.fixer.start('claude');
+    expect(w.state()).toEqual({ phase: 'failed', canCancel: false, error: t('prereqFix.unsupportedComputer') });
   });
 
   it('says when the disk is full', async () => {
@@ -220,7 +258,7 @@ describe('installing Claude Code', () => {
   ] as const)('%s: a file with the wrong signer is deleted and never run (%j)', async (platform, verify) => {
     const w = world({ verify, deps: { platform } });
     await w.fixer.start('claude');
-    expect(w.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.claude.publisher'), next: 'openDownloadPage' });
+    expect(w.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.claude.publisher'), next: 'retry' });
     neverRun(w);
   });
 

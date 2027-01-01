@@ -8,7 +8,7 @@ import { t } from '../../shared/strings';
 import { NATIVE_RELEASES_URL } from './claude-latest';
 import { downloadFailed, FixFailure, type FixContext } from './fix-context';
 import { compareVersions, inRange } from './version';
-import { downloadToFile, readSmall } from './verified-download';
+import { downloadToFile, readSmall, type DownloadFailureCode } from './verified-download';
 
 export const CLAUDE_HOSTS = ['downloads.claude.ai'] as const;
 /** Anthropic's Apple team and the binary's identifier. */
@@ -25,21 +25,25 @@ const MANIFEST_MAX_BYTES = 256 * 1024;
 const BINARY_MAX_BYTES = 1536 * 1024 * 1024;
 const OUTPUT_DETAIL_MAX = 500;
 
-const unavailable = (detail: string): FixFailure => new FixFailure(t('prereqFix.claude.unavailable'), 'openDownloadPage', detail);
+/** The answers of a service that is not offered here: the person can also see where Claude is available. */
+const NOT_SERVED: readonly DownloadFailureCode[] = ['forbidden', 'notFound'];
 
-async function fetched<T>(read: () => Promise<T>): Promise<T> {
+const unavailable = (next: 'retry' | 'seeCountries', detail: string): FixFailure => new FixFailure(t('prereqFix.claude.unavailable'), next, detail);
+
+async function fetched<T>(read: () => Promise<T>, notServed = NOT_SERVED): Promise<T> {
   try {
     return await read();
   } catch (e) {
-    throw downloadFailed(e, (d) => (d.code === 'status' ? new FixFailure(t('prereqFix.claude.unavailable'), 'retry', d.message) : unavailable(d.message)));
+    throw downloadFailed(e, (d) => unavailable(notServed.includes(d.code) ? 'seeCountries' : 'retry', d.message));
   }
 }
 
 const small = (x: FixContext, url: string, maxBytes: number): Promise<string> => readSmall(url, { hosts: CLAUDE_HOSTS, signal: x.signal, hop: x.hop, stallMs: x.stallMs, maxBytes });
 
 async function version(x: FixContext, channel: 'latest' | 'stable'): Promise<string> {
-  const body = (await fetched(() => small(x, `${NATIVE_RELEASES_URL}/${channel}`, VERSION_MAX_BYTES))).trim();
-  if (!VERSION.test(body)) throw unavailable('the answer was not a version');
+  // An answer too long to be a version is not a version either.
+  const body = (await fetched(() => small(x, `${NATIVE_RELEASES_URL}/${channel}`, VERSION_MAX_BYTES), [...NOT_SERVED, 'tooLarge'])).trim();
+  if (!VERSION.test(body)) throw unavailable('seeCountries', 'the answer was not a version');
   return body;
 }
 
@@ -61,11 +65,11 @@ async function manifestEntry(x: FixContext, v: string, platform: string): Promis
   try {
     entry = (JSON.parse(body) as { platforms?: Record<string, { checksum?: unknown; size?: unknown }> } | null)?.platforms?.[platform];
   } catch {
-    throw unavailable('the manifest could not be read');
+    throw unavailable('retry', 'the manifest could not be read');
   }
   const { checksum, size } = entry ?? {};
   if (typeof checksum !== 'string' || !/^[0-9a-f]{64}$/.test(checksum) || typeof size !== 'number' || !Number.isInteger(size) || size <= 0 || size > BINARY_MAX_BYTES) {
-    throw unavailable(`the manifest has no valid entry for ${platform}`);
+    throw unavailable('retry', `the manifest has no valid entry for ${platform}`);
   }
   return { checksum, size };
 }
@@ -87,7 +91,7 @@ async function signedByPublisher(x: FixContext, file: string): Promise<string | 
 }
 
 export async function installClaude(x: FixContext): Promise<void> {
-  if (x.platform !== 'darwin' && x.platform !== 'win32') throw new FixFailure(t('prereqFix.unsupportedComputer'), 'openDownloadPage');
+  if (x.platform !== 'darwin' && x.platform !== 'win32') throw new FixFailure(t('prereqFix.unsupportedComputer'));
   const before = await x.refresh();
   x.ensureAlive();
   if (before.claude.found && before.claude.supported) return;
@@ -126,7 +130,7 @@ export async function installClaude(x: FixContext): Promise<void> {
   const problem = await signedByPublisher(x, file);
   if (problem !== null) {
     await fs.promises.rm(file, { force: true }).catch(() => undefined);
-    throw new FixFailure(t('prereqFix.claude.publisher'), 'openDownloadPage', problem);
+    throw new FixFailure(t('prereqFix.claude.publisher'), 'retry', problem);
   }
   x.ensureAlive();
 

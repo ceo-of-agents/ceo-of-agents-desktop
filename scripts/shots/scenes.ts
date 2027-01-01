@@ -3471,7 +3471,7 @@ export function buildScenes(): Scene[] {
     storage: { [`coa.prereqPassed.${ORG}`]: '1' },
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
-  const failedFix: PrereqFixState = { phase: 'failed', canCancel: false, error: t('prereqFix.claude.unavailable'), detail: 'getaddrinfo ENOTFOUND downloads.claude.ai', next: 'openDownloadPage' };
+  const failedFix: PrereqFixState = { phase: 'failed', canCancel: false, error: t('prereqFix.claude.unavailable'), detail: 'status 403', next: 'seeCountries' };
   scenes.push(
     getReady('install-empty-mac', nothing),
     getReady('install-downloading', nothing, { claude: { phase: 'downloading', received: 120 * MB, total: 324 * MB, canCancel: true } }),

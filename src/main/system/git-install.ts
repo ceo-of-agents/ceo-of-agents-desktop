@@ -78,7 +78,7 @@ async function installOnWindows(x: FixContext): Promise<void> {
 }
 
 export async function installGit(x: FixContext): Promise<void> {
-  if (x.platform !== 'darwin' && x.platform !== 'win32') throw new FixFailure(t('prereqFix.unsupportedComputer'), 'openDownloadPage');
+  if (x.platform !== 'darwin' && x.platform !== 'win32') throw new FixFailure(t('prereqFix.unsupportedComputer'));
   const now = await x.git();
   x.ensureAlive();
   if (now.found) return;

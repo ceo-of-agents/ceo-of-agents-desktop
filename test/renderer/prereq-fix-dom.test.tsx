@@ -4,12 +4,14 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prereqHelpUrl } from '../../src/main/system/prereq-fix';
 import { App } from '../../src/renderer/App';
 import { CreateOrgView } from '../../src/renderer/CreateOrgView';
 import { PrereqBanner } from '../../src/renderer/PrereqBanner';
 import { Prereqs } from '../../src/renderer/Prereqs';
 import { requirementRows } from '../../src/renderer/requirements-logic';
 import { t } from '../../src/shared/strings';
+import en from '../../src/shared/strings/en.json';
 import type { PrereqFixState, PrereqFixStates, PrereqStatus, SignInState } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -167,9 +169,15 @@ describe('installing from the screen and the banner', () => {
       expect(calls.openPrereqHelp).toHaveBeenLastCalledWith('gitDownloadPage');
       expect(button(t('prereqFix.tryAgain'))).toBeTruthy();
 
-      await render(place(broke, fixes({ claude: failed('openDownloadPage') })));
-      await click(t('prereqFix.openDownloadPage'));
-      expect(calls.openPrereqHelp).toHaveBeenLastCalledWith('claudeDownloadPage');
+      await render(place({ ...broke, git: good.git }, fixes({ claude: failed('seeCountries') })));
+      const alert = host.textContent ?? '';
+      expect(alert.indexOf(t('prereqFix.tryAgain'))).toBeLessThan(alert.indexOf(t('prereqFix.seeCountries')));
+      expect(button(t('prereqFix.openDownloadPage'))).toBeUndefined();
+      await click(t('prereqFix.tryAgain'));
+      expect(calls.startPrereqFix).toHaveBeenLastCalledWith('claude');
+      await click(t('prereqFix.seeCountries'));
+      expect(calls.openPrereqHelp).toHaveBeenLastCalledWith('claudeCountries');
+      expect(host.innerHTML).not.toContain('code.claude.com');
 
       await render(place(broke, fixes({ git: failed('openSoftwareUpdate') })));
       await click(t('prereqFix.openSoftwareUpdate'));
@@ -189,6 +197,19 @@ describe('installing from the screen and the banner', () => {
       expect(host.textContent).not.toContain('It did not work.');
     });
   }
+
+  it('no target and no text of the two screens leads to the technical guide', async () => {
+    const targets = ['claudeCountries', 'gitDownloadPage', 'softwareUpdate'].map((x) => prereqHelpUrl(x, 'darwin'));
+    const texts = Object.entries(en as Record<string, string>).filter(([key]) => /^(prereq|prereqFix|req|signin)\./.test(key));
+    expect(texts.length).toBeGreaterThan(20);
+    for (const said of [...targets, ...texts.map(([, v]) => v)]) expect(said).not.toContain('code.claude.com');
+    for (const prereq of Object.values(broken)) {
+      for (const place of [screen, banner]) {
+        await render(place(prereq));
+        expect(host.innerHTML).not.toContain('code.claude.com');
+      }
+    }
+  });
 
   it('two failures show both in the banner', async () => {
     await render(banner({ ...good, claude: noClaude, git: noGit }, fixes({ claude: failed('retry'), git: failed('retry') })));

@@ -739,8 +739,11 @@ export type PrereqFixId = 'claude' | 'git';
  */
 export type PrereqFixPhase = 'idle' | 'downloading' | 'checking' | 'installing' | 'waiting' | 'failed';
 
-/** What the person can do after a failure. `openDownloadPage` and `openSoftwareUpdate` go through `openPrereqHelp`. */
-export type PrereqFixNext = 'retry' | 'openDownloadPage' | 'openSoftwareUpdate' | 'updateApp';
+/**
+ * What the person can do after a failure. `openDownloadPage` (the Git for Windows installer, Windows only), `seeCountries`
+ * (Claude Code: try again, or see where Claude is available) and `openSoftwareUpdate` go through `openPrereqHelp`.
+ */
+export type PrereqFixNext = 'retry' | 'seeCountries' | 'openDownloadPage' | 'openSoftwareUpdate' | 'updateApp';
 
 export interface PrereqFixState {
   phase: PrereqFixPhase;
@@ -758,7 +761,7 @@ export interface PrereqFixState {
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;
 
 /** The fixed pages and settings window of `openPrereqHelp`; `softwareUpdate` is macOS only. */
-export type PrereqHelpTarget = 'claudeDownloadPage' | 'gitDownloadPage' | 'softwareUpdate';
+export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate';
 
 /** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
 export type ClaudeUpdateState = 'unknown' | 'upToDate' | 'available' | 'updating' | 'failed' | 'unsupported' | 'limited' | 'disabled' | 'checkFailed';

@@ -7,6 +7,7 @@ import { GIT_FOR_WINDOWS } from '../../src/main/system/git-pin';
 import { PrereqFixer, prereqHelpUrl, type PrereqFixDeps } from '../../src/main/system/prereq-fix';
 import { t } from '../../src/shared/strings';
 import type { GitStatus, PrereqFixStates } from '../../src/shared/types';
+import { DownloadFailure, type DownloadFailureCode } from '../../src/main/system/verified-download';
 import { fakeHop, fakeRunner, fakeSpawner, sha256, type Answer, type Spawned } from './fix-fakes';
 import { fail, ok } from './helpers';
 
@@ -196,6 +197,26 @@ describe('installing Git on Windows', () => {
     expect(fs.readdirSync(tmp)).toEqual([]);
   });
 
+  // Every reason a download can give, by code: a new code does not compile until it has its row.
+  const codes: Record<DownloadFailureCode, [string, string]> = {
+    offline: ['prereqFix.offline', 'retry'],
+    stall: ['prereqFix.stalled', 'retry'],
+    diskFull: ['prereqFix.diskFull', 'retry'],
+    write: ['prereqFix.writeFailed', 'retry'],
+    mismatch: ['prereqFix.mismatch', 'retry'],
+    blocked: ['prereqFix.mismatch', 'retry'],
+    status: ['prereqFix.git.download', 'retry'],
+    forbidden: ['prereqFix.git.download', 'openDownloadPage'],
+    notFound: ['prereqFix.git.download', 'openDownloadPage'],
+    tooLarge: ['prereqFix.git.download', 'openDownloadPage'],
+    cancelled: ['prereqFix.git.download', 'openDownloadPage'],
+  };
+  it.each(Object.entries(codes))('download failure "%s"', async (code, [key, next]) => {
+    const w = world({ platform: 'win32', answers: answers({ [URL_X64]: { error: new DownloadFailure(code as DownloadFailureCode) } }) });
+    await w.fixer.start('git');
+    expect(w.state()).toMatchObject({ phase: 'failed', error: t(key), next });
+  });
+
   it('a refused permission window fails with the exit code', async () => {
     const w = world({ platform: 'win32', exit: 1 });
     await w.fixer.start('git');
@@ -232,6 +253,14 @@ describe('installing Git on Windows', () => {
   });
 });
 
+describe('a computer Git cannot be installed on', () => {
+  it('only explains: no download page outside Windows', async () => {
+    const w = world({ platform: 'linux' });
+    await w.fixer.start('git');
+    expect(w.state()).toEqual({ phase: 'failed', canCancel: false, error: t('prereqFix.unsupportedComputer') });
+  });
+});
+
 describe('the pinned Git', () => {
   it('is the release the numbers were read from', () => {
     expect(GIT_FOR_WINDOWS.version).toBe('2.56.1.windows.2');
@@ -243,7 +272,9 @@ describe('the pinned Git', () => {
 
 describe('prereqHelpUrl', () => {
   it('knows the fixed targets only, Software Update on macOS only', () => {
-    expect(prereqHelpUrl('claudeDownloadPage', 'win32')).toBe('https://code.claude.com/docs/en/setup');
+    expect(prereqHelpUrl('claudeCountries', 'win32')).toBe('https://www.anthropic.com/supported-countries');
+    expect(prereqHelpUrl('claudeCountries', 'darwin')).toBe('https://www.anthropic.com/supported-countries');
+    expect(prereqHelpUrl('claudeDownloadPage', 'win32')).toBeNull();
     expect(prereqHelpUrl('gitDownloadPage', 'win32')).toBe('https://git-scm.com/download/win');
     expect(prereqHelpUrl('softwareUpdate', 'darwin')).toBe('x-apple.systempreferences:com.apple.Software-Update-Settings.extension');
     for (const target of ['softwareUpdate', 'https://example.com', 'toString', '__proto__', 7, null]) expect(prereqHelpUrl(target, 'win32')).toBeNull();

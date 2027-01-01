@@ -34,7 +34,6 @@ export interface FixView {
   actions: FixAction[];
 }
 
-const HELP: Record<PrereqFixId, PrereqHelpTarget> = { claude: 'claudeDownloadPage', git: 'gitDownloadPage' };
 const STATE_WORD = { checking: 'prereq.status.checking', downloading: 'prereq.status.downloading', installing: 'prereq.status.installing', waiting: 'prereq.status.waitingForYou' } as const;
 const MB = 1024 * 1024;
 const megabytes = (bytes: number): string => formatNumber(Math.round(bytes / MB));
@@ -60,17 +59,19 @@ export function prereqFixView(i: {
 
   if (state.phase === 'failed') {
     const again = (ghost: boolean): FixAction => ({ id: `retry-${id}`, label: t('prereqFix.tryAgain'), ghost, onClick: start });
-    const help = (target: PrereqHelpTarget, label: string): FixAction => ({ id: `next-${id}`, label, onClick: () => void api().openPrereqHelp(target) });
+    const help = (target: PrereqHelpTarget, label: string, ghost = false): FixAction => ({ id: `next-${id}`, label, ghost, onClick: () => void api().openPrereqHelp(target) });
     const actions: FixAction[] =
       state.next === 'retry'
         ? [again(false)]
-        : state.next === 'openDownloadPage'
-          ? [help(HELP[id], t('prereqFix.openDownloadPage')), again(true)]
-          : state.next === 'openSoftwareUpdate'
-            ? [help('softwareUpdate', t('prereqFix.openSoftwareUpdate')), again(true)]
-            : state.next === 'updateApp'
-              ? [downloadAppAction(`next-${id}`)]
-              : [];
+        : state.next === 'seeCountries'
+          ? [again(false), help('claudeCountries', t('prereqFix.seeCountries'), true)]
+          : state.next === 'openDownloadPage'
+            ? [help('gitDownloadPage', t('prereqFix.openDownloadPage')), again(true)]
+            : state.next === 'openSoftwareUpdate'
+              ? [help('softwareUpdate', t('prereqFix.openSoftwareUpdate')), again(true)]
+              : state.next === 'updateApp'
+                ? [downloadAppAction(`next-${id}`)]
+                : [];
     return { ...none, failure: { error: state.error ?? t('prereqFix.unexpected'), detail: state.detail ?? null }, actions };
   }
 

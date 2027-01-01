@@ -19,7 +19,8 @@ export const PREREQ_FIX_IDS: readonly PrereqFixId[] = ['claude', 'git'];
 export const isPrereqFixId = (v: unknown): v is PrereqFixId => PREREQ_FIX_IDS.includes(v as PrereqFixId);
 
 const HELP_URLS: Record<PrereqHelpTarget, string> = {
-  claudeDownloadPage: 'https://code.claude.com/docs/en/setup',
+  // The address Claude Code's own installer gives when the country is not served.
+  claudeCountries: 'https://www.anthropic.com/supported-countries',
   gitDownloadPage: 'https://git-scm.com/download/win',
   softwareUpdate: 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension',
 };

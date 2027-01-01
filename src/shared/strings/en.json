@@ -3291,6 +3291,7 @@
   "prereqFix.stopWaiting": "Stop waiting",
   "prereqFix.openDownloadPage": "Open the download page",
   "prereqFix.openSoftwareUpdate": "Open Software Update",
+  "prereqFix.seeCountries": "See where Claude is available",
   "prereqFix.claude.downloading": "Downloading Claude Code: {received} of {total} MB",
   "prereqFix.claude.downloadingShort": "Downloading Claude Code",
   "prereqFix.claude.checking": "Checking Claude Code…",
