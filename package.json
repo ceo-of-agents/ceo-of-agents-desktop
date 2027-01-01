@@ -10,6 +10,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "package:mac": "node scripts/package-mac.mjs",
+    "verify:mac": "node scripts/verify-mac-release.mjs",
     "package:win": "node scripts/package-win.mjs",
     "fetch-plugin": "node scripts/fetch-plugin.mjs",
     "fetch-python": "node scripts/fetch-python.mjs",

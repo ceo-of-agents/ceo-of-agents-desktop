@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- V8 compiles JavaScript and WebAssembly at run time (JIT). -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- macOS holds the app responsible for the commands its chats start (osascript), and refuses their Apple events
+       without this under the hardened runtime. -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+</dict>
+</plist>

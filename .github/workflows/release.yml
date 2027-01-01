@@ -1,5 +1,9 @@
 # Release (internal use): builds the ad-hoc signed macOS app (.dmg, `npm run package:mac`) and the unsigned Windows
 # installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
+# This workflow does not sign the Mac app (no certificate and no secrets here), and with a tag it publishes only a .dmg
+# that passes `npm run verify:mac` (Developer ID signed, notarized, stapled). The ad-hoc .dmg built here does not, so a
+# tag run stops at that check and publishes nothing: releases are cut by hand on a Mac with the certificate
+# (CLAUDE.md, "Cutting a release").
 # Each installer is attached three times: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe), with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links, and with a second fixed name used only by the website (ceo-of-agents-mac-arm64-site.dmg, ceo-of-agents-site-Setup.exe).
 # The Release is published only when both builds pass: the Mac and the Windows app always go out together.
 # The Mac build also starts the app from the .dmg it publishes (smoke-packaged.mjs), after the .dmg is stored as an artifact.
@@ -100,6 +104,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: mv "out/CEO of Agents-$VERSION.dmg" "out/CEO-of-Agents-$VERSION.dmg"
+      # A run that would publish stops here unless the .dmg is Developer ID signed, notarized and stapled.
+      - name: Refuse a Mac app that is not signed and notarized
+        if: steps.tag.outputs.tag != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: npm run verify:mac -- "out/CEO-of-Agents-$VERSION.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: CEO-of-Agents-${{ steps.version.outputs.version }}-dmg
