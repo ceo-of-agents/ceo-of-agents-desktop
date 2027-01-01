@@ -1,10 +1,10 @@
 // Smoke test of the Python shipped in the installed Windows app: node scripts/ci/smoke-python-win.mjs <app exe>
 // Makes the environment of a PC without Python (no Python on PATH, a fake Store shortcut first), starts the app in it, and
 // with exactly the PATH the app gives its children creates an org with the bundled plugin, saves it, runs its hooks and
-// check scripts through Git Bash. Prints one PASS line per proof and exits 1 at the first failure. The lines "CRLF:" and
-// "CLAUDE HOOKS:" only report. Never signs in to Claude; no secrets.
+// check scripts through Git Bash. Prints one PASS line per proof and exits 1 at the first failure. The lines "CRLF:",
+// "NODE CPSYNC:" and "CLAUDE HOOKS:" only report. Never signs in to Claude; no secrets.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -240,16 +240,30 @@ function reportCrlf(env, org) {
     console.log(`::warning::CRLF: not checked, the clone failed: ${shown(cloned)}`);
     return;
   }
+  const script = join(clone, 'scripts', 'check-boot-set.sh');
+  const crlfLines = existsSync(script) ? readFileSync(script, 'utf8').split('\r\n').length - 1 : 0;
+  if (crlfLines === 0) {
+    console.log('::warning::CRLF: the clone has LF, nothing proved');
+    return;
+  }
+  const version = String(run(BASH, ['--version'], { env }).stdout).split('\n')[0].trim();
+  const proof = `${crlfLines} CRLF lines in check-boot-set.sh, ${version}`;
   const r = bash('sh "$CRLF_PLUGIN/scripts/check-boot-set.sh"', { env: { ...env, CRLF_PLUGIN: clone.replaceAll('\\', '/') }, cwd: org });
-  if (r.status === 0 && r.stdout.trim().endsWith('verdict: ok')) console.log('CRLF: works');
-  else console.log(`::warning::CRLF: fails (exit ${r.status}): ${(r.stderr || r.stdout).split('\n').slice(0, 3).join(' | ')}`);
+  if (r.status === 0 && r.stdout.trim().endsWith('verdict: ok')) console.log(`CRLF: works (${proof})`);
+  else console.log(`::warning::CRLF: fails (exit ${r.status}; ${proof}): ${(r.stderr || r.stdout).split('\n').slice(0, 3).join(' | ')}`);
 }
 
 /** h, report only: does Claude Code itself run an org's hook with this Python? Not signed in, so no model is called. */
 function reportClaudeHooks(env, org) {
   try {
+    const native = run(process.execPath, ['-e', "require('node:fs').cpSync(process.env.ORG_FROM, process.env.ORG_TO, { recursive: true })"], {
+      env: { ...env, ORG_FROM: org, ORG_TO: join(tmp, 'Org cpsync') },
+    });
+    console.log(native.status === 0 ? 'NODE CPSYNC: ok' : `NODE CPSYNC: dies on a non-ASCII path (exit ${native.status}/${native.signal})`);
     const copy = join(tmp, 'Org hooks');
-    cpSync(org, copy, { recursive: true });
+    // Copied by Git Bash: Node's native cpSync is suspected to crash the process on a non-ASCII path.
+    const copied = bash('cp -R "$ORG_FROM" "$ORG_TO"', { env: { ...env, ORG_FROM: org.replaceAll('\\', '/'), ORG_TO: copy.replaceAll('\\', '/') } });
+    check(copied.status === 0, 'the org was copied', shown(copied));
     const file = join(copy, '.claude', 'settings.json');
     const settings = JSON.parse(readFileSync(file, 'utf8'));
     for (const entry of settings.hooks?.SessionStart ?? []) entry.matcher = '';
@@ -266,7 +280,8 @@ function reportClaudeHooks(env, org) {
     const hit = lines.find((l) => l.includes('hook') && l.includes('Re-read from disk after compaction'));
     if (hit) {
       const event = JSON.parse(hit);
-      console.log(`CLAUDE HOOKS: ran: ${String(event.stdout ?? event.output ?? hit).slice(0, 200)}`);
+      const result = ['exit_code', 'outcome'].filter((k) => event[k] !== undefined).map((k) => `${k} ${event[k]}`);
+      console.log(`CLAUDE HOOKS: ran${result.length ? ` (${result.join(', ')})` : ''}: ${String(event.stdout ?? event.output ?? hit).slice(0, 200)}`);
     } else {
       console.log(`CLAUDE HOOKS: not shown (exit ${r.status}${r.error ? `, ${r.error.message}` : ''})\n${[...lines, ...String(r.stderr).split('\n')].slice(0, 12).join('\n').slice(0, 3000)}`);
     }

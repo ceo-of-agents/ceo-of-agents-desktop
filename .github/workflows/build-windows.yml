@@ -162,7 +162,9 @@ jobs:
       - name: Smoke-test the shipped Python on a PC without Python
         if: hashFiles('scripts/ci/smoke-python-win.mjs') != ''
         shell: pwsh
-        run: node scripts/ci/smoke-python-win.mjs (Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents\CEO of Agents.exe')
+        run: |
+          node scripts/ci/smoke-python-win.mjs (Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents\CEO of Agents.exe')
+          if ($LASTEXITCODE -ne 0) { throw "smoke-python-win.mjs exited with $LASTEXITCODE" }
       - name: Update and uninstall with Python in use
         if: hashFiles('scripts/ci/smoke-python-win.mjs') != ''
         shell: pwsh
@@ -184,16 +186,31 @@ jobs:
           if (-not (Test-Path (Join-Path $scripts '__pycache__'))) { throw 'Expected a __pycache__ from the smoke test' }
           Start-Sleep -Seconds 2
           if ($running.HasExited -or $decoy.HasExited) { throw 'A sleeping Python ended before the update' }
-          $update = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
-          $null = $update.Handle # keeps the exit code readable
-          if (-not $update.WaitForExit(120000)) { $update.Kill(); throw 'The silent update did not end within 2 minutes' }
-          if ($update.ExitCode -ne 0) { throw "The silent update exited with $($update.ExitCode)" }
+          function Invoke-SilentUpdate {
+            $update = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
+            $null = $update.Handle # keeps the exit code readable
+            if (-not $update.WaitForExit(120000)) { $update.Kill(); throw 'The silent update did not end within 2 minutes' }
+            if ($update.ExitCode -ne 0) { throw "The silent update exited with $($update.ExitCode)" }
+          }
+          Invoke-SilentUpdate
           if (-not $running.WaitForExit(5000)) { throw 'The shipped python3 is still running after the update' }
           if ($decoy.HasExited) { throw "The person's own Python was stopped by the update" }
           if (Test-Path $stale) { throw "The stale file is still there: $stale" }
           if (Test-Path (Join-Path $scripts '__pycache__')) { throw 'The update left a __pycache__ beside the plugin scripts' }
           $answer = & $shipped -c "print('ok')"
           if ($LASTEXITCODE -ne 0 -or $answer -ne 'ok') { throw "python3 does not work after the update ($LASTEXITCODE)" }
+          # A second update with a file that nobody can delete or rename while it is open.
+          $locked = [System.IO.File]::Open((Join-Path $dir 'resources\python\LICENSE.txt'), 'Open', 'Read', 'Read')
+          try {
+            Invoke-SilentUpdate
+          } finally {
+            $locked.Close()
+          }
+          foreach ($python in $shipped, (Join-Path $dir 'resources\python\as-python\python.exe')) {
+            $answer = & $python -c "print('ok')"
+            if ($LASTEXITCODE -ne 0 -or $answer -ne 'ok') { throw "$python does not work after the update with a locked file ($LASTEXITCODE)" }
+          }
+          Write-Host 'PASS update with a locked file'
           Write-Host 'PASS update with Python in use'
           # Left running for the uninstall below, with a cache it does not know file by file.
           & $shipped -c "import sys; sys.path.insert(0, sys.argv[1]); import permission_rules" $scripts
