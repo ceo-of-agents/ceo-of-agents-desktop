@@ -90,4 +90,19 @@ describe('checkPoliciesPath', () => {
     expect(checkPoliciesPath(dir, `${dir}-policies`)).toBeNull();
     expect(checkPoliciesPath(dir, path.join(dir, '..b'))).toBe('inside');
   });
+
+  it('accepts a folder holding only a .git of its own, not a linked one', () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-policies-'));
+    try {
+      const repo = path.join(other, 'repo');
+      fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+      expect(checkPoliciesPath(dir, repo)).toBeNull();
+      const linked = path.join(other, 'linked');
+      fs.mkdirSync(linked);
+      fs.symlinkSync(path.join(repo, '.git'), path.join(linked, '.git'), 'junction');
+      expect(checkPoliciesPath(dir, linked)).toBe('notEmpty');
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+  });
 });

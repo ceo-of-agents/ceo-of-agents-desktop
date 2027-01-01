@@ -69,7 +69,7 @@ export function checkSetupFolder(dir: string): FolderCheck {
   return { ok: blocking.length === 0, entries: blocking, ...(symlink ? { symlink: true } : {}) };
 }
 
-/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty when it exists. */
+/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty (a `.git` aside) when it exists. */
 export type PoliciesPathProblem = 'inside' | 'notEmpty';
 
 /** The real path of the nearest folder that exists, with the missing rest appended (so a not yet created path compares like the real one). */
@@ -88,15 +88,19 @@ function resolveLoose(p: string): string {
   }
 }
 
-export function checkPoliciesPath(folder: string, policiesPath: string): PoliciesPathProblem | null {
+export function expandHome(p: string): string {
   const home = os.homedir();
-  const expanded = policiesPath === '~' ? home : policiesPath.startsWith('~/') ? path.join(home, policiesPath.slice(2)) : policiesPath;
-  const target = resolveLoose(expanded);
+  return p === '~' ? home : p.startsWith('~/') ? path.join(home, p.slice(2)) : p;
+}
+
+export function checkPoliciesPath(folder: string, policiesPath: string): PoliciesPathProblem | null {
+  const target = resolveLoose(expandHome(policiesPath));
   const rel = path.relative(resolveLoose(folder), target);
   if (rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))) return 'inside';
   try {
     const st = fs.statSync(target);
-    if (!st.isDirectory() || fs.readdirSync(target).length > 0) return 'notEmpty';
+    // A lone `.git` is what an earlier try leaves: the plugin accepts it too.
+    if (!st.isDirectory() || fs.readdirSync(target).some((n) => n !== '.git' || isLink(path.join(target, n)))) return 'notEmpty';
   } catch {
     // does not exist yet: fine
   }
