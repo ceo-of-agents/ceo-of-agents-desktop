@@ -201,7 +201,7 @@ describe('SignInFlow in a window (macOS)', () => {
     const [folder] = folders();
     expect(folder).toMatch(/^coa-signin-\d+-\w{6}$/);
     expect(opened[0].args).toEqual(['-a', 'Terminal', path.join(tmp, folder, 'sign-in.command')]);
-    expect(opened[0].mode).toBe(0o700);
+    if (process.platform !== 'win32') expect(opened[0].mode).toBe(0o700); // Windows has no POSIX modes
     expect(opened[0].script).toBe(signInScript(HARD_PATH, {}));
     expect(spawned).toHaveLength(1);
     flow.cancel();
