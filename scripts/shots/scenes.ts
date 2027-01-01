@@ -11,7 +11,7 @@ import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, Schedul
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type { PageOpened,
-  AboutInfo, AppEvent, ClaudeUpdateStatus, PrereqFixState, PrereqFixStates, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ClaudeUpdateStatus, PrereqFixState, PrereqFixStates, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, SignInState, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
   ResultContent, ResultView,
@@ -2097,7 +2097,7 @@ export function buildScenes(): Scene[] {
           checkedAt: ago(MIN),
         },
       }),
-      events: [{ type: 'sign-in', state: { running: true, url: 'https://claude.ai/oauth/authorize?client=cli&state=ab12cd34', error: null } }],
+      events: [{ type: 'sign-in', state: { running: true, error: null } }],
       steps: [{ waitFor: sel.prereqs }, { wait: 500 }],
     });
     scenes.push({
@@ -3480,6 +3480,31 @@ export function buildScenes(): Scene[] {
     getReady('install-empty-windows', nothingWindows, {}, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),
     gitBanner('install-banner-git'),
     gitBanner('install-banner-both', { claude: { phase: 'downloading', received: 120 * MB, total: 324 * MB, canCancel: true }, git: { phase: 'failed', canCancel: false, error: t('prereqFix.git.windowClosed'), next: 'retry' } }, { ...gitGone, claude: nothing.claude }),
+  );
+
+  // Signing in: the page in the browser first, then the help for a page that shows a code.
+  const signedOut: PrereqStatus = { ...prereqOk, signedIn: false };
+  const byHand = "env -u CLAUDE_CONFIG_DIR -u CLAUDE_SECURESTORAGE_CONFIG_DIR '/Users/sam/.local/bin/claude' auth login";
+  const byHandWindows = '"C:\\Users\\sam\\.local\\bin\\claude.exe" auth login';
+  const windowsAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+  const signInScene = (name: string, patch: Partial<SignInState> = {}, steps: Step[] = [], banner = false, userAgent?: string): Scene => ({
+    name,
+    userAgent,
+    state: base(cosThread({ entries: banner ? finishedTurn : [] }), { prereq: signedOut }),
+    storage: banner ? { [`coa.prereqPassed.${ORG}`]: '1' } : undefined,
+    events: [{ type: 'sign-in', state: { running: true, error: null, command: userAgent ? byHandWindows : byHand, ...patch } }],
+    steps: [{ waitFor: '.signin-help' }, ...steps, { wait: 800 }],
+  });
+  const codeShown: Step = { click: { selector: '.signin-help button', text: t('prereq.signIn.codeShown') } };
+  scenes.push(
+    signInScene('signin-first'),
+    signInScene('signin-steps-mac', {}, [codeShown]),
+    signInScene('signin-steps-mac-fallback', {}, [codeShown, { click: { selector: '.signin-help summary' } }]),
+    signInScene('signin-steps-windows', {}, [codeShown], false, windowsAgent),
+    signInScene('signin-banner-first', {}, [], true),
+    signInScene('signin-banner-steps', {}, [codeShown], true),
+    signInScene('signin-window-open', { mode: 'terminal' }),
+    signInScene('signin-window-failed', { running: false, mode: undefined, error: t('signin.window.failed') }),
   );
 
   // A long add-on warning (the background install failed): the top bar closed and with Details open, with 2 and 3 usage chips, the Scheduled toggle shown.

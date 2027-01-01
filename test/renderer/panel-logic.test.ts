@@ -270,7 +270,7 @@ describe('prereqMark (5.14)', () => {
     checkedAt: '2026-11-18T10:00:00Z',
     ...over,
   });
-  const idle: SignInState = { running: false, url: null, error: null };
+  const idle: SignInState = { running: false, error: null };
   const noAction: PluginActionState | null = null;
   it('done when the check passes', () => {
     expect(prereqMark('claude', status(), idle, noAction)).toBe('done');

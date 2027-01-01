@@ -81,7 +81,7 @@ describe('strings used in code', () => {
 
 // The labels of buttons, tabs and links that other texts name. A text takes them as a {placeholder}, so it follows the label.
 const NAMED_LABELS = [
-  'prereq.checkAgain', 'prereq.signIn', 'prereq.signIn.again', 'prereq.signIn.openTerminalWindows', 'prereq.plugin.install', 'prereq.plugin.tryAgain', 'prereq.plugin.copyDetails',
+  'prereq.checkAgain', 'prereq.signIn', 'prereq.signIn.again', 'prereq.signIn.openTerminal', 'prereq.signIn.openTerminalWindows', 'prereq.signIn.codeShown', 'prereq.signIn.startWindow', 'prereq.signIn.startWindowWindows', 'prereq.plugin.install', 'prereq.plugin.tryAgain', 'prereq.plugin.copyDetails',
   'plugin.retry', 'plugin.update', 'thread.contextFull.continue', 'skills.connect', 'skills.tab.discover', 'sidebar.skills', 'sidebar.settings', 'createOrg.later',
   'createOrg.advanced', 'permission.always', 'menu.newSession', 'req.claude.install', 'req.claude.installLatest', 'req.claude.installAgain', 'req.git.install', 'req.git.installAgain', 'req.plugin.download', 'prereqFix.openDownloadPage', 'prereqFix.openSoftwareUpdate', 'scheduled.title', 'settings.section.general',
 ] as const;

@@ -725,9 +725,13 @@ export interface PrereqStatus {
 
 export interface SignInState {
   running: boolean;
-  /** The URL Claude Code printed, shown as is. */
-  url: string | null;
   error: string | null;
+  /** The sign-in runs in a Terminal or command window of the system, and the app only watches for its end. */
+  mode?: 'terminal';
+  /** A further try in a row: the help for a page that shows a code is open at once. */
+  again?: boolean;
+  /** The fixed command a person can run by hand, built by the main process. Only shown. Absent when it cannot be written safely. */
+  command?: string;
 }
 
 /** What the app can install when it is missing. */
@@ -1396,6 +1400,10 @@ export interface CoaApi {
   /** `force`: read the plugin list again instead of the cached one (the user pressed a check-again button). */
   checkPrereqs(orgId: OrgId | null, force?: boolean): Promise<PrereqStatus>;
   signIn(): Promise<void>;
+  /** "Try again": ends the sign-in that runs and starts a new one, which opens a new page. */
+  retrySignIn(): Promise<void>;
+  /** Ends the app's own sign-in, then starts one in a new Terminal or command window. Takes nothing: the command is fixed. */
+  startSignInInTerminal(): Promise<void>;
   cancelSignIn(): Promise<void>;
   /** Installs Claude Code or Git. Returns at once: progress and the end arrive as `prereq-fix` events. Does nothing while that fix runs. */
   startPrereqFix(id: PrereqFixId): Promise<void>;

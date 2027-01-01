@@ -24,6 +24,16 @@
 
 /* A check that passed before fails again: one quiet banner over the org's normal view (PrereqBanner.tsx). */
 .prereq-banner { flex: none; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6); }
+/* The sign-in help, in the Get ready row and under the banner. Open under the banner it scrolls, so the chat stays in reach. */
+.prereq-banner:has(> .signin-help) { max-height: 55vh; overflow-y: auto; }
+.prereq-banner:has(> .signin-help) > * { flex: none; }
+.prereq-banner > .signin-help { padding-inline: var(--space-40); }
+.signin-help { display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; gap: var(--sp-3); font: var(--font-small); }
+.signin-help p, .signin-help ol { margin: 0; }
+.signin-help ol { padding-left: var(--sp-6); list-style: decimal; }
+.signin-help li + li { margin-top: var(--sp-2); }
+.signin-help__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.signin-help details, .signin-help .ds-command-box { align-self: stretch; }
 
 /* Claude Code update: spacing around the package's popover body and About row. */
 .claude-manual { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }

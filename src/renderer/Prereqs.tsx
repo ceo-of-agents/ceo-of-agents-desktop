@@ -10,6 +10,7 @@ import { isLinux, isWindows } from './platform';
 import { downloadAppAction, fixRunning, IDLE_FIXES, prereqFixView } from './prereq-fix-view';
 import { PrereqFixProgress } from './PrereqFixProgress';
 import { requirementRows, requirementsLeft, signInKey, type PluginReady, type Requirement } from './requirements-logic';
+import { SignInHelp } from './SignInHelp';
 
 interface Props {
   /** The open org, or null before one exists (the create wizard). */
@@ -135,23 +136,14 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, fixes = IDLE_FIXE
       };
     }
     if (r.id === 'signin') {
-      if (signIn.running) {
-        return {
-          ...base,
-          text: signIn.url ? t('prereq.signIn.link') : t('prereq.signIn.starting'),
-          hints: [t(windows ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint', { open: t('prereq.signIn.openTerminalWindows') })],
-          link: signIn.url ? { label: signIn.url, href: signIn.url } : undefined,
-          actions: [
-            { id: 'terminal', label: t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal'), onClick: () => void api().openTerminal() },
-            { id: 'cancel', label: t('prereq.cancel'), ghost: true, onClick: () => void api().cancelSignIn() },
-          ],
-        };
-      }
+      const help = signIn.running || signIn.error ? <SignInHelp signIn={signIn} /> : undefined;
+      // While it runs, the help holds the words and the buttons, the same ones as in the banner.
+      if (signIn.running) return { ...base, children: help };
       return {
         ...base,
         text: text(r),
         actions: prereq.signedIn === false ? [{ id: 'signin', label: t(signInKey(signIn)), onClick: () => void api().signIn() }] : undefined,
-        children: signIn.error ? <Banner tone="danger">{signIn.error}</Banner> : undefined,
+        children: help,
       };
     }
     if (r.id === 'plugin') {

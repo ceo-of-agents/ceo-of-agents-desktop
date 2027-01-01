@@ -4,7 +4,7 @@ import type { PrereqStatus, SignInState } from '../../src/shared/types';
 import { requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
 
 const table = en as Record<string, string>;
-const idle: SignInState = { running: false, url: null, error: null };
+const idle: SignInState = { running: false, error: null };
 const plugin = { state: 'ok', installed: '1.0.0', latest: '1.0.0', updateAvailable: false, hqFrameworkVersion: null, orgUpdateAvailable: false, belowMinimum: false, minimum: '0.1.0', latestCheckFailed: false, dev: false, source: 'installed' } as unknown as NonNullable<PrereqStatus['plugin']>;
 const good: PrereqStatus = { claude: { found: true, path: '/c', version: '2.1.330', supported: true, range: '>=2.1.326 <2.2.0' }, signedIn: true, git: { found: true, version: '2.45', devToolsMissing: false }, plugin, checkedAt: 'now' };
 const input = (p: Partial<PrereqStatus>, o: Partial<RequirementInput> = {}): RequirementInput => ({ prereq: { ...good, ...p }, signIn: idle, pluginAction: null, rechecking: false, windows: false, ...o });
@@ -56,13 +56,13 @@ describe('requirement rows', () => {
     expect(row.fix).toBeUndefined();
   });
   it('no Windows text says Terminal or SSH', () => {
-    const win = ['req.claude.howInstall', 'req.git.howWindows', 'prereqFix.git.waitingWindows', 'signin.pasteCodeHintWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
+    const win = ['req.claude.howInstall', 'req.git.howWindows', 'prereqFix.git.waitingWindows', 'prereq.signIn.step.windowWindows', 'prereq.signIn.step.pasteWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
     for (const k of win) expect(table[k], k).not.toMatch(/terminal|ssh/i);
   });
   it('sign-in: not signed in is an action; a failed sign-in is a failure', () => {
     expect(byId(input({ signedIn: false })).signin.mark).toBe('action');
     expect(byId(input({ signedIn: false }, { signIn: { ...idle, error: 'timed out' } })).signin.mark).toBe('failed');
-    expect(byId(input({ signedIn: false }, { signIn: { running: true, url: null, error: null } })).signin.mark).toBe('checking');
+    expect(byId(input({ signedIn: false }, { signIn: { running: true, error: null } })).signin.mark).toBe('checking');
   });
   it('plugin of an open org: missing is an action; a failed install is a failure', () => {
     const missing = { plugin: { ...plugin, state: 'missing' as const } };
@@ -226,7 +226,7 @@ describe('git causes', () => {
 
 describe('what an install does with the copy already there', () => {
   const claude = { found: true, version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' };
-  const hints = (c: Record<string, unknown>) => requirementRows({ prereq: { claude: c, signedIn: null, git: { found: true, version: '2', devToolsMissing: false }, plugin: null, checkedAt: '' } as never, signIn: { running: false, url: null, error: null }, pluginAction: null, rechecking: false, windows: false })[0].hintKeys;
+  const hints = (c: Record<string, unknown>) => requirementRows({ prereq: { claude: c, signedIn: null, git: { found: true, version: '2', devToolsMissing: false }, plugin: null, checkedAt: '' } as never, signIn: { running: false, error: null }, pluginAction: null, rechecking: false, windows: false })[0].hintKeys;
   const replaced = ['req.claude.howInstall', 'req.claude.replaceCopy'];
   const kept = ['req.claude.howInstall', 'req.claude.keepCopy'];
 
