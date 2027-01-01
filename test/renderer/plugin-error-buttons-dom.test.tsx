@@ -25,7 +25,7 @@ const prereq = (over: Partial<PrereqStatus> = {}): PrereqStatus => ({
   checkedAt: 'now',
   ...over,
 });
-const idle: SignInState = { running: false, url: null, error: null };
+const idle: SignInState = { running: false, error: null };
 const failed = (error: string): PluginActionState => ({ running: false, action: 'install', error });
 const noop = () => undefined;
 

@@ -233,7 +233,7 @@ describe('Settings, About', () => {
 });
 
 describe('requirements banner', () => {
-  const banner = (prereq: PrereqStatus, onRecheck = () => undefined) => <PrereqBanner orgId="A" prereq={prereq} signIn={{ running: false, url: null, error: null }} pluginAction={null} onRecheck={onRecheck} />;
+  const banner = (prereq: PrereqStatus, onRecheck = () => undefined) => <PrereqBanner orgId="A" prereq={prereq} signIn={{ running: false, error: null }} pluginAction={null} onRecheck={onRecheck} />;
 
   it('offers Update for me for a version that is too old, then checks again', async () => {
     const recheck = vi.fn();

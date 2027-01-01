@@ -18,7 +18,7 @@ import type { PrereqFixState, PrereqFixStates, PrereqStatus, SignInState } from 
 
 const MB = 1024 * 1024;
 const range = '>=2.1.326 <2.2.0';
-const signIn: SignInState = { running: false, url: null, error: null };
+const signIn: SignInState = { running: false, error: null };
 const plugin = { state: 'ok', installed: '1.0.0', latest: '1.0.0', updateAvailable: false, hqFrameworkVersion: null, orgUpdateAvailable: false, belowMinimum: false, minimum: '0.1.0', latestCheckFailed: false, dev: false, source: 'installed' } as unknown as NonNullable<PrereqStatus['plugin']>;
 const good: PrereqStatus = { claude: { found: true, path: '/Users/me/.local/bin/claude', version: '2.1.330', supported: true, range }, signedIn: true, git: { found: true, version: '2.45', devToolsMissing: false }, plugin, checkedAt: 'now' };
 const noClaude: PrereqStatus['claude'] = { found: false, path: null, version: null, supported: false, range };
@@ -88,8 +88,8 @@ const primaries = () => [...host.querySelectorAll('button.ds-button--primary')];
 const words = () => {
   const copy = host.cloneNode(true) as HTMLElement;
   copy.querySelectorAll('details').forEach((d) => d.remove());
-  // The sign-in row is left to its own texts (they are changed elsewhere).
-  copy.querySelectorAll('.ds-ready__row:nth-child(2)').forEach((d) => d.remove());
+  // The one place that names a terminal: the help for a sign-in page that shows a code.
+  copy.querySelectorAll('.signin-help').forEach((d) => d.remove());
   return copy.textContent ?? '';
 };
 

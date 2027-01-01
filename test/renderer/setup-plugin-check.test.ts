@@ -7,7 +7,7 @@ import { readSetupDataWithInstall } from '../../src/renderer/setup-plugin-check'
 const data = { pluginVersion: '1.0.0' } as unknown as SetupData;
 const missing: SetupDataError = { error: 'no add-on', code: 'missing' };
 const good: PrereqStatus = { claude: { found: true, path: '/c', version: '2.1.330', supported: true, range: '>=2.1.326 <2.2.0' }, signedIn: true, git: { found: true, version: '2.45', devToolsMissing: false }, plugin: null, checkedAt: 'now' };
-const addonRow = (pluginReady: PluginReady) => requirementRows({ prereq: good, signIn: { running: false, url: null, error: null }, pluginAction: null, rechecking: false, windows: false, pluginReady }).find((r) => r.id === 'plugin')!;
+const addonRow = (pluginReady: PluginReady) => requirementRows({ prereq: good, signIn: { running: false, error: null }, pluginAction: null, rechecking: false, windows: false, pluginReady }).find((r) => r.id === 'plugin')!;
 
 function setup(reads: Array<SetupData | SetupDataError>, install: SetupPluginInstall | Error) {
   const rest = [...reads];
