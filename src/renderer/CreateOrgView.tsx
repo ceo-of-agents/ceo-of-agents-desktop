@@ -23,7 +23,7 @@ import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } f
 import type { Notify } from './skills/skills-logic';
 import type { SkillsData } from './skills/useSkillsData';
 import { isMac } from './platform';
-import { initialState, isBlocking, reducer, threadKey } from './logic';
+import { blocksNewOrg, initialState, reducer, threadKey } from './logic';
 import { useDismiss, useFocusTrap } from './ui/hooks';
 import { Presence } from './ui/Presence';
 
@@ -150,7 +150,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     wasFixing.current = { claude: fixRunning(fixes.claude), git: fixRunning(fixes.git) };
     if (ended) checkPrereqs();
   }, [fixes, checkPrereqs]);
-  const ready = prereq !== null && data !== null && !isBlocking(prereq) && prereq.signedIn === true;
+  const ready = prereq !== null && data !== null && !blocksNewOrg(prereq) && prereq.signedIn === true;
 
   // ---- events of the run: its thread, permission cards and the folder facts
   useEffect(

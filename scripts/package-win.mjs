@@ -6,7 +6,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeF
 import { delimiter, join, resolve } from 'node:path';
 import { ensurePlugin } from './fetch-plugin.mjs';
 import { ensurePython } from './fetch-python.mjs';
-import { pycacheList, uninstallList } from './windows/file-lists.mjs';
+import { copyNotices } from './notices.mjs';
+import { pycacheList, pythonDefines, uninstallList } from './windows/file-lists.mjs';
 
 if (process.platform !== 'win32') {
   console.error('package-win.mjs runs on Windows only (it edits a .exe and runs NSIS). On macOS use: npm run package:mac');
@@ -61,6 +62,12 @@ cpSync(ensurePlugin(), join(unpacked, 'resources', 'plugin', 'ceo-of-agents'), {
 const pythonDir = join(unpacked, 'resources', 'python');
 cpSync(await ensurePython(process.env.npm_config_arch || process.arch), pythonDir, { recursive: true });
 cpSync('assets/licenses/python-incorporated-software.txt', join(pythonDir, 'LICENSE-incorporated-software.txt'));
+cpSync('assets/licenses/python-additional-software.txt', join(pythonDir, 'LICENSE-additional-software.txt'));
+// The licences of Electron and Chromium come with the copy of dist; the notices and the app's licence go next to them.
+for (const f of ['LICENSE', 'LICENSES.chromium.html']) {
+  if (!existsSync(join(unpacked, f))) throw new Error(`${join(unpacked, f)} is missing: Electron's licence files must ship with the app`);
+}
+copyNotices(unpacked);
 const exe = join(unpacked, `${APP_NAME}.exe`);
 renameSync(join(unpacked, 'electron.exe'), exe);
 
@@ -84,6 +91,8 @@ const uninstList = join(out, 'uninstall-files.nsh');
 writeFileSync(uninstList, uninstallList(unpacked));
 const pycache = join(out, 'pycache-folders.nsh');
 writeFileSync(pycache, pycacheList(unpacked));
+const pythonInclude = join(out, 'python-defines.nsh');
+writeFileSync(pythonInclude, pythonDefines(readFileSync('scripts/windows/stop-shipped-python.ps1', 'utf8')));
 
 console.log('4/5 installer (NSIS, unsigned)');
 const setup = join(out, `CEO-of-Agents-${pkg.version}-Setup.exe`);
@@ -95,6 +104,7 @@ sh(makensis, [
   `/DICON=${ICON}`,
   `/DUNINST_LIST=${uninstList}`,
   `/DPYCACHE_LIST=${pycache}`,
+  `/DPYTHON_DEFINES=${pythonInclude}`,
   resolve('scripts/windows/installer.nsi'),
 ]);
 if (!existsSync(setup)) throw new Error(`makensis did not produce ${setup}`);

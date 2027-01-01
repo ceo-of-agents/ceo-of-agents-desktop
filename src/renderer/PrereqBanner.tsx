@@ -4,7 +4,7 @@ import type { PluginActionState, PrereqFixStates, PrereqStatus, SignInState } fr
 import { api } from './api';
 import { useClaudeUpdateRun } from './claude-update-run';
 import { Details, OpenLinks } from './command-box';
-import { prereqChecks } from './logic';
+import { isBlocking, prereqChecks } from './logic';
 import { isLinux, isWindows } from './platform';
 import { downloadAppAction, fixRunning, IDLE_FIXES, prereqFixView, type FixView } from './prereq-fix-view';
 import { PrereqFixProgress } from './PrereqFixProgress';
@@ -21,6 +21,9 @@ interface Props {
   updateRunning?: boolean;
   onRecheck(): void;
 }
+
+/** "Work is paused" is said only when a check that pauses it fails (a failing Python does not). */
+export const bannerTitleKey = (p: PrereqStatus): string => (isBlocking(p) ? 'prereq.banner.title' : 'prereq.banner.python.title');
 
 /**
  * Shown at the top of an org whose checks passed before and now fail: the org stays in view, sending is paused.
@@ -68,7 +71,8 @@ export function PrereqBanner({ orgId, prereq, signIn, pluginAction, fixes = IDLE
   return (
     <OpenLinks>
       <div className="prereq-banner">
-        <ShellPrereqBanner title={t('prereq.banner.title')} checks={checks} checkAgainLabel={t('prereq.checkAgain')} onCheckAgain={onRecheck} />
+        <ShellPrereqBanner title={t(bannerTitleKey(prereq))} checks={checks} checkAgainLabel={t('prereq.checkAgain')} onCheckAgain={onRecheck} />
+        {failing.has('python') && prereq.python ? <Details detail={prereq.python.detail} /> : null}
         {installs.map(({ id, view }) => (
           <PrereqFixProgress key={id} view={view} heading={t(`prereqFix.${id}.failed`)} withActions />
         ))}

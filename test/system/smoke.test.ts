@@ -63,6 +63,8 @@ describe('the Python part of the report (Windows)', () => {
     const report = JSON.parse(fs.readFileSync(file, 'utf8'));
     expect(report.python).toEqual({ python3: probe, python: { error: 'exit 9009: no' } });
     expect(typeof report.path).toBe('string');
+    expect(report.pythonState).toBeNull();
+    expect(report).toHaveProperty('pythonIoEncoding');
     expect(runner.mock.calls.map((c) => c[0])).toEqual(['python3', 'python']);
   });
   it('is left out elsewhere', async () => {

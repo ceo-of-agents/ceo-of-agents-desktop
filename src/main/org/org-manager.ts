@@ -21,6 +21,7 @@ import { hqMcpServerNames, readConnectors } from '../hq/connectors';
 import { readLocalConnectors } from '../hq/local-connectors';
 import { caseWarnings, mcpLaunch } from '../hq/forbidden-connectors';
 import { sessionDeny } from '../claude/session-deny';
+import { bundledPythonReady } from '../system/bundled-python';
 import { checkPrereqs } from '../system/prereqs';
 import { spawnProcess, type Runner } from '../system/exec';
 import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addon';
@@ -733,6 +734,8 @@ export class OrgManager {
    * "never read" (a message sent right after the org opened). With no bundled copy there is nothing to decide: no wait.
    */
   private async pluginReady(orgId: OrgId): Promise<void> {
+    // No chat starts before the app knows which Python its scripts get (Windows only).
+    await bundledPythonReady();
     if (DEV.pluginDir || !this.bundled() || this.canStart() !== null) return;
     if (!this.rt.get(orgId)?.plugin) {
       let read = this.pluginReads.get(orgId);

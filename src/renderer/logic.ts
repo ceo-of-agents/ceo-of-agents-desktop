@@ -155,7 +155,7 @@ export function isWaitingItem(e: WaitingEntry): e is WaitingItem {
 
 // ---------- prerequisites ----------
 
-export type PrereqId = 'claude' | 'signin' | 'git' | 'plugin';
+export type PrereqId = 'claude' | 'signin' | 'git' | 'plugin' | 'python';
 /** ok: true = fine, false = blocking, null = unknown for now. */
 export interface PrereqCheck {
   id: PrereqId;
@@ -168,14 +168,19 @@ export function prereqChecks(p: PrereqStatus): PrereqCheck[] {
     { id: 'signin', ok: p.signedIn },
     { id: 'git', ok: p.git.found && !p.git.devToolsMissing },
     { id: 'plugin', ok: p.plugin ? p.plugin.state === 'ok' : null },
+    // Listed only when it fails (Windows: no python3 works for the app's scripts).
+    ...(p.python ? [{ id: 'python' as const, ok: false }] : []),
   ];
 }
 
-/** True while any check fails: Claude Code missing or unsupported, not signed in, git missing, plugin not ok. */
+/** True while a check that pauses an org fails: Claude Code missing or unsupported, not signed in, git missing, plugin not ok. */
 export function isBlocking(p: PrereqStatus | null | undefined): boolean {
   if (!p) return false;
-  return prereqChecks(p).some((c) => c.ok === false);
+  return prereqChecks(p).some((c) => c.ok === false && c.id !== 'python');
 }
+
+/** No org is created while any check fails. A failing Python blocks only this: an org that exists keeps its chats. */
+export const blocksNewOrg = (p: PrereqStatus): boolean => isBlocking(p) || !!p.python;
 
 /** Label for the plugin badge in the top bar: one state. */
 export function pluginLabel(s: PluginStatus | null | undefined): string {

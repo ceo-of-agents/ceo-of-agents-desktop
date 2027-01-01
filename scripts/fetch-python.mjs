@@ -13,8 +13,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Where the fetched Python lands, relative to the repo root (one folder per architecture below it). */
 export const PYTHON_BUILD_DIR = join('build', 'python');
-/** The folder inside it that offers only the name `python` (the one above offers only `python3`). */
-export const PYTHON_ALIAS_DIR = 'as-python';
+/** The two folders inside it that go on PATH, one name each; the folder above holds the runtime and is not on PATH. */
+export const PYTHON3_DIR = 'as-python3';
+export const PYTHON_DIR = 'as-python';
 export const ARCHES = ['x64', 'arm64'];
 const RETRIES = 2;
 const TIMEOUT_MS = 180_000;
@@ -86,15 +87,21 @@ export function unpackLayout(zip, version, target) {
   for (const f of ['python.exe', dll, pth, `python${tag}.zip`, 'vcruntime140.dll', 'LICENSE.txt']) {
     if (!existsSync(join(target, f))) throw new Error(`the Python zip has no ${f}`);
   }
-  renameSync(join(target, 'python.exe'), join(target, 'python3.exe'));
-  rmSync(join(target, 'pythonw.exe'), { force: true });
+  // installer.nsi deletes only the folders it knows, so the runtime must be flat.
+  if (readdirSync(target, { withFileTypes: true }).some((e) => e.isDirectory())) throw new Error('the Python zip has folders');
 
-  const alias = join(target, PYTHON_ALIAS_DIR);
-  mkdirSync(alias);
-  copyFileSync(join(target, 'python3.exe'), join(alias, 'python.exe'));
-  for (const f of readdirSync(target)) if (f === dll || /^vcruntime140.*\.dll$/.test(f)) copyFileSync(join(target, f), join(alias, f));
-  // The same isolated mode as the folder above, with the standard library and the extension modules taken from there.
-  writeFileSync(join(alias, pth), `..\\python${tag}.zip\r\n..\r\n`);
+  // One folder per name, each with what the interpreter needs to start and nothing else: the other DLLs of the runtime
+  // (OpenSSL, SQLite, libffi) must not be found through PATH by other programs.
+  const dlls = readdirSync(target).filter((f) => f === dll || /^vcruntime140.*\.dll$/.test(f));
+  for (const [folder, name] of [[PYTHON3_DIR, 'python3.exe'], [PYTHON_DIR, 'python.exe']]) {
+    const dir = join(target, folder);
+    mkdirSync(dir);
+    copyFileSync(join(target, 'python.exe'), join(dir, name));
+    for (const f of dlls) copyFileSync(join(target, f), join(dir, f));
+    // The same isolated mode as the runtime folder, with the standard library and the extension modules taken from there.
+    writeFileSync(join(dir, pth), `..\\python${tag}.zip\r\n..\r\n`);
+  }
+  for (const f of ['python.exe', 'pythonw.exe']) rmSync(join(target, f), { force: true });
 }
 
 /** Downloads one pin entry. A failed or cut download is tried again twice; a wrong hash fails at once. */
@@ -128,7 +135,7 @@ export async function ensurePython(arch, rootDir = root, options = {}) {
   const entry = pin[arch];
   const target = join(rootDir, PYTHON_BUILD_DIR, arch);
   const marker = markerOf(target);
-  if (existsSync(join(target, 'python3.exe')) && existsSync(marker) && readFileSync(marker, 'utf8').trim() === entry.sha256) {
+  if (existsSync(join(target, PYTHON3_DIR, 'python3.exe')) && existsSync(marker) && readFileSync(marker, 'utf8').trim() === entry.sha256) {
     console.log(`Python ${pin.version} (${arch}) already in ${join(PYTHON_BUILD_DIR, arch)}`);
     return target;
   }

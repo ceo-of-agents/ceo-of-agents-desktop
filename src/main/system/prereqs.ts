@@ -1,5 +1,6 @@
 import type { ClaudeStatus, GitStatus, PrereqStatus } from '../../shared/types';
 import { ALLOW_UNSUPPORTED_ENV, SUPPORTED_CLAUDE } from '../config';
+import { bundledPythonProblem, bundledPythonReady, recheckBundledPython } from './bundled-python';
 import { childEnv, gitForWindowsDir, run, setDeveloperDir, setGitForWindowsDir, type Runner } from './exec';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -176,5 +177,8 @@ export async function checkPrereqs(opts: PrereqOptions): Promise<PrereqStatus> {
     opts.hqPath && claude.found && claudePath
       ? await pluginStatus(claudePath, opts.hqPath, { runner: opts.runner, fetchLatest: opts.fetchLatest, force: opts.forcePlugin, bundledVersion: opts.bundledVersion })
       : null;
-  return { claude, signedIn, git, plugin, checkedAt: new Date().toISOString() };
+  // Windows only: present when no `python3` works for the app's scripts. "Check again" (forced) runs the checks again.
+  await (opts.forcePlugin ? recheckBundledPython() : bundledPythonReady());
+  const problem = bundledPythonProblem();
+  return { claude, signedIn, git, plugin, ...(problem ? { python: { detail: problem } } : {}), checkedAt: new Date().toISOString() };
 }

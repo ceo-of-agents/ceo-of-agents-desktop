@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PYTHON_ALIAS_DIR, ensurePython, readPin, unpackLayout, unsafeEntry, verifyDownload, versionTag } from '../../scripts/fetch-python.mjs';
-import { PYTHON_ALIAS_DIR as APP_ALIAS_DIR } from '../../src/main/system/bundled-python';
+import { PYTHON3_DIR, PYTHON_DIR, ensurePython, readPin, unpackLayout, unsafeEntry, verifyDownload, versionTag } from '../../scripts/fetch-python.mjs';
+import { PYTHON3_DIR as APP_PYTHON3_DIR, PYTHON_DIR as APP_PYTHON_DIR } from '../../src/main/system/bundled-python';
 
 const FILES = ['python.exe', 'pythonw.exe', 'python315.dll', 'python315.zip', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt', '_ssl.pyd'];
 const fakeZip = (extra: Zippable = {}): Uint8Array =>
@@ -31,11 +31,11 @@ afterEach(() => {
 });
 
 describe('the pin', () => {
-  it('the repo pin is valid and the app and the script agree on the folder name', () => {
+  it('the repo pin is valid and the app and the script agree on the folder names', () => {
     const pin = readPin(path.join(__dirname, '..', '..', 'python-pin.json'));
     expect(pin.x64.url).toContain(`/${pin.version}/`);
     expect(versionTag('3.15.3')).toBe('315');
-    expect(APP_ALIAS_DIR).toBe(PYTHON_ALIAS_DIR);
+    expect([APP_PYTHON3_DIR, APP_PYTHON_DIR]).toEqual([PYTHON3_DIR, PYTHON_DIR]);
   });
   it('refuses another host, another version folder, a short hash and a missing size', () => {
     const good = pinFor(fakeZip());
@@ -62,17 +62,22 @@ describe('the pin', () => {
 });
 
 describe('unpackLayout', () => {
-  it('builds the installed layout: one folder per name, the original ._pth untouched', () => {
+  it('builds the installed layout: a runtime with no interpreter, and one folder per name', () => {
     const target = path.join(root, 'python');
     unpackLayout(fakeZip(), '3.15.3', target);
     expect(fs.readdirSync(target).sort()).toEqual(
-      ['LICENSE.txt', '_ssl.pyd', PYTHON_ALIAS_DIR, 'python3.exe', 'python315._pth', 'python315.dll', 'python315.zip', 'vcruntime140.dll', 'vcruntime140_1.dll'].sort(),
+      ['LICENSE.txt', '_ssl.pyd', PYTHON_DIR, PYTHON3_DIR, 'python315._pth', 'python315.dll', 'python315.zip', 'vcruntime140.dll', 'vcruntime140_1.dll'].sort(),
     );
-    const alias = path.join(target, PYTHON_ALIAS_DIR);
-    expect(fs.readdirSync(alias).sort()).toEqual(['python.exe', 'python315._pth', 'python315.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']);
-    expect(fs.readFileSync(path.join(alias, 'python.exe'), 'utf8')).toBe('python.exe');
-    expect(fs.readFileSync(path.join(alias, 'python315._pth'), 'utf8')).toBe('..\\python315.zip\r\n..\r\n');
+    for (const [folder, exe] of [[PYTHON3_DIR, 'python3.exe'], [PYTHON_DIR, 'python.exe']]) {
+      const dir = path.join(target, folder);
+      expect(fs.readdirSync(dir).sort()).toEqual([exe, 'python315._pth', 'python315.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'].sort());
+      expect(fs.readFileSync(path.join(dir, exe), 'utf8')).toBe('python.exe');
+      expect(fs.readFileSync(path.join(dir, 'python315._pth'), 'utf8')).toBe('..\\python315.zip\r\n..\r\n');
+    }
     expect(fs.readFileSync(path.join(target, 'python315._pth'), 'utf8')).toBe('python315.zip\n.\n');
+  });
+  it('refuses a zip with folders, which the installer would not remove', () => {
+    expect(() => unpackLayout(fakeZip({ 'Lib/x.py': strToU8('x') }), '3.15.3', path.join(root, 'python'))).toThrow(/has folders/);
   });
   it('refuses unsafe names and links before writing anything', () => {
     const target = path.join(root, 'python');
@@ -98,7 +103,7 @@ describe('ensurePython', () => {
     const fetchImpl = answering(data);
     const dir = await ensurePython('x64', root, { fetchImpl });
     expect(dir).toBe(path.join(root, 'build', 'python', 'x64'));
-    expect(fs.existsSync(path.join(dir, 'python3.exe'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, PYTHON3_DIR, 'python3.exe'))).toBe(true);
     await ensurePython('x64', root, { fetchImpl });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });

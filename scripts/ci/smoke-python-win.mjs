@@ -1,10 +1,10 @@
 // Smoke test of the Python shipped in the installed Windows app: node scripts/ci/smoke-python-win.mjs <app exe>
 // Makes the environment of a PC without Python (no Python on PATH, a fake Store shortcut first), starts the app in it, and
 // with exactly the PATH the app gives its children creates an org with the bundled plugin, saves it, runs its hooks and
-// check scripts through Git Bash. Prints one PASS line per proof and exits 1 at the first failure. The lines "CRLF:",
+// check scripts through Git Bash. Then the person's own Python in its shapes, and a damaged shipped copy. Prints one PASS line per proof and exits 1 at the first failure. The lines "CRLF:",
 // "NODE CPSYNC:" and "CLAUDE HOOKS:" only report. Never signs in to Claude; no secrets.
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,11 @@ if (process.platform !== 'win32' || !exe || !existsSync(exe)) {
 const resources = join(dirname(exe), 'resources');
 const plugin = join(resources, 'plugin', 'ceo-of-agents').replaceAll('\\', '/');
 const pythonDir = join(resources, 'python');
+// The only two folders of the shipped Python that may be on PATH, and the interpreter of each.
+const python3Dir = join(pythonDir, 'as-python3');
+const aliasDir = join(pythonDir, 'as-python');
+const shippedPython3 = join(python3Dir, 'python3.exe');
+const shippedPython = join(aliasDir, 'python.exe');
 const pin = JSON.parse(readFileSync(join(root, 'python-pin.json'), 'utf8'));
 const pluginPin = JSON.parse(readFileSync(join(root, 'plugin-pin.json'), 'utf8'));
 const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
@@ -56,12 +61,13 @@ const original = { ...process.env };
 delete original.COA_BUNDLED_PYTHON_DIR;
 delete original.COA_BUNDLED_PLUGIN_DIR;
 delete original.ANTHROPIC_API_KEY;
+for (const key of Object.keys(original)) if (/^python(ioencoding|utf8)$/i.test(key)) delete original[key];
 const removed = [];
 const kept = pathOf(original)
   .split(';')
   .filter(Boolean)
   .filter((dir) => {
-    const has = names(dir).some((f) => /^(python[\d.]*w?|py|pyw)\.exe$/.test(f));
+    const has = names(dir).some((f) => /^(python[\d.]*w?|py|pyw)\.exe$|^python3?\.(bat|cmd)$/.test(f));
     if (has) removed.push(dir);
     return !has;
   });
@@ -86,9 +92,17 @@ async function startApp(env, label) {
 }
 
 const lower = (p) => String(p).toLowerCase();
+const folders = (path) => String(path).split(';').filter(Boolean).map((d) => lower(d).replace(/\\+$/, ''));
+const onPath = (report, dir) => folders(report.path).includes(lower(dir));
+/** A child of the app, as far as the report says: its PATH and its PYTHONIOENCODING. */
+const childOf = (report) => ({
+  ...withPath(clean, report.path),
+  PLUGIN: plugin,
+  ...(report.pythonIoEncoding ? { PYTHONIOENCODING: report.pythonIoEncoding } : {}),
+});
 const isShipped = (probe, file) => {
   check(!probe.error, `${file} runs`, probe.error);
-  check(lower(probe.executable) === lower(join(pythonDir, file)), `runs from ${join(pythonDir, file)}`, probe.executable);
+  check(lower(probe.executable) === lower(file), `runs from ${file}`, probe.executable);
   check(probe.version === pin.version, `version is ${pin.version}`, probe.version);
   check(probe.utf8Mode === 1 && lower(probe.encoding) === 'utf-8', 'UTF-8 on pipes', `utf8_mode ${probe.utf8Mode}, ${probe.encoding}`);
   check(probe.isolated === 1, 'isolated mode', String(probe.isolated));
@@ -105,13 +119,40 @@ async function main() {
 
   // b. The app's own view.
   const report = await startApp(clean, 'no-python');
-  isShipped(report.python.python3, 'python3.exe');
-  isShipped(report.python.python, join('as-python', 'python.exe'));
+  isShipped(report.python.python3, shippedPython3);
+  isShipped(report.python.python, shippedPython);
+  check(report.pythonState === 'shipped' && report.pythonIoEncoding === null, 'state shipped, no PYTHONIOENCODING', `${report.pythonState} ${report.pythonIoEncoding}`);
   pass('b. python3 and python are the shipped ones, with UTF-8 and isolated mode');
 
+  // No DLL of the runtime reaches other programs through PATH, and the extension modules still load.
+  check(onPath(report, python3Dir) && onPath(report, aliasDir) && !onPath(report, pythonDir), 'PATH has the two name folders and not the runtime', report.path);
+  for (const dir of folders(report.path).filter((d) => d.startsWith(`${lower(resources)}\\`))) {
+    const dlls = names(dir).filter((f) => /^(libcrypto|libssl|libffi).*\.dll$|^sqlite3\.dll$/.test(f));
+    check(dlls.length === 0, `no library of ours in ${dir}`, dlls.join(', '));
+  }
+  for (const name of ['python3', 'python']) {
+    const command = `${name} -c "import ssl,sqlite3,ctypes,hashlib,lzma,decimal; print('ok')"`;
+    const r = bash(command, { env: childOf(report) });
+    check(works(r), command, shown(r));
+  }
+  pass('b. PATH exposes no library, and ssl, sqlite3, ctypes, hashlib, lzma and decimal import through both names');
+
+  // c to g. An org, with the PATH the app reported.
+  const { org, env, guard } = orgFlow(childOf(report), 'Org è');
+  const without = bash(guard.command, { env: { ...clean, CLAUDE_PROJECT_DIR: org.replaceAll('\\', '/') }, cwd: org, input: JSON.stringify({ cwd: org, ...guard.input }) });
+  check(without.status !== 0 && !without.stdout.includes('"deny"'), 'without the app PATH the guard cannot deny', shown(without));
+  pass('e. control: without the shipped Python the same guard command gives no deny');
+
+  reportCrlf(env, org);
+  reportClaudeHooks(env, org);
+
+  await ownPythonCases();
+}
+
+/** c to g: creates an org with the bundled plugin, saves it, runs its hooks and check scripts. */
+function orgFlow(env, folder) {
   // c. An org, with the PATH the app reported.
-  const env = { ...withPath(clean, report.path), PLUGIN: plugin };
-  const org = join(tmp, 'Org è');
+  const org = join(tmp, folder);
   mkdirSync(org);
   const answers = {
     schema: 'setup-answers/1',
@@ -131,7 +172,7 @@ async function main() {
   for (const command of [`${render} --check`, render]) {
     const r = bash(command, { env, cwd: org });
     check(r.status === 0, command, shown(r));
-    check(r.stdout.includes('Org è'), 'its output is UTF-8', shown(r));
+    check(r.stdout.includes(folder), 'its output is UTF-8', shown(r));
   }
   const read = (file) => readFileSync(join(org, file), 'utf8');
   check(existsSync(join(org, 'org.yaml')), 'org.yaml exists');
@@ -202,10 +243,6 @@ async function main() {
   }
   check(guard, 'the org has a department Bash guard');
   pass(`e. ${hooks.length} hook commands ran (${[...ran].join(', ')})`);
-  const without = hook(guard.command, guard.input, { ...clean, CLAUDE_PROJECT_DIR: orgPath });
-  check(without.status !== 0 && !without.stdout.includes('"deny"'), 'without the app PATH the guard cannot deny', shown(without));
-  pass('e. control: without the shipped Python the same guard command gives no deny');
-
   // f. The check scripts, as the plugin's skills call them.
   for (const call of ['check-threads.py"', 'check-threads.py" --touched', 'check-looks.py"', 'check-skills.py"', 'check-streams.py"']) {
     const command = `python3 "$PLUGIN/scripts/${call}`;
@@ -219,17 +256,91 @@ async function main() {
   check(boot.status === 0 && boot.stdout.trim().split('\n').at(-1).trim() === 'verdict: ok', 'check-boot-set.sh says ok', shown(boot));
   pass('g. check-boot-set.sh: verdict ok');
 
-  reportCrlf(env, org);
-  reportClaudeHooks(env, org);
+  return { org, env, guard };
+}
 
-  // i. A person with their own Python.
-  const own = removed.find((dir) => !/\\windowsapps\\?$/i.test(dir) && works(run(join(dir, 'python.exe'), ['-c', "print('ok')"], { env: original })));
-  check(own, 'the runner has a real python.exe for the own-Python case');
-  const second = await startApp(withPath(clean, [own, pathOf(clean)].join(';')), 'own-python');
-  check(!second.python.python.error, "the person's python runs", second.python.python.error);
-  check(lower(dirname(second.python.python.executable)) === lower(resolve(own)), `python is the person's (${own})`, second.python.python.executable);
-  isShipped(second.python.python3, 'python3.exe');
-  pass("i. with an own Python, python is the person's and python3 the shipped one");
+const copyFilter = (source) => !/[\\/](Lib[\\/](site-packages|test)|Doc|tcl)$/i.test(source);
+const versionOf = (exe) => String(run(exe, ['-c', "import sys;print('%d.%d'%sys.version_info[:2])"], { env: original }).stdout).trim();
+
+/** i. The person's own Python in its shapes; then a damaged shipped copy. The app is started again for each. */
+async function ownPythonCases() {
+  const runner = removed.find((dir) => !/\\windowsapps\\?$/i.test(dir) && works(run(join(dir, 'python.exe'), ['-c', "print('ok')"], { env: original })));
+  check(runner, 'the runner has a real python.exe for the own-Python cases');
+  const version = versionOf(join(runner, 'python.exe'));
+  const [major, minor] = version.split('.').map(Number);
+  check(major === 3 && minor >= 9 && minor < 15, "the runner's Python is between 3.9 and 3.14", version);
+  // A copy with both names, so that the runner's own install stays as it is.
+  const own = join(tmp, 'own-python');
+  cpSync(runner, own, { recursive: true, filter: copyFilter });
+  rmSync(join(own, 'python3.exe'), { force: true });
+  copyFileSync(join(own, 'python.exe'), join(own, 'python3.exe'));
+  const first = (dir) => withPath(clean, [dir, pathOf(clean)].join(';'));
+  const theirs = (probe, name) => {
+    check(!probe.error, `the person's ${name} runs`, probe.error);
+    check(lower(dirname(probe.executable)) === lower(own), `${name} is the person's`, probe.executable);
+  };
+  const isTheirs = (report, label) => {
+    theirs(report.python.python3, 'python3');
+    check(report.pythonState === 'own' && report.pythonIoEncoding === 'utf-8', `${label}: state own, PYTHONIOENCODING utf-8`, `${report.pythonState} ${report.pythonIoEncoding}`);
+    check(lower(report.python.python3.encoding) === 'utf-8', 'UTF-8 on pipes', report.python.python3.encoding);
+  };
+
+  // 1. Both names are theirs, and the whole org flow works with their Python.
+  const both = await startApp(first(own), 'own-both');
+  isTheirs(both, 'own python and python3');
+  theirs(both.python.python, 'python');
+  orgFlow(childOf(both), 'Org propria è');
+  pass(`i. own Python ${version}: both names are theirs, and the org, the hooks and the check scripts work`);
+
+  // 2. A python3.exe that does not work, outside WindowsApps.
+  const broken = join(tmp, 'broken-python3');
+  mkdirSync(broken);
+  copyFileSync(join(process.env.SystemRoot, 'System32', 'where.exe'), join(broken, 'python3.exe'));
+  const failing = await startApp(first(broken), 'broken-own');
+  isShipped(failing.python.python3, shippedPython3);
+  check(failing.pythonState === 'shipped', 'state shipped', failing.pythonState);
+  pass('i. a python3 that does not work: the shipped one comes first');
+
+  // 3. Only `python`.
+  rmSync(join(own, 'python3.exe'));
+  const only = await startApp(first(own), 'own-python-only');
+  theirs(only.python.python, 'python');
+  isShipped(only.python.python3, shippedPython3);
+  check(only.pythonState === 'shipped' && only.pythonIoEncoding === null, 'state shipped, no PYTHONIOENCODING', `${only.pythonState} ${only.pythonIoEncoding}`);
+  pass("i. only an own python: python is theirs, python3 the shipped one");
+
+  // 4. Shims, pyenv-win style: Git Bash runs the extensionless one, the app runs the .bat.
+  const shims = join(tmp, 'shims');
+  mkdirSync(shims);
+  const target = join(own, 'python.exe');
+  writeFileSync(join(shims, 'python3'), `#!/bin/sh\nexec '${target.replaceAll('\\', '/')}' "$@"\n`);
+  writeFileSync(join(shims, 'python3.bat'), `@"${target}" %*\r\n`);
+  const shimmed = await startApp(first(shims), 'shims');
+  check(shimmed.pythonState === 'own' && shimmed.pythonIoEncoding === 'utf-8', 'state own, PYTHONIOENCODING utf-8', `${shimmed.pythonState} ${shimmed.pythonIoEncoding}`);
+  const ran = bash('python3 -c "import sys;print(sys.executable)"', { env: childOf(shimmed) });
+  check(ran.status === 0 && lower(ran.stdout.trim()) === lower(target), "python3 in Git Bash is the person's", shown(ran));
+  pass("i. a shim pair: python3 is the person's");
+
+  // j. A damaged shipped copy.
+  copyFileSync(target, join(own, 'python3.exe'));
+  const away = `${shippedPython3}.away`;
+  renameSync(shippedPython3, away);
+  try {
+    for (const damage of ['missing', 'not a program']) {
+      if (damage === 'not a program') writeFileSync(shippedPython3, 'not a program');
+      const alone = await startApp(clean, `damaged-${damage.replaceAll(' ', '-')}`);
+      check(alone.pythonState === 'none', `${damage}: state none`, alone.pythonState);
+      check(!onPath(alone, python3Dir) && onPath(alone, aliasDir), `${damage}: the broken folder is not on PATH`, alone.path);
+      check(alone.python.python3.error, `${damage}: no python3`, alone.python.python3.executable);
+      const saved = await startApp(first(own), `damaged-own-${damage.replaceAll(' ', '-')}`);
+      theirs(saved.python.python3, 'python3');
+      check(saved.pythonState === 'own' && !onPath(saved, python3Dir), `${damage}: their python3 is used`, `${saved.pythonState}\n${saved.path}`);
+      pass(`j. shipped python3 ${damage}: left off PATH, reported without an own Python, not with one`);
+    }
+  } finally {
+    rmSync(shippedPython3, { force: true, maxRetries: 5, retryDelay: 500 });
+    renameSync(away, shippedPython3);
+  }
 }
 
 /** g, report only: do the plugin's shell scripts work from a clone with CRLF line endings? */

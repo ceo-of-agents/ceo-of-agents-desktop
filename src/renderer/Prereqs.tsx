@@ -172,6 +172,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, fixes = IDLE_FIXE
         children: r.retry ? (r.detail ? <Details detail={r.detail} /> : undefined) : failedAction ? failure(failedAction.error ?? '', failureText(failedAction)) : undefined,
       };
     }
+    if (r.id === 'python') {
+      return { ...base, text: text(r), actions: [downloadAppAction('download-python')], children: r.detail ? <Details detail={r.detail} /> : undefined };
+    }
     return { ...base, text: text(r) };
   };
 

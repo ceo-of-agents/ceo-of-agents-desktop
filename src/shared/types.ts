@@ -720,6 +720,8 @@ export interface PrereqStatus {
   git: GitStatus;
   /** null when no org is open. */
   plugin: PluginStatus | null;
+  /** Windows only, and only when no `python3` works for the app's scripts: the raw reason the shipped one fails. */
+  python?: { detail: string };
   checkedAt: string;
 }
 

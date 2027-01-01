@@ -1,13 +1,14 @@
 // CI smoke hook: when COA_SMOKE_FILE names an absolute path, the first prerequisite check at startup is written there as a small JSON report.
 // Only the fields below are written: no account data, no paths other than the claude binary's.
 // Fields: ok, platform, packaged, claude { found, path, version, supported }, git { found, version }, bundledPlugin { found, version }.
-// On Windows also python { python3, python } (what a child of the app runs under each name, with its path) and path (its PATH).
+// On Windows also python { python3, python } (what a child of the app runs under each name, with its path), path (its PATH),
+// pythonIoEncoding (its PYTHONIOENCODING, or null) and pythonState (which python3 the app's scripts get).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { PrereqStatus } from '../../shared/types';
-import { bundledPythonReady } from './bundled-python';
+import { bundledPython3State, bundledPythonReady, type Python3State } from './bundled-python';
 import { childEnv, run, type Runner } from './exec';
 
 export const SMOKE_FILE_ENV = 'COA_SMOKE_FILE';
@@ -29,6 +30,8 @@ export type PythonProbe = { executable: string; version: string; utf8Mode: numbe
 export interface PythonReport {
   python: { python3: PythonProbe; python: PythonProbe };
   path: string;
+  pythonIoEncoding: string | null;
+  pythonState: Python3State | null;
 }
 
 const PROBE =
@@ -51,6 +54,8 @@ export async function pythonReport(runner: Runner = run, env: NodeJS.ProcessEnv 
   return {
     python: { python3: await probe('python3', env, runner), python: await probe('python', env, runner) },
     path: (key && env[key]) || '',
+    pythonIoEncoding: env.PYTHONIOENCODING ?? null,
+    pythonState: bundledPython3State(),
   };
 }
 

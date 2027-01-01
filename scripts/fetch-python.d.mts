@@ -12,7 +12,8 @@ export interface DownloadOptions {
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
 }
 export const PYTHON_BUILD_DIR: string;
-export const PYTHON_ALIAS_DIR: string;
+export const PYTHON3_DIR: string;
+export const PYTHON_DIR: string;
 export const ARCHES: string[];
 export function versionTag(version: string): string;
 export function readPin(file: string): PythonPin;

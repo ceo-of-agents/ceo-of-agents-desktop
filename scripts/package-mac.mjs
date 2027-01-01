@@ -7,6 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, write
 import { join } from 'node:path';
 import { appManifest } from './app-manifest.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
+import { copyNew, copyNotices } from './notices.mjs';
 
 // --test: its own name and bundle id, so macOS does not confuse a local test build with the installed app (both ad-hoc signed),
 // and a marker in the app's package.json: its own data folder and no self-update (see scripts/app-manifest.mjs).
@@ -44,6 +45,11 @@ writeFileSync(join(appRes, 'package.json'), appManifest(pkg, { appName: APP_NAME
 // The plugin at the pinned version (plugin-pin.json), copied before the ad-hoc signing so the signature covers it.
 // The app loads it with --plugin-dir when no installed copy is found (src/main/system/bundled-plugin.ts).
 cpSync(ensurePlugin(), join(resources, 'plugin', 'ceo-of-agents'), { recursive: true });
+
+// Licences, also before the signing. Electron's two files sit beside Electron.app in dist, so ditto does not bring them.
+copyNotices(resources);
+copyNew('node_modules/electron/dist/LICENSE', join(resources, 'LICENSE-Electron.txt'));
+copyNew('node_modules/electron/dist/LICENSES.chromium.html', join(resources, 'LICENSES.chromium.html'));
 
 console.log('3/6 icon');
 rmSync(join(resources, 'electron.icns'), { force: true });

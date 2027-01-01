@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import type { PrereqStatus, SignInState } from '../../src/shared/types';
+import { blocksNewOrg, isBlocking, prereqChecks } from '../../src/renderer/logic';
+import { bannerTitleKey } from '../../src/renderer/PrereqBanner';
+import { showPythonBanner } from '../../src/renderer/prereq-passed';
 import { requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
 
 const table = en as Record<string, string>;
@@ -241,5 +244,34 @@ describe('what an install does with the copy already there', () => {
     ['nothing there', { ...claude, found: false, version: null, path: null }, ['req.claude.howInstall']],
   ] as const)('%s', (_name, c, expected) => {
     expect(hints(c)).toEqual(expected);
+  });
+});
+
+describe('the Python row (Windows, only when no python3 works for the scripts)', () => {
+  const python = { detail: 'C:\\App\\python3.exe: spawn ENOENT' };
+  it('is absent when Python is fine', () => {
+    expect(requirementRows(input({})).map((r) => r.id)).not.toContain('python');
+  });
+  it('is one thing left, with the download button and the raw reason', () => {
+    const rows = requirementRows(input({ python }));
+    const row = rows.find((r) => r.id === 'python')!;
+    expect(row).toMatchObject({ mark: 'action', optional: false, textKey: 'req.python.damaged', download: true, detail: python.detail });
+    expect(table[row.textKey]).toMatch(/download the app again/);
+    expect(table[row.purposeKey]).toMatch(/^Python/);
+    expect(requirementsLeft(rows).map((r) => r.id)).toEqual(['python']);
+    expect(requirementsMet(rows)).toBe(false);
+    expect(byId(input({ python }, { rechecking: true })).python.mark).toBe('checking');
+  });
+  it('blocks a new org, and pauses nothing in one that exists', () => {
+    const p = input({ python }).prereq;
+    expect(blocksNewOrg(p)).toBe(true);
+    expect(isBlocking(p)).toBe(false);
+    expect(blocksNewOrg(input({}).prereq)).toBe(false);
+    expect(prereqChecks(p).filter((c) => c.ok === false).map((c) => c.id)).toEqual(['python']);
+    expect(bannerTitleKey(p)).toBe('prereq.banner.python.title');
+    expect(bannerTitleKey(input({ python, signedIn: false }).prereq)).toBe('prereq.banner.title');
+    expect(showPythonBanner(true, false)).toBe(true);
+    expect(showPythonBanner(true, true)).toBe(false);
+    expect(showPythonBanner(false, false)).toBe(false);
   });
 });
