@@ -9,6 +9,7 @@ import type { Runner, Spawner } from '../../src/main/system/exec';
 import { run } from '../../src/main/system/exec';
 import { RunGuard } from '../../src/main/org/run-guard';
 import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bundled-plugin';
+import { BUNDLED_PYTHON_ENV, CHECK_CAP_MS, initBundledPython } from '../../src/main/system/bundled-python';
 import { dialog } from 'electron';
 import { fileUserAddonRecord } from '../../src/main/system/user-addon';
 import { OWNERLESS_ANSWERS_DIR_AGE_MS, SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
@@ -105,6 +106,25 @@ describe('SetupManager', () => {
     fs.writeFileSync(path.join(folder, 'notes.txt'), 'x');
     expect(await manager.start(answers(), folder)).toEqual({ error: expect.stringContaining('notes.txt') });
     expect(spawns).toBe(0);
+  });
+
+  it('an org creation waits until the Python checks decide, then refuses when no python3 works (Windows)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const silent: Runner = () => new Promise(() => undefined);
+      initBundledPython({ env: { [BUNDLED_PYTHON_ENV]: 'C:\\py' }, resourcesPath: '', packaged: false }, silent, 'win32', async () => []);
+      let reply: unknown = null;
+      const started = manager.start(answers(), folder).then((r) => (reply = r));
+      await vi.advanceTimersByTimeAsync(CHECK_CAP_MS - 1);
+      expect(reply).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await started;
+      expect(reply).toEqual({ error: t('req.python.damaged') });
+      expect(spawns).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      initBundledPython({ env: {}, resourcesPath: '', packaged: false }, run, 'win32');
+    }
   });
 
   it('does not start when sessions may not start or claude is missing', async () => {

@@ -3,7 +3,7 @@
 // unsigned binaries). This is NOT a Developer ID signature and the app is not notarized.
 // The main executable and the helper apps keep their Electron names: Electron finds its helpers by name.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appManifest } from './app-manifest.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
@@ -68,6 +68,11 @@ set('CFBundleIconFile', 'icon.icns');
 console.log('5/6 ad-hoc sign (not a Developer ID signature)');
 sh('codesign', ['--force', '--deep', '--sign', '-', appDir]);
 sh('codesign', ['--verify', '--deep', '--strict', appDir]);
+// The finished app must carry the licence notices.
+for (const name of ['THIRD_PARTY_NOTICES.md', 'LICENSE-CEO-of-Agents.txt', 'LICENSE-Electron.txt', 'LICENSES.chromium.html']) {
+  const file = join(resources, name);
+  if (!existsSync(file) || statSync(file).size === 0) throw new Error(`${file} is missing or empty`);
+}
 
 console.log('6/6 disk image (unsigned)');
 const staging = join(out, 'dmg-staging');

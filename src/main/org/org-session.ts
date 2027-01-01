@@ -29,6 +29,7 @@ import { pluginLoadedInOrg, type PluginInfo } from '../skills/sources';
 import { anchorPathRule, toRulePath, filterHqAllowRules, isDenied, readHqPermissionRules } from '../claude/rules';
 import { commandProblem, startUserCommand, type CommandProblem, type RunningUserCommand } from '../system/user-command';
 import { compactWindowEnv } from '../claude/compact-window';
+import { bundledPythonKey } from '../system/bundled-python';
 import { childEnv, type Spawner } from '../system/exec';
 import { Thread, type TurnResult } from './thread';
 import { DispatchTracker } from './dispatches';
@@ -172,7 +173,7 @@ export class OrgSession {
   private readonly sessions: SessionStore;
   private readonly tabsFile: string;
   /** Model, effort, permission mode and rule lists each thread's latest process was started with, by thread id. */
-  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string; compact: Record<string, string>; claude: string | null }>();
+  private readonly runs = new Map<string, RunInfo & McpState & { rules: RuleLists; permissionMode: PermissionMode; pluginDir: string | null; skillsKey: string; compact: Record<string, string>; claude: string | null; python: string }>();
   /** The user's model and effort choice per chat. */
   private readonly choices: ThreadRunStore;
   /** The Agent calls of the chief of staff and of the department chats (each item belongs to its thread). */
@@ -1099,7 +1100,7 @@ export class OrgSession {
     const permissionMode = this.deps.settings().permissionMode;
     const pluginDir = this.pluginDir();
     const agentsJson = this.agentsJsonFor(agent, skills);
-    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson), compact: this.compactEnv(), claude: this.deps.claudeKey?.() ?? null });
+    this.runs.set(threadId, { ...run, rules, permissionMode, locked, keptOut, pluginDir, skillsKey: skillsKey(skills, agentsJson), compact: this.compactEnv(), claude: this.deps.claudeKey?.() ?? null, python: bundledPythonKey() });
     // The role's assigned skills, as a file outside the hq (rewritten only when its content changed, so the prompt cache holds). A problem never stops the chat.
     for (const w of skills.warnings) console.warn(`skills of ${threadId}: ${w}`);
     const skillsFile = syncSessionSkillsFile(path.join(this.dataDir, 'session-skills'), skills.role, skills.text);
@@ -1240,13 +1241,14 @@ export class OrgSession {
 
   /**
    * True when the latest process of this thread was started with other values than the next one would get: model,
-   * effort, another Claude Code (updated since), the allow/deny lists, the MCP lock or the servers kept out (a rule written by "Always allow" or a change in the hq's files applies only to a new process).
+   * effort, another Claude Code (updated since), another Python for its children (Windows: the checks answered otherwise), the allow/deny lists, the MCP lock or the servers kept out (a rule written by "Always allow" or a change in the hq's files applies only to a new process).
    */
   private runPending(threadId: ThreadId, agent: string | null): boolean {
     const started = this.runs.get(threadId);
     if (!started) return false;
     const claude = this.deps.claudeKey?.() ?? null;
     if (started.claude && claude && started.claude !== claude) return true;
+    if (started.python !== bundledPythonKey()) return true;
     const now = this.runFor(agent, threadId);
     if (started.model !== now.model || started.effort !== now.effort) return true;
     if (started.permissionMode !== this.deps.settings().permissionMode) return true;

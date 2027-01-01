@@ -293,18 +293,21 @@ describe('childEnv with a bundled Python', () => {
     expect(bundledPython3State()).toBe('own');
     expect(bundledPythonProblem()).toBeNull();
   });
-  it('reaches the requirements only when no python3 works, and a forced check runs the probes again', async () => {
+  it('reaches the requirements only when no python3 works, and a forced check over a problem runs the probes again, without waiting', async () => {
     let broken = true;
     const runner = machine('', () => broken);
     const prereqs = (forcePlugin: boolean) => checkPrereqs({ hqPath: null, claudePath: null, forcePlugin, runner: async () => result(1) });
     init({ Path: SYS }, runner, {});
+    await bundledPythonReady();
     expect((await prereqs(false)).python).toEqual({ detail: `${P3}\\python3.exe: spawn ENOENT` });
     broken = false;
     runner.mockClear();
     expect((await prereqs(false)).python).toBeDefined();
     expect(runner).not.toHaveBeenCalled();
-    expect(await prereqs(true)).not.toHaveProperty('python');
+    expect((await prereqs(true)).python).toBeDefined(); // the answer of now
+    await bundledPythonReady();
     expect(runner).toHaveBeenCalledTimes(2);
+    expect(await prereqs(false)).not.toHaveProperty('python');
   });
   it('leaves other systems and a run without a bundle alone', async () => {
     init({}, real, {});

@@ -14,6 +14,10 @@ export const PYTHON_DIR = 'as-python';
 const STUB_TIMEOUT_MS = 5000;
 const OWN3_TIMEOUT_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 30_000;
+/** The whole check has decided by then, whatever has not answered; a probe still running may correct it later. */
+export const CHECK_CAP_MS = 20_000;
+const LIST_TIMEOUT_MS = 3000;
+const DEAD_FOLDERS_MAX = 2;
 /** The oldest Python the plugin's scripts run on, and the first one that writes UTF-8 on pipes by itself. */
 const OLDEST_OWN = [3, 9] as const;
 const UTF8_BY_DEFAULT = [3, 15] as const;
@@ -62,9 +66,42 @@ export interface OwnPythonInput {
   env?: NodeJS.ProcessEnv;
   /** The names in a folder, empty when it cannot be read. Listing also shows the Store's links, which `stat` cannot open. */
   list?: (dir: string) => Promise<string[]>;
+  /** The listing a check shares between its lookups (default: one of the lookup's own, over `list`). */
+  listed?: Listed;
 }
 
 const listFolder = (dir: string): Promise<string[]> => fs.promises.readdir(dir).catch(() => []);
+
+/** The names in a folder, or null when it did not answer. */
+export type Listed = (dir: string) => Promise<string[] | null>;
+
+/**
+ * One listing per folder. A folder that does not answer in time is skipped, and after two of them no further one is asked:
+ * a dead network folder keeps one of Node's few file threads busy.
+ */
+export function listedOnce(list: (dir: string) => Promise<string[]> = listFolder): Listed {
+  const seen = new Map<string, Promise<string[] | null>>();
+  let dead = 0;
+  const ask = (dir: string) =>
+    new Promise<string[] | null>((resolve) => {
+      const timer = setTimeout(() => {
+        dead++;
+        resolve(null);
+      }, LIST_TIMEOUT_MS);
+      void list(dir)
+        .catch(() => [])
+        .then((names) => {
+          clearTimeout(timer);
+          resolve(names);
+        });
+    });
+  return (dir) => {
+    let hit = seen.get(dir);
+    if (!hit && dead >= DEAD_FOLDERS_MAX) return Promise.resolve(null);
+    if (!hit) seen.set(dir, (hit = ask(dir)));
+    return hit;
+  };
+}
 
 /** The folders of PATH that can hold the person's own Python: absolute and not ours, in order. */
 const ownFolders = (o: OwnPythonInput): string[] => {
@@ -88,14 +125,21 @@ async function ran(o: OwnPythonInput, cmd: string, args: string[], cwd: string, 
 /**
  * Whether the person has a working `python`: the first folder on PATH that holds one decides. Inside `Microsoft\WindowsApps`
  * it may be the Store shortcut, which only prints a hint, so that file is run once; when it does not work the answer is no,
- * because the name reaches it in their terminal too and ours has to come before it.
+ * because the name reaches it in their terminal too and ours has to come before it. After a folder that did not answer the
+ * answer is no as well: a later one may not be the first.
  */
 export async function hasOwnPython(o: OwnPythonInput): Promise<boolean> {
-  const list = o.list ?? listFolder;
+  const list = o.listed ?? listedOnce(o.list);
+  let skipped = false;
   for (const dir of ownFolders(o)) {
     const names = await list(dir);
+    if (!names) {
+      skipped = true;
+      continue;
+    }
     const found = OWN_NAMES.map((n) => names.find((f) => f.toLowerCase() === n)).find((f) => f !== undefined);
     if (!found) continue;
+    if (skipped) return false;
     if (!inWindowsApps(dir)) return true;
     const r = await ran(o, win.join(dir, found), ['-c', "print('ok')"], o.home, STUB_TIMEOUT_MS);
     return r?.stdout.trim() === 'ok';
@@ -122,19 +166,26 @@ export interface OwnPython3 {
 /**
  * The person's own `python3`, working and 3.9 or newer, or null: the first PATH folder with `python3.exe`, or with an
  * extensionless `python3` next to `python3.bat` or `.cmd` (pyenv-win style shims; Git Bash, which runs the hooks, does not
- * find a `.bat` alone). It is always run. The script runs from its own folder, so that no path is part of a cmd string.
+ * find a `.bat` alone). It is always run, unless a folder before it did not answer (then it is not kept). The script runs from its own folder, so that no path is part of a cmd string.
  */
 export async function findOwnPython3(o: OwnPythonInput): Promise<OwnPython3 | null> {
-  const list = o.list ?? listFolder;
+  const list = o.listed ?? listedOnce(o.list);
+  let skipped = false;
   const cmd = win.join((o.env ?? process.env).SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
   let behindStub = false;
   for (const dir of ownFolders(o)) {
-    const names = (await list(dir)).map((f) => f.toLowerCase());
+    const listed = await list(dir);
+    if (!listed) {
+      skipped = true;
+      continue;
+    }
+    const names = listed.map((f) => f.toLowerCase());
     const script = names.includes('python3') ? ['python3.bat', 'python3.cmd'].find((f) => names.includes(f)) : undefined;
+    if (!names.includes('python3.exe') && !script) continue;
+    if (skipped) return null;
     let r: RunResult | null;
     if (names.includes('python3.exe')) r = await ran(o, win.join(dir, 'python3.exe'), ['-c', VERSION_PROBE], o.home, OWN3_TIMEOUT_MS);
-    else if (script) r = await ran(o, cmd, ['/d', '/c', `.\\${script}`, '-V'], dir, OWN3_TIMEOUT_MS);
-    else continue;
+    else r = await ran(o, cmd, ['/d', '/c', `.\\${script}`, '-V'], dir, OWN3_TIMEOUT_MS);
     const version = r && (parsePythonVersion(r.stdout) ?? parsePythonVersion(r.stderr));
     if (!version && inWindowsApps(dir)) {
       behindStub = true;
@@ -231,20 +282,66 @@ interface State {
   input: OwnPythonInput;
   checks: PythonChecks | null;
   running: Promise<void> | null;
+  /** Counts the checks: a late answer of an earlier one is dropped. */
+  round: number;
 }
 
 let current: State | null = null;
 let ready: Promise<void> = Promise.resolve();
+const listeners = new Set<() => void>();
 
-async function check(state: State): Promise<void> {
-  const o = state.input;
-  const [ownPython3, ownPython, python3Failure, pythonFailure] = await Promise.all([
-    findOwnPython3(o).catch(() => null),
-    hasOwnPython(o).catch(() => false),
-    shippedFailure(win.join(state.bundled.python3Dir, 'python3.exe'), o),
-    shippedFailure(win.join(state.bundled.pythonDir, 'python.exe'), o),
-  ]);
-  state.checks = { ownPython3, ownPython, python3Failure, pythonFailure };
+/** Called each time the checks change what the app shows or gives its children. Returns the way to stop listening. */
+export function onBundledPythonChange(cb: () => void): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
+const known = (): string => JSON.stringify([bundledPythonKey(), bundledPythonProblem()]);
+
+function publish(state: State, checks: PythonChecks): void {
+  if (state !== current) return;
+  const before = known();
+  state.checks = checks;
+  if (known() !== before) for (const cb of listeners) cb();
+}
+
+/**
+ * Settles when every probe has answered or after `CHECK_CAP_MS`, whichever comes first. At the cap an own Python not found
+ * yet is not there and a shipped one that has not answered has failed; a later answer replaces that.
+ */
+function check(state: State): Promise<void> {
+  const o: OwnPythonInput = { ...state.input, listed: listedOnce(state.input.list) };
+  const round = ++state.round;
+  const exe3 = win.join(state.bundled.python3Dir, 'python3.exe');
+  const exe = win.join(state.bundled.pythonDir, 'python.exe');
+  const silent = (file: string) => `${file}: no answer after ${CHECK_CAP_MS / 1000} s`;
+  const answers: PythonChecks = { ownPython3: null, ownPython: false, python3Failure: silent(exe3), pythonFailure: silent(exe) };
+  return new Promise((resolve) => {
+    let decided = false;
+    const decide = () => {
+      if (decided) return;
+      decided = true;
+      clearTimeout(cap);
+      publish(state, { ...answers });
+      resolve();
+    };
+    const cap = setTimeout(decide, CHECK_CAP_MS);
+    const take = <K extends keyof PythonChecks>(key: K, probe: Promise<PythonChecks[K]>) =>
+      probe
+        .then((value) => {
+          answers[key] = value;
+          if (decided && state.round === round) publish(state, { ...answers });
+        })
+        .catch(() => undefined);
+    void Promise.all([
+      take('ownPython3', findOwnPython3(o)),
+      take('ownPython', hasOwnPython(o)),
+      take('python3Failure', shippedFailure(exe3, o)),
+      take('pythonFailure', shippedFailure(exe, o)),
+    ]).then(decide);
+  });
 }
 
 const start = (state: State): Promise<void> => {
@@ -272,11 +369,11 @@ export function initBundledPython(
   if (!bundled) return;
   const env = i.env ?? process.env;
   const key = Object.keys(env).find((k) => k.toLowerCase() === 'path');
-  current = { bundled, checks: null, running: null, input: { pathValue: (key && env[key]) || '', home: os.homedir(), bundled, runner, env, list } };
+  current = { bundled, checks: null, running: null, round: 0, input: { pathValue: (key && env[key]) || '', home: os.homedir(), bundled, runner, env, list } };
   void start(current);
 }
 
-/** Settles when the checks have ended. Each run in them has a time limit. */
+/** Settles when the checks have decided, at the latest `CHECK_CAP_MS` after they started. */
 export const bundledPythonReady = (): Promise<void> => ready;
 
 /** Runs the checks again ("Check again"); until they end, the last answer stands. */
@@ -287,6 +384,13 @@ export const bundledPython3State = (): Python3State | null => (current?.checks ?
 
 /** Why no `python3` works for the scripts (the raw reason), or null when one does. */
 export const bundledPythonProblem = (): string | null => (bundledPython3State() === 'none' ? (current?.checks?.python3Failure ?? null) : null);
+
+/** Everything the checks change in a child's environment, '' without a bundled copy: a chat started with another one restarts. */
+export function bundledPythonKey(): string {
+  if (!current) return '';
+  const { python3, python } = planPython(current.checks);
+  return `${python3} ${python} ${needsIoEncoding(current.checks, current.input.env ?? process.env)}`;
+}
 
 /** The PATH a child of the app gets, as far as Python goes. Unchanged without a bundled copy and outside Windows. */
 export const withBundledPython = (pathValue: string, platform: NodeJS.Platform = process.platform): string =>

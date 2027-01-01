@@ -158,6 +158,9 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
       api().onEvent((e) => {
         if (e.type === 'setup-state') {
           if (runId.current === null || e.runId === runId.current) setSetupState(e);
+        } else if (e.type === 'prereq' && e.orgId === null) {
+          // An answer that came after this view's own check (Windows: the Python checks).
+          setPrereq((p) => p && e.status);
         } else if (e.type === 'thread-entry' || e.type === 'thread-delta') {
           if (e.orgId === 'setup') dispatch(e);
         } else if (e.type === 'thread-state') {

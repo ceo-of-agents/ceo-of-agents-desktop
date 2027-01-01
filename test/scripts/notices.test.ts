@@ -44,3 +44,33 @@ describe('copyNotices', () => {
     expect(readdirSync(target).sort()).toEqual(['LICENSE-CEO-of-Agents.txt', 'THIRD_PARTY_NOTICES.md']);
   });
 });
+
+describe('the licence texts shipped with the Windows Python', () => {
+  const text = (name: string) => readFileSync(join(__dirname, '..', '..', 'assets', 'licenses', name), 'utf8');
+  const additional = text('python-additional-software.txt');
+  /** The files the CPython section only points to, and the lines of theirs that must be here. */
+  const pointed: Record<string, string[]> = {
+    '../Modules/expat/COPYING': [
+      'Copyright (c) 1998-2000 Thai Open Source Software Center Ltd and Clark Cooper\nCopyright (c) 2001-2025 Expat maintainers',
+      'Permission is hereby granted, free of charge, to any person obtaining\na copy of this software',
+      'The above copyright notice and this permission notice shall be included\nin all copies or substantial portions of the Software.',
+      'SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.',
+    ],
+  };
+
+  it('holds the licences of HACL*, libmpdec and expat', () => {
+    for (const line of [
+      'Copyright (c) 2016-2022 INRIA, CMU and Microsoft Corporation',
+      'Permission is hereby granted, free of charge, to any person obtaining a copy',
+      'THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS\'\' AND',
+      ...Object.values(pointed).flat(),
+    ])
+      expect(additional.replaceAll('\r\n', '\n')).toContain(line);
+  });
+
+  it('has the text of every file the published section only points to', () => {
+    const targets = [...text('python-incorporated-software.txt').matchAll(/^\.\. (?:literalinclude|include):: (\S+)/gm)].map((m) => m[1]);
+    expect(targets).toEqual(Object.keys(pointed));
+    for (const target of targets) expect(additional).toContain(target.replace('../', ''));
+  });
+});

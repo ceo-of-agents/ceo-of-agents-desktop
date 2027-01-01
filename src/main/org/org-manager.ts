@@ -21,7 +21,7 @@ import { hqMcpServerNames, readConnectors } from '../hq/connectors';
 import { readLocalConnectors } from '../hq/local-connectors';
 import { caseWarnings, mcpLaunch } from '../hq/forbidden-connectors';
 import { sessionDeny } from '../claude/session-deny';
-import { bundledPythonReady } from '../system/bundled-python';
+import { bundledPythonReady, onBundledPythonChange } from '../system/bundled-python';
 import { checkPrereqs } from '../system/prereqs';
 import { spawnProcess, type Runner } from '../system/exec';
 import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addon';
@@ -190,6 +190,7 @@ export class OrgManager {
   private readonly viewRefreshFailed = failureLog((line) => this.d.log?.(line));
 
   private pendingCloses: PendingStreamClose[] = [];
+  private stopPythonNews: (() => void) | null = null;
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -276,6 +277,7 @@ export class OrgManager {
     this.d.settings.migrateLegacy(this.registry.list());
     await this.refreshLeftovers();
     for (const o of this.registry.list()) this.watch(o.id);
+    this.stopPythonNews = onBundledPythonChange(() => this.pythonChanged());
     await this.refreshPrereqs(null);
     this.usageRefresh.start();
     void this.usageRefresh.tick();
@@ -288,6 +290,7 @@ export class OrgManager {
   async shutdown(): Promise<void> {
     // First, before anything that can wait or throw.
     this.closePendingStreams();
+    this.stopPythonNews?.();
     // No new process from now on (a thread that was about to start one fails its turn), then stop the ones that run.
     this.d.ledger?.close();
     if (this.timer) clearInterval(this.timer);
@@ -305,6 +308,15 @@ export class OrgManager {
       // Whatever is still alive (a stop that failed or was cut short) goes now.
       this.d.ledger?.killAllSync('SIGKILL');
     }
+  }
+
+  /** The Python checks have another answer: the chats say whether they restart, and the window gets the prerequisites again. */
+  private pythonChanged(): void {
+    for (const r of this.rt.values()) r.session?.emitThreadStates();
+    const id = this.registry.activeId();
+    void this.refreshPrereqs(null)
+      .then(() => (id ? this.refreshPrereqs(id) : null))
+      .catch(() => undefined);
   }
 
   /** Reads the process ledger for `claude -p` processes an earlier run left running (cheap: nothing runs when the ledger has no foreign line). */

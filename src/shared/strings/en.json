@@ -1852,7 +1852,7 @@
   "req.plugin.waitingUpdate": "Checked once Claude Code is updated.",
   "req.plugin.waitsForClaude": "Waits for Claude Code",
   "req.python.purpose": "Python: runs the app's own checks on your company's files.",
-  "req.python.damaged": "A part of this app is missing or damaged, often because an antivirus removed it. To fix it, download the app again and install it over this one. Your orgs are not touched.",
+  "req.python.damaged": "A part of this app is missing or damaged, often because an antivirus removed it. Until it is fixed, the safety checks are off in your open chats and no new org can be created. To fix it, download the app again and install it over this one. Your orgs are not touched.",
   "req.github.purpose": "GitHub: an online backup of your company. Optional, you can connect it later.",
   "req.github.later": "You do not need it now. Your company works fine on this computer alone.",
   "req.left.one": "1 thing left",
