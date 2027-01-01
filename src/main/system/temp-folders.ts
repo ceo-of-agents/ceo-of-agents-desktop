@@ -1,15 +1,15 @@
-// The temporary working folders of a scheduled call and of a trial (a trial's can hold a copy of the org): made, removed, and
+// The temporary working folders of a scheduled call, of a trial (which can hold a copy of the org) and of an install: made, removed, and
 // swept at app start for what a crash or a lock left behind. No process is ever ended here.
 import fs from 'node:fs';
 import path from 'node:path';
 
-export type TempFolderKind = 'scheduled' | 'trial';
+export type TempFolderKind = 'scheduled' | 'trial' | 'install';
 
 /**
  * `coa-<kind>-<pid of the app that owns it>-` and the six random characters of `fs.mkdtempSync`. Versions before the pid left
  * it out (no owner group). The temp folder is shared, so a sweep must know whether a folder is in use.
  */
-const TEMP_FOLDER = /^coa-(?:scheduled|trial)-(?:(\d+)-)?[A-Za-z0-9]{6}$/;
+const TEMP_FOLDER = /^coa-(?:scheduled|trial|install)-(?:(\d+)-)?[A-Za-z0-9]{6}$/;
 /** Far longer than a call or a trial takes, also one of an older app, with no owner in its name. */
 export const LEFTOVER_AGE_MS = 24 * 60 * 60 * 1000;
 /** What holds a folder (on Windows, mostly) usually lets go within a few seconds. */

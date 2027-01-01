@@ -116,6 +116,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `health-rules` | Healthy indicator, popover with the one line "8 saved permission rules are too broad", collapsed: Show and Clean up |
 | `health-rules-shown` | The same list shown: "Saved on this computer" (long rule cut with an ellipsis, full text in the tooltip) and "From the hq's committed settings" with the chief of staff note and no Clean up |
 | `health-rules-confirm` | The inline confirm after Clean up: "Remove 6 rules that are too broad from this org's local settings?", Cancel focused |
+| `install-*` | Installing what is missing: Get ready with nothing on the computer (`empty-mac`, `empty-windows`), a download, Git waiting for Apple's window, a failure; the banner with Git missing (`banner-git`) and with a download and a failure (`banner-both`) |
 | `prereqs` | Prerequisites screen: Claude Code OK, not signed in, git OK, plugin missing |
 | `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |

@@ -7,6 +7,7 @@ import { checkClaude } from '../../src/main/system/prereqs';
 import type { LatestQuery, LatestResult } from '../../src/main/system/claude-latest';
 import type { ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
 import { ClaudeUpdater, decideClaudeUpdate } from '../../src/main/system/claude-updater';
+import { t } from '../../src/shared/strings';
 import type { ClaudeStatus, ClaudeUpdateStatus } from '../../src/shared/types';
 
 const range = { min: '2.1.300', maxExclusive: '2.2.0' };
@@ -34,7 +35,7 @@ const NATIVE = '/home/me/.local/bin/claude';
 const status = (version: string | null, p = NATIVE): ClaudeStatus => ({ found: true, path: p, version, supported: true, range: '>=2.1.326 <2.2.0' });
 const done: RunResult = { code: 0, stdout: 'ok', stderr: '', error: null };
 
-function setup(o: { version?: string | null; path?: string; latest?: string | null; updateTo?: string | null; result?: RunResult } = {}) {
+function setup(o: { version?: string | null; path?: string; latest?: string | null; updateTo?: string | null; result?: RunResult; installing?: () => boolean } = {}) {
   const world = {
     claude: status(o.version === undefined ? '2.1.340' : o.version, o.path),
     onDisk: o.version === undefined ? '2.1.340' : o.version,
@@ -63,6 +64,7 @@ function setup(o: { version?: string | null; path?: string; latest?: string | nu
     policy: async () => world.policy,
     latest,
     runner,
+    installing: o.installing,
     emit: (s) => emitted.push(s),
     notice: (text) => notices.push(text),
     now: () => world.now,
@@ -264,4 +266,17 @@ describe.skipIf(process.platform === 'win32')('ClaudeUpdater with a fake binary'
     expect(updater.status()).toMatchObject({ state: 'upToDate', current: '2.1.356' });
     expect(notices).toHaveLength(1);
   }, 60_000);
+});
+
+describe('ClaudeUpdater and an install', () => {
+  it('refuses while Claude Code is being installed, and runs afterwards', async () => {
+    let installing = true;
+    const { updater, runner, notices } = setup({ installing: () => installing });
+    expect(await updater.update()).toEqual({ ok: false, error: t('claudeUpdate.installing') });
+    expect(runner).not.toHaveBeenCalled();
+    expect(notices).toEqual([t('claudeUpdate.installing')]);
+    installing = false;
+    expect(await updater.update()).toEqual({ ok: true });
+    expect(runner).toHaveBeenCalledTimes(1);
+  });
 });

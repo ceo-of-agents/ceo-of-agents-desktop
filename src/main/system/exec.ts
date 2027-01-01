@@ -34,6 +34,8 @@ export function usualBinDirs(home = os.homedir(), platform: NodeJS.Platform = pr
   if (platform === 'win32') {
     const dirs = windowsClaudeDirs(env, home);
     if (env.ProgramFiles) dirs.push(path.win32.join(env.ProgramFiles, 'Git', 'cmd'), path.win32.join(env.ProgramFiles, 'GitHub CLI'));
+    // Git installed for this user only.
+    if (env.LOCALAPPDATA) dirs.push(path.win32.join(env.LOCALAPPDATA, 'Programs', 'Git', 'cmd'));
     return dirs;
   }
   return [
@@ -71,6 +73,28 @@ export function makeLaunchdSshSock(getenv: LaunchctlGetenv = launchctlGetenv, pl
 
 const launchdSshSock = makeLaunchdSshSock();
 
+let developerDir: string | null = null;
+
+/**
+ * macOS: the developer folder every later child process gets as DEVELOPER_DIR, null for none. Set by checkGit when Git only
+ * works with the Command Line Tools' own (an Xcode licence nobody accepted). A DEVELOPER_DIR the person set always wins.
+ */
+export function setDeveloperDir(dir: string | null): void {
+  developerDir = dir;
+}
+
+let gitForWindows: string | null = null;
+
+/**
+ * Windows: the folder of a Git for Windows installed outside the usual places, null for none. Set by checkGit; every later
+ * child process gets its `cmd` folder on PATH.
+ */
+export function setGitForWindowsDir(dir: string | null): void {
+  gitForWindows = dir;
+}
+
+export const gitForWindowsDir = (): string | null => gitForWindows;
+
 /**
  * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
  * needs both) plus the usual bin folders on PATH. HOME and SSH_AUTH_SOCK are filled in when the app has none.
@@ -87,7 +111,9 @@ export function childEnv(
   const key = (win && Object.keys(base).find((k) => k.toLowerCase() === 'path')) || 'PATH';
   const delimiter = win ? path.win32.delimiter : path.posix.delimiter;
   const parts = (base[key] || '').split(delimiter).filter(Boolean);
-  for (const d of usualBinDirs(os.homedir(), platform, base)) if (!parts.includes(d)) parts.push(d);
+  const dirs = usualBinDirs(os.homedir(), platform, base);
+  if (win && gitForWindows) dirs.push(path.win32.join(gitForWindows, 'cmd'));
+  for (const d of dirs) if (!parts.includes(d)) parts.push(d);
   const env: NodeJS.ProcessEnv = { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0' };
   if (!env.HOME) env.HOME = os.homedir();
   env[key] = withBundledPython(env[key] ?? '', platform);
@@ -95,6 +121,7 @@ export function childEnv(
     const sock = sshSock();
     if (sock) env.SSH_AUTH_SOCK = sock;
   }
+  if (platform === 'darwin' && developerDir && !env.DEVELOPER_DIR) env.DEVELOPER_DIR = developerDir;
   return { ...env, ...extra };
 }
 

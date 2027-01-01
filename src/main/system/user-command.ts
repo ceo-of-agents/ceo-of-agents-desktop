@@ -3,7 +3,7 @@
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { childEnv } from './exec';
+import { childEnv, gitForWindowsDir } from './exec';
 import { killTree } from './kill-tree';
 import { t } from '../../shared/strings';
 
@@ -58,13 +58,15 @@ export interface ShellSpec {
 /** What runs `command`: the login shell with `-c` (macOS), Git Bash when installed (Windows), else cmd.exe. */
 export function shellFor(
   command: string,
-  o: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; isFile?: (p: string) => boolean } = {},
+  o: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; isFile?: (p: string) => boolean; gitDir?: string | null } = {},
 ): ShellSpec {
   const env = o.env ?? process.env;
   if ((o.platform ?? process.platform) !== 'win32') return { file: userShell(env), args: ['-c', command] };
   const isFile = o.isFile ?? ((p: string) => fs.existsSync(p));
-  for (const root of [env.ProgramFiles, env['ProgramFiles(x86)']]) {
-    const bash = root ? path.win32.join(root, 'Git', 'bin', 'bash.exe') : '';
+  const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined];
+  // Then the folder of a Git installed elsewhere (checkGit).
+  for (const dir of [...roots.map((root) => (root ? path.win32.join(root, 'Git') : null)), o.gitDir === undefined ? gitForWindowsDir() : o.gitDir]) {
+    const bash = dir ? path.win32.join(dir, 'bin', 'bash.exe') : '';
     if (bash && isFile(bash)) return { file: bash, args: ['-c', command] };
   }
   return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${command}"`], windowsVerbatimArguments: true };

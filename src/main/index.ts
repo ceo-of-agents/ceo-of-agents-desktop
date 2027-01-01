@@ -22,6 +22,7 @@ import { createPageView } from './preview/view';
 import { resultPagesSupported, resultPreviewEnabled } from './config';
 import { readUpdatePolicy } from './system/claude-update-policy';
 import { ClaudeUpdater } from './system/claude-updater';
+import { PrereqFixer } from './system/prereq-fix';
 import { bundledPlugin, initBundledPlugin } from './system/bundled-plugin';
 import { fileUserAddonRecord } from './system/user-addon';
 import { OrgManager } from './org/org-manager';
@@ -213,6 +214,9 @@ async function main(): Promise<void> {
   void appUpdate.check();
   setInterval(() => void appUpdate.check(), 60 * 60 * 1000).unref();
 
+  // The updater and the installer each leave Claude Code alone while the other one works on it.
+  let installs: PrereqFixer | null = null;
+
   // A newer Claude Code (system/claude-updater.ts).
   const updater = new ClaudeUpdater({
     claude: () => orgs.lastPrereq()?.claude,
@@ -221,8 +225,20 @@ async function main(): Promise<void> {
     latest: (q) => findLatest(q, { fetcher: (url, init) => net.fetch(url, init), packaged }),
     emit: (status) => emit({ type: 'claude-update', status }),
     notice: (text) => emit({ type: 'notice', orgId: null, text }),
+    installing: () => installs?.busy('claude') === true,
   });
   claudeUpdate = updater;
+
+  // Installs Claude Code or Git when one is missing, at the person's click (system/prereq-fix.ts).
+  const prereqFix = new PrereqFixer({
+    emit: (states) => emit({ type: 'prereq-fix', states }),
+    refresh: () => orgs.refreshPrereqs(orgs.registry.activeId()),
+    policy: () => readUpdatePolicy(),
+    claudeUpdating: () => updater.status().state === 'updating',
+    translated: app.runningUnderARM64Translation,
+  });
+  installs = prereqFix;
+  app.on('will-quit', () => prereqFix.dispose());
 
   // The menu's "Check for Updates…": forced check, the result in a native dialog on the main window.
   const checkForUpdatesDialog = async (): Promise<void> => {
@@ -260,7 +276,7 @@ async function main(): Promise<void> {
     },
     emit,
   });
-  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
+  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
 
   win = new BrowserWindow({
     width: 1280,

@@ -377,6 +377,7 @@ async function shoot(scene) {
     wc.on('console-message', (e) => { if (e.level === 'error') errors.push(e.message); });
     // localStorage (panel state) is shared by all windows of one run: start every scene clean.
     await win.webContents.session.clearStorageData({ storages: ['localstorage'] });
+    if (scene.userAgent) wc.setUserAgent(scene.userAgent);
     await win.loadFile(path.join(dist, 'renderer', 'index.html'));
     // A scene's `storage`: written once the page exists, then the page loads again so the app starts with it.
     if (scene.storage) {
