@@ -230,6 +230,11 @@ export function App() {
         .getClaudeUpdate()
         .then((status) => dispatch({ type: 'claude-update', status }))
         .catch(() => undefined);
+      // A reload keeps showing an install that is running.
+      void api()
+        .getPrereqFixes()
+        .then((states) => dispatch({ type: 'prereq-fix', states }))
+        .catch(() => undefined);
       const { orgs, activeOrgId } = await api().listOrgs();
       dispatch({ type: 'orgs', orgs, activeOrgId });
       if (activeOrgId) await loadOrg(activeOrgId);
@@ -999,7 +1004,7 @@ export function App() {
     side = <LoadingSide />;
     sideOpen = true;
   } else if (data?.prereq && getReady) {
-    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} onRecheck={() => refreshPrereqs(orgId, true)} />;
+    main = <Prereqs orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} fixes={state.prereqFix} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />;
   } else if (!data?.view && !viewFailed[orgId]) {
     main = <Loading />;
     topBar = <LoadingTopBar name={orgSummary.name} />;
@@ -1040,7 +1045,7 @@ export function App() {
           scheduled={scheduledOn ? { open: mainView === 'scheduled', onToggle: () => switchView(orgId, 'scheduled') } : undefined}
         />
         {prereqBanner && data?.prereq && (
-          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />
+          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} fixes={state.prereqFix} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />
         )}
       </>
     );
@@ -1405,7 +1410,7 @@ export function App() {
           onOpenSkill={(key, opts) => openSkillsAt({ key, check: opts?.check })}
         />
       )}
-      <CreateOrgView open={createOpen} signIn={state.signIn} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => orgCreated(org, openCos)} skillsData={skillsData} onNotify={notifySkills} />
+      <CreateOrgView open={createOpen} signIn={state.signIn} fixes={state.prereqFix} onClose={() => setCreateOpen(false)} onFinished={(org, openCos) => orgCreated(org, openCos)} skillsData={skillsData} onNotify={notifySkills} />
       {closeAsk && closeAsk.orgId === orgId && askTab && (
         <CloseChatDialog
           open

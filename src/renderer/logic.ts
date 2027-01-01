@@ -3,7 +3,7 @@ import type {
   AppUpdateStatus,
   ClaudeUpdateStatus,
   AppEvent, CoaApi, Dispatch, HealthColor, HealthStatus, OrgChart, OrgId, OrgSummary, OrgView, PermissionMode, PermissionRequest, PlanUsage, PluginActionState,
-  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState, WaitingEntry, WaitingItem, ScheduledTrialRun } from '../shared/types';
+  PluginStatus, PrereqStatus, Settings, SettingsPatch, SettingSource, PrereqFixStates, SignInState, TabInfo, ThreadEntry, ThreadId, ThreadInfo, ThreadState, WaitingEntry, WaitingItem, ScheduledTrialRun } from '../shared/types';
 import { initialsOf } from '../shared/looks';
 import { t } from '../shared/strings';
 import { clock, nextTicks } from './thread-logic';
@@ -379,6 +379,8 @@ export interface AppState {
   threads: Record<string, ThreadInfo>;
   permissions: PermissionRequest[];
   signIn: SignInState;
+  /** The installs of Claude Code and Git (app-wide). */
+  prereqFix: PrereqFixStates;
   /** Last plan usage Claude Code reported (app-wide), null before the first reply. */
   usage: PlanUsage | null;
   /** The app's own update status (app-wide), null before it is read. */
@@ -408,6 +410,7 @@ export const initialState: AppState = {
   threads: {},
   permissions: [],
   signIn: { running: false, url: null, error: null },
+  prereqFix: { claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } },
   usage: null,
   appUpdate: null,
   claudeUpdate: null,
@@ -512,6 +515,8 @@ export function reducer(s: AppState, a: Action): AppState {
       return a.orgId ? patchOrg(s, a.orgId, { prereq: a.status }) : s;
     case 'sign-in':
       return { ...s, signIn: a.state };
+    case 'prereq-fix':
+      return { ...s, prereqFix: a.states };
     case 'usage':
     {
       const known = s.usage?.windows ?? [];

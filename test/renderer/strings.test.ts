@@ -44,7 +44,7 @@ describe('actionable wording', () => {
     const en = (await import('../../src/shared/strings/en.json')).default as Record<string, string>;
     for (const k of ['createOrg.prereqText', 'prereq.subtitle']) {
       expect(en[k], k).not.toMatch(/\bfix\b/i);
-      expect(en[k], k).toContain('says what to do');
+      expect(en[k], k).toContain('has a button');
     }
   });
 });

@@ -83,7 +83,7 @@ describe('strings used in code', () => {
 const NAMED_LABELS = [
   'prereq.checkAgain', 'prereq.signIn', 'prereq.signIn.again', 'prereq.signIn.openTerminalWindows', 'prereq.plugin.install', 'prereq.plugin.tryAgain', 'prereq.plugin.copyDetails',
   'plugin.retry', 'plugin.update', 'thread.contextFull.continue', 'skills.connect', 'skills.tab.discover', 'sidebar.skills', 'sidebar.settings', 'createOrg.later',
-  'createOrg.advanced', 'permission.always', 'menu.newSession', 'req.claude.link', 'req.git.link', 'scheduled.title', 'settings.section.general',
+  'createOrg.advanced', 'permission.always', 'menu.newSession', 'req.claude.install', 'req.claude.installLatest', 'req.claude.installAgain', 'req.git.install', 'req.git.installAgain', 'req.plugin.download', 'prereqFix.openDownloadPage', 'prereqFix.openSoftwareUpdate', 'scheduled.title', 'settings.section.general',
 ] as const;
 
 describe('a text takes the label of a button as a parameter', () => {

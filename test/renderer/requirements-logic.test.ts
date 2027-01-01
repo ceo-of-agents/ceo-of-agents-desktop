@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import en from '../../src/shared/strings/en.json';
 import type { PrereqStatus, SignInState } from '../../src/shared/types';
-import { gitFixCommand } from '../../src/renderer/git-fix';
-import { CLAUDE_INSTALL_URL, CLAUDE_UPDATE_URL, GIT_WINDOWS_URL, requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
+import { requirementRows, requirementsLeft, requirementsMet, type RequirementInput } from '../../src/renderer/requirements-logic';
 
 const table = en as Record<string, string>;
 const idle: SignInState = { running: false, url: null, error: null };
@@ -24,7 +23,7 @@ describe('requirement rows', () => {
       for (const r of requirementRows(i)) {
         expect(table[r.purposeKey], r.purposeKey).toBeTruthy();
         expect(table[r.textKey], r.textKey).toBeTruthy();
-        if (r.link) expect(table[r.link.labelKey], r.link.labelKey).toBeTruthy();
+        for (const k of [...(r.hintKeys ?? []), ...(r.fixKey ? [r.fixKey] : [])]) expect(table[k], k).toBeTruthy();
       }
     }
   });
@@ -39,25 +38,25 @@ describe('requirement rows', () => {
     // Sign-in and the add-on only wait for Claude Code: one fix clears them, so they are not counted.
     expect(requirementsLeft(rows).map((r) => r.id)).toEqual(['claude', 'git']);
   });
-  it('Claude Code missing: the Windows text and install guide; the npm shim case has its own text', () => {
+  it('Claude Code missing or only the old npm script: one install button on both systems', () => {
     const missing = { claude: { found: false, path: null, version: null, supported: false, range: '' } };
-    const win = byId(input(missing, { windows: true })).claude;
-    expect(win.textKey).toBe('req.claude.missing.windows');
-    expect(win.link?.url).toBe(CLAUDE_INSTALL_URL);
-    expect(byId(input(missing)).claude.textKey).toBe('req.claude.missing');
-    const shim = { claude: { ...missing.claude, shimOnly: true } };
-    expect(byId(input(shim, { windows: true })).claude.textKey).toBe('req.claude.shim.windows');
-    expect(byId(input(shim)).claude.textKey).toBe('req.claude.shim');
+    for (const windows of [false, true]) {
+      expect(byId(input(missing, { windows })).claude).toMatchObject({ textKey: 'req.claude.missing', fix: 'claude', fixKey: 'req.claude.install' });
+      expect(byId(input({ claude: { ...missing.claude, shimOnly: true } }, { windows })).claude).toMatchObject({ textKey: 'req.claude.shim', fix: 'claude', fixKey: 'req.claude.install' });
+    }
   });
-  it('Git missing on Windows: a download link and "defaults are fine"; on a Mac without developer tools: that hint', () => {
+  it('Git missing: the app installs it, through Apple on a Mac and by download on Windows', () => {
     const none = { git: { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true } };
-    const row = byId(input(none, { windows: true })).git;
-    expect(row.link?.url).toBe(GIT_WINDOWS_URL);
-    expect(table[row.textKey]).toMatch(/defaults are fine/);
-    expect(byId(input({ git: { found: false, version: null, devToolsMissing: true } })).git.textKey).toBe('git.devToolsMissing');
+    expect(byId(input(none, { windows: true })).git).toMatchObject({ fix: 'git', fixKey: 'req.git.install', hintKeys: ['req.git.howWindows'] });
+    expect(byId(input({ git: { found: false, version: null, devToolsMissing: true } })).git).toMatchObject({ textKey: 'req.git.notInstalled', fix: 'git', hintKeys: ['req.git.howMac'] });
+  });
+  it('Git missing on Linux: no install button', () => {
+    const row = byId(input({ git: { found: false, version: null, devToolsMissing: false, cause: 'missing' } }, { linux: true })).git;
+    expect(row.textKey).toBe('req.git.missing');
+    expect(row.fix).toBeUndefined();
   });
   it('no Windows text says Terminal or SSH', () => {
-    const win = ['req.claude.missing.windows', 'req.claude.shim.windows', 'req.git.missing.windows', 'signin.pasteCodeHintWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
+    const win = ['req.claude.howInstall', 'req.git.howWindows', 'prereqFix.git.waitingWindows', 'signin.pasteCodeHintWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
     for (const k of win) expect(table[k], k).not.toMatch(/terminal|ssh/i);
   });
   it('sign-in: not signed in is an action; a failed sign-in is a failure', () => {
@@ -86,14 +85,14 @@ describe('requirement rows', () => {
     const old = { claude: { found: true, path: '/Users/me/.local/bin/claude', version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' }, plugin: null };
     const unreachable = { ok: false, error: 'The ceo-of-agents plugin is not installed on this computer yet.' };
 
-    it('too old: says update with the plain minimum, shows the command and the update guide', () => {
+    it('too old, native: "Update for me", with the command kept for the details', () => {
       const r = byId(input(old, { pluginReady: unreachable })).claude;
-      expect(r.textKey).toBe('claude.unsupported');
-      expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326', check: 'Check again' });
-      expect(r.update).toEqual({ command: 'claude update', native: true, method: 'native' });
+      expect(r.textKey).toBe('req.claude.old');
+      expect(r.textVars).toEqual({ version: '2.1.248', minimum: '2.1.326', update: 'Update for me' });
+      expect(r.command).toBe('claude update');
       expect(r.canRun).toBe(true);
-      expect(r.link).toEqual({ url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' });
-      expect(table['claude.unsupported']).not.toMatch(/<|>=/);
+      expect(r.fix).toBeUndefined();
+      expect(table['req.claude.old']).not.toMatch(/<|>=/);
     });
     it('too old: the add-on waits, with no failure or internet text, and one thing is left', () => {
       const rows = requirementRows(input(old, { pluginReady: unreachable }));
@@ -106,24 +105,23 @@ describe('requirement rows', () => {
       expect(requirementsLeft(rows).map((x) => x.id)).toEqual(['claude']);
       expect(requirementsMet(rows)).toBe(false);
     });
-    it('Homebrew and npm installs get their own command and cannot be updated by the app', () => {
+    it('Homebrew and npm installs: the app installs the latest version beside them', () => {
       const brew = byId(input({ claude: { ...old.claude, path: '/opt/homebrew/bin/claude' } })).claude;
-      expect(brew.update).toEqual({ command: 'brew upgrade claude-code', native: false, method: 'brew', cask: 'claude-code' });
-      expect(brew.canRun).toBe(false);
+      expect(brew).toMatchObject({ command: 'brew upgrade claude-code', fix: 'claude', fixKey: 'req.claude.installLatest', hintKeys: ['req.claude.howInstall', 'req.claude.keepCopy'] });
+      expect(brew.canRun).toBeFalsy();
     });
-    it('too new: the app is behind; no update command and no install link', () => {
+    it('too new: the app is behind; Download the app, no command and no install', () => {
       const r = byId(input({ ...old, claude: { ...old.claude, version: '2.3.0' } }, { pluginReady: unreachable })).claude;
       expect(r.textKey).toBe('claude.tooNew');
-      expect(r.update).toBeUndefined();
-      expect(r.link).toBeNull();
+      expect(r.command).toBeUndefined();
+      expect(r.fix).toBeUndefined();
+      expect(r.download).toBe(true);
       expect(table['claude.tooNew']).toMatch(/Update this app/);
     });
-    it('unreadable version: asks for an update too', () => {
+    it('unreadable version: install it again', () => {
       const r = byId(input({ claude: { ...old.claude, version: null } })).claude;
-      // The update refuses a version it cannot read: the command only.
       expect(r.canRun).toBeFalsy();
-      expect(r.textKey).toBe('claude.unreadable');
-      expect(r.update?.command).toBe('claude update');
+      expect(r).toMatchObject({ textKey: 'req.claude.unreadable', fix: 'claude', fixKey: 'req.claude.installAgain', command: 'claude update' });
     });
   });
   it('Claude Code missing: install text, the add-on waits (not failed), one thing left', () => {
@@ -212,23 +210,16 @@ describe('requirement rows', () => {
 
 describe('git causes', () => {
   const git = (g: Partial<PrereqStatus['git']>): Partial<PrereqStatus> => ({ git: { found: false, version: null, devToolsMissing: false, ...g } });
-  it('license row and fix command', () => {
-    const g = git({ cause: 'license', detail: 'x' });
-    expect(byId(input(g)).git.textKey).toBe('req.git.license');
-    expect(gitFixCommand(g.git as PrereqStatus['git'])).toBe('sudo xcodebuild -license accept');
+  it('license row: installs Apple\'s tools, what git said is kept for the details', () => {
+    expect(byId(input(git({ cause: 'license', detail: 'x' }))).git).toMatchObject({ textKey: 'req.git.license', fix: 'git', fixKey: 'req.git.install', detail: 'x' });
   });
-  it('failed row carries the detail', () => {
+  it('failed row: install again, the raw message only in the details', () => {
     const row = byId(input(git({ cause: 'failed', detail: 'fatal: boom' }))).git;
-    expect(row.textKey).toBe('req.git.failed');
-    expect(row.textVars).toEqual({ detail: 'fatal: boom', check: 'Check again' });
-    expect(table[row.textKey]).toContain('{detail}');
-    expect(byId(input(git({ cause: 'failed', detail: null }))).git.textKey).toBe('req.git.failed.noDetail');
+    expect(row).toMatchObject({ textKey: 'req.git.broken', fix: 'git', fixKey: 'req.git.installAgain', detail: 'fatal: boom' });
+    expect(table[row.textKey]).not.toContain('{detail}');
+    expect(byId(input(git({ cause: 'failed', detail: null }))).git.detail).toBeUndefined();
   });
-  it('gitFixCommand', () => {
-    expect(gitFixCommand({ found: false, version: null, devToolsMissing: true, cause: 'devTools' })).toBe('xcode-select --install');
-    expect(gitFixCommand({ found: false, version: null, devToolsMissing: true })).toBe('xcode-select --install');
-    expect(gitFixCommand({ found: false, version: null, devToolsMissing: false, cause: 'failed', detail: 'x' })).toBeNull();
-    expect(gitFixCommand({ found: false, version: null, devToolsMissing: false, cause: 'missing' })).toBeNull();
-    expect(gitFixCommand({ found: true, version: '2', devToolsMissing: false })).toBeNull();
+  it('on Linux the failed row stays as it was', () => {
+    expect(byId(input(git({ cause: 'failed', detail: 'fatal: boom' }), { linux: true })).git.textKey).toBe('req.git.failed');
   });
 });

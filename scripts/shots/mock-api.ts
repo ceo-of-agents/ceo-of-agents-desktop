@@ -132,7 +132,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     cancelSignIn: done,
     startPrereqFix: done,
     cancelPrereqFix: done,
-    getPrereqFixes: () => Promise.resolve({ claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } }),
+    getPrereqFixes: () => Promise.resolve(s.prereqFix ?? { claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } }),
     openPrereqHelp: done,
     installPlugin: done,
     updateClaude: async () => ({ ok: true as const }),
