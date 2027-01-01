@@ -66,12 +66,16 @@ async function installOnWindows(x: FixContext): Promise<void> {
     throw downloadFailed(e, (d) => new FixFailure(t('prereqFix.git.download'), d.code === 'status' ? 'retry' : 'openDownloadPage', d.message));
   }
   x.ensureAlive();
-  x.set({ phase: 'waiting', canCancel: false });
-  // Detached: Node otherwise ends its children with the app, and an installer is never cut off half way.
-  const ran = await x.spawn(file, GIT_INSTALLER_ARGS, { cwd: folder, env: x.env(), stdio: 'ignore', detached: true, windowsHide: false, timeoutMs: x.timings.installerMs, owned: false });
-  if (ran.timedOut) x.keepFolder();
+  x.startInstaller(file, GIT_INSTALLER_ARGS, { cwd: folder, env: x.env(), windowsHide: false, output: false });
+  await finishGit(x);
+}
+
+/** Windows: waits for the installer that is running, then checks Git. Also where a later run picks it up again. */
+export async function finishGit(x: FixContext): Promise<void> {
+  x.set({ phase: 'waiting', canCancel: true });
+  const ran = await x.waitInstaller();
   x.ensureAlive();
-  if (ran.timedOut) throw new FixFailure(t('prereqFix.git.windowsSlow'), 'retry');
+  if (ran === 'slow') throw new FixFailure(t('prereqFix.git.windowsSlow', { retry: t('prereqFix.tryAgain') }), 'retry');
   const git = ran.code === 0 && !ran.error ? await x.git() : null;
   x.ensureAlive();
   if (!git?.found) throw new FixFailure(t('prereqFix.git.notInstalled'), 'retry', ran.error ?? `exit code ${ran.code}`);

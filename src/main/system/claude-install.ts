@@ -1,12 +1,14 @@
-// Installs Claude Code the way its official install script does, without running a downloaded script: newest version and
+// Installs Claude Code the way its official install script does, without running a downloaded script: version and
 // manifest from downloads.claude.ai, the binary checked (size, SHA-256, publisher's code signature) and only then run with
-// `install`, which puts it in ~/.local/bin.
+// `install <that version>`, which puts it in ~/.local/bin. Never a channel word (it would overwrite the person's channel)
+// and never a plain `install`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { SUPPORTED_CLAUDE } from '../config';
 import { t } from '../../shared/strings';
 import { NATIVE_RELEASES_URL } from './claude-latest';
 import { downloadFailed, FixFailure, type FixContext } from './fix-context';
+import type { ClaudeUpdateChannel } from '../../shared/claude-update';
 import { compareVersions, inRange } from './version';
 import { downloadToFile, readSmall, type DownloadFailureCode } from './verified-download';
 
@@ -40,7 +42,7 @@ async function fetched<T>(read: () => Promise<T>, notServed = NOT_SERVED): Promi
 
 const small = (x: FixContext, url: string, maxBytes: number): Promise<string> => readSmall(url, { hosts: CLAUDE_HOSTS, signal: x.signal, hop: x.hop, stallMs: x.stallMs, maxBytes });
 
-async function version(x: FixContext, channel: 'latest' | 'stable'): Promise<string> {
+async function version(x: FixContext, channel: ClaudeUpdateChannel): Promise<string> {
   // An answer too long to be a version is not a version either.
   const body = (await fetched(() => small(x, `${NATIVE_RELEASES_URL}/${channel}`, VERSION_MAX_BYTES), [...NOT_SERVED, 'tooLarge'])).trim();
   if (!VERSION.test(body)) throw unavailable('seeCountries', 'the answer was not a version');
@@ -49,14 +51,15 @@ async function version(x: FixContext, channel: 'latest' | 'stable'): Promise<str
 
 const supported = (v: string): boolean => inRange(v, SUPPORTED_CLAUDE.min, SUPPORTED_CLAUDE.maxExclusive);
 
-/** The newest version this app runs: latest, else stable. */
-async function choose(x: FixContext): Promise<{ version: string; args: string[] }> {
-  const latest = await version(x, 'latest');
-  if (supported(latest)) return { version: latest, args: ['install'] };
+/** The version of the person's channel if this app runs it, else the other channel's. */
+async function choose(x: FixContext, channel: ClaudeUpdateChannel): Promise<string> {
+  const other: ClaudeUpdateChannel = channel === 'latest' ? 'stable' : 'latest';
+  const first = await version(x, channel);
+  if (supported(first)) return first;
   x.ensureAlive();
-  const stable = await version(x, 'stable');
-  if (supported(stable)) return { version: stable, args: ['install', 'stable'] };
-  throw new FixFailure(t('prereqFix.claude.appTooOld'), 'updateApp', `latest ${latest}, stable ${stable}`);
+  const second = await version(x, other);
+  if (supported(second)) return second;
+  throw new FixFailure(t('prereqFix.claude.appTooOld'), 'updateApp', `${channel} ${first}, ${other} ${second}`);
 }
 
 async function manifestEntry(x: FixContext, v: string, platform: string): Promise<{ checksum: string; size: number }> {
@@ -95,25 +98,26 @@ export async function installClaude(x: FixContext): Promise<void> {
   const before = await x.refresh();
   x.ensureAlive();
   if (before.claude.found && before.claude.supported) return;
-  // A Claude Code that is already here is replaced only within the limits set for its updates.
-  const policy = before.claude.found ? await x.policy() : null;
+  // Read also for a first install: the channel and the limits hold there too. `disabled` is DISABLE_UPDATES only (with it
+  // the installer ends well without installing); DISABLE_AUTOUPDATER does not set it.
+  const policy = await x.policy();
   x.ensureAlive();
-  if (policy?.disabled) throw new FixFailure(t('claudeUpdate.disabled'));
-  const chosen = await choose(x);
+  if (policy.disabled) throw new FixFailure(t('claudeUpdate.disabled'));
+  const chosen = await choose(x, policy.channel);
   x.ensureAlive();
-  const tooNew = policy?.maximumVersion && compareVersions(chosen.version, policy.maximumVersion) > 0;
-  const tooOld = policy?.minimumVersion && compareVersions(chosen.version, policy.minimumVersion) < 0;
-  if (tooNew || tooOld) throw new FixFailure(t('claudeUpdate.limited', { latest: chosen.version }));
+  const tooNew = policy.maximumVersion && compareVersions(chosen, policy.maximumVersion) > 0;
+  const tooOld = policy.minimumVersion && compareVersions(chosen, policy.minimumVersion) < 0;
+  if (tooNew || tooOld) throw new FixFailure(t('claudeUpdate.limited', { latest: chosen }));
 
   const platform = `${x.platform}-${x.arm ? 'arm64' : 'x64'}`;
-  const entry = await manifestEntry(x, chosen.version, platform);
+  const entry = await manifestEntry(x, chosen, platform);
   x.ensureAlive();
   const name = x.platform === 'win32' ? 'claude.exe' : 'claude';
   const folder = x.folder();
   const file = path.join(folder, name);
   x.set({ phase: 'downloading', received: 0, total: entry.size, canCancel: true });
   await fetched(() =>
-    downloadToFile(`${NATIVE_RELEASES_URL}/${chosen.version}/${platform}/${name}`, {
+    downloadToFile(`${NATIVE_RELEASES_URL}/${chosen}/${platform}/${name}`, {
       hosts: CLAUDE_HOSTS,
       signal: x.signal,
       hop: x.hop,
@@ -137,10 +141,19 @@ export async function installClaude(x: FixContext): Promise<void> {
   x.set({ phase: 'installing', canCancel: false });
   if (x.platform === 'darwin') await fs.promises.chmod(file, 0o700);
   x.ensureAlive();
-  const ran = await x.spawn(file, chosen.args, { cwd: folder, env: x.env(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeoutMs: x.timings.installerMs, owned: true });
+  x.startInstaller(file, ['install', chosen], { cwd: folder, env: x.env(), windowsHide: true, output: true });
+  await finishClaude(x);
+}
+
+/** Waits for the installer that is running, then checks what is there. Also where a later run picks it up again. */
+export async function finishClaude(x: FixContext): Promise<void> {
+  // Only the wait can be stopped: the installer is never killed.
+  x.set({ phase: 'installing', canCancel: true });
+  const ran = await x.waitInstaller();
   x.ensureAlive();
+  if (ran === 'slow') throw new FixFailure(t('prereqFix.claude.stillRunning', { retry: t('prereqFix.tryAgain') }), 'retry');
   const after = await x.refresh();
-  if (ran.code === 0 && !ran.error && !ran.timedOut && after.claude.found && after.claude.supported) return;
-  const how = ran.timedOut ? 'timed out' : (ran.error ?? `exit code ${ran.code}`);
+  if (ran.code === 0 && !ran.error && after.claude.found && after.claude.supported) return;
+  const how = ran.error ?? `exit code ${ran.code}`;
   throw new FixFailure(t('prereqFix.claude.stopped'), 'retry', `${how}\n${ran.output.trim().slice(-OUTPUT_DETAIL_MAX)}`.trim());
 }

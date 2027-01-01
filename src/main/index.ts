@@ -212,6 +212,9 @@ async function main(): Promise<void> {
   void appUpdate.check();
   setInterval(() => void appUpdate.check(), 60 * 60 * 1000).unref();
 
+  // The updater and the installer each leave Claude Code alone while the other one works on it.
+  let installs: PrereqFixer | null = null;
+
   // A newer Claude Code (system/claude-updater.ts).
   const updater = new ClaudeUpdater({
     claude: () => orgs.lastPrereq()?.claude,
@@ -220,6 +223,7 @@ async function main(): Promise<void> {
     latest: (q) => findLatest(q, { fetcher: (url, init) => net.fetch(url, init), packaged }),
     emit: (status) => emit({ type: 'claude-update', status }),
     notice: (text) => emit({ type: 'notice', orgId: null, text }),
+    installing: () => installs?.busy('claude') === true,
   });
   claudeUpdate = updater;
 
@@ -231,6 +235,7 @@ async function main(): Promise<void> {
     claudeUpdating: () => updater.status().state === 'updating',
     translated: app.runningUnderARM64Translation,
   });
+  installs = prereqFix;
   app.on('will-quit', () => prereqFix.dispose());
 
   // The menu's "Check for Updates…": forced check, the result in a native dialog on the main window.

@@ -756,6 +756,8 @@ export interface PrereqFixState {
   /** `failed`: the raw reason, cut short. */
   detail?: string;
   next?: PrereqFixNext;
+  /** Grows when an installer ends after the app stopped waiting for it: whoever shows the requirements reads them again. */
+  ended?: number;
 }
 
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;

@@ -2,6 +2,8 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Runner, RunResult } from '../../src/main/system/exec';
 import type { Hop } from '../../src/main/system/verified-download';
 import { ok } from './helpers';
@@ -67,7 +69,8 @@ export function fakeSpawner(onSpawn?: (s: Spawned) => void) {
       opts,
       child: typed,
       end: (code, output) => {
-        if (output) child.stdout.emit('data', output);
+        // Kept output goes to a file of the installer's folder, not to a pipe.
+        if (output && Array.isArray(opts.stdio) && typeof opts.stdio[1] === 'number') fs.appendFileSync(path.join(String(opts.cwd), 'installer.log'), output);
         child.emit('exit', code);
         child.emit('close', code);
       },

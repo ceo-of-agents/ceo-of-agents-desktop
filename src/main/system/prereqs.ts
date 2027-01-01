@@ -1,6 +1,6 @@
 import type { ClaudeStatus, GitStatus, PrereqStatus } from '../../shared/types';
 import { ALLOW_UNSUPPORTED_ENV, SUPPORTED_CLAUDE } from '../config';
-import { childEnv, run, setDeveloperDir, type Runner } from './exec';
+import { childEnv, gitForWindowsDir, run, setDeveloperDir, setGitForWindowsDir, type Runner } from './exec';
 import fs from 'node:fs';
 import path from 'node:path';
 import { locateClaudeDetailed } from './locate';
@@ -64,6 +64,59 @@ function gitFailure(r: { code: number | null; stdout: string; stderr: string; er
   return { found: false, version: null, devToolsMissing: false, cause: 'failed', detail: gitDetail(r) };
 }
 
+const GIT_REGISTRY_HIVES = ['HKLM', 'HKCU'] as const;
+
+/**
+ * The folder Git for Windows' installer wrote in the registry, only when it is a plain absolute path on a drive letter (no
+ * UNC, quote, control character, or `;`, which would add a second folder to PATH). It is only ever used as a path.
+ */
+async function registryGitDirs(runner: Runner, env: NodeJS.ProcessEnv): Promise<string[]> {
+  const reg = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+  const dirs: string[] = [];
+  for (const hive of GIT_REGISTRY_HIVES) {
+    const r = await runner(reg, ['query', `${hive}\\Software\\GitForWindows`, '/v', 'InstallPath', '/reg:64'], { timeoutMs: 5000 });
+    if (r.code !== 0 || r.error) continue;
+    const value = /^[ \t]*InstallPath[ \t]+REG_SZ[ \t]+([^\r\n]*?)[ ]*\r?$/m.exec(r.stdout)?.[1];
+    // eslint-disable-next-line no-control-regex
+    if (value && /^[A-Za-z]:[\\/]/.test(value) && !/["';\u0000-\u001f\u007f-\u009f]/.test(value)) dirs.push(path.win32.normalize(value));
+  }
+  return dirs;
+}
+
+/** Git for Windows may be installed but not on this app's PATH: its usual folders, then the folder the registry names. */
+async function checkWindowsGit(runner: Runner, env: NodeJS.ProcessEnv): Promise<GitStatus> {
+  // The usual places are asked without the folder remembered from the registry, so that it is dropped once they work.
+  let plain: NodeJS.ProcessEnv | undefined;
+  const custom = gitForWindowsDir();
+  if (custom) {
+    plain = childEnv();
+    const added = path.win32.join(custom, 'cmd');
+    for (const key of Object.keys(plain)) if (key.toLowerCase() === 'path') plain[key] = (plain[key] ?? '').split(path.delimiter).filter((d) => d !== added).join(path.delimiter);
+  }
+  const version = async (git: string): Promise<GitStatus | null> => {
+    const r = await runner(git, ['--version'], { timeoutMs: 10000, ...(plain ? { env: plain } : {}) });
+    return r.code === 0 && !r.error ? { found: true, version: parseVersion(r.stdout), devToolsMissing: false } : null;
+  };
+  // The last one: installed for one user.
+  const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined];
+  for (const git of ['git', ...roots.filter((d): d is string => !!d).map((d) => path.win32.join(d, 'Git', 'cmd', 'git.exe'))]) {
+    const found = await version(git);
+    if (found) {
+      setGitForWindowsDir(null);
+      return found;
+    }
+  }
+  for (const dir of await registryGitDirs(runner, env)) {
+    const found = await version(path.win32.join(dir, 'cmd', 'git.exe'));
+    if (found) {
+      setGitForWindowsDir(dir);
+      return found;
+    }
+  }
+  setGitForWindowsDir(null);
+  return { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true };
+}
+
 export const COMMAND_LINE_TOOLS = '/Library/Developer/CommandLineTools';
 
 export async function checkGit(
@@ -72,16 +125,7 @@ export async function checkGit(
   env: NodeJS.ProcessEnv = process.env,
   exists: (p: string) => boolean = fs.existsSync,
 ): Promise<GitStatus> {
-  if (platform === 'win32') {
-    // Git for Windows may be installed but not on this app's PATH: try its usual folders too (the last one: installed for one user).
-    const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, 'Programs') : undefined];
-    const candidates = ['git', ...roots.filter((d): d is string => !!d).map((d) => path.win32.join(d, 'Git', 'cmd', 'git.exe'))];
-    for (const git of candidates) {
-      const r = await runner(git, ['--version'], { timeoutMs: 10000 });
-      if (r.code === 0 && !r.error) return { found: true, version: parseVersion(r.stdout), devToolsMissing: false };
-    }
-    return { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true };
-  }
+  if (platform === 'win32') return checkWindowsGit(runner, env);
   if (platform !== 'darwin') return checkUnixGit(runner);
   // First without the app's own DEVELOPER_DIR, so that it is dropped as soon as the computer no longer needs it.
   const plain = childEnv();

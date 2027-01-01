@@ -1,5 +1,4 @@
 // What one run of a fix (prereq-fix.ts) gives to the code that installs: state, cancel, its temp folder and its processes.
-import type { SpawnOptions } from 'node:child_process';
 import { t } from '../../shared/strings';
 import type { GitStatus, PrereqFixNext, PrereqFixState, PrereqStatus } from '../../shared/types';
 import type { ClaudeUpdatePolicy } from './claude-update-policy';
@@ -22,6 +21,7 @@ export class FixFailure extends Error {
 export function downloadFailed(e: unknown, other: (e: DownloadFailure) => FixFailure): unknown {
   if (!(e instanceof DownloadFailure)) return e;
   if (e.code === 'offline') return new FixFailure(t('prereqFix.offline'), 'retry', e.message);
+  if (e.code === 'certificate') return new FixFailure(t('prereqFix.certificate'), 'retry', e.message);
   if (e.code === 'stall') return new FixFailure(t('prereqFix.stalled'), 'retry', e.message);
   if (e.code === 'diskFull') return new FixFailure(t('prereqFix.diskFull'), 'retry', e.message);
   if (e.code === 'write') return new FixFailure(t('prereqFix.writeFailed'), 'retry', e.message);
@@ -31,16 +31,18 @@ export function downloadFailed(e: unknown, other: (e: DownloadFailure) => FixFai
 
 export interface ProcessResult {
   code: number | null;
+  /** The end of what it said, when it was kept. */
   output: string;
   /** It could not start. */
   error: string | null;
-  timedOut: boolean;
 }
 
-export interface ProcessOptions extends SpawnOptions {
-  timeoutMs: number;
-  /** True: the app's own child, stopped on timeout and quit. False: never killed by the app. */
-  owned: boolean;
+export interface InstallerOptions {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  windowsHide: boolean;
+  /** Keep what it says, in a file of its folder. */
+  output: boolean;
 }
 
 export interface FixContext {
@@ -53,17 +55,18 @@ export interface FixContext {
   stallMs?: number;
   signal: AbortSignal;
   gitPin: typeof GIT_FOR_WINDOWS;
-  timings: { pollMs: number; waitMs: number; installerMs: number };
+  timings: { pollMs: number; waitMs: number };
   now: () => number;
   /** Throws once the run was cancelled or the app is quitting: call after every wait, before the next step. */
   ensureAlive(): void;
   set(state: PrereqFixState): void;
   progress(received: number, total: number): void;
-  /** The run's private folder, made on first use and removed when the run ends. */
+  /** The run's private folder, made on first use and removed when the run ends (or, once an installer runs in it, when that ends). */
   folder(): string;
-  /** The folder is still in use by a process the app leaves running. */
-  keepFolder(): void;
-  spawn(file: string, args: string[], opts: ProcessOptions): Promise<ProcessResult>;
+  /** Starts this fix's installer, detached: the app never kills it. It takes the run's folder. */
+  startInstaller(file: string, args: string[], opts: InstallerOptions): void;
+  /** Waits for this fix's running installer; `slow` at the waiting limit (it goes on). Throws once the run is stopped. */
+  waitInstaller(): Promise<ProcessResult | 'slow'>;
   sleep(ms: number): Promise<void>;
   /** Reads the requirements again and answers what is there now. */
   refresh(): Promise<PrereqStatus>;

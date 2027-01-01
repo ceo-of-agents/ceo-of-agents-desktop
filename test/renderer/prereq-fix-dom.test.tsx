@@ -147,11 +147,20 @@ describe('installing from the screen and the banner', () => {
     expect(calls.cancelPrereqFix).toHaveBeenCalledWith('git');
   });
 
-  it('Git waiting on Windows: the permission sentence, no Cancel', async () => {
+  it('Git waiting on Windows: the permission sentence and "Stop waiting"', async () => {
     system(true);
-    await render(screen({ ...good, git: noGit }, fixes({ git: { phase: 'waiting', canCancel: false } })));
+    await render(screen({ ...good, git: noGit }, fixes({ git: { phase: 'waiting', canCancel: true } })));
     expect(row('git').textContent).toContain(t('prereqFix.git.waitingWindows'));
-    expect(row('git').querySelectorAll('.ds-ready__actions button')).toHaveLength(1);
+    await click(t('prereqFix.stopWaiting'));
+    expect(calls.cancelPrereqFix).toHaveBeenCalledWith('git');
+  });
+
+  it.each([['screen', screen], ['banner', banner]] as const)('%s: while Claude Code installs, the honest sentence and "Stop waiting"', async (_, place) => {
+    await render(place({ ...good, claude: noClaude }, fixes({ claude: { phase: 'installing', canCancel: true } })));
+    expect(host.textContent).toContain(t('prereqFix.claude.installing'));
+    expect(button(t('prereq.cancel'))).toBeUndefined();
+    await click(t('prereqFix.stopWaiting'));
+    expect(calls.cancelPrereqFix).toHaveBeenCalledWith('claude');
   });
 
   const failed = (next?: PrereqFixState['next']): PrereqFixState => ({ phase: 'failed', canCancel: false, error: 'It did not work.', detail: 'exit 1', ...(next ? { next } : {}) });
@@ -244,6 +253,11 @@ describe('where the install state comes from', () => {
     await render(wizard({ phase: 'installing', canCancel: false }));
     await render(wizard(idle));
     expect(checkPrereqs).toHaveBeenCalledTimes(2);
+    // An installer that ends after "Stop waiting": nothing was running any more.
+    await render(wizard({ ...idle, ended: 1 }));
+    expect(checkPrereqs).toHaveBeenCalledTimes(3);
+    await render(wizard({ ...idle, ended: 1 }));
+    expect(checkPrereqs).toHaveBeenCalledTimes(3);
   });
   const failed: PrereqFixState = { phase: 'failed', canCancel: false, error: 'no', next: 'retry' };
 

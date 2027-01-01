@@ -200,6 +200,7 @@ describe('installing Git on Windows', () => {
   // Every reason a download can give, by code: a new code does not compile until it has its row.
   const codes: Record<DownloadFailureCode, [string, string]> = {
     offline: ['prereqFix.offline', 'retry'],
+    certificate: ['prereqFix.certificate', 'retry'],
     stall: ['prereqFix.stalled', 'retry'],
     diskFull: ['prereqFix.diskFull', 'retry'],
     write: ['prereqFix.writeFailed', 'retry'],
@@ -235,21 +236,74 @@ describe('installing Git on Windows', () => {
     expect(fs.readdirSync(tmp)).toEqual([]);
   });
 
-  it('never stops the installer: no cancel, not at quit, not after the longest wait', async () => {
-    const quit = world({ platform: 'win32', exit: null });
-    void quit.fixer.start('git');
-    await until(() => quit.processes.spawned.length === 1);
-    quit.fixer.cancel('git');
-    expect(quit.state()).toEqual({ phase: 'waiting', canCancel: false });
+  /** An installer the test ends when it wants to. */
+  const slow = async (deps: Partial<PrereqFixDeps> = {}) => {
+    let reads = 0;
+    let works = false;
+    const w = world({
+      platform: 'win32',
+      exit: null,
+      deps: {
+        git: async () => (works ? there : gone),
+        refresh: async () => {
+          reads++;
+          return { claude: { found: false, path: null, version: null, supported: false, range: '' }, signedIn: null, git: works ? there : gone, plugin: null, checkedAt: '' };
+        },
+        ...deps,
+      },
+    });
+    const done = w.fixer.start('git');
+    await until(() => w.processes.spawned.length === 1);
+    const finish = (): void => {
+      works = true;
+      w.processes.spawned[0].end(0);
+    };
+    return { ...w, done, finish, reads: () => reads };
+  };
+
+  it('"Stop waiting" kills nothing, starting again waits for the same installer', async () => {
+    const w = await slow();
+    expect(w.state()).toEqual({ phase: 'waiting', canCancel: true });
+    expect(w.processes.spawned[0].args).toEqual(GIT_INSTALLER_ARGS);
+    expect(w.processes.spawned[0].opts).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: false });
+    w.fixer.cancel('git');
+    await w.done;
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.processes.spawned[0].child.killed).toBe(false);
+    expect(fs.existsSync(w.processes.spawned[0].file)).toBe(true);
+    const asked = w.net.asked.length;
+    const again = w.fixer.start('git');
+    expect(w.state()).toEqual({ phase: 'waiting', canCancel: true });
+    w.finish();
+    await again;
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.processes.spawned).toHaveLength(1);
+    expect(w.net.asked).toHaveLength(asked);
+    expect(fs.readdirSync(tmp)).toEqual([]);
+  });
+
+  it('after "Stop waiting" the end of the installer removes the folder and reads the requirements', async () => {
+    const w = await slow();
+    w.fixer.cancel('git');
+    const reads = w.reads();
+    w.finish();
+    await until(() => w.state().ended === 1);
+    expect(w.reads()).toBeGreaterThan(reads);
+    expect(fs.readdirSync(tmp)).toEqual([]);
+  });
+
+  it('never stops the installer: not at quit, not after the longest wait', async () => {
+    const quit = await slow();
     quit.fixer.dispose();
+    await quit.done;
     expect(quit.processes.spawned[0].child.killed).toBe(false);
     expect(fs.existsSync(quit.processes.spawned[0].file)).toBe(true);
 
-    const slow = world({ platform: 'win32', exit: null, deps: { installerMs: 20 } });
-    await slow.fixer.start('git');
-    expect(slow.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.git.windowsSlow'), next: 'retry' });
-    expect(slow.processes.spawned[0].child.killed).toBe(false);
-    expect(fs.existsSync(slow.processes.spawned[0].file)).toBe(true);
+    const late = await slow({ installerMs: 20 });
+    await late.done;
+    expect(late.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.git.windowsSlow', { retry: t('prereqFix.tryAgain') }), next: 'retry' });
+    expect(late.processes.spawned[0].child.killed).toBe(false);
+    expect(fs.existsSync(late.processes.spawned[0].file)).toBe(true);
   });
 });
 

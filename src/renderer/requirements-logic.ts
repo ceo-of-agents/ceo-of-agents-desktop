@@ -1,7 +1,7 @@
 // The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
 // Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
 import { checkAgainVars } from '../shared/button-labels';
-import { claudeFit, rangeMinimum, updateCommandFor } from '../shared/claude-update';
+import { claudeFit, rangeMinimum, updateCommandFor, type ClaudeInstallMethod } from '../shared/claude-update';
 import type { SetupDataErrorCode } from '../shared/setup';
 import { t } from '../shared/strings';
 import type { PluginActionState, PrereqFixId, PrereqStatus, SignInState } from '../shared/types';
@@ -88,24 +88,28 @@ export const APP_DOWNLOAD_URL = 'https://ceo-of-agents.github.io';
 
 type ToolRow = Pick<Requirement, 'textKey' | 'textVars' | 'hintKeys' | 'fix' | 'fixKey' | 'command' | 'canRun' | 'detail' | 'download'>;
 
-/** A Claude Code row whose button installs it. */
-function claudeInstall(textKey: string, fixKey: string, vars: Record<string, string>, keepsCopy = false): ToolRow {
-  return { textKey, textVars: { ...vars, install: t(fixKey) }, hintKeys: ['req.claude.howInstall', ...(keepsCopy ? ['req.claude.keepCopy'] : [])], fix: 'claude', fixKey };
+/** What the installer does with a copy already there: it leaves Homebrew's and WinGet's, it may replace any other. */
+const copyHint = (method: ClaudeInstallMethod): string => (method === 'brew' || method === 'winget' ? 'req.claude.keepCopy' : 'req.claude.replaceCopy');
+
+/** A Claude Code row whose button installs it; `copy` says what happens to the one already on the computer. */
+function claudeInstall(textKey: string, fixKey: string, vars: Record<string, string>, copy?: string): ToolRow {
+  return { textKey, textVars: { ...vars, install: t(fixKey) }, hintKeys: ['req.claude.howInstall', ...(copy ? [copy] : [])], fix: 'claude', fixKey };
 }
 
 function claudeRow(p: PrereqStatus): ToolRow {
   const { claude } = p;
   const fit = claudeFit(claude);
-  if (fit === 'missing') return claudeInstall(claude.shimOnly ? 'req.claude.shim' : 'req.claude.missing', 'req.claude.install', {});
+  if (fit === 'missing') {
+    return claude.shimOnly ? claudeInstall('req.claude.shim', 'req.claude.install', {}, 'req.claude.replaceCopy') : claudeInstall('req.claude.missing', 'req.claude.install', {});
+  }
   // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
   if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?', ...checkAgainVars() }, download: true };
   if (fit === 'ok') return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' } };
   const update = updateCommandFor(claude.path, claude.realPath);
-  const keepsCopy = !update.native;
-  if (fit === 'unreadable') return { ...claudeInstall('req.claude.unreadable', 'req.claude.installAgain', {}, keepsCopy), command: update.command };
+  if (fit === 'unreadable') return { ...claudeInstall('req.claude.unreadable', 'req.claude.installAgain', {}, copyHint(update.method)), command: update.command };
   const vars = { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' };
   if (update.native) return { textKey: 'req.claude.old', textVars: { ...vars, update: t('req.claude.updateForMe') }, hintKeys: ['req.claude.howUpdate'], command: update.command, canRun: true };
-  return { ...claudeInstall('req.claude.old', 'req.claude.installLatest', vars, true), command: update.command };
+  return { ...claudeInstall('req.claude.old', 'req.claude.installLatest', vars, copyHint(update.method)), command: update.command };
 }
 
 /** A Git row whose button installs it; `raw` is what git itself said. */

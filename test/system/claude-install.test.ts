@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MAC_REQUIREMENT, POWERSHELL_VERIFY } from '../../src/main/system/claude-install';
-import type { ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
+import { readUpdatePolicy, type ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
 import { PrereqFixer, type PrereqFixDeps } from '../../src/main/system/prereq-fix';
 import { DownloadFailure, type DownloadFailureCode } from '../../src/main/system/verified-download';
 import { t } from '../../src/shared/strings';
@@ -110,12 +110,14 @@ describe('installing Claude Code', () => {
     expect(path.dirname(path.dirname(file))).toBe(tmp);
     expect(w.run.calls.map((c) => [c.cmd, c.args])).toEqual([['/usr/bin/codesign', ['--verify', '--strict', `-R=${MAC_REQUIREMENT}`, file]]]);
     const [s] = w.processes.spawned;
-    expect([s.file, s.args, s.opts.cwd, s.opts.stdio, s.opts.shell]).toEqual([file, ['install'], path.dirname(file), ['ignore', 'pipe', 'pipe'], undefined]);
+    expect([s.file, s.args, s.opts.cwd, s.opts.detached, s.opts.windowsHide, s.opts.shell]).toEqual([file, ['install', VERSION], path.dirname(file), true, true, undefined]);
+    // Its output goes to a file, never a pipe: quitting the app does not break it.
+    expect(s.opts.stdio).toEqual(['ignore', expect.any(Number), expect.any(Number)]);
     expect(fs.readdirSync(tmp)).toEqual([]);
     const phases = w.events.map((e) => [e.claude.phase, e.claude.canCancel]);
     expect(phases[0]).toEqual(['checking', true]);
     expect(phases).toContainEqual(['downloading', true]);
-    expect(phases).toContainEqual(['installing', false]);
+    expect(phases).toContainEqual(['installing', true]);
     expect(w.events.some((e) => e.claude.received === BINARY.length && e.claude.total === BINARY.length)).toBe(true);
   });
 
@@ -129,7 +131,8 @@ describe('installing Claude Code', () => {
     const [s] = w.processes.spawned;
     expect(check.env).toEqual({ SystemRoot: 'C:\\Windows', A: '1', COA_VERIFY_FILE: s.file });
     expect(path.basename(s.file)).toBe('claude.exe');
-    expect(s.args).toEqual(['install']);
+    expect(s.args).toEqual(['install', VERSION]);
+    expect(s.opts.windowsHide).toBe(true);
     expect(w.net.asked[2]).toBe(`${BASE}/${VERSION}/win32-x64/claude.exe`);
   });
 
@@ -149,11 +152,38 @@ describe('installing Claude Code', () => {
     expect(w.net.asked).toEqual([]);
   });
 
-  it('takes stable when latest is outside the range', async () => {
+  it('takes the other channel when the first is outside the range, by its exact version', async () => {
     const w = world({ answers: releases({ [`${BASE}/latest`]: { body: '9.0.0' }, [`${BASE}/stable`]: { body: VERSION } }) });
     await w.fixer.start('claude');
-    expect(w.processes.spawned[0].args).toEqual(['install', 'stable']);
+    expect(w.processes.spawned[0].args).toEqual(['install', VERSION]);
     expect(w.state().phase).toBe('idle');
+  });
+
+  it("starts from the person's channel, also for a first install", async () => {
+    const stable = world({ policy: { channel: 'stable' }, answers: releases({ [`${BASE}/stable`]: { body: VERSION } }) });
+    await stable.fixer.start('claude');
+    expect(stable.net.asked[0]).toBe(`${BASE}/stable`);
+    expect(stable.net.asked).not.toContain(`${BASE}/latest`);
+    expect(stable.processes.spawned[0].args).toEqual(['install', VERSION]);
+    const back = world({ policy: { channel: 'stable' }, answers: releases({ [`${BASE}/stable`]: { body: '8.0.0' } }) });
+    await back.fixer.start('claude');
+    expect(back.net.asked.slice(0, 2)).toEqual([`${BASE}/stable`, `${BASE}/latest`]);
+    expect(back.processes.spawned[0].args).toEqual(['install', VERSION]);
+  });
+
+  /** The real policy read, from an environment and an empty computer. */
+  const policyOf = (env: NodeJS.ProcessEnv) => () => readUpdatePolicy({ env, home: tmp, managedDir: path.join(tmp, 'none'), platform: 'linux' });
+
+  it('DISABLE_UPDATES stops a first install; DISABLE_AUTOUPDATER does not', async () => {
+    const off = world({ deps: { policy: policyOf({ DISABLE_UPDATES: '1' }) } });
+    await off.fixer.start('claude');
+    expect(off.state()).toMatchObject({ phase: 'failed', error: t('claudeUpdate.disabled') });
+    neverRun(off);
+    expect(off.net.asked).toEqual([]);
+    const manual = world({ deps: { policy: policyOf({ DISABLE_AUTOUPDATER: '1' }) } });
+    await manual.fixer.start('claude');
+    expect(manual.state().phase).toBe('idle');
+    expect(manual.processes.spawned[0].args).toEqual(['install', VERSION]);
   });
 
   it('asks for a newer app when latest and stable are both outside the range', async () => {
@@ -196,6 +226,7 @@ describe('installing Claude Code', () => {
   const away = 'prereqFix.claude.unavailable';
   const codes: Record<DownloadFailureCode, [version: Row, manifest: Row, binary: Row]> = {
     offline: all('prereqFix.offline'),
+    certificate: all('prereqFix.certificate'),
     stall: all('prereqFix.stalled'),
     diskFull: all('prereqFix.diskFull'),
     write: all('prereqFix.writeFailed'),
@@ -275,11 +306,70 @@ describe('installing Claude Code', () => {
     expect(w.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.claude.stopped'), detail: 'exit code 0\ninstaller output' });
   });
 
-  it('stops an installer that takes too long', async () => {
-    const w = world({ onSpawn: null, deps: { installerMs: 20 } });
-    await w.fixer.start('claude');
-    expect(w.processes.spawned[0].child.killed).toBe(true);
-    expect(w.state()).toMatchObject({ phase: 'failed', next: 'retry' });
+  /** An installer the test ends when it wants to. */
+  const slow = async (deps: Partial<PrereqFixDeps> = {}) => {
+    const w = world({ onSpawn: null, deps });
+    const done = w.fixer.start('claude');
+    await until(() => w.processes.spawned.length === 1 && w.state().canCancel);
+    const finish = (code = 0): void => {
+      if (!code) w.setClaude(found(VERSION, true));
+      w.processes.spawned[0].end(code, 'installer output');
+    };
+    return { ...w, done, finish };
+  };
+
+  it('never kills an installer that takes too long, and "Try again" waits for the same one', async () => {
+    const w = await slow({ installerMs: 20 });
+    await w.done;
+    expect(w.state()).toMatchObject({ phase: 'failed', next: 'retry', error: t('prereqFix.claude.stillRunning', { retry: t('prereqFix.tryAgain') }) });
+    expect(w.processes.spawned[0].child.killed).toBe(false);
+    expect(w.fixer.busy('claude')).toBe(true);
+    const asked = w.net.asked.length;
+    const again = w.fixer.start('claude');
+    expect(w.state()).toEqual({ phase: 'installing', canCancel: true });
+    w.finish();
+    await again;
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.processes.spawned).toHaveLength(1);
+    expect(w.net.asked).toHaveLength(asked);
+    expect(fs.readdirSync(tmp)).toEqual([]);
+    expect(w.fixer.busy('claude')).toBe(false);
+  });
+
+  it('the run that picked the installer up reports how it ended', async () => {
+    const w = await slow();
+    w.fixer.cancel('claude');
+    const again = w.fixer.start('claude');
+    w.finish(1);
+    await again;
+    expect(w.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.claude.stopped'), detail: 'exit code 1\ninstaller output' });
+    expect(fs.readdirSync(tmp)).toEqual([]);
+  });
+
+  it('"Stop waiting" kills nothing; at the end the folder goes and the requirements are read again', async () => {
+    const w = await slow();
+    expect(w.state()).toEqual({ phase: 'installing', canCancel: true });
+    w.fixer.cancel('claude');
+    await w.done;
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.processes.spawned[0].child.killed).toBe(false);
+    expect(fs.readdirSync(tmp)).toHaveLength(1);
+    expect(w.fixer.busy('claude')).toBe(true);
+    const reads = w.refreshes();
+    w.finish();
+    await until(() => w.state().ended === 1);
+    expect(w.refreshes()).toBeGreaterThan(reads);
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, ended: 1 });
+    expect(fs.readdirSync(tmp)).toEqual([]);
+    expect(w.fixer.busy('claude')).toBe(false);
+  });
+
+  it('a "still running" failure goes away when that installer ends', async () => {
+    const w = await slow({ installerMs: 20 });
+    await w.done;
+    w.finish();
+    await until(() => w.state().phase === 'idle');
+    expect(fs.readdirSync(tmp)).toEqual([]);
   });
 
   it('cancel in the middle of the download leaves no file and no later event', async () => {
@@ -294,18 +384,16 @@ describe('installing Claude Code', () => {
     neverRun(w);
   });
 
-  it('cannot be cancelled while the installer writes; quitting stops it and deletes the folder', async () => {
-    const w = world({ onSpawn: null });
-    const done = w.fixer.start('claude');
-    await until(() => w.processes.spawned.length === 1);
-    w.fixer.cancel('claude');
-    expect(w.state()).toEqual({ phase: 'installing', canCancel: false });
-    expect(w.processes.spawned[0].child.killed).toBe(false);
+  it('quitting kills no installer and leaves its folder', async () => {
+    const w = await slow();
     const events = w.events.length;
     w.fixer.dispose();
-    expect(w.processes.spawned[0].child.killed).toBe(true);
-    expect(fs.readdirSync(tmp)).toEqual([]);
-    await done;
+    await w.done;
+    expect(w.processes.spawned[0].child.killed).toBe(false);
+    expect(fs.existsSync(w.processes.spawned[0].file)).toBe(true);
+    w.finish();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fs.existsSync(w.processes.spawned[0].file)).toBe(true);
     expect(w.events.length).toBe(events);
   });
 
@@ -329,11 +417,13 @@ describe('installing Claude Code', () => {
     [{ disabled: true }, 'claudeUpdate.disabled'],
     [{ maximumVersion: '2.1.399' }, 'claudeUpdate.limited'],
     [{ minimumVersion: '2.1.500' }, 'claudeUpdate.limited'],
-  ])('keeps to the update policy of an installed Claude Code (%j)', async (policy, key) => {
-    const w = world({ installed: found('2.0.0', false), policy });
-    await w.fixer.start('claude');
-    expect(w.state()).toMatchObject({ phase: 'failed', error: t(key, { latest: VERSION }) });
-    neverRun(w);
+  ])('keeps to the update policy, installed or missing (%j)', async (policy, key) => {
+    for (const installed of [found('2.0.0', false), missing]) {
+      const w = world({ installed, policy });
+      await w.fixer.start('claude');
+      expect(w.state()).toMatchObject({ phase: 'failed', error: t(key, { latest: VERSION }) });
+      neverRun(w);
+    }
   });
 
   it('asks no more than about five progress events a second', async () => {

@@ -78,7 +78,7 @@ export function prereqFixView(i: {
   const stateWordKey = STATE_WORD[state.phase];
   const main: FixAction = { id: `fix-${id}`, label: t(i.installKey ?? (id === 'claude' ? 'req.claude.install' : 'req.git.install')), loadingLabel: t(stateWordKey), loading: true, onClick: () => undefined };
   const cancel: FixAction[] = state.canCancel
-    ? [{ id: `cancel-${id}`, label: t(id === 'git' && state.phase === 'waiting' && !i.windows ? 'prereqFix.stopWaiting' : 'prereq.cancel'), ghost: true, onClick: () => void api().cancelPrereqFix(id) }]
+    ? [{ id: `cancel-${id}`, label: t(state.phase === 'waiting' || state.phase === 'installing' ? 'prereqFix.stopWaiting' : 'prereq.cancel'), ghost: true, onClick: () => void api().cancelPrereqFix(id) }]
     : [];
   const downloading = state.phase === 'downloading' && !!state.total;
   const received = state.received ?? 0;

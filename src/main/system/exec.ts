@@ -82,6 +82,18 @@ export function setDeveloperDir(dir: string | null): void {
   developerDir = dir;
 }
 
+let gitForWindows: string | null = null;
+
+/**
+ * Windows: the folder of a Git for Windows installed outside the usual places, null for none. Set by checkGit; every later
+ * child process gets its `cmd` folder on PATH.
+ */
+export function setGitForWindowsDir(dir: string | null): void {
+  gitForWindows = dir;
+}
+
+export const gitForWindowsDir = (): string | null => gitForWindows;
+
 /**
  * Environment for child processes: the app's own environment (so HOME and SSH_AUTH_SOCK pass through, git over SSH
  * needs both) plus the usual bin folders on PATH. HOME and SSH_AUTH_SOCK are filled in when the app has none.
@@ -98,7 +110,9 @@ export function childEnv(
   const key = (win && Object.keys(base).find((k) => k.toLowerCase() === 'path')) || 'PATH';
   const delimiter = win ? path.win32.delimiter : path.posix.delimiter;
   const parts = (base[key] || '').split(delimiter).filter(Boolean);
-  for (const d of usualBinDirs(os.homedir(), platform, base)) if (!parts.includes(d)) parts.push(d);
+  const dirs = usualBinDirs(os.homedir(), platform, base);
+  if (win && gitForWindows) dirs.push(path.win32.join(gitForWindows, 'cmd'));
+  for (const d of dirs) if (!parts.includes(d)) parts.push(d);
   const env: NodeJS.ProcessEnv = { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0' };
   if (!env.HOME) env.HOME = os.homedir();
   if (!env.SSH_AUTH_SOCK) {

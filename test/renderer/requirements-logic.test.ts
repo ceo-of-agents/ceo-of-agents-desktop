@@ -223,3 +223,23 @@ describe('git causes', () => {
     expect(byId(input(git({ cause: 'failed', detail: 'fatal: boom' }), { linux: true })).git.textKey).toBe('req.git.failed');
   });
 });
+
+describe('what an install does with the copy already there', () => {
+  const claude = { found: true, version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' };
+  const hints = (c: Record<string, unknown>) => requirementRows({ prereq: { claude: c, signedIn: null, git: { found: true, version: '2', devToolsMissing: false }, plugin: null, checkedAt: '' } as never, signIn: { running: false, url: null, error: null }, pluginAction: null, rechecking: false, windows: false })[0].hintKeys;
+  const replaced = ['req.claude.howInstall', 'req.claude.replaceCopy'];
+  const kept = ['req.claude.howInstall', 'req.claude.keepCopy'];
+
+  it.each([
+    ['npm', { ...claude, path: '/h/.npm-global/bin/claude' }, replaced],
+    ['npm under Homebrew', { ...claude, path: '/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js' }, replaced],
+    ['~/.claude/local, unreadable', { ...claude, version: null, path: '/h/.claude/local/claude' }, replaced],
+    ['a method that cannot be told, unreadable', { ...claude, version: null, path: '/somewhere/claude' }, replaced],
+    ['the old npm script', { ...claude, found: false, version: null, path: null, shimOnly: true }, replaced],
+    ['Homebrew', { ...claude, path: '/opt/homebrew/bin/claude' }, kept],
+    ['WinGet, unreadable', { ...claude, version: null, path: 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\claude.exe' }, kept],
+    ['nothing there', { ...claude, found: false, version: null, path: null }, ['req.claude.howInstall']],
+  ] as const)('%s', (_name, c, expected) => {
+    expect(hints(c)).toEqual(expected);
+  });
+});

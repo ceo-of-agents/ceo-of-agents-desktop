@@ -129,7 +129,7 @@ describe('checkGit on other platforms', () => {
     expect(await checkGit(found.runner, 'win32', env)).toMatchObject({ found: true, version: '2.40.0' });
     const none = mockRunner(() => fail('not found'));
     expect(await checkGit(none.runner, 'win32', env)).toEqual({ found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true });
-    expect(none.calls.map((c) => c.cmd)).toEqual(['git', 'C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files (x86)\\Git\\cmd\\git.exe']);
+    expect(none.calls.map((c) => c.cmd)).toEqual(['git', 'C:\\Program Files\\Git\\cmd\\git.exe', 'C:\\Program Files (x86)\\Git\\cmd\\git.exe', 'C:\\Windows\\System32\\reg.exe', 'C:\\Windows\\System32\\reg.exe']);
   });
 });
 

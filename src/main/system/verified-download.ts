@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
+import tls from 'node:tls';
 
 export interface HopResponse {
   status: number;
@@ -17,6 +18,8 @@ export type Hop = (url: URL, signal: AbortSignal) => Promise<HopResponse>;
 
 export type DownloadFailureCode =
   | 'offline'
+  /** The secure connection could not be trusted: a network that puts its own certificate in it, or a wrong clock. */
+  | 'certificate'
   | 'stall'
   | 'cancelled'
   | 'forbidden'
@@ -41,9 +44,40 @@ export class DownloadFailure extends Error {
 export const STALL_MS = 60_000;
 const MAX_REDIRECTS = 5;
 
+/**
+ * Node's own certificates plus the computer's, which company networks and security programs add theirs to. Read once, at the
+ * first download. Undefined (Node's default) when they cannot be read.
+ */
+export function certificateList(read: (type: 'default' | 'system') => string[]): () => string[] | undefined {
+  let kept: string[] | null | undefined;
+  return () => {
+    if (kept === undefined) {
+      try {
+        kept = [...read('default'), ...read('system')];
+      } catch {
+        kept = null;
+      }
+    }
+    return kept ?? undefined;
+  };
+}
+
+const trusted = certificateList((type) => tls.getCACertificates(type));
+
+const CERTIFICATE_ERROR = /^(UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|CERT_|ERR_TLS_)/;
+
+/** A connection that failed: its technical code goes in the detail. */
+function connectionFailure(e: unknown): DownloadFailure {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  const message = String((e as Error)?.message ?? e);
+  const detail = typeof code === 'string' && !message.includes(code) ? `${code}: ${message}` : message;
+  return new DownloadFailure(typeof code === 'string' && CERTIFICATE_ERROR.test(code) ? 'certificate' : 'offline', detail);
+}
+
 export const httpsHop: Hop = (url, signal) =>
   new Promise((resolve, reject) => {
-    const req = https.request(url, { method: 'GET', agent: false, signal, headers: { 'user-agent': 'ceo-of-agents-desktop', accept: '*/*', 'accept-encoding': 'identity' } }, (res) => {
+    const ca = trusted();
+    const req = https.request(url, { method: 'GET', agent: false, signal, ...(ca ? { ca } : {}), headers: { 'user-agent': 'ceo-of-agents-desktop', accept: '*/*', 'accept-encoding': 'identity' } }, (res) => {
       // An abort after the answer arrives ends the body with an error: nothing else has to listen for it.
       res.on('error', () => undefined);
       resolve({
@@ -108,7 +142,7 @@ async function request(address: string, rules: RequestRules, take: (chunk: Uint8
     } catch (e) {
       if (ended) throw ended;
       if (e instanceof DownloadFailure) throw e;
-      throw new DownloadFailure('offline', String((e as Error)?.message ?? e));
+      throw connectionFailure(e);
     }
   };
   try {

@@ -141,8 +141,12 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
   }, [signIn.running, checkPrereqs]);
   // So is an install of Claude Code or Git that just succeeded or was cancelled (this view has no org, so no event reaches it).
   const wasFixing = useRef({ claude: false, git: false });
+  const seenEnded = useRef({ claude: fixes.claude.ended ?? 0, git: fixes.git.ended ?? 0 });
   useEffect(() => {
-    const ended = (['claude', 'git'] as const).some((id) => wasFixing.current[id] && fixes[id].phase === 'idle');
+    const ids = ['claude', 'git'] as const;
+    // Also an installer that ends after "Stop waiting": nothing was running any more.
+    const ended = ids.some((id) => (wasFixing.current[id] && fixes[id].phase === 'idle') || (fixes[id].ended ?? 0) > seenEnded.current[id]);
+    seenEnded.current = { claude: fixes.claude.ended ?? 0, git: fixes.git.ended ?? 0 };
     wasFixing.current = { claude: fixRunning(fixes.claude), git: fixRunning(fixes.git) };
     if (ended) checkPrereqs();
   }, [fixes, checkPrereqs]);
