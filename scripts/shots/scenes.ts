@@ -11,7 +11,7 @@ import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, Schedul
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type { PageOpened,
-  AboutInfo, AppEvent, ClaudeUpdateStatus, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ClaudeUpdateStatus, PrereqFixState, PrereqFixStates, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
   ResultContent, ResultView,
@@ -148,6 +148,8 @@ export interface SceneState {
   prereq: PrereqStatus;
   /** `getClaudeUpdate`; none: up to date. */
   claudeUpdate?: ClaudeUpdateStatus;
+  /** `getPrereqFixes`; none: both idle. */
+  prereqFix?: PrereqFixStates;
   health: HealthStatus;
   settings: Settings;
   /** The model list (`getModels`); none: `SAMPLE_MODELS`. */
@@ -212,6 +214,8 @@ export interface SceneState {
 
 export interface Scene {
   name: string;
+  /** Set to make the page read another system (`platform.ts` reads the user agent). */
+  userAgent?: string;
   state: SceneState;
   /** Events emitted to onEvent listeners shortly after the renderer subscribes. */
   events?: AppEvent[];
@@ -3442,6 +3446,41 @@ export function buildScenes(): Scene[] {
     state: { ...base(cosThread({ entries: finishedTurn }), { prereq: { ...prereqOk, claude: { ...prereqOk.claude, version: '2.1.248', supported: false, range: '>=2.1.326 <2.2.0' } } }), claudeUpdate: claudeUpdate({ current: '2.1.248' }) },
     steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
   });
+
+  // Installing what is missing: Get ready on a computer with nothing on it, and the banner of an open org.
+  const MB = 1024 * 1024;
+  const nothing: PrereqStatus = {
+    claude: { found: false, path: null, version: null, supported: false, range: '>=2.1.326 <2.2.0' },
+    signedIn: null,
+    git: { found: false, version: null, devToolsMissing: true, cause: 'devTools' },
+    plugin: null,
+    checkedAt: 'now',
+  };
+  const nothingWindows: PrereqStatus = { ...nothing, git: { found: false, version: null, devToolsMissing: false, gitForWindowsMissing: true } };
+  const idleFix: PrereqFixState = { phase: 'idle', canCancel: false };
+  const getReady = (name: string, prereq: PrereqStatus, prereqFix: Partial<PrereqFixStates> = {}, userAgent?: string): Scene => ({
+    name,
+    userAgent,
+    state: { ...base(cosThread()), orgs: [], activeOrgId: null, views: {}, threads: {}, prereq, prereqFix: { claude: idleFix, git: idleFix, ...prereqFix } },
+    steps: [{ waitFor: sel.welcome }, { click: { selector: '.ds-welcome button', text: 'Create a new org' } }, { waitFor: '.co-view .ds-ready' }, { wait: 800 }],
+  });
+  const gitGone: PrereqStatus = { ...prereqOk, git: nothing.git };
+  const gitBanner = (name: string, prereqFix: Partial<PrereqFixStates> = {}, prereq = gitGone): Scene => ({
+    name,
+    state: { ...base(cosThread({ entries: finishedTurn }), { prereq }), prereqFix: { claude: idleFix, git: idleFix, ...prereqFix } },
+    storage: { [`coa.prereqPassed.${ORG}`]: '1' },
+    steps: [{ waitFor: '.prereq-banner' }, { wait: 800 }],
+  });
+  const failedFix: PrereqFixState = { phase: 'failed', canCancel: false, error: t('prereqFix.claude.unavailable'), detail: 'status 403', next: 'seeCountries' };
+  scenes.push(
+    getReady('install-empty-mac', nothing),
+    getReady('install-downloading', nothing, { claude: { phase: 'downloading', received: 120 * MB, total: 324 * MB, canCancel: true } }),
+    getReady('install-git-waiting', { ...nothing, claude: prereqOk.claude, signedIn: true }, { git: { phase: 'waiting', canCancel: true } }),
+    getReady('install-failed', nothing, { claude: failedFix }),
+    getReady('install-empty-windows', nothingWindows, {}, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'),
+    gitBanner('install-banner-git'),
+    gitBanner('install-banner-both', { claude: { phase: 'downloading', received: 120 * MB, total: 324 * MB, canCancel: true }, git: { phase: 'failed', canCancel: false, error: t('prereqFix.git.windowClosed'), next: 'retry' } }, { ...gitGone, claude: nothing.claude }),
+  );
 
   // A long add-on warning (the background install failed): the top bar closed and with Details open, with 2 and 3 usage chips, the Scheduled toggle shown.
   const warningAction: PluginActionState = {

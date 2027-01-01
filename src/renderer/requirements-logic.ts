@@ -1,10 +1,10 @@
 // The requirements screen: every thing the app needs, all at once, each with what it is for, its status and what to do.
 // Pure: it turns a prerequisite check into rows of i18n keys; the screen (Prereqs.tsx) draws them.
 import { checkAgainVars } from '../shared/button-labels';
-import { claudeFit, rangeMinimum, updateCommandFor, type UpdateCommand } from '../shared/claude-update';
+import { claudeFit, rangeMinimum, updateCommandFor, type ClaudeInstallMethod } from '../shared/claude-update';
 import type { SetupDataErrorCode } from '../shared/setup';
 import { t } from '../shared/strings';
-import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
+import type { PluginActionState, PrereqFixId, PrereqStatus, SignInState } from '../shared/types';
 import type { PrereqId } from './logic';
 import { prereqMark, type PrereqMark } from './panel-logic';
 
@@ -32,6 +32,8 @@ export interface RequirementInput {
   /** A recheck is running: rows that are not done say "Checking…". */
   rechecking: boolean;
   windows: boolean;
+  /** Neither macOS nor Windows: the app installs no Git there. */
+  linux?: boolean;
   /** Set when no org is open. `null`: still being read. Absent: the plugin status of an open org is used. */
   pluginReady?: PluginReady | null;
   /** The label key of the screen's install button, when it is not "Install". */
@@ -54,10 +56,13 @@ export interface Requirement {
   /** What is wrong or fine, with its values. */
   textKey: string;
   textVars: Record<string, string | number>;
-  /** A link that fixes it (opened in the browser). */
-  link: { url: string; labelKey: string } | null;
-  /** Claude Code only, when it is installed but too old (or its version is unreadable): the command that updates it. */
-  update?: UpdateCommand;
+  /** Lines under the text that say what the row's button does (filled with `textVars`). */
+  hintKeys?: string[];
+  /** What the app can install to fix the row, and the label key of that button. */
+  fix?: PrereqFixId;
+  fixKey?: string;
+  /** Claude Code only, installed but too old or unreadable: the command that updates it, shown only behind "Show details". */
+  command?: string;
   /** "Update for me": a version that is too old on an install the app can update (it refuses one it cannot read). */
   canRun?: boolean;
   /** Replaces the status words of the mark (for example "Waits for Claude Code"). */
@@ -66,9 +71,9 @@ export interface Requirement {
   waitsOnClaude?: boolean;
   /** The wizard's add-on row failed: the row offers "Try again" (the same check as "Check again"). */
   retry?: boolean;
-  /** The raw technical reason of a failed add-on row, shown behind "Show details" and copied by "Copy details". */
+  /** The raw technical reason of a failed add-on or Git row, shown behind "Show details" and copied by "Copy details". */
   detail?: string | null;
-  /** The failed add-on row also offers "Download the app" (a copy of the app that cannot set the add-on up by itself). */
+  /** The row also offers "Download the app": a copy of the app that cannot set the add-on up by itself, or one too old for Claude Code. */
   download?: boolean;
 }
 
@@ -79,34 +84,50 @@ export function pluginFailedKey(code: PluginReady['code']): string {
   return code === 'check' ? 'req.plugin.check' : 'req.plugin.unreadable';
 }
 
-export const CLAUDE_INSTALL_URL = 'https://code.claude.com/docs/en/setup';
-export const CLAUDE_UPDATE_URL = 'https://code.claude.com/docs/en/setup#update-claude-code';
 export const APP_DOWNLOAD_URL = 'https://ceo-of-agents.github.io';
-export const GIT_WINDOWS_URL = 'https://git-scm.com/download/win';
 
-function claudeRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link' | 'update' | 'canRun'> {
-  const { claude } = p;
-  const link = { url: CLAUDE_INSTALL_URL, labelKey: 'req.claude.link' };
-  const check = checkAgainVars();
-  const fit = claudeFit(claude);
-  if (fit === 'missing') return { textKey: claude.shimOnly ? (windows ? 'req.claude.shim.windows' : 'req.claude.shim') : windows ? 'req.claude.missing.windows' : 'req.claude.missing', textVars: { ...check, guide: t(link.labelKey) }, link };
-  // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
-  if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?', ...check }, link: null };
-  const updateLink = { url: CLAUDE_UPDATE_URL, labelKey: 'req.claude.updateLink' };
-  const update = updateCommandFor(claude.path, claude.realPath);
-  if (fit === 'unreadable') return { textKey: 'claude.unreadable', textVars: check, link: updateLink, update };
-  if (fit === 'tooOld') return { textKey: 'claude.unsupported', textVars: { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?', ...check }, link: updateLink, update, canRun: update.native };
-  return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' }, link: null };
+type ToolRow = Pick<Requirement, 'textKey' | 'textVars' | 'hintKeys' | 'fix' | 'fixKey' | 'command' | 'canRun' | 'detail' | 'download'>;
+
+/** What the installer does with a copy already there: it leaves Homebrew's and WinGet's, it may replace any other. */
+const copyHint = (method: ClaudeInstallMethod): string => (method === 'brew' || method === 'winget' ? 'req.claude.keepCopy' : 'req.claude.replaceCopy');
+
+/** A Claude Code row whose button installs it; `copy` says what happens to the one already on the computer. */
+function claudeInstall(textKey: string, fixKey: string, vars: Record<string, string>, copy?: string): ToolRow {
+  return { textKey, textVars: { ...vars, install: t(fixKey) }, hintKeys: ['req.claude.howInstall', ...(copy ? [copy] : [])], fix: 'claude', fixKey };
 }
 
-function gitRow(p: PrereqStatus, windows: boolean): Pick<Requirement, 'textKey' | 'textVars' | 'link'> {
+function claudeRow(p: PrereqStatus): ToolRow {
+  const { claude } = p;
+  const fit = claudeFit(claude);
+  if (fit === 'missing') {
+    return claude.shimOnly ? claudeInstall('req.claude.shim', 'req.claude.install', {}, 'req.claude.replaceCopy') : claudeInstall('req.claude.missing', 'req.claude.install', {});
+  }
+  // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
+  if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?', ...checkAgainVars() }, download: true };
+  if (fit === 'ok') return { textKey: 'prereq.claude.ok', textVars: { version: claude.version ?? '?' } };
+  const update = updateCommandFor(claude.path, claude.realPath);
+  if (fit === 'unreadable') return { ...claudeInstall('req.claude.unreadable', 'req.claude.installAgain', {}, copyHint(update.method)), command: update.command };
+  const vars = { version: claude.version ?? '?', minimum: rangeMinimum(claude.range) ?? '?' };
+  if (update.native) return { textKey: 'req.claude.old', textVars: { ...vars, update: t('req.claude.updateForMe') }, hintKeys: ['req.claude.howUpdate'], command: update.command, canRun: true };
+  return { ...claudeInstall('req.claude.old', 'req.claude.installLatest', vars, copyHint(update.method)), command: update.command };
+}
+
+/** A Git row whose button installs it; `raw` is what git itself said. */
+function gitInstall(textKey: string, fixKey: string, windows: boolean, raw?: string | null): ToolRow {
+  return { textKey, textVars: { install: t(fixKey) }, hintKeys: [windows ? 'req.git.howWindows' : 'req.git.howMac'], fix: 'git', fixKey, ...(raw ? { detail: raw } : {}) };
+}
+
+function gitRow(p: PrereqStatus, windows: boolean, linux: boolean): ToolRow {
   const { git } = p;
-  if (git.cause === 'license') return { textKey: 'req.git.license', textVars: checkAgainVars(), link: null };
-  if (git.cause === 'failed') return git.detail ? { textKey: 'req.git.failed', textVars: { detail: git.detail, ...checkAgainVars() }, link: null } : { textKey: 'req.git.failed.noDetail', textVars: checkAgainVars(), link: null };
-  if (git.found && !git.devToolsMissing) return { textKey: 'prereq.git.ok', textVars: { version: git.version ?? '?' }, link: null };
-  if (git.gitForWindowsMissing || (windows && !git.found)) return { textKey: 'req.git.missing.windows', textVars: { ...checkAgainVars(), download: t('req.git.link') }, link: { url: GIT_WINDOWS_URL, labelKey: 'req.git.link' } };
-  if (git.devToolsMissing) return { textKey: 'git.devToolsMissing', textVars: checkAgainVars(), link: null };
-  return { textKey: 'req.git.missing', textVars: checkAgainVars(), link: null };
+  const usable = git.found && !git.devToolsMissing && !git.cause;
+  if (usable) return { textKey: 'prereq.git.ok', textVars: { version: git.version ?? '?' } };
+  if (linux) {
+    if (git.cause === 'failed') return git.detail ? { textKey: 'req.git.failed', textVars: { detail: git.detail, ...checkAgainVars() } } : { textKey: 'req.git.failed.noDetail', textVars: checkAgainVars() };
+    return { textKey: 'req.git.missing', textVars: checkAgainVars() };
+  }
+  if (git.cause === 'license') return gitInstall('req.git.license', 'req.git.install', windows, git.detail);
+  if (git.cause === 'failed') return gitInstall('req.git.broken', 'req.git.installAgain', windows, git.detail);
+  return gitInstall('req.git.notInstalled', 'req.git.install', windows);
 }
 
 function pluginRow(i: RequirementInput): Pick<Requirement, 'textKey' | 'textVars' | 'mark' | 'statusKey' | 'waitsOnClaude' | 'retry' | 'detail' | 'download'> {
@@ -146,7 +167,7 @@ export function requirementRows(i: RequirementInput): Requirement[] {
   const signedIn = i.prereq.signedIn;
   const plugin = pluginRow(i);
   return [
-    { id: 'claude', optional: false, mark: mark('claude'), purposeKey: 'req.claude.purpose', ...claudeRow(i.prereq, i.windows) },
+    { id: 'claude', optional: false, mark: mark('claude'), purposeKey: 'req.claude.purpose', ...claudeRow(i.prereq) },
     {
       id: 'signin',
       optional: false,
@@ -155,12 +176,11 @@ export function requirementRows(i: RequirementInput): Requirement[] {
       // While a sign-in runs there is no sign-in button to name.
       textKey: signedIn === true ? 'prereq.signedIn.ok' : signedIn === false ? (i.signIn.running ? 'req.signin.no.noButton' : 'req.signin.no') : claudeFit(i.prereq.claude) === 'missing' ? 'prereq.signedIn.unknown' : 'req.signin.unknownUpdate',
       textVars: { signIn: t(signInKey(i.signIn)) },
-      link: null,
       ...(mark('signin') === 'waiting' && claudeFit(i.prereq.claude) !== 'ok' ? { waitsOnClaude: true } : {}),
     },
-    { id: 'git', optional: false, mark: mark('git'), purposeKey: 'req.git.purpose', ...gitRow(i.prereq, i.windows) },
-    { id: 'plugin', optional: false, purposeKey: 'req.plugin.purpose', link: null, ...plugin },
-    { id: 'github', optional: true, mark: 'optional', purposeKey: 'req.github.purpose', textKey: 'req.github.later', textVars: {}, link: null },
+    { id: 'git', optional: false, mark: mark('git'), purposeKey: 'req.git.purpose', ...gitRow(i.prereq, i.windows, !!i.linux) },
+    { id: 'plugin', optional: false, purposeKey: 'req.plugin.purpose', ...plugin },
+    { id: 'github', optional: true, mark: 'optional', purposeKey: 'req.github.purpose', textKey: 'req.github.later', textVars: {} },
   ];
 }
 

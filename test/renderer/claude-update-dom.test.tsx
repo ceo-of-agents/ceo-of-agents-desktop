@@ -238,7 +238,7 @@ describe('requirements banner', () => {
   it('offers Update for me for a version that is too old, then checks again', async () => {
     const recheck = vi.fn();
     await render(banner(oldClaude, recheck));
-    expect(text()).toContain('claude update');
+    expect(text()).not.toContain('claude update');
     await click(button(t('req.claude.updateForMe')));
     expect(updateClaude).toHaveBeenCalledTimes(1);
     expect(recheck).toHaveBeenCalledTimes(1);
@@ -250,11 +250,12 @@ describe('requirements banner', () => {
     expect(text()).toContain('could not be updated: offline');
     expect(text()).toContain('ECONNREFUSED');
   });
-  it('leaves only the command when the version cannot be read, or the app cannot update the install', async () => {
+  it('offers an install, and no command, when the version cannot be read or the app cannot update the install', async () => {
     for (const claude of [{ ...oldClaude.claude, version: null }, { ...oldClaude.claude, path: '/opt/homebrew/bin/claude' }]) {
       await render(banner({ ...oldClaude, claude }));
       expect(button(t('req.claude.updateForMe'))).toBeUndefined();
-      expect(button(t('req.claude.copyCommand'))).toBeTruthy();
+      expect(button(t(claude.version ? 'req.claude.installLatest' : 'req.claude.installAgain'))).toBeTruthy();
+      expect(button(t('req.claude.copyCommand'))).toBeUndefined();
     }
     expect(updateClaude).not.toHaveBeenCalled();
   });

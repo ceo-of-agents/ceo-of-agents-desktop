@@ -730,6 +730,41 @@ export interface SignInState {
   error: string | null;
 }
 
+/** What the app can install when it is missing. */
+export type PrereqFixId = 'claude' | 'git';
+
+/**
+ * `waiting`: a window of the system (Apple's on macOS, the permission question of Windows) waits for the person, or Git is
+ * being installed behind it.
+ */
+export type PrereqFixPhase = 'idle' | 'downloading' | 'checking' | 'installing' | 'waiting' | 'failed';
+
+/**
+ * What the person can do after a failure. `openDownloadPage` (the Git for Windows installer, Windows only), `seeCountries`
+ * (Claude Code: try again, or see where Claude is available) and `openSoftwareUpdate` go through `openPrereqHelp`.
+ */
+export type PrereqFixNext = 'retry' | 'seeCountries' | 'openDownloadPage' | 'openSoftwareUpdate' | 'updateApp';
+
+export interface PrereqFixState {
+  phase: PrereqFixPhase;
+  /** Bytes, while `downloading`. */
+  received?: number;
+  total?: number;
+  canCancel: boolean;
+  /** `failed`: a plain sentence. */
+  error?: string;
+  /** `failed`: the raw reason, cut short. */
+  detail?: string;
+  next?: PrereqFixNext;
+  /** Grows when an installer ends after the app stopped waiting for it: whoever shows the requirements reads them again. */
+  ended?: number;
+}
+
+export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;
+
+/** The fixed pages and settings window of `openPrereqHelp`; `softwareUpdate` is macOS only. */
+export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate';
+
 /** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
 export type ClaudeUpdateState = 'unknown' | 'upToDate' | 'available' | 'updating' | 'failed' | 'unsupported' | 'limited' | 'disabled' | 'checkFailed';
 /** The update of Claude Code itself (app-wide). */
@@ -1156,6 +1191,8 @@ export type AppEvent =
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }
   | { type: 'sign-in'; state: SignInState }
+  /** The installs of missing requirements changed (app-wide, both states). */
+  | { type: 'prereq-fix'; states: PrereqFixStates }
   | { type: 'plugin-action'; orgId: OrgId; state: PluginActionState }
   /** The status of the Claude Code update changed (app-wide). */
   | { type: 'claude-update'; status: ClaudeUpdateStatus }
@@ -1360,6 +1397,12 @@ export interface CoaApi {
   checkPrereqs(orgId: OrgId | null, force?: boolean): Promise<PrereqStatus>;
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
+  /** Installs Claude Code or Git. Returns at once: progress and the end arrive as `prereq-fix` events. Does nothing while that fix runs. */
+  startPrereqFix(id: PrereqFixId): Promise<void>;
+  /** Stops a fix whose state says `canCancel`. */
+  cancelPrereqFix(id: PrereqFixId): Promise<void>;
+  getPrereqFixes(): Promise<PrereqFixStates>;
+  openPrereqHelp(target: PrereqHelpTarget): Promise<void>;
   installPlugin(orgId: OrgId): Promise<void>;
   /** "Update for me": runs `claude update` (native installs only; main decides, not the caller). The caller checks the prerequisites again afterwards. */
   updateClaude(): Promise<ClaudeUpdateResult>;

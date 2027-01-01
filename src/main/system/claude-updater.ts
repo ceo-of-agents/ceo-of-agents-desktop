@@ -45,6 +45,8 @@ export interface ClaudeUpdaterDeps {
   latest: (q: LatestQuery) => Promise<LatestResult>;
   emit: (s: ClaudeUpdateStatus) => void;
   notice: (text: string) => void;
+  /** The app is installing Claude Code, or an installer it started is still running. */
+  installing?: () => boolean;
   runner?: Runner;
   now?: () => number;
 }
@@ -171,6 +173,12 @@ export class ClaudeUpdater {
 
   /** "Update for me". One run at a time: a second call gets the same promise. */
   update(): Promise<ClaudeUpdateResult> {
+    if (!this.updating && this.d.installing?.()) {
+      const error = t('claudeUpdate.installing');
+      // The buttons of Settings and the top bar do not read the answer: the notice is what they show.
+      this.d.notice(error);
+      return Promise.resolve({ ok: false, error });
+    }
     this.updating ??= this.runUpdate()
       .catch((err): ClaudeUpdateResult => {
         console.warn('claude update failed', err);

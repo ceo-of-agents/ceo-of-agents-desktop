@@ -4,7 +4,7 @@ import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { checkAgainVars } from '../shared/button-labels';
 import { t } from '../shared/strings';
-import type { OrgSummary, PrereqStatus, SignInState } from '../shared/types';
+import type { OrgSummary, PrereqStatus, PrereqFixStates, SignInState } from '../shared/types';
 import { api } from './api';
 import { CreateOrgStep } from './create-org/CreateOrgStep';
 import { FolderStep } from './create-org/FolderStep';
@@ -12,6 +12,7 @@ import { ExistingStep, type NotesProblem } from './create-org/steps-existing';
 import { Notice, type Errors } from './create-org/fields';
 import { DoneView, FailedView } from './create-org/ResultViews';
 import { RunView } from './create-org/RunView';
+import { fixRunning, IDLE_FIXES } from './prereq-fix-view';
 import { GetReadyFailure, GetReadyLoading, Prereqs } from './Prereqs';
 import { pluginFailedKey, pluginRetryVars, type PluginFailCode } from './requirements-logic';
 import { readSetupDataWithInstall } from './setup-plugin-check';
@@ -32,6 +33,8 @@ interface Props {
   onClose(): void;
   /** The app-wide sign-in state (the requirements screen shows it). */
   signIn: SignInState;
+  /** The installs of Claude Code and Git. */
+  fixes?: PrereqFixStates;
   /** The new hq was added to the app's orgs (`openCos`: also select it and open its chief of staff chat). */
   onFinished(org: OrgSummary, openCos: boolean): void | Promise<void>;
   /** The skills data and toasts of the app: the done screen's "Bring your skills" section uses them. */
@@ -56,7 +59,7 @@ interface Run {
   startedAt: number;
 }
 
-function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotify }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES, skillsData, onNotify }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const open = state === 'open';
   const ref = useRef<HTMLDivElement>(null);
   // ---- before the run
@@ -136,6 +139,17 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
     if (wasSigningIn.current && !signIn.running) checkPrereqs();
     wasSigningIn.current = signIn.running;
   }, [signIn.running, checkPrereqs]);
+  // So is an install of Claude Code or Git that just succeeded or was cancelled (this view has no org, so no event reaches it).
+  const wasFixing = useRef({ claude: false, git: false });
+  const seenEnded = useRef({ claude: fixes.claude.ended ?? 0, git: fixes.git.ended ?? 0 });
+  useEffect(() => {
+    const ids = ['claude', 'git'] as const;
+    // Also an installer that ends after "Stop waiting": nothing was running any more.
+    const ended = ids.some((id) => (wasFixing.current[id] && fixes[id].phase === 'idle') || (fixes[id].ended ?? 0) > seenEnded.current[id]);
+    seenEnded.current = { claude: fixes.claude.ended ?? 0, git: fixes.git.ended ?? 0 };
+    wasFixing.current = { claude: fixRunning(fixes.claude), git: fixRunning(fixes.git) };
+    if (ended) checkPrereqs();
+  }, [fixes, checkPrereqs]);
   const ready = prereq !== null && data !== null && !isBlocking(prereq) && prereq.signedIn === true;
 
   // ---- events of the run: its thread, permission cards and the folder facts
@@ -427,6 +441,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, skillsData, onNotif
         prereq={prereq}
         signIn={signIn}
         pluginAction={null}
+        fixes={fixes}
         pluginReady={data ? { ok: true, error: null } : installing ? { ok: false, error: null, installing: true } : prereqError ? { ok: false, error: prereqError.text, code: prereqError.code } : null}
         {...readyTitle}
         onRecheck={checkPrereqs}
