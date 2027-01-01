@@ -414,7 +414,7 @@ export const initialState: AppState = {
   orgData: {},
   threads: {},
   permissions: [],
-  signIn: { running: false, url: null, error: null },
+  signIn: { running: false, error: null },
   prereqFix: { claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } },
   usage: null,
   appUpdate: null,

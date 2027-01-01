@@ -9,6 +9,7 @@ import { isLinux, isWindows } from './platform';
 import { downloadAppAction, fixRunning, IDLE_FIXES, prereqFixView, type FixView } from './prereq-fix-view';
 import { PrereqFixProgress } from './PrereqFixProgress';
 import { requirementRows, signInKey } from './requirements-logic';
+import { SignInHelp } from './SignInHelp';
 
 interface Props {
   orgId: string;
@@ -72,6 +73,7 @@ export function PrereqBanner({ orgId, prereq, signIn, pluginAction, fixes = IDLE
     <OpenLinks>
       <div className="prereq-banner">
         <ShellPrereqBanner title={t(bannerTitleKey(prereq))} checks={checks} checkAgainLabel={t('prereq.checkAgain')} onCheckAgain={onRecheck} />
+        {failing.has('signin') && <SignInHelp signIn={signIn} />}
         {failing.has('python') && prereq.python ? <Details detail={prereq.python.detail} /> : null}
         {installs.map(({ id, view }) => (
           <PrereqFixProgress key={id} view={view} heading={t(`prereqFix.${id}.failed`)} withActions />

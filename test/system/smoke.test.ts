@@ -82,7 +82,8 @@ describe('runSmokeIfRequested', () => {
     expect(await runSmokeIfRequested(check, { env: {}, packaged: false })).toBe(false);
     expect(check).not.toHaveBeenCalled();
     const file = path.join(dir, 's.json');
-    expect(await runSmokeIfRequested(check, { env: { COA_SMOKE_FILE: file }, packaged: false })).toBe(true);
+    const runner = vi.fn(async () => ({ code: 0, stdout: '{}', stderr: '', error: null })); // no real Python on Windows
+    expect(await runSmokeIfRequested(check, { env: { COA_SMOKE_FILE: file }, packaged: false, runner })).toBe(true);
     expect(check).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(file)).toBe(true);
   });

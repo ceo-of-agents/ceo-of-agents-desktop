@@ -432,19 +432,21 @@ export function registerIpc(d: IpcDeps): AnswerResults {
     return d.broker.answer(requestId, answers);
   });
   h('checkPrereqs', (orgId: OrgId | null, force?: boolean) => d.orgs.refreshPrereqs(orgId, force === true));
-  h('signIn', () => {
+  // None of these takes anything from the window: the program is the one the last check found, its arguments are fixed.
+  const withClaude = (apply: (flow: SignInFlow, claude: string) => void): void => {
     const claude = d.orgs.lastPrereq()?.claude.path;
-    if (!claude || signIn) return;
-    const flow = new SignInFlow();
-    signIn = flow;
-    flow.on('state', (state) => d.emit({ type: 'sign-in', state }));
-    flow.on('done', () => {
-      if (signIn === flow) signIn = null;
-      const active = d.orgs.registry.activeId();
-      void d.orgs.refreshPrereqs(active);
-    });
-    flow.start(claude);
-  });
+    if (!claude) return;
+    if (!signIn) {
+      signIn = new SignInFlow();
+      signIn.on('state', (state) => d.emit({ type: 'sign-in', state }));
+      signIn.on('notice', (text: string) => d.emit({ type: 'notice', orgId: null, text }));
+      signIn.on('done', () => void d.orgs.refreshPrereqs(d.orgs.registry.activeId()));
+    }
+    apply(signIn, claude);
+  };
+  h('signIn', () => withClaude((flow, claude) => flow.start(claude)));
+  h('retrySignIn', () => withClaude((flow, claude) => flow.retry(claude)));
+  h('startSignInInTerminal', () => withClaude((flow, claude) => void flow.startInTerminal(claude)));
   // Only the fixed ids and targets go further: nothing from the window reaches a command, an address or a path.
   h('startPrereqFix', (id: unknown) => {
     if (isPrereqFixId(id)) void d.prereqFix?.start(id);
@@ -459,10 +461,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   });
   h('updateClaude', () => d.claudeUpdate.update());
   h('getClaudeUpdate', (force?: boolean) => d.claudeUpdate.check(force === true));
-  h('cancelSignIn', () => {
-    signIn?.cancel();
-    signIn = null;
-  });
+  h('cancelSignIn', () => signIn?.cancel());
   // Actions that restart an org's chats are confirmed while that org has work running (never mentioning other orgs).
   h('installPlugin', async (orgId: OrgId) => {
     await d.guard.run(orgId, t('guard.action.install'), () => d.orgs.installPlugin(orgId));

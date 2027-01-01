@@ -129,6 +129,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     answerQuestion: () => Promise.resolve(true),
     checkPrereqs: () => Promise.resolve(s.prereq),
     signIn: done,
+    retrySignIn: done,
+    startSignInInTerminal: done,
     cancelSignIn: done,
     startPrereqFix: done,
     cancelPrereqFix: done,
