@@ -11,6 +11,7 @@ import type { PermissionBroker } from '../claude/permissions';
 import { toRulePath } from '../claude/rules';
 import { ClaudeSession } from '../claude/session';
 import { ALLOWED_TOOLS, appSessionEnv, DEV } from '../config';
+import { prepareIdentity } from '../git/identity';
 import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
@@ -21,7 +22,7 @@ import { claudeUnsupportedText } from '../../shared/claude-update';
 import { checkAgainVars } from '../../shared/button-labels';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
-import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder } from './folder';
+import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder, expandHome } from './folder';
 import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
 import { installPlugin, invalidatePluginList } from '../system/plugin';
 import { isAlive } from '../system/temp-folders';
@@ -279,6 +280,18 @@ export class SetupManager {
       fs.writeFileSync(answersFile, isExpressAnswers(answers) ? toExpressYaml(answers) : toAnswersYaml(cleanAnswers(answers)), { mode: 0o600 });
     } catch (e) {
       return { error: t('setup.err.answers', { reason: String((e as Error).message || e) }) };
+    }
+
+    // The wizard commits: a computer with no git identity gets one first. Nothing can refuse the start from here on.
+    await prepareIdentity(folder, this.d.runner);
+    const policiesDir = policies ? expandHome(policies) : '';
+    if (path.isAbsolute(policiesDir)) {
+      try {
+        fs.mkdirSync(policiesDir, { recursive: true });
+        await prepareIdentity(policiesDir, this.d.runner);
+      } catch {
+        // the wizard reports a folder it cannot write
+      }
     }
 
     const key = `${SETUP_ORG_ID}|${setupThreadId(runId)}`;

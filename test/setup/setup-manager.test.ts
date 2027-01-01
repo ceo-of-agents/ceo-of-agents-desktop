@@ -19,6 +19,7 @@ import { FAKE_ORG, waitFor } from '../org/helpers';
 import { t } from '../../src/shared/strings';
 import { folderUntouched, problemStep } from '../../src/renderer/create-org-run';
 import { STEP_IDS } from '../../src/renderer/create-org-logic';
+import { LOCAL_EMAIL, LOCAL_NAME } from '../../src/main/git/identity';
 
 vi.mock('electron', () => ({ dialog: {}, app: {} }));
 
@@ -52,9 +53,10 @@ const runner: Runner = (cmd, args, opts) => {
   return run(cmd, args, opts);
 };
 
-function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner; userAddon?: ReturnType<typeof fileUserAddonRecord> } = {}): SetupManager {
+function make(over: { canStart?: () => string | null; claude?: string | null; status?: ClaudeStatus | null; delayMs?: number; addFromFolder?: (dir: string) => OrgSummary | null; runner?: Runner; userAddon?: ReturnType<typeof fileUserAddonRecord>; onSpawn?: () => void } = {}): SetupManager {
   const spawner: Spawner = (_c, a, opts) => {
     spawns++;
+    over.onSpawn?.();
     return spawn(process.execPath, [FAKE_ORG, ...a], { ...opts, env: { ...process.env, FAKE_LOG: log, FAKE_REPLY: 'done', FAKE_DELAY_MS: String(over.delayMs ?? 0) } });
   };
   return new SetupManager({
@@ -551,6 +553,60 @@ describe('SetupManager', () => {
     } finally {
       await m.shutdown();
     }
+  });
+});
+
+describe('a computer with no git identity', () => {
+  let global: string;
+  const local = (dir: string, key: string) => spawnSync('git', ['-C', dir, 'config', '--local', key], { encoding: 'utf8' }).stdout.trim();
+  const holding = (p: string): SetupAnswers => ({ ...answers(), org: { purpose: 'company', level: 'holding', id: 'H', name: 'H' }, policies_repo: { path: p, remote: 'none' } });
+
+  beforeEach(() => {
+    global = path.join(root, 'gitconfig');
+    fs.writeFileSync(global, '');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', global);
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('EMAIL', '');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('has the repository and the identity before the wizard process starts, and the folder still reads as untouched', async () => {
+    const seen: string[] = [];
+    const m = make({ onSpawn: () => seen.push(local(folder, 'user.name'), local(folder, 'user.email')) });
+    try {
+      const { runId } = (await m.start(answers(), folder)) as { runId: string };
+      await waitFor(() => seen.length > 0);
+      expect(seen.slice(0, 2)).toEqual([LOCAL_NAME, LOCAL_EMAIL]);
+      const facts = (await m.status(runId))!.facts;
+      expect(facts.commit).toBeNull();
+      expect(folderUntouched(facts)).toBe(true);
+      expect(fs.readFileSync(global, 'utf8')).toBe('');
+    } finally {
+      await m.shutdown();
+    }
+  });
+
+  it('runs no git init when the computer has an identity', async () => {
+    fs.writeFileSync(global, '[user]\n\tname = Ann\n\temail = ann@example.com\n');
+    expect(await manager.start(answers(), folder)).toHaveProperty('runId');
+    expect(fs.existsSync(path.join(folder, '.git'))).toBe(false);
+  });
+
+  it('a refused start leaves the folder untouched', async () => {
+    const noPlugin: Runner = (cmd, args, opts) => (args[0] === 'plugin' ? Promise.resolve({ code: 0, stdout: '[]', stderr: '', error: null }) : run(cmd, args, opts));
+    expect(await make({ canStart: () => 'not signed in' }).start(answers(), folder)).toHaveProperty('error');
+    expect(await make({ runner: noPlugin }).start(answers(), folder)).toHaveProperty('error');
+    expect(await manager.start(holding(path.join(folder, 'policies')), folder)).toHaveProperty('error');
+    expect(fs.readdirSync(folder)).toEqual([]);
+  });
+
+  it('covers the policies repo of a holding, and a retry passes', async () => {
+    const policies = path.join(root, 'new policies', 'repo');
+    const first = (await manager.start(holding(policies), folder)) as { runId: string };
+    expect(local(policies, 'user.name')).toBe(LOCAL_NAME);
+    expect(local(policies, 'user.email')).toBe(LOCAL_EMAIL);
+    await manager.stop(first.runId);
+    expect(await manager.start(holding(policies), folder)).toHaveProperty('runId');
   });
 });
 

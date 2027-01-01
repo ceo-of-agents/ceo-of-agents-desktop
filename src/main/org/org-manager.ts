@@ -27,6 +27,7 @@ import { cleanupUserScopeAddon, type UserAddonRecord } from '../system/user-addo
 import { trackedSpawner, type Leftover, type ProcessLedger } from '../claude/process-ledger';
 import { bundledPluginStatus, devPluginStatus, installPlugin, invalidatePluginList, PLUGIN_LIST_FOCUS_MS, pluginListAge, pluginStatus, updatePlugin, fetchLatestRelease } from '../system/plugin';
 import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
+import { ensureIdentity } from '../git/identity';
 import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
@@ -82,7 +83,12 @@ import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult,
 import type { TrialState } from '../../shared/scheduled-trial';
 import { proposeTask } from '../scheduled/propose';
 
+/** How often, at most, a chat's message checks the org's git identity. */
+export const IDENTITY_CHECK_MS = 5 * 60_000;
+
 interface OrgRuntime {
+  /** The last git identity check: when it started, and its end. */
+  identity: { at: number; done: Promise<void> } | null;
   session: OrgSession | null;
   watcher: { close(): void } | null;
   pusher: AutoPusher | null;
@@ -452,8 +458,16 @@ export class OrgManager {
       claudeKey: () => (this.claudePath && this.prereq?.claude.version ? JSON.stringify([this.claudePath, this.prereq.claude.version]) : null),
       pluginDir: () => this.pluginDirFor(orgId),
       pluginReady: async () => {
-        await this.pluginReady(orgId);
-        await this.primeSkillPlugins(orgId, e.path);
+        // Also covers orgs made earlier or copied from another computer.
+        const r = this.runtime(orgId);
+        if (!r.identity || Date.now() - r.identity.at >= IDENTITY_CHECK_MS) r.identity = { at: Date.now(), done: ensureIdentity(e.path) };
+        const identity = r.identity.done;
+        try {
+          await this.pluginReady(orgId);
+          await this.primeSkillPlugins(orgId, e.path);
+        } finally {
+          await identity;
+        }
       },
       skillPlugins: () => this.skillPluginLists.get(orgId)?.list ?? null,
       spawner: this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: e.path }) : undefined,
@@ -524,7 +538,7 @@ export class OrgManager {
   private runtime(orgId: OrgId): OrgRuntime {
     let r = this.rt.get(orgId);
     if (!r) {
-      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null };
+      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null, identity: null };
       this.rt.set(orgId, r);
     }
     return r;
