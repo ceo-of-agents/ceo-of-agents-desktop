@@ -2,22 +2,122 @@
   <title>CEO of Agents app icon</title>
   <desc>App icon master, 1024 x 1024, macOS icon grid</desc>
   <defs>
-    <!-- Depth: surface fading into ink (identity 1.2 allows in-between shades only as a fade into ink). -->
-    <linearGradient id="body-fade" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1E293B"/>
-      <stop offset="1" stop-color="#0F172A"/>
-    </linearGradient>
+    <!-- Depth: ink, violet from the top and teal from the bottom, each fading into ink (identity 1.2 allows in-between shades only as a fade into ink). scripts/render-icon.mjs reads these and dithers them, so the fade shows no rings. -->
+    <radialGradient id="sky-violet" gradientUnits="objectBoundingBox" cx="0" cy="0" r="1" gradientTransform="translate(0.5 0) scale(0.8 0.56)">
+      <stop offset="0.0" stop-color="#A78BFA" stop-opacity="0.5"/>
+      <stop offset="0.0208" stop-color="#A78BFA" stop-opacity="0.4877"/>
+      <stop offset="0.0417" stop-color="#A78BFA" stop-opacity="0.4757"/>
+      <stop offset="0.0625" stop-color="#A78BFA" stop-opacity="0.4638"/>
+      <stop offset="0.0833" stop-color="#A78BFA" stop-opacity="0.4518"/>
+      <stop offset="0.1042" stop-color="#A78BFA" stop-opacity="0.4394"/>
+      <stop offset="0.125" stop-color="#A78BFA" stop-opacity="0.4265"/>
+      <stop offset="0.1458" stop-color="#A78BFA" stop-opacity="0.4129"/>
+      <stop offset="0.1667" stop-color="#A78BFA" stop-opacity="0.3981"/>
+      <stop offset="0.1875" stop-color="#A78BFA" stop-opacity="0.3822"/>
+      <stop offset="0.2083" stop-color="#A78BFA" stop-opacity="0.3654"/>
+      <stop offset="0.2292" stop-color="#A78BFA" stop-opacity="0.348"/>
+      <stop offset="0.25" stop-color="#A78BFA" stop-opacity="0.3305"/>
+      <stop offset="0.2708" stop-color="#A78BFA" stop-opacity="0.3132"/>
+      <stop offset="0.2917" stop-color="#A78BFA" stop-opacity="0.2964"/>
+      <stop offset="0.3125" stop-color="#A78BFA" stop-opacity="0.2804"/>
+      <stop offset="0.3333" stop-color="#A78BFA" stop-opacity="0.2643"/>
+      <stop offset="0.3542" stop-color="#A78BFA" stop-opacity="0.2481"/>
+      <stop offset="0.375" stop-color="#A78BFA" stop-opacity="0.2323"/>
+      <stop offset="0.3958" stop-color="#A78BFA" stop-opacity="0.2169"/>
+      <stop offset="0.4167" stop-color="#A78BFA" stop-opacity="0.202"/>
+      <stop offset="0.4375" stop-color="#A78BFA" stop-opacity="0.188"/>
+      <stop offset="0.4583" stop-color="#A78BFA" stop-opacity="0.1749"/>
+      <stop offset="0.4792" stop-color="#A78BFA" stop-opacity="0.1623"/>
+      <stop offset="0.5" stop-color="#A78BFA" stop-opacity="0.1504"/>
+      <stop offset="0.5208" stop-color="#A78BFA" stop-opacity="0.139"/>
+      <stop offset="0.5417" stop-color="#A78BFA" stop-opacity="0.1281"/>
+      <stop offset="0.5625" stop-color="#A78BFA" stop-opacity="0.118"/>
+      <stop offset="0.5833" stop-color="#A78BFA" stop-opacity="0.1085"/>
+      <stop offset="0.6042" stop-color="#A78BFA" stop-opacity="0.0995"/>
+      <stop offset="0.625" stop-color="#A78BFA" stop-opacity="0.0909"/>
+      <stop offset="0.6458" stop-color="#A78BFA" stop-opacity="0.0826"/>
+      <stop offset="0.6667" stop-color="#A78BFA" stop-opacity="0.0747"/>
+      <stop offset="0.6875" stop-color="#A78BFA" stop-opacity="0.0671"/>
+      <stop offset="0.7083" stop-color="#A78BFA" stop-opacity="0.06"/>
+      <stop offset="0.7292" stop-color="#A78BFA" stop-opacity="0.0533"/>
+      <stop offset="0.75" stop-color="#A78BFA" stop-opacity="0.047"/>
+      <stop offset="0.7708" stop-color="#A78BFA" stop-opacity="0.0409"/>
+      <stop offset="0.7917" stop-color="#A78BFA" stop-opacity="0.035"/>
+      <stop offset="0.8125" stop-color="#A78BFA" stop-opacity="0.0295"/>
+      <stop offset="0.8333" stop-color="#A78BFA" stop-opacity="0.0244"/>
+      <stop offset="0.8542" stop-color="#A78BFA" stop-opacity="0.0198"/>
+      <stop offset="0.875" stop-color="#A78BFA" stop-opacity="0.0159"/>
+      <stop offset="0.8958" stop-color="#A78BFA" stop-opacity="0.0123"/>
+      <stop offset="0.9167" stop-color="#A78BFA" stop-opacity="0.0087"/>
+      <stop offset="0.9375" stop-color="#A78BFA" stop-opacity="0.0054"/>
+      <stop offset="0.9583" stop-color="#A78BFA" stop-opacity="0.0026"/>
+      <stop offset="0.9792" stop-color="#A78BFA" stop-opacity="0.0007"/>
+      <stop offset="1.0" stop-color="#A78BFA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sky-teal" gradientUnits="objectBoundingBox" cx="0" cy="0" r="1" gradientTransform="translate(0.5 1) scale(0.8 0.65)">
+      <stop offset="0.0" stop-color="#2DD4BF" stop-opacity="0.18"/>
+      <stop offset="0.0208" stop-color="#2DD4BF" stop-opacity="0.1768"/>
+      <stop offset="0.0417" stop-color="#2DD4BF" stop-opacity="0.1736"/>
+      <stop offset="0.0625" stop-color="#2DD4BF" stop-opacity="0.1705"/>
+      <stop offset="0.0833" stop-color="#2DD4BF" stop-opacity="0.1674"/>
+      <stop offset="0.1042" stop-color="#2DD4BF" stop-opacity="0.1643"/>
+      <stop offset="0.125" stop-color="#2DD4BF" stop-opacity="0.1612"/>
+      <stop offset="0.1458" stop-color="#2DD4BF" stop-opacity="0.158"/>
+      <stop offset="0.1667" stop-color="#2DD4BF" stop-opacity="0.1546"/>
+      <stop offset="0.1875" stop-color="#2DD4BF" stop-opacity="0.151"/>
+      <stop offset="0.2083" stop-color="#2DD4BF" stop-opacity="0.1472"/>
+      <stop offset="0.2292" stop-color="#2DD4BF" stop-opacity="0.1432"/>
+      <stop offset="0.25" stop-color="#2DD4BF" stop-opacity="0.1387"/>
+      <stop offset="0.2708" stop-color="#2DD4BF" stop-opacity="0.1339"/>
+      <stop offset="0.2917" stop-color="#2DD4BF" stop-opacity="0.1287"/>
+      <stop offset="0.3125" stop-color="#2DD4BF" stop-opacity="0.1234"/>
+      <stop offset="0.3333" stop-color="#2DD4BF" stop-opacity="0.1179"/>
+      <stop offset="0.3542" stop-color="#2DD4BF" stop-opacity="0.1123"/>
+      <stop offset="0.375" stop-color="#2DD4BF" stop-opacity="0.1066"/>
+      <stop offset="0.3958" stop-color="#2DD4BF" stop-opacity="0.1011"/>
+      <stop offset="0.4167" stop-color="#2DD4BF" stop-opacity="0.0956"/>
+      <stop offset="0.4375" stop-color="#2DD4BF" stop-opacity="0.0904"/>
+      <stop offset="0.4583" stop-color="#2DD4BF" stop-opacity="0.0854"/>
+      <stop offset="0.4792" stop-color="#2DD4BF" stop-opacity="0.0806"/>
+      <stop offset="0.5" stop-color="#2DD4BF" stop-opacity="0.0758"/>
+      <stop offset="0.5208" stop-color="#2DD4BF" stop-opacity="0.071"/>
+      <stop offset="0.5417" stop-color="#2DD4BF" stop-opacity="0.0663"/>
+      <stop offset="0.5625" stop-color="#2DD4BF" stop-opacity="0.0617"/>
+      <stop offset="0.5833" stop-color="#2DD4BF" stop-opacity="0.0572"/>
+      <stop offset="0.6042" stop-color="#2DD4BF" stop-opacity="0.0528"/>
+      <stop offset="0.625" stop-color="#2DD4BF" stop-opacity="0.0485"/>
+      <stop offset="0.6458" stop-color="#2DD4BF" stop-opacity="0.0444"/>
+      <stop offset="0.6667" stop-color="#2DD4BF" stop-opacity="0.0404"/>
+      <stop offset="0.6875" stop-color="#2DD4BF" stop-opacity="0.0367"/>
+      <stop offset="0.7083" stop-color="#2DD4BF" stop-opacity="0.033"/>
+      <stop offset="0.7292" stop-color="#2DD4BF" stop-opacity="0.0294"/>
+      <stop offset="0.75" stop-color="#2DD4BF" stop-opacity="0.0259"/>
+      <stop offset="0.7708" stop-color="#2DD4BF" stop-opacity="0.0225"/>
+      <stop offset="0.7917" stop-color="#2DD4BF" stop-opacity="0.0194"/>
+      <stop offset="0.8125" stop-color="#2DD4BF" stop-opacity="0.0165"/>
+      <stop offset="0.8333" stop-color="#2DD4BF" stop-opacity="0.0139"/>
+      <stop offset="0.8542" stop-color="#2DD4BF" stop-opacity="0.0116"/>
+      <stop offset="0.875" stop-color="#2DD4BF" stop-opacity="0.0093"/>
+      <stop offset="0.8958" stop-color="#2DD4BF" stop-opacity="0.007"/>
+      <stop offset="0.9167" stop-color="#2DD4BF" stop-opacity="0.0048"/>
+      <stop offset="0.9375" stop-color="#2DD4BF" stop-opacity="0.0029"/>
+      <stop offset="0.9583" stop-color="#2DD4BF" stop-opacity="0.0014"/>
+      <stop offset="0.9792" stop-color="#2DD4BF" stop-opacity="0.0004"/>
+      <stop offset="1.0" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
     <!-- macOS grid drop shadow, in ink. -->
     <filter id="grid-shadow" x="0" y="0" width="1024" height="1024" filterUnits="userSpaceOnUse">
       <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.5"/>
     </filter>
   </defs>
 
-  <g id="background">
-    <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="url(#body-fade)" filter="url(#grid-shadow)"/>
-    <!-- Line border (identity 1.2), scaled up so it survives at Dock size. -->
-    <rect x="103" y="103" width="818" height="818" rx="182.4" ry="182.4" fill="none" stroke="#334155" stroke-width="6"/>
+  <g id="background" filter="url(#grid-shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="#0F172A"/>
+    <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="url(#sky-violet)"/>
+    <rect x="100" y="100" width="824" height="824" rx="185.4" ry="185.4" fill="url(#sky-teal)"/>
   </g>
+  <!-- Line border (identity 1.2), scaled up so it survives at Dock size. -->
+  <rect x="103" y="103" width="818" height="818" rx="182.4" ry="182.4" fill="none" stroke="#334155" stroke-width="6"/>
 
   <g id="tree" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <!-- Connectors: you to chief of staff, chief of staff to the three commits. -->
@@ -27,17 +127,22 @@
       <path d="M512 558 L512 688"/>
       <path d="M512 558 C512 636 712 612 712 688"/>
     </g>
-    <!-- hq git line. -->
-    <path id="hq-line" d="M232 736 L792 736" stroke="#2DD4BF" stroke-width="24"/>
-    <!-- Commits on the hq line: ink-filled rings. -->
-    <g id="commits" fill="#0F172A" stroke="#2DD4BF" stroke-width="24">
+    <!-- hq git line: it stops at each ring. -->
+    <g id="hq-line" stroke="#2DD4BF" stroke-width="24">
+      <path d="M232 736 L266 736"/>
+      <path d="M358 736 L466 736"/>
+      <path d="M558 736 L666 736"/>
+      <path d="M758 736 L792 736"/>
+    </g>
+    <!-- Commits on the hq line: open rings, the background shows through. -->
+    <g id="commits" stroke="#2DD4BF" stroke-width="24">
       <circle cx="312" cy="736" r="44"/>
       <circle cx="512" cy="736" r="44"/>
       <circle cx="712" cy="736" r="44"/>
     </g>
     <!-- Chief of staff: the system at work (teal). -->
-    <circle id="cos" cx="512" cy="496" r="62" fill="#2DD4BF"/>
+    <circle id="cos" cx="512" cy="496" r="62" fill="#2DD4BF" stroke="none"/>
     <!-- You, the CEO (violet). -->
-    <circle id="you" cx="512" cy="300" r="62" fill="#A78BFA"/>
+    <circle id="you" cx="512" cy="300" r="62" fill="#A78BFA" stroke="none"/>
   </g>
 </svg>
