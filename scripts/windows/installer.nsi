@@ -1,8 +1,9 @@
 ; Per-user, unsigned installer for CEO of Agents (no administrator rights needed).
-; Built by scripts/package-win.mjs: makensis /DVERSION=... /DSRC_DIR=... /DOUT_FILE=... /DICON=... /DUNINST_LIST=... installer.nsi
+; Built by scripts/package-win.mjs: makensis /DVERSION=... /DSRC_DIR=... /DOUT_FILE=... /DICON=... /DUNINST_LIST=... /DPYCACHE_LIST=... installer.nsi
 ; Supports /S (silent) for install and uninstall; a custom folder only through /D=<folder> (no folder page).
 ; The uninstaller deletes only the files the installer wrote (the generated UNINST_LIST include), never the whole
-; folder, so files the user keeps next to the app survive. Keep this file ASCII.
+; folder, so files the user keeps next to the app survive. The two exceptions are folders only the app writes:
+; resources\python (the shipped Python) and the __pycache__ folders beside the plugin's scripts. Keep this file ASCII.
 
 !ifndef VERSION
   !error "Pass /DVERSION=<version>"
@@ -20,11 +21,17 @@
 !ifndef UNINST_LIST
   !error "Pass /DUNINST_LIST=<generated include with Delete and RMDir lines>"
 !endif
+!ifndef PYCACHE_LIST
+  !error "Pass /DPYCACHE_LIST=<generated include with RMDir /r lines for __pycache__ folders>"
+!endif
 
 !define APP_NAME "CEO of Agents"
 !define APP_EXE "CEO of Agents.exe"
 !define PUBLISHER "CEO of Agents contributors"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\CEOOfAgents"
+!define PYTHON_DIR "$INSTDIR\resources\python"
+; Where files that are still locked are moved, so that new ones can be written.
+!define PYTHON_OLD_DIR "$INSTDIR\resources\python-old"
 
 Unicode true
 Name "${APP_NAME}"
@@ -68,8 +75,69 @@ BrandingText "${APP_NAME} ${VERSION}"
   ${EndIf}
 !macroend
 
+; Stops the processes whose executable is under the shipped Python folder (left over from a chat or a terminal). By path,
+; never by name: the person's own Python is not touched. The folder reaches PowerShell in an environment variable, so no
+; character of it is read as code; WMI gives the paths of 64-bit processes to this 32-bit installer too.
+!macro StopShippedPython
+  StrCpy $1 "${PYTHON_DIR}\"
+  System::Call 'kernel32::SetEnvironmentVariable(t "COA_PYTHON_DIR", t r1)'
+  nsExec::Exec /TIMEOUT=30000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$env:COA_PYTHON_DIR, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }"'
+  Pop $0
+  System::Call 'kernel32::SetEnvironmentVariable(t "COA_PYTHON_DIR", p 0)'
+!macroend
+
+; Moves the files left in DIR (locked: a running program can be renamed, not deleted) to names of their own.
+!macro MoveLockedFiles DIR
+  FindFirst $2 $3 "${DIR}\*.*"
+  ${DoWhile} $3 != ""
+    ${IfNot} ${FileExists} "${DIR}\$3\*.*"
+      CreateDirectory "${PYTHON_OLD_DIR}"
+      StrCpy $4 0
+      ${Do}
+        IntOp $4 $4 + 1
+      ${LoopWhile} ${FileExists} "${PYTHON_OLD_DIR}\$4.coa-old"
+      Rename "${DIR}\$3" "${PYTHON_OLD_DIR}\$4.coa-old"
+    ${EndIf}
+    FindNext $2 $3
+  ${Loop}
+  FindClose $2
+!macroend
+
+; Files moved aside by an earlier run: only those, and the folder when nothing else is in it.
+!macro RemoveMovedFiles
+  Delete "${PYTHON_OLD_DIR}\*.coa-old"
+  RMDir "${PYTHON_OLD_DIR}"
+!macroend
+
+; Removes the shipped Python before new files are written or at uninstall, so that no file of another version stays, and
+; the __pycache__ folders beside the plugin's scripts. Never asks anything.
+!macro RemoveShippedPython
+  !insertmacro RemoveMovedFiles
+  ${If} ${FileExists} "${PYTHON_DIR}\python3.exe"
+    !insertmacro StopShippedPython
+    StrCpy $5 0
+    ${Do}
+      RMDir /r "${PYTHON_DIR}"
+      ${IfNot} ${FileExists} "${PYTHON_DIR}\*.*"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $5 $5 + 1
+      Sleep 500
+    ${LoopUntil} $5 >= 5
+    ${If} ${FileExists} "${PYTHON_DIR}\*.*"
+      !insertmacro MoveLockedFiles "${PYTHON_DIR}\as-python"
+      !insertmacro MoveLockedFiles "${PYTHON_DIR}"
+      RMDir "${PYTHON_DIR}\as-python"
+      RMDir "${PYTHON_DIR}"
+    ${EndIf}
+  ${EndIf}
+  !include "${PYCACHE_LIST}"
+  ClearErrors
+!macroend
+
 Section "Install"
   !insertmacro CloseRunningApp
+  !insertmacro RemoveShippedPython
   SetOutPath "$INSTDIR"
   File /r "${SRC_DIR}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -95,6 +163,8 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
+  !insertmacro RemoveShippedPython
+  !insertmacro RemoveMovedFiles ; before the list removes the folders above
   !include "${UNINST_LIST}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"

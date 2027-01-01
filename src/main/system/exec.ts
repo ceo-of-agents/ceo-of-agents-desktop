@@ -3,6 +3,7 @@
 import { execFile, execFileSync, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { withBundledPython } from './bundled-python';
 
 export interface RunResult {
   code: number | null;
@@ -89,6 +90,7 @@ export function childEnv(
   for (const d of usualBinDirs(os.homedir(), platform, base)) if (!parts.includes(d)) parts.push(d);
   const env: NodeJS.ProcessEnv = { ...base, [key]: parts.join(delimiter), GIT_TERMINAL_PROMPT: '0' };
   if (!env.HOME) env.HOME = os.homedir();
+  env[key] = withBundledPython(env[key] ?? '', platform);
   if (!env.SSH_AUTH_SOCK) {
     const sock = sshSock();
     if (sock) env.SSH_AUTH_SOCK = sock;

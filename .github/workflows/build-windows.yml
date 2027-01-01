@@ -22,6 +22,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'plugin-pin.json'
+      - 'python-pin.json'
       - 'tsconfig.json'
       - 'eslint.config.mjs'
       - 'vitest.config.ts'
@@ -157,6 +158,48 @@ jobs:
       - name: Smoke-test the installed app
         shell: pwsh
         run: node scripts/ci/smoke-packaged.mjs (Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents\CEO of Agents.exe')
+      # The two Python steps are skipped when a release builds an older tag, which has neither the script nor the Python.
+      - name: Smoke-test the shipped Python on a PC without Python
+        if: hashFiles('scripts/ci/smoke-python-win.mjs') != ''
+        shell: pwsh
+        run: node scripts/ci/smoke-python-win.mjs (Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents\CEO of Agents.exe')
+      - name: Update and uninstall with Python in use
+        if: hashFiles('scripts/ci/smoke-python-win.mjs') != ''
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $setup = Join-Path $PWD "out\CEO-of-Agents-$env:VERSION-Setup.exe"
+          Write-Host "Setup size: $((Get-Item $setup).Length) bytes"
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents'
+          $shipped = Join-Path $dir 'resources\python\python3.exe'
+          $own = (Get-Command python.exe).Source
+          $sleep = '"import time; time.sleep(600)"'
+          $running = Start-Process -FilePath $shipped -ArgumentList '-c', $sleep -PassThru -WindowStyle Hidden
+          $decoy = Start-Process -FilePath $own -ArgumentList '-c', $sleep -PassThru -WindowStyle Hidden
+          Add-Content -Path $env:GITHUB_ENV -Value "COA_DECOY_PID=$($decoy.Id)"
+          $stale = Join-Path $dir 'resources\python\python314.zip'
+          Set-Content -Path $stale -Value 'stale'
+          $scripts = Join-Path $dir 'resources\plugin\ceo-of-agents\scripts'
+          if (-not (Test-Path (Join-Path $scripts '__pycache__'))) { throw 'Expected a __pycache__ from the smoke test' }
+          Start-Sleep -Seconds 2
+          if ($running.HasExited -or $decoy.HasExited) { throw 'A sleeping Python ended before the update' }
+          $update = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
+          $null = $update.Handle # keeps the exit code readable
+          if (-not $update.WaitForExit(120000)) { $update.Kill(); throw 'The silent update did not end within 2 minutes' }
+          if ($update.ExitCode -ne 0) { throw "The silent update exited with $($update.ExitCode)" }
+          if (-not $running.WaitForExit(5000)) { throw 'The shipped python3 is still running after the update' }
+          if ($decoy.HasExited) { throw "The person's own Python was stopped by the update" }
+          if (Test-Path $stale) { throw "The stale file is still there: $stale" }
+          if (Test-Path (Join-Path $scripts '__pycache__')) { throw 'The update left a __pycache__ beside the plugin scripts' }
+          $answer = & $shipped -c "print('ok')"
+          if ($LASTEXITCODE -ne 0 -or $answer -ne 'ok') { throw "python3 does not work after the update ($LASTEXITCODE)" }
+          Write-Host 'PASS update with Python in use'
+          # Left running for the uninstall below, with a cache it does not know file by file.
+          & $shipped -c "import sys; sys.path.insert(0, sys.argv[1]); import permission_rules" $scripts
+          if (-not (Test-Path (Join-Path $scripts '__pycache__'))) { throw 'Expected a __pycache__ before the uninstall' }
+          $running = Start-Process -FilePath $shipped -ArgumentList '-c', $sleep -PassThru -WindowStyle Hidden
+          Add-Content -Path $env:GITHUB_ENV -Value "COA_SHIPPED_PID=$($running.Id)"
       - name: Uninstall silently
         shell: pwsh
         run: |
@@ -166,6 +209,25 @@ jobs:
           for ($i = 0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path $dir) { Write-Host "::warning::The install folder is still there after uninstall: $dir" }
           else { Write-Host 'Uninstalled.' }
+      - name: Uninstall removed the shipped Python while it was in use
+        if: hashFiles('scripts/ci/smoke-python-win.mjs') != ''
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\CEO of Agents'
+          if (Test-Path $dir) { Get-ChildItem -Path $dir -Recurse -Force | ForEach-Object { Write-Host "left: $($_.FullName)" } }
+          if (Get-Process -Id $env:COA_SHIPPED_PID -ErrorAction SilentlyContinue) { throw 'The shipped python3 is still running' }
+          if (-not (Get-Process -Id $env:COA_DECOY_PID -ErrorAction SilentlyContinue)) { throw "The person's own Python was stopped" }
+          foreach ($name in 'resources\python', 'resources\python-old') {
+            if (Test-Path (Join-Path $dir $name)) { throw "Left after uninstall: $name" }
+          }
+          if (Test-Path $dir) {
+            if (Get-ChildItem -Path $dir -Recurse -Force -Filter '__pycache__') { throw 'A __pycache__ was left after uninstall' }
+          }
+          Write-Host 'PASS uninstall with Python in use'
+      - name: Stop the decoy Python
+        if: always() && env.COA_DECOY_PID != ''
+        shell: pwsh
+        run: Stop-Process -Id $env:COA_DECOY_PID -Force -ErrorAction SilentlyContinue
       - name: Uninstall keeps files it did not install
         shell: pwsh
         env:

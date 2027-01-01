@@ -11,7 +11,8 @@ import { PermissionBroker, defaultSocketPath, type BrokerRequest } from './claud
 import { runSmokeIfRequested } from './system/smoke';
 import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
-import { spawnProcess } from './system/exec';
+import { run, spawnProcess } from './system/exec';
+import { initBundledPython } from './system/bundled-python';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
 import { sweepTempFolders } from './system/temp-folders';
 import { findLatest } from './system/claude-latest';
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
   const dataDir = app.getPath('userData');
   // The copy of the plugin bundled in the app (packaged builds), looked up from the app's own paths.
   initBundledPlugin({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
+  initBundledPython({ resourcesPath: process.resourcesPath, packaged }, run); // Windows only
   // The interface language is set before the menu, the dialogs and the window use any text.
   const uiLanguage = new UiLanguageStore({
     dataDir,

@@ -2,9 +2,11 @@
 // Needs the Electron binary (node node_modules/electron/install.js) and NSIS (makensis). Not signed with any certificate:
 // Windows SmartScreen may warn on first run. Layout mirrors package-mac.mjs: the app sits in resources/app.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { ensurePlugin } from './fetch-plugin.mjs';
+import { ensurePython } from './fetch-python.mjs';
+import { pycacheList, uninstallList } from './windows/file-lists.mjs';
 
 if (process.platform !== 'win32') {
   console.error('package-win.mjs runs on Windows only (it edits a .exe and runs NSIS). On macOS use: npm run package:mac');
@@ -54,6 +56,11 @@ writeFileSync(
 );
 // The plugin at the pinned version (plugin-pin.json), copied before the uninstall list is built from this tree.
 cpSync(ensurePlugin(), join(unpacked, 'resources', 'plugin', 'ceo-of-agents'), { recursive: true });
+// The embeddable Python at the pinned version (python-pin.json), for the architecture of the Electron being packaged
+// (the same choice as electron's own install script), with the licence texts its zip does not carry.
+const pythonDir = join(unpacked, 'resources', 'python');
+cpSync(await ensurePython(process.env.npm_config_arch || process.arch), pythonDir, { recursive: true });
+cpSync('assets/licenses/python-incorporated-software.txt', join(pythonDir, 'LICENSE-incorporated-software.txt'));
 const exe = join(unpacked, `${APP_NAME}.exe`);
 renameSync(join(unpacked, 'electron.exe'), exe);
 
@@ -73,29 +80,10 @@ await rcedit(exe, {
   },
 });
 
-// The uninstaller removes only what the installer wrote: one Delete per file, then RMDir (non-recursive) per folder, deepest first.
-function uninstallList(root) {
-  const nsis = (rel) => rel.replaceAll('$', '$$$$');
-  const files = [];
-  const dirs = [];
-  const walk = (dir, rel) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const r = rel ? `${rel}\\${e.name}` : e.name;
-      if (e.isDirectory()) {
-        dirs.push(r);
-        walk(join(dir, e.name), r);
-      } else files.push(r);
-    }
-  };
-  walk(root, '');
-  dirs.sort((a, b) => b.split('\\').length - a.split('\\').length || (a < b ? -1 : 1));
-  return [
-    ...files.map((f) => `Delete "$INSTDIR\\${nsis(f)}"`),
-    ...dirs.map((d) => `RMDir "$INSTDIR\\${nsis(d)}"`),
-  ].join('\r\n') + '\r\n';
-}
 const uninstList = join(out, 'uninstall-files.nsh');
 writeFileSync(uninstList, uninstallList(unpacked));
+const pycache = join(out, 'pycache-folders.nsh');
+writeFileSync(pycache, pycacheList(unpacked));
 
 console.log('4/5 installer (NSIS, unsigned)');
 const setup = join(out, `CEO-of-Agents-${pkg.version}-Setup.exe`);
@@ -106,6 +94,7 @@ sh(makensis, [
   `/DOUT_FILE=${setup}`,
   `/DICON=${ICON}`,
   `/DUNINST_LIST=${uninstList}`,
+  `/DPYCACHE_LIST=${pycache}`,
   resolve('scripts/windows/installer.nsi'),
 ]);
 if (!existsSync(setup)) throw new Error(`makensis did not produce ${setup}`);
