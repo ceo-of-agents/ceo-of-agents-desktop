@@ -28,15 +28,28 @@ export function SignInHelp({ signIn }: { signIn: SignInState }) {
   const open = inWindow || asked || !!signIn.again;
   const again = { again: t('prereq.signIn.again') };
 
-  if (!signIn.running) {
-    if (!signIn.error) return null;
+  const retry = <Button size="sm" variant="quiet" onClick={() => void api().retrySignIn()}>{t('prereq.signIn.again')}</Button>;
+  const cancel = <Button size="sm" variant="ghost" onClick={() => void api().cancelSignIn()}>{t('prereq.cancel')}</Button>;
+
+  // An error while it runs: the window did not open, and the app watches for the command run by hand.
+  if (signIn.error) {
     return (
       <div className="signin-help">
         <Banner tone="danger">{signIn.error}</Banner>
         {signIn.command ? <ByHand command={signIn.command} windows={windows} /> : null}
+        {signIn.running ? (
+          <>
+            <p>{t('prereq.signIn.noPasteInWindow')}</p>
+            <div className="signin-help__actions">
+              {retry}
+              {cancel}
+            </div>
+          </>
+        ) : null}
       </div>
     );
   }
+  if (!signIn.running) return null;
 
   const start = system('prereq.signIn.startWindow');
   const steps = [
@@ -51,9 +64,9 @@ export function SignInHelp({ signIn }: { signIn: SignInState }) {
     <div className="signin-help">
       <p>{inWindow ? system('prereq.signIn.inWindow') : t('prereq.signIn.browser', again)}</p>
       <div className="signin-help__actions">
-        <Button size="sm" variant="quiet" onClick={() => void api().retrySignIn()}>{t('prereq.signIn.again')}</Button>
+        {retry}
         {open ? null : <Button size="sm" variant="quiet" onClick={() => setAsked(true)}>{t('prereq.signIn.codeShown')}</Button>}
-        <Button size="sm" variant="ghost" onClick={() => void api().cancelSignIn()}>{t('prereq.cancel')}</Button>
+        {cancel}
       </div>
       {open ? (
         <>

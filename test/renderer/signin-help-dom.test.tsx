@@ -110,9 +110,30 @@ describe.each(['screen', 'banner'] as const)('%s', (place) => {
     expect(button(t('prereq.cancel'))).toBeTruthy();
   });
 
-  it('a window that failed: the error and the command to copy', async () => {
-    await render(el({ running: false, error: t('signin.window.failed'), command }));
+  it.each([false, true])('a window that did not open: the error, the command, Try again and Cancel (Windows: %s)', async (windows) => {
+    system(windows);
+    await render(el({ running: true, error: t('signin.window.failed'), mode: 'terminal', command }));
     expect(help().textContent).toContain(t('signin.window.failed'));
+    expect(help().querySelector('code')?.textContent).toBe(command);
+    expect(help().querySelector('details, ol')).toBeNull();
+    expect(button(t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal'))).toBeTruthy();
+    expect(host.textContent).not.toContain(t('prereq.signIn.signingIn'));
+    if (place === 'screen') expect(host.textContent).toContain(t('prereq.status.waitingForYou'));
+    await click(t('prereq.signIn.again'));
+    await click(t('prereq.cancel'));
+    expect(calls.retrySignIn).toHaveBeenCalledTimes(1);
+    expect(calls.cancelSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('the steps say what to do with the address when no page opens (Windows: %s)', async (windows) => {
+    system(windows);
+    await render(el({ ...running, again: true }));
+    expect(help().textContent).toContain('If no page opens, copy the address shown in the window and paste it in your browser.');
+  });
+
+  it('after the time limit: the error and the command to copy', async () => {
+    await render(el({ running: false, error: t('signin.byHand.timeout', { retry: t('prereq.signIn.again') }), command }));
+    expect(help().textContent).toContain(t('signin.byHand.timeout', { retry: t('prereq.signIn.again') }));
     expect(help().querySelector('code')?.textContent).toBe(command);
     await click(t('prereq.signIn.again'));
     expect(calls.signIn).toHaveBeenCalledTimes(1);

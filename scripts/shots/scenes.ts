@@ -3504,7 +3504,7 @@ export function buildScenes(): Scene[] {
     signInScene('signin-banner-first', {}, [], true),
     signInScene('signin-banner-steps', {}, [codeShown], true),
     signInScene('signin-window-open', { mode: 'terminal' }),
-    signInScene('signin-window-failed', { running: false, mode: undefined, error: t('signin.window.failed') }),
+    signInScene('signin-window-failed', { mode: 'terminal', error: t('signin.window.failed') }),
   );
 
   // A long add-on warning (the background install failed): the top bar closed and with Details open, with 2 and 3 usage chips, the Scheduled toggle shown.

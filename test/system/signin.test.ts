@@ -252,11 +252,53 @@ describe('SignInFlow in a window (macOS)', () => {
     expect(flow.getState()).toMatchObject({ running: false, error: t('signin.window.timeout', { retry: t('prereq.signIn.again') }), command: expect.stringContaining('auth login') });
     await removed();
   });
-  it('a window that does not open: a plain error, the command, no folder left', async () => {
+  const again = () => ({ retry: t('prereq.signIn.again') });
+  /** A flow whose window did not open. */
+  const notOpened = async () => {
     openFails = true;
-    const { flow, done } = make();
-    await flow.startInTerminal('/c');
-    expect(flow.getState()).toEqual({ running: false, error: t('signin.window.failed'), command: signInCommand('/c', {}, 'darwin') });
+    const made = make();
+    await made.flow.startInTerminal('/c');
+    return made;
+  };
+  it('a window that does not open: the error, the command and no folder, and the watch goes on until signed in', async () => {
+    const { flow, notices, done } = await notOpened();
+    expect(flow.getState()).toEqual({ running: true, error: t('signin.window.failed'), mode: 'terminal', command: signInCommand('/c', {}, 'darwin') });
+    expect(done()).toBe(0);
+    await tick(3000);
+    expect(flow.getState().running).toBe(true);
+    signedIn = true;
+    await tick(3000);
+    expect(flow.getState()).toEqual({ running: false, error: null });
+    expect(notices).toEqual([t('signin.byHand.done')]);
+    expect(done()).toBe(1);
+    await removed();
+  });
+  it('a window that does not open: Cancel stops the watch', async () => {
+    const { flow, notices, done } = await notOpened();
+    flow.cancel();
+    expect(flow.getState()).toEqual({ running: false, error: null });
+    expect(notices).toEqual([t('signin.byHand.stopped')]);
+    signedIn = true;
+    await tick(10000);
+    expect(done()).toBe(1);
+    await removed();
+  });
+  it('a window that does not open: Try again signs in from the browser', async () => {
+    const { flow, notices } = await notOpened();
+    flow.retry('/c');
+    expect(notices).toEqual([t('signin.byHand.replaced')]);
+    expect(spawned).toHaveLength(1);
+    expect(flow.getState()).toMatchObject({ running: true, error: null, again: true });
+    expect(flow.getState().mode).toBeUndefined();
+    flow.cancel();
+    await removed();
+  });
+  it('a window that does not open: the same 20 minutes, then the command stays', async () => {
+    const { flow, done } = await notOpened();
+    await tick(1199000);
+    expect(flow.getState().running).toBe(true);
+    await tick(1000);
+    expect(flow.getState()).toEqual({ running: false, error: t('signin.byHand.timeout', again()), command: signInCommand('/c', {}, 'darwin') });
     expect(done()).toBe(1);
     await removed();
   });
@@ -353,10 +395,14 @@ describe('SignInFlow in a window (Windows)', () => {
       expect(w.flow.getState().command, bad).toBeUndefined();
     }
   });
-  it('a window that does not open gives the command', async () => {
+  it('a window that does not open gives the command and keeps watching', async () => {
     const w = windows();
     w.fail();
     await w.flow.startInTerminal(claude);
-    expect(w.flow.getState()).toEqual({ running: false, error: t('signin.window.failed'), command: `"${claude}" auth login` });
+    expect(w.flow.getState()).toEqual({ running: true, error: t('signin.window.failed'), mode: 'terminal', command: `"${claude}" auth login` });
+    signedIn = true;
+    await tick(3000);
+    expect(w.flow.getState()).toEqual({ running: false, error: null });
+    expect(w.notices).toEqual([t('signin.byHand.doneWindows')]);
   });
 });

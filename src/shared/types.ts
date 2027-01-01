@@ -725,6 +725,7 @@ export interface PrereqStatus {
 
 export interface SignInState {
   running: boolean;
+  /** While `running` (mode `terminal` only): the window did not open, and the app watches for the command run by hand. */
   error: string | null;
   /** The sign-in runs in a Terminal or command window of the system, and the app only watches for its end. */
   mode?: 'terminal';

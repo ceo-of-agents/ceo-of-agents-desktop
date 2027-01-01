@@ -90,8 +90,10 @@ export class SignInFlow extends EventEmitter {
     try {
       dir = await openSignInWindow(claudePath, { platform, env, runner: this.opts.runner, spawn: this.opts.windowSpawn, tmpDir: this.opts.tmpDir });
     } catch {
-      this.finish(id, t('signin.window.failed'));
-      return;
+      if (id !== this.runId) return;
+      // The command is there to run by hand: the sign-in goes on and is watched like one in a window.
+      dir = null;
+      this.setState({ ...this.state, error: t('signin.window.failed') });
     }
     if (dir) {
       // Cancelled while the window was opening: it may still be reading its script.
@@ -99,28 +101,30 @@ export class SignInFlow extends EventEmitter {
       this.folder = { dir, openedAt: Date.now() };
     }
     if (id !== this.runId) return;
-    this.watch(id, claudePath, this.opts.windowTimeoutMs ?? 1200000, () => t(this.windowKey('signin.window.timeout'), signInErrorVars()));
+    this.watch(id, claudePath, this.opts.windowTimeoutMs ?? 1200000, () => t(this.noticeKey('timeout'), signInErrorVars()));
   }
 
   cancel(): void {
     if (!this.state.running) return;
     const inWindow = this.state.mode === 'terminal';
+    const stopped = this.noticeKey('stopped');
     this.runId++;
     this.stop();
     this.setState({ running: false, error: null });
-    if (inWindow) this.emit('notice', t(this.windowKey('signin.window.stopped')));
+    if (inWindow) this.emit('notice', t(stopped));
     this.emit('done');
   }
 
   private begin(claudePath: string, again: boolean): void {
     const inWindow = this.state.running && this.state.mode === 'terminal';
+    const replaced = this.noticeKey('replaced');
     const id = ++this.runId;
     this.stop();
     const env = this.env();
     const platform = this.platform();
     const command = canRunInWindow(claudePath, env, platform) ? signInCommand(claudePath, env, platform) : undefined;
     this.setState({ running: true, error: null, ...(again ? { again } : {}), ...(command ? { command } : {}) });
-    if (inWindow) this.emit('notice', t(this.windowKey('signin.window.replaced')));
+    if (inWindow) this.emit('notice', t(replaced));
     const go = (): void => {
       if (id === this.runId) this.spawnLogin(id, claudePath);
     };
@@ -182,9 +186,10 @@ export class SignInFlow extends EventEmitter {
     const inWindow = this.state.mode === 'terminal';
     // After a window that failed, the command stays: it is the way out.
     const command = inWindow && error ? this.state.command : undefined;
+    const done = this.noticeKey('done');
     this.stop();
     this.setState({ running: false, error, ...(command ? { command } : {}) });
-    if (inWindow && !error) this.emit('notice', t(this.windowKey('signin.window.done')));
+    if (inWindow && !error) this.emit('notice', t(done));
     this.emit('done');
   }
 
@@ -241,8 +246,12 @@ export class SignInFlow extends EventEmitter {
     return this.opts.platform ?? process.platform;
   }
 
-  /** The texts about the window have their own words on Windows. */
-  private windowKey(key: string): string {
+  /**
+   * The text about the window, read from the state before it changes. A window that did not open has its own words (the
+   * person may or may not have opened one), and so has Windows.
+   */
+  private noticeKey(what: 'done' | 'stopped' | 'replaced' | 'timeout'): string {
+    const key = `signin.${this.state.error ? 'byHand' : 'window'}.${what}`;
     return this.platform() === 'win32' ? `${key}Windows` : key;
   }
 

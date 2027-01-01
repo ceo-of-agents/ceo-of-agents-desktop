@@ -92,7 +92,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, fixes = IDLE_FIXE
   const installKey = failedAction ? 'prereq.plugin.tryAgain' : 'prereq.plugin.install';
   const reqs = requirementRows({ prereq, signIn, pluginAction, rechecking, windows, linux, pluginReady, installKey });
   const left = requirementsLeft(reqs).length;
-  const words = (r: Requirement) => (r.statusKey ? t(r.statusKey) : r.id === 'signin' && r.mark === 'checking' && signIn.running ? t('prereq.signIn.signingIn') : t(`prereq.status.${r.mark}`));
+  // A sign-in with an error is one whose window did not open: it waits for the person.
+  const signingKey = signIn.error ? 'prereq.status.waitingForYou' : 'prereq.signIn.signingIn';
+  const words = (r: Requirement) => (r.statusKey ? t(r.statusKey) : r.id === 'signin' && r.mark === 'checking' && signIn.running ? t(signingKey) : t(`prereq.status.${r.mark}`));
   const toneOf = (r: Requirement): ReadyTone => (r.id === 'signin' && signIn.running ? 'signing-in' : r.mark);
   const text = (r: Requirement) => t(r.textKey, r.textVars);
   /** A failed update or install: what went wrong, and the raw reason behind "Show details". */
