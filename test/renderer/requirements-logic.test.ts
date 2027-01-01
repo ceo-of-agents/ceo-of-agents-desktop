@@ -57,7 +57,7 @@ describe('requirement rows', () => {
     expect(byId(input({ git: { found: false, version: null, devToolsMissing: true } })).git.textKey).toBe('git.devToolsMissing');
   });
   it('no Windows text says Terminal or SSH', () => {
-    const win = ['req.claude.missing.windows', 'req.claude.shim.windows', 'req.git.missing.windows', 'signin.pasteCodeHintWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
+    const win = ['req.claude.missing.windows', 'req.claude.shim.windows', 'req.git.missing.windows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
     for (const k of win) expect(table[k], k).not.toMatch(/terminal|ssh/i);
   });
   it('sign-in: not signed in is an action; a failed sign-in is a failure', () => {

@@ -444,6 +444,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   });
   h('updateClaude', () => d.claudeUpdate.update());
   h('getClaudeUpdate', (force?: boolean) => d.claudeUpdate.check(force === true));
+  h('submitSignInCode', (code: unknown) => signIn?.submitCode(code));
   h('cancelSignIn', () => {
     signIn?.cancel();
     signIn = null;

@@ -410,7 +410,7 @@ In the side area (macOS, `RESULT_PAGES_IN_PANEL`; a page's card on Windows still
 
 
 ## Hard rules
-- Run the Claude Code binary as published. Sign-in only through `claude auth login`. The app never reads, copies, stores, parses or forwards OAuth tokens, credential files, keychain entries, or the plan field of `claude auth status`. It reads `loggedIn`, and for the Skills view's account line also `email`, `orgName` and `authMethod`: shown live, never stored, never logged. It never writes to the login process's stdin. No Agent SDK, no API key.
+- Run the Claude Code binary as published. Sign-in only through `claude auth login`. The app never reads, copies, stores, parses or forwards OAuth tokens, credential files, keychain entries, or the plan field of `claude auth status`. It reads `loggedIn`, and for the Skills view's account line also `email`, `orgName` and `authMethod`: shown live, never stored, never logged. The only thing it writes to the login process's stdin is the code the person pasted (`SignInFlow.submitCode`: after the `Paste code here if prompted` prompt, only printable text shaped `<part>#<part>`, one line, stdin never ended); the code is never stored, logged or emitted. The field is `renderer/SignInCode.tsx`, used by Get ready and the requirements banner; no sign-in text sends anyone to a terminal. No Agent SDK, no API key.
 - Ignore `hook_*` system events from Claude Code: never show or store their output.
 - No hard-coded personal paths or names in code or fixtures. Scrub recorded fixtures (paths, ids, names) before committing.
 - Test only against copies of an hq in a temp folder with the git remote removed (a local bare repo as remote for push tests). Test plugin install, update and sign-in only with an empty `CLAUDE_CONFIG_DIR`.

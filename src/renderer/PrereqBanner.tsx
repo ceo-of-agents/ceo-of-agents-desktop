@@ -1,4 +1,4 @@
-import { Banner, PrereqBanner as ShellPrereqBanner, type PrereqCheck } from '@ceo-of-agents/design-system';
+import { Banner, Button, Link, PrereqBanner as ShellPrereqBanner, type PrereqCheck } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
 import type { PluginActionState, PrereqStatus, SignInState } from '../shared/types';
 import { api } from './api';
@@ -8,6 +8,7 @@ import { gitFixCommand } from './git-fix';
 import { prereqChecks } from './logic';
 import { isWindows } from './platform';
 import { requirementRows, signInKey } from './requirements-logic';
+import { SignInCode } from './SignInCode';
 
 interface Props {
   orgId: string;
@@ -59,6 +60,23 @@ export function PrereqBanner({ orgId, prereq, signIn, pluginAction, updateRunnin
     <OpenLinks>
       <div className="prereq-banner">
         <ShellPrereqBanner title={t('prereq.banner.title')} checks={checks} checkAgainLabel={t('prereq.checkAgain')} onCheckAgain={onRecheck} />
+        {failing.has('signin') && signIn.running && (
+          <div className="signin-running">
+            <p>{signIn.url ? t('prereq.signIn.link') : t('prereq.signIn.starting')}</p>
+            <div className="signin-running__actions">
+              <Button size="sm" variant="ghost" onClick={() => void api().cancelSignIn()}>
+                {t('prereq.cancel')}
+              </Button>
+              {signIn.url && (
+                <Link href={signIn.url} external>
+                  {t('prereq.signIn.openPage')}
+                </Link>
+              )}
+            </div>
+            {signIn.codeReady && <SignInCode status={signIn.codeStatus} />}
+          </div>
+        )}
+        {failing.has('signin') && !signIn.running && signIn.error && <Banner tone="danger" role="alert">{signIn.error}</Banner>}
         {update.failure && failing.has('claude') && (
           <>
             <Banner tone="danger" role="alert">{update.failure.error}</Banner>

@@ -2096,6 +2096,20 @@ export function buildScenes(): Scene[] {
       events: [{ type: 'sign-in', state: { running: true, url: 'https://claude.ai/oauth/authorize?client=cli&state=ab12cd34', error: null } }],
       steps: [{ waitFor: sel.prereqs }, { wait: 500 }],
     });
+    // A sign-in in progress with the code field: on Get ready, and in the banner of an org that was signed out.
+    const signingIn: AppEvent = { type: 'sign-in', state: { running: true, url: 'https://claude.ai/oauth/authorize?client=cli&state=ab12cd34', error: null, codeReady: true } };
+    scenes.push({
+      name: 'prereqs-signin-code',
+      state: base(cosThread(), { prereq: { ...prereqOk, signedIn: false } }),
+      events: [signingIn],
+      steps: [{ waitFor: '.signin-code' }, { wait: 500 }],
+    });
+    scenes.push({
+      name: 'signin-code-banner',
+      state: base(cosThread({ entries: finishedTurn }), { prereq: { ...prereqOk, signedIn: false } }),
+      events: [signingIn],
+      steps: [{ waitFor: '.prereq-banner .signin-code' }, { wait: 500 }],
+    });
     scenes.push({
       name: 'create-prereqs',
       state: { ...empty, setup: { dataError: 'The ceo-of-agents plugin is not installed, so the setup questions cannot be read.' } },

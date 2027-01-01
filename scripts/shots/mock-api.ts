@@ -130,6 +130,7 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     checkPrereqs: () => Promise.resolve(s.prereq),
     signIn: done,
     cancelSignIn: done,
+    submitSignInCode: done,
     installPlugin: done,
     updateClaude: async () => ({ ok: true as const }),
     getClaudeUpdate: () => Promise.resolve(scene.state.claudeUpdate ?? { state: 'upToDate', current: '0.0.0', latest: '0.0.0', native: true, command: 'claude update', checking: false, error: null }),

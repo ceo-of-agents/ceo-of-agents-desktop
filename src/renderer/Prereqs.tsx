@@ -9,6 +9,7 @@ import { commandBox, Details, OpenLinks } from './command-box';
 import { isWindows } from './platform';
 import { APP_DOWNLOAD_URL, requirementRows, requirementsLeft, signInKey, type PluginReady, type Requirement } from './requirements-logic';
 import { gitFixCommand } from './git-fix';
+import { SignInCode } from './SignInCode';
 
 interface Props {
   /** The open org, or null before one exists (the create wizard). */
@@ -115,12 +116,9 @@ export function Prereqs({ orgId, prereq, signIn, pluginAction, onRecheck, onRetr
         return {
           ...base,
           text: signIn.url ? t('prereq.signIn.link') : t('prereq.signIn.starting'),
-          hints: [t(windows ? 'signin.pasteCodeHintWindows' : 'signin.pasteCodeHint', { open: t('prereq.signIn.openTerminalWindows') })],
-          link: signIn.url ? { label: signIn.url, href: signIn.url } : undefined,
-          actions: [
-            { id: 'terminal', label: t(windows ? 'prereq.signIn.openTerminalWindows' : 'prereq.signIn.openTerminal'), onClick: () => void api().openTerminal() },
-            { id: 'cancel', label: t('prereq.cancel'), ghost: true, onClick: () => void api().cancelSignIn() },
-          ],
+          link: signIn.url ? { label: t('prereq.signIn.openPage'), href: signIn.url } : undefined,
+          actions: [{ id: 'cancel', label: t('prereq.cancel'), ghost: true, onClick: () => void api().cancelSignIn() }],
+          children: signIn.codeReady ? <SignInCode status={signIn.codeStatus} /> : undefined,
         };
       }
       return {

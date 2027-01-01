@@ -24,6 +24,11 @@
 
 /* A check that passed before fails again: one quiet banner over the org's normal view (PrereqBanner.tsx). */
 .prereq-banner { flex: none; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-6); }
+/* A sign-in in progress, below the banner's checks, and the code field (also on Get ready). */
+.signin-running, .signin-code { display: flex; flex-direction: column; gap: var(--sp-3); }
+.signin-running { align-items: flex-start; }
+.signin-running p { margin: 0; }
+.signin-running__actions { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 
 /* Claude Code update: spacing around the package's popover body and About row. */
 .claude-manual { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }

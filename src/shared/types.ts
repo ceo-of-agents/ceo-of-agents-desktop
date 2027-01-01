@@ -728,6 +728,10 @@ export interface SignInState {
   /** The URL Claude Code printed, shown as is. */
   url: string | null;
   error: string | null;
+  /** Claude Code asked for a code: one pasted now is read. */
+  codeReady?: boolean;
+  /** What happened to the pasted code. The code itself is never part of the state. */
+  codeStatus?: 'sent' | 'badFormat' | null;
 }
 
 /** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
@@ -1360,6 +1364,8 @@ export interface CoaApi {
   checkPrereqs(orgId: OrgId | null, force?: boolean): Promise<PrereqStatus>;
   signIn(): Promise<void>;
   cancelSignIn(): Promise<void>;
+  /** The code the sign-in page showed, for the running sign-in. */
+  submitSignInCode(code: string): Promise<void>;
   installPlugin(orgId: OrgId): Promise<void>;
   /** "Update for me": runs `claude update` (native installs only; main decides, not the caller). The caller checks the prerequisites again afterwards. */
   updateClaude(): Promise<ClaudeUpdateResult>;
