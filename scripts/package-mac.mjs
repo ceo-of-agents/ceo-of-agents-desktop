@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appManifest } from './app-manifest.mjs';
+import { blockPycache } from './block-pycache.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
 import { copyNew, copyNotices } from './notices.mjs';
 
@@ -45,6 +46,7 @@ writeFileSync(join(appRes, 'package.json'), appManifest(pkg, { appName: APP_NAME
 // The plugin at the pinned version (plugin-pin.json), copied before the ad-hoc signing so the signature covers it.
 // The app loads it with --plugin-dir when no installed copy is found (src/main/system/bundled-plugin.ts).
 cpSync(ensurePlugin(), join(resources, 'plugin', 'ceo-of-agents'), { recursive: true });
+blockPycache(join(resources, 'plugin', 'ceo-of-agents')); // before the signing, see the module
 
 // Licences, also before the signing. Electron's two files sit beside Electron.app in dist, so ditto does not bring them.
 copyNotices(resources);
