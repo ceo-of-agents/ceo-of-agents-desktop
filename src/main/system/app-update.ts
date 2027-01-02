@@ -1,7 +1,7 @@
-// The app's own update: the newest GitHub release of the app's repo is read with the user's `gh`, downloaded and
-// staged BEFORE the app quits, and installed by a detached shell helper once the app has exited (see CLAUDE.md, "Release flow").
-// Nothing here runs in an unpackaged (dev) app. Pure helpers are exported for the tests; every command goes through
-// the injected Runner.
+// The app's own update: the newest GitHub release of the app's repo is read over HTTPS (with the user's `gh` when that
+// fails), downloaded, checked for size and SHA-256 and staged BEFORE the app quits, and installed by a detached shell
+// helper once the app has exited (see CLAUDE.md, "Release flow"). Nothing here runs in an unpackaged (dev) app. Pure
+// helpers are exported for the tests; every request goes through the injected Hop and every command through the Runner.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,10 +10,16 @@ import { APP_REPO } from '../config';
 import { t } from '../../shared/strings';
 import type { AppUpdateStatus } from '../../shared/types';
 import { run, type RunResult, type Runner } from './exec';
+import { checkFile, downloadToFile, readSmall, type Expected, type Hop } from './verified-download';
 import { compareVersions, parseVersion } from './version';
 
 const CACHE_MS = 60 * 60 * 1000;
 const VIEW_TIMEOUT_MS = 10_000;
+const MAX_ANSWER_BYTES = 1024 * 1024;
+const MAX_ASSET_BYTES = 1024 * 1024 * 1024;
+const API_HOSTS = ['api.github.com'];
+/** A release's file answers on github.com and redirects to GitHub's file hosts. */
+const DOWNLOAD_HOSTS = ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'];
 const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const STEP_TIMEOUT_MS = 2 * 60 * 1000;
 
@@ -39,67 +45,104 @@ export const assetName = (version: string): string => `CEO-of-Agents-${version}.
 
 export interface Release {
   version: string;
-  /** The release's tagName exactly as GitHub reports it (with or without a leading v). */
+  /** The release's tag exactly as GitHub reports it (with or without a leading v). */
   tag: string;
+  /** What the .dmg must be; null when GitHub gives no usable size or digest, and then the app does not install it itself. */
+  asset: Expected | null;
+  /** How the release was read, which is also how it is downloaded. */
+  source: 'direct' | 'gh';
 }
 
-/** Pure: the newest release in `gh release view --json tagName,assets` output when it carries the exact .dmg asset, else null. */
-export function parseRelease(stdout: string): Release | null {
+export type InstallableRelease = Release & { asset: Expected };
+
+/** What is read of one release, under the names of either source. */
+interface ReleaseDoc {
+  tag: unknown;
+  draft: unknown;
+  prerelease: unknown;
+  assets: unknown;
+}
+
+function usableAsset(a: { size?: unknown; digest?: unknown }): Expected | null {
+  const { size, digest } = a;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0 || size > MAX_ASSET_BYTES) return null;
+  if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) return null;
+  return { size, sha256: digest.slice('sha256:'.length) };
+}
+
+/** Pure: a published release with an exact x.y.z tag and the exact .dmg asset, else null. */
+function toRelease(doc: ReleaseDoc, source: Release['source']): Release | null {
+  if (typeof doc.tag !== 'string' || doc.draft !== false || doc.prerelease !== false || !Array.isArray(doc.assets)) return null;
+  const bare = doc.tag.replace(/^v/, '');
+  if (parseVersion(bare) !== bare) return null;
+  const want = assetName(bare);
+  const asset = (doc.assets as unknown[]).find((a): a is object => !!a && typeof a === 'object' && (a as { name?: unknown }).name === want);
+  return asset ? { version: bare, tag: doc.tag, asset: usableAsset(asset), source } : null;
+}
+
+function asObject(text: string): Record<string, unknown> | null {
   try {
-    const doc = JSON.parse(stdout) as { tagName?: unknown; assets?: unknown } | null;
-    if (!doc || typeof doc.tagName !== 'string') return null;
-    const version = parseVersion(doc.tagName.replace(/^v/, ''));
-    if (!version || doc.tagName.replace(/^v/, '') !== version) return null;
-    if (!Array.isArray(doc.assets)) return null;
-    const want = assetName(version);
-    return doc.assets.some((a) => !!a && typeof a === 'object' && (a as { name?: unknown }).name === want) ? { version, tag: doc.tagName } : null;
+    const doc: unknown = JSON.parse(text);
+    return doc && typeof doc === 'object' && !Array.isArray(doc) ? (doc as Record<string, unknown>) : null;
   } catch {
     return null;
   }
 }
 
-/** How one `gh release view` run ended. */
-export type ReleaseOutcome =
-  | { kind: 'release'; release: Release }
-  | { kind: 'noRelease' }
-  | { kind: 'ghMissing' }
-  | { kind: 'notSignedIn' }
-  | { kind: 'failed' };
-
-/** Pure: tells apart the ways `gh release view` can end (gh not found, not signed in, other failure or timeout, no usable release, a release). */
-export function classifyRelease(r: RunResult): ReleaseOutcome {
-  if (r.error) return /ENOENT|not found/i.test(r.error) ? { kind: 'ghMissing' } : { kind: 'failed' };
-  if (r.code !== 0) return /gh auth login|not logged in|authenticat|HTTP 401/i.test(r.stderr) ? { kind: 'notSignedIn' } : { kind: 'failed' };
-  const release = parseRelease(r.stdout);
-  return release ? { kind: 'release', release } : { kind: 'noRelease' };
+/** Pure: `gh release view --json tagName,isDraft,isPrerelease,assets` output. */
+export function parseRelease(stdout: string): Release | null {
+  const d = asObject(stdout);
+  return d ? toRelease({ tag: d.tagName, draft: d.isDraft, prerelease: d.isPrerelease, assets: d.assets }, 'gh') : null;
 }
 
-/** Runs `gh release view` and classifies the result. Never throws. */
-export async function fetchLatestOutcome(runner: Runner = run, repo = APP_REPO): Promise<ReleaseOutcome> {
+/** How one look for the latest release ended. */
+export type ReleaseOutcome = { kind: 'release'; release: Release } | { kind: 'noRelease' } | { kind: 'failed' };
+
+const outcomeOf = (release: Release | null): ReleaseOutcome => (release ? { kind: 'release', release } : { kind: 'noRelease' });
+
+/** Pure: how `gh release view` ended. A gh that is missing or signed out is a failure like any other. */
+export function classifyRelease(r: RunResult): ReleaseOutcome {
+  if (r.error || r.code !== 0) return { kind: 'failed' };
+  return outcomeOf(parseRelease(r.stdout));
+}
+
+/** GitHub's public API, no account needed. Null when the read itself failed (network, certificate, proxy, limit, status). */
+async function readDirect(hop: Hop | undefined, repo: string): Promise<ReleaseOutcome | null> {
   try {
-    return classifyRelease(await runner('gh', ['release', 'view', '--repo', repo, '--json', 'tagName,assets'], { timeoutMs: VIEW_TIMEOUT_MS }));
+    const text = await readSmall(`https://api.github.com/repos/${repo}/releases/latest`, { hosts: API_HOSTS, signal: AbortSignal.timeout(VIEW_TIMEOUT_MS), maxBytes: MAX_ANSWER_BYTES, hop });
+    const d = asObject(text);
+    // Something else answering in GitHub's place (a sign-in page of the network) is a failed read too.
+    return d ? outcomeOf(toRelease({ tag: d.tag_name, draft: d.draft, prerelease: d.prerelease, assets: d.assets }, 'direct')) : null;
+  } catch (err) {
+    console.warn('app update: could not read the latest release', err);
+    return null;
+  }
+}
+
+/**
+ * Reads the latest release directly; only when that fails, with `gh`, which also works behind a system proxy (the app's
+ * own requests do not). Never throws.
+ */
+export async function fetchLatestOutcome(runner: Runner = run, hop?: Hop, repo = APP_REPO): Promise<ReleaseOutcome> {
+  const direct = await readDirect(hop, repo);
+  if (direct) return direct;
+  try {
+    return classifyRelease(await runner('gh', ['release', 'view', '--repo', repo, '--json', 'tagName,isDraft,isPrerelease,assets'], { timeoutMs: VIEW_TIMEOUT_MS }));
   } catch {
     return { kind: 'failed' };
   }
 }
 
-/** The latest release with a .dmg, or null for anything that goes wrong (gh missing, not signed in, no release, bad output). */
-export async function fetchLatestApp(runner: Runner = run, repo = APP_REPO): Promise<Release | null> {
-  const o = await fetchLatestOutcome(runner, repo);
-  return o.kind === 'release' ? o.release : null;
-}
-
 /** The result of the menu's "Check for Updates…". `reason` is already translated. */
 export type ManualCheckResult =
   | { kind: 'upToDate'; current: string }
-  | { kind: 'available'; current: string; latest: string }
+  /** With `next`, the app cannot install it itself and `reason` says what to do. */
+  | { kind: 'available'; current: string; latest: string; next?: 'download'; reason?: string }
   | { kind: 'failed'; reason: string }
   | { kind: 'dev' }
   | { kind: 'busy' };
 
-const FAIL_KEYS: Record<'noRelease' | 'ghMissing' | 'notSignedIn' | 'failed', string> = {
-  ghMissing: 'appUpdate.check.err.ghMissing',
-  notSignedIn: 'appUpdate.check.err.notSignedIn',
+const FAIL_KEYS: Record<'noRelease' | 'failed', string> = {
   failed: 'appUpdate.check.err.network',
   noRelease: 'appUpdate.check.err.noRelease',
 };
@@ -223,16 +266,18 @@ export type StageResult = { ok: true; staged: StagedUpdate } | { ok: false; erro
 
 export interface StageDeps {
   runner: Runner;
+  hop?: Hop;
   fsx?: StageFs;
   repo?: string;
   tmpRoot?: string;
 }
 
 /**
- * Downloads release `release` (by its exact tag), checks it and copies the app to a staging folder. Nothing outside the temp folder
- * changes. The disk image is always detached; on any failure the temp folder is removed.
+ * Downloads release `release` (by its exact tag), checks its size and SHA-256 before it is mounted, checks the app in it and
+ * copies it to a staging folder. Nothing outside the temp folder changes. The disk image is always detached; on any failure
+ * the temp folder is removed.
  */
-export async function stageUpdate(release: Release, targetApp: string, d: StageDeps): Promise<StageResult> {
+export async function stageUpdate(release: InstallableRelease, targetApp: string, d: StageDeps): Promise<StageResult> {
   const { runner } = d;
   const { version } = release;
   const fsx = d.fsx ?? realStageFs;
@@ -244,9 +289,17 @@ export async function stageUpdate(release: Release, targetApp: string, d: StageD
   const fail = (key: string, vars: Record<string, string> = {}): StageResult => ({ ok: false, error: t(key, vars) });
   const plist = (app: string, key: string) => runner('plutil', ['-extract', key, 'raw', '-o', '-', path.join(app, 'Contents', 'Info.plist')], { timeoutMs: STEP_TIMEOUT_MS });
   try {
-    const dl = await runner('gh', ['release', 'download', release.tag, '--repo', repo, '--pattern', assetName(version), '--dir', tmp], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
-    if (dl.error || dl.code !== 0) return fail('appUpdate.err.download');
     const dmg = path.join(tmp, assetName(version));
+    // A file that is not the release's throws here and is never mounted.
+    if (release.source === 'direct') {
+      // Built from the constants and the checked tag, never an address from the answer. No overall limit: a stall ends it.
+      const url = `https://github.com/${repo}/releases/download/${release.tag}/${assetName(version)}`;
+      await downloadToFile(url, { hosts: DOWNLOAD_HOSTS, signal: new AbortController().signal, hop: d.hop, file: dmg, ...release.asset });
+    } else {
+      const dl = await runner('gh', ['release', 'download', release.tag, '--repo', repo, '--pattern', assetName(version), '--dir', tmp], { timeoutMs: DOWNLOAD_TIMEOUT_MS });
+      if (dl.error || dl.code !== 0) return fail('appUpdate.err.download');
+      await checkFile(dmg, release.asset);
+    }
 
     const attach = await runner('hdiutil', ['attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', mnt, dmg], { timeoutMs: STEP_TIMEOUT_MS });
     if (attach.error || attach.code !== 0) return fail('appUpdate.err.mount');
@@ -301,6 +354,7 @@ export interface AppUpdaterDeps {
   /** The usual quit path (QuitCoordinator.request): handover check, run guard, shutdown. True when the quit went through. */
   requestQuit: () => Promise<boolean>;
   runner?: Runner;
+  hop?: Hop;
   spawner?: (cmd: string, args: string[]) => void;
   now?: () => number;
   stageFs?: StageFs;
@@ -313,8 +367,8 @@ export class AppUpdater {
   private state: AppUpdateStatus;
   private checkedAt = 0;
   private staged: StagedUpdate | null = null;
-  /** The tag of the release `state.latest` came from; the download uses exactly this. */
-  private latestTag: string | null = null;
+  /** The release `state.latest` came from; the download uses exactly this. */
+  private release: Release | null = null;
   private relaunch = false;
   private started = false;
   private checking: Promise<void> | null = null;
@@ -333,6 +387,13 @@ export class AppUpdater {
     this.d.emit(this.state);
   }
 
+  /** Why the app cannot install this release itself (the person downloads it instead), or null when it can. */
+  private blocked(release: Release): { app: string } | { reason: string } {
+    const bundle = resolveBundle(this.d.execPath, this.d.bundleFs);
+    if (!bundle.ok) return { reason: t(`appUpdate.err.${bundle.error}`) };
+    return release.asset ? { app: bundle.app } : { reason: t('appUpdate.err.unverified') };
+  }
+
   /** Reads the latest release (cached for an hour unless `force`). Never throws; a packaged app only. */
   async check(force = false): Promise<AppUpdateStatus> {
     if (!this.d.packaged) return this.state;
@@ -341,7 +402,7 @@ export class AppUpdater {
     if (!force && this.checkedAt && now - this.checkedAt < CACHE_MS) return this.state;
     if (!this.checking) {
       this.checking = (async () => {
-        const outcome = await fetchLatestOutcome(this.d.runner ?? run);
+        const outcome = await fetchLatestOutcome(this.d.runner ?? run, this.d.hop);
         this.lastOutcome = outcome;
         const release = outcome.kind === 'release' ? outcome.release : null;
         const latest = release?.version ?? null;
@@ -349,8 +410,11 @@ export class AppUpdater {
         // A click may have started a download meanwhile: the check never overwrites that.
         if (this.state.state !== 'idle' && this.state.state !== 'available' && this.state.state !== 'error') return;
         const next = isNewer(latest, this.d.version) ? 'available' : 'idle';
-        this.latestTag = next === 'available' && release ? release.tag : null;
-        if (next !== this.state.state || latest !== this.state.latest) this.set({ state: next, latest: next === 'available' ? latest : null, error: null });
+        this.release = next === 'available' ? release : null;
+        const way = this.release ? this.blocked(this.release) : null;
+        const reason = way && 'reason' in way ? way.reason : null;
+        if (next !== this.state.state || latest !== this.state.latest || reason !== this.state.error)
+          this.set({ state: next, latest: next === 'available' ? latest : null, error: reason, next: reason ? 'download' : undefined });
       })().finally(() => {
         this.checking = null;
       });
@@ -368,7 +432,8 @@ export class AppUpdater {
     if (busy()) return { kind: 'busy' };
     const o = this.lastOutcome;
     if (o.kind !== 'release') return { kind: 'failed', reason: t(FAIL_KEYS[o.kind]) };
-    if (this.state.state === 'available' && this.state.latest) return { kind: 'available', current: this.d.version, latest: this.state.latest };
+    const { state, latest, next, error } = this.state;
+    if (state === 'available' && latest) return { kind: 'available', current: this.d.version, latest, ...(next ? { next, reason: error ?? '' } : {}) };
     return { kind: 'upToDate', current: this.d.version };
   }
 
@@ -380,14 +445,15 @@ export class AppUpdater {
       await this.quitFromButton();
       return;
     }
-    if ((s.state !== 'available' && s.state !== 'error') || !s.latest || !this.latestTag) return;
-    const bundle = resolveBundle(this.d.execPath, this.d.bundleFs);
-    if (!bundle.ok) {
-      this.set({ state: 'error', error: t(`appUpdate.err.${bundle.error}`) });
+    const release = this.release;
+    if ((s.state !== 'available' && s.state !== 'error') || !release) return;
+    const way = this.blocked(release);
+    if ('reason' in way) {
+      this.set({ state: 'available', error: way.reason, next: 'download' });
       return;
     }
-    this.set({ state: 'downloading', error: null });
-    const r = await stageUpdate({ version: s.latest, tag: this.latestTag }, bundle.app, { runner: this.d.runner ?? run, fsx: this.d.stageFs, tmpRoot: this.d.tmpRoot });
+    this.set({ state: 'downloading', error: null, next: undefined });
+    const r = await stageUpdate(release as InstallableRelease, way.app, { runner: this.d.runner ?? run, hop: this.d.hop, fsx: this.d.stageFs, tmpRoot: this.d.tmpRoot });
     if (!r.ok) {
       this.set({ state: 'error', error: r.error });
       return;

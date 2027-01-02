@@ -1,10 +1,10 @@
 // What a running or failed install of Claude Code or Git shows, the same on the Get ready screen and on the banner of an
 // open org: state words, progress, and the buttons (Install, Cancel, the next step after a failure).
 import { formatNumber } from '../shared/format';
+import { APP_DOWNLOAD_URL } from '../shared/app-download';
 import { t } from '../shared/strings';
 import type { PrereqFixId, PrereqFixState, PrereqFixStates, PrereqHelpTarget } from '../shared/types';
 import { api } from './api';
-import { APP_DOWNLOAD_URL } from './requirements-logic';
 
 export const IDLE_FIXES: PrereqFixStates = { claude: { phase: 'idle', canCancel: false }, git: { phase: 'idle', canCancel: false } };
 

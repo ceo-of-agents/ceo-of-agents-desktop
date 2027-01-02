@@ -795,6 +795,8 @@ export interface ClaudeUpdateStatus {
 /** The app's own update (app-wide), from the latest GitHub release of the app's repo. */
 export type AppUpdateState = 'idle' | 'dev' | 'available' | 'downloading' | 'ready' | 'error';
 export interface AppUpdateStatus {
+  /** Set while the app cannot install the newer version itself: the person downloads it, and `error` says what to do. */
+  next?: 'download';
   state: AppUpdateState;
   /** The running app's version. */
   current: string;

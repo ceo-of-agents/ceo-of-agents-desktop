@@ -7,6 +7,7 @@ import { PrereqBanner } from '../../src/renderer/PrereqBanner';
 import { SettingsAbout } from '../../src/renderer/SettingsAbout';
 import type { SectionProps } from '../../src/renderer/settings-logic';
 import { TopBar } from '../../src/renderer/TopBar';
+import { APP_DOWNLOAD_URL } from '../../src/shared/app-download';
 import { t } from '../../src/shared/strings';
 import type { AboutInfo, AppUpdateStatus, ClaudeUpdateStatus, PrereqStatus } from '../../src/shared/types';
 
@@ -75,6 +76,16 @@ describe('top bar', () => {
       expect(button(t('claudeUpdate.retry'))).toBeUndefined();
       noClaudeButton();
     }
+  });
+  it('a version the app cannot install: the button opens the download page', async () => {
+    const openExternal = vi.fn(async () => undefined);
+    const updateApp = vi.fn(async () => undefined);
+    Object.assign(window as unknown as { coa: unknown }, { coa: new Proxy({ openExternal, updateApp } as Record<string, unknown>, { get: (o, k: string) => o[k] ?? (async () => null) }) });
+    await render(bar(null, { ...appUpdate, next: 'download', error: t('appUpdate.err.translocated') }));
+    await click(button(t('req.plugin.download')));
+    expect(openExternal).toHaveBeenCalledWith(APP_DOWNLOAD_URL);
+    expect(updateApp).not.toHaveBeenCalled();
+    expect(button(t('appUpdate.button'))).toBeUndefined();
   });
   it('while running the button is disabled and the sentence is the status', async () => {
     await render(bar(status({ state: 'updating' })));

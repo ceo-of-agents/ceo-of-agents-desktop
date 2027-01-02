@@ -84,8 +84,6 @@ export function pluginFailedKey(code: PluginReady['code']): string {
   return code === 'check' ? 'req.plugin.check' : 'req.plugin.unreadable';
 }
 
-export const APP_DOWNLOAD_URL = 'https://ceo-of-agents.github.io';
-
 type ToolRow = Pick<Requirement, 'textKey' | 'textVars' | 'hintKeys' | 'fix' | 'fixKey' | 'command' | 'canRun' | 'detail' | 'download'>;
 
 /** What the installer does with a copy already there: it leaves Homebrew's and WinGet's, it may replace any other. */
