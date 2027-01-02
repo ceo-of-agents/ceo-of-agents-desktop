@@ -77,6 +77,13 @@ describe('health popover: GitHub and history', () => {
     expect(coa.cancelGithubSignIn).toHaveBeenCalled();
   });
 
+  it('says it is sending once signed in, with nothing left to cancel', async () => {
+    await show({ githubSignIn: { running: true, code: null, error: null, sending: true } });
+    expect(text()).toContain(t('health.github.sending'));
+    expect(labelled(t('health.github.cancel'))).toBe(false);
+    expect(labelled(t('health.github.signIn'))).toBe(false);
+  });
+
   it('asks the chief of staff where the app cannot sign in, and for a refused account', async () => {
     for (const syncProblem of ['signIn', 'permission'] as const) {
       await show({ syncProblem }, syncProblem === 'signIn');
