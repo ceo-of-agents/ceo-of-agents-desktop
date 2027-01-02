@@ -45,7 +45,7 @@ afterEach(async () => {
 });
 
 // Many real git processes in a row.
-describe.skipIf(process.platform === 'win32')('a GitHub account that cannot send', { timeout: 30_000 }, () => {
+describe.skipIf(process.platform === 'win32')('a GitHub account that cannot send', { timeout: 60_000 }, () => {
   const config = () => fs.readFileSync(path.join(f.hq, '.git', 'config'), 'utf8');
 
   it('is said so, with no second sign-in, until sending works', async () => {

@@ -69,7 +69,8 @@ describe.skipIf(process.platform === 'win32')('GithubLogin', () => {
   });
 });
 
-describe('sendAfterSignIn', () => {
+// Each test runs many git processes: slow beside the whole suite.
+describe('sendAfterSignIn', { timeout: 30_000 }, () => {
   const local = (): string => sh(f.hq, 'config', '--local', '--list');
   /** The push is refused for `failures` times with git's sign-in message, then goes through to the bare repository. */
   const refusing = (failures: number, message = "fatal: Authentication failed for 'https://github.com/acme/hq.git/'"): Runner => {
