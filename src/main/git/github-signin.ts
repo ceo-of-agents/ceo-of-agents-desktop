@@ -66,10 +66,9 @@ export class GithubLogin {
 
   async run(gh: string, onCode: (code: string) => void): Promise<LoginOutcome> {
     const runner = this.opts.runner ?? run;
-    // Only the exit code is read.
-    const status = await runner(gh, ['auth', 'status', '--hostname', 'github.com'], { timeoutMs: 20_000 });
+    const already = await ghSignedIn(gh, runner);
     if (this.cancelled) return 'cancelled';
-    if (status.code === 0 && !status.error) return 'signedIn';
+    if (already) return 'signedIn';
     return new Promise<LoginOutcome>((resolve) => {
       let timer: NodeJS.Timeout | null = null;
       const end = (outcome: LoginOutcome): void => {
@@ -120,48 +119,133 @@ export class GithubLogin {
 /** The shell line git runs as the helper; git hands it to `sh` on every system. */
 export const helperValue = (gh: string): string => `!'${gh.replace(/'/g, `'\\''`)}' auth git-credential`;
 
+/** The helper and section lines `after` has on top of `before`. */
+function addedLines(before: string, after: string): string[] {
+  const left = before.split('\n');
+  return after.split('\n').filter((line) => {
+    const i = left.indexOf(line);
+    if (i < 0) return /^\s*helper\s*=/.test(line) || line.startsWith('[credential ');
+    left.splice(i, 1);
+    return false;
+  });
+}
+
+/**
+ * Takes the added lines out of the config as it is now, under git's own lock; every other line stays. The last of equal
+ * lines goes (git adds after what is there), and an added section header only when nothing is left under it.
+ */
+async function takeOut(config: string, added: string[]): Promise<boolean> {
+  if (added.length === 0) return true;
+  let lock = '';
+  let fd: number | null = null;
+  try {
+    const file = fs.realpathSync(config);
+    lock = `${file}.lock`;
+    // Another git may hold the lock for a moment. One that stays is not ours to remove.
+    for (let tries = 0; fd === null; tries++) {
+      try {
+        fd = fs.openSync(lock, 'wx');
+      } catch (err) {
+        if (tries >= 20) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const isHeader = (line: string) => line.startsWith('[');
+    for (const line of [...added].sort((a, b) => Number(isHeader(a)) - Number(isHeader(b)))) {
+      const i = lines.lastIndexOf(line);
+      if (i < 0) continue;
+      const next = lines.slice(i + 1).find((l) => l.trim() !== '');
+      if (!isHeader(line) || next === undefined || isHeader(next)) lines.splice(i, 1);
+    }
+    fs.fchmodSync(fd, fs.statSync(file).mode & 0o777);
+    fs.writeFileSync(fd, lines.join('\n'));
+    fs.closeSync(fd);
+    fs.renameSync(lock, file);
+    return true;
+  } catch (err) {
+    console.error('could not undo the GitHub link', err);
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Closed already.
+      }
+      fs.rmSync(lock, { force: true });
+    }
+    return false;
+  }
+}
+
+interface Link {
+  /** `gh` was the sign-in of this org already. */
+  present?: boolean;
+  /** Both values went in. */
+  complete: boolean;
+  /** Takes out what this run added. False when it could not, so the change stays. */
+  undo: () => Promise<boolean>;
+}
+
 /**
  * Makes `gh` the sign-in for github.com in this org's own `.git/config`, never the person's global one. The empty value
- * first drops the helpers set elsewhere. A copy of the file is kept beside it. False when nothing was changed.
+ * first drops the helpers set elsewhere. A copy of the file is kept beside it. Null when nothing was touched.
  */
-async function linkOrg(hq: string, gh: string, runner: Runner): Promise<boolean> {
+async function linkOrg(hq: string, gh: string, runner: Runner): Promise<Link | null> {
   const git = (...args: string[]) => runner('git', ['-C', hq, ...args], { timeoutMs: 15_000 });
   const top = await git('rev-parse', '--show-toplevel');
   // Only a history of the org's own: a folder inside a bigger one is left alone.
-  if (top.code !== 0 || fs.realpathSync.native(top.stdout.trim()) !== fs.realpathSync.native(hq)) return false;
+  if (top.code !== 0 || fs.realpathSync.native(top.stdout.trim()) !== fs.realpathSync.native(hq)) return null;
   const value = helperValue(gh);
   const now = await git('config', '--local', '--get-all', HELPER_KEY);
-  if (now.code === 0 && now.stdout.split('\n').includes(value)) return false;
+  if (now.code === 0 && now.stdout.split('\n').includes(value)) return { present: true, complete: true, undo: () => Promise.resolve(true) };
   const config = await g.gitPath(hq, 'config', runner);
-  if (!config) return false;
+  if (!config) return null;
   const copy = path.join(path.dirname(config), CONFIG_COPY);
   // The first copy is the untouched one.
   if (!fs.existsSync(copy)) fs.copyFileSync(config, copy);
+  const added: string[] = [];
+  const undo = () => takeOut(config, added);
   for (const v of ['', value]) {
-    if ((await git('config', '--local', '--add', HELPER_KEY, v)).code !== 0) return false;
+    const before = fs.readFileSync(config, 'utf8');
+    if ((await git('config', '--local', '--add', HELPER_KEY, v)).code !== 0) return { complete: false, undo };
+    added.push(...addedLines(before, fs.readFileSync(config, 'utf8')));
   }
-  return true;
+  return { complete: true, undo };
 }
 
 export interface ConnectResult {
   ok: boolean;
-  /** Why sending still fails. */
+  /** Why sending still fails. `permission` when GitHub refused with `gh` as the sign-in. */
   problem: SyncProblem | null;
-  /** `.git/config` was changed (and its copy kept). */
+  /** `.git/config` was changed and stays so (a copy is beside it). */
   linked: boolean;
 }
 
-/** After a sign-in: sends. Only when git still cannot, links the org to `gh` and sends again. */
+const refused = (problem: SyncProblem): boolean => problem === 'signIn' || problem === 'permission';
+
+/**
+ * With `gh` signed in: sends. Only when git still cannot, links the org to `gh` and sends again; the link stays only
+ * if that works.
+ */
 export async function sendAfterSignIn(hq: string, gh: string, runner: Runner = run): Promise<ConnectResult> {
   let sent = await g.push(hq, runner);
   if (sent.ok) return { ok: true, problem: null, linked: false };
   let problem = classifyGitFailure(sent.detail ?? sent.error);
-  let linked = false;
-  if ((problem === 'signIn' || problem === 'permission') && (await linkOrg(hq, gh, runner))) {
-    linked = true;
+  const link = refused(problem) ? await linkOrg(hq, gh, runner) : null;
+  if (!link) return { ok: false, problem, linked: false };
+  // Refused while `gh` was the sign-in already: this account cannot send there.
+  if (link.present) return { ok: false, problem: 'permission', linked: false };
+  if (link.complete) {
     sent = await g.push(hq, runner);
-    if (sent.ok) return { ok: true, problem: null, linked };
+    if (sent.ok) return { ok: true, problem: null, linked: true };
     problem = classifyGitFailure(sent.detail ?? sent.error);
+    if (refused(problem)) problem = 'permission';
   }
-  return { ok: false, problem, linked };
+  return { ok: false, problem, linked: !(await link.undo()) };
+}
+
+/** Whether `gh` holds a sign-in for github.com. Only the exit code is read. */
+export async function ghSignedIn(gh: string, runner: Runner = run): Promise<boolean> {
+  const status = await runner(gh, ['auth', 'status', '--hostname', 'github.com'], { timeoutMs: 20_000 });
+  return status.code === 0 && !status.error;
 }

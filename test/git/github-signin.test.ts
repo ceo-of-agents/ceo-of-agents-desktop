@@ -99,6 +99,76 @@ describe('sendAfterSignIn', () => {
     expect(local()).toBe(linked);
   });
 
+  const config = (): string => fs.readFileSync(path.join(f.hq, '.git', 'config'), 'utf8');
+  /** The second `git config --add` fails, after `meanwhile` ran: the first value is in by then. */
+  const secondAddFails = (meanwhile: () => void = () => undefined): Runner => {
+    const push = refusing(1);
+    let adds = 0;
+    return (cmd, args, opts) => {
+      if (!args.includes('--add') || ++adds !== 2) return push(cmd, args, opts);
+      meanwhile();
+      return Promise.resolve({ code: 255, stdout: '', stderr: 'error: could not write config file', error: null });
+    };
+  };
+  /** A helper of the person's own under the same key, an empty one included. */
+  const withOwnHelpers = (): void => {
+    sh(f.hq, 'config', '--local', '--add', HELPER, '');
+    sh(f.hq, 'config', '--local', '--add', HELPER, 'store');
+  };
+
+  for (const [when, prepare] of [['with no helper before', () => undefined], ['beside helpers already there', withOwnHelpers]] as const) {
+    it(`takes the first value out when the second cannot be added, ${when}`, async () => {
+      prepare();
+      commit(f.hq, 'b.md');
+      const before = config();
+      expect(await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails())).toMatchObject({ ok: false, linked: false });
+      expect(config()).toBe(before);
+    });
+
+    it(`undoes the link when sending still fails, ${when}`, async () => {
+      prepare();
+      commit(f.hq, 'b.md');
+      const before = config();
+      const r = await sendAfterSignIn(f.hq, '/opt/gh', refusing(2));
+      expect(r).toEqual({ ok: false, problem: 'permission', linked: false });
+      expect(config()).toBe(before);
+      expect(fs.readFileSync(path.join(f.hq, '.git', CONFIG_COPY), 'utf8')).toBe(before);
+      expect(fs.existsSync(path.join(f.hq, '.git', 'config.lock'))).toBe(false);
+    });
+  }
+
+  it('keeps what was changed meanwhile', async () => {
+    commit(f.hq, 'b.md');
+    const edit = (): void => {
+      sh(f.hq, 'config', '--local', 'user.nickname', 'Ann');
+      sh(f.hq, 'config', '--local', 'credential.https://github.com.username', 'ann');
+    };
+    await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails(edit));
+    expect(sh(f.hq, 'config', '--local', 'user.nickname')).toBe('Ann\n');
+    expect(sh(f.hq, 'config', '--local', 'credential.https://github.com.username')).toBe('ann\n');
+    expect(local()).not.toContain('helper=');
+  });
+
+  it('says the change stays when it cannot be undone', async () => {
+    commit(f.hq, 'b.md');
+    const lock = path.join(f.hq, '.git', 'config.lock');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const r = await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails(() => fs.writeFileSync(lock, '')));
+    expect(r).toMatchObject({ ok: false, linked: true });
+    expect(fs.existsSync(lock)).toBe(true);
+    logged.mockRestore();
+  });
+
+  it('ends other failures with their own reason, link undone', async () => {
+    commit(f.hq, 'b.md');
+    const before = config();
+    let pushes = 0;
+    const runner: Runner = (cmd, args, opts) =>
+      args.includes('push') ? Promise.resolve({ code: 128, stdout: '', stderr: ++pushes === 1 ? 'fatal: Authentication failed' : 'fatal: Could not resolve host: github.com', error: null }) : run(cmd, args, opts);
+    expect(await sendAfterSignIn(f.hq, '/opt/gh', runner)).toEqual({ ok: false, problem: 'offline', linked: false });
+    expect(config()).toBe(before);
+  });
+
   it('says when the account is not allowed', async () => {
     commit(f.hq, 'b.md');
     const r = await sendAfterSignIn(f.hq, '/opt/gh', refusing(2, 'remote: Permission to acme/hq.git denied to someone.'));
