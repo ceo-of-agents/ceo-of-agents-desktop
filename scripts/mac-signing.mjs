@@ -1,7 +1,7 @@
 // Developer ID signing and notarization of the Mac build, shared by package-mac.mjs and verify-mac-release.mjs.
 // Signing goes inside out (Apple advises against --deep for signing): every Mach-O file, then every nested bundle,
 // deepest first, then the app. No password, key or Apple ID is handled here: the notary credentials stay in a keychain
-// profile, made once with `xcrun notarytool store-credentials`.
+// profile, made with `xcrun notarytool store-credentials` (once by hand; in CI by scripts/ci/mac-keychain.mjs).
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -9,8 +9,12 @@ import { basename, join } from 'node:path';
 export const IDENTITY_ENV = 'COA_MAC_SIGN_IDENTITY';
 export const PROFILE_ENV = 'COA_MAC_NOTARY_PROFILE';
 export const DEFAULT_PROFILE = 'ceo-of-agents-notary';
+/** A keychain that holds the notary profile, when it is not the login keychain (the release workflow's temporary one). */
+export const KEYCHAIN_ENV = 'COA_MAC_NOTARY_KEYCHAIN';
 export const ENTITLEMENTS = { app: 'assets/mac/entitlements.app.plist', helper: 'assets/mac/entitlements.helper.plist' };
 const AUTHORITY = 'Developer ID Application:';
+/** The self-signed certificate of a dry run (no Apple certificate): never a release. */
+export const DRY_RUN_IDENTITY = `${AUTHORITY} Dry run`;
 
 /** Runs a program and returns how it ended; never throws. `stdio` as for spawnSync. */
 export function run(cmd, args, { input, stdio } = {}) {
@@ -18,7 +22,7 @@ export function run(cmd, args, { input, stdio } = {}) {
   return { code: r.error ? null : r.status, stdout: r.stdout ?? '', stderr: r.error ? r.error.message : (r.stderr ?? '') };
 }
 
-function must(runner, cmd, args, options) {
+export function must(runner, cmd, args, options) {
   const r = runner(cmd, args, options);
   if (r.code !== 0) throw new Error(`${cmd} ${args[0]} failed${r.stderr ? `: ${r.stderr.trim()}` : ''}`);
   return r;
@@ -34,7 +38,7 @@ export function parseArgs(argv) {
 /** The identities in `security find-identity -v -p codesigning` output, each once. */
 export function parseIdentities(output) {
   const found = new Map();
-  for (const m of output.matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.*)"\s*$/gm)) found.set(m[1], { hash: m[1], name: m[2] });
+  for (const m of output.matchAll(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.*)"(?:\s+\(CSSMERR_\w+\))?\s*$/gm)) found.set(m[1], { hash: m[1], name: m[2] });
   return [...found.values()];
 }
 
@@ -52,20 +56,23 @@ export function chooseIdentity(identities, wanted) {
   return match[0];
 }
 
+const inKeychain = (keychain) => (keychain ? ['--keychain', keychain] : []);
+
 /** What a release build needs, checked before anything is built. Null without --release: no certificate is looked for. */
 export function preflight({ release, env = process.env, runner = run }) {
   if (!release) return null;
   const list = must(runner, 'security', ['find-identity', '-v', '-p', 'codesigning']);
   const identity = chooseIdentity(parseIdentities(list.stdout), env[IDENTITY_ENV]);
   const profile = env[PROFILE_ENV] || DEFAULT_PROFILE;
-  const check = runner('xcrun', ['notarytool', 'history', '--keychain-profile', profile], { stdio: 'ignore' });
+  const keychain = env[KEYCHAIN_ENV] || undefined;
+  const check = runner('xcrun', ['notarytool', 'history', '--keychain-profile', profile, ...inKeychain(keychain)], { stdio: 'ignore' });
   if (check.code !== 0) {
     throw new Error(
       `the notary credentials in keychain profile "${profile}" do not work (missing, wrong, or Apple cannot be reached). ` +
         `Create the profile once with: xcrun notarytool store-credentials ${profile} (or name another with ${PROFILE_ENV}).`,
     );
   }
-  return { identity: identity.hash, profile };
+  return { identity: identity.hash, profile, keychain };
 }
 
 /** True when the first bytes are those of a Mach-O file, thin or fat. */
@@ -184,14 +191,15 @@ export function parseNotaryResult(stdout) {
 }
 
 /** Sends `file` to Apple and waits. Throws, after printing Apple's log, unless it is accepted. */
-export function notarize(file, profile, runner = run) {
-  const args = ['notarytool', 'submit', file, '--keychain-profile', profile, '--wait', '--output-format', 'json'];
+export function notarize(file, profile, runner = run, keychain = undefined) {
+  const credentials = ['--keychain-profile', profile, ...inKeychain(keychain)];
+  const args = ['notarytool', 'submit', file, ...credentials, '--wait', '--output-format', 'json'];
   const r = runner('xcrun', args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const result = parseNotaryResult(r.stdout);
   if (result.accepted && r.code === 0) return result.id;
   if (result.id) {
     console.error(`notarization submission ${result.id}: ${result.status ?? 'no status'}`);
-    runner('xcrun', ['notarytool', 'log', result.id, '--keychain-profile', profile], { stdio: 'inherit' });
+    runner('xcrun', ['notarytool', 'log', result.id, ...credentials], { stdio: 'inherit' });
   }
   throw new Error(`Apple did not accept ${basename(file)} (status: ${result.status ?? 'none'}, submission: ${result.id ?? 'none'})`);
 }
@@ -212,14 +220,17 @@ export function parseCodesign(output) {
   };
 }
 
-/** What is wrong with one signature for a release; `runtime: false` for the disk image, which has no code to harden. */
-export function signatureProblems(info, { teamId, runtime = true }) {
+/**
+ * What is wrong with one signature for a release; `runtime: false` for the disk image, which has no code to harden;
+ * `team: false` only in a dry run, whose certificate has no team.
+ */
+export function signatureProblems(info, { teamId, runtime = true, team = true }) {
   const problems = [];
   if (info.adhoc) problems.push('ad-hoc signature');
   if (!info.authorities[0]?.startsWith(AUTHORITY)) problems.push('no Developer ID Application authority');
   if (!info.timestamp) problems.push('no secure timestamp');
   if (runtime && !info.runtime) problems.push('no hardened runtime');
-  if (!teamId || info.teamId !== teamId) problems.push('not the team of the disk image');
+  if (team && (!teamId || info.teamId !== teamId)) problems.push('not the team of the disk image');
   return problems;
 }
 

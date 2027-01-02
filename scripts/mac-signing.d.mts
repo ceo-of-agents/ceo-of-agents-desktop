@@ -28,15 +28,23 @@ export interface CodesignInfo {
   adhoc: boolean;
   timestamp: string | null;
 }
+export interface Signing {
+  identity: string;
+  profile: string;
+  keychain?: string;
+}
 export const IDENTITY_ENV: string;
 export const PROFILE_ENV: string;
 export const DEFAULT_PROFILE: string;
+export const KEYCHAIN_ENV: string;
+export const DRY_RUN_IDENTITY: string;
+export function must(runner: Runner, cmd: string, args: string[], options?: RunOptions): RunResult;
 export const ENTITLEMENTS: Record<EntitlementsKind, string>;
 export function run(cmd: string, args: string[], options?: RunOptions): RunResult;
 export function parseArgs(argv: string[]): { test: boolean; release: boolean };
 export function parseIdentities(output: string): Identity[];
 export function chooseIdentity(identities: Identity[], wanted?: string): Identity;
-export function preflight(options: { release: boolean; env?: Record<string, string | undefined>; runner?: Runner }): { identity: string; profile: string } | null;
+export function preflight(options: { release: boolean; env?: Record<string, string | undefined>; runner?: Runner }): Signing | null;
 export function isMachO(head: Buffer): boolean;
 export function findCode(appDir: string): Code;
 export function signingPlan(code: Code, executableOf: (bundle: string) => string): SignStep[];
@@ -48,7 +56,7 @@ export function signApp(
   options: { identity: string; entitlements?: Record<EntitlementsKind, string>; timestamp?: boolean; runner?: Runner },
 ): void;
 export function parseNotaryResult(stdout: string): { accepted: boolean; id: string | null; status: string | null };
-export function notarize(file: string, profile: string, runner?: Runner): string | null;
+export function notarize(file: string, profile: string, runner?: Runner, keychain?: string): string | null;
 export function parseCodesign(output: string): CodesignInfo;
-export function signatureProblems(info: CodesignInfo, options: { teamId: string | null; runtime?: boolean }): string[];
+export function signatureProblems(info: CodesignInfo, options: { teamId: string | null; runtime?: boolean; team?: boolean }): string[];
 export function sameEntitlements(actual: object | null, expected: object): boolean;

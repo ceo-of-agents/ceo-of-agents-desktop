@@ -5,11 +5,12 @@
 // scripts/verify-mac-release.mjs); this needs the certificate and a notary keychain profile on this Mac.
 // The main executable and the helper apps keep their Electron names: Electron finds its helpers by name.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { appManifest } from './app-manifest.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
-import { notarize, parseArgs, preflight, signApp } from './mac-signing.mjs';
+import { makeImage, releaseApp } from './mac-release.mjs';
+import { parseArgs, preflight } from './mac-signing.mjs';
 import { copyNew, copyNotices } from './notices.mjs';
 
 /** A wrong option or a missing certificate is a plain message, not a stack trace. */
@@ -83,14 +84,11 @@ set('CFBundleIconFile', 'icon.icns');
 // (osascript) instead of asking the user.
 set('NSAppleEventsUsageDescription', `Tasks you run in ${APP_NAME} may need to control other apps on this Mac.`);
 
-if (signing) {
-  console.log('5/6 Developer ID sign');
-  signApp(appDir, signing);
-} else {
+if (!signing) {
   console.log('5/6 ad-hoc sign (not a Developer ID signature)');
   sh('codesign', ['--force', '--deep', '--sign', '-', appDir]);
+  sh('codesign', ['--verify', '--deep', '--strict', appDir]);
 }
-sh('codesign', ['--verify', '--deep', '--strict', appDir]);
 // The finished app must carry the licence notices.
 for (const name of ['THIRD_PARTY_NOTICES.md', 'LICENSE-CEO-of-Agents.txt', 'LICENSE-Electron.txt', 'LICENSES.chromium.html']) {
   const file = join(resources, name);
@@ -99,46 +97,17 @@ for (const name of ['THIRD_PARTY_NOTICES.md', 'LICENSE-CEO-of-Agents.txt', 'LICE
 
 const dmg = join(out, `${APP_NAME}-${pkg.version}.dmg`);
 if (signing) {
-  // No file of an earlier run stays under the release name.
-  rmSync(dmg, { force: true });
-  // The app is notarized and stapled by itself: the in-app update, and a first open with no network, use it outside the
-  // disk image.
-  console.log('notarize the app (Apple usually answers in a few minutes)');
-  const zip = join(out, `${APP_NAME}.zip`);
+  console.log('5/6 and 6/6 Developer ID sign, notarize, disk image, check');
   try {
-    sh('ditto', ['-c', '-k', '--keepParent', '--sequesterRsrc', appDir, zip]);
-    notarize(zip, signing.profile);
-  } finally {
-    rmSync(zip, { force: true });
-  }
-  sh('xcrun', ['stapler', 'staple', appDir]);
-}
-
-console.log(`6/6 disk image${signing ? '' : ' (unsigned)'}`);
-const staging = join(out, 'dmg-staging');
-rmSync(staging, { recursive: true, force: true });
-mkdirSync(staging, { recursive: true });
-sh('ditto', [appDir, join(staging, `${APP_NAME}.app`)]);
-symlinkSync('/Applications', join(staging, 'Applications'));
-// A release image gets its final name only once it has passed every check.
-const image = signing ? join(out, `${APP_NAME}-${pkg.version}.unchecked.dmg`) : dmg;
-rmSync(image, { force: true });
-sh('hdiutil', ['create', '-volname', APP_NAME, '-srcfolder', staging, '-ov', '-format', 'UDZO', image]);
-rmSync(staging, { recursive: true, force: true });
-
-if (signing) {
-  try {
-    console.log('sign and notarize the disk image');
-    sh('codesign', ['--force', '--timestamp', '--sign', signing.identity, image]);
-    notarize(image, signing.profile);
-    sh('xcrun', ['stapler', 'staple', image]);
-    sh('node', ['scripts/verify-mac-release.mjs', image, ...(TEST ? ['--test'] : [])]);
-    renameSync(image, dmg);
+    // The same function as the release workflow's sign job (scripts/sign-mac.mjs).
+    releaseApp({ appDir, dmg, ...signing, test: TEST });
   } catch (e) {
-    rmSync(image, { force: true });
     console.error(`release failed, no disk image left: ${e.message}`);
     process.exit(1);
   }
+} else {
+  console.log('6/6 disk image (unsigned)');
+  makeImage({ appDir, image: dmg });
 }
 
 console.log(`done:\n  ${appDir}\n  ${dmg}`);
