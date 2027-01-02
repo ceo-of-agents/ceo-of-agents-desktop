@@ -99,14 +99,38 @@ export function stderrTail(s: string, maxLines = 6, maxChars = 800): string {
   return tail.length > maxChars ? `…${tail.slice(-maxChars)}` : tail;
 }
 
+/**
+ * The environment of one more try of a failed download: this process's Git fetches the add-on over HTTPS, whatever SSH
+ * settings the computer has. Nothing is written to the person's Git settings. `repo` is "owner/name" on GitHub.
+ */
+export function githubHttpsEnv(base: NodeJS.ProcessEnv, repo: string): NodeJS.ProcessEnv {
+  const owner = `https://github.com/${repo.split('/')[0]}/`;
+  const rules: Array<[string, string]> = [
+    ['https://github.com/', 'git@github.com:'],
+    ['https://github.com/', 'ssh://git@github.com/'],
+    // A rule of the person that turns https://github.com/ into SSH loses to this one: Git takes the longest match.
+    [owner, owner],
+  ];
+  const env: NodeJS.ProcessEnv = { ...base };
+  const first = Number.parseInt(base.GIT_CONFIG_COUNT ?? '', 10) || 0;
+  rules.forEach(([to, from], i) => {
+    env[`GIT_CONFIG_KEY_${first + i}`] = `url.${to}.insteadOf`;
+    env[`GIT_CONFIG_VALUE_${first + i}`] = from;
+  });
+  env.GIT_CONFIG_COUNT = String(first + rules.length);
+  return env;
+}
+
 export function describeFailure(f: StepFailure, platform: NodeJS.Platform = process.platform): FailureView {
   const detail = stderrTail(f.stderr);
   const terminal = terminalName(platform);
   const vars = { command: f.command, scope: f.scope ?? '', terminal };
   const stepKey = f.step === 'update' ? 'plugin.err.step.update' : f.step === 'list' ? 'plugin.err.step.list' : 'plugin.err.step.marketplace';
   const step = t(stepKey, vars);
-  if (isSshFailure(f.stderr)) return { error: t('plugin.err.ssh', { step, command: f.command, terminal }), detail };
-  if (f.confirm) return { error: t('plugin.err.updateConfirm', { terminal }), detail };
   const hint = f.step === 'update' ? t(f.scope === 'user' ? 'plugin.err.hint.terminal' : 'plugin.err.hint.terminalFolder', vars) : t('plugin.err.hint.terminal', vars);
+  // For these two the command shows only with the details.
+  const withCommand = `${hint}\n${detail}`;
+  if (isSshFailure(f.stderr)) return { error: t('plugin.err.ssh', { step }), detail: withCommand };
+  if (f.confirm) return { error: t('plugin.err.updateConfirm'), detail: withCommand };
   return { error: `${step} ${hint}`, detail };
 }

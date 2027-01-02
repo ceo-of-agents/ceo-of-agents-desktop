@@ -24,6 +24,7 @@ const coa = {
   updateClaude: vi.fn(async () => ({ ok: true as const })),
   getClaudeUpdate: vi.fn(async (_force?: boolean) => status(brew)),
   openTerminal: vi.fn(),
+  startPrereqFix: vi.fn(async (_id: string) => undefined),
   setReplySelectionAvailable: vi.fn(async (_v: boolean) => undefined),
 };
 let host: HTMLDivElement;
@@ -33,7 +34,7 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  for (const f of [coa.send, coa.updateClaude, coa.getClaudeUpdate]) f.mockClear();
+  for (const f of [coa.send, coa.updateClaude, coa.getClaudeUpdate, coa.startPrereqFix]) f.mockClear();
   seq++;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
   vi.stubGlobal('requestAnimationFrame', () => 0);
@@ -127,19 +128,19 @@ describe('a model that needs a newer Claude Code', () => {
     expect(coa.send).not.toHaveBeenCalled();
   });
 
-  it('an install the app cannot update gets the command and "Check again"', async () => {
+  it('an install the app cannot update gets one button that installs the latest version', async () => {
     await show(status(brew));
     expect(words()).toBe(have);
-    expect(command()).toContain('brew upgrade claude-code');
-    expect(labels()).toEqual([t('claudeUpdate.checkAgain')]);
+    expect(labels()).toContain(t('req.claude.installLatest'));
     await click();
-    expect(coa.getClaudeUpdate).toHaveBeenCalledWith(true);
-    expect(words()).toBe(t('claudeUpdate.still', { current: '2.1.354' }));
+    expect(coa.startPrereqFix).toHaveBeenCalledWith('claude');
     expect(coa.updateClaude).not.toHaveBeenCalled();
+    // The command for that copy is only behind "Show details".
+    expect(words()).not.toContain('brew upgrade');
   });
 
   it('never offers an update that will not help', async () => {
-    for (const s of [status({ latest: '2.1.399' }), status({ latest: '2.1.399', ...brew }), status({ latest: '2.1.399', state: 'failed', error: 'x' }), status({ state: 'upToDate', latest: '2.1.354' })]) {
+    for (const s of [status({ latest: '2.1.399' }), status({ latest: '2.1.399', state: 'failed', error: 'x' }), status({ state: 'upToDate', latest: '2.1.354' })]) {
       await show(s);
       expect(words(), s.state).toBe(t('model.needsUpdate.none', { model: MODEL }));
       expect(labels()).toEqual([]);

@@ -765,6 +765,8 @@ export interface PrereqFixState {
   next?: PrereqFixNext;
   /** Grows when an installer ends after the app stopped waiting for it: whoever shows the requirements reads them again. */
   ended?: number;
+  /** `idle` after a run that ended well. A cancel leaves `idle` without it. */
+  done?: true;
 }
 
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;
@@ -828,6 +830,8 @@ export type PluginActionState = {
 export type HealthColor = 'green' | 'yellow' | 'orange' | 'red';
 
 export interface HealthStatus {
+  /** Why the indicator is red when the add-on is the problem: the popover offers the button for it. */
+  cause?: 'pluginMissing' | 'pluginOld';
   color: HealthColor;
   /** One sentence for the user. */
   sentence: string;
@@ -1144,10 +1148,12 @@ export type ClaudeUpdateResult = { ok: true } | { ok: false; error: string; deta
 
 /** What an add, a remove or a sign-in did. `restart`: `done` (the org's chats restarted), `queued` (they restart when their work ends) or `skipped` (the user chose not to interrupt; the change applies at the next start). */
 /** `retry` is set on a failed sign-in only: whether trying the same step again can work. */
-export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true; retry?: boolean };
+export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true; retry?: boolean; claude?: ClaudeNeed };
+/** Why Claude Code stops an action: not there, or too old for it. The window offers the matching button. */
+export type ClaudeNeed = 'missing' | 'old';
 
 /** What "Add to claude.ai" did: `confirmUrl` is the claude.ai page where the user confirms the new connector (opened by main), or null when the CLI gave none. */
-export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string };
+export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string; claude?: ClaudeNeed };
 
 /** The connectors of one org for the Settings window: grants per department, the forbidden list, what this hq offers. Read only. */
 export interface ConnectorsInfo {

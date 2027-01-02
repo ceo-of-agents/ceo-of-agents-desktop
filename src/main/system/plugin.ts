@@ -3,8 +3,8 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { PluginStatus } from '../../shared/types';
 import { MIN_PLUGIN_VERSION, PLUGIN_ID, PLUGIN_LATEST_RELEASE_URL, PLUGIN_MARKETPLACE_NAME, PLUGIN_MARKETPLACE_SOURCE } from '../config';
-import { run, type RunResult, type Runner } from './exec';
-import { describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
+import { childEnv, run, type RunResult, type Runner } from './exec';
+import { githubHttpsEnv, describeFailure, isSshFailure, loadedEntry, parsePluginList, staleScopes, type StepFailure, type UpdatableScope } from './plugin-scopes';
 import { compareVersions, newest, parseVersion } from './version';
 import { pluginErrorVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
@@ -290,6 +290,15 @@ function failure(message: string, stderr: string, stdout = '', error = ''): Plug
 // such as "accept" or "-y" also appear in unrelated errors (SSH host key text, git usage).
 const CONFIRM_RE = /confirmation required|requires? confirmation|\bconfirm\b.*(?:\(y\/n\)|\[y\/n\])|pass -y|--yes\b|not a TTY|no TTY|marketplace-declared/i;
 
+/** Runs a command that downloads the add-on; when Git could not get through over SSH, once more over HTTPS. */
+function overHttps(runner: Runner): Runner {
+  return async (cmd, args, opts = {}) => {
+    const first = await runner(cmd, args, opts);
+    if ((first.code === 0 && !first.error) || !isSshFailure(`${first.stderr}\n${first.stdout}`)) return first;
+    return runner(cmd, args, { ...opts, env: githubHttpsEnv(opts.env ?? childEnv(), PLUGIN_MARKETPLACE_SOURCE) });
+  };
+}
+
 // `shownIn`: a failure names buttons, and the setup screen and the top bar do not have the same ones.
 export async function installPlugin(claudePath: string, hqPath: string, runner: Runner = run, scope: 'project' | 'user' = 'project', shownIn: 'setup' | 'topBar' = 'setup'): Promise<PluginActionResult> {
   const list = await runner(claudePath, ['plugin', 'marketplace', 'list', '--json'], { cwd: hqPath, timeoutMs: 30000 });
@@ -301,10 +310,10 @@ export async function installPlugin(claudePath: string, hqPath: string, runner: 
     has = false;
   }
   if (!has) {
-    const add = await runner(claudePath, ['plugin', 'marketplace', 'add', PLUGIN_MARKETPLACE_SOURCE], { cwd: hqPath, timeoutMs: LONG });
+    const add = await overHttps(runner)(claudePath, ['plugin', 'marketplace', 'add', PLUGIN_MARKETPLACE_SOURCE], { cwd: hqPath, timeoutMs: LONG });
     if (add.code !== 0 || add.error) return failure(t(shownIn === 'topBar' ? 'plugin.err.addSource.topBar' : 'plugin.err.addSource', pluginErrorVars(shownIn)), add.stderr, add.stdout, add.error ?? '');
   }
-  const inst = await runner(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', scope], { cwd: hqPath, timeoutMs: LONG });
+  const inst = await overHttps(runner)(claudePath, ['plugin', 'install', PLUGIN_ID, '--scope', scope], { cwd: hqPath, timeoutMs: LONG });
   if (inst.code !== 0 || inst.error) {
     if (!isSshFailure(inst.stderr + inst.stdout) && CONFIRM_RE.test(inst.stderr + inst.stdout)) {
       return failure(t('plugin.err.installConfirm', pluginErrorVars(shownIn)), inst.stderr, inst.stdout, inst.error ?? '');
@@ -326,7 +335,7 @@ function stepResult(f: StepFailure): PluginActionResult {
  */
 export async function updatePlugin(claudePath: string, hqPath: string, runner: Runner = run, latest: string | null = null): Promise<PluginActionResult> {
   const mkArgs = ['plugin', 'marketplace', 'update', PLUGIN_MARKETPLACE_NAME];
-  const mk = await runner(claudePath, mkArgs, { cwd: hqPath, timeoutMs: LONG });
+  const mk = await overHttps(runner)(claudePath, mkArgs, { cwd: hqPath, timeoutMs: LONG });
   if (mk.code !== 0 || mk.error) return stepResult({ step: 'marketplace', command: `claude ${mkArgs.join(' ')}`, stderr: mk.stderr || mk.stdout || mk.error || '' });
 
   const listArgs = ['plugin', 'list', '--json'];
@@ -345,7 +354,7 @@ export async function updatePlugin(claudePath: string, hqPath: string, runner: R
   let first: PluginActionResult | null = null;
   for (const scope of scopes) {
     const args = ['plugin', 'update', PLUGIN_ID, '--scope', scope];
-    const up = await runner(claudePath, args, { cwd: hqPath, timeoutMs: LONG });
+    const up = await overHttps(runner)(claudePath, args, { cwd: hqPath, timeoutMs: LONG });
     if (up.code === 0 && !up.error) continue;
     const stderr = up.stderr || up.stdout || up.error || '';
     first ??= stepResult({ step: 'update', scope, command: `claude ${args.join(' ')}`, stderr, confirm: !isSshFailure(up.stderr + up.stdout) && CONFIRM_RE.test(up.stderr + up.stdout) });

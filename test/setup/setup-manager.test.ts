@@ -700,6 +700,7 @@ describe('a setup that needs a newer Claude Code', () => {
       expect(state.error).toBe(expected());
       expect(state.error).not.toContain('choose another model');
       expect(state.errorDetail).toBeUndefined();
+      expect(state.needsClaudeUpdate).toBe(true);
       expect([state.facts.orgYaml, state.facts.commit]).toEqual([false, null]);
       expect(problemStep(state.error!, STEP_IDS)).toBeNull();
     } finally {

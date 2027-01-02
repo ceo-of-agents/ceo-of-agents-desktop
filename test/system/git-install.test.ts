@@ -100,7 +100,7 @@ describe('installing Git on macOS', () => {
   it("opens Apple's installer, waits until Git works and is done", async () => {
     const w = world({ worksAt: 4 });
     await w.fixer.start('git');
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.run.calls.map((c) => [c.cmd, c.args])).toEqual([
       ['/usr/bin/xcode-select', ['--install']],
       ['/usr/bin/pgrep', ['-f', APPLE_INSTALLER_NAME]],
@@ -166,7 +166,7 @@ describe('installing Git on Windows', () => {
   it('downloads the pinned installer, runs it with the fixed arguments and finds Git', async () => {
     const w = world({ platform: 'win32' });
     await w.fixer.start('git');
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.net.asked).toEqual([URL_X64, ASSET]);
     const [s] = w.processes.spawned;
     expect([path.basename(s.file), s.args]).toEqual([pin.x64.name, ['/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART']]);
@@ -276,7 +276,7 @@ describe('installing Git on Windows', () => {
     expect(w.state()).toEqual({ phase: 'waiting', canCancel: true });
     w.finish();
     await again;
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.processes.spawned).toHaveLength(1);
     expect(w.net.asked).toHaveLength(asked);
     expect(fs.readdirSync(tmp)).toEqual([]);

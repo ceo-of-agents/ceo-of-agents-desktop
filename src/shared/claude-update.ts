@@ -55,6 +55,9 @@ export function modelNeedsUpdateText(model: string | null, required?: string): s
   return required ? t('model.needsUpdate.version', { model: name, required }) : t('model.needsUpdate', { model: name });
 }
 
+/** Claude Code's installer removes an npm copy once the native one is in place; Homebrew's and WinGet's stay. */
+export const removedByInstall = (command: string): boolean => command.startsWith('npm ');
+
 /** How Claude Code was installed. */
 export type ClaudeInstallMethod = 'native' | 'brew' | 'winget' | 'npm';
 export type ClaudeUpdateChannel = 'latest' | 'stable';

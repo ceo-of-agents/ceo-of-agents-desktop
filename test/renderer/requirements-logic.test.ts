@@ -232,13 +232,14 @@ describe('what an install does with the copy already there', () => {
   const hints = (c: Record<string, unknown>) => requirementRows({ prereq: { claude: c, signedIn: null, git: { found: true, version: '2', devToolsMissing: false }, plugin: null, checkedAt: '' } as never, signIn: { running: false, error: null }, pluginAction: null, rechecking: false, windows: false })[0].hintKeys;
   const replaced = ['req.claude.howInstall', 'req.claude.replaceCopy'];
   const kept = ['req.claude.howInstall', 'req.claude.keepCopy'];
+  const removed = ['req.claude.howInstall', 'claudeUpdate.replaces'];
 
   it.each([
-    ['npm', { ...claude, path: '/h/.npm-global/bin/claude' }, replaced],
-    ['npm under Homebrew', { ...claude, path: '/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js' }, replaced],
+    ['npm', { ...claude, path: '/h/.npm-global/bin/claude' }, removed],
+    ['npm under Homebrew', { ...claude, path: '/opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/cli.js' }, removed],
     ['~/.claude/local, unreadable', { ...claude, version: null, path: '/h/.claude/local/claude' }, replaced],
     ['a method that cannot be told, unreadable', { ...claude, version: null, path: '/somewhere/claude' }, replaced],
-    ['the old npm script', { ...claude, found: false, version: null, path: null, shimOnly: true }, replaced],
+    ['the old npm script', { ...claude, found: false, version: null, path: null, shimOnly: true }, removed],
     ['Homebrew', { ...claude, path: '/opt/homebrew/bin/claude' }, kept],
     ['WinGet, unreadable', { ...claude, version: null, path: 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\claude.exe' }, kept],
     ['nothing there', { ...claude, found: false, version: null, path: null }, ['req.claude.howInstall']],

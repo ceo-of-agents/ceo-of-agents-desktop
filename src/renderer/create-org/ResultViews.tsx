@@ -6,6 +6,7 @@ import { t } from '../../shared/strings';
 import { initFleetCommand } from '../create-org-run';
 import { Details } from '../command-box';
 import { Markdown } from '../Markdown';
+import { ClaudeFix } from '../ClaudeFix';
 import { useBringSkills, type BringSkills, type BringSkillsProps } from './BringSkills';
 
 const item = (id: string, tone: DoneItem['tone'], text: string): DoneItem => ({ id, tone, text, stateWord: t(tone === 'done' ? 'prereq.status.done' : 'prereq.status.action') });
@@ -137,12 +138,17 @@ interface FailedProps {
   retrying?: boolean;
   /** Why "Try again" could not start again; with `aboutFolder` another folder is offered too. */
   retryProblem?: { error: string; aboutFolder?: boolean } | null;
+  /** Claude Code is too old for the model: the fix is offered first. */
+  needsClaudeUpdate?: boolean;
   onRetry(): void;
   onChooseOther(): void;
   onBack(): void;
 }
 
-export function FailedView({ created, text, answersFile, folder, steps, retrying, retryProblem, onRetry, onChooseOther, onBack }: FailedProps) {
+export function FailedView({ created, text, answersFile, folder, steps, retrying, retryProblem, onRetry, onChooseOther, onBack, needsClaudeUpdate }: FailedProps) {
+  const [updated, setUpdated] = useState(false);
+  // Until Claude Code is updated, trying again would fail the same way: the update is the one button.
+  const blocked = needsClaudeUpdate === true && !updated;
   const byHand = answersFile ? [t('createOrg.byHand', { folder }), initFleetCommand(answersFile)] : [];
   const details = [...steps, ...(steps.length > 0 && byHand.length > 0 ? [''] : []), ...byHand].join('\n');
   return (
@@ -153,13 +159,14 @@ export function FailedView({ created, text, answersFile, folder, steps, retrying
         message={text}
         keptLine={t('createOrg.answersKept')}
         answersPath={answersFile || undefined}
-        retryLabel={t(retrying ? 'createOrg.starting' : 'createOrg.tryAgain')}
+        retryLabel={blocked ? undefined : t(retrying ? 'createOrg.starting' : 'createOrg.tryAgain')}
         onRetry={onRetry}
         backLabel={t('createOrg.backToSummary')}
         onBack={onBack}
         detailsLabel={t('createOrg.details')}
         details={details || undefined}
       />
+      {blocked && <ClaudeFix need="old" primary onDone={() => setUpdated(true)} />}
       {retryProblem && (
         <div className="co-fix">
           <p role="alert">{retryProblem.error}</p>

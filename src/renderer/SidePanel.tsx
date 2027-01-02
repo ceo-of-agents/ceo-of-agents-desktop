@@ -27,6 +27,7 @@ import { pendingStore } from './pending-send';
 import { InlineBody } from './Markdown';
 import { waitingLabels, WaitingItemCard } from './WaitingCard';
 import { TipCard } from './TipCard';
+import { OrgUpdateFix } from './OrgUpdateFix';
 import { StreamsSection, type StreamsSectionProps } from './StreamsSection';
 
 interface Props {
@@ -214,6 +215,8 @@ function Waiting({ orgId, cosName, cosBusy, cosTurnStartedAt, waiting, scheduled
         filterKey={filtering ? filter.selected.join(' ') : ''}
         emptyLabel={t('waiting.empty')}
         oldFormatHint={untagged ? t('waiting.untaggedHint') : undefined}
+        // Under the hint: its button.
+        unparsed={untagged ? <OrgUpdateFix /> : undefined}
         open={open.waiting}
         onOpenChange={() => toggle('waiting')}
       >

@@ -4,6 +4,8 @@ import type { BackfillCap, BackfillMode, ChapterBackfillEstimate, ChaptersInfo }
 import { t } from '../shared/strings';
 import { api } from './api';
 import { shortDate, type BackfillNotice, type BackfillPass } from './chapter-logic';
+import { Details } from './command-box';
+import { useOrgUpdate } from './OrgUpdateFix';
 
 const ERR_CODES = ['timeout', 'commandFailed', 'notSignedIn', 'badOutput', 'unsafeFolder'];
 const REFUSED = ['updateOrg', 'unknownOrg', 'cantStart'];
@@ -21,6 +23,7 @@ const refusedText = (reason: string): string => (REFUSED.includes(reason) ? t(`c
 export function BackfillLine({ orgId, notice, info, onReview, onHideDone }: { orgId: string; notice: BackfillNotice; info: ChaptersInfo; onReview(): void; onHideDone(): void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const orgUpdate = useOrgUpdate();
   const b = info.backfill;
   const progress = { done: b.chunksDone, total: b.chunksTotal };
   const resume = () => {
@@ -55,6 +58,7 @@ export function BackfillLine({ orgId, notice, info, onReview, onHideDone }: { or
     case 'updateOrg':
       state = 'update';
       text = t('chapters.backfill.needsUpdate');
+      if (orgUpdate) action = { label: orgUpdate.label, run: () => !orgUpdate.busy && orgUpdate.run() };
       break;
     case 'running':
       state = 'running';
@@ -77,15 +81,24 @@ export function BackfillLine({ orgId, notice, info, onReview, onHideDone }: { or
       action = { label: t('chapters.backfill.hideDone'), run: onHideDone };
       break;
   }
-  return (
+  const updating = notice === 'updateOrg' ? orgUpdate : null;
+  const problem = error || updating?.error;
+  const banner = (
     <BackfillBanner
       state={state}
-      text={error ? `${text} ${error}` : text}
+      text={problem ? `${text} ${problem}` : text}
+      actionBusy={updating?.busy}
       actionLabel={action?.label}
       // The package banner has no disabled state: a press while a call is in flight does nothing.
       onAction={action ? () => !busy && action.run() : undefined}
       data-notice={notice}
     />
+  );
+  return (
+    <>
+      {banner}
+      {updating?.detail ? <Details detail={updating.detail} /> : null}
+    </>
   );
 }
 

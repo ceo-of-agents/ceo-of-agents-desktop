@@ -204,7 +204,7 @@ export class PrereqFixer {
     delete this.runs[r.id];
     // The installer that was too slow ended meanwhile: saying it still runs would be wrong.
     if (r.gaveUp && !this.installers[r.id]) this.set(r.id, this.afterInstaller());
-    else this.set(r.id, failed ?? idle());
+    else this.set(r.id, failed ?? { ...idle(), done: true });
   }
 
   private afterInstaller(): PrereqFixState {

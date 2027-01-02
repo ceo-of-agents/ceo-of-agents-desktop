@@ -8,7 +8,8 @@ import { SUPPORTED_CLAUDE } from '../config';
 import { t } from '../../shared/strings';
 import { NATIVE_RELEASES_URL } from './claude-latest';
 import { downloadFailed, FixFailure, type FixContext } from './fix-context';
-import type { ClaudeUpdateChannel } from '../../shared/claude-update';
+import { updateCommandFor, type ClaudeUpdateChannel } from '../../shared/claude-update';
+import type { ClaudeStatus } from '../../shared/types';
 import { compareVersions, inRange } from './version';
 import { downloadToFile, readSmall, type DownloadFailureCode } from './verified-download';
 
@@ -48,6 +49,9 @@ async function version(x: FixContext, channel: ClaudeUpdateChannel): Promise<str
   if (!VERSION.test(body)) throw unavailable('seeCountries', 'the answer was not a version');
   return body;
 }
+
+/** A copy the app cannot update itself (Homebrew, npm, WinGet): installing puts the native one beside it. */
+const native = (c: ClaudeStatus): boolean => updateCommandFor(c.path, c.realPath).native;
 
 const supported = (v: string): boolean => inRange(v, SUPPORTED_CLAUDE.min, SUPPORTED_CLAUDE.maxExclusive);
 
@@ -97,7 +101,9 @@ export async function installClaude(x: FixContext): Promise<void> {
   if (x.platform !== 'darwin' && x.platform !== 'win32') throw new FixFailure(t('prereqFix.unsupportedComputer'));
   const before = await x.refresh();
   x.ensureAlive();
-  if (before.claude.found && before.claude.supported) return;
+  // A native copy that works is left alone. Any other copy that works is replaced on the click: the app cannot update it.
+  const working = before.claude.found && before.claude.supported ? before.claude : null;
+  if (working && native(working)) return;
   // Read also for a first install: the channel and the limits hold there too. `disabled` is DISABLE_UPDATES only (with it
   // the installer ends well without installing); DISABLE_AUTOUPDATER does not set it.
   const policy = await x.policy();
@@ -108,6 +114,8 @@ export async function installClaude(x: FixContext): Promise<void> {
   const tooNew = policy.maximumVersion && compareVersions(chosen, policy.maximumVersion) > 0;
   const tooOld = policy.minimumVersion && compareVersions(chosen, policy.minimumVersion) < 0;
   if (tooNew || tooOld) throw new FixFailure(t('claudeUpdate.limited', { latest: chosen }));
+  // Never a downgrade of a copy that works.
+  if (working?.version && compareVersions(chosen, working.version) < 0) throw new FixFailure(t('prereqFix.claude.notNewer', { version: working.version }));
 
   const platform = `${x.platform}-${x.arm ? 'arm64' : 'x64'}`;
   const entry = await manifestEntry(x, chosen, platform);
@@ -153,7 +161,8 @@ export async function finishClaude(x: FixContext): Promise<void> {
   x.ensureAlive();
   if (ran === 'slow') throw new FixFailure(t('prereqFix.claude.stillRunning', { retry: t('prereqFix.tryAgain') }), 'retry');
   const after = await x.refresh();
-  if (ran.code === 0 && !ran.error && after.claude.found && after.claude.supported) return;
+  // The app looks in the native folder first: anything else found now means the new copy is not in use.
+  if (ran.code === 0 && !ran.error && after.claude.found && after.claude.supported && native(after.claude)) return;
   const how = ran.error ?? `exit code ${ran.code}`;
   throw new FixFailure(t('prereqFix.claude.stopped'), 'retry', `${how}\n${ran.output.trim().slice(-OUTPUT_DETAIL_MAX)}`.trim());
 }

@@ -5,7 +5,7 @@
 import { buildAddArgv, buildAddWebArgv, buildLoginArgv, buildRemoveArgv, CLAUDE_AI_NAME, secretValues, validateSpec, validateWebSpec } from '../../shared/connector-spec';
 import { catalogEntry, sameUrlKey } from '../../shared/connector-catalog';
 import { t } from '../../shared/strings';
-import type { ClaudeAiAddResult, ConnectorEditResult, LoadedConnector, LocalConnector } from '../../shared/types';
+import type { ClaudeNeed, ClaudeAiAddResult, ConnectorEditResult, LoadedConnector, LocalConnector } from '../../shared/types';
 import { mutateClaudeAiOff, updateHqLocalSettings, type JsonObject } from '../claude/local-settings';
 import type { Runner } from '../system/exec';
 import { ptyCommand } from '../system/pty-command';
@@ -73,12 +73,12 @@ export class ConnectorEditor {
   constructor(private readonly d: ConnectorEditorDeps) {}
 
   /** Runs `fn` for one org at a time: Claude Code's config is one file. */
-  private async exclusive<R extends ConnectorEditResult | ClaudeAiAddResult = ConnectorEditResult>(orgId: unknown, fn: (orgId: string, hq: string, claude: string) => Promise<R | { ok: false; error: string }>): Promise<R | { ok: false; error: string }> {
+  private async exclusive<R extends ConnectorEditResult | ClaudeAiAddResult = ConnectorEditResult>(orgId: unknown, fn: (orgId: string, hq: string, claude: string) => Promise<R | { ok: false; error: string; claude?: ClaudeNeed }>): Promise<R | { ok: false; error: string; claude?: ClaudeNeed }> {
     if (typeof orgId !== 'string') return { ok: false, error: t('connector.err.org') };
     const hq = this.d.hqPath(orgId);
     if (!hq) return { ok: false, error: t('connector.err.org') };
     const claude = this.d.claudePath();
-    if (!claude) return { ok: false, error: t('connector.err.noClaude') };
+    if (!claude) return { ok: false, error: t('connector.err.noClaude'), claude: 'missing' };
     if (this.busy.has(orgId)) return { ok: false, error: t('connector.err.busy') };
     this.busy.add(orgId);
     try {
@@ -186,7 +186,7 @@ export class ConnectorEditor {
     if (!v.ok) return Promise.resolve({ ok: false, error: v.error });
     return this.exclusive<ClaudeAiAddResult>(orgId, async (_id, hq, claude) => {
       const version = this.d.claudeVersion();
-      if (!version || compareVersions(version, CLAUDE_AI_ADD_MIN) < 0) return { ok: false, error: t('connector.err.webOld', { min: CLAUDE_AI_ADD_MIN }) };
+      if (!version || compareVersions(version, CLAUDE_AI_ADD_MIN) < 0) return { ok: false, error: t('connector.err.webOld', { min: CLAUDE_AI_ADD_MIN }), claude: 'old' };
       const r = await this.d.run(claude, buildAddWebArgv(v.name, v.url), { cwd: hq, timeoutMs: WEB_ADD_TIMEOUT_MS, input: '' });
       const output = `${r.stderr}\n${r.stdout}`;
       if (r.error === 'timeout') return { ok: false, error: t('connector.err.web', { reason: t('connector.err.webTimeout') }) };

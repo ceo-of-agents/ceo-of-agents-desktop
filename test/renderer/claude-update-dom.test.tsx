@@ -140,13 +140,16 @@ describe('top bar, an install the app cannot update', () => {
   const trigger = () => [...document.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find((b) => b.textContent === t('claudeUpdate.action'))!;
   const dialog = () => document.querySelector('[role="dialog"]');
 
-  it('opens the command with the focus on Copy, Esc returns, and nothing is run', async () => {
+  it('offers the install, keeps the command to the details, Esc returns, and nothing is updated', async () => {
     await render(bar(status(brew)));
     expect(description(trigger())).toBe(t('claudeUpdate.available', { latest: '2.1.356', current: '2.1.354' }));
     await click(trigger());
     expect(dialog()?.textContent).toContain(t('claudeUpdate.manual'));
-    expect(dialog()?.textContent).toContain('brew upgrade claude-code');
-    expect(document.activeElement?.textContent).toBe(t('req.claude.copyCommand'));
+    const details = () => dialog()!.querySelector('details')!;
+    expect(details().open).toBe(false);
+    expect(details().textContent).toContain('brew upgrade claude-code');
+    expect(button(t('req.claude.installLatest'))).toBeTruthy();
+    expect(dialog()?.querySelector('.claude-manual-text')?.textContent).toBe(t('claudeUpdate.manual'));
     await act(async () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
@@ -159,7 +162,7 @@ describe('top bar, an install the app cannot update', () => {
     await click(trigger());
     await click(button(t('claudeUpdate.checkAgain')));
     expect(getClaudeUpdate).toHaveBeenCalledWith(true);
-    const sentence = dialog()!.querySelector('[aria-live="polite"]');
+    const sentence = [...dialog()!.querySelectorAll('[aria-live="polite"]')].find((e) => e.textContent);
     expect(sentence?.textContent).toBe(t('claudeUpdate.still', { current: '2.1.354' }));
     expect(updateClaude).not.toHaveBeenCalled();
   });

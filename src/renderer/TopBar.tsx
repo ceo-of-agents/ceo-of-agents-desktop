@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import {
-  Button,
-  CommandBox,
+  Disclosure,
   Icon,
   HealthPopover,
   TopBar as ShellTopBar,
@@ -16,14 +15,14 @@ import type { AppUpdateStatus, ClaudeUpdateStatus, HealthStatus, PlanUsage, Plug
 import { panelShortcutText } from './panel-logic';
 import { t, tn } from '../shared/strings';
 import { api } from './api';
-import { commandBox } from './command-box';
-import { useClaudeManualCheck } from './claude-manual';
 import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
+import { ClaudeInstallControls, ManualClaude, useClaudeInstall } from './ClaudeFix';
+import { BlockedContext } from './blocked-context';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { downloadAppAction } from './prereq-fix-view';
 import { usageView } from './usage-view';
-import { isMac, isWindows } from './platform';
+import { isMac } from './platform';
 
 const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
@@ -43,7 +42,10 @@ function useHealthProps(
   onAskFix: () => void,
   open: boolean,
   setOpen: (open: boolean) => void,
+  plugin: PluginStatus | null,
+  pluginAction: PluginActionState | null,
 ): HealthPopoverProps | null {
+  const blocked = useContext(BlockedContext);
   const [retrying, setRetrying] = useBusyOrg(orgId);
   // By org: the popover is the same component for every org.
   const [failedAgain, setFailedAgain] = useState<string | null>(null);
@@ -105,6 +107,15 @@ function useHealthProps(
   });
 
   const actions: NonNullable<HealthPopoverProps['actions']> = [];
+  // A problem with the add-on has its own button.
+  const addOn = addOnAction(orgId, health, plugin, pluginAction, {
+    cosName,
+    pending: askFixPending,
+    ask: blocked?.askCos && ((message) => {
+      setOpen(false);
+      blocked.askCos(message);
+    }),
+  });
   if (health.noHistory) {
     actions.push({
       id: 'history',
@@ -152,6 +163,11 @@ function useHealthProps(
     actions.push(tryAgain('primary'));
   } else if (needsSync) {
     actions.push({ id: 'sync', label: t('health.sync'), loadingLabel: t('health.syncing'), loading: health.syncing, variant: 'primary', onClick: () => void api().sync(orgId) });
+  }
+  // One primary at most: while the add-on's button is there it is the one, and every other button is quiet.
+  if (addOn) {
+    for (const a of actions) a.variant = 'quiet';
+    actions.push(addOn);
   }
 
   // Saved permission rules that are too broad for the app to pass on (Claude Code may still apply them): informational, it never changes the indicator.
@@ -213,6 +229,24 @@ function useHealthProps(
   }));
 
   return { state, label, name, lead: health.sentence, syncLines, actions, rules, processes, open, onOpenChange: setOpen };
+}
+
+/**
+ * The button of a health problem that is the add-on's: install it when it is missing; update the org when it is too old,
+ * or, with no update the app can run (`updateOrg` would do nothing), ask the chief of staff.
+ */
+function addOnAction(orgId: string, health: HealthStatus, plugin: PluginStatus | null, action: PluginActionState | null, cos: { cosName: string; pending: boolean; ask?: (message: string) => void }): NonNullable<HealthPopoverProps['actions']>[number] | null {
+  const running = (kind: 'install' | 'update') => !!action?.running && action.action === kind;
+  if (health.cause === 'pluginMissing') {
+    return { id: 'addon', label: t('prereq.plugin.install'), loadingLabel: t('prereq.plugin.installing'), loading: running('install'), variant: 'primary', onClick: () => void api().installPlugin(orgId) };
+  }
+  if (health.cause !== 'pluginOld') return null;
+  if (running('update') || (!!plugin && !plugin.dev && plugin.updateAvailable)) {
+    return { id: 'addon', label: t('plugin.update'), loadingLabel: t('plugin.updating'), loading: running('update'), variant: 'primary', onClick: () => void api().updateOrg(orgId) };
+  }
+  if (!cos.ask) return null;
+  const ask = cos.ask;
+  return { id: 'addon', label: t('health.askCos', { cosName: cos.cosName }), loadingLabel: t('waiting.sent', { cosName: cos.cosName }), loading: cos.pending, variant: 'primary', onClick: () => ask(t('cos.msg.fixPluginOld', { minimum: plugin?.minimum ?? '?' })) };
 }
 
 const TONES: Record<'ok' | 'warn' | 'full', UsageTone> = { ok: 'normal', warn: 'warning', full: 'full' };
@@ -320,29 +354,18 @@ function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
   return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick };
 }
 
-/** The popover of an install the app cannot update: the command to run and "Check again". Its state starts over each time the update comes back. */
-function useClaudeManualPopover(manual: boolean, status: ClaudeUpdateStatus | null): AppUpdate['popover'] {
-  const { checking, still, check, forget } = useClaudeManualCheck(manual);
-  if (!manual || !status) return undefined;
-  return {
-    title: t('claudeUpdate.action'),
-    onOpenChange: (open) => {
-      if (!open) forget();
-    },
-    actions: (
-      <Button size="sm" variant="quiet" loading={checking} onClick={check}>
-        {t('claudeUpdate.checkAgain')}
-      </Button>
-    ),
-    children: (
-      <div className="claude-manual">
-        <p className="claude-manual-text" aria-live="polite">
-          {still ? t('claudeUpdate.still', { current: still }) : t('claudeUpdate.manual')}
-        </p>
-        <CommandBox {...commandBox(status.command, isWindows())} />
-      </div>
-    ),
-  };
+/** An install the app cannot update: the installer's button, and the command for that copy behind "Show details". */
+function ClaudeManualBody({ command }: { command: string }) {
+  const install = useClaudeInstall();
+  return (
+    <div className="claude-manual">
+      <p className="claude-manual-text">{t('claudeUpdate.manual')}</p>
+      <ClaudeInstallControls view={install} primary command={command} />
+      <Disclosure label={t('req.plugin.showDetails')}>
+        <ManualClaude command={command} />
+      </Disclosure>
+    </div>
+  );
 }
 
 /** Claude Code's update in the same slot. `popover` is there only for an install the app cannot update. */
@@ -405,12 +428,12 @@ export function LoadingTopBar({ name }: { name?: string }) {
 /** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
 export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart, scheduled }: Props) {
   const [healthOpen, setHealthOpen] = useState(false);
-  const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen);
+  const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen, plugin, pluginAction);
   const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
   // One update at a time: the app's own comes first, it can change which Claude Code versions are supported.
   const ownUpdate = appUpdateProps(appUpdate);
   const claudeBar = ownUpdate ? null : claudeUpdateView(claudeUpdate).bar;
-  const manualPopover = useClaudeManualPopover(claudeBar === 'manual', claudeUpdate);
+  const manualPopover: AppUpdate['popover'] = claudeBar === 'manual' && claudeUpdate ? { title: t('claudeUpdate.action'), children: <ClaudeManualBody command={claudeUpdate.command} /> } : undefined;
   return (
     <ShellTopBar
       windowButtonsInset={isMac()}

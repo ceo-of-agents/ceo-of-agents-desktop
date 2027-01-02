@@ -71,7 +71,7 @@ const click = async (el: Element | null | undefined) => {
 };
 const text = () => document.body.textContent ?? '';
 
-const blocked = (patch: Partial<Blocked> = {}): Blocked => ({ orgId: 'o1', prereq: signedOut, signIn: idleSignIn, pluginAction: null, fixes, updateRunning: false, update: { updating: false, failure: null, run: () => undefined }, banner: false, ...patch });
+const blocked = (patch: Partial<Blocked> = {}): Blocked => ({ orgId: 'o1', prereq: signedOut, signIn: idleSignIn, pluginAction: null, fixes, updateRunning: false, update: { updating: false, failure: null, run: () => undefined }, banner: false, cosName: 'Ada', askFixPending: false, askCos: () => undefined, ...patch });
 const within = (b: Blocked, el: ReactElement) => <BlockedContext.Provider value={b}>{el}</BlockedContext.Provider>;
 
 describe('the chat, while sending is paused', () => {

@@ -229,10 +229,16 @@ describe('ConnectorEditor.addToClaudeAi', () => {
   it('needs Claude Code 2.1.330 or later; an unknown version is refused', async () => {
     for (const v of [null, '2.1.329', '2.0.9']) {
       const f = make({ claudeVersion: () => v });
-      expect(await f.ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('2.1.330') });
+      expect(await f.ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('2.1.330'), claude: 'old' });
       expect(f.run).not.toHaveBeenCalled();
     }
     expect((await make({ claudeVersion: () => '2.1.330' }).ed.addToClaudeAi('org1', INPUT)).ok).toBe(true);
+  });
+  it('says Claude Code is missing with a code the window can act on', async () => {
+    const f = make({ claudePath: () => undefined });
+    expect(await f.ed.addToClaudeAi('org1', INPUT)).toMatchObject({ ok: false, claude: 'missing' });
+    expect(await f.ed.remove('org1', 'x')).toMatchObject({ ok: false, claude: 'missing' });
+    expect(f.run).not.toHaveBeenCalled();
   });
   it('refuses http, a bad name and a bad org before running', async () => {
     const f = make();

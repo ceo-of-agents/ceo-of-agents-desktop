@@ -21,6 +21,8 @@ export interface FixAction {
 
 export interface FixView {
   running: boolean;
+  /** The run ended well (not cancelled, not failed). */
+  succeeded?: boolean;
   /** The row's state word while the install runs. */
   stateWordKey: string | null;
   /** The download, in bytes, with the sentence that says how much. */
@@ -55,7 +57,7 @@ export function prereqFixView(i: {
   const none: FixView = { running: false, stateWordKey: null, progress: null, status: null, showStatus: false, failure: null, actions: [] };
   const install: FixAction | null = i.installKey ? { id: `fix-${id}`, label: t(i.installKey), onClick: start } : null;
 
-  if (state.phase === 'idle') return { ...none, actions: install && !i.held ? [install] : [] };
+  if (state.phase === 'idle') return { ...none, succeeded: !!state.done, actions: install && !i.held ? [install] : [] };
 
   if (state.phase === 'failed') {
     const again = (ghost: boolean): FixAction => ({ id: `retry-${id}`, label: t('prereqFix.tryAgain'), ghost, onClick: start });

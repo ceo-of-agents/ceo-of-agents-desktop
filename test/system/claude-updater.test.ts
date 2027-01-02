@@ -161,7 +161,7 @@ describe('ClaudeUpdater.update', () => {
 
   it('refuses another kind of install and runs nothing', async () => {
     const { updater, runner } = setup({ path: '/opt/homebrew/bin/claude' });
-    expect(await updater.update()).toMatchObject({ ok: false, error: expect.stringContaining('command shown') });
+    expect(await updater.update()).toMatchObject({ ok: false, error: expect.stringContaining(t('req.claude.installLatest')) });
     expect(runner).not.toHaveBeenCalled();
   });
 
