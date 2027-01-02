@@ -15,6 +15,11 @@ export const ENTITLEMENTS = { app: 'assets/mac/entitlements.app.plist', helper: 
 const AUTHORITY = 'Developer ID Application:';
 /** The self-signed certificate of a dry run (no Apple certificate): never a release. */
 export const DRY_RUN_IDENTITY = `${AUTHORITY} Dry run`;
+/**
+ * The Apple team that signs the releases (public: it is in every signed app). Set it when the certificate exists; until
+ * then the fallback refuses to run.
+ */
+export const TEAM_ID = null;
 
 /** Runs a program and returns how it ended; never throws. `stdio` as for spawnSync. */
 export function run(cmd, args, { input, stdio } = {}) {

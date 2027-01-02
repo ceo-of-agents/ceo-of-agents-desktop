@@ -1,6 +1,7 @@
 // The fallback when GitHub has no free Mac: `npm run release:mac`, from a clean clone of the tag, on a maintainer's Mac
 // with the certificate and the notary profile. The same checks as the release workflow, then the .dmg goes into a draft
-// release and the workflow (no Mac job) adds the Windows installer and publishes it. Node built-ins only.
+// release; the workflow checks it again on a Mac (job check-mac), adds the Windows installer and publishes it. Node
+// built-ins only.
 //   --no-upload   stop after the checks, nothing is sent to GitHub (gh is not needed)
 //   --yes         do not ask before the upload
 import { createHash } from 'node:crypto';
@@ -54,7 +55,7 @@ async function main() {
   step('npm', 'run', 'package:mac', '--', '--release');
   const dmg = join('out', `CEO-of-Agents-${version}.dmg`);
   renameSync(join('out', `CEO of Agents-${version}.dmg`), dmg);
-  step('node', 'scripts/verify-mac-release.mjs', dmg);
+  step('node', 'scripts/verify-mac-release.mjs', dmg, ...(upload ? ['--require-team'] : []));
   smokeTest(dmg);
 
   const hash = createHash('sha256').update(readFileSync(dmg)).digest('hex');

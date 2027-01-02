@@ -38,6 +38,7 @@ export const PROFILE_ENV: string;
 export const DEFAULT_PROFILE: string;
 export const KEYCHAIN_ENV: string;
 export const DRY_RUN_IDENTITY: string;
+export const TEAM_ID: string | null;
 export function must(runner: Runner, cmd: string, args: string[], options?: RunOptions): RunResult;
 export const ENTITLEMENTS: Record<EntitlementsKind, string>;
 export function run(cmd: string, args: string[], options?: RunOptions): RunResult;

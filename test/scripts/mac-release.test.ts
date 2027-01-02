@@ -1,12 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, missingSecrets, parseKeychains, prepare, SECRETS } from '../../scripts/ci/mac-keychain.mjs';
-import { isOfficialRemote, parseReleaseArgs, preconditions, releaseState, remoteTagCommit } from '../../scripts/mac-fallback.mjs';
-import { DRY_RUN_ENTITLEMENT, dryRunPlist, verifyRules } from '../../scripts/mac-release.mjs';
-import { DRY_RUN_IDENTITY, ENTITLEMENTS, archProblem, notarize, parseIdentities, preflight, signatureProblems, type Runner } from '../../scripts/mac-signing.mjs';
+import { claudeDirs, isOfficialRemote, parseReleaseArgs, preconditions, releaseState, remoteTagCommit } from '../../scripts/mac-fallback.mjs';
+import { DRY_RUN_ENTITLEMENT, dryRunPlist, teamProblem, verifyRules } from '../../scripts/mac-release.mjs';
+import { DRY_RUN_IDENTITY, ENTITLEMENTS, TEAM_ID, archProblem, notarize, parseIdentities, preflight, signatureProblems, type Runner } from '../../scripts/mac-signing.mjs';
 import { parseSignArgs } from '../../scripts/sign-mac.mjs';
+import { usualBinDirs } from '../../src/main/system/exec';
+import { makeTagOrigin, type TagOrigin } from './tag-origin';
 
 const ok = { code: 0, stdout: '', stderr: '' };
 const A = 'A'.repeat(40);
@@ -67,6 +70,24 @@ describe('dry run rules', () => {
     expect(() => parseSignArgs(['a.app', 'out/dry-run-x.dmg'])).toThrow(/dry-run/);
     expect(() => parseSignArgs(['a.app'])).toThrow(/usage/);
     expect(() => parseSignArgs(['a.app', 'x.dmg', '--other'])).toThrow(/usage/);
+  });
+});
+
+describe('the team of the releases', () => {
+  it('is required only where asked, and must match once set', () => {
+    expect(teamProblem('T', { expected: null })).toBeNull();
+    expect(teamProblem('T', { expected: null, required: true })).toBe('TEAM_ID is not set in scripts/mac-signing.mjs');
+    expect(teamProblem('T', { expected: 'T', required: true })).toBeNull();
+    expect(teamProblem('U', { expected: 'T' })).toMatch(/team is U, not T/);
+    expect(teamProblem(null, { expected: 'T' })).toMatch(/team is none, not T/);
+    expect(TEAM_ID === null || /^[A-Z0-9]{10}$/.test(TEAM_ID)).toBe(true);
+  });
+
+  // The options are read before anything macOS only, so this runs everywhere.
+  it('is not asked of a dry run', () => {
+    const r = spawnSync(process.execPath, ['scripts/verify-mac-release.mjs', 'package.json', '--dry-run', '--require-team'], { encoding: 'utf8' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/usage/);
   });
 });
 
@@ -149,15 +170,15 @@ describe('release:mac', () => {
     'git ls-remote': `${'d'.repeat(40)}\trefs/tags/v1.2.3\n${head}\trefs/tags/v1.2.3^{}`,
     'security find-identity': identities('Developer ID Application: Some One (T)'),
   };
-  const check = (change: Record<string, string | null> = {}, options: { upload?: boolean; platform?: string; arch?: string } = {}) => {
+  const check = (change: Record<string, string | null> = {}, options: { upload?: boolean; platform?: string; arch?: string; teamId?: string | null } = {}) => {
     const calls: string[] = [];
     const runner: Runner = (cmd, args) => {
-      const key = `${cmd} ${args[0]}`;
+      const key = `${cmd.endsWith('/claude') ? 'claude' : cmd} ${args[0]}`;
       calls.push(key);
       const answer = key in change ? change[key] : answers[key];
       return answer === null ? { ...ok, code: 1 } : { ...ok, stdout: answer ?? '' };
     };
-    const run = () => preconditions({ version: '1.2.3', platform: 'darwin', arch: 'arm64', env: {}, runner, ...options });
+    const run = () => preconditions({ version: '1.2.3', platform: 'darwin', arch: 'arm64', env: {}, runner, teamId: 'T', ...options });
     return { calls, run };
   };
 
@@ -187,6 +208,64 @@ describe('release:mac', () => {
     expect(check({ 'gh api': 'false' }).run).toThrow(/published release of v1\.2\.3 exists/);
     expect(check({ 'security find-identity': '' }).run).toThrow(/no "Developer ID Application"/);
     expect(check({ 'xcrun notarytool': null }).run).toThrow(/notary credentials/);
+  });
+  it('refuses a commit that is not on main', () => {
+    expect(check({ 'git fetch': null }).run).toThrow(/git fetch .* failed/);
+    expect(check({ 'git merge-base': null }).run).toThrow('the commit of v1.2.3 is not on main');
+    const broken: Runner = (cmd, args) =>
+      args[0] === 'merge-base' ? { code: 128, stdout: '', stderr: 'bad object' } : { ...ok, stdout: answers[`${cmd} ${args[0]}`] ?? '' };
+    expect(() => preconditions({ upload: false, version: '1.2.3', platform: 'darwin', arch: 'arm64', env: {}, runner: broken, teamId: null })).toThrow(
+      'git merge-base failed: bad object',
+    );
+  });
+  it('uploads nothing without a team, and signs only with a certificate of that team', () => {
+    const unset = check({}, { teamId: null });
+    expect(unset.run).toThrow(/TEAM_ID is not set/);
+    expect(unset.calls).toEqual([]);
+    expect(check({}, { teamId: null, upload: false }).run()).toMatchObject({ tag: 'v1.2.3' });
+    for (const upload of [true, false]) expect(check({}, { teamId: 'OTHER', upload }).run).toThrow(/signing certificate: the team is T, not OTHER/);
+  });
+  it('needs Claude Code where the app looks for it, before anything else', () => {
+    expect(claudeDirs('/Users/x')).toEqual(usualBinDirs('/Users/x', 'darwin', {}));
+    const lookup = (found: (cmd: string) => number | null) => {
+      const runner: Runner = (cmd, args) => {
+        if (cmd === '/bin/zsh') return { ...ok, stdout: '/nvm/bin/claude\n' };
+        if (cmd.endsWith('/claude')) return { ...ok, code: found(cmd) };
+        return { ...ok, stdout: answers[`${cmd} ${args[0]}`] ?? '' };
+      };
+      return () => preconditions({ upload: false, version: '1.2.3', platform: 'darwin', arch: 'arm64', env: {}, runner, teamId: null });
+    };
+    const missing = /Claude Code is not installed \(https:\/\/claude\.com\/claude-code\): the smoke test needs it/;
+    expect(lookup(() => null)).toThrow(missing);
+    expect(lookup((cmd) => (cmd === '/nvm/bin/claude' ? 0 : null))).not.toThrow();
+    expect(lookup((cmd) => (cmd.endsWith('/.claude/local/claude') ? 0 : null))).not.toThrow();
+    expect(lookup((cmd) => (cmd === '/usr/local/bin/claude' ? 1 : null))).toThrow(missing);
+  });
+
+  // Real git, in the clone the fallback asks for: shallow, of the tag only.
+  describe.skipIf(process.platform === 'win32')('in a --depth 1 clone of the tag', () => {
+    let origin: TagOrigin;
+    beforeAll(() => {
+      origin = makeTagOrigin();
+    });
+    afterAll(() => origin.remove());
+    const runIn = (tag: string) => {
+      const cwd = origin.clone(tag, ['--depth', '1']);
+      expect(spawnSync('git', ['rev-parse', '--is-shallow-repository'], { cwd, encoding: 'utf8', env: origin.env }).stdout.trim()).toBe('true');
+      const runner: Runner = (cmd, args) => {
+        // Only the address is made up: the clone's own is a folder.
+        if (cmd === 'git' && args[0] === 'remote') return { ...ok, stdout: answers['git remote'] };
+        if (cmd !== 'git') return { ...ok, stdout: answers[`${cmd} ${args[0]}`] ?? '' };
+        const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', env: origin.env });
+        return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+      };
+      return () => preconditions({ upload: false, version: tag.slice(1), platform: 'darwin', arch: 'arm64', env: {}, runner, teamId: null });
+    };
+
+    it('passes a tag on main and refuses one off main', () => {
+      expect(runIn('v1.0.0')).not.toThrow();
+      expect(runIn('v2.0.0')).toThrow('the commit of v2.0.0 is not on main');
+    });
   });
   it('knows the official repository and the commit of a tag', () => {
     expect(isOfficialRemote('git@github.com:ceo-of-agents/ceo-of-agents-desktop.git')).toBe(true);

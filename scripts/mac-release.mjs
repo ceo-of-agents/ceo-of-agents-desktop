@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { DRY_RUN_IDENTITY, ENTITLEMENTS, must, notarize, run, signApp } from './mac-signing.mjs';
+import { DRY_RUN_IDENTITY, ENTITLEMENTS, TEAM_ID, must, notarize, run, signApp } from './mac-signing.mjs';
 
 /** A self-signed app has no team, so library validation would stop Electron loading its own framework. */
 export const DRY_RUN_ENTITLEMENT = 'com.apple.security.cs.disable-library-validation';
@@ -25,6 +25,12 @@ export function verifyRules(dryRun) {
     authority: (name) => (name === DRY_RUN_IDENTITY) === dryRun,
     entitlements: (expected) => (dryRun && expected ? { ...expected, [DRY_RUN_ENTITLEMENT]: true } : expected),
   };
+}
+
+/** Why a signature of `teamId` is not one of a release, or null. `required`: TEAM_ID must be set. */
+export function teamProblem(teamId, { expected = TEAM_ID, required = false } = {}) {
+  if (!expected) return required ? 'TEAM_ID is not set in scripts/mac-signing.mjs' : null;
+  return teamId === expected ? null : `the team is ${teamId ?? 'none'}, not ${expected} (TEAM_ID in scripts/mac-signing.mjs)`;
 }
 
 /** A disk image with the app and a link to /Applications. */

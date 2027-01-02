@@ -1,24 +1,28 @@
-// Checks that a Mac .dmg is fit to publish: node scripts/verify-mac-release.mjs <file.dmg> [--test] (macOS only).
+// Checks that a Mac .dmg is fit to publish (macOS only):
+//   node scripts/verify-mac-release.mjs <file.dmg> [--test] [--require-team | --dry-run]
 // --dry-run (the release workflow without a certificate) is for a self-signed file that is never published: it skips,
 // saying so, only what cannot hold without Apple's certificate.
 // Signed with a Developer ID, notarized and stapled, the disk image and the app in it; every Mach-O file with the
-// hardened runtime and a secure timestamp, all of one team. Every check is listed; exit 1 when any fails.
+// hardened runtime and a secure timestamp, all of one team: TEAM_ID of mac-signing.mjs, skipped while that is not set,
+// unless --require-team (what publishes a file built elsewhere). Every check is listed; exit 1 when any fails.
 // The signer's name is never printed, only the team id.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unblocked } from './block-pycache.mjs';
-import { verifyRules } from './mac-release.mjs';
-import { ENTITLEMENTS, archProblem, entitled, executableReader, findCode, parseCodesign, run, sameEntitlements, signatureProblems } from './mac-signing.mjs';
+import { teamProblem, verifyRules } from './mac-release.mjs';
+import { ENTITLEMENTS, TEAM_ID, archProblem, entitled, executableReader, findCode, parseCodesign, run, sameEntitlements, signatureProblems } from './mac-signing.mjs';
 
 const args = process.argv.slice(2);
 const test = args.includes('--test');
 const dryRun = args.includes('--dry-run');
+const requireTeam = args.includes('--require-team');
 const rules = verifyRules(dryRun);
 const files = args.filter((a) => !a.startsWith('--'));
 const dmg = files[0];
-if (files.length !== 1 || args.some((a) => a.startsWith('--') && a !== '--test' && a !== '--dry-run') || !existsSync(dmg)) {
-  console.error(`usage: npm run verify:mac -- <file.dmg> [--test] [--dry-run] (not found or unknown option: ${args.join(' ') || 'no argument'})`);
+const options = ['--test', '--dry-run', '--require-team'];
+if (files.length !== 1 || args.some((a) => a.startsWith('--') && !options.includes(a)) || (dryRun && requireTeam) || !existsSync(dmg)) {
+  console.error(`usage: npm run verify:mac -- <file.dmg> [--test] [--require-team | --dry-run] (not found, unknown option or both of the last two: ${args.join(' ') || 'no argument'})`);
   process.exit(1);
 }
 const BUNDLE_ID = test ? 'io.github.iamgiolaga.ceo-of-agents.test' : 'io.github.iamgiolaga.ceo-of-agents';
@@ -30,8 +34,8 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${!ok && detail ? `: ${detail}` : ''}`);
 }
 /** A check that only Apple's certificate can pass: skipped in a dry run, and said so. */
-function apple(name, ok) {
-  if (rules.apple) check(name, ok());
+function apple(name, ok, detail) {
+  if (rules.apple) check(name, ok(), detail);
   else console.log(`skip ${name} (dry run: needs Apple's certificate)`);
 }
 const passes = (cmd, cmdArgs) => run(cmd, cmdArgs).code === 0;
@@ -58,6 +62,12 @@ check('disk image: Developer ID Application authority', !dmgProblems.includes('n
 check('disk image: secure timestamp', !dmgProblems.includes('no secure timestamp'));
 check(`disk image: signed with the ${dryRun ? '' : 'not '}dry run certificate`, rules.authority(dmgInfo.authorities[0]));
 apple('disk image: has a team id', () => !!teamId);
+const releaseTeam = 'disk image: signed by the team of the releases';
+if (!dryRun && !TEAM_ID && !requireTeam) console.log(`skip ${releaseTeam} (TEAM_ID is not set in scripts/mac-signing.mjs)`);
+else {
+  const problem = teamProblem(teamId, { required: requireTeam });
+  apple(releaseTeam, () => !problem, problem);
+}
 apple('disk image: stapled notarization ticket', () => passes('xcrun', ['stapler', 'validate', dmg]));
 apple('disk image: accepted by Gatekeeper', () => gatekeeper(dmg, '-t', 'open', '--context', 'context:primary-signature').accepted);
 

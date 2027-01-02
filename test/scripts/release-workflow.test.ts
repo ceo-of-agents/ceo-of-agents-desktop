@@ -2,9 +2,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { SECRETS } from '../../scripts/ci/mac-keychain.mjs';
+import { makeTagOrigin, type TagOrigin } from './tag-origin';
 
 interface Step {
   name?: string;
@@ -12,6 +13,8 @@ interface Step {
   uses?: string;
   run?: string;
   env?: Record<string, string>;
+  if?: string;
+  with?: Record<string, unknown>;
 }
 interface Job {
   needs?: string | string[];
@@ -19,6 +22,8 @@ interface Job {
   strategy?: { 'fail-fast'?: boolean; matrix?: { part?: number[] } };
   uses?: string;
   environment?: string;
+  permissions?: Record<string, string>;
+  outputs?: Record<string, string>;
   'runs-on'?: string;
   'timeout-minutes'?: number;
   steps?: Step[];
@@ -77,7 +82,7 @@ describe('the Release workflow', () => {
     const condition = (release.if ?? '').replace(/^\$\{\{|\}\}$/g, '').replace(/needs\.([\w-]+)/g, "needs['$1']");
     const publishes = (results: Record<string, string>, fallback = 'false', publish = 'true') => {
       const needs: Record<string, unknown> = { version: { outputs: { publish, fallback } } };
-      for (const job of ['build', 'sign', 'pages', 'start', 'build-windows']) needs[job] = { result: results[job] ?? 'success' };
+      for (const job of ['build', 'sign', 'pages', 'start', 'check-mac', 'build-windows']) needs[job] = { result: results[job] ?? 'success' };
       return new Function('needs', 'cancelled', `return ${condition}`)(needs, () => false) as boolean;
     };
     expect(publishes({})).toBe(true);
@@ -87,8 +92,94 @@ describe('the Release workflow', () => {
       expect(publishes({ start: result }), `start ${result}`).toBe(false);
       expect(publishes({ 'build-windows': result }), `build-windows ${result}`).toBe(false);
     }
-    // The fallback skips the Mac jobs.
-    expect(publishes({ build: 'skipped', sign: 'skipped', pages: 'skipped', start: 'skipped' }, 'true')).toBe(true);
+    // The fallback skips the Mac jobs, but for check-mac, which it cannot do without.
+    const skipped = { build: 'skipped', sign: 'skipped', pages: 'skipped', start: 'skipped' };
+    expect(publishes(skipped, 'true')).toBe(true);
+    for (const result of ['failure', 'skipped', 'cancelled']) {
+      expect(publishes({ ...skipped, 'check-mac': result }, 'true'), `check-mac ${result}`).toBe(false);
+    }
+    // A normal run skips check-mac.
+    expect(publishes({ 'check-mac': 'skipped' })).toBe(true);
+  });
+
+  it('binds the signed .dmg with a hash that start and release check', () => {
+    const { sign, start, release } = workflow.jobs;
+    const steps = (job: Job) => job.steps ?? [];
+    const at = (job: Job, what: RegExp) => steps(job).findIndex((s) => what.test(`${s.name ?? ''} ${s.uses ?? ''} ${s.run ?? ''}`));
+    expect(sign.outputs).toEqual({ sha256: '${{ steps.hash.outputs.sha256 }}' });
+    const hash = steps(sign).findIndex((s) => s.id === 'hash');
+    expect(steps(sign)[hash].run).toMatch(/shasum -a 256 "out\/\$DMG\.dmg"[\s\S]*sha256=.*GITHUB_OUTPUT/);
+    expect(at(sign, /Delete the signing keychain/)).toBeLessThan(hash);
+    expect(hash).toBeLessThan(at(sign, /upload-artifact/));
+
+    for (const [job, tool] of [[start, 'shasum -a 256 -c -'], [release, 'sha256sum -c -']] as const) {
+      const check = at(job, /against the hash from sign/);
+      expect(steps(job)[check].env?.SHA256).toBe('${{ needs.sign.outputs.sha256 }}');
+      expect(steps(job)[check].run).toContain(tool);
+      expect(steps(job)[check].run).toContain('$SHA256  ');
+      expect(steps(job)[check - 1].uses).toMatch(/^actions\/download-artifact@/);
+    }
+    expect(start.needs).toContain('sign');
+    expect(at(start, /against the hash from sign/)).toBeLessThan(at(start, /claude\.ai\/install\.sh/));
+    const inRelease = at(release, /against the hash from sign/);
+    expect(steps(release)[inRelease].if).toBe("needs.version.outputs.fallback != 'true'");
+    expect(steps(release)[inRelease].run).toContain('[ -n "$SHA256" ] ||');
+    // Nothing else is downloaded into the folder after the check.
+    expect(steps(release).slice(inRelease + 1).some((s) => s.uses)).toBe(false);
+  });
+
+  it('keeps the artifacts for longer than an approval can take', () => {
+    const windows = parse(fs.readFileSync('.github/workflows/build-windows.yml', 'utf8')) as typeof workflow;
+    const days = (job: Job) => (job.steps ?? []).find((s) => s.uses?.startsWith('actions/upload-artifact@'))?.with?.['retention-days'];
+    expect([days(workflow.jobs.build), days(workflow.jobs.sign), days(windows.jobs.installer)]).toEqual([35, 35, 35]);
+  });
+
+  it("publishes only a tag's commit that is on main", () => {
+    const steps = workflow.jobs.version.steps ?? [];
+    expect(steps[0].with?.['fetch-depth']).toBe(0);
+    const ancestor = steps.findIndex((s) => s.run?.includes('merge-base --is-ancestor HEAD origin/main'));
+    expect(ancestor).toBeGreaterThan(steps.findIndex((s) => s.id === 'resolve'));
+    expect(steps[ancestor].if).toBe("steps.resolve.outputs.publish == 'true'");
+  });
+
+  it('checks the .dmg of the fallback on a Mac with nothing third party, the token in one step', () => {
+    const job = workflow.jobs['check-mac'];
+    const steps = job.steps ?? [];
+    expect([job.needs, job.if]).toEqual(['version', "${{ needs.version.outputs.fallback == 'true' }}"]);
+    expect([job['runs-on'], job['timeout-minutes']]).toEqual(["${{ inputs.macos_runner || 'macos-26-intel' }}", 20]);
+    expect(job.permissions).toEqual({ contents: 'write' });
+    expect(job.environment).toBeUndefined();
+    expect(JSON.stringify(job)).not.toContain('secrets');
+    expect(steps.filter((s) => s.uses).map((s) => s.uses?.split('@')[0])).toEqual(['actions/checkout']);
+    expect(steps[0].with).toEqual({ 'persist-credentials': false });
+    for (const step of steps) expect(step.run ?? '').not.toMatch(/\b(npm|npx|pnpm|yarn|brew|curl|pip)\b/);
+    const token = steps.filter((s) => JSON.stringify(s).includes('github.token'));
+    expect(token).toHaveLength(1);
+    expect(token[0].run).toContain('isDraft');
+    expect(token[0].run).toContain('$MAC_SHA256  release/CEO-of-Agents-$VERSION.dmg" | shasum -a 256 -c -');
+    expect(steps.at(-1)?.run).toBe('node scripts/verify-mac-release.mjs "release/CEO-of-Agents-$VERSION.dmg" --require-team');
+    expect(workflow.jobs.release.needs).toContain('check-mac');
+  });
+
+  // The script of the step, run in a full clone as the runner's checkout is (real git).
+  describe.skipIf(process.platform === 'win32')('the commit on main', () => {
+    const script = workflow.jobs.version.steps?.find((s) => s.run?.includes('merge-base'))?.run ?? '';
+    let origin: TagOrigin;
+    beforeAll(() => {
+      origin = makeTagOrigin();
+    });
+    afterAll(() => origin.remove());
+    const runOn = (tag: string) => {
+      const dir = origin.clone(tag);
+      return spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: dir, encoding: 'utf8', env: { ...origin.env, TAG: tag } });
+    };
+
+    it('lets a tag on main through and refuses one off main', () => {
+      expect(runOn('v1.0.0').status).toBe(0);
+      const off = runOn('v2.0.0');
+      expect(off.status).toBe(1);
+      expect(off.stdout).toMatch(/::error::The commit of v2\.0\.0 is not on main/);
+    });
   });
 
   it('puts the arm64 Electron in after lint and before packaging', () => {

@@ -7,8 +7,10 @@
 #   `gh run rerun <run id> --failed`.
 # - A manual run without `publish` is a dry run on any branch: the same jobs, signed with a throwaway self-signed
 #   certificate; its .dmg is named dry-run-* and nothing is published.
-# - `mac_sha256` is set by `npm run release:mac` (a maintainer's own Mac, when GitHub has none free): no Mac job runs,
-#   the .dmg comes from the draft release of the tag and must have that hash.
+# - `mac_sha256` is set by `npm run release:mac` (a maintainer's own Mac, when GitHub has none free): of the Mac jobs only
+#   the short `check-mac` runs; the .dmg comes from the draft release of the tag and must have that hash, and `check-mac`
+#   checks its signature, notarization and team.
+# - Publishing needs the tag's commit on main.
 # The secrets MAC_* are in the environment "mac-signing" (tags only, a maintainer approves) and reach one step of `sign`.
 # Each installer is attached three times: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe), with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links, and with a second fixed name used only by the website (ceo-of-agents-mac-arm64-site.dmg, ceo-of-agents-site-Setup.exe).
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
@@ -43,7 +45,7 @@ on:
           - macos-26
           - macos-15
       mac_sha256:
-        description: 'Set by npm run release:mac: SHA-256 of the .dmg in the draft release (no Mac job runs).'
+        description: 'Set by npm run release:mac: SHA-256 of the .dmg in the draft release (of the Mac jobs, only check-mac runs).'
         type: string
         required: false
         default: ''
@@ -73,6 +75,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the whole history and origin/main, to check that a tag's commit is on main
       - name: Resolve what this run does
         id: resolve
         env:
@@ -108,6 +111,15 @@ jobs:
             echo "fallback=$fallback"
             echo "dmg=$dmg"
           } >> "$GITHUB_OUTPUT"
+      - name: The tag's commit must be on main
+        if: steps.resolve.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The commit of $TAG is not on main: merge it first, then tag a commit of main."
+            exit 1
+          fi
 
   # The tests in four parts side by side: in one go they take 10 to 15 minutes on an Intel Mac, and the tests that wait
   # in real time break. With `build` and `pages` that is six Macs, over the account's limit of five: one waits its turn.
@@ -182,7 +194,7 @@ jobs:
           name: mac-app-${{ needs.version.outputs.version }}
           path: out/mac-app.zip
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 35 # an approval may come after 30 days, and the run still needs its artifacts
 
   # The hostile-page test, on Apple Silicon: on the Intel image four WebRTC attacks never connect, not even in the
   # unguarded control, so they prove nothing there, and the app ships for Apple Silicon. `sign` does not wait for this job
@@ -219,6 +231,8 @@ jobs:
     runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     # A first notarization can be slow.
     timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     # WARNING: a run that names an environment that does not exist makes GitHub create it with NO protection. Create
     # "mac-signing" with its rules (tags only, a required reviewer) before the first tag.
     environment: ${{ needs.version.outputs.publish == 'true' && 'mac-signing' || '' }}
@@ -267,12 +281,19 @@ jobs:
       - name: Delete the signing keychain
         if: always()
         run: node scripts/ci/mac-keychain.mjs cleanup
+      - name: Take the hash of the .dmg
+        id: hash
+        env:
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: |
+          sum=$(shasum -a 256 "out/$DMG.dmg")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ needs.version.outputs.dmg }}-dmg
           path: out/${{ needs.version.outputs.dmg }}.dmg
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 35
 
   # Starts the app of the signed .dmg. A job of its own: it runs a third party install script, away from the certificate.
   start:
@@ -289,7 +310,13 @@ jobs:
         with:
           name: ${{ needs.version.outputs.dmg }}-dmg
           path: out
-      # The .dmg that gets published is stored already (job sign), so this third party script cannot change it.
+      - name: Check the .dmg against the hash from sign
+        env:
+          SHA256: ${{ needs.sign.outputs.sha256 }}
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: echo "$SHA256  out/$DMG.dmg" | shasum -a 256 -c -
+      # Jobs of the same run can replace an artifact, so this third party script is not kept away from the stored .dmg:
+      # what protects the published file is the hash `sign` took, which `release` checks.
       # The install script is not pinned or checksummed on purpose: it is served unversioned and changes with every
       # upstream release, so a hash pin would break this build each time. The script itself downloads a versioned
       # binary and checks it against the published checksum manifest. This job has a read-only token
@@ -316,6 +343,39 @@ jobs:
           trap - EXIT
           node scripts/ci/smoke-packaged.mjs "$app/Contents/MacOS/Electron" --foreground
 
+  # The fallback's .dmg was built on a maintainer's Mac: it is checked here before `release` publishes it. Like `sign`,
+  # nothing third party: no setup-node, no npm, only the runner's own node; no secrets, no environment.
+  check-mac:
+    name: Check the .dmg of the draft release
+    needs: version
+    if: ${{ needs.version.outputs.fallback == 'true' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 20
+    permissions:
+      contents: write # only what lets it see a draft release; the token is in one step
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the .dmg from the draft release and check its hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          if [ "$draft" != "true" ]; then
+            echo "::error::The release of $TAG is not a draft: nothing is changed."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "CEO-of-Agents-$VERSION.dmg" --dir release
+          echo "$MAC_SHA256  release/CEO-of-Agents-$VERSION.dmg" | shasum -a 256 -c -
+      - name: Check the signature, notarization and team
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/verify-mac-release.mjs "release/CEO-of-Agents-$VERSION.dmg" --require-team
+
   build-windows:
     name: Build the Windows installer
     needs: version
@@ -325,21 +385,35 @@ jobs:
 
   release:
     name: Publish the GitHub Release
-    needs: [version, build, sign, pages, start, build-windows]
+    needs: [version, build, sign, pages, start, check-mac, build-windows]
     # With mac_sha256 the Mac jobs are skipped, so the status of each need is checked by hand.
     if: >-
       ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.build-windows.result == 'success' &&
-      (needs.version.outputs.fallback == 'true' || (needs.pages.result == 'success' && needs.start.result == 'success')) }}
+      ((needs.version.outputs.fallback == 'true' && needs.check-mac.result == 'success') ||
+      (needs.version.outputs.fallback != 'true' && needs.pages.result == 'success' && needs.start.result == 'success')) }}
     runs-on: ubuntu-latest # only downloads the files and calls gh: no macOS minutes
     timeout-minutes: 10
     permissions:
       contents: write # also what lets the fallback see the draft release
     steps:
+      # Before the .dmg: nothing is written into `release` after its hash is checked.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: CEO-of-Agents-${{ needs.version.outputs.version }}-windows
+          path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.version.outputs.fallback != 'true'
         with:
           name: CEO-of-Agents-${{ needs.version.outputs.version }}-dmg
           path: release
+      - name: Check the .dmg against the hash from sign
+        if: needs.version.outputs.fallback != 'true'
+        env:
+          SHA256: ${{ needs.sign.outputs.sha256 }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          [ -n "$SHA256" ] || { echo "::error::sign gave no hash."; exit 1; } # not every sha256sum refuses an empty one
+          echo "$SHA256  release/CEO-of-Agents-$VERSION.dmg" | sha256sum -c -
       - name: Take the .dmg from the draft release and check its hash
         if: needs.version.outputs.fallback == 'true'
         env:
@@ -355,10 +429,6 @@ jobs:
           fi
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "CEO-of-Agents-$VERSION.dmg" --dir release
           echo "$MAC_SHA256  release/CEO-of-Agents-$VERSION.dmg" | sha256sum -c -
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: CEO-of-Agents-${{ needs.version.outputs.version }}-windows
-          path: release
       - name: Create the release with the .dmg and the Setup.exe (versioned and fixed names, plus website-only copies)
         env:
           GH_TOKEN: ${{ github.token }}

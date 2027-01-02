@@ -7,6 +7,7 @@ export function verifyRules(dryRun: boolean): {
   authority: (name: string | undefined) => boolean;
   entitlements: <T extends object | null>(expected: T) => T;
 };
+export function teamProblem(teamId: string | null, options?: { expected?: string | null; required?: boolean }): string | null;
 export function makeImage(options: { appDir: string; image: string; runner?: Runner }): void;
 export function releaseApp(options: {
   appDir: string;
