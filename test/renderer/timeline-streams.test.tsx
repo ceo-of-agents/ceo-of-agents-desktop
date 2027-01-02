@@ -19,6 +19,11 @@ import { infoOf, stream, waitingItem } from './streams-sample';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+// Each test mounts the whole App and waits for it in real time: up to seconds on a slow Intel Mac (1245 ms in one CI run,
+// 5033 ms in the next for the same test). A test cut off by the limit goes on running into the next ones, which then fail
+// too, so the limit is far from what a healthy run takes.
+vi.setConfig({ testTimeout: 30_000 });
+
 // Today is Thursday 2026-12-10.
 const NOW = '2026-12-10T15:00:00';
 
