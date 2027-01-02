@@ -79,11 +79,11 @@ describe('the chat, while sending is paused', () => {
   const notice = () => document.querySelector<HTMLElement>('.ds-composer__notice .pause-notice');
   const box = () => document.querySelector<HTMLTextAreaElement>('textarea')!;
 
-  async function app(prereq: PrereqStatus) {
+  async function app(prereq: PrereqStatus, entries: unknown[] = []) {
     Object.assign(known, {
       listOrgs: async () => ({ orgs: [org], activeOrgId: 'o1' }),
       activateOrg: async () => ({ org, departments: [], waiting: [], frameworkVersion: null, codePrefix: 'A', scheduledProblems: [], hasStreams: false }),
-      getThread: async () => ({ orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, title: '', speaker: '', entries: [], streaming: '' }),
+      getThread: async () => ({ orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, title: '', speaker: '', entries, streaming: '' }),
       listTabs: async () => [],
       getDispatches: async () => [],
       getOrgChart: () => new Promise(() => undefined),
@@ -145,6 +145,26 @@ describe('the chat, while sending is paused', () => {
     expect(calls.updateClaude).toHaveBeenCalledTimes(1);
   });
 
+  const refused = { id: 'e1', kind: 'error', author: '', text: t('signin.required'), time: new Date().toISOString(), signIn: true };
+  const row = () => document.querySelector<HTMLElement>('.signin-notice');
+
+  it('a turn refused while Claude Code says signed in: "Sign in" under it, and the help while it runs', async () => {
+    await app(good, [{ id: 'e0', kind: 'user', author: 'You', text: 'hello', time: refused.time }, refused]);
+    await click(button(t('prereq.signIn'), row()!));
+    expect(calls.signIn).toHaveBeenCalledTimes(1);
+    await event({ type: 'sign-in', state: running });
+    expect(row()?.querySelector('.signin-help')).toBeTruthy();
+    calls.checkPrereqs.mockResolvedValue(good);
+    await event({ type: 'sign-in', state: idleSignIn });
+    expect(row()).toBeNull();
+    expect(button(t('activity.retry'))).toBeTruthy();
+  });
+
+  it('a refused turn with a message after it offers no "Sign in"', async () => {
+    await app(good, [refused, { id: 'e2', kind: 'user', author: 'You', text: 'again', time: new Date().toISOString() }]);
+    expect(row()).toBeNull();
+  });
+
   it('a Python problem alone pauses nothing and shows no notice', async () => {
     await app({ ...good, python: { detail: 'why' } });
     expect(text()).toContain(t('req.python.damaged'));
@@ -166,6 +186,15 @@ describe('the shared notice', () => {
     expect(document.querySelector('.signin-help')).toBeTruthy();
     await render(notice(blocked({ prereq: good }), done));
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call back after a sign-in that was cancelled, even when the app believes it is signed in', async () => {
+    const done = vi.fn();
+    calls.checkPrereqs.mockResolvedValue(good);
+    await render(notice(blocked({ prereq: good }), done));
+    await render(notice(blocked({ prereq: good, signIn: running }), done));
+    await render(notice(blocked({ prereq: good, signIn: { running: false, error: null, cancelled: true } }), done));
+    expect(done).not.toHaveBeenCalled();
   });
 
   it('does not call back after a sign-in that failed, and shows why', async () => {

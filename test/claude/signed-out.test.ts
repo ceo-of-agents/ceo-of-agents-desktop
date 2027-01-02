@@ -60,6 +60,7 @@ describe('a turn that failed for want of a sign-in', () => {
     expect(x.of('assistant')).toEqual([]);
     expect(x.of('error').map((e) => e.text)).toEqual([t('signin.required')]);
     expect(x.of('error')[0].noRetry).toBeUndefined();
+    expect(x.of('error')[0].signIn).toBe(true);
     expect(x.checks).toBe(1);
   });
 

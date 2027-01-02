@@ -1,9 +1,11 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { ChildProcess } from 'node:child_process';
 import type { SignInState } from '../../shared/types';
 import { childEnv, run, spawnProcess, type Runner, type Spawner } from './exec';
 import { checkSignedIn } from './prereqs';
-import { canRunInWindow, openSignInWindow, signInCommand, type SignInWindowOptions } from './signin-terminal';
+import { canRunInWindow, openSignInWindow, signInCommand, SIGNED_IN_MARK, type SignInWindowOptions } from './signin-terminal';
 import { removeTempFolder } from './temp-folders';
 import { signInErrorVars } from '../../shared/button-labels';
 import { t } from '../../shared/strings';
@@ -38,6 +40,9 @@ interface Login {
  * finishes in the browser, or the person runs it in a window of the system and the app only watches.
  * Never writes to the login process: stdin is ignored. Its output is drained and not kept: the address it prints always
  * leads to a page with a code, unlike the page the command opens by itself.
+ *
+ * When `auth status` says signed in as a sign-in starts, Claude Code refused a turn all the same (an expired sign-in): the
+ * status then proves nothing, so only the login's own good end does (in a window, the file its script leaves).
  *
  * Events: `state`, `done` (the requirements are worth reading again) and `notice` (a short line about the window).
  */
@@ -84,11 +89,12 @@ export class SignInFlow extends EventEmitter {
       return;
     }
     this.setState({ running: true, error: null, mode: 'terminal', command: signInCommand(claudePath, env, platform) });
+    const refused = await this.signedInAlready(claudePath);
     if (this.leaving) await this.leaving;
     if (id !== this.runId) return;
     let dir: string | null;
     try {
-      dir = await openSignInWindow(claudePath, { platform, env, runner: this.opts.runner, spawn: this.opts.windowSpawn, tmpDir: this.opts.tmpDir });
+      dir = await openSignInWindow(claudePath, { platform, env, runner: this.opts.runner, spawn: this.opts.windowSpawn, tmpDir: this.opts.tmpDir, mark: refused });
     } catch {
       if (id !== this.runId) return;
       // The command is there to run by hand: the sign-in goes on and is watched like one in a window.
@@ -101,7 +107,8 @@ export class SignInFlow extends EventEmitter {
       this.folder = { dir, openedAt: Date.now() };
     }
     if (id !== this.runId) return;
-    this.watch(id, claudePath, this.opts.windowTimeoutMs ?? 1200000, () => t(this.noticeKey('timeout'), signInErrorVars()));
+    const mark = this.folder ? path.join(this.folder.dir, SIGNED_IN_MARK) : null;
+    this.watch(id, claudePath, this.opts.windowTimeoutMs ?? 1200000, () => t(this.noticeKey('timeout'), signInErrorVars()), Promise.resolve(refused), mark);
   }
 
   cancel(): void {
@@ -110,7 +117,7 @@ export class SignInFlow extends EventEmitter {
     const stopped = this.noticeKey('stopped');
     this.runId++;
     this.stop();
-    this.setState({ running: false, error: null });
+    this.setState({ running: false, error: null, cancelled: true });
     if (inWindow) this.emit('notice', t(stopped));
     this.emit('done');
   }
@@ -125,15 +132,17 @@ export class SignInFlow extends EventEmitter {
     const command = canRunInWindow(claudePath, env, platform) ? signInCommand(claudePath, env, platform) : undefined;
     this.setState({ running: true, error: null, ...(again ? { again } : {}), ...(command ? { command } : {}) });
     if (inWindow) this.emit('notice', t(replaced));
+    // Asked before the new login can have signed anyone in.
+    const refused = this.signedInAlready(claudePath);
     const go = (): void => {
-      if (id === this.runId) this.spawnLogin(id, claudePath);
+      if (id === this.runId) this.spawnLogin(id, claudePath, refused);
     };
     // Two sign-ins never run at once.
     if (this.leaving) void this.leaving.then(go);
     else go();
   }
 
-  private spawnLogin(id: number, claudePath: string): void {
+  private spawnLogin(id: number, claudePath: string, refused: Promise<boolean>): void {
     const spawner = this.opts.spawner ?? spawnProcess;
     let child: ChildProcess;
     try {
@@ -158,20 +167,28 @@ export class SignInFlow extends EventEmitter {
     child.on('error', () => {
       if (id === this.runId && this.state.running) this.finish(id, t('signin.err.start', signInErrorVars()));
     });
-    child.on('exit', () => {
-      if (id !== this.runId || !this.state.running) return;
-      this.grace = setTimeout(() => this.finish(id, t('signin.err.notFinished', signInErrorVars())), this.opts.exitGraceMs ?? 30000);
+    child.on('exit', (code) => {
+      void refused.then((was) => {
+        if (id !== this.runId || !this.state.running) return;
+        const notFinished = (): string => t('signin.err.notFinished', signInErrorVars());
+        if (was) this.finish(id, code === 0 ? null : notFinished());
+        else this.grace = setTimeout(() => this.finish(id, notFinished()), this.opts.exitGraceMs ?? 30000);
+      });
     });
-    this.watch(id, claudePath, this.opts.timeoutMs ?? 600000, () => t('signin.err.timeout', signInErrorVars()));
+    this.watch(id, claudePath, this.opts.timeoutMs ?? 600000, () => t('signin.err.timeout', signInErrorVars()), refused, null);
   }
 
-  private watch(id: number, claudePath: string, timeoutMs: number, late: () => string): void {
-    const runner = this.opts.runner ?? run;
+  private signedInAlready(claudePath: string): Promise<boolean> {
+    return checkSignedIn(claudePath, this.opts.runner ?? run);
+  }
+
+  /** `mark`: after a refused turn, the file a sign-in in a window leaves when it ends well (none: the app cannot tell). */
+  private watch(id: number, claudePath: string, timeoutMs: number, late: () => string, refused: Promise<boolean>, mark: string | null): void {
     const check = async (): Promise<void> => {
       if (this.checking || id !== this.runId || !this.state.running) return;
       this.checking = true;
       try {
-        const ok = await checkSignedIn(claudePath, runner);
+        const ok = (await refused) ? !!mark && fs.existsSync(mark) : await this.signedInAlready(claudePath);
         if (ok && id === this.runId && this.state.running) this.finish(id, null);
       } finally {
         this.checking = false;

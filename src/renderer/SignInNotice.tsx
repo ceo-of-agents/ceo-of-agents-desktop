@@ -50,7 +50,7 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
     const was = ran.current;
     ran.current = signIn.running;
     if (signIn.running) told.current = false;
-    else if (was && !signIn.error) {
+    else if (was && !signIn.error && !signIn.cancelled) {
       void api()
         .checkPrereqs(b?.orgId ?? null, true)
         .then((status) => {
@@ -65,7 +65,8 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
     : { label: t(signInKey(signIn)), loadingLabel: t('prereq.signIn.signingIn'), loading: signIn.running, run: () => void api().signIn() };
   const label = action && (action.loading && action.loadingLabel ? action.loadingLabel : action.label);
   const button = action ? (primary ? { primaryLabel: label, onPrimary: action.run, primaryBusy: action.loading } : { actionLabel: label, onAction: action.run, actionBusy: action.loading }) : {};
-  const here = covers || !b?.banner;
+  // The banner has the help only while the check says there is no sign-in.
+  const here = covers || !b?.banner || signedIn === true;
   return (
     <div className="signin-notice">
       <Banner tone="neutral" {...button}>

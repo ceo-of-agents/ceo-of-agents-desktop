@@ -873,6 +873,7 @@
   "notice.githubLinked": "This company now signs in to GitHub on its own. A copy of the old settings is saved beside them.",
   "notice.githubLinkStayed": "Sending to GitHub still does not work, and the app could not take back its change to this company's sign-in settings. A copy of the old settings is saved beside them.",
   "signin.required": "You are not signed in to Claude.",
+  "thread.signInAgain": "Sign in, then send your message again.",
   "plugin.err.addSource": "We could not reach the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}. If it keeps failing, click {copy}.",
   "plugin.err.addSource.topBar": "We could not reach the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}.",
   "plugin.err.install": "We could not install the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}. If it keeps failing, click {copy}.",

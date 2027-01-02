@@ -14,7 +14,12 @@ const CONFIG_VARS = ['CLAUDE_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR'] as 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
+/** The file, beside the script or named to the command window, that says the sign-in ended well. */
+export const SIGNED_IN_MARK = 'signed-in';
+
 export interface SignInWindowOptions {
+  /** Leave `SIGNED_IN_MARK` in the returned folder when the sign-in ends well. */
+  mark?: boolean;
   platform?: NodeJS.Platform;
   env: NodeJS.ProcessEnv;
   runner?: Runner;
@@ -45,7 +50,7 @@ export function signInCommand(claudePath: string, env: NodeJS.ProcessEnv, platfo
   return [...(unset.length ? ['env', ...unset] : []), ...set, shQuote(claudePath), 'auth', 'login'].join(' ');
 }
 
-export function signInScript(claudePath: string, env: NodeJS.ProcessEnv): string {
+export function signInScript(claudePath: string, env: NodeJS.ProcessEnv, mark = false): string {
   const say = (text: string): string => `printf '\\n%s\\n' ${shQuote(text)}`;
   return [
     '#!/bin/sh',
@@ -53,6 +58,7 @@ export function signInScript(claudePath: string, env: NodeJS.ProcessEnv): string
     'clear 2>/dev/null',
     say(t('signin.script.intro')),
     `if ${shQuote(claudePath)} auth login; then`,
+    ...(mark ? [`  : > "\${0%/*}/${SIGNED_IN_MARK}"`] : []),
     `  ${say(t('signin.script.done'))}`,
     'else',
     `  ${say(t('signin.script.failed', { again: t('prereq.signIn.again') }))}`,
@@ -62,8 +68,8 @@ export function signInScript(claudePath: string, env: NodeJS.ProcessEnv): string
 }
 
 /**
- * Opens the window with the sign-in already started. Rejects when it cannot. On macOS it returns the private folder of the
- * script, which the caller removes once Terminal has surely read it.
+ * Opens the window with the sign-in already started. Rejects when it cannot. It returns the private folder it made, if any (on
+ * macOS the script's, on Windows the mark's), which the caller removes once the window has surely read it.
  */
 export async function openSignInWindow(claudePath: string, o: SignInWindowOptions): Promise<string | null> {
   const platform = o.platform ?? process.platform;
@@ -71,25 +77,33 @@ export async function openSignInWindow(claudePath: string, o: SignInWindowOption
     const cmd = path.win32.join(o.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
     // The path travels in the environment and is read by delayed expansion (/v:on), after cmd has parsed the line, so
     // & ^ % ! in it stay plain characters. /s drops the outer pair of quotes. `start` opens the new console.
-    const child = (o.spawn ?? spawn)(cmd, ['/d', '/c', 'start', '""', `"${cmd}"`, '/d', '/s', '/v:on', '/k', '""!COA_CLAUDE!" auth login"'], {
+    const folder = o.mark ? makeTempFolder(o.tmpDir ?? os.tmpdir(), 'signin') : null;
+    // The mark's path travels like Claude Code's.
+    const marked = folder ? ' && type nul > "!COA_DONE!"' : '';
+    const child = (o.spawn ?? spawn)(cmd, ['/d', '/c', 'start', '""', `"${cmd}"`, '/d', '/s', '/v:on', '/k', `""!COA_CLAUDE!" auth login${marked}"`], {
       detached: true,
       stdio: 'ignore',
       windowsHide: false,
       windowsVerbatimArguments: true,
-      env: { ...o.env, COA_CLAUDE: claudePath },
+      env: { ...o.env, COA_CLAUDE: claudePath, ...(folder ? { COA_DONE: path.join(folder, SIGNED_IN_MARK) } : {}) },
     });
-    await new Promise<void>((resolve, reject) => {
-      child.once('spawn', () => resolve());
-      child.on('error', reject);
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.once('spawn', () => resolve());
+        child.on('error', reject);
+      });
+    } catch (e) {
+      if (folder) await removeTempFolder(folder);
+      throw e;
+    }
     child.unref();
-    return null;
+    return folder;
   }
   if (platform !== 'darwin') throw new Error('no window to open');
   const folder = makeTempFolder(o.tmpDir ?? os.tmpdir(), 'signin');
   try {
     const file = path.join(folder, 'sign-in.command');
-    fs.writeFileSync(file, signInScript(claudePath, o.env), { flag: 'wx', mode: 0o700 });
+    fs.writeFileSync(file, signInScript(claudePath, o.env, o.mark), { flag: 'wx', mode: 0o700 });
     fs.chmodSync(file, 0o700);
     // Opening the file needs no permission to control Terminal, unlike telling it what to type.
     const r = await (o.runner ?? run)('/usr/bin/open', ['-a', 'Terminal', file], { timeoutMs: 10000 });

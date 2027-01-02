@@ -35,6 +35,7 @@ import { isQuestionRequest } from '../shared/questions';
 import { PermissionCard } from './PermissionCard';
 import { QuestionCard } from './QuestionCard';
 import { t, uiLocale } from '../shared/strings';
+import { SignInNotice } from './SignInNotice';
 import { useUiLanguage } from './ui-language';
 import { EMPTY_PERIOD_SUMMARIES } from '../shared/periods';
 import { buildTimeline, topicsFromChapters, type TimelineTopic } from '../shared/timeline';
@@ -220,6 +221,12 @@ function ErrorLine({ text, detail, action, persona, onRetry, onStart, onAskNote,
       )}
     </ErrorPlate>
   );
+}
+
+/** Under the last turn refused for want of a sign-in: the shared "Sign in", gone once it worked. */
+function SignInAgain() {
+  const [done, setDone] = useState(false);
+  return done ? null : <SignInNotice text={t('thread.signInAgain')} onSignedIn={() => setDone(true)} />;
 }
 
 /** A finished turn: "6 steps, 0:42", unfolding into the list of steps. */
@@ -487,6 +494,13 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
       return <DayDivider label={t('chapters.session.label', { date: sessionDate(entry) })} tabStop tooltip={sessionDividerLabel(entry)} />;
     case 'error':
       if (entry.modelUpdate && modelLive) return <ModelUpdateLine text={entry.text} need={entry.modelUpdate} status={modelLive.claudeUpdate} canRetry={modelLive.canRetry} onRetry={onRetry} />;
+      if (entry.signIn && modelLive)
+        return (
+          <>
+            <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />
+            <SignInAgain />
+          </>
+        );
       return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
     case 'handoff':
       return <HandoffRow entry={entry} dep={entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined} />;

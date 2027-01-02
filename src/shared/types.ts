@@ -471,6 +471,8 @@ export interface ThreadEntry {
   ownTurn?: true;
   /** Error entries: this Claude Code was too old for the model. `model` as people know it, `had` the version that failed. */
   modelUpdate?: { model: string; required?: string; had?: string };
+  /** Error entries: Claude Code refused the turn for want of a sign-in, so "Sign in" is offered under it. Absent on older logs. */
+  signIn?: true;
   /** With `action: 'continue'`: the entry of the request that stopped, what Claude Code got for it and its queue tag. */
   retry?: { of: string; wire: string; tag?: string };
   /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
@@ -735,6 +737,8 @@ export interface SignInState {
   again?: boolean;
   /** The fixed command a person can run by hand, built by the main process. Only shown. Absent when it cannot be written safely. */
   command?: string;
+  /** The person cancelled: it must not be read as a sign-in that worked. */
+  cancelled?: true;
 }
 
 /** What the app can install when it is missing. */
