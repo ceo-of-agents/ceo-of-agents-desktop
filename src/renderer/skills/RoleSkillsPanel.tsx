@@ -8,7 +8,7 @@ import type { AssignedSkill, ConnectResult, DisconnectResult, RoleSkills } from 
 import type { RoleMode } from '../../shared/skills-yaml';
 import { t } from '../../shared/strings';
 import { api } from '../api';
-import { ipcReason } from '../logic';
+import { fixSkillsFileMessage, ipcReason } from '../logic';
 import { candidatesFor, connectedMessage, disconnectedMessage, driftDetail, emptyText, isHeavy, modeControl, modeLabel, type Candidate } from './role-panel-logic';
 import { forkMarkers, originLabel, reasonText, reconnectSource, rolesOf, sizeText, type Notify, type RoleInfo } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
@@ -277,7 +277,14 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
           ready && info ? <RoleAvatar role={info} size={28} /> : undefined
         }
         drift={
-          ready && drift.length > 0
+          // A file problem disables the mode group, its button included: the way out is drawn in this plate instead.
+          !closed && fileProblem
+            ? {
+                text: t('skills.panel.problemsAsk', { cosName: cos }),
+                actionLabel: t('settings.askFix', { cosName: cos }),
+                onAction: () => void sendToCos(fixSkillsFileMessage(t(`skills.fileProblem.${fileProblem}`)), false),
+              }
+            : ready && drift.length > 0
             ? {
                 text: driftDetail(drift),
                 heading: t('skills.panel.drift'),

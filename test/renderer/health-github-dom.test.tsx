@@ -39,7 +39,7 @@ const show = async (health: Partial<HealthStatus>, open = true, orgId = 'A') => 
   await act(async () =>
     root.render(
       <TopBar orgId={orgId} name="ACME" health={{ ...base, ...health }} plugin={null} appUpdate={null} claudeUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={noop}
-        panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={ask} chartOpen={false} onToggleChart={noop} />,
+        panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={ask} onAskRules={noop} chartOpen={false} onToggleChart={noop} />,
     ),
   );
   if (open) await act(async () => buttons().find((b) => (b.getAttribute('aria-label') ?? '').startsWith('hq health'))!.click());

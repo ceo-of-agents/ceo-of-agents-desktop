@@ -191,8 +191,8 @@ export class ConnectorEditor {
       const output = `${r.stderr}\n${r.stdout}`;
       if (r.error === 'timeout') return { ok: false, error: t('connector.err.web', { reason: t('connector.err.webTimeout') }) };
       if (r.code !== 0) {
-        if (WEB_SECRET.test(output)) return { ok: false, error: t('connector.err.webSecret') };
-        if (WEB_ACCOUNT.test(output)) return { ok: false, error: t('connector.err.webAccount') };
+        if (WEB_SECRET.test(output)) return { ok: false, error: t('connector.err.webSecret'), connectOnClaudeAi: true };
+        if (WEB_ACCOUNT.test(output)) return { ok: false, error: t('connector.err.webAccount'), connectOnClaudeAi: true };
         return { ok: false, error: t('connector.err.web', { reason: reasonOf(r.stderr, r.stdout, r.error) }) };
       }
       const link = CLAUDE_AI_LINK.exec(output)?.[0] ?? null;

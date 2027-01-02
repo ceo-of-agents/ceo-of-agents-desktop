@@ -160,6 +160,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     getSettings: (orgId) => Promise.resolve(s.settingsByOrg?.[orgId] ?? s.settings),
     setSettings: (orgId) => Promise.resolve(s.settingsByOrg?.[orgId] ?? s.settings),
     applySettings: done,
+    resetSettings: () => Promise.resolve(null),
+    restartApp: done,
     getPermissionRules: (orgId) => Promise.resolve(rulesOf(orgId)),
     removeSavedRule: (orgId, rule) => {
       const r = rulesOf(orgId);

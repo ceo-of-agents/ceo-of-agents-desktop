@@ -72,6 +72,8 @@ export interface IpcDeps {
   uiLanguage?: UiLanguageStore;
   /** The interface listens for events from now on. */
   interfaceReady?: () => void;
+  /** "Restart the app" (`AppRestart` in quit.ts). */
+  restart?: () => Promise<void>;
   /** The app's data folder (`<userData>`), for the Skills backend's own files. Without it (and without `skills`) the skills methods are not registered. */
   userDataDir?: string;
   /** The Skills backend; made from `userDataDir` when not given (tests inject one on temp folders). */
@@ -491,6 +493,8 @@ export function registerIpc(d: IpcDeps): AnswerResults {
     h('setUiLanguage', (setting: string) => (typeof setting === 'string' ? ui.set(setting) : null));
   }
   h('getSettings', (orgId: OrgId) => d.orgs.getSettings(orgId));
+  h('resetSettings', (orgId: OrgId) => d.orgs.resetSettings(orgId));
+  h('restartApp', () => void d.restart?.());
   h('setSettings', (orgId: OrgId, patch: SettingsPatch) => d.orgs.setSettings(orgId, patch && typeof patch === 'object' ? patch : {}));
   h('getTips', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.getTips(orgId) : null));
   h('dismissTip', (orgId: OrgId, tipId: string) => {

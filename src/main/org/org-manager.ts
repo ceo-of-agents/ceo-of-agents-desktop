@@ -60,7 +60,7 @@ import { MAX_SKILLS_YAML } from '../../shared/skills-yaml';
 import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
-import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, StartHistoryResult, SyncProblem, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
+import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, StartHistoryResult, SyncProblem, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId, SettingsReset } from '../../shared/types';
 import { countOnYou } from '../../shared/waiting';
 import { EMPTY_BACKFILL, localDayOf, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
@@ -1169,6 +1169,15 @@ export class OrgManager {
     // The mode of a running chat changes at its next message: show the note in every chat of the org now.
     if (patch.permissionMode !== undefined) this.rt.get(orgId)?.session?.emitThreadStates();
     return s;
+  }
+
+  resetSettings(orgId: OrgId): SettingsReset | null {
+    const hqPath = this.hqPathOf(orgId);
+    const done = this.d.settings.resetUnreadable(orgId);
+    if (!done) return null;
+    const settings = this.d.settings.get(orgId, hqPath);
+    this.d.emit({ type: 'settings', orgId, settings });
+    return { settings, backup: done.backup };
   }
 
   /** Restarts this org's chats once the reply in flight and the queue are done, so new settings take effect. */

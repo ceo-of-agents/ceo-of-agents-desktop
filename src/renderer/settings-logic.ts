@@ -111,6 +111,9 @@ export interface SectionProps {
   settings: Settings | null;
   /** The update of Claude Code itself (app-wide), read by About. */
   claudeUpdate?: ClaudeUpdateStatus | null;
+  /** Closes Settings and sends a request to this org's chief of staff. */
+  onAskFix?(message: string): void;
+  askFixPending?: boolean;
   /** A change was made that reaches the org's chats only after "Apply now". */
   pending: boolean;
   applying: boolean;

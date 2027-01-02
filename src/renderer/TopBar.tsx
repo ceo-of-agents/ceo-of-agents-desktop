@@ -19,7 +19,7 @@ import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
 import { ClaudeInstallControls, ManualClaude, useClaudeInstall } from './ClaudeFix';
 import { BlockedContext } from './blocked-context';
 import { stripMarkdown } from './markdown-safety';
-import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
+import { appUpdateView, broadRulesCounts, fixRulesMessage, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
 import { downloadAppAction } from './prereq-fix-view';
 import { usageView } from './usage-view';
 import { isMac } from './platform';
@@ -40,6 +40,7 @@ function useHealthProps(
   cosName: string,
   askFixPending: boolean,
   onAskFix: () => void,
+  onAskRules: (message: string) => void,
   open: boolean,
   setOpen: (open: boolean) => void,
   plugin: PluginStatus | null,
@@ -181,6 +182,20 @@ function useHealthProps(
   if (broad.project > 0) groups.push({ heading: t('health.rules.broad.project'), note: t('health.rules.broad.projectNote', { cosName }), rules: broadRules.project });
   if (ignored.local > 0) groups.push({ heading: t('health.rules.local'), note: t('health.rules.localNote', { cleanUp: t('health.rules.cleanUp') }), rules: dropped.local });
   if (ignored.project > 0) groups.push({ heading: t('health.rules.project'), note: t('health.rules.projectNote', { cosName }), rules: dropped.project });
+  if (broadRules.project.length > 0 && broad.project > 0) {
+    // The app never edits the committed file: the chief of staff is asked to.
+    actions.push({
+      id: 'ask-rules',
+      label: tn('health.rules.ask', broad.project, { cosName }),
+      loadingLabel: t('waiting.sent', { cosName }),
+      loading: askFixPending,
+      variant: 'quiet',
+      onClick: () => {
+        setOpen(false);
+        onAskRules(fixRulesMessage(broadRules.project));
+      },
+    });
+  }
   const rules: HealthPopoverProps['rules'] =
     ignored.total + broad.total === 0
       ? undefined
@@ -402,6 +417,8 @@ interface Props {
   onTogglePanel(): void;
   /** Send the chief of staff the request to fix a conflict between the hq and GitHub (and show that tab). */
   onAskFix(): void;
+  /** Sends the chief of staff the request to remove permission rules that are too broad. */
+  onAskRules(message: string): void;
   /** That request was sent and its chief of staff turn has not ended yet. */
   askFixPending: boolean;
   /** The Org chart is shown in place of the thread. */
@@ -426,9 +443,9 @@ export function LoadingTopBar({ name }: { name?: string }) {
 }
 
 /** The top bar: the design system's `TopBar` fed with the org's name, add-on, update, usage and health. */
-export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, askFixPending, chartOpen, onToggleChart, scheduled }: Props) {
+export function TopBar({ orgId, name, health, plugin, appUpdate, claudeUpdate = null, pluginAction, usage, cosName, onRetryPlugin, panelHidden, waitingCount, onTogglePanel, onAskFix, onAskRules, askFixPending, chartOpen, onToggleChart, scheduled }: Props) {
   const [healthOpen, setHealthOpen] = useState(false);
-  const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, healthOpen, setHealthOpen, plugin, pluginAction);
+  const healthProps = useHealthProps(orgId, health, cosName, askFixPending, onAskFix, onAskRules, healthOpen, setHealthOpen, plugin, pluginAction);
   const pluginProps = usePluginProps(orgId, plugin, pluginAction, cosName, onRetryPlugin);
   // One update at a time: the app's own comes first, it can change which Claude Code versions are supported.
   const ownUpdate = appUpdateProps(appUpdate);

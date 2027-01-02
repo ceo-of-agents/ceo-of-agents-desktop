@@ -11,6 +11,8 @@ import { attentionCount, buildItems, type OrgData } from '../../src/renderer/ski
 import type { SkillsData } from '../../src/renderer/skills/useSkillsData';
 import type { AssignedSkill, OrgSkills, RoleSkills, SkillView } from '../../src/shared/skills-api';
 import type { CoaApi } from '../../src/shared/types';
+import { fixSkillsFileMessage } from '../../src/renderer/logic';
+import { t } from '../../src/shared/strings';
 import { bySource, copyOf, fork, needsCheck, noCheck, orgData, orgSkills, roleSkills, SOURCES, view } from './skills-helpers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -449,6 +451,10 @@ describe('a closed org and a file problem', () => {
     await mount(data(acme([roleSkills('cos', 'Ada'), roleSkills('design-brand', 'Lena', [withOrigin('brand-review')])], { fileProblem: 'invalidYaml' })));
     expect(text()).toContain('company/skills.yaml is not valid YAML.');
     expect((button('Disconnect brand-review') as HTMLButtonElement).disabled).toBe(true);
+    const ask = button(t('settings.askFix', { cosName: 'Ada' }));
+    expect(ask.matches(':disabled')).toBe(false);
+    await click(ask);
+    expect(coa.send).toHaveBeenCalledWith('ACME', 'cos', fixSkillsFileMessage(t('skills.fileProblem.invalidYaml')));
   });
 });
 

@@ -844,17 +844,25 @@ export function App() {
   };
 
   // "Ask {cosName} to fix it": one request at a time per org, sent to the chief of staff tab (the health popover and the org chart share it).
-  const sendAskFix = (message: string) => {
-    if (!orgId || !orgSummary || !claimAskFix(askFixClaimed.current, orgId, !!askFix[orgId])) return;
-    select(orgId, 'cos');
-    setAskFix((a) => ({ ...a, [orgId]: { sentAt: Date.now(), sawTurn: false } }));
+  const sendAskFix = (message: string, id: OrgId | null = orgId ?? null) => {
+    const summary = state.orgs.find((o) => o.id === id);
+    if (!id || !summary || !claimAskFix(askFixClaimed.current, id, !!askFix[id])) return;
+    select(id, 'cos');
+    setAskFix((a) => ({ ...a, [id]: { sentAt: Date.now(), sawTurn: false } }));
     api()
-      .send(orgId, 'cos', message)
+      .send(id, 'cos', message)
       .catch((e: unknown) => {
-        askFixClaimed.current.delete(orgId);
-        setAskFix((a) => ({ ...a, [orgId]: null }));
-        dispatch({ type: 'notice', orgId, text: t('notice.askFixFailed', { org: orgSummary.name, cosName, reason: e instanceof Error ? e.message : String(e) }) });
+        askFixClaimed.current.delete(id);
+        setAskFix((a) => ({ ...a, [id]: null }));
+        const name = stripMarkdown(state.orgData[id]?.view?.org.cosName ?? summary.cosName) || t('cos.role');
+        dispatch({ type: 'notice', orgId: id, text: t('notice.askFixFailed', { org: summary.name, cosName: name, reason: e instanceof Error ? e.message : String(e) }) });
       });
+  };
+  // The same from Settings, which can show another org: Settings closes and that org's chat shows.
+  const askFixFromSettings = (id: OrgId, message: string) => {
+    setSettingsOpen(false);
+    if (id !== orgId) void loadOrg(id);
+    sendAskFix(message, id);
   };
 
   // The CEO node: open the side panel if it is hidden, then "Waiting on you" is expanded and scrolled to.
@@ -993,6 +1001,10 @@ export function App() {
       void addOrg();
       return;
     }
+    if (n.action?.kind === 'restart') {
+      void api().restartApp();
+      return;
+    }
     if (!n.orgId || n.action?.kind !== 'focus-cos') return;
     select(n.orgId, 'cos');
     if (n.orgId !== orgId) void loadOrg(n.orgId);
@@ -1045,6 +1057,7 @@ export function App() {
           waitingCount={waitingCount}
           onTogglePanel={togglePanel}
           askFixPending={!!askFix[orgId]}
+          onAskRules={sendAskFix}
           onAskFix={() => {
             const kind = data?.health?.conflict;
             const problem = data?.health?.syncProblem;
@@ -1305,6 +1318,7 @@ export function App() {
           onToast={({ text, action }) => dispatch(action ? { type: 'notice-run', text, label: action.label, run: action.run, durationMs: TOAST_MS } : { type: 'notice', orgId, text })}
           onSetSettings={(patch) => changeSettings(orgId, patch)}
           onOpenSettings={() => openSettings(orgId)}
+          onOpenConnectors={() => openSettings(orgId, 'connectors')}
           onOpenScheduled={!tab && scheduledOn ? () => openScheduled(orgId, {}) : undefined}
           avatars={chatAvatars}
           timelineSlot={timelineSlot}
@@ -1411,6 +1425,8 @@ export function App() {
           onSessionChange={() => dispatch({ type: 'settings-pending', orgId: settingsFor, pending: true })}
           onError={(text) => dispatch({ type: 'notice', orgId: settingsFor, text })}
           onClose={() => setSettingsOpen(false)}
+          askFixPending={!!askFix[settingsFor]}
+          onAskFix={(message) => askFixFromSettings(settingsFor, message)}
         />
       )}
       <SkillsView

@@ -204,9 +204,10 @@ export function InboxBanner({ notes, cosName, disabled, busy, onAsk }: { notes: 
 
 type ErrorAction = ReturnType<typeof errorAction>;
 
-function ErrorLine({ text, detail, action, persona, onRetry, onStart, onAskNote, onContinue }: { text: string; /** The raw technical text, behind "Show details". */ detail?: string; action: ErrorAction; persona: string; onRetry(): void; onStart(): void; onAskNote(): void; onContinue?(): void }) {
+function ErrorLine({ text, detail, action, persona, onRetry, onStart, onAskNote, onContinue, fix }: { /** A way to the place that solves it, instead of the usual button. */ fix?: { label: string; run?(): void }; text: string; /** The raw technical text, behind "Show details". */ detail?: string; action: ErrorAction; persona: string; onRetry(): void; onStart(): void; onAskNote(): void; onContinue?(): void }) {
   const button =
-    action === 'retry' ? { label: t('activity.retry'), run: onRetry }
+    fix?.run ? fix
+    : action === 'retry' ? { label: t('activity.retry'), run: onRetry }
     : action === 'askNote' ? { label: t('dept.askNote', { persona }), run: onAskNote }
     : action === 'continue' ? { label: t('thread.contextFull.continue'), run: onContinue }
     : action ? { label: t('error.startAgain'), run: onStart }
@@ -269,6 +270,7 @@ interface EntryProps {
   modelLive?: { claudeUpdate: ClaudeUpdateStatus | null; canRetry: boolean };
   /** "Continue here" under a "context full" error. */
   onContinue?(): void;
+  onOpenConnectors?(): void;
   /** See `Props.onOpenScheduled`. */
   onOpenScheduled?(): void;
   avatars?: ChatAvatars;
@@ -406,7 +408,7 @@ function HandoffRow({ entry, dep }: { entry: ThreadEntry; dep: NonNullable<ChatA
   return <HandoffCard department={dep?.name ?? ''} avatar={avatar} {...avatarAction} title={stripMarkdown(entry.text)} note={entry.earlierNote ? t('cos.handoff.earlierNote') : undefined} />;
 }
 
-export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, onOpenScheduled, avatars, topics, onReply, replyBlocked, quoteSource, quoteText, modelLive }: EntryProps) {
+export function Entry({ entry, orgId, speaker, first, fresh, activity, action, quotes, onGo, tick, canWithdraw, onWithdraw, onRetry, onStart, onAskNote, onContinue, onOpenScheduled, onOpenConnectors, avatars, topics, onReply, replyBlocked, quoteSource, quoteText, modelLive }: EntryProps) {
   const youAvatar = useChatAvatar(avatars?.you, 'person');
   const selfAvatar = useChatAvatar(avatars?.self, 'cos');
   const youAction = useAvatarAction(avatars?.you);
@@ -501,7 +503,7 @@ export function Entry({ entry, orgId, speaker, first, fresh, activity, action, q
             <SignInAgain />
           </>
         );
-      return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} />;
+      return <ErrorLine text={entry.text} detail={entry.detail} action={action} persona={speaker} onRetry={onRetry} onStart={onStart} onAskNote={onAskNote} onContinue={onContinue} fix={entry.openConnectors && onOpenConnectors ? { label: t('thread.openConnectors', { section: t('settings.section.connectors') }), run: onOpenConnectors } : undefined} />;
     case 'handoff':
       return <HandoffRow entry={entry} dep={entry.departmentId ? avatars?.departments?.find((d) => d.id === entry.departmentId) : undefined} />;
     case 'permission':
@@ -588,6 +590,8 @@ interface MessageListProps {
   onContinue(entryId: string): void;
   /** See `Props.onOpenScheduled`. */
   onOpenScheduled?(): void;
+  /** Opens Settings on Connectors, from a connector that could not start. */
+  onOpenConnectors?(): void;
   /** The ticks of the messages sent in this run, by entry id. */
   ticks: Record<string, MessageState> | undefined;
   /** "Stop and replace" is offered (the thread says so); the click asks first. */
@@ -650,6 +654,7 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         modelLive={r.entry.id === p.lastId ? { claudeUpdate: p.claudeUpdate, canRetry: p.retryOffered && !r.entry.ownTurn } : undefined}
         onContinue={() => p.onContinue(r.entry.id)}
         onOpenScheduled={p.onOpenScheduled}
+        onOpenConnectors={p.onOpenConnectors}
         avatars={p.avatars}
         topics={topics}
       />
@@ -806,6 +811,7 @@ interface Props {
   onOpenSettings(): void;
   /** Opens this org's Scheduled section, from the line that says results were recorded (chief of staff chat, section on). */
   onOpenScheduled?(): void;
+  onOpenConnectors?(): void;
   /** Shows a toast (a picture saved, or not). */
   onToast?(toast: PictureToast): void;
   /** Writes an org setting (the footer's mode menu); App handles a failure with a toast and resolves to false. */
@@ -1449,6 +1455,9 @@ export function ThreadView(p: Props) {
   const openScheduled = useRef(p.onOpenScheduled);
   openScheduled.current = p.onOpenScheduled;
   const onOpenScheduled = useCallback(() => openScheduled.current?.(), []);
+  const openConnectors = useRef(p.onOpenConnectors);
+  openConnectors.current = p.onOpenConnectors;
+  const onOpenConnectors = useCallback(() => openConnectors.current?.(), []);
   const isFresh = useCallback((id: string) => baseline.current !== null && !baseline.current.has(id), []);
   // ----- the pictures of answers (#272) -----
   const [viewing, setViewing] = useState<PictureViewing | null>(null);
@@ -1716,6 +1725,7 @@ export function ThreadView(p: Props) {
               onStart={onStart}
               onAskNote={onAskNote}
               onOpenScheduled={p.onOpenScheduled && onOpenScheduled}
+              onOpenConnectors={p.onOpenConnectors && onOpenConnectors}
               scrollEl={bodyEl}
               avatars={p.avatars}
             />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Banner, Button, Checkbox, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
+import { Banner, Button, Checkbox, ConfirmBar, LoadingView, SettingsApplyBar, SettingsGroup, SettingsPanel, SettingsRow, Select } from '@ceo-of-agents/design-system';
 import type { EffortLevel, OrgId, OrgSummary, SettingsPatch } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
@@ -50,6 +50,9 @@ interface Props {
   onSessionChange(): void;
   onError(text: string): void;
   onClose(): void;
+  /** Closes Settings and sends a request to the chief of staff of the org shown. */
+  onAskFix(message: string): void;
+  askFixPending: boolean;
 }
 
 /**
@@ -65,7 +68,7 @@ export function SettingsView({ open, ...rest }: Props) {
   );
 }
 
-function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, settings, claudeUpdate, pending, applying, onOrg, onChange, onApply, onSessionChange, onError, onClose }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
+function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, settings, claudeUpdate, pending, applying, onOrg, onChange, onApply, onSessionChange, onError, onClose, onAskFix, askFixPending }: Omit<Props, 'open'> & { state: 'open' | 'closed' }) {
   const ref = useRef<HTMLDivElement>(null);
   const open = state === 'open';
   const [section, setSection] = useState(initialSection && SECTION_IDS.includes(initialSection) ? initialSection : SECTION_IDS[0]);
@@ -98,7 +101,7 @@ function SettingsBody({ state, initialSection, orgs, orgId, activeOrgId, setting
         tab={current.id}
         onTabChange={setSection}
       >
-        <Panel key={orgId} orgId={orgId} iconStamp={org?.iconStamp ?? null} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} settings={settings} claudeUpdate={claudeUpdate} pending={pending} applying={applying} onChange={onChange} onApply={onApply} onSessionChange={onSessionChange} onError={onError} />
+        <Panel key={orgId} orgId={orgId} iconStamp={org?.iconStamp ?? null} orgName={orgName} activeOrgId={activeOrgId} cosName={cosName} settings={settings} claudeUpdate={claudeUpdate} pending={pending} applying={applying} onChange={onChange} onApply={onApply} onSessionChange={onSessionChange} onError={onError} onAskFix={onAskFix} askFixPending={askFixPending} />
       </SettingsPanel>
     </div>
   );
@@ -176,6 +179,24 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
   const sourceAndWhen = (source: string, when: string) => `${source}. ${when}`;
   // The four rows below the model live in the app's own file: while it cannot be read, a change there is not saved.
   const unreadable = settings?.unreadableSettingsFile ?? null;
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  /** What a reset did: where the copy is kept, or that nothing changed. */
+  const [reset, setReset] = useState<{ backup: string | null } | null>(null);
+  const runReset = () => {
+    setConfirmReset(false);
+    setResetting(true);
+    setReset(null);
+    api()
+      .resetSettings(orgId)
+      .then((r) => {
+        // The new state arrives with the `settings` event.
+        if (!r) setReset({ backup: null });
+        else if (r.backup) setReset({ backup: r.backup });
+      })
+      .catch(() => setReset({ backup: null }))
+      .finally(() => setResetting(false));
+  };
   return (
     <>
       {settings && <SettingsApplyBar note={t('settings.appliesNote', { org: orgName })} pendingNote={t('settings.applyNote')} applyLabel={t('settings.apply')} applyingLabel={t('settings.applying')} pending={pending} applying={applying} onApply={onApply} />}
@@ -197,12 +218,15 @@ function SettingsGeneral({ orgId, orgName, iconStamp, cosName, settings, pending
             </SettingsRow>
             <SettingsModelRow orgId={orgId} settings={settings} onChange={onChange} />
             {unreadable && (
-              <Banner heading={t('settings.file.unreadable.heading')}>
+              <Banner heading={t('settings.file.unreadable.heading')} {...(confirmReset ? {} : { actionLabel: t('settings.file.reset'), onAction: () => setConfirmReset(true), actionBusy: resetting })}>
                 <span className="setting-line">{t('settings.file.unreadable.effect')}</span>
                 <span className="setting-line">{unreadable}</span>
-                <span className="setting-line">{t('settings.file.unreadable.fix', { settings: t('sidebar.settings') })}</span>
+                <span className="setting-line">{t('settings.file.unreadable.fix', { settings: t('sidebar.settings'), reset: t('settings.file.reset') })}</span>
               </Banner>
             )}
+            {unreadable && confirmReset && <ConfirmBar question={t('settings.file.reset.confirm')} confirmLabel={t('settings.file.reset')} cancelLabel={t('settings.file.reset.cancel')} confirmVariant="quiet" onConfirm={runReset} onCancel={() => setConfirmReset(false)} />}
+            {reset?.backup && !unreadable && <Banner tone="neutral" role="status">{t('settings.file.reset.done', { path: reset.backup })}</Banner>}
+            {reset && !reset.backup && unreadable && <Banner tone="danger" role="alert">{t('settings.file.reset.failed')}</Banner>}
             <SettingsRow label={t('settings.newSessionAfter')} note={sourceAndWhen(t('settings.source.autoPush'), t('settings.when.now'))}>
               {(control) => (
                 <Select {...control} width="setting" disabled={!!unreadable} value={settings.newSessionAfterMinutes} onChange={(e) => onChange({ newSessionAfterMinutes: Number(e.target.value) })}>

@@ -9,6 +9,7 @@ import { BlockedContext, type Blocked } from '../../src/renderer/blocked-context
 import { ScheduledAddDialog } from '../../src/renderer/ScheduledAddDialog';
 import { ScheduledView } from '../../src/renderer/ScheduledView';
 import { SignInNotice } from '../../src/renderer/SignInNotice';
+import { fixOrgYamlMessage } from '../../src/renderer/logic';
 import { SkillsView } from '../../src/renderer/skills/SkillsView';
 import { buildItems } from '../../src/renderer/skills/skills-logic';
 import type { SkillsData } from '../../src/renderer/skills/useSkillsData';
@@ -163,6 +164,40 @@ describe('the chat, while sending is paused', () => {
   it('a refused turn with a message after it offers no "Sign in"', async () => {
     await app(good, [refused, { id: 'e2', kind: 'user', author: 'You', text: 'again', time: new Date().toISOString() }]);
     expect(row()).toBeNull();
+  });
+
+  const failed = { id: 'c1', kind: 'error', author: '', text: t('thread.connectorFailed', { name: 'drive' }), time: new Date().toISOString(), openConnectors: true };
+  const openLabel = () => t('thread.openConnectors', { section: t('settings.section.connectors') });
+
+  it('a connector that could not start: its button opens Settings on Connectors, where an org file can be sent to be fixed', async () => {
+    Object.assign(known, {
+      getSettings: async () => null,
+      getConnectors: async () => ({ departments: [], forbidden: [], forbiddenLocal: [], forbiddenProblems: [], forbiddenWarnings: [], available: [], notGrantable: [], local: [], error: 'bad line 3', session: { started: false, loaded: [], keptOut: [], claudeAiOff: false, claudeAiTurnedOff: [], forbiddenRules: [], mcpLocked: false } }),
+    });
+    await app(good, [failed]);
+    await click(button(openLabel()));
+    expect(text()).toContain(t('settings.connectors.readError', { reason: 'bad line 3' }));
+    await click(button(t('settings.askFix', { cosName: 'Ada' })));
+    expect(calls.send).toHaveBeenCalledWith('o1', 'cos', fixOrgYamlMessage('bad line 3'));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 200))));
+    expect(document.querySelector('.settings-view')).toBeNull();
+  });
+
+  it('an entry saved before the field has no such button', async () => {
+    const { openConnectors: _, ...old } = failed;
+    await app(good, [old]);
+    expect(text()).toContain(old.text);
+    expect(button(openLabel())).toBeUndefined();
+  });
+
+  it('the notice of an unexpected error has "Restart the app", and it restarts', async () => {
+    const restartApp = vi.fn(async () => undefined);
+    Object.assign(known, { restartApp });
+    await app(good);
+    await event({ type: 'notice', orgId: null, text: t('unexpected.notice'), restart: true });
+    expect(restartApp).not.toHaveBeenCalled();
+    await click(button(t('unexpected.restart')));
+    expect(restartApp).toHaveBeenCalledTimes(1);
   });
 
   it('a Python problem alone pauses nothing and shows no notice', async () => {
