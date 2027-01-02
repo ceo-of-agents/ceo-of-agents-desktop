@@ -63,10 +63,11 @@ describe('failure mapping', () => {
   ])('classifies %s as SSH', (stderr) => {
     expect(isSshFailure(stderr)).toBe(true);
     const v = describeFailure({ step: 'marketplace', command: 'claude plugin marketplace update x', stderr });
-    expect(v.error).toMatch(/sign-in based connection/);
-    expect(v.error).not.toMatch(/SSH/);
-    expect(v.error).toMatch(/insteadOf/);
-    expect(v.detail).toBe(stderr);
+    expect(v.error).toMatch(/setting on this computer/);
+    expect(v.error).not.toMatch(/SSH|insteadOf|claude plugin/);
+    // The command is there only with the details.
+    expect(v.detail).toContain('claude plugin marketplace update x');
+    expect(v.detail).toContain(stderr);
   });
   it('does not call a plain failure SSH', () => {
     expect(isSshFailure('Error: plugin not found in marketplace')).toBe(false);
@@ -82,12 +83,15 @@ describe('failure mapping', () => {
   it('an SSH failure whose text also looks like a confirm prompt is classified as SSH', () => {
     const stderr = "Cloning into '/x'...\ngit@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\nPlease make sure you have the correct access rights. Confirm and accept the host key, or pass -y";
     const v = describeFailure({ step: 'marketplace', command: 'claude plugin marketplace update x', stderr, confirm: true });
-    expect(v.error).toMatch(/sign-in based connection/);
-    expect(v.error).not.toMatch(/needs a yes/);
+    expect(v.error).toMatch(/setting on this computer/);
+    expect(v.error).not.toMatch(/approve/);
   });
   it('list step, and confirmation', () => {
     expect(describeFailure({ step: 'list', command: 'c', stderr: '' }).error).toContain('installed plugins');
-    expect(describeFailure({ step: 'update', scope: 'user', command: 'c', stderr: 'pass -y', confirm: true }).error).toMatch(/needs a yes/);
+    const confirm = describeFailure({ step: 'update', scope: 'user', command: 'claude plugin update p', stderr: 'pass -y', confirm: true });
+    expect(confirm.error).toMatch(/approve/);
+    expect(confirm.error).not.toMatch(/Terminal|claude plugin/);
+    expect(confirm.detail).toContain('claude plugin update p');
   });
   it('keeps a short tail of long stderr', () => {
     const long = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');

@@ -15,7 +15,7 @@ export type ClaudeRunResult = { ok: true } | (Extract<ClaudeUpdateResult, { ok: 
 
 export async function updateClaude(claude: Pick<ClaudeStatus, 'found' | 'path' | 'realPath'> | null | undefined, runner: Runner = run, timeoutMs = CLAUDE_UPDATE_TIMEOUT_MS): Promise<ClaudeRunResult> {
   if (!claude?.found || !claude.path) return { ok: false, error: t('claude.missing', checkAgainVars()) };
-  if (!updateCommandFor(claude.path, claude.realPath).native) return { ok: false, error: t('claude.update.notNative') };
+  if (!updateCommandFor(claude.path, claude.realPath).native) return { ok: false, error: t('claude.update.notNative', { install: t('req.claude.installLatest') }) };
   const r = await runner(claude.path, ['update'], { timeoutMs, input: '' });
   if (r.code === 0 && !r.error) return { ok: true };
   const detail = [r.error === 'timeout' ? '' : r.error ?? '', r.stderr.trim(), r.stdout.trim()].filter(Boolean).join('\n').slice(0, DETAIL_MAX);

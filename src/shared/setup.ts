@@ -193,6 +193,8 @@ export interface SetupState {
   answersFile: string;
   /** The last turn failed: its message. */
   error: string | null;
+  /** The last turn stopped because Claude Code is too old for the model. */
+  needsClaudeUpdate?: true;
   /** The raw text behind `error`, set only when the setup stopped on a full context: no "Try again" then. */
   errorDetail?: string;
 }

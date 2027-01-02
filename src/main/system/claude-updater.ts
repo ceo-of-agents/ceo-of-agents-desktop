@@ -119,12 +119,14 @@ export class ClaudeUpdater {
     const c = this.d.claude();
     if (installKey(c) === this.seen) return;
     let latest = this.state.latest;
-    // Another kind of install has another newest version: the next check reads it.
-    if (this.checkedAt && sourceOf(this.commandFor(c), this.channel()) !== this.source) {
+    // Another kind of install has another newest version: it is read again now.
+    const moved = !!this.checkedAt && sourceOf(this.commandFor(c), this.channel()) !== this.source;
+    if (moved) {
       this.checkedAt = 0;
       latest = null;
     }
     this.set(this.decided(latest));
+    if (moved && this.timer) void this.check();
   }
 
   /** Cached for 6 h (a failed check for 10 min) unless `force`, which also reads the installed version again. Never throws. */
@@ -198,7 +200,7 @@ export class ClaudeUpdater {
   private async runUpdate(): Promise<ClaudeUpdateResult> {
     const first = this.d.claude();
     if (!first?.found || !first.path) return { ok: false, error: t('claude.missing', checkAgainVars()) };
-    if (!this.commandFor(first).native) return { ok: false, error: t('claude.update.notNative') };
+    if (!this.commandFor(first).native) return { ok: false, error: t('claude.update.notNative', { install: t('req.claude.installLatest') }) };
     this.generation++;
     this.set({ state: 'updating', checking: false, error: null, detail: undefined });
     // Everything is read again right before running: it may have been updated in a terminal, or the limits changed.

@@ -44,8 +44,8 @@ function computeColor(i: HealthInput): HealthStatus {
   const make = (color: HealthStatus['color'], sentence: string, extra: Partial<HealthStatus> = {}): HealthStatus => ({ color, sentence, ...base, ...extra });
 
   if (!i.isRepo) return make('red', t('health.red.notRepo'), { noHistory: true });
-  if (i.plugin === 'missing') return make('red', t('health.red.pluginMissing'));
-  if (i.plugin === 'old') return make('red', t('health.red.pluginOld', { minimum: i.pluginMinimum }));
+  if (i.plugin === 'missing') return make('red', t('health.red.pluginMissing'), { cause: 'pluginMissing' });
+  if (i.plugin === 'old') return make('red', t('health.red.pluginOld', { minimum: i.pluginMinimum }), { cause: 'pluginOld' });
   // Both need hands: a retry cannot fix them. A real conflict (same files) is told apart from a plain divergence.
   if (i.conflict) return make('red', t('health.red.conflict'), { conflict: 'files' });
   if (i.ahead > 0 && i.behind > 0) return make('red', t('health.red.diverged'), { conflict: 'diverged' });

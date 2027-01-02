@@ -80,6 +80,7 @@ interface Run {
   error: string | null;
   /** Claude Code's own text when the setup stopped on a full context. */
   errorDetail?: string;
+  needsClaudeUpdate?: boolean;
   lastEmitted: string;
 }
 
@@ -471,6 +472,7 @@ export class SetupManager {
       if (this.current !== run) return;
       const lastLine = (txt: string) => txt.trim().split('\n').filter(Boolean).pop() ?? '';
       run.errorDetail = r.contextFull;
+      run.needsClaudeUpdate = r.isError && !!r.needsUpdate;
       run.error = !r.isError ? null : r.contextFull ? t('setup.contextFull') : r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : r.needsUpdate ? (r.needsUpdate.required ? t('setup.needsUpdate.version', { required: r.needsUpdate.required }) : t('setup.needsUpdate')) : lastLine(r.resultText) || t('thread.processExited');
       void this.refresh(run);
     });
@@ -514,7 +516,7 @@ export class SetupManager {
   }
 
   private stateOf(run: Run): SetupState {
-    return { runId: run.runId, busy: run.thread.busy, exited: run.exited, hqReady: isHq(run.folder), facts: run.facts, answersFile: run.answersFile, error: run.error, ...(run.error && run.errorDetail ? { errorDetail: run.errorDetail } : {}) };
+    return { runId: run.runId, busy: run.thread.busy, exited: run.exited, hqReady: isHq(run.folder), facts: run.facts, answersFile: run.answersFile, error: run.error, ...(run.error && run.needsClaudeUpdate ? { needsClaudeUpdate: true as const } : {}), ...(run.error && run.errorDetail ? { errorDetail: run.errorDetail } : {}) };
   }
 
   private get(runId: string): Run | null {

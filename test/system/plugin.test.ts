@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { githubHttpsEnv } from '../../src/main/system/plugin-scopes';
+import { run } from '../../src/main/system/exec';
 import { bundledPluginStatus, PLUGIN_LIST_FAIL_TTL_MS, PLUGIN_LIST_TTL_MS, PluginListCache, clearLatestCache, devPluginStatus, fetchLatestRelease, installPlugin, isOfflineFailure, pluginStatus, updatePlugin } from '../../src/main/system/plugin';
 import { pluginErrorVars } from '../../src/shared/button-labels';
 import { t } from '../../src/shared/strings';
@@ -247,10 +249,12 @@ describe('installPlugin / updatePlugin', () => {
     const m = updateRunner([], { match: 'marketplace update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.' });
     const r = await updatePlugin('/c', dir, m.runner, '0.23.0');
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/sign-in based connection/);
-    expect(r.error).toContain('claude plugin marketplace update ceo-of-agents');
+    expect(r.error).toMatch(/setting on this computer/);
+    expect(r.error).not.toContain('claude plugin');
+    expect(r.detail).toContain('claude plugin marketplace update ceo-of-agents');
     expect(r.detail).toContain('Permission denied (publickey)');
-    expect(m.calls).toHaveLength(1);
+    // The same step, tried again over HTTPS; nothing after it runs.
+    expect(m.calls.map((c) => c.args.join(' '))).toEqual(['plugin marketplace update ceo-of-agents', 'plugin marketplace update ceo-of-agents']);
   });
   it('latest unknown and nothing behind: not a success that did nothing', async () => {
     const m = updateRunner([entry('project', '0.23.0', dir)]);
@@ -262,7 +266,7 @@ describe('installPlugin / updatePlugin', () => {
   it('a real SSH failure on update is not labelled a confirm prompt', async () => {
     const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository. pass -y to accept' });
     const r = await updatePlugin('/c', dir, runner, '0.23.0');
-    expect(r.error).toMatch(/sign-in based connection/);
+    expect(r.error).toMatch(/setting on this computer/);
   });
   it('a failing list stops with the list step', async () => {
     const m = mockRunner((l) => (l.includes('plugin list') ? fail('nope') : ok()));
@@ -270,11 +274,53 @@ describe('installPlugin / updatePlugin', () => {
     expect(r.error).toContain('installed plugins');
     expect(r.detail).toBe('nope');
   });
-  it('update asking for confirmation says to use Terminal', async () => {
+  it('update asking for confirmation keeps the command to the details', async () => {
     const { runner } = updateRunner([entry('project', '0.20.0', dir)], { match: 'plugin update', stderr: 'Confirmation required: pass -y when not interactive' });
     const r = await updatePlugin('/c', dir, runner, '0.23.0');
     expect(r.ok).toBe(false);
-    expect(r.error).toMatch(/Terminal|command window/);
+    expect(r.error).toMatch(/approve/);
+    expect(r.error).not.toContain('claude plugin');
+    expect(r.detail).toContain('claude plugin update ceo-of-agents@ceo-of-agents --scope project');
+  });
+
+  describe('a download stopped by an SSH setting', () => {
+    const ssh = 'git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.';
+    const httpsRule = (env: NodeJS.ProcessEnv | undefined) => Object.entries(env ?? {}).some(([k, v]) => k.startsWith('GIT_CONFIG_VALUE_') && v === 'git@github.com:');
+
+    it.each(['marketplace update', 'plugin update'])('%s is tried once more over HTTPS, and the update goes through', async (step) => {
+      const tries: boolean[] = [];
+      const base = updateRunner([entry('project', '0.20.0', dir)]);
+      const runner: Runner = async (cmd, args, opts) => {
+        if (!`${cmd} ${args.join(' ')}`.includes(step)) return base.runner(cmd, args, opts);
+        tries.push(httpsRule(opts?.env));
+        return httpsRule(opts?.env) ? base.runner(cmd, args, opts) : { code: 1, stdout: '', stderr: ssh, error: null };
+      };
+      expect(await updatePlugin('/c', dir, runner, '0.23.0')).toEqual({ ok: true, error: null });
+      expect(tries).toEqual([false, true]);
+    });
+
+    it('is not tried again for another failure', async () => {
+      const m = updateRunner([], { match: 'marketplace update', stderr: 'boom' });
+      await updatePlugin('/c', dir, m.runner, '0.23.0');
+      expect(m.calls.filter((c) => c.args.includes('marketplace'))).toHaveLength(1);
+    });
+
+    it('the rules reach git and beat a setting that sends GitHub over SSH, without touching that setting', async () => {
+      const config = path.join(dir, 'gitconfig');
+      const person = '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n';
+      fs.writeFileSync(config, person);
+      const base = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'Kept' };
+      // `--get-url` only rewrites the address: no connection is made.
+      const resolve = async (url: string, env: NodeJS.ProcessEnv) => (await run('git', ['ls-remote', '--get-url', url], { cwd: dir, env })).stdout.trim();
+      const https = 'https://github.com/ceo-of-agents/ceo-of-agents.git';
+      expect(await resolve(https, base)).toBe('git@github.com:ceo-of-agents/ceo-of-agents.git');
+      const env = githubHttpsEnv(base, 'ceo-of-agents/ceo-of-agents');
+      expect(await resolve(https, env)).toBe(https);
+      expect(await resolve('git@github.com:ceo-of-agents/ceo-of-agents.git', env)).toBe(https);
+      expect(await resolve('ssh://git@github.com/ceo-of-agents/ceo-of-agents.git', env)).toBe(https);
+      expect((await run('git', ['config', 'user.name'], { cwd: dir, env })).stdout.trim()).toBe('Kept');
+      expect(fs.readFileSync(config, 'utf8')).toBe(person);
+    });
   });
 });
 

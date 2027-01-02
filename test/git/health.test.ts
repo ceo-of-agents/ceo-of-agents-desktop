@@ -22,6 +22,11 @@ const base: HealthInput = {
 };
 
 describe('computeHealth', () => {
+  it('names the add-on as the cause, so the popover can offer its button', () => {
+    expect(computeHealth({ ...base, plugin: 'missing' }).cause).toBe('pluginMissing');
+    expect(computeHealth({ ...base, plugin: 'old' }).cause).toBe('pluginOld');
+    expect(computeHealth(base).cause).toBeUndefined();
+  });
   const cases: Array<[string, Partial<HealthInput>, string]> = [
     ['not a repo', { isRepo: false }, 'red'],
     ['plugin missing', { plugin: 'missing' }, 'red'],

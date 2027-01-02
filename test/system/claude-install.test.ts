@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usualBinDirs, windowsClaudeDirs } from '../../src/main/system/exec';
+import { locateClaude } from '../../src/main/system/locate';
 import { MAC_REQUIREMENT, POWERSHELL_VERIFY } from '../../src/main/system/claude-install';
 import { readUpdatePolicy, type ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
 import { PrereqFixer, type PrereqFixDeps } from '../../src/main/system/prereq-fix';
@@ -429,6 +431,47 @@ describe('installing Claude Code', () => {
       expect(w.state()).toMatchObject({ phase: 'failed', error: t(key, { latest: VERSION }) });
       neverRun(w);
     }
+  });
+
+  const brew: PrereqStatus['claude'] = { found: true, path: '/opt/homebrew/bin/claude', version: '2.1.390', supported: true, range: '' };
+
+  it('installs beside a working copy the app cannot update, and that install is then the one found', async () => {
+    const w = world({ installed: brew });
+    await w.fixer.start('claude');
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.processes.spawned[0].args).toEqual(['install', VERSION]);
+  });
+
+  it('leaves a working native copy alone', async () => {
+    const w = world({ installed: found('2.1.390', true) });
+    await w.fixer.start('claude');
+    expect(w.state().phase).toBe('idle');
+    neverRun(w);
+  });
+
+  it('never replaces a working copy with an older one', async () => {
+    const w = world({ installed: { ...brew, version: '2.1.999' } });
+    await w.fixer.start('claude');
+    expect(w.state()).toMatchObject({ phase: 'failed', error: t('prereqFix.claude.notNewer', { version: '2.1.999' }) });
+    neverRun(w);
+  });
+
+  it('is not done while the app still finds the other copy', async () => {
+    const w = world({ installed: brew, nothing: true });
+    await w.fixer.start('claude');
+    expect(w.state()).toMatchObject({ phase: 'failed', next: 'retry' });
+  });
+
+  it.each([
+    ['darwin', '/h/.local/bin/claude', ['/h/.local/bin', '/opt/homebrew/bin']],
+    ['win32', 'C:\\h\\.local\\bin\\claude.exe', ['C:\\h\\.local\\bin', 'C:\\h\\WinGet\\Links']],
+  ] as const)('%s: the installed copy is found before the one that stays', async (platform, native, dirs) => {
+    expect(await locateClaude({ platform, devBin: null, dirs: [...dirs], isExecutable: () => true })).toBe(native);
+  });
+
+  it('the usual folders start with the one the installer writes to', () => {
+    expect(usualBinDirs('/h', 'darwin')[0]).toBe('/h/.local/bin');
+    expect(windowsClaudeDirs({ USERPROFILE: 'C:\\h' })[0]).toBe('C:\\h\\.local\\bin');
   });
 
   it('asks no more than about five progress events a second', async () => {
