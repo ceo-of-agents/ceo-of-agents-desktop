@@ -453,7 +453,11 @@ describe('a closed org and a file problem', () => {
     expect((button('Disconnect brand-review') as HTMLButtonElement).disabled).toBe(true);
     const ask = button(t('settings.askFix', { cosName: 'Ada' }));
     expect(ask.matches(':disabled')).toBe(false);
-    await click(ask);
+    await act(async () => {
+      ask.click();
+      ask.click();
+    });
+    expect(coa.send).toHaveBeenCalledTimes(1);
     expect(coa.send).toHaveBeenCalledWith('ACME', 'cos', fixSkillsFileMessage(t('skills.fileProblem.invalidYaml')));
   });
 });

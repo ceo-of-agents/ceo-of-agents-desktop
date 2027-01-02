@@ -986,12 +986,20 @@ export function App() {
   };
   const notices = useRef(state.notices);
   notices.current = state.notices;
+  // Notices whose "Restart the app" was pressed: they stay, as the quit can still be cancelled or wait.
+  const restartPressed = useRef(new Set<number>());
   const onDone = useCallback((id: number) => {
+    if (restartPressed.current.has(id)) return;
     notices.current.find((n) => n.id === id)?.onExpire?.();
     dispatch({ type: 'notice-dismiss', id });
   }, []);
   // A toast's button: the org's chief of staff thread (switching org first when the toast is about another one).
   const onToastAction = (n: Notice) => {
+    if (n.action?.kind === 'restart') {
+      restartPressed.current.add(n.id);
+      void api().restartApp();
+      return;
+    }
     dispatch({ type: 'notice-dismiss', id: n.id });
     if (n.action?.kind === 'run') {
       n.action.run();
@@ -999,10 +1007,6 @@ export function App() {
     }
     if (n.action?.kind === 'choose-folder') {
       void addOrg();
-      return;
-    }
-    if (n.action?.kind === 'restart') {
-      void api().restartApp();
       return;
     }
     if (!n.orgId || n.action?.kind !== 'focus-cos') return;

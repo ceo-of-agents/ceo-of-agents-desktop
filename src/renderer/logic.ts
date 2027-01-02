@@ -698,7 +698,7 @@ export function fixLooksFileMessage(problems: string[]): string {
 
 /** The request for permission rules of the hq's committed settings that are too broad (`rules` come from that file). */
 export function fixRulesMessage(rules: string[]): string {
-  const code = (v: string) => `\`${v.replace(/[`\r\n]+/g, ' ').trim()}\``;
+  const code = (v: string) => `\`${v.replace(/[`\r\n]+/g, ' ').trim().slice(0, 200)}\``;
   return t('cos.msg.fixRules', { rules: rules.map(code).join(', ') });
 }
 

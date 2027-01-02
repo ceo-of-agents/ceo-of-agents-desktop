@@ -50,6 +50,10 @@ describe('health popover: rules that are too broad', () => {
     expect(fixRulesMessage(['Bash(gh *)'])).toContain('`Bash(gh *)`');
   });
 
+  it('a very long rule is cut in the request', () => {
+    expect(fixRulesMessage(['a'.repeat(500), 'b'])).toContain(`\`${'a'.repeat(200)}\`, \`b\``);
+  });
+
   it('never says they are off', async () => {
     await act(async () =>
       root.render(

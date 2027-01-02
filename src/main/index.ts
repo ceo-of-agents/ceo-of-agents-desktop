@@ -30,7 +30,7 @@ import { fileUserAddonRecord } from './system/user-addon';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
-import { AppRestart, QuitCoordinator } from './quit';
+import { leaveApp, QuitCoordinator } from './quit';
 import { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
@@ -203,8 +203,7 @@ async function main(): Promise<void> {
 
   // The app's own update (system/app-update.ts): the button stages it, the install runs when the app exits.
   // `quit` is created below; the button only works once the window is up.
-  let quitRequest: () => Promise<boolean> = async () => false;
-  const restart = new AppRestart(() => quitRequest());
+  let quitRequest: (restart?: boolean) => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
     // The in-app update is macOS only and never in a test package: off, it reports a dev build and the UI hides it.
     packaged: packaged && process.platform === 'darwin' && !identity.testPackage,
@@ -280,7 +279,7 @@ async function main(): Promise<void> {
     },
     emit,
   });
-  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady(), restart: () => restart.request() });
+  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady(), restart: () => void quitRequest(true) });
 
   win = new BrowserWindow({
     width: 1280,
@@ -408,14 +407,16 @@ async function main(): Promise<void> {
       return Promise.all([orgs.shutdown(), setup.shutdown(), broker.stop()]).then(() => undefined);
     },
     exit: () => {
-      const again = restart.due && !systemShutdown;
-      // A staged update opens the new version itself once this process is gone.
-      const installing = appUpdate.installAtExit(systemShutdown, again);
-      if (again && !installing) app.relaunch();
-      app.quit();
+      leaveApp({
+        restart: quit.restartDue,
+        systemShutdown,
+        installAtExit: (shutdown, restart) => appUpdate.installAtExit(shutdown, restart),
+        relaunch: () => app.relaunch(),
+        quit: () => app.quit(),
+      });
     },
   });
-  quitRequest = () => quit.request();
+  quitRequest = (restart) => quit.request(restart);
   safetyNet.connect({ quit: () => void quit.request() });
   let systemShutdown = false;
   powerMonitor.on('shutdown', () => {

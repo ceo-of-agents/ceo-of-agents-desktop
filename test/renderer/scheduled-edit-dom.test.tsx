@@ -424,8 +424,10 @@ describe('who is in charge, the connectors and what it knows', () => {
   it.each<[ScheduledEditCard['blocked'][number], string]>([
     ['noEnvironment', SCHEDULED_LIST_URL],
     ['connectorMissing', CLAUDE_AI_CONNECTORS_URL],
+    ['connectorForbidden', CLAUDE_AI_CONNECTORS_URL],
   ])('blocked by %s: "Open Claude" opens the page that solves it', async (block, url) => {
-    await summary(card({ blocked: [block] }));
+    // A forbidden connector is not solved there: the page comes from the second reason.
+    await summary(card({ blocked: block === 'connectorForbidden' ? [block, 'connectorMissing'] : [block] }));
     openExternal.mockClear();
     await click(inCard(t('scheduled.openClaude')));
     expect(openExternal).toHaveBeenCalledWith(url);

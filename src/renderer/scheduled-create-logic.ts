@@ -206,10 +206,13 @@ export function blockedText(plan: ScheduledPlanCard, owner: string): string | un
   }
 }
 
-/** The page of claude.ai where what is missing is made or connected, or null when nothing there solves it. */
-export function claudePageFor(missing: string | undefined): string | null {
-  if (missing === 'noEnvironment') return SCHEDULED_LIST_URL;
-  return missing === 'connectorMissing' ? CLAUDE_AI_CONNECTORS_URL : null;
+/** The page of claude.ai for the first block that is solved there, or null when none is. */
+export function claudePageFor(blocked: readonly string[]): string | null {
+  for (const block of blocked) {
+    if (block === 'noEnvironment') return SCHEDULED_LIST_URL;
+    if (block === 'connectorMissing') return CLAUDE_AI_CONNECTORS_URL;
+  }
+  return null;
 }
 
 /** "Schedule again": a one-time task that is over, or one paused past its time, which cannot be resumed. */

@@ -497,7 +497,7 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner,
     if (outcome && outcome.primary !== 'retry' && outcome.primary !== 'trial') return {};
     const label = outcome?.primary === 'retry' ? t('scheduled.tryAgain') : t('scheduled.create.confirm');
     if (blocked !== undefined) {
-      const page = passed(card) ? null : claudePageFor(card.blocked[0]);
+      const page = passed(card) ? null : claudePageFor(card.blocked);
       return { primary: { label, ...send, blockedReason: blocked, reasonAction: checkAgain }, ...(page ? { secondary: { label: t('scheduled.openClaude'), onClick: () => void api().openExternal(page) } } : {}) };
     }
     const state = trialStateOf(card, entry.trial);

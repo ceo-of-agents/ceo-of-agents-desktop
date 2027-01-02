@@ -491,7 +491,7 @@ function Card({ orgId, cosName, chart, entry, edits, view, last, cardRef, inside
     const press = { label: approveLabel, onClick: approve, ...busy };
     if (blocked !== undefined) {
       const check = card.blocked[0] === 'connectorMissing' ? { label: t('scheduled.refresh'), onClick: () => edits.again(orgId, key, true, inside) } : undefined;
-      const page = claudePageFor(card.blocked[0]);
+      const page = claudePageFor(card.blocked);
       return { primary: { ...press, blockedReason: blocked, reasonAction: check }, ...(page ? { secondary: { label: t('scheduled.openClaude'), onClick: () => void api().openExternal(page) } } : {}) };
     }
     const state = trialStateOf(card, entry.trial);

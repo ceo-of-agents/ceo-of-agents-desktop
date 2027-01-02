@@ -198,6 +198,9 @@ describe('the chat, while sending is paused', () => {
     expect(restartApp).not.toHaveBeenCalled();
     await click(button(t('unexpected.restart')));
     expect(restartApp).toHaveBeenCalledTimes(1);
+    // The quit can still be cancelled: the notice and its button stay, and work again.
+    await click(button(t('unexpected.restart')));
+    expect(restartApp).toHaveBeenCalledTimes(2);
   });
 
   it('a Python problem alone pauses nothing and shows no notice', async () => {
@@ -219,6 +222,18 @@ describe('the shared notice', () => {
     await render(notice(blocked({ prereq: good }), done));
     await render(notice(blocked({ prereq: good, signIn: running }), done));
     expect(document.querySelector('.signin-help')).toBeTruthy();
+    await render(notice(blocked({ prereq: good }), done));
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('a check that answers late is no sign-in; a change from signed out to signed in is one', async () => {
+    const done = vi.fn();
+    await render(notice(blocked({ prereq: null }), done));
+    await render(notice(blocked({ prereq: good }), done));
+    expect(done).not.toHaveBeenCalled();
+    expect(button(t('prereq.signIn'))).toBeTruthy();
+    await render(notice(blocked({ prereq: signedOut }), done));
+    await render(notice(blocked({ prereq: null }), done));
     await render(notice(blocked({ prereq: good }), done));
     expect(done).toHaveBeenCalledTimes(1);
   });

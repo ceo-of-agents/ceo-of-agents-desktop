@@ -637,6 +637,18 @@ describe('the summary', () => {
     expect(primary()!.getAttribute('aria-disabled')).toBe('true');
   });
 
+  it.each<[string, ScheduledPlanCard['blocked'], string]>([
+    ['a missing connector', ['connectorMissing'], 'https://claude.ai/customize/connectors'],
+    ['a second reason that is solved on claude.ai', ['listUnread', 'connectorMissing'], 'https://claude.ai/customize/connectors'],
+  ])('%s: "Open Claude" opens the page that solves it', async (_name, blocked, url) => {
+    await mount();
+    await summary(card({ blocked }));
+    openExternal.mockClear();
+    await click(button(t('scheduled.openClaude'), planCard()!));
+    expect(openExternal).toHaveBeenCalledWith(url);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it.each(['listUnread', 'noEnvironment', 'unknownAccount'] as const)('%s: blocked, says why, and "Check now" reads the account and plans again', async (block) => {
     await mount();
     await summary(card({ blocked: [block] }));

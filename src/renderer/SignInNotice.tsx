@@ -40,8 +40,9 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
   const signedIn = prereq?.signedIn;
   const before = useRef(signedIn);
   useEffect(() => {
-    if (signedIn === true && before.current !== true) tell();
-    before.current = signedIn;
+    // A check that answers late (unknown, then signed in) is no sign-in: it may be the answer from before the refusal.
+    if (signedIn === true && before.current === false) tell();
+    if (typeof signedIn === 'boolean') before.current = signedIn;
   }, [signedIn]);
   // A sign-in that ended with no error: also when the app believed it was signed in already. The check is asked for first,
   // so that a view reading again does not find the old answer.

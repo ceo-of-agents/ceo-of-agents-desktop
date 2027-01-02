@@ -97,6 +97,12 @@ export class SignInFlow extends EventEmitter {
       dir = await openSignInWindow(claudePath, { platform, env, runner: this.opts.runner, spawn: this.opts.windowSpawn, tmpDir: this.opts.tmpDir, mark: refused });
     } catch {
       if (id !== this.runId) return;
+      // After a refused turn nothing run by hand can be seen to work: end now, with "Try again" for the browser.
+      if (refused) {
+        this.setState({ ...this.state, command: undefined });
+        this.finish(id, t('signin.window.failedRetry', signInErrorVars()));
+        return;
+      }
       // The command is there to run by hand: the sign-in goes on and is watched like one in a window.
       dir = null;
       this.setState({ ...this.state, error: t('signin.window.failed') });

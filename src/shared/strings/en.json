@@ -96,6 +96,7 @@
   "signin.window.replaced": "Close the Terminal window. A new sign-in starts in your browser.",
   "signin.window.replacedWindows": "Close the command window. A new sign-in starts in your browser.",
   "signin.window.failed": "The window did not open. Run the command below yourself, and the app goes on by itself.",
+  "signin.window.failedRetry": "The window did not open. Click {retry} to sign in from the browser.",
   "signin.byHand.done": "You are signed in. If you opened a Terminal window, you can close it.",
   "signin.byHand.doneWindows": "You are signed in. If you opened a command window, you can close it.",
   "signin.byHand.stopped": "The app stopped waiting. If you opened a Terminal window, you can close it.",

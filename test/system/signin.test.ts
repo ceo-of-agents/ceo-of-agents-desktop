@@ -432,6 +432,15 @@ describe('SignInFlow when Claude Code still says signed in', () => {
     await tick(60000);
     expect(flow.getState()).toEqual({ running: false, error: t('signin.err.notFinished', { retry: t('prereq.signIn.again') }) });
   });
+  it('a window that does not open ends at once, with "Try again": nothing run by hand could be seen', async () => {
+    openFails = true;
+    const { flow, done } = make();
+    await flow.startInTerminal('/c');
+    expect(flow.getState()).toEqual({ running: false, error: t('signin.window.failedRetry', { retry: t('prereq.signIn.again') }) });
+    expect(done()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await removed();
+  });
   it('a cancel says it was cancelled, never that it worked', async () => {
     const { flow } = make();
     flow.start('/c');

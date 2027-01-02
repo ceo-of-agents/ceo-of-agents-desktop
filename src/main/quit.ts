@@ -25,12 +25,21 @@ export class QuitCoordinator {
   private finishing: Promise<void> | null = null;
   /** The queued Quit became ready while a request was open (see `fromQueue`). */
   private readyWhileOpen = false;
+  /** Whether that queued Quit was a restart. */
+  private readyRestart = false;
+  /** The request that decides now is "Restart the app". */
+  private restarting = false;
 
   constructor(private readonly d: QuitDeps) {}
 
   /** True once the shutdown is done: `before-quit` and window `close` let the app go. */
   get allowQuit(): boolean {
     return this.finished;
+  }
+
+  /** True when the request that leads to the exit asked to open the app again. */
+  get restartDue(): boolean {
+    return this.restarting;
   }
 
   /** The system is going down: no dialog from now on, and a dialog already open does not hold the shutdown back. */
@@ -40,17 +49,19 @@ export class QuitCoordinator {
   }
 
   /**
-   * Cmd+Q or the last window's close button. Cancel at any step leaves the app as it was, and the next request starts
+   * Cmd+Q, the last window's close button, or "Restart the app" (`restart`). The restart goes with its own request: a
+   * queued quit keeps it, and any other request decides again, so a later plain quit stays a quit. Cancel at any step leaves the app as it was, and the next request starts
    * from the first step again. "Wait" queues the quit; when the work has ended it goes through the whole sequence again.
    * Resolves true when this request led to the shutdown (or the shutdown was already done or running), false when it was
    * cancelled, queued ("Wait") or is the same quit as a request that is still open.
    */
-  async request(): Promise<boolean> {
+  async request(restart = false): Promise<boolean> {
     // A request while one is open (a second Cmd+Q, or a queued Quit that became ready meanwhile) is that same quit:
     // the open one decides. After a Cancel nothing reopens by itself; the next Cmd+Q starts again.
     if (this.finished || this.finishing) return true;
     if (this.inProgress) return false;
     this.inProgress = true;
+    this.restarting = restart;
     this.readyWhileOpen = false;
     let guarded = false;
     try {
@@ -69,13 +80,16 @@ export class QuitCoordinator {
       await this.d.guard.run('all', this.d.label, () => this.finish(), {
         pendingText: this.d.pendingText,
         wins: true,
-        whenReady: () => this.fromQueue(),
+        whenReady: () => this.fromQueue(restart),
       });
     } finally {
       this.inProgress = false;
       // The queued Quit became ready while this request was open and the request ended before the run guard (whose own
       // Cancel or Wait decides about a queued Quit): it stays queued and runs at the next trigger, not right now.
-      if (!this.finishing && this.readyWhileOpen && !guarded) this.d.guard.requeue('all', this.d.label, () => this.fromQueue(), { wins: true });
+      if (!this.finishing && this.readyWhileOpen && !guarded) {
+        const again = this.readyRestart;
+        this.d.guard.requeue('all', this.d.label, () => this.fromQueue(again), { wins: true });
+      }
       this.readyWhileOpen = false;
       // A Quit that did not go through leaves the other queued actions to run when their work is done.
       if (!this.finishing) this.d.guard.changed();
@@ -84,12 +98,13 @@ export class QuitCoordinator {
   }
 
   /** A queued Quit is ready: the whole sequence again, or, while a request is open, noted for that request to settle. */
-  private async fromQueue(): Promise<void> {
+  private async fromQueue(restart: boolean): Promise<void> {
     if (this.inProgress && !this.finishing && !this.finished) {
       this.readyWhileOpen = true;
+      this.readyRestart = restart;
       return;
     }
-    await this.request();
+    await this.request(restart);
   }
 
   /** Stops what runs without asking, then ends the app; errors never stop the shutdown. */
@@ -116,23 +131,18 @@ export class QuitCoordinator {
 }
 
 /**
- * "Restart the app": the usual quit, which asks about running work, and `due` read at the real exit. A quit that did not go
- * through (cancelled, or left waiting for work to end) drops the restart, so a later plain quit stays a quit.
+ * The exit itself. A restart opens the app again, unless the system is going down; a staged update that installs now
+ * opens the new version itself once this process is gone.
  */
-export class AppRestart {
-  due = false;
-
-  constructor(private readonly requestQuit: () => Promise<boolean>) {}
-
-  async request(): Promise<void> {
-    // A second click while the first one asks must not drop it.
-    if (this.due) return;
-    this.due = true;
-    let quitting = false;
-    try {
-      quitting = await this.requestQuit();
-    } finally {
-      if (!quitting) this.due = false;
-    }
-  }
+export function leaveApp(d: {
+  restart: boolean;
+  systemShutdown: boolean;
+  installAtExit: (shutdown: boolean, restart: boolean) => boolean;
+  relaunch: () => void;
+  quit: () => void;
+}): void {
+  const again = d.restart && !d.systemShutdown;
+  const installing = d.installAtExit(d.systemShutdown, again);
+  if (again && !installing) d.relaunch();
+  d.quit();
 }
