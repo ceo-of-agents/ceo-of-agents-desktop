@@ -74,13 +74,24 @@ describe('dry run rules', () => {
 });
 
 describe('the team of the releases', () => {
+  it('has the form of an Apple team id', () => {
+    expect(TEAM_ID).toMatch(/^[A-Z0-9]{10}$/);
+  });
+
+  it('is the one a signature is held to by default', () => {
+    expect(teamProblem(TEAM_ID)).toBeNull();
+    for (const required of [true, false]) {
+      expect(teamProblem('AAAAAAAAAA', { required })).toContain(`team is AAAAAAAAAA, not ${TEAM_ID}`);
+      expect(teamProblem(null, { required })).toContain(`team is none, not ${TEAM_ID}`);
+    }
+  });
+
   it('is required only where asked, and must match once set', () => {
     expect(teamProblem('T', { expected: null })).toBeNull();
     expect(teamProblem('T', { expected: null, required: true })).toBe('TEAM_ID is not set in scripts/mac-signing.mjs');
     expect(teamProblem('T', { expected: 'T', required: true })).toBeNull();
     expect(teamProblem('U', { expected: 'T' })).toMatch(/team is U, not T/);
     expect(teamProblem(null, { expected: 'T' })).toMatch(/team is none, not T/);
-    expect(TEAM_ID === null || /^[A-Z0-9]{10}$/.test(TEAM_ID)).toBe(true);
   });
 
   // The options are read before anything macOS only, so this runs everywhere.
@@ -224,6 +235,10 @@ describe('release:mac', () => {
     expect(unset.calls).toEqual([]);
     expect(check({}, { teamId: null, upload: false }).run()).toMatchObject({ tag: 'v1.2.3' });
     for (const upload of [true, false]) expect(check({}, { teamId: 'OTHER', upload }).run).toThrow(/signing certificate: the team is T, not OTHER/);
+    // With no team passed, the releases' own is the one asked for.
+    expect(check({}, { teamId: undefined }).run).toThrow(`signing certificate: the team is T, not ${TEAM_ID}`);
+    const theirs = identities(`Developer ID Application: Some One (${TEAM_ID})`);
+    expect(check({ 'security find-identity': theirs }, { teamId: undefined }).run()).toMatchObject({ tag: 'v1.2.3' });
   });
   it('needs Claude Code where the app looks for it, before anything else', () => {
     expect(claudeDirs('/Users/x')).toEqual(usualBinDirs('/Users/x', 'darwin', {}));
