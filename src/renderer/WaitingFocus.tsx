@@ -8,6 +8,7 @@ import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import type { ItemOwnerView } from './item-owner';
 import { buildDeck, childCountOf, linkChipsOf, newItemCount, newItemsAnnouncement, openingPosition, recommendedKey, rememberCode, rememberedCode, resolveFocus, type FocusPosition } from './focus-logic';
 import { useLooksContext } from './look-context';
+import { OrgUpdateFix } from './OrgUpdateFix';
 import { InlineBody, Markdown } from './Markdown';
 import { stripMarkdown } from './markdown-safety';
 import { itemTitle as titleOf, waitingKindKey, whenLabel } from './panel-logic';
@@ -80,7 +81,7 @@ const stripEllipsis = (s: string): string => s.replace(/…$/, '');
 const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${a.type}`, { key: a.type === 'option' ? a.key : '' });
 
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
-function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null, color?: StreamColorName): FocusItem {
+function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null, color: StreamColorName | undefined, onAsked: () => void): FocusItem {
   const kindKey = waitingKindKey(item);
   const card = item.card;
   const cardOptions = (card?.options ?? []).map((o) => ({ key: o.key, label: stripMarkdown(o.label) }));
@@ -102,7 +103,13 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, st
     avatar,
     slotLabel: whenLabel(item),
     parentLabel: parent ? t('waiting.focus.partOf', { title: titleOf(parent) }) : undefined,
-    text: item.title && item.text ? <InlineBody text={item.text} /> : undefined,
+    // An item with no kind tag has no buttons until the org is updated: the update's button goes with its text.
+    text: item.action === null ? (
+      <>
+        {item.title && item.text ? <InlineBody text={item.text} /> : null}
+        <OrgUpdateFix onAsked={onAsked} />
+      </>
+    ) : item.title && item.text ? <InlineBody text={item.text} /> : undefined,
     childrenNote: children > 0 ? tn('waiting.focus.children', children) : undefined,
     status: item.status ? t('waiting.status', { status: item.status }) : undefined,
     oldFormatHint: item.action === null ? t('waiting.untaggedHint') : noCard ? t('waiting.focus.noCard', { title: titleOf(item) }) : undefined,
@@ -184,7 +191,7 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
   const avatars = useDsAvatars(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look, name: owner?.name ?? cosName })));
   const slides = owners.map(({ item }) => {
     const stream = streamOf?.(item) ?? null;
-    return slideOf(item, items, avatars[item.code], stream, (stream && streamColors?.get(stream.slug)) || undefined);
+    return slideOf(item, items, avatars[item.code], stream, (stream && streamColors?.get(stream.slug)) || undefined, onClose);
   });
   const byCode = (code: string) => deck.find((i) => i.code === code);
 

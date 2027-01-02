@@ -14,6 +14,11 @@ export interface Blocked {
   update: ReturnType<typeof useClaudeUpdateRun>;
   /** The top banner draws the progress and help of the sign-in or of the install of Claude Code. */
   banner: boolean;
+  cosName: string;
+  /** A request sent to the chief of staff from a "fix it" button has not been answered yet. */
+  askFixPending: boolean;
+  /** Sends a ready message to the chief of staff chat and shows it. */
+  askCos(message: string): void;
 }
 
 export const BlockedContext = createContext<Blocked | null>(null);

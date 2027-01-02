@@ -39,6 +39,7 @@
 .claude-manual { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
 .claude-manual-text { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .claude-about { display: flex; flex-direction: column; gap: var(--sp-3); }
+.claude-fix { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
 
 /* The detail of a `{wait}` group card (GroupDetail.tsx): the dialog's body. */
 .group-detail, .group-detail__items { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }

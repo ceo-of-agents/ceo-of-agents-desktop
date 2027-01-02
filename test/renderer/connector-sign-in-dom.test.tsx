@@ -99,3 +99,14 @@ describe('a service of the catalog', () => {
     expect(row().querySelector('button')!.disabled).toBe(true);
   });
 });
+
+describe('Claude Code stops the change', () => {
+  it('missing: the row\'s message comes with "Install Claude Code", which installs it', async () => {
+    const startPrereqFix = vi.fn(async () => undefined);
+    await mount(info([], []), { startPrereqFix, connectCatalog: async () => ({ ok: false, error: 'Claude Code was not found on this computer.', claude: 'missing' }) });
+    const row = [...host.querySelectorAll('li')].find((li) => li.textContent?.startsWith('Linear'))!;
+    await click(row.querySelector('button')!);
+    await click(named('Install Claude Code')[0]);
+    expect(startPrereqFix).toHaveBeenCalledWith('claude');
+  });
+});

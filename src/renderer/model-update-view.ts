@@ -6,10 +6,10 @@ import type { ClaudeUpdateStatus, ThreadEntry } from '../shared/types';
 
 export interface ModelUpdateView {
   text: string;
-  /** `update` and `retryUpdate` run the update, `retry` sends the message again, `check` looks for a new version. */
-  action: 'update' | 'retryUpdate' | 'retry' | 'check' | null;
+  /** `update` and `retryUpdate` run the update, `install` the installer, `retry` sends the message again, `check` looks for a new version. */
+  action: 'update' | 'retryUpdate' | 'install' | 'retry' | 'check' | null;
   busy?: boolean;
-  /** The command to run by hand, for an install the app cannot update. */
+  /** For an install the app cannot update: the command that updates that copy, shown only with the details. */
   command?: string;
 }
 
@@ -27,6 +27,9 @@ export function modelUpdateView(need: NonNullable<ThreadEntry['modelUpdate']>, s
   const none: ModelUpdateView = { text: t('model.needsUpdate.none', vars), action: null };
   const because = (reason: string) => `${t('model.needsUpdate.short', vars)} ${reason}`;
   const have = () => t('model.needsUpdate.have', { model, current: current ?? '' });
+  // A copy the app cannot update gets the latest version installed. Its own source may lag behind the installer's, so
+  // what that source calls newest does not decide.
+  if (!status.native && ['available', 'failed', 'upToDate', 'checkFailed'].includes(status.state)) return { text: have(), action: 'install', command: status.command };
   switch (status.state) {
     case 'unsupported':
       return beyond;
@@ -34,7 +37,6 @@ export function modelUpdateView(need: NonNullable<ThreadEntry['modelUpdate']>, s
     case 'failed':
       // An update that stops short of the required version would not help.
       if (required && latest && cmp(latest, required) < 0) return none;
-      if (!status.native) return { text: have(), action: 'check', command: status.command };
       return status.state === 'available' ? { text: have(), action: 'update' } : { text: t('claudeUpdate.failedReason', { reason: status.error ?? '' }), action: 'retryUpdate' };
     case 'upToDate':
       return none;

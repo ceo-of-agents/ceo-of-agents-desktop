@@ -21,10 +21,11 @@ import {
   type AddConnectorFormProps,
   type ChatConnectorAction,
 } from '@ceo-of-agents/design-system';
-import type { ConnectorDepartment, ConnectorsInfo, LoadedConnector } from '../shared/types';
+import type { ClaudeNeed, ConnectorDepartment, ConnectorsInfo, LoadedConnector } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
 import { ipcReason } from './logic';
+import { ClaudeFix } from './ClaudeFix';
 import { cleanReason, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, statusLabel, type SectionProps } from './settings-logic';
 import { stripMarkdown } from './markdown-safety';
 import { CLAUDE_AI_CONNECTORS_URL, looksLikeSecret, redactUrl, validateWebSpec } from '../shared/connector-spec';
@@ -157,6 +158,7 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hosted, setHosted] = useState(false);
+  const [need, setNeed] = useState<ClaudeNeed>();
   // Set by a failed sign-in only: whether the same button can work again.
   const [retry, setRetry] = useState<boolean | undefined>(undefined);
   const [offBusy, setOffBusy] = useState(false);
@@ -168,6 +170,7 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
     setError(null);
     setHosted(false);
     setRetry(undefined);
+    setNeed(undefined);
     api()
       .signInConnector(orgId, c.name)
       .then((r) => {
@@ -175,6 +178,7 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
         setError(r.error);
         setHosted(r.connectOnClaudeAi === true);
         setRetry(r.retry);
+        setNeed(r.claude);
       })
       .catch((e: unknown) => setError(ipcReason(e)))
       .finally(() => setBusy(false));
@@ -192,7 +196,7 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
     actions.push({ id: 'remove', label: t('settings.connectors.claudeAiLink'), onAction: () => void api().openExternal(CLAUDE_AI_CONNECTORS_URL) });
   }
   const meta = [source ? t('settings.connectors.session.source', { source }) : '', t('settings.connectors.session.chats', { chats: c.chats.join(', ') })].filter(Boolean).join(', ');
-  return (
+  const row = (
     <ChatConnectorRow
       name={c.name}
       status={{ label: statusLabel(c.status), tone: c.status === 'failed' ? 'danger' : c.status === 'needs-auth' ? 'warning' : c.status === 'connected' ? 'success' : undefined }}
@@ -203,6 +207,12 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
       waitingNote={busy ? t('settings.connectors.signIn.note') : hosted && retry === undefined ? t('settings.connectors.claudeAi.connect.note') : undefined}
       error={error ?? undefined}
     />
+  );
+  return (
+    <>
+      {row}
+      {need ? <ClaudeFix need={need} onDone={() => (setNeed(undefined), setError(null))} /> : null}
+    </>
   );
 }
 
@@ -332,6 +342,7 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
   const [shown, setShown] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<ConnectorEditResult | null>(null);
+  const need = outcome && !outcome.ok ? outcome.claude : undefined;
 
   const review = () => {
     if (!form) return;
@@ -438,6 +449,7 @@ function LocalConnectors({ orgId, cosName, local }: { orgId: string; cosName: st
       )}
       {outcome?.ok && <ConnectorsNote role="status">{t(`settings.connectors.edit.done.${outcome.restart}`)}</ConnectorsNote>}
       {outcome && !outcome.ok && !confirm && !formError && <ConnectorsNote role="alert">{outcome.error}</ConnectorsNote>}
+      {need && <ClaudeFix need={need} onDone={() => (setOutcome(null), setFormError(null))} />}
       <ConnectorConfirmDialog
         open={confirm !== null}
         kind={body?.kind ?? 'add'}
@@ -505,6 +517,7 @@ function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalC
           );
         })}
       </ConnectorsList>
+      {outcome && !outcome.result.ok && outcome.result.claude && <ClaudeFix need={outcome.result.claude} onDone={() => setOutcome(null)} />}
     </ConnectorsGroup>
   );
 }
@@ -517,6 +530,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
   const [form, setForm] = useState({ name: '', url: '' });
   const [formError, setFormError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ name: string; url: string } | null>(null);
+  const [need, setNeed] = useState<ClaudeNeed>();
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Extract<ClaudeAiAddResult, { ok: true }> | null>(null);
   const [checking, setChecking] = useState(false);
@@ -527,6 +541,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
     if (!v.ok) return setFormError(v.error);
     setFormError(null);
     setPending(null);
+    setNeed(undefined);
     setConfirm({ name: v.name, url: v.url });
   };
   const go = () => {
@@ -539,7 +554,10 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
         if (r.ok) {
           setPending(r);
           setForm({ name: '', url: '' });
-        } else setFormError(r.error);
+        } else {
+          setFormError(r.error);
+          setNeed(r.claude);
+        }
       })
       .catch((e: unknown) => {
         setConfirm(null);
@@ -599,6 +617,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
             </Button>
           </div>
         </form>
+        {need && <ClaudeFix need={need} onDone={() => (setNeed(undefined), setFormError(null))} />}
         {pending && (
           <div role="status" className="conn-form">
             <ConnectorsNote>{t(pending.confirmUrl ? 'settings.connectors.claudeAiAdd.pending' : 'settings.connectors.claudeAiAdd.pendingNoLink', { check: t('settings.connectors.claudeAiAdd.again') })}</ConnectorsNote>

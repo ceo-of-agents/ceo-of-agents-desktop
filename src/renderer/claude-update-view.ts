@@ -2,14 +2,14 @@
 import type { ClaudeUpdateStatus } from '../shared/types';
 
 export interface ClaudeUpdateView {
-  /** The top bar, when the app's own update shows nothing. `manual` is an install the app cannot update (a popover with the command). */
+  /** The top bar, when the app's own update shows nothing. `manual` is an install the app cannot update (a popover with the installer's button). */
   bar: 'update' | 'manual' | 'running' | 'failed' | null;
   note: { key: string; vars?: Record<string, string> };
   /** The button of the Settings row. */
-  button: 'update' | 'retry' | 'check' | null;
+  button: 'update' | 'retry' | 'check' | 'install' | null;
   /** The update is running. */
   busy: boolean;
-  /** The command to run by hand shows under the Settings row. */
+  /** The command that updates that copy is offered with the details of the Settings row. */
   command: boolean;
   failed: boolean;
 }
@@ -21,11 +21,11 @@ export function claudeUpdateView(s: ClaudeUpdateStatus | null | undefined): Clau
   const latest = s?.latest ?? '';
   switch (s?.state) {
     case 'available':
-      return view('claudeUpdate.newest', { latest }, s.native ? { bar: 'update', button: 'update' } : { bar: 'manual', button: 'check', command: true });
+      return view('claudeUpdate.newest', { latest }, s.native ? { bar: 'update', button: 'update' } : { bar: 'manual', button: 'install', command: true });
     case 'updating':
       return view('claudeUpdate.running', {}, { bar: 'running', button: 'update', busy: true });
     case 'failed':
-      return view('claudeUpdate.failedReason', { reason: s.error ?? '' }, s.native ? { bar: 'failed', button: 'retry', failed: true } : { button: 'check', command: true, failed: true });
+      return view('claudeUpdate.failedReason', { reason: s.error ?? '' }, s.native ? { bar: 'failed', button: 'retry', failed: true } : { button: 'install', command: true, failed: true });
     case 'upToDate':
       return view('claudeUpdate.upToDate');
     case 'unsupported':

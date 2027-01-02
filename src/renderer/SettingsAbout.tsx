@@ -4,6 +4,7 @@ import type { AboutInfo, ClaudeUpdateStatus } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
 import { claudeUpdateView } from './claude-update-view';
+import { ClaudeInstallControls, ManualClaude, useClaudeInstall } from './ClaudeFix';
 import { commandBox, OutputBox } from './command-box';
 import { ipcReason } from './logic';
 import { isWindows } from './platform';
@@ -21,7 +22,8 @@ function ClaudeCodeRow({ status, version }: { status: ClaudeUpdateStatus | null;
       .finally(() => setChecking(false));
   };
   const update = () => void api().updateClaude().catch(() => undefined);
-  const command = status ? <CommandBox {...commandBox(status.command, isWindows())} /> : null;
+  const install = useClaudeInstall();
+  const command = status && !view.command ? <CommandBox {...commandBox(status.command, isWindows())} /> : null;
   return (
     <div className="claude-about">
       <SettingsRow
@@ -33,16 +35,16 @@ function ClaudeCodeRow({ status, version }: { status: ClaudeUpdateStatus | null;
       >
         {view.button === 'check' ? (
           <Button size="sm" loading={checking || !!status?.checking} onClick={check}>{t('claudeUpdate.checkAgain')}</Button>
-        ) : view.button ? (
+        ) : view.button && view.button !== 'install' ? (
           <Button size="sm" loading={view.busy} onClick={update}>{t(view.button === 'retry' ? 'claudeUpdate.retry' : 'claudeUpdate.action')}</Button>
         ) : null}
       </SettingsRow>
-      {view.command && command}
-      {view.failed && (
+      {view.button === 'install' && <ClaudeInstallControls view={install} />}
+      {(view.failed || view.command) && (
         <Disclosure label={t('req.plugin.showDetails')}>
           <div className="claude-about">
-            {status?.detail ? <OutputBox text={status.detail} /> : null}
-            {view.command ? null : command}
+            {view.failed && status?.detail ? <OutputBox text={status.detail} /> : null}
+            {view.command && status ? <ManualClaude command={status.command} /> : command}
           </div>
         </Disclosure>
       )}

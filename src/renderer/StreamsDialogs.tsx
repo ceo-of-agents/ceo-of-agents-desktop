@@ -7,9 +7,11 @@ import { api } from './api';
 import { refusedText } from './streams-logic';
 
 /** What the search would read and cost, before any model call, then Start or Not now. */
-export function FindStreamsDialog({ orgId, cosName, open, onClose, onStarted }: { orgId: string; cosName: string; open: boolean; onClose(): void; onStarted(): void }) {
+export function FindStreamsDialog({ orgId, cosName, open, onClose, onStarted, onNeedsUpdate }: { orgId: string; cosName: string; open: boolean; onClose(): void; onStarted(): void; /** Refused because the org needs its update: the dialog has no button for it, the section does. */ onNeedsUpdate?(): void }) {
   const [estimate, setEstimate] = useState<StreamFindEstimate | null>(null);
   const [problem, setProblem] = useState('');
+  const needsUpdate = useRef(onNeedsUpdate);
+  needsUpdate.current = onNeedsUpdate;
   const [starting, setStarting] = useState(false);
   const claimed = useRef(false);
   const seq = useRef(0);
@@ -25,6 +27,7 @@ export function FindStreamsDialog({ orgId, cosName, open, onClose, onStarted }: 
       .then((res) => {
         if (mine !== seq.current) return;
         if (res.ok) setEstimate(res.estimate);
+        else if (res.reason === 'updateOrg' && needsUpdate.current) needsUpdate.current();
         else setProblem(refusedText(res.reason));
       })
       .catch(() => mine === seq.current && setProblem(refusedText('cantStart')));
@@ -42,6 +45,7 @@ export function FindStreamsDialog({ orgId, cosName, open, onClose, onStarted }: 
     api()
       .startStreamFind(orgId)
       .then((res) => {
+        if (!res.ok && res.reason === 'updateOrg' && needsUpdate.current) return needsUpdate.current();
         if (!res.ok) return failed(refusedText(res.reason));
         onClose();
         onStarted();

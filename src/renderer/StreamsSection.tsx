@@ -6,6 +6,7 @@ import { api } from './api';
 import { backfillReason } from './ChapterBackfill';
 import { useHeldOrder } from './held-order';
 import { ChooseStreamsDialog, FindStreamsDialog } from './StreamsDialogs';
+import { OrgUpdateFix } from './OrgUpdateFix';
 import { lineOf, refusedText, rowDate, rowName, searchProgress, sectionBody, visibleRows, type BannerKind } from './streams-logic';
 
 export interface StreamsSectionProps {
@@ -101,6 +102,8 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
   // The org whose list was asked for and read again: the dialog opens if it is still ready.
   const [asked, setAsked] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+  /** A search was refused because the org needs its update. */
+  const [needsUpdate, setNeedsUpdate] = useState(false);
   const [said, setSaid] = useState('');
   const [created, setCreated] = useState<string[] | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -166,10 +169,15 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
       .then(onRefresh)
       .catch(() => setDismissed(false));
   };
+  const refused = (reason: string) => {
+    setProblem(refusedText(reason));
+    setNeedsUpdate(reason === 'updateOrg');
+  };
   const once = (run: () => Promise<unknown>) => {
     if (busy.current) return;
     busy.current = true;
     setProblem('');
+    setNeedsUpdate(false);
     void run()
       .catch(() => setProblem(refusedText('cantStart')))
       .finally(() => {
@@ -180,7 +188,7 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
   const resume = () =>
     once(async () => {
       const res = await api().startStreamFind(orgId);
-      if (!res.ok) setProblem(refusedText(res.reason));
+      if (!res.ok) refused(res.reason);
       else await onRefresh();
     });
 
@@ -210,6 +218,12 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
           {body.kind === 'unreadable' && <EmptyState title={t('streams.unreadable')} actionLabel={t('streams.tryAgain')} onAction={() => void onRefresh()} />}
           {banner && info && (
             <Banner kind={banner} info={info} cosName={cosName} problem={problem} onFind={() => setFinding(true)} onDismiss={dismiss} onPause={pause} onContinue={resume} onChoose={choose} onGone={() => head()?.focus()} />
+          )}
+          {needsUpdate && (
+            <>
+              {!banner && <p className="streams__empty" role="alert">{refusedText('updateOrg')}</p>}
+              <OrgUpdateFix />
+            </>
           )}
           {shown.length > 0 && (
             <ul className="ds-timeline-topics streams__rows" ref={listRef}>
@@ -248,6 +262,10 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
         cosName={cosName}
         open={finding}
         onClose={() => setFinding(false)}
+        onNeedsUpdate={() => {
+          setFinding(false);
+          refused('updateOrg');
+        }}
         onStarted={() => {
           // The button that opened the dialog goes with the offer: the section's header takes the focus.
           setTimeout(() => head()?.focus());
@@ -263,7 +281,10 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
           setProblem('');
           void onRefresh();
         }}
-        onRefused={setProblem}
+        onRefused={(text) => {
+          setProblem(text);
+          setNeedsUpdate(text === refusedText('updateOrg'));
+        }}
         onCreated={(ids) => {
           setChoosing(false);
           setDismissed(true);

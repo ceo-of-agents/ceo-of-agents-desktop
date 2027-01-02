@@ -1334,6 +1334,9 @@ export function App() {
     fixes: state.prereqFix ?? IDLE_FIXES,
     updateRunning: state.claudeUpdate?.state === 'updating',
     update: claudeUpdateRun,
+    cosName,
+    askFixPending: !!(orgId && askFix[orgId]),
+    askCos: sendAskFix,
     // The banner draws the help and progress only for a check that fails.
     banner: topBarShown && prereqBanner && (data?.prereq?.signedIn === false || !data?.prereq?.claude.path),
   };
