@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONFIG_COPY, findGh, GithubLogin, helperValue, sendAfterSignIn, sendsToGithubOverHttps } from '../../src/main/git/github-signin';
 import { run, type Runner } from '../../src/main/system/exec';
+import { shQuote } from '../../src/main/system/signin-terminal';
 import { cleanup, commit, makeFixture, sh, type Fixture } from './helpers';
 
 const TOKEN = 'gho_FAKEtokenNEVERshown0000';
@@ -233,7 +234,8 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
     // The remote asks for a sign-in until this org is linked to gh; real git does the rest.
     const receive = path.join(f.root, 'receive-pack');
     fs.writeFileSync(receive, `#!/bin/sh\ngit -C '${f.hq}' config --get-all ${HELPER} | grep -q auth || { echo 'Authentication failed' >&2; exit 1; }\nexec git receive-pack "$@"\n`, { mode: 0o755 });
-    sh(f.hq, 'config', 'remote.origin.receivepack', receive);
+    // Git runs this value through a shell, which eats the backslashes of a Windows path and splits at spaces.
+    sh(f.hq, 'config', 'remote.origin.receivepack', shQuote(receive.replaceAll('\\', '/')));
     const gh = fakeGh('exit 0', 0);
     expect(await sendAfterSignIn(f.hq, gh)).toEqual({ ok: false, problem: 'other', linked: true, behind: true });
     expect(sh(f.hq, 'config', '--local', '--get-all', HELPER)).toBe(`\n${helperValue(gh)}\n`);
