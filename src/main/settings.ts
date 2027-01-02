@@ -175,6 +175,30 @@ export class SettingsStore {
     return readJsonStrict(file) ? null : file;
   }
 
+  /**
+   * "Reset to defaults": a file that cannot be used is renamed to a free, dated name beside it, then fresh defaults are
+   * written. Null when it cannot be renamed: nothing changed. `backup` null: the file is fine, nothing to reset.
+   */
+  resetUnreadable(orgId: OrgId, now: Date = new Date()): { backup: string | null } | null {
+    const file = this.unreadableFile(orgId);
+    if (!file) return { backup: null };
+    const base = `${file}.${now.toISOString().slice(0, 10)}.backup`;
+    let backup = base;
+    // A rename replaces what is there, so the name must be free.
+    for (let n = 2; fs.lstatSync(backup, { throwIfNoEntry: false }); n++) backup = `${base}-${n}`;
+    try {
+      fs.renameSync(file, backup);
+    } catch {
+      return null;
+    }
+    try {
+      writeFileAtomic(file, JSON.stringify({ autoPush: DEFAULTS.autoPush, newSessionAfterMinutes: DEFAULTS.newSessionAfterMinutes, renewSessionAtTokens: DEFAULTS.renewSessionAtTokens }, null, 2) + '\n');
+    } catch {
+      // No file reads as the defaults too.
+    }
+    return { backup };
+  }
+
   /** The org's auto push setting (default on; off while the file cannot be used, as it may hold an "off"). */
   autoPush(orgId: OrgId): boolean {
     if (this.unreadableFile(orgId)) return false;

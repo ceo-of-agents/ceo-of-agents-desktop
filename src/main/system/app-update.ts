@@ -479,17 +479,19 @@ export class AppUpdater {
   }
 
   /** Called right before the app exits. Installs a staged update with the detached helper; `shutdown` (macOS going down) installs nothing. */
-  installAtExit(shutdown: boolean): void {
-    if (!this.staged || this.started || shutdown) return;
+  installAtExit(shutdown: boolean, restart = false): boolean {
+    if (!this.staged || this.started || shutdown) return false;
     this.started = true;
     const staged = this.staged;
     try {
       const script = path.join(staged.tmpDir, 'install.sh');
       fs.writeFileSync(script, INSTALL_SCRIPT, { mode: 0o700 });
-      const args = helperArgs(script, this.d.pid, staged, this.relaunch);
+      const args = helperArgs(script, this.d.pid, staged, this.relaunch || restart);
       (this.d.spawner ?? defaultSpawner)('/bin/sh', args);
+      return true;
     } catch (err) {
       console.warn('app update: could not start the installer', err);
+      return false;
     }
   }
 }

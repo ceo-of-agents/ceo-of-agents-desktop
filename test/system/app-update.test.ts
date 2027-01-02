@@ -535,6 +535,25 @@ describe('AppUpdater', () => {
     });
   });
 
+  describe('"Restart the app" (installAtExit with restart)', () => {
+    const lastArgs = (spawner: ReturnType<typeof vi.fn>) => spawner.mock.calls.at(-1)?.[1] as string[] | undefined;
+    it('a staged update installs and opens the app again', async () => {
+      const m = make({ quit: async () => false });
+      await m.u.check();
+      await m.u.update();
+      expect(m.u.installAtExit(false, true)).toBe(true);
+      expect(lastArgs(m.spawner)?.[4]).toBe('1');
+    });
+    it('nothing staged, or the system going down: it says the app has to open itself', async () => {
+      const m = make({ quit: async () => false });
+      expect(m.u.installAtExit(false, true)).toBe(false);
+      await m.u.check();
+      await m.u.update();
+      expect(m.u.installAtExit(true, true)).toBe(false);
+      expect(m.spawner).not.toHaveBeenCalled();
+    });
+  });
+
   describe('without gh', () => {
     const updater = (hop = published().hop, o: { execPath?: string; writable?: boolean } = {}) => {
       const { runner, calls } = mockRunner((line, call) => {

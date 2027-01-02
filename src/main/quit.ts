@@ -114,3 +114,25 @@ export class QuitCoordinator {
     return this.finishing;
   }
 }
+
+/**
+ * "Restart the app": the usual quit, which asks about running work, and `due` read at the real exit. A quit that did not go
+ * through (cancelled, or left waiting for work to end) drops the restart, so a later plain quit stays a quit.
+ */
+export class AppRestart {
+  due = false;
+
+  constructor(private readonly requestQuit: () => Promise<boolean>) {}
+
+  async request(): Promise<void> {
+    // A second click while the first one asks must not drop it.
+    if (this.due) return;
+    this.due = true;
+    let quitting = false;
+    try {
+      quitting = await this.requestQuit();
+    } finally {
+      if (!quitting) this.due = false;
+    }
+  }
+}
