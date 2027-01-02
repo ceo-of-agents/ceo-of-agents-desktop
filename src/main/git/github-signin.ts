@@ -120,25 +120,19 @@ export class GithubLogin {
 /** The shell line git runs as the helper; git hands it to `sh` on every system. */
 export const helperValue = (gh: string): string => `!'${gh.replace(/'/g, `'\\''`)}' auth git-credential`;
 
-/** The helper and section lines `after` has on top of `before`. */
-function addedLines(before: string, after: string): string[] {
-  const left = before.split('\n');
-  return after.split('\n').filter((line) => {
-    const i = left.indexOf(line);
-    if (i < 0) return /^\s*helper\s*=/.test(line) || line.startsWith('[credential ');
-    left.splice(i, 1);
-    return false;
-  });
-}
+const SECTION = '[credential "https://github.com"]';
+const EMPTY_LINE = '\thelper = ';
+/** A helper line with its value quoted as git's config file takes it. */
+const helperLine = (value: string): string => `\thelper = "${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
+/** Windows refuses a rename for a moment while another program has the file open. */
+const BUSY = ['EPERM', 'EACCES', 'EBUSY'];
+const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-/**
- * Takes the added lines out of the config as it is now, under git's own lock; every other line stays. The last of equal
- * lines goes (git adds after what is there), and an added section header only when nothing is left under it.
- */
-async function takeOut(config: string, added: string[]): Promise<boolean> {
-  if (added.length === 0) return true;
+/** Changes the config in one step, under git's own lock: all of `edit` goes in, or nothing. False when nothing did. */
+async function rewrite(config: string, edit: (text: string) => string): Promise<boolean> {
   let lock = '';
   let fd: number | null = null;
+  let locked = false;
   try {
     const file = fs.realpathSync(config);
     lock = `${file}.lock`;
@@ -148,34 +142,58 @@ async function takeOut(config: string, added: string[]): Promise<boolean> {
         fd = fs.openSync(lock, 'wx');
       } catch (err) {
         if (tries >= 20) throw err;
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await wait();
       }
     }
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
-    const isHeader = (line: string) => line.startsWith('[');
-    for (const line of [...added].sort((a, b) => Number(isHeader(a)) - Number(isHeader(b)))) {
-      const i = lines.lastIndexOf(line);
-      if (i < 0) continue;
-      const next = lines.slice(i + 1).find((l) => l.trim() !== '');
-      if (!isHeader(line) || next === undefined || isHeader(next)) lines.splice(i, 1);
-    }
+    locked = true;
+    const text = edit(fs.readFileSync(file, 'utf8'));
     fs.fchmodSync(fd, fs.statSync(file).mode & 0o777);
-    fs.writeFileSync(fd, lines.join('\n'));
+    fs.writeFileSync(fd, text);
     fs.closeSync(fd);
-    fs.renameSync(lock, file);
-    return true;
+    fd = null;
+    for (let tries = 0; ; tries++) {
+      try {
+        fs.renameSync(lock, file);
+        return true;
+      } catch (err) {
+        if (tries >= 20 || !BUSY.includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+        await wait();
+      }
+    }
   } catch (err) {
-    console.error('could not undo the GitHub link', err);
+    console.error('could not change the git config', err);
     if (fd !== null) {
       try {
         fs.closeSync(fd);
       } catch {
         // Closed already.
       }
-      fs.rmSync(lock, { force: true });
     }
+    if (locked) fs.rmSync(lock, { force: true });
     return false;
   }
+}
+
+/** The config without the lines the link added to its own section; every other line stays, the same text elsewhere too. */
+function unlinked(text: string, value: string): string {
+  const lines = text.split('\n');
+  const isHeader = (line: string) => /^\s*\[/.test(line);
+  const headerOf = (i: number): number => {
+    while (i >= 0 && !isHeader(lines[i])) i--;
+    return i;
+  };
+  const own = helperLine(value);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const header = headerOf(i);
+    if (lines[i] !== own || lines[header] !== SECTION) continue;
+    lines.splice(i, 1);
+    const empty = lines.lastIndexOf(EMPTY_LINE, i - 1);
+    if (empty > header) lines.splice(empty, 1);
+    const next = lines.slice(header + 1).find((line) => line.trim() !== '');
+    if (next === undefined || isHeader(next)) lines.splice(header, 1);
+    break;
+  }
+  return lines.join('\n');
 }
 
 interface Link {
@@ -204,21 +222,25 @@ async function linkOrg(hq: string, gh: string, runner: Runner): Promise<Link | n
   const copy = path.join(path.dirname(config), CONFIG_COPY);
   // The first copy is the untouched one.
   if (!fs.existsSync(copy)) fs.copyFileSync(config, copy);
-  const added: string[] = [];
-  const undo = () => takeOut(config, added);
-  for (const v of ['', value]) {
-    const before = fs.readFileSync(config, 'utf8');
-    if ((await git('config', '--local', '--add', HELPER_KEY, v)).code !== 0) return { complete: false, undo };
-    added.push(...addedLines(before, fs.readFileSync(config, 'utf8')));
+  // Both values in one write: an empty helper left alone would turn off every helper the person has.
+  const section = `${SECTION}\n${EMPTY_LINE}\n${helperLine(value)}\n`;
+  if (!(await rewrite(config, (text) => `${text}${text && !text.endsWith('\n') ? '\n' : ''}${section}`))) return null;
+  let complete = false;
+  try {
+    const back = await git('config', '--local', '-z', '--get-all', HELPER_KEY);
+    const values = back.stdout.split('\0');
+    complete = back.code === 0 && !back.error && values[values.length - 3] === '' && values[values.length - 2] === value;
+  } catch (err) {
+    console.error('could not read the GitHub link back', err);
   }
-  return { complete: true, undo };
+  return { complete, undo: () => rewrite(config, (text) => unlinked(text, value)) };
 }
 
 export interface ConnectResult {
   ok: boolean;
   /** Why sending still fails. `permission` when GitHub refused with `gh` as the sign-in. */
   problem: SyncProblem | null;
-  /** `.git/config` was changed and stays so (a copy is beside it). */
+  /** `.git/config` was changed and stays so (a copy is beside it); without `ok` or `behind`, only because the undo failed. */
   linked: boolean;
   /** The sign-in works and the link stays: only GitHub's newer commits are in the way, so a pull and a push are due. */
   behind?: boolean;

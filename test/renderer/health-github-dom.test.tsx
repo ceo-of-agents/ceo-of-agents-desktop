@@ -35,10 +35,10 @@ const press = async (label: string) => {
   expect(b, label).toBeDefined();
   await act(async () => b!.click());
 };
-const show = async (health: Partial<HealthStatus>, open = true) => {
+const show = async (health: Partial<HealthStatus>, open = true, orgId = 'A') => {
   await act(async () =>
     root.render(
-      <TopBar orgId="A" name="ACME" health={{ ...base, ...health }} plugin={null} appUpdate={null} claudeUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={noop}
+      <TopBar orgId={orgId} name="ACME" health={{ ...base, ...health }} plugin={null} appUpdate={null} claudeUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={noop}
         panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={ask} chartOpen={false} onToggleChart={noop} />,
     ),
   );
@@ -101,6 +101,19 @@ describe('health popover: GitHub and history', () => {
     await press(t('health.history.start'));
     expect(text()).toContain(t('health.history.failed'));
     expect(labelled(t('health.tryAgain'))).toBe(true);
+  });
+
+  it('keeps a running Try again or first save with the org it was started for', async () => {
+    coa.sync.mockReturnValue(new Promise(() => undefined));
+    await show({ syncProblem: 'offline' });
+    await press(t('health.tryAgain'));
+    await show({ syncProblem: 'offline' }, false, 'B');
+    expect(labelled(t('health.tryAgain'))).toBe(true);
+    coa.startHistory.mockReturnValue(new Promise(() => undefined));
+    await show({ noHistory: true, hasRemote: false }, false, 'B');
+    await press(t('health.history.start'));
+    await show({ noHistory: true, hasRemote: false }, false, 'C');
+    expect(labelled(t('health.history.start'))).toBe(true);
   });
 
   it('has no Connect to GitHub button', async () => {

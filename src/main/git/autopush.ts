@@ -241,19 +241,19 @@ export class AutoPusher extends EventEmitter {
     }, nextRetryMs);
   }
 
-  /** Runs one push attempt now (the Retry button). */
+  /** One attempt now, for a click ("Try again", or after a sign-in): also with automatic sending off. */
   async retryNow(): Promise<void> {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     while (this.running) await new Promise((r) => setTimeout(r, 50));
-    await this.retry();
+    await this.retry(true);
   }
 
-  private async retry(): Promise<void> {
+  private async retry(clicked = false): Promise<void> {
     if (this.running) return;
     this.running = true;
     try {
-      if (!this.opts.enabled()) return;
+      if (!clicked && !this.opts.enabled()) return;
       await this.doPush(await g.headSha(this.hqPath, this.runner));
     } finally {
       this.running = false;

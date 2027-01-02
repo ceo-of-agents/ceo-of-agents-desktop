@@ -60,6 +60,16 @@ describe('startHistory', () => {
     expect(saved()).toEqual(['org.yaml']);
   });
 
+  it('adds nothing to a history that has a save by now', async () => {
+    sh(hq, 'init', '-q');
+    commit(hq, 'a.md');
+    const head = sh(hq, 'rev-parse', 'HEAD');
+    write('later.md');
+    expect(await startHistory(hq)).toEqual({ ok: true });
+    expect(sh(hq, 'rev-parse', 'HEAD')).toBe(head);
+    expect(sh(hq, 'status', '--porcelain')).toContain('?? later.md');
+  });
+
   it('refuses a folder inside another history, a home folder and the disk root', async () => {
     sh(root, 'init', '-q');
     expect(await startHistory(hq)).toEqual({ ok: false, reason: 'nested' });

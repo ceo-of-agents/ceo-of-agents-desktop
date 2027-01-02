@@ -867,7 +867,7 @@ export interface HealthStatus {
   /** "Sign in to GitHub" can fix `syncProblem`: https on github.com and `gh` found on this computer. */
   signInOffered?: boolean;
   /** A sign-in that runs (`code` is the one-time code once `gh` printed it), or how the last one failed. */
-  githubSignIn?: { running: boolean; code: string | null; error: 'timeout' | 'failed' | null; sending?: boolean };
+  githubSignIn?: { running: boolean; code: string | null; error: 'timeout' | 'failed' | 'busy' | 'notSent' | null; sending?: boolean };
   /** The org folder has no history yet: "Start keeping history" makes one. */
   noHistory?: boolean;
 }

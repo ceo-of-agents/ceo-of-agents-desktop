@@ -31,7 +31,7 @@ import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { ensureIdentity } from '../git/identity';
 import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
-import { findGh, GithubLogin, ghSignedIn, sendAfterSignIn, sendsToGithubOverHttps } from '../git/github-signin';
+import { findGh, GithubLogin, ghSignedIn, sendAfterSignIn, sendsToGithubOverHttps, type ConnectResult } from '../git/github-signin';
 import { startHistory } from '../git/start-history';
 import { classifyGitFailure } from '../git/sync-problem';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
@@ -1041,7 +1041,12 @@ export class OrgManager {
   async signInGithub(orgId: OrgId, openDevicePage: () => void): Promise<void> {
     const e = this.registry.get(orgId);
     const gh = findGh();
-    if (this.githubLogin || !gh || !e || !isHq(e.path) || !(await sendsToGithubOverHttps(e.path)) || this.githubLogin) return;
+    // gh's sign-in is the computer's: while another org's waits, say so.
+    const busy = (): boolean => {
+      if (this.githubLogin && this.githubLogin.orgId !== orgId) this.setGithubSignIn(orgId, { running: false, code: null, error: 'busy' });
+      return this.githubLogin !== null;
+    };
+    if (busy() || !gh || !e || !isHq(e.path) || !(await sendsToGithubOverHttps(e.path)) || busy()) return;
     const login = new GithubLogin();
     this.githubLogin = { orgId, login };
     const r = this.runtime(orgId);
@@ -1058,8 +1063,9 @@ export class OrgManager {
       // Signed in: nothing left to cancel.
       this.setGithubSignIn(orgId, { running: true, code: null, error: null, sending: true });
       const sent = await sendAfterSignIn(e.path, gh);
-      if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
-      r.githubSignIn = null;
+      this.tellGithubLink(orgId, sent);
+      // Still asked for a sign-in: say it, or the same button would just come back.
+      r.githubSignIn = sent.problem === 'signIn' ? { running: false, code: null, error: 'notSent' } : null;
       r.syncProblem = sent.problem;
       r.githubRefused = sent.problem === 'permission';
       // Newer commits on GitHub: the pusher pulls and sends now. Any other failure leaves it retrying on its own.
@@ -1074,7 +1080,13 @@ export class OrgManager {
       this.setGithubSignIn(orgId, { running: false, code: null, error: 'failed' });
     } finally {
       this.githubLogin = null;
+      for (const [id, other] of this.rt) if (other.githubSignIn?.error === 'busy') this.setGithubSignIn(id, null);
     }
+  }
+
+  /** Says what became of the org's git settings; a link that stayed only because the undo failed is no success. */
+  private tellGithubLink(orgId: OrgId, sent: ConnectResult): void {
+    if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t(sent.ok || sent.behind ? 'notice.githubLinked' : 'notice.githubLinkStayed') });
   }
 
   /**
@@ -1091,7 +1103,7 @@ export class OrgManager {
       return;
     }
     const sent = await sendAfterSignIn(e.path, gh);
-    if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
+    this.tellGithubLink(orgId, sent);
     if (sent.ok || sent.behind) r.githubRefused = false;
   }
 

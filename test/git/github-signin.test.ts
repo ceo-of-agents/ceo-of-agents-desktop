@@ -101,14 +101,15 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
   });
 
   const config = (): string => fs.readFileSync(path.join(f.hq, '.git', 'config'), 'utf8');
-  /** The second `git config --add` fails, after `meanwhile` ran: the first value is in by then. */
-  const secondAddFails = (meanwhile: () => void = () => undefined): Runner => {
+  /** The link cannot be read back, after `meanwhile` ran: it is in by then. */
+  const notReadBack = (meanwhile: () => void = () => undefined, throws = false): Runner => {
     const push = refusing(1);
-    let adds = 0;
+    let reads = 0;
     return (cmd, args, opts) => {
-      if (!args.includes('--add') || ++adds !== 2) return push(cmd, args, opts);
+      if (!args.includes('--get-all') || ++reads !== 2) return push(cmd, args, opts);
       meanwhile();
-      return Promise.resolve({ code: 255, stdout: '', stderr: 'error: could not write config file', error: null });
+      if (throws) return Promise.reject(new Error('read failed'));
+      return Promise.resolve({ code: 128, stdout: '', stderr: 'timed out', error: 'timed out' });
     };
   };
   /** A helper of the person's own under the same key, an empty one included. */
@@ -118,11 +119,27 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
   };
 
   for (const [when, prepare] of [['with no helper before', () => undefined], ['beside helpers already there', withOwnHelpers]] as const) {
-    it(`takes the first value out when the second cannot be added, ${when}`, async () => {
+    it(`leaves the config as it was when the link does not read back, ${when}`, async () => {
       prepare();
       commit(f.hq, 'b.md');
       const before = config();
-      expect(await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails())).toMatchObject({ ok: false, linked: false });
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      for (const throws of [false, true]) {
+        expect(await sendAfterSignIn(f.hq, '/opt/gh', notReadBack(undefined, throws))).toMatchObject({ ok: false, linked: false });
+        expect(config()).toBe(before);
+      }
+    });
+
+    it(`leaves no empty helper alone when git reports a write as failed, ${when}`, async () => {
+      prepare();
+      commit(f.hq, 'b.md');
+      const before = config();
+      const push = refusing(2);
+      const runner: Runner = async (cmd, args, opts) => {
+        const r = await push(cmd, args, opts);
+        return args.includes('--add') ? { ...r, code: 255, error: 'timed out' } : r;
+      };
+      expect(await sendAfterSignIn(f.hq, '/opt/gh', runner)).toMatchObject({ ok: false, linked: false });
       expect(config()).toBe(before);
     });
 
@@ -144,7 +161,8 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
       sh(f.hq, 'config', '--local', 'user.nickname', 'Ann');
       sh(f.hq, 'config', '--local', 'credential.https://github.com.username', 'ann');
     };
-    await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails(edit));
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await sendAfterSignIn(f.hq, '/opt/gh', notReadBack(edit));
     expect(sh(f.hq, 'config', '--local', 'user.nickname')).toBe('Ann\n');
     expect(sh(f.hq, 'config', '--local', 'credential.https://github.com.username')).toBe('ann\n');
     expect(local()).not.toContain('helper=');
@@ -154,10 +172,47 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
     commit(f.hq, 'b.md');
     const lock = path.join(f.hq, '.git', 'config.lock');
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const r = await sendAfterSignIn(f.hq, '/opt/gh', secondAddFails(() => fs.writeFileSync(lock, '')));
+    const r = await sendAfterSignIn(f.hq, '/opt/gh', notReadBack(() => fs.writeFileSync(lock, '')));
     expect(r).toMatchObject({ ok: false, linked: true });
     expect(fs.existsSync(lock)).toBe(true);
     logged.mockRestore();
+  });
+
+  it('keeps the same helper line of another section', async () => {
+    commit(f.hq, 'b.md');
+    const push = refusing(2);
+    let pushes = 0;
+    const runner: Runner = (cmd, args, opts) => {
+      if (args.includes('push') && ++pushes === 2) sh(f.hq, 'config', '--local', '--add', 'credential.https://gist.github.com.helper', '');
+      return push(cmd, args, opts);
+    };
+    expect(await sendAfterSignIn(f.hq, '/opt/gh', runner)).toMatchObject({ linked: false });
+    expect(sh(f.hq, 'config', '--local', '--get-all', 'credential.https://gist.github.com.helper')).toBe('\n');
+    expect(local()).not.toContain('credential.https://github.com.helper');
+  });
+
+  it('writes any path of gh so that git reads it back', async () => {
+    commit(f.hq, 'b.md');
+    const gh = 'C:\\Program Files\\a "b" #c;\\gh.exe';
+    expect(await sendAfterSignIn(f.hq, gh, refusing(1))).toMatchObject({ ok: true, linked: true });
+    expect(sh(f.hq, 'config', '--local', '--get-all', HELPER)).toBe(`\n${helperValue(gh)}\n`);
+  });
+
+  it('tries the rename again while the file is held open', async () => {
+    commit(f.hq, 'b.md');
+    const before = config();
+    const real = fs.renameSync;
+    let renames = 0;
+    // Every other rename is refused: the link's and the undo's.
+    const rename = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from).endsWith('config.lock') && ++renames % 2 === 1) throw Object.assign(new Error('held'), { code: 'EPERM' });
+      real(from, to);
+    });
+    const r = await sendAfterSignIn(f.hq, '/opt/gh', refusing(2));
+    rename.mockRestore();
+    expect(r).toEqual({ ok: false, problem: 'permission', linked: false });
+    expect(renames).toBe(4);
+    expect(config()).toBe(before);
   });
 
   it('ends other failures with their own reason, link undone', async () => {

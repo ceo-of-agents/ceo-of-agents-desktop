@@ -27,6 +27,13 @@ import { isMac, isWindows } from './platform';
 
 const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
+/** Busy per org: the popover is the same component for every org. */
+function useBusyOrg(orgId: string): [boolean, (id: string, on: boolean) => void] {
+  const [busy, setBusy] = useState<readonly string[]>([]);
+  const set = (id: string, on: boolean) => setBusy((ids) => (on ? [...ids, id] : ids.filter((x) => x !== id)));
+  return [busy.includes(orgId), set];
+}
+
 /** What the health popover shows, from the hq's health: the lead sentence, sync lines, actions, ignored rules and leftover processes. Null until the health is known. */
 function useHealthProps(
   orgId: string,
@@ -37,10 +44,10 @@ function useHealthProps(
   open: boolean,
   setOpen: (open: boolean) => void,
 ): HealthPopoverProps | null {
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, setRetrying] = useBusyOrg(orgId);
   // By org: the popover is the same component for every org.
   const [failedAgain, setFailedAgain] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useBusyOrg(orgId);
   const [historyFailed, setHistoryFailed] = useState<{ orgId: string; reason: 'nested' | 'home' | 'root' | 'failed' } | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState(false);
@@ -65,7 +72,7 @@ function useHealthProps(
         health.lastSyncAt ? t('health.lastSync', { time: shortDateTime(health.lastSyncAt) }) : t('health.neverSynced'),
       ];
   if (signIn?.running) syncLines.push(signIn.code ? t('health.github.code', { code: signIn.code }) : t(signIn.sending ? 'health.github.sending' : 'health.github.waiting'));
-  else if (signIn?.error) syncLines.push(t(`health.github.${signIn.error}`));
+  else if (signIn?.error && problem) syncLines.push(t(`health.github.${signIn.error}`));
   else if (failedAgain === orgId && problem && !retrying) syncLines.push(t('health.stillFailing'));
 
   // "Try again": the automatic push where it is failing, else a sync (which also checks that GitHub answers).
@@ -76,13 +83,13 @@ function useHealthProps(
     loading: retrying,
     variant,
     onClick: () => {
-      setRetrying(true);
+      setRetrying(orgId, true);
       setFailedAgain(null);
       const attempt = health.autoPushFailing && health.color !== 'red' ? api().retryPush(orgId) : api().sync(orgId);
       void attempt
         .then((ok) => setFailedAgain(ok === false ? orgId : null))
         .catch(() => setFailedAgain(orgId))
-        .finally(() => setRetrying(false));
+        .finally(() => setRetrying(orgId, false));
     },
   });
   const ask = () => ({
@@ -106,13 +113,13 @@ function useHealthProps(
       loading: starting,
       variant: 'primary',
       onClick: () => {
-        setStarting(true);
+        setStarting(orgId, true);
         setHistoryFailed(null);
         void api()
           .startHistory(orgId)
           .then((r) => setHistoryFailed(r.ok ? null : { orgId, reason: r.reason }))
           .catch(() => setHistoryFailed({ orgId, reason: 'failed' }))
-          .finally(() => setStarting(false));
+          .finally(() => setStarting(orgId, false));
       },
     });
   } else if (signIn?.running) {

@@ -58,6 +58,8 @@ export async function startHistory(hq: string, runner: Runner = run, home: strin
       await git('symbolic-ref', 'HEAD', 'refs/heads/main');
     }
     if (real((await git('rev-parse', '--show-toplevel')).trim()) !== folder) return { ok: false, reason: 'nested' };
+    // Someone else made the first save meanwhile: nothing to add to it.
+    if (await g.headSha(folder, runner)) return { ok: true };
     await prepareIdentity(folder, runner);
     const exclude = await g.gitPath(folder, 'info/exclude', runner);
     if (!exclude) return { ok: false, reason: 'failed' };
