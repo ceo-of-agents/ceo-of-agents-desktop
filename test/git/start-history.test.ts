@@ -79,5 +79,5 @@ describe('startHistory', () => {
     commit(hq, 'b.md');
     await moved;
     pusher.stop();
-  });
+  }, 30_000); // Many git processes and a file watcher: slow beside the whole suite.
 });
