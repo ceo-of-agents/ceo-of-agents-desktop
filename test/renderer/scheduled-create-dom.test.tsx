@@ -644,7 +644,14 @@ describe('the summary', () => {
     expect(planCard()!.textContent).toContain(t(`scheduled.create.${block}`, { button: t('scheduled.refresh') }));
     await press();
     expect(create).not.toHaveBeenCalled();
-    expect(buttons()).toEqual([t('scheduled.create.confirm'), t('scheduled.refresh'), t('scheduled.create.change'), t('scheduled.notNow')]);
+    // Only a missing environment is solved on claude.ai.
+    const site = block === 'noEnvironment' ? [t('scheduled.openClaude')] : [];
+    expect(buttons()).toEqual([t('scheduled.create.confirm'), t('scheduled.refresh'), ...site, t('scheduled.create.change'), t('scheduled.notNow')]);
+    if (block === 'noEnvironment') {
+      await click(button(t('scheduled.openClaude'), planCard()!));
+      expect(openExternal).toHaveBeenCalledWith('https://claude.ai/code/routines');
+      expect(create).not.toHaveBeenCalled();
+    }
     planTask.mockResolvedValue({ ok: true, card: card({ planId: 'p2', blocked: [block] }) });
     await click(button(t('scheduled.refresh'), planCard()!));
     expect(getScheduled).toHaveBeenLastCalledWith('o1', true);

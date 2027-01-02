@@ -13,7 +13,7 @@ import { useWindowFocused } from './useDispatchAck';
 import { valuesOf } from './ScheduleFields';
 import { actionErrorText } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
-import { blockedText, createOutcome, placeValuesOf, planErrorText, type Outcome } from './scheduled-create-logic';
+import { claudePageFor, blockedText, createOutcome, placeValuesOf, planErrorText, type Outcome } from './scheduled-create-logic';
 import { ownerRulesNote, planGroups } from './scheduled-detail-logic';
 import { ScheduledTrialResult } from './ScheduledTrialCard';
 import { planTrialProps, trialStateOf } from './scheduled-trial-logic';
@@ -496,7 +496,10 @@ function Card({ orgId, cosName, chart, entry, plans, last, cardRef, alarmBanner,
     if (outcome?.primary === 'again') return { primary: { label: t('scheduled.create.again'), onClick: () => plans.again(orgId, key, inside), busy: entry.planning, busyLabel: t('scheduled.create.againBusy') } };
     if (outcome && outcome.primary !== 'retry' && outcome.primary !== 'trial') return {};
     const label = outcome?.primary === 'retry' ? t('scheduled.tryAgain') : t('scheduled.create.confirm');
-    if (blocked !== undefined) return { primary: { label, ...send, blockedReason: blocked, reasonAction: checkAgain } };
+    if (blocked !== undefined) {
+      const page = passed(card) ? null : claudePageFor(card.blocked[0]);
+      return { primary: { label, ...send, blockedReason: blocked, reasonAction: checkAgain }, ...(page ? { secondary: { label: t('scheduled.openClaude'), onClick: () => void api().openExternal(page) } } : {}) };
+    }
     const state = trialStateOf(card, entry.trial);
     const trial = planTrialProps(state, { create: send.onClick, tryIt: () => plans.tryIt(orgId, key) }, { label, ...create });
     const choose = { reason: t('scheduled.org.notChosen'), reasonAction: { label: t('scheduled.org.choose'), onClick: onChoose } };

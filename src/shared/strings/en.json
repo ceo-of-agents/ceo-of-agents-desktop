@@ -2735,6 +2735,7 @@
   "scheduled.search.none": "No task with this name",
   "scheduled.more": "More actions",
   "scheduled.openOnClaude": "Open on Claude",
+  "scheduled.openClaude": "Open Claude",
   "scheduled.opensBrowser": "opens in the browser",
   "scheduled.lastChecked": "Last checked {when}",
   "scheduled.lastRun": "Last run {when}",
