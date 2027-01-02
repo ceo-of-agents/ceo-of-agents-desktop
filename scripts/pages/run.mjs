@@ -182,7 +182,7 @@ console.log(`\n${rows.length} attacks: ${count('blocked')} blocked, ${count('not
 console.log(`not proven: ${rows.filter((r) => r.outcome === 'not proven').map((r) => r.id).join(', ')}`);
 if (!only) {
   console.log(`\npage features (engine): ${Object.entries(engine.positives).map(([k, v]) => `${k} ${v ? 'ok' : 'BROKEN'}`).join(', ')}`);
-  console.log(`5 MB page: ${engine.large.ok ? 'ok' : 'FAILED'}, loaded in ${engine.large.ms} ms`);
+  console.log(`5 MB page: ${engine.large.ok ? 'ok' : `FAILED (${engine.large.why})`}, loaded in ${engine.large.ms} ms`);
   for (const id of ['freeze', 'freezeOnLoad', 'memory']) console.log(`${pad(id, 20)}${show(engine.measures[id])}`);
 }
 for (const [id, r] of Object.entries(floods ?? {})) console.log(`${pad(id, 20)}${show(r)}, ${r.calls} calls in the page, ${r.refused} refused by the app`);

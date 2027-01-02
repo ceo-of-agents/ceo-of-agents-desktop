@@ -584,7 +584,7 @@ anchor:location.hash==='#far'&&scrollY>0})`,
 }
 
 /** A page at the size limit, dense with markup, is not taken for a frozen one. */
-async function largePage(): Promise<{ ok: boolean; ms: number }> {
+async function largePage(): Promise<{ ok: boolean; ms: number; why: string }> {
   const row = '<div><b>a</b> <i>b</i></div>';
   const head = PAGE_HEAD.length + 100;
   const page = openPage(writePage('large', `${row.repeat(Math.floor((5 * 1024 * 1024 - head) / row.length))}<script>window.__end=true</script>`));
@@ -593,7 +593,9 @@ async function largePage(): Promise<{ ok: boolean; ms: number }> {
     const r = await within(page.load().then(() => true, () => false), 25_000);
     const ms = Date.now() - started;
     await sleep(2500);
-    return { ok: r === true && page.gone.length === 0 && (await ask<boolean>(page, 'window.__end===true')) === true, ms };
+    const end = await ask<boolean>(page, 'window.__end===true');
+    // `why` is for a failed run: which of the three did not hold.
+    return { ok: r === true && page.gone.length === 0 && end === true, ms, why: `load ${String(r)}, gone [${page.gone.join(', ')}], end of the page ${String(end)}` };
   } finally {
     page.close();
   }
