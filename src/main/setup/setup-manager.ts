@@ -16,13 +16,14 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupRetry, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
 import { checkAgainVars } from '../../shared/button-labels';
 import type { AppEvent, ClaudeStatus, OrgSummary, ThreadInfo } from '../../shared/types';
 import { detectFacts } from './facts';
-import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder, expandHome } from './folder';
+import { canReadNotesFolder, checkPoliciesPath, checkSetupFolder, expandHome, hasViewFile, keepViewFilesOut } from './folder';
+import { setAsideLeftovers, snapshotFolder, type FolderSnapshot } from './leftovers';
 import { bundledPlugin, findPluginDirOrBundled, pluginCandidates } from '../system/bundled-plugin';
 import { bundledPythonProblem, bundledPythonReady } from '../system/bundled-python';
 import { installPlugin, invalidatePluginList } from '../system/plugin';
@@ -53,9 +54,17 @@ export interface SetupManagerDeps {
   userAddon?: UserAddonRecord;
 }
 
+/** Told to a run whose folder holds a `.DS_Store`: the wizard and its renderer would count it as content. */
+export const VIEW_FILE_PROMPT =
+  'The chosen folder holds a .DS_Store file, which macOS writes by itself when a folder is viewed. It is not content: in Step 0 treat the folder as empty and go on without asking about that file. Never delete it and never commit it. Because of that file only, run the renderer with --allow-nonempty. Handle any other file as usual.';
+
 interface Run {
   runId: string;
   folder: string;
+  /** What the folder (and a holding's policies folder) held before this run wrote anything. */
+  snapshots: FolderSnapshot[];
+  /** Appended to the session's system prompt; the same for every process of the run. */
+  promptExtra: string | null;
   answersDir: string;
   answersFile: string;
   facts: SetupFacts;
@@ -140,6 +149,9 @@ export class SetupManager {
   /** The notes folders the person picked in the system dialog: only these are ever added to a setup session. */
   private readonly notesPicks = new Set<string>();
   private starting = false;
+  /** A failed run stopped by "Try again", kept so that a second try can still move what it left. */
+  private retried: Run | null = null;
+  private orgInstall: { runId: string; done: Promise<SetupPluginInstall> } | null = null;
 
   constructor(private readonly d: SetupManagerDeps) {
     // A thread log of an earlier app run is of no use any more.
@@ -216,6 +228,64 @@ export class SetupManager {
     }
   }
 
+  /**
+   * Installs the add-on into the new org's folder (project scope, as for any org) when the setup left it out. Keyed by the run:
+   * the folder is the app's own record of it. The folder facts are read again afterwards. Never throws.
+   */
+  installOrgPlugin(runId: string): Promise<SetupPluginInstall> {
+    const run = this.get(runId);
+    if (!run) return Promise.resolve({ ok: false, offline: false, error: t('setup.err.noRun'), detail: null });
+    if (this.orgInstall?.runId !== runId) {
+      const done = this.runOrgInstall(run).finally(() => {
+        if (this.orgInstall?.done === done) this.orgInstall = null;
+      });
+      this.orgInstall = { runId, done };
+    }
+    return this.orgInstall.done;
+  }
+
+  private async runOrgInstall(run: Run): Promise<SetupPluginInstall> {
+    try {
+      const res = await installPlugin(run.claudePath, run.folder, this.d.runner, 'project');
+      invalidatePluginList(run.folder);
+      await this.refresh(run);
+      if (!res.ok) return { ok: false, offline: !!res.offline, error: res.error ?? '', detail: res.detail ?? res.error ?? null };
+      return run.facts.pluginEnabled ? { ok: true } : { ok: false, offline: false, error: t('setup.err.pluginStillOff'), detail: null };
+    } catch (e) {
+      const text = e instanceof Error ? e.message : String(e);
+      return { ok: false, offline: false, error: text, detail: text };
+    }
+  }
+
+  /**
+   * "Try again": stops the failed run, moves what it left to a folder next to each of its folders (never what was there when it
+   * started, never a deletion) and starts again in the emptied ones. The folder comes from the run, never from the caller.
+   */
+  async retry(runId: string, answers: SetupAnswers | ExpressAnswers): Promise<SetupRetry> {
+    const run = this.get(runId) ?? (this.retried?.runId === runId ? this.retried : null);
+    if (!run) return { error: t('setup.err.noRun'), movedTo: [] };
+    if (this.starting || (this.current && this.current !== run)) return { error: t('setup.err.running'), movedTo: [] };
+    const blocked = this.d.canStart();
+    if (blocked) return { error: blocked, movedTo: [] };
+    this.starting = true;
+    const movedTo: string[] = [];
+    try {
+      this.retried = run;
+      await this.stop(run.runId);
+      for (const snapshot of run.snapshots) {
+        const r = setAsideLeftovers(snapshot);
+        if (!r.ok) return { error: r.partly ? t('setup.err.moveAsidePartly', { path: r.partly }) : t('setup.err.moveAside'), movedTo };
+        if (r.movedTo) movedTo.push(r.movedTo);
+      }
+      const started = await this.startRun(answers, run.folder);
+      if ('error' in started) return { error: started.error, movedTo };
+      this.retried = null;
+      return { runId: started.runId, movedTo };
+    } finally {
+      this.starting = false;
+    }
+  }
+
   /** The folder picker for the new org. Null when cancelled. */
   async pickFolder(win: BrowserWindow | null): Promise<SetupFolderPick | null> {
     const opts = { title: t('setup.pick.title'), buttonLabel: t('setup.pick.button'), properties: ['openDirectory' as const, 'createDirectory' as const] };
@@ -287,8 +357,18 @@ export class SetupManager {
       return { error: t('setup.err.answers', { reason: String((e as Error).message || e) }) };
     }
 
+    // Recorded before anything is written: "Try again" moves only what came after this.
+    const snapshots: FolderSnapshot[] = [];
+    try {
+      for (const dir of [folder, policies ? expandHome(policies) : '']) if (path.isAbsolute(dir)) snapshots.push(snapshotFolder(dir));
+    } catch {
+      return { error: t('setup.err.folderMissing') };
+    }
+    const viewFile = hasViewFile(folder);
+
     // The wizard commits: a computer with no git identity gets one first. Nothing can refuse the start from here on.
     await prepareIdentity(folder, this.d.runner);
+    if (viewFile) await keepViewFilesOut(folder, this.d.runner);
     const policiesDir = policies ? expandHome(policies) : '';
     if (path.isAbsolute(policiesDir)) {
       try {
@@ -304,6 +384,8 @@ export class SetupManager {
     const run: Run = {
       runId,
       folder,
+      snapshots,
+      promptExtra: viewFile ? VIEW_FILE_PROMPT : null,
       answersDir,
       answersFile,
       facts: { ...EMPTY_FACTS },
@@ -376,6 +458,7 @@ export class SetupManager {
       // The notes folder is added so it is read without a question per file, and the file-editing tools are refused there (`Edit` deny rules; shell commands are not blocked, so the folder is not locked).
       ...(run.notesDir ? { addDirs: [run.notesDir], disallowedTools: editDenyRules(run.notesDir) } : {}),
       mcpConfigJson,
+      appPromptExtra: run.promptExtra,
       resumeSessionId: resumeId,
       model: DEV.model,
       pluginDir: run.pluginDir,

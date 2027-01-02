@@ -12,13 +12,13 @@ import { BUNDLED_PLUGIN_ENV, initBundledPlugin } from '../../src/main/system/bun
 import { BUNDLED_PYTHON_ENV, CHECK_CAP_MS, initBundledPython } from '../../src/main/system/bundled-python';
 import { dialog } from 'electron';
 import { fileUserAddonRecord } from '../../src/main/system/user-addon';
-import { OWNERLESS_ANSWERS_DIR_AGE_MS, SetupManager, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
+import { OWNERLESS_ANSWERS_DIR_AGE_MS, SetupManager, VIEW_FILE_PROMPT, editDenyRules, readRules, sweepAnswersDirs } from '../../src/main/setup/setup-manager';
 import { SETUP_ORG_ID, type ExpressAnswers, type SetupAnswers, type SetupState } from '../../src/shared/setup';
 import type { ClaudeStatus, OrgSummary } from '../../src/shared/types';
 import type { AppEvent } from '../../src/shared/types';
 import { FAKE_ORG, waitFor } from '../org/helpers';
 import { t } from '../../src/shared/strings';
-import { folderUntouched, problemStep } from '../../src/renderer/create-org-run';
+import { problemStep } from '../../src/renderer/create-org-run';
 import { STEP_IDS } from '../../src/renderer/create-org-logic';
 import { LOCAL_EMAIL, LOCAL_NAME } from '../../src/main/git/identity';
 
@@ -599,7 +599,7 @@ describe('a computer with no git identity', () => {
       expect(seen.slice(0, 2)).toEqual([LOCAL_NAME, LOCAL_EMAIL]);
       const facts = (await m.status(runId))!.facts;
       expect(facts.commit).toBeNull();
-      expect(folderUntouched(facts)).toBe(true);
+      expect([facts.orgYaml, facts.state, facts.settings]).toEqual([false, false, false]);
       expect(fs.readFileSync(global, 'utf8')).toBe('');
     } finally {
       await m.shutdown();
@@ -700,10 +700,117 @@ describe('a setup that needs a newer Claude Code', () => {
       expect(state.error).toBe(expected());
       expect(state.error).not.toContain('choose another model');
       expect(state.errorDetail).toBeUndefined();
-      expect(folderUntouched(state.facts)).toBe(true);
+      expect([state.facts.orgYaml, state.facts.commit]).toEqual([false, null]);
       expect(problemStep(state.error!, STEP_IDS)).toBeNull();
     } finally {
       delete process.env.FAKE_TOO_OLD;
+    }
+  });
+});
+
+describe('a folder that holds only a .DS_Store', () => {
+  const viewFile = () => path.join(folder, '.DS_Store');
+  beforeEach(() => fs.writeFileSync(viewFile(), 'view'));
+
+  it('starts, tells the run it is not content, keeps it out of git and leaves it there', async () => {
+    const args: string[][] = [];
+    const m = new SetupManager({
+      dataDir: path.join(root, 'data'),
+      broker: { register: () => '{}', unregister: () => undefined, pending: () => [] } as never,
+      serverScript: 's',
+      nodePath: 'node',
+      emit: (e) => events.push(e),
+      claudePath: () => 'claude',
+      canStart: () => null,
+      addFromFolder: () => null,
+      runner,
+      spawner: (_c, a, opts) => {
+        args.push(a);
+        return spawn(process.execPath, [FAKE_ORG, ...a], { ...opts, env: { ...process.env, FAKE_LOG: log, FAKE_REPLY: 'done' } });
+      },
+    });
+    try {
+      expect(await m.start(answers(), folder)).toHaveProperty('runId');
+      await waitFor(() => args.length > 0);
+      expect(args[0][args[0].indexOf('--append-system-prompt') + 1]).toContain(VIEW_FILE_PROMPT);
+      expect(spawnSync('git', ['-C', folder, 'check-ignore', '.DS_Store', '.claude/.DS_Store'], { encoding: 'utf8' }).stdout).toBe('.DS_Store\n.claude/.DS_Store\n');
+      expect(fs.readFileSync(viewFile(), 'utf8')).toBe('view');
+      expect(fs.existsSync(path.join(folder, '.gitignore'))).toBe(false);
+    } finally {
+      await m.shutdown();
+    }
+  });
+});
+
+describe('Try again', () => {
+  const leftovers = () => fs.readdirSync(root).filter((n) => n.startsWith(`${path.basename(folder)} (`));
+  const failedRun = async () => {
+    const r = (await manager.start(answers(), folder)) as { runId: string };
+    fs.writeFileSync(path.join(folder, 'org.yaml'), 'half');
+    return r.runId;
+  };
+
+  it('moves what the failed run left next to the folder and starts again in it', async () => {
+    const runId = await failedRun();
+    const r = await manager.retry(runId, answers());
+    expect(r).toHaveProperty('runId');
+    expect(r.movedTo).toEqual([path.join(root, leftovers()[0])]);
+    expect(fs.readFileSync(path.join(r.movedTo[0], 'org.yaml'), 'utf8')).toBe('half');
+    expect(fs.existsSync(path.join(folder, 'org.yaml'))).toBe(false);
+  });
+
+  it('when the files cannot be moved it says so, moves nothing and can be tried again', async () => {
+    const runId = await failedRun();
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw new Error('EBUSY');
+    });
+    expect(await manager.retry(runId, answers())).toEqual({ error: t('setup.err.moveAside'), movedTo: [] });
+    expect(fs.readFileSync(path.join(folder, 'org.yaml'), 'utf8')).toBe('half');
+    expect(leftovers()).toEqual([]);
+    spy.mockRestore();
+    expect(await manager.retry(runId, answers())).toHaveProperty('runId');
+  });
+
+  it('stops nothing while sessions may not start, and knows only its own run', async () => {
+    let blocked: string | null = null;
+    const m = make({ canStart: () => blocked });
+    const { runId } = (await m.start(answers(), folder)) as { runId: string };
+    fs.writeFileSync(path.join(folder, 'org.yaml'), 'half');
+    blocked = 'not signed in';
+    expect(await m.retry(runId, answers())).toEqual({ error: 'not signed in', movedTo: [] });
+    expect(fs.existsSync(path.join(folder, 'org.yaml'))).toBe(true);
+    expect(await m.retry('other', answers())).toEqual({ error: t('setup.err.noRun'), movedTo: [] });
+    await m.shutdown();
+  });
+});
+
+describe('installOrgPlugin', () => {
+  it('installs into the run\'s own folder at project scope and reads the facts again; a failure can be retried', async () => {
+    const calls: Array<{ args: string[]; cwd?: string }> = [];
+    let fail = true;
+    const m = make({
+      runner: (cmd, args, opts) => {
+        if (args[1] === 'marketplace') return Promise.resolve({ code: 0, stdout: '[{"name":"ceo-of-agents"}]', stderr: '', error: null });
+        if (args[1] === 'install') {
+          calls.push({ args, cwd: opts?.cwd });
+          if (fail) return Promise.resolve({ code: 1, stdout: '', stderr: 'boom', error: null });
+          fs.mkdirSync(path.join(folder, '.claude'), { recursive: true });
+          fs.writeFileSync(path.join(folder, '.claude', 'settings.json'), '{"enabledPlugins":{"ceo-of-agents@ceo-of-agents":true}}');
+          return Promise.resolve({ code: 0, stdout: '', stderr: '', error: null });
+        }
+        return runner(cmd, args, opts);
+      },
+    });
+    try {
+      const { runId } = (await m.start(answers(), folder)) as { runId: string };
+      expect(await m.installOrgPlugin(runId)).toMatchObject({ ok: false, error: expect.stringContaining('boom') });
+      fail = false;
+      expect(await m.installOrgPlugin(runId)).toEqual({ ok: true });
+      expect(calls[1]).toEqual({ args: ['plugin', 'install', 'ceo-of-agents@ceo-of-agents', '--scope', 'project'], cwd: folder });
+      expect(states().at(-1)?.facts.pluginEnabled).toBe(true);
+      expect(await m.installOrgPlugin('other')).toMatchObject({ ok: false, error: t('setup.err.noRun') });
+    } finally {
+      await m.shutdown();
     }
   });
 });

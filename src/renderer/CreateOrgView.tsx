@@ -19,7 +19,7 @@ import { readSetupDataWithInstall } from './setup-plugin-check';
 import { STAGES, STAGE_MINUTES, currentStage, firstInvalid, hasAnswers, keepListed, nextLabelKey, nextStep, prevStep, stageLabelKey, stageStateOf, stageTimeKey, stepClickable, stepLabelKey, stepNumber, stepState, stepUnlockKey, type Stage } from './create-org-flow';
 import { changePurposeOrLevel, emptyDraft, todos, toAnswers, withSystemLanguage, type Draft, type PurposePatch, type StepId } from './create-org-logic';
 import { firstInvalidExpress, flowSteps, listedSteps, summaryStepOf, toExpressAnswers, validateFlowStep, withExpressDefaults } from './create-org-express';
-import { folderUntouched, lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
+import { lastAssistantText, problemStep, runPhase, runSteps } from './create-org-run';
 import type { Notify } from './skills/skills-logic';
 import type { SkillsData } from './skills/useSkillsData';
 import { isMac } from './platform';
@@ -89,6 +89,11 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
   const [setupState, setSetupState] = useState<SetupState | null>(null);
   const [view, dispatch] = useReducer(reducer, initialState);
   const [replying, setReplying] = useState(false);
+  // "Try again": where the files of the failed try went, and why it could not start again.
+  const [moved, setMoved] = useState<string[]>([]);
+  const [retryProblem, setRetryProblem] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const retryRunning = useRef(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const runId = useRef<string | null>(null);
@@ -193,6 +198,8 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     setRun(null);
     setSetupState(null);
     setReplying(false);
+    setMoved([]);
+    setRetryProblem(null);
     if (id) await api().stopSetup(id).catch(() => undefined);
   }, []);
 
@@ -374,17 +381,41 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
       setStartError(/not writable|EACCES|EPERM|permission/i.test(r.error) ? t('createOrg.notWritable') : r.error);
       return;
     }
-    runId.current = r.runId;
-    setRun({ runId: r.runId, startedAt: Date.now() });
+    follow(r.runId);
+  };
+  /** Shows a run the main process just started. */
+  const follow = (id: string) => {
+    runId.current = id;
+    setRun({ runId: id, startedAt: Date.now() });
+    setSetupState(null);
     setReplying(false);
-    api().getSetupThread(r.runId).then((info) => info && dispatch({ type: 'thread-loaded', info })).catch(() => undefined);
-    api().getSetupState(r.runId).then((s) => s && setSetupState(s)).catch(() => undefined);
+    api().getSetupThread(id).then((info) => info && dispatch({ type: 'thread-loaded', info })).catch(() => undefined);
+    api().getSetupState(id).then((s) => s && setSetupState(s)).catch(() => undefined);
   };
   const create = () => void begin();
 
+  /** The main process moves what the failed try left out of the folder, then starts again in it. */
   const retry = async () => {
+    if (!run || !data || retryRunning.current) return;
+    retryRunning.current = true;
+    setRetrying(true);
+    setRetryProblem(null);
+    const r = await api()
+      .retrySetup(run.runId, express ? toExpressAnswers(draft, data) : toAnswers(draft))
+      .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e), movedTo: [] as string[] }));
+    retryRunning.current = false;
+    setRetrying(false);
+    // Files moved by an earlier try stay listed.
+    setMoved((m) => [...m, ...r.movedTo]);
+    if ('error' in r) setRetryProblem(r.error);
+    else follow(r.runId);
+  };
+
+  const chooseOtherFolder = async () => {
     await stopRun();
-    await begin();
+    setPick(null);
+    go('folder');
+    await chooseFolder();
   };
 
   const send = (text: string) => {
@@ -457,15 +488,26 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     );
   } else if (run && phase && facts) {
     if (phase === 'done') {
-      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg, orgId: newOrgId } : undefined} />;
+      main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} onInstallPlugin={() => api().installSetupOrgPlugin(run.runId)} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg, orgId: newOrgId } : undefined} />;
     } else if (phase === 'failed') {
-      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={setupState?.answersFile ?? ''} folder={stepFolder} steps={[...runSteps(thread), ...(setupState?.errorDetail ? [setupState.errorDetail] : [])]} canRetry={!setupState?.errorDetail && folderUntouched(facts)} onRetry={() => void retry()} onBack={() => void backToSummary()} />;
+      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={retryProblem ? '' : (setupState?.answersFile ?? '')} folder={stepFolder} steps={[...runSteps(thread), ...(setupState?.errorDetail ? [setupState.errorDetail] : [])]} retrying={retrying} retryProblem={retryProblem} onRetry={() => void retry()} onChooseOther={() => void chooseOtherFolder()} onBack={() => void backToSummary()} />;
     } else {
       main = <RunView name={name} phase={phase} startedAt={run.startedAt} facts={facts} thread={thread} message={last} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />;
     }
   } else if (run) {
     main = (
       <RunView name={name} phase="working" startedAt={run.startedAt} facts={facts ?? { orgYaml: false, decisionRecord: false, state: false, settings: false, pluginEnabled: false, commit: null, orgName: null, cosName: null }} thread={thread} message={null} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />
+    );
+  }
+
+  if (run && moved.length > 0) {
+    main = (
+      <>
+        {moved.map((to) => (
+          <Notice key={to}>{t('createOrg.moved', { path: to })}</Notice>
+        ))}
+        {main}
+      </>
     );
   }
 

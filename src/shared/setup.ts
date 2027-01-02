@@ -212,6 +212,12 @@ export interface SetupFolderPick {
   symlink?: boolean;
 }
 
+/**
+ * "Try again" after a failed setup. `movedTo`: the new folders that now hold what the failed try left (empty: nothing moved).
+ * With `error` nothing started.
+ */
+export type SetupRetry = ({ runId: string } | { error: string }) & { movedTo: string[] };
+
 /** The org id every setup run has in thread events and permission requests; its thread id is `setupThreadId(runId)`. */
 export const SETUP_ORG_ID = 'setup';
 export const setupThreadId = (runId: string): `setup:${string}` => `setup:${runId}`;

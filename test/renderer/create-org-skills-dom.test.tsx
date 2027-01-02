@@ -37,7 +37,7 @@ const flush = async () => {
 };
 const mount = async (data: SkillsData, facts: typeof EMPTY_FACTS = { ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' }) => {
   act(() =>
-    root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={facts} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never }} />),
+    root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={facts} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} onInstallPlugin={async () => ({ ok: true })} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never }} />),
   );
   await flush();
 };
@@ -169,7 +169,7 @@ describe('Bring your skills on the done screen', () => {
   const NEW = { orgId: 'NEWORG' };
   const mountFor = async (data: SkillsData, orgId: string | null) => {
     act(() =>
-      root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={{ ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' }} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never, orgId }} />),
+      root.render(<DoneView name="Acme" cosName="Ada" folder="/tmp/acme-hq" facts={{ ...EMPTY_FACTS, pluginEnabled: true, commit: 'a1b2c3d' }} todoCount={2} message={null} error={null} opening={false} onOpen={onOpen as never} onSend={vi.fn() as never} onInstallPlugin={async () => ({ ok: true })} skills={{ data, onNotify: vi.fn() as never, beforeConnect: beforeConnect as never, orgId }} />),
     );
     await flush();
   };

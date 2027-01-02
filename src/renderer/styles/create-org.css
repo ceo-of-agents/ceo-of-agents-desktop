@@ -8,4 +8,5 @@
 
 /* ---------- parts the design system has no component for ---------- */
 .co-row { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.co-fix { display: flex; flex-direction: column; gap: var(--space-8); }
 .co-steps { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-text-muted); font: var(--font-small); letter-spacing: var(--tracking-small); }

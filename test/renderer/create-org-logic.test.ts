@@ -682,7 +682,7 @@ describe('QUESTION_KEYS', () => {
   });
   it('covers every step and the section 14 chrome keys exist', () => {
     expect(Object.keys(QUESTION_KEYS)).toEqual([...STEP_IDS]);
-    for (const k of ['sidebar.addOrg', 'addOrg.create', 'welcome.create', 'createOrg.title', 'createOrg.step', 'createOrg.terminal', 'createOrg.purposeChanged']) expect(table[k], k).toBeTruthy();
+    for (const k of ['sidebar.addOrg', 'addOrg.create', 'welcome.create', 'createOrg.title', 'createOrg.step', 'createOrg.purposeChanged']) expect(table[k], k).toBeTruthy();
     expect(table['createOrg.step']).toBe('Step {n} of {total}');
   });
 });

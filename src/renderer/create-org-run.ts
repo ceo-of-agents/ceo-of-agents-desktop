@@ -50,7 +50,7 @@ export function mentionsNonEmptyFolder(text: string | null): boolean {
   return /\b(non-?empty|not empty|isn['\u2019]?t empty|not an empty|already (?:has|have|contains?|holds?)|anything other than|overwrit\w*)\b|non (?:\u00e8 )?vuot|n['\u2019]?est pas vide|pas vide|nicht leer|no est\u00e1 vac|n\u00e3o est\u00e1 vazi/i.test(text);
 }
 
-/** The command that runs the wizard by hand on the answers file (the terminal fallback of the Failed screen). */
+/** The Claude Code command that runs the wizard by hand on the answers file (in the Failed screen's details). */
 export const initFleetCommand = (answersFile: string): string => `/ceo-of-agents:init-fleet ${answersFile}`;
 
 /**
@@ -82,11 +82,6 @@ export function milestones(f: SetupFacts): Milestone[] {
     { id: 'state', done: f.state },
     { id: 'settings', done: f.settings },
   ];
-}
-
-/** True while the folder still holds none of what the wizard writes: "Try again" is allowed only then. */
-export function folderUntouched(f: SetupFacts): boolean {
-  return !f.orgYaml && !f.decisionRecord && !f.state && !f.settings && f.commit === null;
 }
 
 /** m:ss, or h:mm:ss from an hour. */
@@ -123,6 +118,3 @@ export function runSteps(thread: ThreadInfo | undefined): string[] {
   }
   return out;
 }
-
-/** The command that installs the plugin for the new folder (shown when the run left it not installed). */
-export const INSTALL_COMMAND = 'claude plugin install ceo-of-agents@ceo-of-agents --scope project';

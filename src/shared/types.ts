@@ -42,7 +42,7 @@ import type {
   SkillsAccount,
   SourceSkills,
 } from './skills-api';
-import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupState } from './setup';
+import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupRetry, SetupState } from './setup';
 
 export type OrgId = string;
 
@@ -1608,6 +1608,10 @@ export interface CoaApi {
   stopSetup(runId: string): Promise<void>;
   /** Ends the run and adds the new hq (the folder) to the app's orgs; null when the folder holds no hq. */
   finishSetup(runId: string): Promise<OrgSummary | null>;
+  /** "Try again" after a failed setup: what it left is moved next to the folder (never deleted), then a new run starts there. */
+  retrySetup(runId: string, answers: SetupAnswers | ExpressAnswers): Promise<SetupRetry>;
+  /** Installs the add-on into the run's new org folder (project scope). */
+  installSetupOrgPlugin(runId: string): Promise<SetupPluginInstall>;
   /** The transcript of a run (for a reloaded window); null for an unknown run. Pending permission cards are sent again as events. */
   getSetupThread(runId: string): Promise<ThreadInfo | null>;
   /** The current state of a run; null for an unknown run. */

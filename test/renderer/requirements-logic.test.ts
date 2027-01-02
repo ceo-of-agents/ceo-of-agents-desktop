@@ -59,7 +59,7 @@ describe('requirement rows', () => {
     expect(row.fix).toBeUndefined();
   });
   it('no Windows text says Terminal or SSH', () => {
-    const win = ['req.claude.howInstall', 'req.git.howWindows', 'prereqFix.git.waitingWindows', 'prereq.signIn.step.windowWindows', 'prereq.signIn.step.pasteWindows', 'prereq.signIn.openTerminalWindows', 'createOrg.terminalWindows'];
+    const win = ['req.claude.howInstall', 'req.git.howWindows', 'prereqFix.git.waitingWindows', 'prereq.signIn.step.windowWindows', 'prereq.signIn.step.pasteWindows', 'prereq.signIn.openTerminalWindows'];
     for (const k of win) expect(table[k], k).not.toMatch(/terminal|ssh/i);
   });
   it('sign-in: not signed in is an action; a failed sign-in is a failure', () => {

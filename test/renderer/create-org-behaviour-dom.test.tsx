@@ -26,7 +26,7 @@ const doneView = (facts: SetupFacts, message: string | null, withSkills: boolean
     error={null}
     opening={false}
     onOpen={noop}
-    onSend={noop}
+    onSend={noop} onInstallPlugin={async () => ({ ok: true })}
     skills={withSkills ? { data: { items: [], reload: noop } as never, onNotify: noop as never, beforeConnect: async () => true } : undefined}
   />
 );
