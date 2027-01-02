@@ -136,7 +136,8 @@ export const run: Runner = (cmd, args, opts = {}) =>
       (err, stdout, stderr) => {
         const e = err as (NodeJS.ErrnoException & { code?: number | string; killed?: boolean }) | null;
         const code = e ? (typeof e.code === 'number' ? e.code : null) : 0;
-        const error = e && typeof e.code !== 'number' ? String(e.message || e.code) : e?.killed ? 'timeout' : null;
+        // A child the time limit killed has no exit code (`code` null); other failures of the runner have a string one.
+        const error = e?.killed && typeof e.code !== 'string' ? 'timeout' : e && typeof e.code !== 'number' ? String(e.message || e.code) : null;
         resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? ''), error });
       },
     );

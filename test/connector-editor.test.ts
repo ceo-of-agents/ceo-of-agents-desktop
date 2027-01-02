@@ -23,6 +23,7 @@ function make(over: Partial<ConnectorEditorDeps> = {}, local: LocalConnector[] =
     changed,
     claudeVersion: () => '2.1.340',
     openExternal: vi.fn(),
+    platform: 'linux',
     ...over,
   };
   return { ed: new ConnectorEditor(deps), run, restart, changed };
@@ -126,7 +127,7 @@ describe('ConnectorEditor.signIn', () => {
     expect((await f.ed.signIn('org1', 'ai')).ok).toBe(false);
     expect((await f.ed.signIn('org1', 'ghost')).ok).toBe(false);
     const slow = make({ run: vi.fn(async () => ({ code: null, stdout: '', stderr: '', error: 'timeout' })) }, [{ name: 'files', transport: 'http', target: 'https://example.com/mcp' }]);
-    expect(await slow.ed.signIn('org1', 'files')).toEqual({ ok: false, error: expect.stringContaining('5 minutes') });
+    expect(await slow.ed.signIn('org1', 'files')).toEqual({ ok: false, error: expect.stringContaining('5 minutes'), retry: true });
     expect(slow.restart).not.toHaveBeenCalled();
   });
 });
@@ -202,7 +203,7 @@ describe('ConnectorEditor.connectCatalog', () => {
       .mockResolvedValueOnce({ code: null, stdout: '', stderr: '', error: 'timeout' });
     const f = make({ run });
     const r = await f.ed.connectCatalog('org1', 'linear');
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Linear was added.*sign in later/s) });
+    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Linear was added.*sign in later/s), retry: true });
     expect(run).toHaveBeenCalledTimes(2);
     expect(f.changed).toHaveBeenCalledWith('org1');
   });

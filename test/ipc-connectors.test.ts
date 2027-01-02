@@ -52,7 +52,8 @@ describe('connector handlers', () => {
     expect(runMock).not.toHaveBeenCalled();
     expect(await call('connectCatalog', 'o1', 'linear')).toEqual({ ok: true, restart: 'done' });
     expect(runMock).toHaveBeenNthCalledWith(1, '/bin/claude', ['mcp', 'add', '--scope', 'local', '--transport', 'http', 'linear', 'https://mcp.linear.app/mcp'], expect.anything());
-    expect(runMock).toHaveBeenNthCalledWith(2, '/bin/claude', ['mcp', 'login', 'linear'], expect.anything());
+    // On macOS the command is run through expect, which gets it as arguments.
+    expect(runMock).toHaveBeenNthCalledWith(2, expect.any(String), expect.arrayContaining(['mcp', 'login', 'linear']), expect.anything());
     expect(await call('refreshConnectors', 'o1')).toEqual({ ok: true, restart: 'done' });
     expect(await call('addConnectorToClaudeAi', 'o1', { name: 'x', url: 'http://example.com' })).toMatchObject({ ok: false });
     expect(await call('setClaudeAiConnectorOff', 'o1', 'files', true)).toMatchObject({ ok: false });
