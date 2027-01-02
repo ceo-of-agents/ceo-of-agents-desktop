@@ -396,6 +396,7 @@ describe('push error helpers', () => {
     expect(isNonFastForward(' ! [rejected] main -> main (fetch first)')).toBe(true);
     expect(isNonFastForward('Updates were rejected because the tip is behind (non-fast-forward)')).toBe(true);
     expect(isNonFastForward('fatal: could not read from remote')).toBe(false);
+    expect(isNonFastForward(' ! [remote rejected] main -> main (pre-receive hook declined)')).toBe(false);
   });
   it('shortens an error to one line without credentials or urls', () => {
     const raw = "fatal: unable to access 'https://user:secret@example.com/x.git/': Could not resolve host\nhint: retry";

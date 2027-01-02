@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SyncProblem } from '../../shared/types';
 import { childEnv, run, spawnProcess, type Runner, type Spawner } from '../system/exec';
+import { isNonFastForward } from './autopush';
 import * as g from './git';
 import { classifyGitFailure } from './sync-problem';
 
@@ -219,13 +220,15 @@ export interface ConnectResult {
   problem: SyncProblem | null;
   /** `.git/config` was changed and stays so (a copy is beside it). */
   linked: boolean;
+  /** The sign-in works and the link stays: only GitHub's newer commits are in the way, so a pull and a push are due. */
+  behind?: boolean;
 }
 
 const refused = (problem: SyncProblem): boolean => problem === 'signIn' || problem === 'permission';
 
 /**
- * With `gh` signed in: sends. Only when git still cannot, links the org to `gh` and sends again; the link stays only
- * if that works.
+ * With `gh` signed in: sends. Only when git still cannot, links the org to `gh` and sends again; the link stays if
+ * that works, or if the push is rejected only for GitHub's newer commits (the sign-in was accepted).
  */
 export async function sendAfterSignIn(hq: string, gh: string, runner: Runner = run): Promise<ConnectResult> {
   let sent = await g.push(hq, runner);
@@ -240,6 +243,7 @@ export async function sendAfterSignIn(hq: string, gh: string, runner: Runner = r
     if (sent.ok) return { ok: true, problem: null, linked: true };
     problem = classifyGitFailure(sent.detail ?? sent.error);
     if (refused(problem)) problem = 'permission';
+    else if (problem === 'other' && isNonFastForward(sent.detail ?? '')) return { ok: false, problem, linked: true, behind: true };
   }
   return { ok: false, problem, linked: !(await link.undo()) };
 }

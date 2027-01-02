@@ -23,7 +23,8 @@ export function isRebaseConflict(text: string): boolean {
 }
 
 export function isNonFastForward(text: string): boolean {
-  return /rejected|non-fast-forward|fetch first/i.test(text);
+  // Not a bare "rejected": "[remote rejected]" is the server refusing, and a pull would not help.
+  return /\[rejected\]|non-fast-forward|fetch first|updates were rejected/i.test(text);
 }
 
 /** One short line for the user: no URLs with credentials, no long output. */

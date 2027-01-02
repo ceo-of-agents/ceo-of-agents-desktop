@@ -170,6 +170,20 @@ describe('sendAfterSignIn', { timeout: 30_000 }, () => {
     expect(config()).toBe(before);
   });
 
+  it('keeps the link when GitHub only has newer commits', async () => {
+    const other = f.clone('other');
+    commit(other, 'theirs.md');
+    sh(other, 'push', '-q');
+    commit(f.hq, 'b.md');
+    // The remote asks for a sign-in until this org is linked to gh; real git does the rest.
+    const receive = path.join(f.root, 'receive-pack');
+    fs.writeFileSync(receive, `#!/bin/sh\ngit -C '${f.hq}' config --get-all ${HELPER} | grep -q auth || { echo 'Authentication failed' >&2; exit 1; }\nexec git receive-pack "$@"\n`, { mode: 0o755 });
+    sh(f.hq, 'config', 'remote.origin.receivepack', receive);
+    const gh = fakeGh('exit 0', 0);
+    expect(await sendAfterSignIn(f.hq, gh)).toEqual({ ok: false, problem: 'other', linked: true, behind: true });
+    expect(sh(f.hq, 'config', '--local', '--get-all', HELPER)).toBe(`\n${helperValue(gh)}\n`);
+  });
+
   it('says when the account is not allowed', async () => {
     commit(f.hq, 'b.md');
     const r = await sendAfterSignIn(f.hq, '/opt/gh', refusing(2, 'remote: Permission to acme/hq.git denied to someone.'));

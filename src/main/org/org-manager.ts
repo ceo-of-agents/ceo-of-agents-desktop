@@ -1062,7 +1062,8 @@ export class OrgManager {
       r.githubSignIn = null;
       r.syncProblem = sent.problem;
       r.githubRefused = sent.problem === 'permission';
-      // A failed attempt leaves the pusher retrying on its own.
+      // Newer commits on GitHub: the pusher pulls and sends now. Any other failure leaves it retrying on its own.
+      if (sent.behind) await r.pusher?.retryNow();
       if (sent.ok) {
         r.lastSyncAt = new Date().toISOString();
         r.pusher?.markSynced();
@@ -1078,7 +1079,7 @@ export class OrgManager {
 
   /**
    * "Try again" after a refused account: git is not linked to `gh` then, so access given since would go unseen. Sends
-   * with `gh` once more (and links only if that works). A `gh` no longer signed in can be offered the sign-in again.
+   * with `gh` once more (and links only if GitHub accepts it). A `gh` no longer signed in can be offered the sign-in again.
    */
   private async tryGithubAccountAgain(orgId: OrgId): Promise<void> {
     const r = this.runtime(orgId);
@@ -1091,7 +1092,7 @@ export class OrgManager {
     }
     const sent = await sendAfterSignIn(e.path, gh);
     if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
-    if (sent.ok) r.githubRefused = false;
+    if (sent.ok || sent.behind) r.githubRefused = false;
   }
 
   cancelGithubSignIn(): void {
