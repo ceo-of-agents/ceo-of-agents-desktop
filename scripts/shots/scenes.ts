@@ -11,7 +11,7 @@ import type { ScheduledActionResult, ScheduledAddCard, ScheduledAddRead, Schedul
 import type { ScheduledOrgAccess } from '../../src/shared/scheduled-plan';
 import { REMOVED_TOOLS } from '../../src/shared/scheduled-plan';
 import type { PageOpened,
-  AboutInfo, AppEvent, ClaudeUpdateStatus, PrereqFixState, PrereqFixStates, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, SignInState, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
+  AboutInfo, AppEvent, ConnectorEditResult, ClaudeUpdateStatus, PrereqFixState, PrereqFixStates, ConnectorsInfo, PluginActionState, Department, Dispatch, OrgChart, OrgChartDepartment, OrgChartLive, OrgChartWorker, HealthStatus, OrgId, OrgSummary, OrgView, PermissionRules, PlanUsage, PrereqStatus, SignInState, Settings, TabInfo, Tip, ThreadEntry, ThreadInfo, WaitingEntry,
   DecisionRecord,
   PictureView,
   ResultContent, ResultView,
@@ -182,6 +182,8 @@ export interface SceneState {
   scheduledEdit?: { plan?: ScheduledEditPlanResult; save?: ScheduledEditSaveResult; approve?: ScheduledEditResult };
   /** Connectors (`getConnectors`), per org; none: empty lists. */
   connectors?: Record<OrgId, ConnectorsInfo>;
+  /** What `signInConnector` and `connectCatalog` answer; a missing one succeeds. */
+  connectorResults?: { signIn?: ConnectorEditResult; catalog?: ConnectorEditResult };
   /** The listed call never resolves. */
   /** The org chart per org (`getOrgChart`); the live part is recomputed by the renderer from tabs and threads. */
   charts?: Record<OrgId, { chart: OrgChart; live: OrgChartLive }>;
@@ -1714,6 +1716,31 @@ export function buildScenes(): Scene[] {
       { select: { selector: '.ds-conn__form select', value: 'mcp__calendar__*' } },
       { type: { selector: '.ds-conn__form input[type="text"]', value: 'Needs to read the release calendar to plan the next release.' } }, { wait: 300 },
     ],
+  });
+
+  // A sign-in that failed: in the catalog (the server was added), and in the list of this org's chats.
+  const openConnectors: Step[] = [
+    { click: { selector: sel.settingsButton } }, { waitFor: sel.settingsView },
+    { click: { selector: sel.settingsTab, text: 'Connectors' } }, { waitFor: '.ds-conn__dept' },
+  ];
+  const signInError = t('connector.signIn.refused');
+  const centre = (as: string, selector: string): Step => ({ measure: { as, script: `document.querySelector('${selector}').scrollIntoView({ block: 'center' })` } });
+  scenes.push({
+    name: 'settings-connectors-catalog-failed',
+    state: {
+      ...thread(cosThread({ entries: finishedTurn })), connectors: { [ORG]: connectors },
+      connectorResults: { catalog: { ok: false, error: t('connector.err.catalogSignIn', { name: 'Notion', reason: signInError }), retry: true } },
+    },
+    steps: [...openConnectors, { click: { selector: 'button[aria-label="Connect Notion"]' } }, { waitFor: 'button[aria-label="Try again: connect Notion"]' }, centre('scroll', 'button[aria-label="Try again: connect Notion"]'), { wait: 500 }],
+  });
+  scenes.push({
+    name: 'settings-connectors-signin-failed',
+    state: {
+      ...thread(cosThread({ entries: finishedTurn })),
+      connectors: { [ORG]: { ...connectors, session: { ...connectors.session, loaded: [{ name: 'docs', status: 'needs-auth', source: 'local', chats: ['Ada'], block: null }, ...connectors.session.loaded] } } },
+      connectorResults: { signIn: { ok: false, error: signInError, retry: true } },
+    },
+    steps: [...openConnectors, { click: { selector: 'button', text: 'Sign in' } }, { wait: 500 }, centre('scroll', '[role="alert"]'), { wait: 500 }],
   });
 
   // About: app, Claude Code, plugin and org versions (plugin latest unknown), read-only.

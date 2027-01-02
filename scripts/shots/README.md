@@ -185,6 +185,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `settings-about` | Settings, About: app, Claude Code (and its supported range), plugin installed and latest (latest unknown), the org's framework version, the hq folder |
 | `settings-connectors` | Settings, Connectors: the three muted lines (requests go to the chief of staff, chats run without connectors, no user or account connectors listed), Max with two chips (one marked "not in agent file") and Lena (advisory, "Read-only tools only", none granted), "Forbidden for this org", "Available in this hq" |
 | `settings-connectors-request` | The same section with Max's "Request a connector" form open: a connector picked, a reason typed, "Send to Ada" enabled |
+| `settings-connectors-catalog-failed`, `-signin-failed` | A failed sign-in: on a catalog service ("Try again") and in the list of the org's chats |
 | `settings-org-switch` | Settings opened on the second of the three orgs (ACME, BOLT, KITE; the main window's org is BOLT): the switcher shows BOLT and General shows that org's own values |
 | `composer-model-resolved` | Footer under the composer: the picker reads "Opus 5.6 High", names and levels from the sample list in `test/renderer/model-picker-sample.ts` |
 | `settings-model-pinned` | Settings, General, with a model pinned as the org default: the picker field shows it and the note reads "Pinned for this org: Opus 5.5" |
