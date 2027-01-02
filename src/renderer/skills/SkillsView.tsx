@@ -10,6 +10,7 @@ import { AskDraftDialog } from './AskDraftDialog';
 import { useDiscover } from './DiscoverTab';
 import { SkillImportDialogs, pendingKey, useSkillImport } from './useSkillImport';
 import { NewSkillDialog } from './NewSkillDialog';
+import { SignInNotice } from '../SignInNotice';
 import { SkillDetail } from './SkillDetail';
 import { SkillRows, applyFilterChange, filterGroups } from './SkillsList';
 import type { SkillsTarget } from './role-panel-logic';
@@ -170,7 +171,8 @@ function SkillsBody({ state, data, onClose, onNotify, onCreateOrg, target, onOpe
   const nothingFilter = filters.connected === 'none' && !query.trim() && filters.groups.length === 0 && !filters.needsYou;
   const notices = (
     <>
-      {account && !account.ok && <Banner role="status">{t(`skills.account.${account.reason}`)}</Banner>}
+      {account && !account.ok && account.reason === 'not-signed-in' && <SignInNotice covers text={t('skills.account.not-signed-in')} onSignedIn={data.reload} />}
+      {account && !account.ok && account.reason !== 'not-signed-in' && <Banner role="status">{t(`skills.account.${account.reason}`)}</Banner>}
       {failed.map((f) => (
         <Banner key={f.source.id} role="status" actionLabel={t('skills.tryAgain')} onAction={() => data.reloadSource(f.source.id)}>
           {t('skills.sourceError', { source: f.source.label, reason: sourceErrorText(f.code) })}

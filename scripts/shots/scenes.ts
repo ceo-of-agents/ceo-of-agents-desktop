@@ -3495,6 +3495,22 @@ export function buildScenes(): Scene[] {
     events: [{ type: 'sign-in', state: { running: true, error: null, command: userAgent ? byHandWindows : byHand, ...patch } }],
     steps: [{ waitFor: '.signin-help' }, ...steps, { wait: 800 }],
   });
+  // Blocked, with the fix in place: signed out or Claude Code missing, in the chat and in the views that need a sign-in.
+  const blocked = (name: string, prereq: PrereqStatus, steps: Step[], patch: Partial<SceneState> = {}): Scene => ({
+    name,
+    state: base(cosThread({ entries: finishedTurn }), { prereq, ...patch }),
+    storage: { [`coa.prereqPassed.${ORG}`]: '1' },
+    steps: [{ waitFor: '.prereq-banner' }, ...steps, { wait: 800 }],
+  });
+  const claudeGone: PrereqStatus = { ...prereqOk, claude: nothing.claude, signedIn: null };
+  scenes.push(
+    blocked('blocked-chat-signed-out', signedOut, [{ waitFor: '.pause-notice' }]),
+    blocked('blocked-chat-no-claude', claudeGone, [{ waitFor: '.pause-notice' }]),
+    blocked('blocked-scheduled', signedOut, [{ click: { selector: sel.scheduledToggle } }, { waitFor: '.signin-notice' }], {
+      scheduled: { [ORG]: { account: null, own: [], others: null, readAt: null, reason: 'notSignedIn', unreadable: 0, gone: [], otherOrgs: [], otherAccount: false, canAdd: false, recordUnread: false, late: [], canChange: false, unrecorded: { count: 0, busy: false } } },
+    }),
+    blocked('blocked-skills', signedOut, [{ click: { selector: sel.skillsButton } }, { waitFor: '.signin-notice' }], { skills: skillsState({ account: { ok: false, reason: 'not-signed-in' } }), charts: { [ORG]: { chart: chartOf([max, lena]), live: { cos: { busy: false, handoffsWaiting: 0 }, departments: {} } } } }),
+  );
   const codeShown: Step = { click: { selector: '.signin-help button', text: t('prereq.signIn.codeShown') } };
   scenes.push(
     signInScene('signin-first'),

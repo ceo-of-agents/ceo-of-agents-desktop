@@ -6,6 +6,7 @@ import { t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
 import { api } from './api';
 import { addErrorText } from './scheduled-add';
+import { SignInNotice } from './SignInNotice';
 
 interface Props {
   orgId: OrgId;
@@ -38,6 +39,8 @@ export function ScheduledAddDialog({ orgId, open, onClose, onOwn, onCard }: Prop
   const [link, setLink] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReturnType<typeof addReadError>>(null);
+  /** The last reading found no sign-in: "Sign in" is then the main button. */
+  const [signedOut, setSignedOut] = useState(false);
   const form = useId();
   /** The reading under way; closing moves it on. */
   const latest = useRef(0);
@@ -58,6 +61,7 @@ export function ScheduledAddDialog({ orgId, open, onClose, onOwn, onCard }: Prop
   const read = async () => {
     if (reading.current) return;
     setError(null);
+    setSignedOut(false);
     const address = link.trim();
     if (!address) return setError({ field: t('scheduled.add.notLink') });
     reading.current = true;
@@ -71,6 +75,7 @@ export function ScheduledAddDialog({ orgId, open, onClose, onOwn, onCard }: Prop
     setBusy(false);
     if (answer.kind === 'card') onCard(answer.card);
     else if (answer.kind === 'own') onOwn(answer.id);
+    else if (answer.kind === 'failed' && answer.reason === 'notSignedIn') setSignedOut(true);
     else setError(addReadError(answer));
   };
 
@@ -87,7 +92,7 @@ export function ScheduledAddDialog({ orgId, open, onClose, onOwn, onCard }: Prop
           <Button variant="quiet" onClick={close}>
             {t('tab.closeDialog.cancel')}
           </Button>
-          <Button type="submit" form={form} variant="primary" loading={busy}>
+          <Button type="submit" form={form} variant={signedOut ? 'quiet' : 'primary'} loading={busy}>
             {busy ? t('scheduled.add.reading') : t('scheduled.add.read')}
           </Button>
         </>
@@ -116,6 +121,7 @@ export function ScheduledAddDialog({ orgId, open, onClose, onOwn, onCard }: Prop
           )}
         </FormField>
       </form>
+      {signedOut && <SignInNotice primary covers text={t('scheduled.notSignedIn')} onSignedIn={() => void read()} />}
     </Dialog>
   );
 }

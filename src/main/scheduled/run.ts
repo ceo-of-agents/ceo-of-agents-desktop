@@ -22,6 +22,7 @@ import { isSessionId } from '../../shared/scheduled-rules';
 import { backfillEnv, BACKFILL_DENIED_TOOLS } from '../chapters/run';
 import { withAskRules } from '../claude/args';
 import type { PermissionBroker } from '../claude/permissions';
+import { SIGNED_OUT } from '../claude/result-outcome';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { makeTempFolder, removeTempFolder } from '../system/temp-folders';
@@ -136,8 +137,6 @@ const textOf = (content: unknown): string | null => {
   if (!Array.isArray(content)) return null;
   return content.map((b) => (isObj(b) && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
 };
-
-const SIGNED_OUT = /not (logged|signed) in|\/login\b|(please )?(log|sign) ?in (again|to)|authenticat|oauth token|invalid api key/i;
 
 /** Why the tool refused, from its status line or the start of its message. The message itself goes no further. */
 function refusal(raw: string): ScheduledFailure {

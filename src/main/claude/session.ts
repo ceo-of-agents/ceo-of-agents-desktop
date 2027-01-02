@@ -4,7 +4,7 @@ import type { ChildProcess } from 'node:child_process';
 import { spawnProcess, type Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { StreamParser, type ClaudeEvent } from './stream';
-import { isContextFullText, modelNeedsNewer, outcomeOf } from './result-outcome';
+import { isContextFullText, isSignedOutFailure, modelNeedsNewer, outcomeOf } from './result-outcome';
 import type { DocumentAttachment, ImageAttachment } from '../../shared/types';
 import type { RateLimitInfo } from '../../shared/usage';
 
@@ -53,6 +53,8 @@ export interface TurnEnd {
   noRetry?: true;
   /** The turn failed because this Claude Code is too old for the model (see `modelNeedsNewer`). */
   needsUpdate?: { had?: string; required?: string };
+  /** The turn failed because Claude Code is not signed in (see `isSignedOutFailure`). */
+  signedOut?: true;
   /** The turn failed with no result (the process exited or did not start): `resultText` is its stderr. */
   fromStderr?: true;
 }
@@ -108,13 +110,13 @@ export interface Aside {
   /** See `TurnEnd.contextFull`. */
   contextFull?: string;
   /** The turn failed (other than on a full context): what the thread needs to say so, as for a turn end. */
-  failure?: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'withoutError' | 'needsUpdate' | 'fromStderr'>;
+  failure?: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'withoutError' | 'needsUpdate' | 'signedOut' | 'fromStderr'>;
 }
 
 /** The aside of a result that was no message's, or null when there is nothing to show. `sayFailure`: carry its failure. */
 function asideOf(r: Omit<TurnEnd, 'uuids'>, sayFailure: boolean): Aside | null {
   const failure: Aside['failure'] = sayFailure && r.isError && !r.contextFull
-    ? { resultText: r.resultText, ...(r.limit ? { limit: r.limit } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), ...(r.withoutError ? { withoutError: r.withoutError } : {}), ...(r.needsUpdate ? { needsUpdate: r.needsUpdate } : {}), ...(r.fromStderr ? { fromStderr: r.fromStderr } : {}) }
+    ? { resultText: r.resultText, ...(r.limit ? { limit: r.limit } : {}), ...(r.stopped ? { stopped: r.stopped } : {}), ...(r.withoutError ? { withoutError: r.withoutError } : {}), ...(r.needsUpdate ? { needsUpdate: r.needsUpdate } : {}), ...(r.signedOut ? { signedOut: r.signedOut } : {}), ...(r.fromStderr ? { fromStderr: r.fromStderr } : {}) }
     : undefined;
   if (!r.text && !r.contextFull && !failure) return null;
   return { text: r.text, ...(r.blockStarts ? { blockStarts: r.blockStarts } : {}), ...(r.contextFull ? { contextFull: r.contextFull } : {}), ...(failure ? { failure } : {}) };
@@ -580,7 +582,7 @@ export class ClaudeSession extends EventEmitter {
     if (!h) return;
     const taken = onlyOldest ? [] : this.pending.filter((p) => p.state === 'started' || p.state === 'completed');
     const msgs = taken.length > 0 ? taken : this.pending.slice(0, 1);
-    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}), ...(h.withoutError ? { withoutError: h.withoutError } : {}), ...(h.noRetry ? { noRetry: h.noRetry } : {}), ...(h.needsUpdate ? { needsUpdate: h.needsUpdate } : {}) }, msgs);
+    this.endTurn({ text: h.text, ...(h.blockStarts ? { blockStarts: h.blockStarts } : {}), isError: h.isError, resultText: h.resultText, ...(h.limit ? { limit: h.limit } : {}), ...(h.stopped ? { stopped: h.stopped } : {}), ...(h.actionsNotRun ? { actionsNotRun: h.actionsNotRun } : {}), ...(h.contextFull ? { contextFull: h.contextFull } : {}), ...(h.withoutError ? { withoutError: h.withoutError } : {}), ...(h.noRetry ? { noRetry: h.noRetry } : {}), ...(h.needsUpdate ? { needsUpdate: h.needsUpdate } : {}), ...(h.signedOut ? { signedOut: h.signedOut } : {}) }, msgs);
   }
 
   /** `empty`: a result of no model call, which any later sign of work cancels. */
@@ -795,6 +797,7 @@ export class ClaudeSession extends EventEmitter {
           const withoutError = contextFull === null && (outcome === 'error' || limit) ? this.withoutError(ev.text) : undefined;
           // Only the failure's own text: a model that quotes the sentence did not fail on it.
           const tooOld = contextFull === null && outcome === 'error' && !limit && !modelBlocks.join('').trim().endsWith(ev.text.trim()) ? modelNeedsNewer(ev.text) : null;
+          const signedOut = contextFull === null && outcome === 'error' && !limit && !modelBlocks.join('').trim().endsWith(ev.text.trim()) && isSignedOutFailure(ev.text, ev.apiErrorStatus);
           this.resetText();
           const r: Omit<TurnEnd, 'uuids'> = { ...collected, isError: failed, resultText: contextFull ?? ev.text };
           if (contextFull !== null) r.contextFull = contextFull;
@@ -802,6 +805,7 @@ export class ClaudeSession extends EventEmitter {
           if (outcome === 'answered' && ev.denials) r.actionsNotRun = true;
           if (limit) r.limit = limit;
           if (withoutError) r.withoutError = withoutError;
+          if (signedOut) r.signedOut = true;
           if (tooOld) r.needsUpdate = { ...(this.claudeVersion ? { had: this.claudeVersion } : {}), ...tooOld };
           if (failed && SAME_AGAIN_STATUSES.has(ev.apiErrorStatus ?? 0)) r.noRetry = true;
           if (!this.busy) {

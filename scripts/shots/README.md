@@ -117,6 +117,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `health-rules-shown` | The same list shown: "Saved on this computer" (long rule cut with an ellipsis, full text in the tooltip) and "From the hq's committed settings" with the chief of staff note and no Clean up |
 | `health-rules-confirm` | The inline confirm after Clean up: "Remove 6 rules that are too broad from this org's local settings?", Cancel focused |
 | `install-*` | Installing what is missing: Get ready with nothing on the computer (`empty-mac`, `empty-windows`), a download, Git waiting for Apple's window, a failure; the banner with Git missing (`banner-git`) and with a download and a failure (`banner-both`) |
+| `blocked-chat-signed-out`, `-no-claude`, `blocked-scheduled`, `blocked-skills` | The fix offered where the person is blocked: the banner and the notice above the composer; the sign-in notice in Scheduled and in Skills. Run at 1280 and, with `SHOTS_WIDTH=960`, at 960 px |
 | `prereqs` | Prerequisites screen: Claude Code OK, not signed in, git OK, plugin missing |
 | `empty-org` | Org with an empty thread, nothing waiting, no departments |
 | `welcome` | No orgs at all: "Create a new org" (primary) and "Open an existing org" |

@@ -41,7 +41,7 @@ async function turn(fixture: string, env: Record<string, string> = {}) {
   await waitFor(() => results.length > 0);
   const entries = th.info().entries;
   const of = (kind: string) => entries.filter((e) => e.kind === kind).map((e) => e.text);
-  return { result: results[0], errors: of('error'), answers: of('assistant'), system: of('system'), steps: entries.flatMap((e) => e.steps ?? []).flatMap((s) => (typeof s === 'string' ? [] : [s])) };
+  return { result: results[0], errors: of('error'), details: entries.filter((e) => e.kind === 'error').map((e) => e.detail), answers: of('assistant'), system: of('system'), steps: entries.flatMap((e) => e.steps ?? []).flatMap((s) => (typeof s === 'string' ? [] : [s])) };
 }
 
 const said = (text: string, synthetic = false) => ({
@@ -91,9 +91,14 @@ describe('real failures keep their bar', () => {
 
   it.each([
     ['an "API Error" text', 'API Error: 529 Overloaded', 529],
-    ['not signed in', 'Not logged in · Please run /login', undefined],
   ])('%s', async (_name, text, status) => {
     expect((await turn(api(text, status))).errors).toEqual([text]);
+  });
+
+  it('not signed in: said in plain words, not with Claude Code\'s command', async () => {
+    const t = await turn(api('Not logged in · Please run /login'));
+    expect(t.errors).toEqual(['You are not signed in to Claude.']);
+    expect(t.details).toEqual(['Not logged in · Please run /login']);
   });
 
   it('an "API Error" text streamed as the model\'s own', async () => {

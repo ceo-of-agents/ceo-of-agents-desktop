@@ -13,6 +13,7 @@ import { approvedText, changeRows, ownerRulesNote, reportSections, runLines, wha
 import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, withdrawnText, type Available } from './scheduled-actions';
 import { missingWords, nameOf, nextText, whenLabel, whenText } from './scheduled-logic';
 import { useEscapeBack } from './use-escape-back';
+import { SignInNotice } from './SignInNotice';
 
 const RUNS_SHOWN = 10;
 
@@ -332,9 +333,10 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
                 <Skeleton variant="line" width="70%" />
               </SkeletonGroup>
             )}
-            {result && !result.ok && (
+            {result && !result.ok && result.reason === 'notSignedIn' && <SignInNotice primary text={t('scheduled.notSignedIn')} onSignedIn={() => void load()} />}
+            {result && !result.ok && result.reason !== 'notSignedIn' && (
               <Banner tone="neutral" actionLabel={t('scheduled.tryAgain')} onAction={() => void load()} secondaryLabel={t('scheduled.openOnClaude')} onSecondary={onOpenClaude}>
-                {t(result.reason === 'notSignedIn' ? 'scheduled.notSignedIn' : 'scheduled.readFailed')}
+                {t('scheduled.readFailed')}
               </Banner>
             )}
             {error && (
