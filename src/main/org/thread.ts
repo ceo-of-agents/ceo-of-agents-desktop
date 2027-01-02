@@ -153,6 +153,8 @@ export interface ThreadOptions {
   attachments?: (entry: ThreadEntry) => { images?: ImageAttachment[]; documents?: DocumentAttachment[] } | null;
   /** Returns a reason when sessions may not start (for example an unsupported Claude Code). */
   canStart?: () => string | null;
+  /** A turn failed for want of a sign-in: the requirements are to be checked again. */
+  onSignedOut?: () => void;
   emit: (e: AppEvent) => void;
   now?: () => Date;
   /** Model, effort and choice of the thread, shown in the header (the fields of ThreadState). */
@@ -1144,16 +1146,22 @@ export class Thread {
    * The error entry of a failed turn (not a full context). `fallback`: the words when the failure has none.
    * `ownTurn`: see `ThreadEntry.ownTurn`.
    */
-  private appendFailure(r: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'needsUpdate' | 'noRetry' | 'fromStderr'>, fallback: string, ownTurn?: true): void {
+  private appendFailure(r: Pick<TurnEnd, 'resultText' | 'limit' | 'stopped' | 'needsUpdate' | 'signedOut' | 'noRetry' | 'fromStderr'>, fallback: string, ownTurn?: true): void {
     const own = ownTurn ? { ownTurn } : {};
     if (r.limit) {
       // A usage limit, not a crash: say which limit and when it resets.
       this.append('error', '', limitReachedText(r.limit.limitType, r.limit.resetsAt, this.now()), own);
       return;
     }
-    // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
     // An error text is shown whole; of stderr, only the last line.
     const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
+    if (r.signedOut) {
+      // Claude Code's own words name a command nobody here can type: they stay behind "Show details", for a failure recognised wrongly.
+      this.append('error', '', t('signin.required'), { ...(said ? { detail: said } : {}), ...own });
+      this.o.onSignedOut?.();
+      return;
+    }
+    // A turn that stopped with no error text is told in the app's words: never the answer, never "stopped unexpectedly".
     const msg = r.stopped ? t(r.stopped === 'maxTurns' ? 'thread.maxTurns' : 'thread.unfinished') : said || fallback;
     const model = this.resolvedModel ? modelLabel(this.resolvedModel) : null;
     const update = r.needsUpdate && { model: model ?? t('model.thisModel'), ...r.needsUpdate };

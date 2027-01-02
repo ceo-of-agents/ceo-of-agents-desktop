@@ -21,6 +21,7 @@ import { useClaudeManualCheck } from './claude-manual';
 import { claudeUpdateView, type ClaudeUpdateView } from './claude-update-view';
 import { stripMarkdown } from './markdown-safety';
 import { appUpdateView, broadRulesCounts, healthLabel, ignoredRulesCounts, leftoverOnly, leftoverStartedLabel, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, shortDateTime } from './logic';
+import { downloadAppAction } from './prereq-fix-view';
 import { usageView } from './usage-view';
 import { isMac, isWindows } from './platform';
 
@@ -262,7 +263,8 @@ function appUpdateProps(status: AppUpdateStatus | null): AppUpdate | undefined {
   const view = appUpdateView(status);
   if (!view || !status) return undefined;
   const state: AppUpdate['state'] = view.error !== null ? 'error' : view.busy ? 'downloading' : status.state === 'ready' ? 'ready' : 'available';
-  return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick: () => void api().updateApp() };
+  const onClick = view.download ? downloadAppAction('app-update').onClick : () => void api().updateApp();
+  return { state, label: view.button, text: view.error ?? view.label, tooltip: view.title, onClick };
 }
 
 /** The popover of an install the app cannot update: the command to run and "Check again". Its state starts over each time the update comes back. */

@@ -95,6 +95,8 @@ export interface OrgSessionDeps {
   nodePath: string;
   /** Reason sessions may not start, or null. */
   canStart: () => string | null;
+  /** A chat's turn failed for want of a sign-in. */
+  onSignedOut?: () => void;
   /** The finished runs of the org's scheduled tasks to hand to the chief of staff; none without it. */
   results?: ResultsSource;
   /** What `unrecorded` gives is not what it was. */
@@ -283,6 +285,7 @@ export class OrgSession {
       beforeRenew: () => saveTurnFor(this.hqPath),
       attachments: (e) => this.storedAttachments(e),
       canStart: deps.canStart,
+      onSignedOut: () => this.deps.onSignedOut?.(),
       runInfo: () => ({ ...this.runInfo('cos', null), inbox: this.inboxOffer.notes(), inboxHeld: this.heldNotes() }),
       onIdleAside: () => this.deps.onIdleAside?.(orgId, cosName),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),
@@ -1014,6 +1017,7 @@ export class OrgSession {
         clear: () => this.sessions.remove(key),
       },
       canStart: this.deps.canStart,
+      onSignedOut: () => this.deps.onSignedOut?.(),
       runInfo: () => this.runInfo(key, rec.agent),
       onIdleAside: () => this.deps.onIdleAside?.(this.orgId, rec.persona),
       onRateLimit: (info) => this.deps.onRateLimit?.(info),

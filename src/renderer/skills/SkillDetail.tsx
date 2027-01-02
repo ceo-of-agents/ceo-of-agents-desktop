@@ -57,6 +57,7 @@ import {
   type SkillItem,
 } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
+import { SignInNotice } from '../SignInNotice';
 
 export const CHECK_SECTION_ID = 'skill-check';
 
@@ -85,6 +86,8 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const checkRef = useRef<HTMLDivElement>(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
+  /** The check found no sign-in: its reason is said with the button. */
+  const [checkSignedOut, setCheckSignedOut] = useState(false);
   const [allowOpen, setAllowOpen] = useState(false);
   const [confirmPending, setConfirmPending] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -260,9 +263,11 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
   const runCheck = async () => {
     setChecking(true);
     setCheckError(null);
+    setCheckSignedOut(false);
     try {
       const r = await api().runSkillCheck(item.source.id, item.folder);
       if (r.ok) onNotify(t(r.record.status === 'passed' ? 'skills.check.done.passed' : 'skills.check.done.failed'));
+      else if (r.reason === 'notSignedIn') setCheckSignedOut(true);
       else setCheckError(t('skills.check.error', { reason: checkErrorText(r.reason) }));
       data.reloadSource(item.source.id);
     } catch (e) {
@@ -572,6 +577,16 @@ export function SkillDetail({ item, data, focusCheck, onBack, onConnect, onNotif
                   <p className="skills-note-line">{rec ? checkByLine(rec.by, rec.date) : item.copy?.check ? checkByLine(item.copy.check.by, item.copy.check.date) : t('skills.check.reads')}</p>
                   {checkError && <p role="alert">{checkError}</p>}
                 </>
+              )}
+              {checkSignedOut && (
+                <SignInNotice
+                  covers
+                  text={t('skills.check.error', { reason: checkErrorText('notSignedIn') })}
+                  onSignedIn={() => {
+                    setCheckSignedOut(false);
+                    data.reload();
+                  }}
+                />
               )}
             </SkillSection>
           </div>

@@ -795,6 +795,8 @@ export interface ClaudeUpdateStatus {
 /** The app's own update (app-wide), from the latest GitHub release of the app's repo. */
 export type AppUpdateState = 'idle' | 'dev' | 'available' | 'downloading' | 'ready' | 'error';
 export interface AppUpdateStatus {
+  /** Set while the app cannot install the newer version itself: the person downloads it, and `error` says what to do. */
+  next?: 'download';
   state: AppUpdateState;
   /** The running app's version. */
   current: string;
@@ -1129,7 +1131,8 @@ export interface LocalConnector {
 export type ClaudeUpdateResult = { ok: true } | { ok: false; error: string; detail?: string };
 
 /** What an add, a remove or a sign-in did. `restart`: `done` (the org's chats restarted), `queued` (they restart when their work ends) or `skipped` (the user chose not to interrupt; the change applies at the next start). */
-export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true };
+/** `retry` is set on a failed sign-in only: whether trying the same step again can work. */
+export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skipped' } | { ok: false; error: string; connectOnClaudeAi?: true; retry?: boolean };
 
 /** What "Add to claude.ai" did: `confirmUrl` is the claude.ai page where the user confirms the new connector (opened by main), or null when the CLI gave none. */
 export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string };

@@ -243,16 +243,22 @@ describe('states', () => {
     expect(text()).not.toContain('Nothing scheduled yet');
   });
 
-  it.each([
-    ['notSignedIn', 'Sign in to Claude to see your scheduled tasks'],
-    ['unavailable', 'Scheduled tasks are not available on this account.'],
-  ] as const)('%s: an error state with the back control and the title, nothing about reading', async (reason, title) => {
+  it.each([['unavailable', 'Scheduled tasks are not available on this account.']] as const)('%s: an error state with the back control and the title, nothing about reading', async (reason, title) => {
     await show(full({ reason, own: [], others: null, readAt: null, account: null }));
     expect(q('.ds-empty--error .ds-empty__title')?.textContent).toBe(title);
     expect(button('Back to chat')).toBeTruthy();
     expect(q('.ds-scheduled h2')?.textContent).toBe('Scheduled');
     for (const line of [RUN_BY, READS, ON_OPEN, 'Check now']) expect(text()).not.toContain(line);
     onlyReads();
+  });
+
+  it('notSignedIn: what is missing with "Sign in" as the one filled button, nothing about reading', async () => {
+    await show(full({ reason: 'notSignedIn', own: [], others: null, readAt: null, account: null }));
+    expect(text()).toContain('Sign in to Claude to see your scheduled tasks');
+    expect(all('.ds-button--primary').map((b) => b.textContent)).toEqual(['Sign in']);
+    expect(button('Back to chat')).toBeTruthy();
+    expect(q('.ds-scheduled h2')?.textContent).toBe('Scheduled');
+    for (const line of [RUN_BY, READS, ON_OPEN, 'Check now']) expect(text()).not.toContain(line);
   });
 
   it('a task that is on with later runs missing says so on its row, never a plain good result', async () => {

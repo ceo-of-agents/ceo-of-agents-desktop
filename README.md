@@ -64,7 +64,7 @@ Windows support is new: it is tested in CI only so far. Please [report issues](h
 3. Install [Git for Windows](https://git-scm.com/download/win) if you don't have it.
 4. Open your hq folder, or create a new org from the app.
 
-**Updates (macOS).** When a new version is out, an **Update app** button appears in the top bar (it uses the GitHub CLI, `gh`, signed in). You can also download the new `.dmg` from the latest release. In-app update is macOS only for now; on Windows, download the new `Setup.exe` and run it over the old install.
+**Updates (macOS).** When a new version is out, an **Update app** button appears in the top bar (no other tool is needed: the app reads the newest release from GitHub and checks the downloaded file before installing it; the GitHub CLI, `gh`, is only a fallback on networks where the direct way fails). You can also download the new `.dmg` from the latest release. In-app update is macOS only for now; on Windows, download the new `Setup.exe` and run it over the old install.
 
 ---
 
@@ -136,7 +136,7 @@ Open a chat with one department for longer work. Chats with different department
 - Windows (early): Windows 10 or 11, the native Claude Code build and [Git for Windows](https://git-scm.com/download/win).
 - git (on macOS, Apple's command line tools: `xcode-select --install`).
 - An hq set up with the [ceo-of-agents plugin](https://github.com/ceo-of-agents/ceo-of-agents-core), or create a new org from the app.
-- Optional: the GitHub CLI (`gh`), signed in, for in-app updates.
+- Optional: the GitHub CLI (`gh`), signed in, only as a fallback for in-app updates on networks where the direct way fails.
 
 ## Your account and your data
 

@@ -8,7 +8,9 @@ import { t } from '../../shared/strings';
 import type { ClaudeAiAddResult, ConnectorEditResult, LoadedConnector, LocalConnector } from '../../shared/types';
 import { mutateClaudeAiOff, updateHqLocalSettings, type JsonObject } from '../claude/local-settings';
 import type { Runner } from '../system/exec';
+import { ptyCommand } from '../system/pty-command';
 import { compareVersions } from '../system/version';
+import { canRetry, plainOutput, signInFailure, type SignInFailure } from './sign-in-failure';
 
 export interface ConnectorEditorDeps {
   /** The `claude` executable, or undefined when it was not found. */
@@ -31,6 +33,9 @@ export interface ConnectorEditorDeps {
   /** Edits the org folder's git-ignored `.claude/settings.local.json` (see `updateHqLocalSettings`); injected so tests can use a temp folder. */
   updateLocalSettings?: (hqPath: string, mutate: (data: JsonObject) => boolean | void) => void;
   signInTimeoutMs?: number;
+  /** For tests: what decides how the sign-in command gets a terminal (`ptyCommand`). */
+  platform?: NodeJS.Platform;
+  exists?: (file: string) => boolean;
 }
 
 /**
@@ -59,6 +64,9 @@ function reasonOf(stderr: string, stdout: string, error: string | null, secrets:
   return line.slice(0, 200);
 }
 
+/** The plain sentence for a failed sign-in. Claude Code's own text is never part of it. */
+const signInText = (kind: SignInFailure, name: string): string => t(`connector.signIn.${kind}`, { name });
+
 export class ConnectorEditor {
   private readonly busy = new Set<string>();
 
@@ -83,6 +91,17 @@ export class ConnectorEditor {
   private async finish(orgId: string): Promise<ConnectorEditResult> {
     this.d.changed(orgId);
     return { ok: true, restart: await this.d.restart(orgId) };
+  }
+
+  /**
+   * `claude mcp login <name>`, in a terminal where one can be had. `hosted`: the connector signs in on claude.ai.
+   * The output holds the sign-in address: it goes no further than this method.
+   */
+  private async login(claude: string, hq: string, name: string): Promise<{ hosted: boolean; failure: SignInFailure | null }> {
+    const c = ptyCommand(claude, buildLoginArgv(name), this.d.platform, this.d.exists);
+    const r = await this.d.run(c.cmd, c.args, { cwd: hq, timeoutMs: this.d.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS, input: c.input });
+    const output = `${r.stderr}\n${r.stdout}`;
+    return { hosted: HOSTED_ON_CLAUDE_AI.test(plainOutput(output)), failure: r.code === 0 ? null : signInFailure(output, r.error) };
   }
 
   add(orgId: unknown, input: unknown): Promise<ConnectorEditResult> {
@@ -120,9 +139,9 @@ export class ConnectorEditor {
         known = local ? local.transport === 'http' || local.transport === 'sse' : this.d.loaded(id).some((c) => c.name === name && c.source !== 'claudeai');
       }
       if (!known) return { ok: false, error: t('connector.err.notKnown', { name }) };
-      const r = await this.d.run(claude, buildLoginArgv(name), { cwd: hq, timeoutMs: this.d.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS, input: '' });
-      if (claudeAi && HOSTED_ON_CLAUDE_AI.test(`${r.stderr}\n${r.stdout}`)) return { ok: false, error: t('connector.err.hostedOnClaudeAi'), connectOnClaudeAi: true };
-      if (r.code !== 0) return { ok: false, error: t('connector.err.signIn', { reason: r.error === 'timeout' ? t('connector.err.timeout') : reasonOf(r.stderr, r.stdout, r.error) }) };
+      const r = await this.login(claude, hq, name);
+      if (claudeAi && r.hosted) return { ok: false, error: t('connector.err.hostedOnClaudeAi'), connectOnClaudeAi: true };
+      if (r.failure) return { ok: false, error: signInText(r.failure, name), retry: canRetry(r.failure), ...(r.failure === 'notInteractive' && { connectOnClaudeAi: true as const }) };
       return this.finish(id);
     });
   }
@@ -146,14 +165,16 @@ export class ConnectorEditor {
         if (a.code !== 0) return { ok: false, error: t('connector.err.cli', { reason: reasonOf(a.stderr, a.stdout, a.error, secretValues(spec)) }) };
         added = true;
       }
-      const r = await this.d.run(claude, buildLoginArgv(loginName), { cwd: hq, timeoutMs: this.d.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS, input: '' });
-      if (r.code !== 0) {
+      const { failure } = await this.login(claude, hq, loginName);
+      if (failure) {
         if (added) {
           // The server stays: tell the window and restart the chats so it shows in the list, where the user can sign in later.
           this.d.changed(org);
           await this.d.restart(org);
         }
-        return { ok: false, error: t('connector.err.catalogSignIn', { name: entry.name, reason: r.error === 'timeout' ? t('connector.err.timeout') : reasonOf(r.stderr, r.stdout, r.error) }) };
+        const retry = canRetry(failure);
+        const error = t(retry ? 'connector.err.catalogSignIn' : 'connector.err.catalogNoSignIn', { name: entry.name, reason: signInText(failure, entry.name) });
+        return { ok: false, error, retry, ...(failure === 'notInteractive' && { connectOnClaudeAi: true as const }) };
       }
       return this.finish(org);
     });

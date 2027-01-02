@@ -48,3 +48,10 @@ export function modelNeedsNewer(text: string): { had?: string; required?: string
   if (said) return { had: said[1], required: said[2] };
   return /\bclaude_code_version_too_old\b/.test(text) ? {} : null;
 }
+
+/** Claude Code's words when it is not signed in. Only for text of its own failure, never the model's words. */
+export const SIGNED_OUT = /not (logged|signed) in|\/login\b|(please )?(log|sign) ?in (again|to)|authenticat|oauth token|invalid api key/i;
+
+/** A model call that failed for want of a sign-in, told from the failed result: HTTP 401, or those words (other statuses are not a sign-in). */
+export const isSignedOutFailure = (text: string, apiErrorStatus?: number): boolean =>
+  apiErrorStatus === 401 || ((apiErrorStatus === undefined || apiErrorStatus === 403) && SIGNED_OUT.test(text.slice(0, 500)));

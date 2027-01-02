@@ -157,6 +157,8 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hosted, setHosted] = useState(false);
+  // Set by a failed sign-in only: whether the same button can work again.
+  const [retry, setRetry] = useState<boolean | undefined>(undefined);
   const [offBusy, setOffBusy] = useState(false);
   const claudeAi = c.source === 'claudeai';
   // `claude mcp login` is for HTTP and SSE servers: a server known to be a command (stdio) never gets the button.
@@ -165,21 +167,24 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
     setBusy(true);
     setError(null);
     setHosted(false);
+    setRetry(undefined);
     api()
       .signInConnector(orgId, c.name)
       .then((r) => {
         if (r.ok) return;
         setError(r.error);
         setHosted(r.connectOnClaudeAi === true);
+        setRetry(r.retry);
       })
       .catch((e: unknown) => setError(ipcReason(e)))
       .finally(() => setBusy(false));
   };
   const actions: ChatConnectorAction[] = [];
-  if (c.status === 'needs-auth' && !isCommand && !hosted) {
-    actions.push({ id: 'sign-in', label: busy ? t('settings.connectors.signIn.working') : t('settings.connectors.signIn'), loading: busy, onAction: signIn });
+  if (c.status === 'needs-auth' && !isCommand && !hosted && retry !== false) {
+    const label = busy ? t('settings.connectors.signIn.working') : retry ? t('settings.tryAgain') : t('settings.connectors.signIn');
+    actions.push({ id: 'sign-in', label, loading: busy, onAction: signIn });
   }
-  if (claudeAi && hosted) {
+  if (hosted) {
     actions.push({ id: 'connect', label: t('settings.connectors.claudeAi.connect'), onAction: () => void api().openExternal(CLAUDE_AI_CONNECTORS_URL) });
   }
   if (claudeAi) {
@@ -195,7 +200,7 @@ function LoadedRow({ c, orgId, local }: { c: LoadedConnector; orgId: string; loc
       meta={meta}
       rule={c.block ? t('settings.connectors.block.rule', { rule: c.block.rule }) : undefined}
       actions={actions}
-      waitingNote={busy ? t('settings.connectors.signIn.note') : hosted ? t('settings.connectors.claudeAi.connect.note') : undefined}
+      waitingNote={busy ? t('settings.connectors.signIn.note') : hosted && retry === undefined ? t('settings.connectors.claudeAi.connect.note') : undefined}
       error={error ?? undefined}
     />
   );
@@ -476,21 +481,26 @@ function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalC
       <ConnectorsList label={t('settings.connectors.catalog')}>
         {CONNECTOR_CATALOG.map((e) => {
           const mine = outcome?.id === e.id ? outcome.result : null;
+          const failure = mine && !mine.ok ? mine : null;
+          const elsewhere = failure?.connectOnClaudeAi === true;
+          const again = failure?.retry === true;
+          // A failed or running sign-in leaves the server added: that alone is not "Connected".
+          const unsigned = failure?.retry !== undefined || busyId === e.id;
           return (
             <CatalogRow
               key={e.id}
               name={e.name}
               blurb={t(e.blurbKey)}
-              connected={isCatalogConnected(e, local, loaded)}
+              connected={isCatalogConnected(e, unsigned ? [] : local, loaded)}
               connectedLabel={t('settings.connectors.catalog.connected')}
-              connectLabel={t('settings.connectors.catalog.connect')}
-              connectAriaLabel={t('settings.connectors.catalog.connect.label', { name: e.name })}
+              connectLabel={t(elsewhere ? 'settings.connectors.claudeAi.connect' : again ? 'settings.tryAgain' : 'settings.connectors.catalog.connect')}
+              connectAriaLabel={t(elsewhere ? 'settings.connectors.claudeAi.connect.label' : again ? 'settings.connectors.catalog.retry.label' : 'settings.connectors.catalog.connect.label', { name: e.name })}
               waiting={busyId === e.id}
               waitingLabel={t('settings.connectors.catalog.working')}
-              disabled={busyId !== null}
-              error={mine && !mine.ok ? mine.error : undefined}
+              disabled={busyId !== null || (failure?.retry === false && !elsewhere)}
+              error={failure?.error}
               progress={mine?.ok ? t(`settings.connectors.edit.done.${mine.restart}`) : undefined}
-              onConnect={() => connect(e.id)}
+              onConnect={() => (elsewhere ? void api().openExternal(CLAUDE_AI_CONNECTORS_URL) : connect(e.id))}
             />
           );
         })}

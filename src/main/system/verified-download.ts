@@ -203,6 +203,28 @@ function asWriteFailure(e: unknown): DownloadFailure {
   return new DownloadFailure(code === 'ENOSPC' || code === 'EDQUOT' ? 'diskFull' : 'write', String((e as Error)?.message ?? e));
 }
 
+/** What a downloaded file has to be. */
+export interface Expected {
+  size: number;
+  sha256: string;
+}
+
+function mustBe(size: number, sha256: string, want: Expected): void {
+  if (size !== want.size) throw new DownloadFailure('mismatch', `${size} bytes instead of ${want.size}`);
+  if (sha256 !== want.sha256) throw new DownloadFailure('mismatch', `sha256 ${sha256} instead of ${want.sha256}`);
+}
+
+/** The same check for a file something else downloaded. Throws `mismatch`; the file is left where it is. */
+export async function checkFile(file: string, want: Expected): Promise<void> {
+  const hash = createHash('sha256');
+  let size = 0;
+  for await (const chunk of fs.createReadStream(file) as AsyncIterable<Buffer>) {
+    size += chunk.byteLength;
+    hash.update(chunk);
+  }
+  mustBe(size, hash.digest('hex'), want);
+}
+
 /** Streams into `file` (mode 0600). On any failure the file is removed. */
 export async function downloadToFile(address: string, rules: FileRules): Promise<void> {
   let handle: fs.promises.FileHandle;
@@ -226,9 +248,7 @@ export async function downloadToFile(address: string, rules: FileRules): Promise
       }
       rules.onProgress?.(received);
     });
-    if (received !== rules.size) throw new DownloadFailure('mismatch', `${received} bytes instead of ${rules.size}`);
-    const digest = hash.digest('hex');
-    if (digest !== rules.sha256) throw new DownloadFailure('mismatch', `sha256 ${digest} instead of ${rules.sha256}`);
+    mustBe(received, hash.digest('hex'), rules);
     ok = true;
   } finally {
     await handle.close().catch(() => undefined);
