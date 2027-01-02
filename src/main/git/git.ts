@@ -1,7 +1,7 @@
 // Small helpers over `git -C <hq> ...`. The runner is injectable for tests.
 import fs from 'node:fs';
 import path from 'node:path';
-import { run, type Runner } from '../system/exec';
+import { childEnv, run, type Runner } from '../system/exec';
 
 export interface GitResult {
   ok: boolean;
@@ -10,9 +10,12 @@ export interface GitResult {
   detail?: string;
 }
 
-async function git(hq: string, args: string[], runner: Runner, timeoutMs = 30000) {
-  return runner('git', ['-C', hq, ...args], { timeoutMs });
+async function git(hq: string, args: string[], runner: Runner, timeoutMs = 30000, env?: NodeJS.ProcessEnv) {
+  return runner('git', ['-C', hq, ...args], { timeoutMs, ...(env ? { env } : {}) });
 }
+
+/** For what talks to the remote: git answers in English, so a failure can be told apart (sync-problem.ts). */
+const english = (): NodeJS.ProcessEnv => childEnv({ LC_ALL: 'C' });
 
 function lastLine(s: string): string {
   const lines = s
@@ -83,7 +86,7 @@ export async function upstream(hq: string, runner: Runner = run): Promise<string
 }
 
 export async function fetch(hq: string, runner: Runner = run): Promise<GitResult> {
-  return toResult(await git(hq, ['fetch', '--quiet'], runner, 20000));
+  return toResult(await git(hq, ['fetch', '--quiet'], runner, 20000, english()));
 }
 
 export async function aheadBehind(
@@ -130,14 +133,14 @@ export async function hasConflict(hq: string, runner: Runner = run): Promise<boo
 }
 
 export async function pullFfOnly(hq: string, runner: Runner = run): Promise<GitResult> {
-  return toResult(await git(hq, ['pull', '--ff-only', '--quiet'], runner, 60000));
+  return toResult(await git(hq, ['pull', '--ff-only', '--quiet'], runner, 60000, english()));
 }
 
 export async function push(hq: string, runner: Runner = run): Promise<GitResult> {
-  if (await upstream(hq, runner)) return toResult(await git(hq, ['push', '--quiet'], runner, 60000));
+  if (await upstream(hq, runner)) return toResult(await git(hq, ['push', '--quiet'], runner, 60000, english()));
   const [first] = await remotes(hq, runner);
   if (!first) return { ok: false, error: 'no remote' };
-  return toResult(await git(hq, ['push', '--quiet', '-u', first, 'HEAD'], runner, 60000));
+  return toResult(await git(hq, ['push', '--quiet', '-u', first, 'HEAD'], runner, 60000, english()));
 }
 
 /** True when the upstream branch already contains HEAD (nothing to push). False without an upstream. */
@@ -155,7 +158,7 @@ export async function hasTrackedChanges(hq: string, runner: Runner = run): Promi
 
 /** Pull with rebase. No --quiet and no --autostash: conflict text must reach us, and a stash pop conflict would leave markers in the tree. */
 export async function pullRebase(hq: string, runner: Runner = run): Promise<GitResult> {
-  const r = await git(hq, ['pull', '--rebase'], runner, 60000);
+  const r = await git(hq, ['pull', '--rebase'], runner, 60000, english());
   const res = toResult(r);
   if (!res.ok) res.detail = `${r.stderr}\n${r.stdout}\n${r.error ?? ''}`;
   return res;

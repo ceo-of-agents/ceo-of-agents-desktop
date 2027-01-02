@@ -862,7 +862,19 @@ export interface HealthStatus {
    * commits, `files` when the same files changed on both sides (a real conflict).
    */
   conflict?: 'diverged' | 'files';
+  /** Why the last exchange with GitHub failed, while that still shows (unreachable, or something left to send or get). */
+  syncProblem?: SyncProblem;
+  /** "Sign in to GitHub" can fix `syncProblem`: https on github.com and `gh` found on this computer. */
+  signInOffered?: boolean;
+  /** A sign-in that runs (`code` is the one-time code once `gh` printed it), or how the last one failed. */
+  githubSignIn?: { running: boolean; code: string | null; error: 'timeout' | 'failed' | null; sending?: boolean };
+  /** The org folder has no history yet: "Start keeping history" makes one. */
+  noHistory?: boolean;
 }
+
+export type SyncProblem = 'signIn' | 'permission' | 'offline' | 'other';
+
+export type StartHistoryResult = { ok: true } | { ok: false; reason: 'nested' | 'home' | 'root' | 'failed' };
 
 // ---------- settings ----------
 
@@ -1430,9 +1442,14 @@ export interface CoaApi {
   updateOrg(orgId: OrgId): Promise<void>;
   openTerminal(): Promise<void>;
   getHealth(orgId: OrgId): Promise<HealthStatus>;
+  signInGithub(orgId: OrgId): Promise<void>;
+  cancelGithubSignIn(): Promise<void>;
+  startHistory(orgId: OrgId): Promise<StartHistoryResult>;
   /** Runs the automatic push now (the Retry button), then refreshes health. */
-  retryPush(orgId: OrgId): Promise<void>;
-  sync(orgId: OrgId): Promise<void>;
+  /** False when it failed again. */
+  retryPush(orgId: OrgId): Promise<boolean>;
+  /** False when it failed again. */
+  sync(orgId: OrgId): Promise<boolean>;
   /** Chat > New Session: the chief of staff's next message sent from idle starts a new Claude Code session. Resolves false when one is already requested. */
   newSession(orgId: OrgId): Promise<boolean>;
   /**

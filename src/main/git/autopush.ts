@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import { t } from '../../shared/strings';
 import { run, type Runner } from '../system/exec';
 import * as g from './git';
+import { classifyGitFailure } from './sync-problem';
+import type { SyncProblem } from '../../shared/types';
 
 export interface AutoPusherOptions {
   enabled: () => boolean;
@@ -58,6 +60,7 @@ export class AutoPusher extends EventEmitter {
   private failures = 0;
   private _failing = false;
   private _error: string | null = null;
+  private _problem: SyncProblem | null = null;
   private readonly threshold: number;
 
   constructor(
@@ -78,6 +81,11 @@ export class AutoPusher extends EventEmitter {
   /** Short last error line while failing, else null. */
   get lastError(): string | null {
     return this._failing ? this._error : null;
+  }
+
+  /** Why it is failing, else null. */
+  get problem(): SyncProblem | null {
+    return this._failing ? this._problem : null;
   }
 
   async start(): Promise<void> {
@@ -114,6 +122,7 @@ export class AutoPusher extends EventEmitter {
   markSynced(): void {
     this._failing = false;
     this._error = null;
+    this._problem = null;
     this.failures = 0;
     this.attempt = 0;
     if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -158,7 +167,7 @@ export class AutoPusher extends EventEmitter {
   }
 
   /** One push attempt: fetch, skip when the remote has HEAD, push, and on non-fast-forward rebase once and push again. */
-  private async attemptPush(): Promise<{ ok: boolean; error: string | null; conflict: boolean; skipped?: boolean }> {
+  private async attemptPush(): Promise<{ ok: boolean; error: string | null; conflict: boolean; skipped?: boolean; problem?: SyncProblem }> {
     // A rebase or merge in progress means someone is working in the hq: leave it alone, try later.
     if (await g.operationInProgress(this.hqPath, this.runner)) return { ok: false, error: null, conflict: false, skipped: true };
     if (await g.upstream(this.hqPath, this.runner)) {
@@ -179,12 +188,12 @@ export class AutoPusher extends EventEmitter {
         // so the next attempts do not see "operation in progress" and skip forever.
         if (await g.operationInProgress(this.hqPath, this.runner)) await g.rebaseAbort(this.hqPath, this.runner);
         if (isRebaseConflict(text)) return { ok: false, error: t('health.pushError.conflict'), conflict: true };
-        return { ok: false, error: shortError(text), conflict: false };
+        return { ok: false, error: shortError(text), conflict: false, problem: classifyGitFailure(text) };
       }
       r = await g.push(this.hqPath, this.runner);
       if (r.ok) return { ok: true, error: null, conflict: false };
     }
-    return { ok: false, error: shortError(r.detail ?? r.error), conflict: false };
+    return { ok: false, error: shortError(r.detail ?? r.error), conflict: false, problem: classifyGitFailure(r.detail ?? r.error) };
   }
 
   private async doPush(head: string | null): Promise<void> {
@@ -208,6 +217,7 @@ export class AutoPusher extends EventEmitter {
     }
     this.failures += 1;
     this._error = r.error;
+    this._problem = r.problem ?? 'other';
     if (r.conflict) {
       // Retrying cannot fix a conflict: report now and wait for the next commit.
       this._failing = true;
