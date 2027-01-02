@@ -765,6 +765,8 @@ export interface PrereqFixState {
   next?: PrereqFixNext;
   /** Grows when an installer ends after the app stopped waiting for it: whoever shows the requirements reads them again. */
   ended?: number;
+  /** `idle` after a run that ended well. A cancel leaves `idle` without it. */
+  done?: true;
 }
 
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;

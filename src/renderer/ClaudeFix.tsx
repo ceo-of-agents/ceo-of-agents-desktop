@@ -2,6 +2,7 @@
 // native copy that is too old is updated with "Update for me". One button, with its progress, failure and retry.
 import { useContext, useEffect, useRef, useState } from 'react';
 import { Banner, Button, CommandBox, Disclosure } from '@ceo-of-agents/design-system';
+import { removedByInstall } from '../shared/claude-update';
 import { t } from '../shared/strings';
 import type { ClaudeNeed, ClaudeUpdateStatus } from '../shared/types';
 import { api } from './api';
@@ -25,17 +26,18 @@ export function useInstallEnded(view: FixView, onEnded?: () => void): void {
   const call = useRef(onEnded);
   call.current = onEnded;
   useEffect(() => {
-    if (was.current && !view.running && !view.failure) call.current?.();
+    if (was.current && view.succeeded) call.current?.();
     was.current = view.running;
-  }, [view.running, view.failure]);
+  }, [view.running, view.succeeded]);
 }
 
 /** The button, the progress and the failure of the install. After a failure the next step takes the button's place. */
-export function ClaudeInstallControls({ view, primary }: { view: FixView; primary?: boolean }) {
+export function ClaudeInstallControls({ view, primary, command }: { view: FixView; primary?: boolean; /** Updates the copy the app cannot update, where there is one. */ command?: string }) {
   const action = view.failure ? undefined : view.actions[0];
   return (
     <>
       <PrereqFixProgress view={view} heading={t('prereqFix.claude.failed')} withActions />
+      {!view.running && command && removedByInstall(command) ? <p className="claude-manual-text">{t('claudeUpdate.replaces')}</p> : null}
       {action ? (
         <div>
           <Button size="sm" variant={primary ? 'primary' : undefined} loading={action.loading} onClick={action.onClick}>
@@ -88,7 +90,9 @@ export function ClaudeFix({ need, primary, onDone }: Props) {
       live = false;
     };
   }, [need]);
-  // An update that says there is nothing newer: the place can try again all the same.
+  // Nothing newer to update to: the place is still blocked, unless the version changed meanwhile (updated elsewhere).
+  const [noneYet, setNoneYet] = useState(false);
+  const had = status?.current;
   const done = useRef(onDone);
   done.current = onDone;
   useEffect(() => {
@@ -96,12 +100,16 @@ export function ClaudeFix({ need, primary, onDone }: Props) {
     let live = true;
     void api()
       .getClaudeUpdate()
-      .then((s) => live && s.state === 'upToDate' && done.current?.())
+      .then((s) => {
+        if (!live || s.state !== 'upToDate') return;
+        if (had && s.current !== had) done.current?.();
+        else setNoneYet(true);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [update.failure]);
+  }, [update.failure, had]);
 
   // Which button depends on how Claude Code was installed: nothing is offered before that is known.
   if (need === 'old' && !status) return null;
@@ -109,7 +117,9 @@ export function ClaudeFix({ need, primary, onDone }: Props) {
     const running = update.updating || !!b?.updateRunning;
     return (
       <div className="claude-fix">
-        {update.failure ? (
+        {noneYet && !running ? (
+          <Banner tone="danger" role="alert">{t('claudeUpdate.noneYet')}</Banner>
+        ) : update.failure ? (
           <>
             <Banner tone="danger" role="alert">{update.failure.error}</Banner>
             {update.failure.detail ? <Details detail={update.failure.detail} /> : null}
@@ -125,7 +135,7 @@ export function ClaudeFix({ need, primary, onDone }: Props) {
   }
   return (
     <div className="claude-fix">
-      <ClaudeInstallControls view={install} primary={primary} />
+      <ClaudeInstallControls view={install} primary={primary} command={need === 'old' ? status!.command : undefined} />
       {need === 'old' ? (
         <Disclosure label={t('req.plugin.showDetails')}>
           <ManualClaude command={status!.command} />

@@ -108,7 +108,14 @@ function useHealthProps(
 
   const actions: NonNullable<HealthPopoverProps['actions']> = [];
   // A problem with the add-on has its own button.
-  const addOn = addOnAction(orgId, health, plugin, pluginAction, { cosName, pending: askFixPending, ask: blocked?.askCos });
+  const addOn = addOnAction(orgId, health, plugin, pluginAction, {
+    cosName,
+    pending: askFixPending,
+    ask: blocked?.askCos && ((message) => {
+      setOpen(false);
+      blocked.askCos(message);
+    }),
+  });
   if (health.noHistory) {
     actions.push({
       id: 'history',
@@ -353,7 +360,7 @@ function ClaudeManualBody({ command }: { command: string }) {
   return (
     <div className="claude-manual">
       <p className="claude-manual-text">{t('claudeUpdate.manual')}</p>
-      <ClaudeInstallControls view={install} primary />
+      <ClaudeInstallControls view={install} primary command={command} />
       <Disclosure label={t('req.plugin.showDetails')}>
         <ManualClaude command={command} />
       </Disclosure>

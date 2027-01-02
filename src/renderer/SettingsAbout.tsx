@@ -39,7 +39,7 @@ function ClaudeCodeRow({ status, version }: { status: ClaudeUpdateStatus | null;
           <Button size="sm" loading={view.busy} onClick={update}>{t(view.button === 'retry' ? 'claudeUpdate.retry' : 'claudeUpdate.action')}</Button>
         ) : null}
       </SettingsRow>
-      {view.button === 'install' && <ClaudeInstallControls view={install} />}
+      {view.button === 'install' && <ClaudeInstallControls view={install} command={status?.command} />}
       {(view.failed || view.command) && (
         <Disclosure label={t('req.plugin.showDetails')}>
           <div className="claude-about">

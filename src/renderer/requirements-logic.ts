@@ -86,8 +86,8 @@ export function pluginFailedKey(code: PluginReady['code']): string {
 
 type ToolRow = Pick<Requirement, 'textKey' | 'textVars' | 'hintKeys' | 'fix' | 'fixKey' | 'command' | 'canRun' | 'detail' | 'download'>;
 
-/** What the installer does with a copy already there: it leaves Homebrew's and WinGet's, it may replace any other. */
-const copyHint = (method: ClaudeInstallMethod): string => (method === 'brew' || method === 'winget' ? 'req.claude.keepCopy' : 'req.claude.replaceCopy');
+/** What the installer does with a copy already there: it leaves Homebrew's and WinGet's, it removes npm's, it may replace any other. */
+const copyHint = (method: ClaudeInstallMethod): string => (method === 'brew' || method === 'winget' ? 'req.claude.keepCopy' : method === 'npm' ? 'claudeUpdate.replaces' : 'req.claude.replaceCopy');
 
 /** A Claude Code row whose button installs it; `copy` says what happens to the one already on the computer. */
 function claudeInstall(textKey: string, fixKey: string, vars: Record<string, string>, copy?: string): ToolRow {
@@ -98,7 +98,7 @@ function claudeRow(p: PrereqStatus): ToolRow {
   const { claude } = p;
   const fit = claudeFit(claude);
   if (fit === 'missing') {
-    return claude.shimOnly ? claudeInstall('req.claude.shim', 'req.claude.install', {}, 'req.claude.replaceCopy') : claudeInstall('req.claude.missing', 'req.claude.install', {});
+    return claude.shimOnly ? claudeInstall('req.claude.shim', 'req.claude.install', {}, 'claudeUpdate.replaces') : claudeInstall('req.claude.missing', 'req.claude.install', {});
   }
   // Installed but outside the supported range: too new means the app is behind, so Claude Code is not told to update.
   if (fit === 'tooNew') return { textKey: 'claude.tooNew', textVars: { version: claude.version ?? '?', ...checkAgainVars() }, download: true };

@@ -6,7 +6,7 @@ import { api } from './api';
 import { backfillReason } from './ChapterBackfill';
 import { useHeldOrder } from './held-order';
 import { ChooseStreamsDialog, FindStreamsDialog } from './StreamsDialogs';
-import { OrgUpdateFix } from './OrgUpdateFix';
+import { OrgUpdateFix, useOrgUpdated } from './OrgUpdateFix';
 import { lineOf, refusedText, rowDate, rowName, searchProgress, sectionBody, visibleRows, type BannerKind } from './streams-logic';
 
 export interface StreamsSectionProps {
@@ -104,6 +104,11 @@ export function StreamsSection({ orgId, cosName, info, hasStreams, openSlug, clo
   const [problem, setProblem] = useState('');
   /** A search was refused because the org needs its update. */
   const [needsUpdate, setNeedsUpdate] = useState(false);
+  useOrgUpdated(() => {
+    if (!needsUpdate) return;
+    setNeedsUpdate(false);
+    setProblem('');
+  });
   const [said, setSaid] = useState('');
   const [created, setCreated] = useState<string[] | null>(null);
   const section = useRef<HTMLElement>(null);

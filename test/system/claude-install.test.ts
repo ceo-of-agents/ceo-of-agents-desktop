@@ -107,7 +107,7 @@ describe('installing Claude Code', () => {
   it('macOS: downloads, checks the signature, runs install and removes the folder', async () => {
     const w = world();
     await w.fixer.start('claude');
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.net.asked).toEqual([`${BASE}/latest`, `${BASE}/${VERSION}/manifest.json`, `${BASE}/${VERSION}/darwin-arm64/claude`]);
     const file = w.files[0];
     expect(path.dirname(path.dirname(file))).toBe(tmp);
@@ -336,7 +336,7 @@ describe('installing Claude Code', () => {
     expect(w.state()).toEqual({ phase: 'installing', canCancel: true });
     w.finish();
     await again;
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.processes.spawned).toHaveLength(1);
     expect(w.net.asked).toHaveLength(asked);
     expect(fs.readdirSync(tmp)).toEqual([]);
@@ -438,7 +438,7 @@ describe('installing Claude Code', () => {
   it('installs beside a working copy the app cannot update, and that install is then the one found', async () => {
     const w = world({ installed: brew });
     await w.fixer.start('claude');
-    expect(w.state()).toEqual({ phase: 'idle', canCancel: false });
+    expect(w.state()).toEqual({ phase: 'idle', canCancel: false, done: true });
     expect(w.processes.spawned[0].args).toEqual(['install', VERSION]);
   });
 

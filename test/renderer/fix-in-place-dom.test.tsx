@@ -23,6 +23,7 @@ import type { ClaudeUpdateStatus, HealthStatus, PluginStatus, PrereqFixState, Pr
 
 const status = (patch: Partial<ClaudeUpdateStatus> = {}): ClaudeUpdateStatus => ({ state: 'available', current: '2.1.354', latest: '2.1.356', native: true, command: 'claude update', checking: false, error: null, ...patch });
 const brew = { native: false, command: 'brew upgrade claude-code' };
+const npm = { native: false, command: 'npm install -g @anthropic-ai/claude-code@latest' };
 
 const coa = {
   getClaudeUpdate: vi.fn(async () => status()),
@@ -91,7 +92,7 @@ describe('the install or update of Claude Code, where it is needed', () => {
     await click(button(t('prereqFix.tryAgain')));
     expect(coa.startPrereqFix).toHaveBeenCalledTimes(2);
     await render(el, blocked({ phase: 'installing', canCancel: false }));
-    await render(el);
+    await render(el, blocked({ phase: 'idle', canCancel: false, done: true }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
@@ -113,6 +114,49 @@ describe('the install or update of Claude Code, where it is needed', () => {
     await click(button(t('req.claude.installLatest')));
     expect(coa.startPrereqFix).toHaveBeenCalledWith('claude');
     expect(coa.updateClaude).not.toHaveBeenCalled();
+  });
+
+  it('a cancelled install is not done: the same button stays', async () => {
+    coa.getClaudeUpdate.mockResolvedValue(status(brew));
+    const view = <FailedView created={false} text={t('setup.needsUpdate')} answersFile="" folder="/tmp/x" steps={[]} needsClaudeUpdate onRetry={() => undefined} onChooseOther={() => undefined} onBack={() => undefined} />;
+    await render(view);
+    await click(button(t('req.claude.installLatest')));
+    await render(view, blocked({ phase: 'downloading', canCancel: true }));
+    await click(button(t('prereq.cancel')));
+    expect(coa.cancelPrereqFix).toHaveBeenCalledWith('claude');
+    await render(view);
+    expect(button(t('req.claude.installLatest'))).toBeTruthy();
+    expect(button(t('createOrg.tryAgain'))).toBeUndefined();
+  });
+
+  it('an npm copy: says before the click that it is removed, and only for npm', async () => {
+    coa.getClaudeUpdate.mockResolvedValue(status(npm));
+    await render(<ClaudeFix need="old" />);
+    expect(text()).toContain(t('claudeUpdate.replaces'));
+    await render(<ModelUpdateLine text="x" need={{ model: 'Opus', had: '2.1.354' }} status={status(npm)} canRetry onRetry={() => undefined} />);
+    expect(text()).toContain(t('claudeUpdate.replaces'));
+    await render(<ModelUpdateLine text="x" need={{ model: 'Opus', had: '2.1.354' }} status={status(brew)} canRetry onRetry={() => undefined} />);
+    expect(text()).not.toContain(t('claudeUpdate.replaces'));
+  });
+
+  it('nothing newer while still too old: says so, and is not done', async () => {
+    const onDone = vi.fn();
+    coa.getClaudeUpdate.mockResolvedValueOnce(status()).mockResolvedValue(status({ state: 'upToDate' }));
+    coa.updateClaude.mockResolvedValueOnce({ ok: false, error: 'Up to date' } as never);
+    await render(<ClaudeFix need="old" onDone={onDone} />);
+    await click(button(t('req.claude.updateForMe')));
+    expect(text()).toContain(t('claudeUpdate.noneYet'));
+    expect(button(t('req.claude.updateForMe'))).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('nothing newer because it was updated elsewhere: done', async () => {
+    const onDone = vi.fn();
+    coa.getClaudeUpdate.mockResolvedValueOnce(status()).mockResolvedValue(status({ state: 'upToDate', current: '2.1.356' }));
+    coa.updateClaude.mockResolvedValueOnce({ ok: false, error: 'Up to date' } as never);
+    await render(<ClaudeFix need="old" onDone={onDone} />);
+    await click(button(t('req.claude.updateForMe')));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it('a new org that needs a newer Claude Code: the update first, then Try again', async () => {
@@ -175,6 +219,7 @@ describe('the health popover and the add-on', () => {
     await open(health('pluginOld'), plugin());
     await click(inPopover(t('health.askCos', { cosName: 'Ada' })));
     expect(askCos).toHaveBeenCalledWith(t('cos.msg.fixPluginOld', { minimum: '0.13.0' }));
+    expect(document.querySelector('[aria-label^="hq health"]')!.getAttribute('aria-expanded')).toBe('false');
     expect(coa.updateOrg).not.toHaveBeenCalled();
   });
 });
@@ -219,5 +264,16 @@ describe('the waiting list and the streams of an org that needs its update', () 
     expect(text()).toContain(t('streams.intro.err.updateOrg'));
     await click(button(t('plugin.update')));
     expect(coa.updateOrg).toHaveBeenCalledWith('o1');
+  });
+
+  it('stops offering it once the org is updated', async () => {
+    (window as unknown as { coa: unknown }).coa = { ...coa, estimateStreamFind: async () => ({ ok: false, reason: 'updateOrg' }) };
+    const el = <StreamsSection orgId="o1" cosName="Ada" info={infoOf([])} openSlug={null} closing={new Set()} onOpen={() => undefined} onRefresh={async () => undefined} open onToggle={() => undefined} />;
+    await render(el, behind());
+    await click(button(t('streams.intro.find')));
+    await render(el, blocked(undefined, plugin()));
+    expect(text()).not.toContain(t('streams.intro.err.updateOrg'));
+    expect(button(t('health.askCos', { cosName: 'Ada' }))).toBeUndefined();
+    expect(button(t('plugin.update'))).toBeUndefined();
   });
 });

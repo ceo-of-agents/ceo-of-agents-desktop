@@ -1,10 +1,10 @@
 // "This org needs its update" where a feature says so: the one Update (`updateOrg`) when there is an update, else the
 // request to the chief of staff, since `updateOrg` does nothing when the org is not behind.
-import { useContext } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { Button } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
 import { api } from './api';
-import { BlockedContext } from './blocked-context';
+import { BlockedContext, type Blocked } from './blocked-context';
 import { Details } from './command-box';
 
 export interface OrgUpdateAction {
@@ -15,6 +15,22 @@ export interface OrgUpdateAction {
   run(): void;
 }
 
+const isBehind = (plugin: NonNullable<Blocked['prereq']>['plugin'] | undefined): boolean => !!plugin && (plugin.orgUpdateAvailable || (!plugin.dev && plugin.updateAvailable));
+
+/** Calls `onUpdated` when an update of the org that was needed or running is over, without an error. */
+export function useOrgUpdated(onUpdated: () => void): void {
+  const b = useContext(BlockedContext);
+  const action = b?.pluginAction?.action === 'update' ? b.pluginAction : null;
+  const pending = isBehind(b?.prereq?.plugin) || !!action?.running || !!action?.error;
+  const was = useRef(pending);
+  const call = useRef(onUpdated);
+  call.current = onUpdated;
+  useEffect(() => {
+    if (was.current && !pending) call.current();
+    was.current = pending;
+  }, [pending]);
+}
+
 /** Null where nothing is known about the org. `onAsked` runs after the request is sent (to close what covers the chat). */
 export function useOrgUpdate(onAsked?: () => void): OrgUpdateAction | null {
   const b = useContext(BlockedContext);
@@ -23,7 +39,7 @@ export function useOrgUpdate(onAsked?: () => void): OrgUpdateAction | null {
   const plugin = b.prereq?.plugin;
   const action = b.pluginAction?.action === 'update' ? b.pluginAction : null;
   const running = !!action?.running;
-  const behind = !!plugin && (plugin.orgUpdateAvailable || (!plugin.dev && plugin.updateAvailable));
+  const behind = isBehind(plugin);
   if (behind || running) {
     return {
       label: t(running ? 'plugin.updating' : action?.error ? 'plugin.retry' : 'plugin.update'),

@@ -1,4 +1,5 @@
 import { Disclosure, ErrorPlate } from '@ceo-of-agents/design-system';
+import { removedByInstall } from '../shared/claude-update';
 import { t } from '../shared/strings';
 import type { ClaudeUpdateStatus, ThreadEntry } from '../shared/types';
 import { api } from './api';
@@ -34,6 +35,7 @@ export function ModelUpdateLine({ text, need, status, canRetry, onRetry }: { /**
     >
       {errorReason(failure?.error ?? view?.text ?? text)}
       {installing && <PrereqFixProgress view={{ ...install, failure: null }} />}
+      {installing && !install.running && view.command && removedByInstall(view.command) && <p className="claude-manual-text">{t('claudeUpdate.replaces')}</p>}
       {installing && view.command && (
         <Disclosure label={t('req.plugin.showDetails')}>
           {failure?.detail ? <OutputBox text={failure.detail} /> : null}
