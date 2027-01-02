@@ -571,6 +571,10 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   h('startSetup', (answers: SetupAnswers | ExpressAnswers, folder: string) =>
     answers && typeof answers === 'object' && typeof folder === 'string' ? d.setup.start(answers, folder) : { error: t('setup.err.noRun') },
   );
+  h('retrySetup', (runId: string, answers: SetupAnswers | ExpressAnswers) =>
+    typeof runId === 'string' && answers && typeof answers === 'object' ? d.setup.retry(runId, answers) : { error: t('setup.err.noRun'), movedTo: [] },
+  );
+  h('installSetupOrgPlugin', (runId: string) => (typeof runId === 'string' ? d.setup.installOrgPlugin(runId) : { ok: false, offline: false, error: t('setup.err.noRun'), detail: null }));
   h('sendSetup', (runId: string, text: string) => {
     if (typeof runId === 'string' && typeof text === 'string') d.setup.send(runId, text);
   });

@@ -42,7 +42,7 @@ import type {
   SkillsAccount,
   SourceSkills,
 } from './skills-api';
-import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupState } from './setup';
+import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupRetry, SetupStart, SetupState } from './setup';
 
 export type OrgId = string;
 
@@ -769,8 +769,8 @@ export interface PrereqFixState {
 
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;
 
-/** The fixed pages and settings window of `openPrereqHelp`; `softwareUpdate` is macOS only. */
-export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate';
+/** The fixed pages and settings windows of `openPrereqHelp`; `softwareUpdate` and `filesAndFolders` are macOS only. */
+export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate' | 'filesAndFolders';
 
 /** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
 export type ClaudeUpdateState = 'unknown' | 'upToDate' | 'available' | 'updating' | 'failed' | 'unsupported' | 'limited' | 'disabled' | 'checkFailed';
@@ -1213,7 +1213,7 @@ export type AppEvent =
   /** The interface language changed (app-wide). */
   | { type: 'ui-language'; info: UiLanguageInfo }
   /** `openChat`: the toast also offers to go to the org's chief of staff thread (a handoff arrived). */
-  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean }
+  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean; chooseFolder?: boolean }
   /** The org's dispatches changed (the whole list: running ones and ended ones not yet seen). */
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
   /** The connectors a chat of the org has loaded changed (a new init): the Settings view asks again with `getConnectors`. */
@@ -1601,13 +1601,17 @@ export interface CoaApi {
   /** Folder picker for the notes folder of "I already have a system"; null when cancelled. The folder is read once, so macOS asks for access here; `ok` is false when it cannot be read. */
   pickNotesFolder(): Promise<NotesFolderPick | null>;
   /** Starts the setup wizard in `folder` with these answers (installs the plugin first when it is missing). Events: `thread-entry`, `thread-delta`, `thread-state` (org id `setup`, thread id `setup:<runId>`), `setup-state`, `permission`. */
-  startSetup(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }>;
+  startSetup(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<SetupStart>;
   /** A message to the wizard (queued while it replies). */
   sendSetup(runId: string, text: string): Promise<void>;
   /** Ends the run: stops the process, forgets the answers file. The folder is left as it is. */
   stopSetup(runId: string): Promise<void>;
   /** Ends the run and adds the new hq (the folder) to the app's orgs; null when the folder holds no hq. */
   finishSetup(runId: string): Promise<OrgSummary | null>;
+  /** "Try again" after a failed setup: what it left is moved next to the folder (never deleted), then a new run starts there. */
+  retrySetup(runId: string, answers: SetupAnswers | ExpressAnswers): Promise<SetupRetry>;
+  /** Installs the add-on into the run's new org folder (project scope). */
+  installSetupOrgPlugin(runId: string): Promise<SetupPluginInstall>;
   /** The transcript of a run (for a reloaded window); null for an unknown run. Pending permission cards are sent again as events. */
   getSetupThread(runId: string): Promise<ThreadInfo | null>;
   /** The current state of a run; null for an unknown run. */

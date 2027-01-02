@@ -7,7 +7,6 @@ import { RunView } from '../../src/renderer/create-org/RunView';
 import { Sidebar, Welcome } from '../../src/renderer/Sidebar';
 import { blankCustom, blankOwn, blankRepo, changePurposeOrLevel, emptyDraft, stepsFor, withSystemLanguage, type Draft, type StepId } from '../../src/renderer/create-org-logic';
 import { EMPTY_FACTS, type SetupData } from '../../src/shared/setup';
-import { isWindows } from '../../src/renderer/platform';
 import { t } from '../../src/shared/strings';
 
 const gate = (id: string, tier: 'free' | 'notice' | 'ok', locked = false) => ({ id, tier, meaning: `${id} meaning`, example: id, locked });
@@ -139,18 +138,19 @@ describe('folder, done and failed screens', () => {
     expect(h).not.toContain('>f<');
     expect(h).toContain(t('createOrg.n.reposFolder'));
   });
-  it('done: plugin and commit show real facts, with the install command when the plugin is missing', () => {
+  it('done: plugin and commit show real facts, with an Install button and no command when the plugin is missing', () => {
     const facts = { ...EMPTY_FACTS, orgYaml: true, commit: 'abc1234', orgName: 'Acme', cosName: 'Ada' };
-    const h = renderToStaticMarkup(<DoneView name="Acme" cosName="Ada" folder="/x" facts={facts} todoCount={2} message={null} error={null} opening={false} onOpen={noop} onSend={noop} />);
+    const h = renderToStaticMarkup(<DoneView name="Acme" cosName="Ada" folder="/x" facts={facts} todoCount={2} message={null} error={null} opening={false} onOpen={noop} onSend={noop} onInstallPlugin={async () => ({ ok: true })} />);
     expect(h).toContain(t('createOrg.ready', { name: 'Acme' }));
     expect(h).toContain(t('createOrg.done.saved', { commit: 'abc1234' }));
-    expect(h).toContain('claude plugin install ceo-of-agents@ceo-of-agents --scope project');
+    expect(h).toContain(t('createOrg.done.install'));
+    expect(h).not.toContain('claude plugin install');
     expect(h).toContain(t('createOrg.openCos', { cosName: 'Ada' }));
     expect(h).not.toContain('<textarea');
   });
   it('done without the plugin or a commit: the wizard last message and the reply box stay reachable in a fold', () => {
     const facts = { ...EMPTY_FACTS, orgYaml: true, state: true, orgName: 'Acme', cosName: 'Ada' };
-    const view = (f: typeof facts) => renderToStaticMarkup(<DoneView name="Acme" cosName="Ada" folder="/x" facts={f} todoCount={2} message="Shall I install the plugin for this folder" error={null} opening={false} onOpen={noop} onSend={noop} />);
+    const view = (f: typeof facts) => renderToStaticMarkup(<DoneView name="Acme" cosName="Ada" folder="/x" facts={f} todoCount={2} message="Shall I install the plugin for this folder" error={null} opening={false} onOpen={noop} onSend={noop} onInstallPlugin={async () => ({ ok: true })} />);
     const h = view(facts);
     expect(h).toContain(t('createOrg.lastMessage').replace("'", '&#x27;'));
     expect(h).toContain('Shall I install the plugin for this folder');
@@ -161,15 +161,20 @@ describe('folder, done and failed screens', () => {
     expect(full).not.toContain('<textarea');
     expect(full).toContain(t('createOrg.details'));
   });
-  it('failed: the wizard text verbatim, the answers file, the terminal fallback; Try again only when allowed', () => {
-    const props = { created: false, text: 'It broke at /tmp/x', answersFile: '/tmp/a.yaml', folder: '/x', steps: [], onRetry: noop, onBack: noop };
-    const yes = renderToStaticMarkup(<FailedView {...props} canRetry />);
-    expect(yes).toContain('It broke at /tmp/x');
-    expect(yes).toContain(t(isWindows() ? 'createOrg.terminalWindows' : 'createOrg.terminal', { folder: '/x' }));
-    expect(yes).toContain('/ceo-of-agents:init-fleet /tmp/a.yaml');
-    expect(yes).toContain(t('createOrg.tryAgain'));
-    expect(renderToStaticMarkup(<FailedView {...props} canRetry={false} />)).not.toContain(t('createOrg.tryAgain'));
-    expect(renderToStaticMarkup(<FailedView {...props} created canRetry={false} />)).toContain(t('createOrg.problems'));
+  it('failed: the wizard text verbatim, the answers file, the command only in the details; Try again always', () => {
+    const props = { created: false, text: 'It broke at /tmp/x', answersFile: '/tmp/a.yaml', folder: '/x', steps: [], onRetry: noop, onChooseOther: noop, onBack: noop };
+    const h = renderToStaticMarkup(<FailedView {...props} />);
+    expect(h).toContain('It broke at /tmp/x');
+    expect(h).toContain('/ceo-of-agents:init-fleet /tmp/a.yaml');
+    expect(h.indexOf('/ceo-of-agents:init-fleet')).toBeGreaterThan(h.indexOf('<details'));
+    expect(h).toContain(t('createOrg.tryAgain'));
+    expect(h).not.toContain(t('createOrg.chooseOther'));
+    const stuck = renderToStaticMarkup(<FailedView {...props} created answersFile="" retryProblem={{ error: t('setup.err.moveAside'), aboutFolder: true }} />);
+    expect(stuck).toContain(t('createOrg.problems'));
+    expect(stuck).toContain(t('createOrg.tryAgain'));
+    expect(stuck).toContain(t('createOrg.chooseOther'));
+    expect(stuck).toContain(t('setup.err.moveAside'));
+    expect(stuck).not.toContain('init-fleet');
   });
 });
 
@@ -200,13 +205,10 @@ describe('run questions', () => {
 });
 
 describe('the folder picker messages', () => {
-  it('tells the CEO to remove a .DS_Store, and refuses a link in its own words', () => {
-    const ds = renderToStaticMarkup(<FolderStep pick={{ path: '/x', ok: false, entries: ['.DS_Store'] }} error={null} reposGiven={false} onChoose={noop} />);
-    expect(ds).toContain(t('createOrg.dsStore'));
+  it('refuses a link in its own words', () => {
     const link = renderToStaticMarkup(<FolderStep pick={{ path: '/x', ok: false, entries: [], symlink: true }} error={null} reposGiven={false} onChoose={noop} />);
     expect(link).toContain(t('createOrg.symlink'));
     expect(link).not.toContain(t('createOrg.notEmpty'));
-    expect(renderToStaticMarkup(<FolderStep pick={{ path: '/x', ok: false, entries: ['a'] }} error={null} reposGiven={false} onChoose={noop} />)).not.toContain(t('createOrg.dsStore'));
   });
 });
 

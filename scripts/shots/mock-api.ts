@@ -315,6 +315,8 @@ export function createMockApi(scene: Scene, eventDelayMs = 500): MockApi {
     startSetup: () => Promise.resolve({ runId: 'r1' }),
     sendSetup: done,
     stopSetup: done,
+    retrySetup: () => Promise.resolve({ error: '', movedTo: [] }),
+    installSetupOrgPlugin: () => Promise.resolve({ ok: true as const }),
     finishSetup: () => Promise.resolve(null),
     getSetupThread: (runId) => Promise.resolve(s.threads[`setup|setup:${runId}`] ?? stub('setup', `setup:${runId}`)),
     getSetupState: (runId) => Promise.resolve({ runId, busy: false, exited: false, hqReady: false, facts: EMPTY_FACTS, answersFile: '/tmp/coa-setup-x/answers.yaml', error: null }),

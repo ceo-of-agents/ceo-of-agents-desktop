@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_FACTS, type SetupFacts, type SetupState } from '../../src/shared/setup';
 import type { ThreadEntry, ThreadInfo } from '../../src/shared/types';
-import { folderUntouched, formatElapsed, initFleetCommand, lastAssistantText, looksLikeQuestion, mentionsNonEmptyFolder, milestones, problemStep, runPhase, runSteps, setupComplete, throttleStep } from '../../src/renderer/create-org-run';
+import { formatElapsed, initFleetCommand, lastAssistantText, looksLikeQuestion, mentionsNonEmptyFolder, milestones, problemStep, runPhase, runSteps, setupComplete, throttleStep } from '../../src/renderer/create-org-run';
 
 const state = (p: Partial<SetupState> = {}): SetupState => ({ runId: 'r', busy: false, exited: false, hqReady: false, facts: EMPTY_FACTS, answersFile: '/tmp/a.yaml', error: null, ...p });
 const entry = (kind: ThreadEntry['kind'], text: string, steps?: ThreadEntry['steps']): ThreadEntry => ({ id: text, kind, author: '', text, time: '2026-01-01T00:00:00Z', steps });
@@ -94,11 +94,6 @@ describe('what the folder shows', () => {
   it('ticks only on detected facts', () => {
     expect(milestones(EMPTY_FACTS).every((m) => !m.done)).toBe(true);
     expect(milestones({ ...EMPTY_FACTS, orgYaml: true, settings: true }).filter((m) => m.done).map((m) => m.id)).toEqual(['orgYaml', 'settings']);
-  });
-  it('allows Try again only while the folder holds nothing the wizard wrote', () => {
-    expect(folderUntouched(EMPTY_FACTS)).toBe(true);
-    expect(folderUntouched({ ...EMPTY_FACTS, state: true })).toBe(false);
-    expect(folderUntouched({ ...EMPTY_FACTS, commit: 'abc1234' })).toBe(false);
   });
 });
 

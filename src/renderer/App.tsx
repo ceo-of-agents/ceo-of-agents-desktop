@@ -989,6 +989,10 @@ export function App() {
       n.action.run();
       return;
     }
+    if (n.action?.kind === 'choose-folder') {
+      void addOrg();
+      return;
+    }
     if (!n.orgId || n.action?.kind !== 'focus-cos') return;
     select(n.orgId, 'cos');
     if (n.orgId !== orgId) void loadOrg(n.orgId);

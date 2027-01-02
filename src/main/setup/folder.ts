@@ -1,9 +1,12 @@
 // The folder a new hq is written into. The setup wizard's Step 0 (skills/init-fleet/SKILL.md) runs `ls -A` (and `ls -A .claude`) and stops
-// when it finds anything other than `.git` and `.claude/settings.json`: so `.DS_Store` counts, here and inside `.claude` too.
+// when it finds anything other than `.git` and `.claude/settings.json`. A `.DS_Store` file (here or inside `.claude`) is one macOS
+// writes by itself, so the app does not count it and never deletes it; the setup run is told the same (see setup-manager.ts),
+// because the wizard and its renderer would otherwise count it.
 // The app adds one rule of its own: nothing may be a symbolic link (the wizard would write through it, somewhere else).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { run, type Runner } from '../system/exec';
 
 export interface FolderCheck {
   ok: boolean;
@@ -22,6 +25,42 @@ const isLink = (p: string): boolean => {
     return false;
   }
 };
+
+/** macOS's own folder view file: only a regular file of that name, never a folder or a link. */
+const isViewFile = (file: string): boolean => {
+  try {
+    return path.basename(file) === '.DS_Store' && fs.lstatSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+export const hasViewFile = (dir: string): boolean => isViewFile(path.join(dir, '.DS_Store')) || isViewFile(path.join(dir, '.claude', '.DS_Store'));
+
+/**
+ * Keeps `.DS_Store` out of the org's saved versions. The `.gitignore` is the setup's to write (it refuses to overwrite one), so
+ * the app uses the repository's own exclude list, making the repository first when there is none (the setup then uses it).
+ * Never throws.
+ */
+export async function keepViewFilesOut(dir: string, runner: Runner = run): Promise<void> {
+  try {
+    const git = path.join(dir, '.git');
+    if (!fs.existsSync(git)) {
+      const init = await runner('git', ['-C', dir, 'init', '--quiet'], { timeoutMs: 15_000 });
+      if (init.code !== 0 || init.error) return;
+    }
+    const info = path.join(git, 'info');
+    const exclude = path.join(info, 'exclude');
+    // A `.git` file (a linked worktree) or a link on the way is left alone.
+    if (!fs.statSync(git).isDirectory() || isLink(info) || isLink(exclude)) return;
+    const text = fs.existsSync(exclude) ? fs.readFileSync(exclude, 'utf8') : '';
+    if (text.split(/\r?\n/).includes('.DS_Store')) return;
+    fs.mkdirSync(info, { recursive: true });
+    fs.appendFileSync(exclude, `${text && !text.endsWith('\n') ? '\n' : ''}.DS_Store\n`);
+  } catch (e) {
+    console.error('could not keep .DS_Store out of the repository', e);
+  }
+}
 
 export function checkSetupFolder(dir: string): FolderCheck {
   let names: string[];
@@ -56,6 +95,7 @@ export function checkSetupFolder(dir: string): FolderCheck {
         continue;
       }
       for (const n of inner.sort()) {
+        if (isViewFile(path.join(dir, '.claude', n))) continue;
         if (n !== 'settings.json') blocking.push(`.claude/${n}`);
         else if (isLink(path.join(dir, '.claude', n))) {
           symlink = true;
@@ -64,12 +104,12 @@ export function checkSetupFolder(dir: string): FolderCheck {
       }
       continue;
     }
-    blocking.push(name);
+    if (!isViewFile(path.join(dir, name))) blocking.push(name);
   }
   return { ok: blocking.length === 0, entries: blocking, ...(symlink ? { symlink: true } : {}) };
 }
 
-/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty (a `.git` aside) when it exists. */
+/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty (a `.git` and a `.DS_Store` aside) when it exists. */
 export type PoliciesPathProblem = 'inside' | 'notEmpty';
 
 /** The real path of the nearest folder that exists, with the missing rest appended (so a not yet created path compares like the real one). */
@@ -100,7 +140,7 @@ export function checkPoliciesPath(folder: string, policiesPath: string): Policie
   try {
     const st = fs.statSync(target);
     // A lone `.git` is what an earlier try leaves: the plugin accepts it too.
-    if (!st.isDirectory() || fs.readdirSync(target).some((n) => n !== '.git' || isLink(path.join(target, n)))) return 'notEmpty';
+    if (!st.isDirectory() || fs.readdirSync(target).some((n) => (n === '.git' ? isLink(path.join(target, n)) : !isViewFile(path.join(target, n))))) return 'notEmpty';
   } catch {
     // does not exist yet: fine
   }
