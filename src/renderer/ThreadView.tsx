@@ -1854,6 +1854,8 @@ export function ThreadView(p: Props) {
           attachTooltip={t('composer.attach')}
           onAttach={() => fileInput.current?.click()}
           onPasteFiles={addFiles}
+          dropLabel={t('composer.drop')}
+          dropBlockedLabel={t('composer.dropBlocked')}
           sendLabel={t('thread.send')}
           // The hint gives way first: it hides while a change waits for the next message.
           hint={canWrite && showHint(sent) && !runPendingNote(thread) ? t('composer.hint') : undefined}
