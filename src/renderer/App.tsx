@@ -26,6 +26,9 @@ import { stripMarkdown } from './markdown-safety';
 import { isPanelShortcut, loadPanelHidden, savePanelHidden } from './panel-logic';
 import { Prereqs } from './Prereqs';
 import { PrereqBanner } from './PrereqBanner';
+import { BlockedContext, type Blocked } from './blocked-context';
+import { useClaudeUpdateRun } from './claude-update-run';
+import { IDLE_FIXES } from './prereq-fix-view';
 import { loadPrereqPassed, savePrereqPassed, showGetReady, showPrereqBanner, showPythonBanner } from './prereq-passed';
 import { ABOUT_SECTION, SettingsView } from './SettingsView';
 import { DecisionView } from './DecisionView';
@@ -300,6 +303,8 @@ export function App() {
   const activeLooks = useMemo(() => byId((activeData?.chart?.departments ?? []).map((d) => [d.id, d.look])), [activeData?.chart]);
   const heldDepartments = useHeldDepartments(activeOrgId ?? '', activeDepartments, activeLooks, !!activeData?.view && !!activeData.chart);
   const orgId = shownOrgId(activeOrgId, heldDepartments, state.orgs.map((o) => o.id));
+  // One "Update for me" run, for the banner and the notice above the composer.
+  const claudeUpdateRun = useClaudeUpdateRun(() => refreshPrereqs(orgId, true));
   const data = orgId ? state.orgData[orgId] : undefined;
   // Clears a pending "Ask to fix" when the chief of staff turn that handles it ends (or it never starts: grace time).
   useEffect(() => {
@@ -1045,7 +1050,7 @@ export function App() {
           scheduled={scheduledOn ? { open: mainView === 'scheduled', onToggle: () => switchView(orgId, 'scheduled') } : undefined}
         />
         {prereqBanner && data?.prereq && (
-          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} fixes={state.prereqFix} updateRunning={state.claudeUpdate?.state === 'updating'} onRecheck={() => refreshPrereqs(orgId, true)} />
+          <PrereqBanner orgId={orgId} prereq={data.prereq} signIn={state.signIn} pluginAction={data.pluginAction} fixes={state.prereqFix} updateRunning={state.claudeUpdate?.state === 'updating'} update={claudeUpdateRun} onRecheck={() => refreshPrereqs(orgId, true)} />
         )}
       </>
     );
@@ -1306,7 +1311,7 @@ export function App() {
             settingsOpen || skillsOpen || createOpen || !!rolePanel || focusOrg !== null || !!decisionView?.open || !!groupCode || !!dispatchView || !!lookTarget || !!closeAsk || !!confirmClose || !!scheduledPlans.form || activeOrgId !== orgId
           }
           timelineSaved={state.orgData[orgId]?.settings?.timelineOpen}
-          sendPaused={prereqBanner}
+          sendPaused={prereqBlocking}
           closed={!!view?.closed}
         />
         </ItemCodeContext.Provider>
@@ -1315,7 +1320,20 @@ export function App() {
     );
   }
 
+  const blocked: Blocked = {
+    orgId: orgId ?? null,
+    prereq: data?.prereq ?? null,
+    signIn: state.signIn,
+    pluginAction: data?.pluginAction ?? null,
+    fixes: state.prereqFix ?? IDLE_FIXES,
+    updateRunning: state.claudeUpdate?.state === 'updating',
+    update: claudeUpdateRun,
+    // The banner draws the help and progress only for a check that fails.
+    banner: topBarShown && prereqBanner && (data?.prereq?.signedIn === false || !data?.prereq?.claude.path),
+  };
+
   return (
+    <BlockedContext.Provider value={blocked}>
     <LooksContext.Provider value={looksCtx}>
     <ResultPanelContext.Provider value={resultSide.panel}>
     <div className="app">
@@ -1483,5 +1501,6 @@ export function App() {
     </div>
     </ResultPanelContext.Provider>
     </LooksContext.Provider>
+    </BlockedContext.Provider>
   );
 }

@@ -846,7 +846,7 @@
   "dispatch.list.label": "Tasks dispatched to {name}",
   "notice.wroteOnOwn": "{org}: new message from {persona}",
   "notice.syncFailed": "Sync failed: {error}",
-  "signin.required": "Claude Code is not signed in. Sign in from the checklist first.",
+  "signin.required": "You are not signed in to Claude.",
   "plugin.err.addSource": "We could not reach the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}. If it keeps failing, click {copy}.",
   "plugin.err.addSource.topBar": "We could not reach the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}.",
   "plugin.err.install": "We could not install the ceo-of-agents add-on. This is usually a network problem: check your internet connection, then click {retry}. If it keeps failing, click {copy}.",

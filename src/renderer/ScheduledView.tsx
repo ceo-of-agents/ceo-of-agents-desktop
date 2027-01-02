@@ -14,6 +14,7 @@ import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { prefersReducedMotion } from './jump-scroll';
 import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText, WithdrawTaskDialog, type TaskNotice } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
+import { SignInNotice } from './SignInNotice';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
 import { ScheduledReapprove } from './ScheduledReapprove';
@@ -791,7 +792,11 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         footer={shown && data?.canAdd ? { text: t('scheduled.elsewhere'), linkLabel: t('scheduled.elsewhere.add'), onClick: () => setAdding({ open: true }) } : undefined}
         status={status}
       >
-        {answered && <EmptyState variant="error" headingLevel={3} title={answered.title} />}
+        {state.kind === 'notSignedIn' ? (
+          <SignInNotice primary text={state.title} onSignedIn={() => read(true)} />
+        ) : (
+          answered && <EmptyState variant="error" headingLevel={3} title={answered.title} />
+        )}
         {searched && !ownerEmpty && on.length + paused.length + ended.length + unread.length === 0 ? <p className="scheduled-none">{t('scheduled.search.none')}</p> : null}
         {on.length > 0 && <ScheduledGroup label={t('scheduled.group.on')}>{on.map(ownRow)}</ScheduledGroup>}
         {paused.length > 0 && <ScheduledGroup label={t('scheduled.group.paused')}>{paused.map(ownRow)}</ScheduledGroup>}

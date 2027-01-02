@@ -495,6 +495,7 @@ export class OrgManager {
       resultPreview: this.d.resultPreview,
       planTask: this.scheduled.creates ? (input) => this.proposeScheduledTask(orgId, input) : undefined,
       canStart: () => this.canStart(),
+      onSignedOut: () => void this.refreshPrereqs(orgId).catch(() => undefined),
       results: this.resultsSource(orgId),
       onRecording: () => this.d.emit({ type: 'scheduled', orgId }),
       emit: this.d.emit,

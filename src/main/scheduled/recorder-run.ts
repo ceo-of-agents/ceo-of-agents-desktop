@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { backfillEnv, BACKFILL_DENIED_TOOLS } from '../chapters/run';
+import { SIGNED_OUT } from '../claude/result-outcome';
 import type { Spawner } from '../system/exec';
 import { killTree } from '../system/kill-tree';
 import { settleAfterExit } from './run';
@@ -17,7 +18,6 @@ export const RECORDER_TIMEOUT_MS = 180_000;
 export const RECORDER_MAX_STREAM = 4 * 1024 * 1024;
 const KILL_AFTER_MS = 5_000;
 export const RECORDER_DENIED_TOOLS = [...BACKFILL_DENIED_TOOLS, 'NotebookEdit', 'Agent', 'Task', 'RemoteTrigger', 'mcp__*'];
-const SIGNED_OUT = /not (logged|signed) in|\/login\b|(please )?(log|sign) ?in (again|to)|authenticat|oauth token|invalid api key/i;
 
 export type RecorderFailure = 'timeout' | 'commandFailed' | 'notSignedIn' | 'badOutput' | 'tooLarge' | 'unsafeFolder' | 'notLocked' | 'unexpectedCall' | 'aborted';
 export type RecorderResult = { ok: true; text: string } | { ok: false; reason: RecorderFailure };

@@ -43,6 +43,7 @@ import type { LookTarget, ResolvedLook } from '../shared/looks';
 import { api } from './api';
 import { ComposerFileItems, MessageFiles, hasVideo, videoHintText } from './ComposerFiles';
 import { ComposerThumbItems, MessageImages } from './ComposerImages';
+import { PauseNotice } from './PauseNotice';
 import { ImageLightbox } from './ImageLightbox';
 import { AnswerPictures, PictureChatContext, PictureViewer, type PictureChat, type PictureToast, type PictureViewing } from './AnswerPictures';
 import { AnswerResults, ResultChatContext, type ResultChat } from './AnswerResults';
@@ -1789,6 +1790,7 @@ export function ThreadView(p: Props) {
             {p.isCos && (
               <HeldNotes key={`held:${p.orgId}`} orgId={p.orgId} notes={thread?.inboxHeld ?? NO_HELD} cosName={p.cosName} closed={!!p.closed} blockedReason={!canWrite || sendPaused ? t('prereq.banner.title') : undefined} inputRef={inputRef} onAsk={askHeld} />
             )}
+            {sendPaused && <PauseNotice />}
           </>
         }
           draftKey={draftKey}
