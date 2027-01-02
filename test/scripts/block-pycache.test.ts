@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { blockPycache } from '../../scripts/block-pycache.mjs';
+import { blockPycache, unblocked } from '../../scripts/block-pycache.mjs';
 
 let root: string;
 const write = (file: string, text = '') => {
@@ -38,6 +38,17 @@ describe('blockPycache', () => {
     const block = fs.statSync(path.join(root, 'scripts', '__pycache__'));
     expect(block.isFile()).toBe(true);
     expect(block.size).toBe(0);
+  });
+
+  it('says which folders lack the empty file', () => {
+    write('scripts/a.py');
+    write('scripts/ci/b.py');
+    expect(unblocked(root)).toHaveLength(2);
+    blockPycache(root);
+    expect(unblocked(root)).toEqual([]);
+    write('scripts/__pycache__', 'not empty');
+    fs.rmSync(path.join(root, 'scripts', 'ci', '__pycache__'));
+    expect(unblocked(root).map((d) => path.basename(d)).sort()).toEqual(['ci', 'scripts']);
   });
 
   it('throws when there is no Python to block', () => {

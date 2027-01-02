@@ -624,12 +624,16 @@ describe('the summary', () => {
   });
 
   it('sets a timer for the instant a single time passes', async () => {
+    // The clock and the timers move together, and fast-forward: a timer that ran on real time beside a frozen date could
+    // fire before the date was moved, on a slow machine, and was then not set again.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
     await mount();
-    const once = card({}, { schedule: { kind: 'once', date: '2027-03-10', at: '12:00' } });
-    once.task = { ...once.task, cron: undefined, once: new Date(NOW.getTime() + 150).toISOString() };
+    const once = card({}, { schedule: { kind: 'once', date: '2027-03-10', at: '12:10' } });
+    once.task = { ...once.task, cron: undefined, once: at(10, 12, 10) };
     await summary(once);
-    vi.setSystemTime(new Date(NOW.getTime() + 200));
-    await act(async () => void (await new Promise((r) => setTimeout(r, 200))));
+    expect(primary()!.getAttribute('aria-disabled')).not.toBe('true');
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10 * 60_000)));
     expect(primary()!.getAttribute('aria-disabled')).toBe('true');
   });
 

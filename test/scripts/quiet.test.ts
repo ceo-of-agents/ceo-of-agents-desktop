@@ -126,8 +126,9 @@ describe('every run goes through them', () => {
   // process takes names from 'electron'; any other use of it is a start, which goes through quiet.cjs.
   const code = () =>
     files('scripts')
-      // quiet.cjs makes the quiet copy; the packaging scripts only copy the bundle.
-      .filter((f) => /\.[cm]?[jt]s$/.test(f) && !/\/quiet\.cjs$|^scripts\/package-(mac|win)\.mjs$/.test(f))
+      // quiet.cjs makes the quiet copy; the packaging scripts only copy the bundle, and release-mac.mjs only fetches it
+      // (it starts the packaged app through smoke-packaged.mjs, quiet).
+      .filter((f) => /\.[cm]?[jt]s$/.test(f) && !/\/quiet\.cjs$|^scripts\/(package-(mac|win)|release-mac)\.mjs$/.test(f))
       .map((f) => [f, read(f).replace(/^\s*(\/\/|\/\*|\*).*$/gm, '')] as const);
 
   it('no script starts the plain Electron of node_modules', () => {

@@ -1,13 +1,18 @@
-# Release (internal use): builds the ad-hoc signed macOS app (.dmg, `npm run package:mac`) and the unsigned Windows
-# installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
+# Release (internal use): the macOS app (.dmg) signed with a Developer ID and notarized, and the unsigned Windows
+# installer (.exe, build-windows.yml), published together on one GitHub Release. Details: CLAUDE.md, "Release flow".
+# - A pushed tag vX.Y.Z (must equal package.json "version") publishes. So does `gh workflow run release.yml
+#   --ref vX.Y.Z -f publish=true` (for example with -f macos_runner=macos-15-intel when an image has no capacity).
+# - `test` (in parts), `build` and `sign` run on Intel Macs (Apple Silicon ones are often short); the app is arm64 all the same.
+#   `pages` (the hostile-page test) and `start` run on Apple Silicon, and publishing needs both. When one gets no Mac:
+#   `gh run rerun <run id> --failed`.
+# - A manual run without `publish` is a dry run on any branch: the same jobs, signed with a throwaway self-signed
+#   certificate; its .dmg is named dry-run-* and nothing is published.
+# - `mac_sha256` is set by `npm run release:mac` (a maintainer's own Mac, when GitHub has none free): of the Mac jobs only
+#   the short `check-mac` runs; the .dmg comes from the draft release of the tag and must have that hash, and `check-mac`
+#   checks its signature, notarization and team.
+# - Publishing needs the tag's commit on main.
+# The secrets MAC_* are in the environment "mac-signing" (tags only, a maintainer approves) and reach one step of `sign`.
 # Each installer is attached three times: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe), with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links, and with a second fixed name used only by the website (ceo-of-agents-mac-arm64-site.dmg, ceo-of-agents-site-Setup.exe).
-# The Release is published only when both builds pass: the Mac and the Windows app always go out together.
-# The Mac build also starts the app from the .dmg it publishes (smoke-packaged.mjs), after the .dmg is stored as an artifact.
-# A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
-# A manual run (workflow_dispatch) without `tag` only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
-# A manual run with `tag` (an existing vX.Y.Z; start it from main, which carries these inputs) checks out that tag,
-# checks it equals package.json, builds both and publishes the Release like a tag push.
-# `macos_runner` picks the macOS arm64 image for the .dmg build (a fallback when macos-26 has no capacity).
 # macOS minutes count against the account's Actions quota: no push or pull_request triggers on purpose.
 # (build-windows.yml also runs on pull requests that touch the app, without the installer; it has no push trigger.)
 # After the release exists, the docs site gets a pull request with the release's What's new line (job whats-new).
@@ -18,96 +23,300 @@ on:
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
-      tag:
-        description: 'Existing tag to build and publish (vX.Y.Z). Leave empty to only build the selected branch (nothing is published).'
-        type: string
+      publish:
+        description: 'Publish the release. Only from a tag vX.Y.Z (--ref). Off: a dry run, nothing is published.'
+        type: boolean
         required: false
-        default: ''
+        default: false
       macos_runner:
-        description: 'macOS arm64 runner image for the .dmg build'
+        description: 'macOS runner image for test, build and sign'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-26
+          - macos-15
+      start_runner:
+        description: 'macOS arm64 runner image for pages and start'
         type: choice
         default: macos-26
         options:
           - macos-26
           - macos-15
+      mac_sha256:
+        description: 'Set by npm run release:mac: SHA-256 of the .dmg in the draft release (of the Mac jobs, only check-mac runs).'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
+# A manual retry (or the fallback) on the same tag drops the queued or approval-waiting publishing run by itself.
+# A dry run is in its own group, so it can never cancel a publishing run.
 concurrency:
-  group: release-${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
-  cancel-in-progress: false
+  group: release-${{ (github.event_name == 'push' || inputs.publish) && 'publish' || 'dry-run' }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
-  build:
-    name: Build the .dmg
-    # Apple Silicon (arm64). Tag pushes always use macos-26 (inputs are empty on push).
-    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
-    timeout-minutes: 30
+  # Wrong input fails here, before a Mac is asked for.
+  version:
+    name: Resolve the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      version: ${{ steps.version.outputs.version }}
-      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      publish: ${{ steps.resolve.outputs.publish }}
+      fallback: ${{ steps.resolve.outputs.fallback }}
+      dmg: ${{ steps.resolve.outputs.dmg }}
     steps:
-      - name: Resolve the release tag
-        id: tag
-        env:
-          EVENT: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-        run: |
-          if [ "$EVENT" = "push" ]; then
-            tag="$REF_NAME"
-          else
-            tag="$INPUT_TAG"
-          fi
-          if [ "$EVENT" != "push" ] && [ -n "$tag" ] && ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Tag input \"$tag\" is not of the form vX.Y.Z."
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag }} # empty: the default ref
+          persist-credentials: false
+          fetch-depth: 0 # the whole history and origin/main, to check that a tag's commit is on main
+      - name: Resolve what this run does
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          version=$(node -p "require('./package.json').version")
+          publish=false
+          if [ "$EVENT" = "push" ] || [ "$PUBLISH_INPUT" = "true" ]; then publish=true; fi
+          fallback=false
+          if [ -n "$MAC_SHA256" ]; then
+            [ "$publish" = "true" ] || fail "mac_sha256 needs publish=true."
+            printf '%s' "$MAC_SHA256" | grep -Eqx '[0-9a-f]{64}' || fail "mac_sha256 is not a SHA-256 (64 hex digits, lower case)."
+            fallback=true
+          fi
+          tag=""
+          dmg="dry-run-CEO-of-Agents-$version"
+          if [ "$publish" = "true" ]; then
+            [ "$REF_TYPE" = "tag" ] || fail "publish needs a run on a tag vX.Y.Z (gh workflow run release.yml --ref vX.Y.Z -f publish=true), not on a branch."
+            printf '%s' "$REF_NAME" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+' || fail "Tag $REF_NAME is not of the form vX.Y.Z."
+            [ "$REF_NAME" = "v$version" ] || fail "Tag $REF_NAME does not match package.json version $version (expected v$version)."
+            tag="$REF_NAME"
+            dmg="CEO-of-Agents-$version"
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "publish=$publish"
+            echo "fallback=$fallback"
+            echo "dmg=$dmg"
+          } >> "$GITHUB_OUTPUT"
+      - name: The tag's commit must be on main
+        if: steps.resolve.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The commit of $TAG is not on main: merge it first, then tag a commit of main."
+            exit 1
+          fi
+
+  # The tests in four parts side by side: in one go they take 10 to 15 minutes on an Intel Mac, and the tests that wait
+  # in real time break. With `build` and `pages` that is six Macs, over the account's limit of five: one waits its turn.
+  test:
+    name: Test the app on a Mac (part ${{ matrix.part }} of ${{ strategy.job-total }})
+    needs: version
+    if: ${{ needs.version.outputs.fallback != 'true' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # every test file is in exactly one part; to change the number of parts, change only this list
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
-      - name: Read the version
-        id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Check that the tag matches package.json
-        if: steps.tag.outputs.tag != ''
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if [ "$TAG" != "v$VERSION" ]; then
-            echo "::error::Tag $TAG does not match package.json version $VERSION (expected v$VERSION)."
-            exit 1
-          fi
       - name: Install dependencies
+        timeout-minutes: 10
         run: npm ci
       - name: Fetch the Electron binary
+        timeout-minutes: 5
         run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
-      - name: Lint and test
-        run: npm run check
-      - name: Attack the isolated page engine with hostile pages
-        run: npm run test:pages
-      - name: Package the app and the .dmg
+      - name: Tests
+        run: npx vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }}
+
+  build:
+    name: Build the Mac app
+    needs: version
+    if: ${{ needs.version.outputs.fallback != 'true' }}
+    # Intel by default (inputs are empty on push). Intel runners are slower.
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 60
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        # A broken runner can hang here and ignore a cancel: fail soon instead of at the job's limit.
+        timeout-minutes: 10
+        run: npm ci
+      # The tests run beside this job, in `test` and `pages`.
+      - name: Lint
+        run: npm run lint
+      # The app is for Apple Silicon; on an Intel runner `npm ci` may have left the x64 Electron.
+      - name: Put the arm64 Electron in
+        timeout-minutes: 5
+        run: |
+          # install.js takes a present version as installed, whatever its architecture: remove it first.
+          rm -rf node_modules/electron/dist node_modules/electron/path.txt
+          ELECTRON_INSTALL_ARCH=arm64 node node_modules/electron/install.js
+      - name: Package the app (ad-hoc signed)
         run: npm run package:mac
-      - name: Give the .dmg a name without spaces
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: mv "out/CEO of Agents-$VERSION.dmg" "out/CEO-of-Agents-$VERSION.dmg"
+      # A zip made by ditto keeps links and modes, which an artifact by itself does not.
+      - name: Pack the app and take its hash
+        id: pack
+        run: |
+          ditto -c -k --keepParent --sequesterRsrc "out/CEO of Agents.app" out/mac-app.zip
+          echo "sha256=$(shasum -a 256 out/mac-app.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CEO-of-Agents-${{ steps.version.outputs.version }}-dmg
-          path: out/CEO-of-Agents-${{ steps.version.outputs.version }}.dmg
+          name: mac-app-${{ needs.version.outputs.version }}
+          path: out/mac-app.zip
           if-no-files-found: error
-          retention-days: 7
-      # Only after the upload above: the install script below is third party and must not run before the file that gets
-      # published is stored.
+          retention-days: 35 # an approval may come after 30 days, and the run still needs its artifacts
+
+  # The hostile-page test, on Apple Silicon: on the Intel image four WebRTC attacks never connect, not even in the
+  # unguarded control, so they prove nothing there, and the app ships for Apple Silicon. `sign` does not wait for this job
+  # (a shortage of Apple Silicon Macs must not delay it); `release` does.
+  pages:
+    name: Attack the isolated pages on a Mac
+    needs: version
+    if: ${{ needs.version.outputs.fallback != 'true' }}
+    runs-on: ${{ inputs.start_runner || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: npm ci
+      - name: Fetch the Electron binary
+        timeout-minutes: 5
+        run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
+      - name: Attack the isolated page engine with hostile pages
+        timeout-minutes: 15
+        run: npm run test:pages
+
+  # The only job that sees the certificate, so it runs nothing third party: no setup-node, no npm, only the runner's own
+  # node with the repo's scripts (node built-ins only).
+  sign:
+    name: Sign and notarize the .dmg
+    needs: [version, build, test]
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    # A first notarization can be slow.
+    timeout-minutes: 120
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+    # WARNING: a run that names an environment that does not exist makes GitHub create it with NO protection. Create
+    # "mac-signing" with its rules (tags only, a required reviewer) before the first tag.
+    environment: ${{ needs.version.outputs.publish == 'true' && 'mac-signing' || '' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-app-${{ needs.version.outputs.version }}
+          path: out
+      - name: Check the app against the build's hash and unpack it
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  out/mac-app.zip" | shasum -a 256 -c -
+          ditto -x -k out/mac-app.zip out
+      - name: Prepare the signing keychain
+        env:
+          DRY_RUN_FLAG: ${{ needs.version.outputs.publish != 'true' && '--dry-run' || '' }}
+          MAC_CERTIFICATE_P12_BASE64: ${{ needs.version.outputs.publish == 'true' && secrets.MAC_CERTIFICATE_P12_BASE64 || '' }}
+          MAC_CERTIFICATE_PASSWORD: ${{ needs.version.outputs.publish == 'true' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          MAC_NOTARY_KEY_P8: ${{ needs.version.outputs.publish == 'true' && secrets.MAC_NOTARY_KEY_P8 || '' }}
+          MAC_NOTARY_KEY_ID: ${{ needs.version.outputs.publish == 'true' && secrets.MAC_NOTARY_KEY_ID || '' }}
+          MAC_NOTARY_ISSUER_ID: ${{ needs.version.outputs.publish == 'true' && secrets.MAC_NOTARY_ISSUER_ID || '' }}
+        run: node scripts/ci/mac-keychain.mjs prepare $DRY_RUN_FLAG
+      - name: Sign, notarize and check
+        env:
+          DRY_RUN_FLAG: ${{ needs.version.outputs.publish != 'true' && '--dry-run' || '' }}
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: node scripts/sign-mac.mjs "out/CEO of Agents.app" "out/$DMG.dmg" $DRY_RUN_FLAG
+      - name: A dry run file must be refused by the release check
+        if: needs.version.outputs.publish != 'true'
+        env:
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: |
+          code=0
+          node scripts/verify-mac-release.mjs "out/$DMG.dmg" > out/refused.log 2>&1 || code=$?
+          cat out/refused.log
+          if [ "$code" != 1 ] || ! grep -q 'checks failed: do not publish this file' out/refused.log; then
+            echo "::error::The release check did not refuse the dry run file (exit $code)."
+            exit 1
+          fi
+      - name: Delete the signing keychain
+        if: always()
+        run: node scripts/ci/mac-keychain.mjs cleanup
+      - name: Take the hash of the .dmg
+        id: hash
+        env:
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: |
+          sum=$(shasum -a 256 "out/$DMG.dmg")
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.version.outputs.dmg }}-dmg
+          path: out/${{ needs.version.outputs.dmg }}.dmg
+          if-no-files-found: error
+          retention-days: 35
+
+  # Starts the app of the signed .dmg. A job of its own: it runs a third party install script, away from the certificate.
+  start:
+    name: Start the app from the .dmg
+    needs: [version, sign]
+    # The app is arm64: starting it needs Apple Silicon.
+    runs-on: ${{ inputs.start_runner || 'macos-26' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.version.outputs.dmg }}-dmg
+          path: out
+      - name: Check the .dmg against the hash from sign
+        env:
+          SHA256: ${{ needs.sign.outputs.sha256 }}
+          DMG: ${{ needs.version.outputs.dmg }}
+        run: echo "$SHA256  out/$DMG.dmg" | shasum -a 256 -c -
+      # Jobs of the same run can replace an artifact, so this third party script is not kept away from the stored .dmg:
+      # what protects the published file is the hash `sign` took, which `release` checks.
       # The install script is not pinned or checksummed on purpose: it is served unversioned and changes with every
       # upstream release, so a hash pin would break this build each time. The script itself downloads a versioned
       # binary and checks it against the published checksum manifest. This job has a read-only token
@@ -123,10 +332,10 @@ jobs:
       - name: Smoke-test the app from the .dmg
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          DMG: ${{ needs.version.outputs.dmg }}
         run: |
           volume="$RUNNER_TEMP/coa-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "out/CEO-of-Agents-$VERSION.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "out/$DMG.dmg"
           trap 'hdiutil detach "$volume" -force' EXIT
           app="$RUNNER_TEMP/CEO of Agents.app"
           ditto "$volume/CEO of Agents.app" "$app"
@@ -134,36 +343,98 @@ jobs:
           trap - EXIT
           node scripts/ci/smoke-packaged.mjs "$app/Contents/MacOS/Electron" --foreground
 
+  # The fallback's .dmg was built on a maintainer's Mac: it is checked here before `release` publishes it. Like `sign`,
+  # nothing third party: no setup-node, no npm, only the runner's own node; no secrets, no environment.
+  check-mac:
+    name: Check the .dmg of the draft release
+    needs: version
+    if: ${{ needs.version.outputs.fallback == 'true' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 20
+    permissions:
+      contents: write # only what lets it see a draft release; the token is in one step
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the .dmg from the draft release and check its hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          if [ "$draft" != "true" ]; then
+            echo "::error::The release of $TAG is not a draft: nothing is changed."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "CEO-of-Agents-$VERSION.dmg" --dir release
+          echo "$MAC_SHA256  release/CEO-of-Agents-$VERSION.dmg" | shasum -a 256 -c -
+      - name: Check the signature, notarization and team
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node scripts/verify-mac-release.mjs "release/CEO-of-Agents-$VERSION.dmg" --require-team
+
   build-windows:
     name: Build the Windows installer
+    needs: version
     uses: ./.github/workflows/build-windows.yml
-    with:
-      ref: ${{ inputs.tag }}
     permissions:
       contents: read
 
   release:
     name: Publish the GitHub Release
-    needs: [build, build-windows]
-    if: ${{ needs.build.result == 'success' && needs.build-windows.result == 'success' && needs.build.outputs.tag != '' }}
-    runs-on: ubuntu-latest # only downloads the artifacts and calls gh: no macOS minutes
+    needs: [version, build, sign, pages, start, check-mac, build-windows]
+    # With mac_sha256 the Mac jobs are skipped, so the status of each need is checked by hand.
+    if: >-
+      ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.build-windows.result == 'success' &&
+      ((needs.version.outputs.fallback == 'true' && needs.check-mac.result == 'success') ||
+      (needs.version.outputs.fallback != 'true' && needs.pages.result == 'success' && needs.start.result == 'success')) }}
+    runs-on: ubuntu-latest # only downloads the files and calls gh: no macOS minutes
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # also what lets the fallback see the draft release
     steps:
+      # Before the .dmg: nothing is written into `release` after its hash is checked.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: CEO-of-Agents-${{ needs.build.outputs.version }}-dmg
+          name: CEO-of-Agents-${{ needs.version.outputs.version }}-windows
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.version.outputs.fallback != 'true'
         with:
-          name: CEO-of-Agents-${{ needs.build.outputs.version }}-windows
+          name: CEO-of-Agents-${{ needs.version.outputs.version }}-dmg
           path: release
+      - name: Check the .dmg against the hash from sign
+        if: needs.version.outputs.fallback != 'true'
+        env:
+          SHA256: ${{ needs.sign.outputs.sha256 }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          [ -n "$SHA256" ] || { echo "::error::sign gave no hash."; exit 1; } # not every sha256sum refuses an empty one
+          echo "$SHA256  release/CEO-of-Agents-$VERSION.dmg" | sha256sum -c -
+      - name: Take the .dmg from the draft release and check its hash
+        if: needs.version.outputs.fallback == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          MAC_SHA256: ${{ inputs.mac_sha256 }}
+        run: |
+          draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          if [ "$draft" != "true" ]; then
+            echo "::error::The release of $TAG is not a draft: nothing is changed."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "CEO-of-Agents-$VERSION.dmg" --dir release
+          echo "$MAC_SHA256  release/CEO-of-Agents-$VERSION.dmg" | sha256sum -c -
       - name: Create the release with the .dmg and the Setup.exe (versioned and fixed names, plus website-only copies)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.build.outputs.tag }}
-          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          FALLBACK: ${{ needs.version.outputs.fallback }}
         run: |
           files=("release/CEO-of-Agents-$VERSION.dmg")
           # Fixed names, so releases/latest/download/<name> links never change between versions.
@@ -176,10 +447,26 @@ jobs:
           cp "release/CEO-of-Agents-$VERSION-Setup.exe" release/ceo-of-agents-site-Setup.exe
           files+=("release/CEO-of-Agents-$VERSION-Setup.exe" "release/ceo-of-agents-Setup.exe" "release/ceo-of-agents-site-Setup.exe")
           echo "Attached the .dmg and the Windows installer." >> "$GITHUB_STEP_SUMMARY"
-          gh release create "$TAG" "${files[@]}" \
+          if [ "$FALLBACK" != "true" ]; then
+            gh release create "$TAG" "${files[@]}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "CEO of Agents $VERSION" \
+              --generate-notes \
+              --verify-tag
+            exit 0
+          fi
+          # The draft that `npm run release:mac` made: only these files stay on it, then it is published.
+          expected=$(printf '%s\n' "${files[@]##*/}")
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | while IFS= read -r name; do
+            printf '%s\n' "$expected" | grep -Fqx -- "$name" || gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes
+          done
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > notes.md
+          gh release edit "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "CEO of Agents $VERSION" \
-            --generate-notes \
+            --notes-file notes.md \
+            --draft=false \
             --verify-tag
 
   # The docs site's What's new page gets a pull request with one line written from this release's notes.
@@ -188,13 +475,13 @@ jobs:
   # Runs on ubuntu after the release exists, so it never blocks a release and uses no macOS minutes.
   whats-new:
     name: Propose the What's new line on the docs site
-    needs: [build, release]
+    needs: [version, release]
     if: ${{ always() && needs.release.result == 'success' }}
     permissions:
       contents: read
     uses: ceo-of-agents/ceo-of-agents.github.io/.github/workflows/whats-new-pr.yml@main
     with:
       product: app
-      tag: ${{ needs.build.outputs.tag }}
+      tag: ${{ needs.version.outputs.tag }}
     secrets:
       site_token: ${{ secrets.SITE_PR_TOKEN }}

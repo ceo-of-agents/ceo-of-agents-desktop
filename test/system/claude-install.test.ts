@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAC_REQUIREMENT, POWERSHELL_VERIFY } from '../../src/main/system/claude-install';
 import { readUpdatePolicy, type ClaudeUpdatePolicy } from '../../src/main/system/claude-update-policy';
 import { PrereqFixer, type PrereqFixDeps } from '../../src/main/system/prereq-fix';
@@ -29,6 +29,7 @@ beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fix-test-'));
 });
 afterEach(() => {
+  vi.useRealTimers();
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
@@ -310,7 +311,8 @@ describe('installing Claude Code', () => {
   const slow = async (deps: Partial<PrereqFixDeps> = {}) => {
     const w = world({ onSpawn: null, deps });
     const done = w.fixer.start('claude');
-    await until(() => w.processes.spawned.length === 1 && w.state().canCancel);
+    // With a short `installerMs` the run may have given up already when this looks.
+    await until(() => w.processes.spawned.length === 1 && (w.state().canCancel || w.state().phase === 'failed'));
     const finish = (code = 0): void => {
       if (!code) w.setClaude(found(VERSION, true));
       w.processes.spawned[0].end(code, 'installer output');
@@ -325,6 +327,9 @@ describe('installing Claude Code', () => {
     expect(w.processes.spawned[0].child.killed).toBe(false);
     expect(w.fixer.busy('claude')).toBe(true);
     const asked = w.net.asked.length;
+    // The second wait's deadline is on a clock that stands still: it cannot pass before the installer's end is read,
+    // however long deleting its folder takes.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const again = w.fixer.start('claude');
     expect(w.state()).toEqual({ phase: 'installing', canCancel: true });
     w.finish();

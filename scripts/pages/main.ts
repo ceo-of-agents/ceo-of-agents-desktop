@@ -491,7 +491,10 @@ async function measures() {
   const long = 20_000;
   const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long, stuck);
   const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long, stuck);
-  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long, (p) => memoryOf(p.contents) > CAP);
+  // The freeze clocks are out of the way: on a slow computer the growing page also stops answering for seconds, and this
+  // measure is about the memory cap alone (on an Intel CI Mac it ended for 'memory' after 2.6 s in one run, as 'frozen'
+  // after 6.3 s in the next).
+  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP, freezeMs: long, loadFreezeMs: long }, long, (p) => memoryOf(p.contents) > CAP);
   return { freeze, freezeOnLoad, memory, floods: await floodMeasures(), files: engine ? await fileFloods() : null };
 }
 
@@ -584,7 +587,7 @@ anchor:location.hash==='#far'&&scrollY>0})`,
 }
 
 /** A page at the size limit, dense with markup, is not taken for a frozen one. */
-async function largePage(): Promise<{ ok: boolean; ms: number }> {
+async function largePage(): Promise<{ ok: boolean; ms: number; why: string }> {
   const row = '<div><b>a</b> <i>b</i></div>';
   const head = PAGE_HEAD.length + 100;
   const page = openPage(writePage('large', `${row.repeat(Math.floor((5 * 1024 * 1024 - head) / row.length))}<script>window.__end=true</script>`));
@@ -593,7 +596,9 @@ async function largePage(): Promise<{ ok: boolean; ms: number }> {
     const r = await within(page.load().then(() => true, () => false), 25_000);
     const ms = Date.now() - started;
     await sleep(2500);
-    return { ok: r === true && page.gone.length === 0 && (await ask<boolean>(page, 'window.__end===true')) === true, ms };
+    const end = await ask<boolean>(page, 'window.__end===true');
+    // `why` is for a failed run: which of the three did not hold.
+    return { ok: r === true && page.gone.length === 0 && end === true, ms, why: `load ${String(r)}, gone [${page.gone.join(', ')}], end of the page ${String(end)}` };
   } finally {
     page.close();
   }

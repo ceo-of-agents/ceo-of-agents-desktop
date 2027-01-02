@@ -294,7 +294,7 @@ jobs:
           name: CEO-of-Agents-${{ steps.version.outputs.version }}-windows
           path: out/CEO-of-Agents-${{ steps.version.outputs.version }}-Setup.exe
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 35 # release.yml downloads it after an approval that may come after 30 days
 
   pages:
     name: Attack the isolated page engine (reports only)
