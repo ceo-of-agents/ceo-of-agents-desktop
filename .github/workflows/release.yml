@@ -126,8 +126,11 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
+        # A broken runner can hang here and ignore a cancel: fail soon instead of at the job's limit.
+        timeout-minutes: 10
         run: npm ci
       - name: Fetch the Electron binary
+        timeout-minutes: 5
         run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
       - name: Lint and test
         run: npm run check
@@ -135,6 +138,7 @@ jobs:
         run: npm run test:pages
       # The app is for Apple Silicon; up to here an Intel runner used the x64 Electron.
       - name: Put the arm64 Electron in
+        timeout-minutes: 5
         run: |
           # install.js takes a present version as installed, whatever its architecture: remove it first.
           rm -rf node_modules/electron/dist node_modules/electron/path.txt

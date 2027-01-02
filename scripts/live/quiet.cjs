@@ -146,8 +146,9 @@ function docklessCopy(from, into) {
   fs.mkdirSync(into, { recursive: true });
   sh('cp', ['-c', '-R', from, to]);
   sh('plutil', ['-replace', 'LSUIElement', '-bool', 'true', path.join(to, 'Contents', 'Info.plist')]);
-  // The changed Info.plist is part of the signature: ad-hoc again.
-  sh('codesign', ['--force', '--sign', '-', to]);
+  // The changed Info.plist is part of the signature: ad-hoc again. Electron for Intel comes with no signature at all,
+  // and codesign refuses to sign a bundle whose helpers have none: there the nested code is signed too.
+  sh('codesign', ['--force', ...(process.arch === 'x64' ? ['--deep'] : []), '--sign', '-', to]);
   return to;
 }
 
