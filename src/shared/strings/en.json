@@ -924,6 +924,8 @@
   "composer.attachedFiles": "Attached files",
   "composer.attach": "Attach files",
   "composer.attachInput": "Attach files",
+  "composer.drop": "Drop to attach",
+  "composer.dropBlocked": "Can't attach files right now",
   "composer.videoHint": "{agent} can't watch videos. It gets the file and can use tools on it, for example to pull out frames.",
   "composer.videoHintNoName": "This chat can't watch videos. It gets the file and can use tools on it, for example to pull out frames.",
   "files.error.count": "At most {max} files in one message.",
