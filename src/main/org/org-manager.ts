@@ -31,7 +31,7 @@ import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { ensureIdentity } from '../git/identity';
 import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
-import { findGh, GithubLogin, sendAfterSignIn, sendsToGithubOverHttps } from '../git/github-signin';
+import { findGh, GithubLogin, ghSignedIn, sendAfterSignIn, sendsToGithubOverHttps } from '../git/github-signin';
 import { startHistory } from '../git/start-history';
 import { classifyGitFailure } from '../git/sync-problem';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
@@ -101,6 +101,8 @@ interface OrgRuntime {
   /** Why the last manual sync or sign-in could not send, until one works. */
   syncProblem: SyncProblem | null;
   githubSignIn: NonNullable<HealthStatus['githubSignIn']> | null;
+  /** GitHub refused the account `gh` is signed in with, until something gets through: signing in again cannot help. */
+  githubRefused: boolean;
   plugin: PluginStatus | null;
   health: HealthStatus | null;
   /** Called when a status refresh shows the hq no longer lags the plugin (see `waitForCosTurn`). */
@@ -449,6 +451,7 @@ export class OrgManager {
         // Quiet: sync state lives in the health indicator, not in the thread.
         r.lastSyncAt = new Date().toISOString();
         r.syncProblem = null;
+        r.githubRefused = false;
         void this.refreshHealth(orgId, false);
       });
       // Only a failure that persisted is emitted by the pusher.
@@ -560,7 +563,7 @@ export class OrgManager {
   private runtime(orgId: OrgId): OrgRuntime {
     let r = this.rt.get(orgId);
     if (!r) {
-      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, syncProblem: null, githubSignIn: null, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null, identity: null };
+      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, syncProblem: null, githubSignIn: null, githubRefused: false, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null, identity: null };
       this.rt.set(orgId, r);
     }
     return r;
@@ -969,6 +972,7 @@ export class OrgManager {
       fetch,
       syncing: r.syncing,
       syncProblem: r.syncProblem ?? r.pusher?.problem,
+      accountRefused: r.githubRefused,
     });
     const dropped = droppedRulesBySource(e.path);
     const broad = broadAllowRulesBySource(e.path);
@@ -1000,6 +1004,7 @@ export class OrgManager {
   async retryPush(orgId: OrgId): Promise<boolean> {
     const r = this.runtime(orgId);
     r.syncProblem = null;
+    await this.tryGithubAccountAgain(orgId);
     await r.pusher?.retryNow();
     await this.refreshHealth(orgId, false);
     return !r.pusher?.failing;
@@ -1056,6 +1061,7 @@ export class OrgManager {
       if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
       r.githubSignIn = null;
       r.syncProblem = sent.problem;
+      r.githubRefused = sent.problem === 'permission';
       // A failed attempt leaves the pusher retrying on its own.
       if (sent.ok) {
         r.lastSyncAt = new Date().toISOString();
@@ -1068,6 +1074,24 @@ export class OrgManager {
     } finally {
       this.githubLogin = null;
     }
+  }
+
+  /**
+   * "Try again" after a refused account: git is not linked to `gh` then, so access given since would go unseen. Sends
+   * with `gh` once more (and links only if that works). A `gh` no longer signed in can be offered the sign-in again.
+   */
+  private async tryGithubAccountAgain(orgId: OrgId): Promise<void> {
+    const r = this.runtime(orgId);
+    const e = this.registry.get(orgId);
+    if (!r.githubRefused || this.githubLogin || !e || !isHq(e.path)) return;
+    const gh = findGh();
+    if (!gh || !(await ghSignedIn(gh))) {
+      r.githubRefused = false;
+      return;
+    }
+    const sent = await sendAfterSignIn(e.path, gh);
+    if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
+    if (sent.ok) r.githubRefused = false;
   }
 
   cancelGithubSignIn(): void {
@@ -1094,11 +1118,13 @@ export class OrgManager {
     const r = this.runtime(orgId);
     r.syncing = true;
     await this.refreshHealth(orgId, false);
+    await this.tryGithubAccountAgain(orgId);
     const res = await gitSync(e.path);
     r.syncing = false;
     if (res.ok) {
       r.lastSyncAt = new Date().toISOString();
       r.syncProblem = null;
+      r.githubRefused = false;
       r.pusher?.markSynced();
     } else {
       r.syncProblem = classifyGitFailure(res.detail ?? res.error);

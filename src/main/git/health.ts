@@ -75,6 +75,8 @@ export interface CheckOptions {
   fetch: boolean;
   syncing?: boolean;
   syncProblem?: SyncProblem | null;
+  /** GitHub refused the account `gh` is signed in with: a refused sign-in is about that account, not a missing one. */
+  accountRefused?: boolean;
   runner?: Runner;
 }
 
@@ -98,10 +100,11 @@ export async function checkHealth(hqPath: string, opts: CheckOptions): Promise<H
   }
   // A history with no save yet and nowhere to send it counts as none: the first save can still be made.
   const saved = repo && (hasRemote || !(await hasNoSave(hqPath, runner)));
+  const told = (p: SyncProblem | null) => (opts.accountRefused && p === 'signIn' ? 'permission' : p);
   return computeHealth({
     isRepo: saved,
-    fetchProblem,
-    syncProblem: opts.syncProblem ?? null,
+    fetchProblem: told(fetchProblem),
+    syncProblem: told(opts.syncProblem ?? null),
     hasRemote,
     fetchOk,
     ahead: ab?.ahead ?? 0,
