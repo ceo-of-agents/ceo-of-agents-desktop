@@ -222,6 +222,12 @@ describe('the health popover and the add-on', () => {
     expect(document.querySelector('[aria-label^="hq health"]')!.getAttribute('aria-expanded')).toBe('false');
     expect(coa.updateOrg).not.toHaveBeenCalled();
   });
+
+  it('beside a failing push: both buttons, only the add-on one primary', async () => {
+    await open({ ...health('pluginMissing'), autoPushFailing: true }, null);
+    expect(inPopover(t('health.tryAgain'))).toBeTruthy();
+    expect([...document.querySelectorAll('[role="dialog"] .ds-button--primary')]).toEqual([inPopover(t('prereq.plugin.install'))]);
+  });
 });
 
 describe('the chat line of a model that needs a newer Claude Code, on a copy the app cannot update', () => {
