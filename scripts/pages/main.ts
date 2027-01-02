@@ -491,7 +491,10 @@ async function measures() {
   const long = 20_000;
   const freeze = await heavy('freeze', '<script>setTimeout(()=>{for(;;){}},500)</script>', undefined, long, stuck);
   const freezeOnLoad = await heavy('freeze-on-load', '<script>for(;;){}</script>', { loadFreezeMs: 2000 }, long, stuck);
-  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP }, long, (p) => memoryOf(p.contents) > CAP);
+  // The freeze clocks are out of the way: on a slow computer the growing page also stops answering for seconds, and this
+  // measure is about the memory cap alone (on an Intel CI Mac it ended for 'memory' after 2.6 s in one run, as 'frozen'
+  // after 6.3 s in the next).
+  const memory = await heavy('memory', `<script>${GROW}</script>`, { memoryCapBytes: CAP, freezeMs: long, loadFreezeMs: long }, long, (p) => memoryOf(p.contents) > CAP);
   return { freeze, freezeOnLoad, memory, floods: await floodMeasures(), files: engine ? await fileFloods() : null };
 }
 
