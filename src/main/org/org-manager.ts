@@ -31,6 +31,9 @@ import { checkHealth, pullOnOpen, sync as gitSync } from '../git/health';
 import { ensureIdentity } from '../git/identity';
 import { readRemoteUrls } from '../git/git';
 import { AutoPusher } from '../git/autopush';
+import { findGh, GithubLogin, sendAfterSignIn, sendsToGithubOverHttps } from '../git/github-signin';
+import { startHistory } from '../git/start-history';
+import { classifyGitFailure } from '../git/sync-problem';
 import { ALLOW_UNSUPPORTED_ENV, DEV, MIN_PLUGIN_VERSION, SCHEDULED_SECTION } from '../config';
 import type { SettingsStore } from '../settings';
 import type { PictureDrawer } from '../pictures/draw';
@@ -57,7 +60,7 @@ import { MAX_SKILLS_YAML } from '../../shared/skills-yaml';
 import { readHqText } from '../skills/safe-fs';
 import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
-import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
+import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, StartHistoryResult, SyncProblem, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countOnYou } from '../../shared/waiting';
 import { EMPTY_BACKFILL, localDayOf, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
@@ -95,6 +98,9 @@ interface OrgRuntime {
   pusher: AutoPusher | null;
   lastSyncAt: string | null;
   syncing: boolean;
+  /** Why the last manual sync or sign-in could not send, until one works. */
+  syncProblem: SyncProblem | null;
+  githubSignIn: NonNullable<HealthStatus['githubSignIn']> | null;
   plugin: PluginStatus | null;
   health: HealthStatus | null;
   /** Called when a status refresh shows the hq no longer lags the plugin (see `waitForCosTurn`). */
@@ -290,6 +296,7 @@ export class OrgManager {
   async shutdown(): Promise<void> {
     // First, before anything that can wait or throw.
     this.closePendingStreams();
+    this.cancelGithubSignIn();
     this.stopPythonNews?.();
     // No new process from now on (a thread that was about to start one fails its turn), then stop the ones that run.
     this.d.ledger?.close();
@@ -441,6 +448,7 @@ export class OrgManager {
       r.pusher.on('pushed', () => {
         // Quiet: sync state lives in the health indicator, not in the thread.
         r.lastSyncAt = new Date().toISOString();
+        r.syncProblem = null;
         void this.refreshHealth(orgId, false);
       });
       // Only a failure that persisted is emitted by the pusher.
@@ -552,7 +560,7 @@ export class OrgManager {
   private runtime(orgId: OrgId): OrgRuntime {
     let r = this.rt.get(orgId);
     if (!r) {
-      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null, identity: null };
+      r = { session: null, watcher: null, pusher: null, lastSyncAt: null, syncing: false, syncProblem: null, githubSignIn: null, plugin: null, health: null, hqCurrentWaiters: new Set(), lagWatch: null, chart: null, lastDepartments: null, identity: null };
       this.rt.set(orgId, r);
     }
     return r;
@@ -960,11 +968,14 @@ export class OrgManager {
       lastSyncAt: r.lastSyncAt,
       fetch,
       syncing: r.syncing,
+      syncProblem: r.syncProblem ?? r.pusher?.problem,
     });
     const dropped = droppedRulesBySource(e.path);
     const broad = broadAllowRulesBySource(e.path);
     let health: HealthStatus = dropped.local.length || dropped.project.length ? { ...h, droppedRules: dropped } : h;
     if (broad.local.length || broad.project.length) health = { ...health, broadRules: broad };
+    if (h.syncProblem === 'signIn' && findGh() && (await sendsToGithubOverHttps(e.path))) health = { ...health, signInOffered: true };
+    if (r.githubSignIn) health = { ...health, githubSignIn: r.githubSignIn };
     await this.refreshLeftovers();
     const left = this.leftovers.get(orgId) ?? [];
     if (left.length > 0) {
@@ -986,10 +997,81 @@ export class OrgManager {
   }
 
   /** The "Try again" button: run the automatic push now, then refresh health. */
-  async retryPush(orgId: OrgId): Promise<void> {
+  async retryPush(orgId: OrgId): Promise<boolean> {
     const r = this.runtime(orgId);
+    r.syncProblem = null;
     await r.pusher?.retryNow();
     await this.refreshHealth(orgId, false);
+    return !r.pusher?.failing;
+  }
+
+  /** "Start keeping history": the first save, then health is read again and the automatic sender watches the new history. */
+  async startHistory(orgId: OrgId): Promise<StartHistoryResult> {
+    const e = this.registry.get(orgId);
+    if (!e || !isHq(e.path)) return { ok: false, reason: 'failed' };
+    const result = await startHistory(e.path);
+    const r = this.runtime(orgId);
+    if (result.ok && r.pusher) {
+      r.pusher.stop();
+      await r.pusher.start();
+    }
+    await this.refreshHealth(orgId, false);
+    return result;
+  }
+
+  // ---------- GitHub sign-in (one at a time: gh's sign-in is the computer's) ----------
+
+  private githubLogin: { orgId: OrgId; login: GithubLogin } | null = null;
+
+  /** Only the state of the sign-in changes: the rest of the health stays as the person sees it. */
+  private setGithubSignIn(orgId: OrgId, state: OrgRuntime['githubSignIn']): void {
+    const r = this.runtime(orgId);
+    r.githubSignIn = state;
+    if (!r.health) return;
+    r.health = { ...r.health, githubSignIn: state ?? undefined };
+    this.d.emit({ type: 'health', orgId, status: r.health });
+  }
+
+  /** "Sign in to GitHub": gh's browser sign-in, then the sending is retried. */
+  async signInGithub(orgId: OrgId, openDevicePage: () => void): Promise<void> {
+    const e = this.registry.get(orgId);
+    const gh = findGh();
+    if (this.githubLogin || !gh || !e || !isHq(e.path) || !(await sendsToGithubOverHttps(e.path)) || this.githubLogin) return;
+    const login = new GithubLogin();
+    this.githubLogin = { orgId, login };
+    const r = this.runtime(orgId);
+    try {
+      this.setGithubSignIn(orgId, { running: true, code: null, error: null });
+      const outcome = await login.run(gh, (code) => {
+        this.setGithubSignIn(orgId, { running: true, code, error: null });
+        openDevicePage();
+      });
+      if (outcome !== 'signedIn') {
+        this.setGithubSignIn(orgId, outcome === 'cancelled' ? null : { running: false, code: null, error: outcome });
+        return;
+      }
+      // Signed in: nothing left to cancel.
+      this.setGithubSignIn(orgId, { running: true, code: null, error: null, sending: true });
+      const sent = await sendAfterSignIn(e.path, gh);
+      if (sent.linked) this.d.emit({ type: 'notice', orgId, text: t('notice.githubLinked') });
+      r.githubSignIn = null;
+      r.syncProblem = sent.problem;
+      // A failed attempt leaves the pusher retrying on its own.
+      if (sent.ok) {
+        r.lastSyncAt = new Date().toISOString();
+        r.pusher?.markSynced();
+      }
+      await this.refreshHealth(orgId, true);
+    } catch (err) {
+      console.error('could not sign in to GitHub', err);
+      this.setGithubSignIn(orgId, { running: false, code: null, error: 'failed' });
+    } finally {
+      this.githubLogin = null;
+    }
+  }
+
+  cancelGithubSignIn(): void {
+    this.githubLogin?.login.cancel();
   }
 
   /** Chat > New Session: the chief of staff's next message from idle starts a new session. False when one is already requested. */
@@ -1006,9 +1088,9 @@ export class OrgManager {
     return removed;
   }
 
-  async sync(orgId: OrgId): Promise<void> {
+  async sync(orgId: OrgId): Promise<boolean> {
     const e = this.registry.get(orgId);
-    if (!e) return;
+    if (!e) return false;
     const r = this.runtime(orgId);
     r.syncing = true;
     await this.refreshHealth(orgId, false);
@@ -1016,11 +1098,14 @@ export class OrgManager {
     r.syncing = false;
     if (res.ok) {
       r.lastSyncAt = new Date().toISOString();
+      r.syncProblem = null;
       r.pusher?.markSynced();
     } else {
+      r.syncProblem = classifyGitFailure(res.detail ?? res.error);
       this.d.emit({ type: 'notice', orgId, text: t('notice.syncFailed', { error: res.error ?? '' }) });
     }
     await this.refreshHealth(orgId, true);
+    return res.ok;
   }
 
   // ---------- settings (per org) ----------

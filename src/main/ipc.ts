@@ -27,6 +27,7 @@ import { DEV } from './config';
 import { SkillsService } from './skills/service';
 import { defaultEnv } from './skills/sources';
 import { SignInFlow } from './system/signin';
+import { DEVICE_PAGE } from './git/github-signin';
 import type { ClaudeUpdater } from './system/claude-updater';
 import { isPrereqFixId, prereqHelpUrl, type PrereqFixer } from './system/prereq-fix';
 import { openTerminal } from './system/terminal';
@@ -480,6 +481,10 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   h('stopLeftoverProcess', (orgId: OrgId, pid: number) => (typeof orgId === 'string' && Number.isInteger(pid) ? d.orgs.stopLeftoverProcess(orgId, pid) : false));
   h('newSession', (orgId: OrgId) => d.orgs.newSession(orgId));
   h('sync', (orgId: OrgId) => d.orgs.sync(orgId));
+  // The page is fixed here: nothing from the window or from gh's output is opened.
+  h('signInGithub', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.signInGithub(orgId, () => void shell.openExternal(DEVICE_PAGE)) : undefined));
+  h('cancelGithubSignIn', () => d.orgs.cancelGithubSignIn());
+  h('startHistory', (orgId: OrgId) => (typeof orgId === 'string' ? d.orgs.startHistory(orgId) : { ok: false, reason: 'failed' }));
   if (d.uiLanguage) {
     const ui = d.uiLanguage;
     h('getUiLanguage', () => ui.info());

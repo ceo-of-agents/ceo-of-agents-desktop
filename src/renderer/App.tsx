@@ -10,7 +10,7 @@ import { byId } from '../shared/own';
 import { countAsks, countOnYou } from '../shared/waiting';
 import { needsInputByOrg, orgsNeedingInput, windowTitle } from './attention';
 import { api } from './api';
-import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, chatWorking, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
+import { affectsSessions, ASK_FIX_GRACE_MS, askFixNext, ipcReason, settingsTarget, chatWorking, closeDecision, closeTargetFor, runCloseChoice, type CloseChoice, claimAskFix, fixGithubMessage, fixHqMessage, initialState, isBlocking, isWaitingItem, permissionsFor, reducer, tabActivity, threadKey, visibleTabsOf, type AskFixPending, type Notice } from './logic';
 import { NO_DISPATCHES, resolveDispatches, runningCount, tabHasRunningDispatches } from './dispatch-logic';
 import { draftFiles } from './composer-files';
 import { draftImages } from './composer-images';
@@ -1047,7 +1047,9 @@ export function App() {
           askFixPending={!!askFix[orgId]}
           onAskFix={() => {
             const kind = data?.health?.conflict;
+            const problem = data?.health?.syncProblem;
             if (kind) sendAskFix(fixHqMessage(kind));
+            else if (problem === 'signIn' || problem === 'permission') sendAskFix(fixGithubMessage(problem));
           }}
           chartOpen={mainView === 'chart'}
           onToggleChart={() => switchView(orgId, 'chart')}
