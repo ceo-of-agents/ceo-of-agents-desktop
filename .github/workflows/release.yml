@@ -2,7 +2,7 @@
 # installer (.exe, build-windows.yml), published together on one GitHub Release. Details: CLAUDE.md, "Release flow".
 # - A pushed tag vX.Y.Z (must equal package.json "version") publishes. So does `gh workflow run release.yml
 #   --ref vX.Y.Z -f publish=true` (for example with -f macos_runner=macos-15-intel when an image has no capacity).
-# - `build` and `sign` run on Intel Macs (Apple Silicon ones are often short); the app is arm64 all the same. Only
+# - `test` (in parts), `build` and `sign` run on Intel Macs (Apple Silicon ones are often short); the app is arm64 all the same. Only
 #   `start` needs Apple Silicon. When it gets no Mac: `gh run rerun <run id> --failed`.
 # - A manual run without `publish` is a dry run on any branch: the same jobs, signed with a throwaway self-signed
 #   certificate; its .dmg is named dry-run-* and nothing is published.
@@ -26,7 +26,7 @@ on:
         required: false
         default: false
       macos_runner:
-        description: 'macOS runner image for build and sign'
+        description: 'macOS runner image for test, build and sign'
         type: choice
         default: macos-26-intel
         options:
@@ -108,6 +108,35 @@ jobs:
             echo "dmg=$dmg"
           } >> "$GITHUB_OUTPUT"
 
+  # The tests in four parts side by side: in one go they take 10 to 15 minutes on an Intel Mac, and the tests that wait
+  # in real time break. With `build` that is five Macs at once, the account's limit.
+  test:
+    name: Test the app on a Mac (part ${{ matrix.part }} of ${{ strategy.job-total }})
+    needs: version
+    if: ${{ needs.version.outputs.fallback != 'true' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # every test file is in exactly one part; to change the number of parts, change only this list
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        timeout-minutes: 10
+        run: npm ci
+      - name: Fetch the Electron binary
+        timeout-minutes: 5
+        run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
+      - name: Tests
+        run: npx vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }}
+
   build:
     name: Build the Mac app
     needs: version
@@ -132,8 +161,9 @@ jobs:
       - name: Fetch the Electron binary
         timeout-minutes: 5
         run: test -d node_modules/electron/dist/Electron.app || node node_modules/electron/install.js
-      - name: Lint and test
-        run: npm run check
+      # The tests run beside this job, in `test`.
+      - name: Lint
+        run: npm run lint
       - name: Attack the isolated page engine with hostile pages
         run: npm run test:pages
       # The app is for Apple Silicon; up to here an Intel runner used the x64 Electron.
@@ -162,7 +192,7 @@ jobs:
   # node with the repo's scripts (node built-ins only).
   sign:
     name: Sign and notarize the .dmg
-    needs: [version, build]
+    needs: [version, build, test]
     runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     # A first notarization can be slow.
     timeout-minutes: 120

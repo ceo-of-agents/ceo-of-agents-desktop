@@ -15,6 +15,8 @@ interface Step {
 }
 interface Job {
   needs?: string | string[];
+  if?: string;
+  strategy?: { 'fail-fast'?: boolean; matrix?: { part?: number[] } };
   uses?: string;
   environment?: string;
   'runs-on'?: string;
@@ -30,15 +32,31 @@ describe('the Release workflow', () => {
     expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
   });
 
-  it('runs build and sign on Intel by default, start on Apple Silicon', () => {
+  it('runs test, build and sign on Intel by default, start on Apple Silicon', () => {
     const { inputs } = workflow.on.workflow_dispatch as { inputs: Record<string, { default?: unknown; options?: string[] }> };
     expect(inputs.macos_runner).toMatchObject({ default: 'macos-26-intel', options: ['macos-26-intel', 'macos-15-intel', 'macos-26', 'macos-15'] });
     expect(inputs.start_runner).toMatchObject({ default: 'macos-26', options: ['macos-26', 'macos-15'] });
     const on = (job: string) => workflow.jobs[job]['runs-on'];
     expect(on('build')).toBe("${{ inputs.macos_runner || 'macos-26-intel' }}");
     expect(on('sign')).toBe(on('build'));
+    expect(on('test')).toBe(on('build'));
     expect(on('start')).toBe("${{ inputs.start_runner || 'macos-26' }}");
     expect(workflow.jobs.build['timeout-minutes']).toBe(60);
+    expect(workflow.jobs.test['timeout-minutes']).toBe(60);
+  });
+
+  it('runs the whole suite in parts beside build, and signs only when both pass', () => {
+    const { test, build, sign } = workflow.jobs;
+    const runs = (job: Job) => (job.steps ?? []).map((s) => s.run ?? '').join('\n');
+    expect(test.strategy).toEqual({ 'fail-fast': false, matrix: { part: [1, 2, 3, 4] } });
+    expect(runs(test)).toContain('npx vitest run --shard=${{ matrix.part }}/${{ strategy.job-total }}');
+    expect(runs(build)).toContain('npm run lint');
+    expect(runs(build)).not.toMatch(/npm run check|npm test|vitest/);
+    // Both skipped in the fallback; with no `if` of their own, sign and start are then skipped too.
+    for (const job of [test, build]) expect([job.needs, job.if]).toEqual(['version', "${{ needs.version.outputs.fallback != 'true' }}"]);
+    expect(sign.needs).toEqual(['version', 'build', 'test']);
+    expect(sign.if).toBeUndefined();
+    expect(workflow.jobs.start.if).toBeUndefined();
   });
 
   it('puts the arm64 Electron in after the tests and before packaging', () => {
@@ -47,6 +65,7 @@ describe('the Release workflow', () => {
     const swap = at('ELECTRON_INSTALL_ARCH=arm64');
     expect(runs[swap]).toContain('rm -rf node_modules/electron/dist');
     expect(swap).toBeGreaterThan(at('npm run test:pages'));
+    expect(at('npm run lint')).toBeLessThan(swap);
     expect(swap).toBeLessThan(at('npm run package:mac'));
   });
 
