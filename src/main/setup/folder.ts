@@ -109,7 +109,7 @@ export function checkSetupFolder(dir: string): FolderCheck {
   return { ok: blocking.length === 0, entries: blocking, ...(symlink ? { symlink: true } : {}) };
 }
 
-/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty (a `.git` aside) when it exists. */
+/** The holding's policies repo folder must be a new place of its own: never the picked folder or inside it, and empty (a `.git` and a `.DS_Store` aside) when it exists. */
 export type PoliciesPathProblem = 'inside' | 'notEmpty';
 
 /** The real path of the nearest folder that exists, with the missing rest appended (so a not yet created path compares like the real one). */
@@ -140,7 +140,7 @@ export function checkPoliciesPath(folder: string, policiesPath: string): Policie
   try {
     const st = fs.statSync(target);
     // A lone `.git` is what an earlier try leaves: the plugin accepts it too.
-    if (!st.isDirectory() || fs.readdirSync(target).some((n) => n !== '.git' || isLink(path.join(target, n)))) return 'notEmpty';
+    if (!st.isDirectory() || fs.readdirSync(target).some((n) => (n === '.git' ? isLink(path.join(target, n)) : !isViewFile(path.join(target, n))))) return 'notEmpty';
   } catch {
     // does not exist yet: fine
   }

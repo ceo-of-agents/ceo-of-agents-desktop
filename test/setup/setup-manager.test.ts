@@ -764,7 +764,7 @@ describe('Try again', () => {
     const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
       throw new Error('EBUSY');
     });
-    expect(await manager.retry(runId, answers())).toEqual({ error: t('setup.err.moveAside'), movedTo: [] });
+    expect(await manager.retry(runId, answers())).toEqual({ error: t('setup.err.moveAside'), aboutFolder: true, movedTo: [] });
     expect(fs.readFileSync(path.join(folder, 'org.yaml'), 'utf8')).toBe('half');
     expect(leftovers()).toEqual([]);
     spy.mockRestore();
@@ -781,6 +781,85 @@ describe('Try again', () => {
     expect(fs.existsSync(path.join(folder, 'org.yaml'))).toBe(true);
     expect(await m.retry('other', answers())).toEqual({ error: t('setup.err.noRun'), movedTo: [] });
     await m.shutdown();
+  });
+});
+
+describe('Try again, stopped or asked from the folder step', () => {
+  const half = () => fs.writeFileSync(path.join(folder, 'org.yaml'), 'half');
+  const failedRun = async () => {
+    const { runId } = (await manager.start(answers(), folder)) as { runId: string };
+    half();
+    return runId;
+  };
+
+  it('a stop while it stops the old run cancels it: nothing moves and nothing starts', async () => {
+    const runId = await failedRun();
+    const trying = manager.retry(runId, answers());
+    await manager.stop(runId);
+    expect(await trying).toEqual({ cancelled: true, movedTo: [] });
+    expect(fs.existsSync(path.join(folder, 'org.yaml'))).toBe(true);
+    expect(await manager.retry(runId, answers())).toHaveProperty('runId');
+  });
+
+  it('a stop while the new run is being made keeps it from starting', async () => {
+    let stopNow: string | null = null;
+    const m = make({
+      runner: (cmd, args, opts) => {
+        if (stopNow && args[0] === 'plugin') void m.stop(stopNow);
+        return runner(cmd, args, opts);
+      },
+    });
+    const { runId } = (await m.start(answers(), folder)) as { runId: string };
+    half();
+    stopNow = runId;
+    const r = await m.retry(runId, answers());
+    expect(r).toMatchObject({ cancelled: true });
+    expect(r.movedTo).toHaveLength(1);
+    expect(m.runningItems()).toEqual([]);
+    stopNow = null;
+    expect(await m.start(answers(), folder)).toHaveProperty('runId');
+    await m.shutdown();
+  });
+
+  it('a stop for the old run after the new one started stops the new one', async () => {
+    const runId = await failedRun();
+    const r = (await manager.retry(runId, answers())) as { runId: string };
+    await manager.stop(runId);
+    expect(await manager.status(r.runId)).toBeNull();
+  });
+
+  it('a refused start in the folder of a stopped run offers it, and only there', async () => {
+    const runId = await failedRun();
+    await manager.stop(runId);
+    expect(await manager.start(answers(), folder)).toMatchObject({ retry: { runId, usable: true } });
+    const other = path.join(root, 'other');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'mine'), 'x');
+    expect(await manager.start(answers(), other)).not.toHaveProperty('retry');
+    const again = (await manager.retry(runId, answers())) as { runId: string; movedTo: string[] };
+    expect(again.movedTo).toHaveLength(1);
+  });
+
+  it('offers nothing in the folder of a finished run', async () => {
+    const runId = await failedRun();
+    await manager.finish(runId);
+    expect(await manager.start(answers(), folder)).not.toHaveProperty('retry');
+  });
+
+  it('moves what a holding left in the policies folder, where a .DS_Store stays and blocks nothing', async () => {
+    const policies = path.join(root, 'policies');
+    fs.mkdirSync(policies);
+    fs.writeFileSync(path.join(policies, '.DS_Store'), 'view');
+    const holding: SetupAnswers = { ...answers(), org: { purpose: 'company', level: 'holding', id: 'H', name: 'H' }, policies_repo: { path: policies, remote: 'none' } };
+    const first = (await manager.start(holding, folder)) as { runId: string };
+    expect(first).toHaveProperty('runId');
+    expect(spawnSync('git', ['-C', policies, 'check-ignore', '.DS_Store'], { encoding: 'utf8' }).stdout).toBe('.DS_Store\n');
+    fs.writeFileSync(path.join(policies, 'policy.yaml'), 'half');
+    const r = await manager.retry(first.runId, holding);
+    expect(r).toHaveProperty('runId');
+    expect(r.movedTo.map((d) => fs.existsSync(path.join(d, 'policy.yaml')))).toContain(true);
+    expect(fs.existsSync(path.join(policies, 'policy.yaml'))).toBe(false);
+    expect(fs.readFileSync(path.join(policies, '.DS_Store'), 'utf8')).toBe('view');
   });
 });
 

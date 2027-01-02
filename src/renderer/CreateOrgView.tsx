@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { CreateOrgWizard, WizardConfirmDialog, type WizardStage, type WizardStep } from '@ceo-of-agents/design-system';
-import type { SetupData, SetupFolderPick, SetupState } from '../shared/setup';
+import type { SetupData, SetupFolderPick, SetupRetryOffer, SetupStart, SetupState } from '../shared/setup';
 import { setupThreadId } from '../shared/setup';
 import { checkAgainVars } from '../shared/button-labels';
 import { t } from '../shared/strings';
@@ -79,7 +79,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
   const [errors, setErrors] = useState<Errors>({});
   const [fromSummary, setFromSummary] = useState(false);
   const [announce, setAnnounce] = useState({ text: '', n: 0 });
-  const [confirm, setConfirm] = useState<'discard' | 'stop' | null>(null);
+  const [confirm, setConfirm] = useState<'discard' | 'stop' | 'retry' | null>(null);
   const [pick, setPick] = useState<SetupFolderPick | null>(null);
   const [notesProblem, setNotesProblem] = useState<NotesProblem | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
@@ -91,9 +91,13 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
   const [replying, setReplying] = useState(false);
   // "Try again": where the files of the failed try went, and why it could not start again.
   const [moved, setMoved] = useState<string[]>([]);
-  const [retryProblem, setRetryProblem] = useState<string | null>(null);
+  const [retryProblem, setRetryProblem] = useState<{ error: string; aboutFolder?: boolean } | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const retryRunning = useRef(false);
+  // The run "Try again" is replacing; null again when the person leaves, and the answer is then not followed.
+  const retryingId = useRef<string | null>(null);
+  // The run to try again once the person agrees to move everything.
+  const confirmId = useRef<string | null>(null);
+  const [startRetry, setStartRetry] = useState<SetupRetryOffer | null>(null);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const runId = useRef<string | null>(null);
@@ -193,8 +197,10 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
 
   // ---- leaving
   const stopRun = useCallback(async () => {
-    const id = runId.current;
+    const id = runId.current ?? retryingId.current;
     runId.current = null;
+    retryingId.current = null;
+    setRetrying(false);
     setRun(null);
     setSetupState(null);
     setReplying(false);
@@ -225,8 +231,11 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
 
   /** Leaves the view; a hq that exists is added to the org rail first, even when a later check failed. */
   const leave = async () => {
-    const id = runId.current;
-    if (id && setupState?.hqReady) {
+    const retried = retryingId.current;
+    retryingId.current = null;
+    const id = runId.current ?? retried;
+    // While "Try again" is under way the run is only stopped: its files are being moved.
+    if (id && !retried && setupState?.hqReady) {
       const org = await api().finishSetup(id).catch(() => null);
       if (org) onFinished(org, false);
     } else if (id) await api().stopSetup(id).catch(() => undefined);
@@ -243,7 +252,16 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
       (field?.matches(control) ? field : field?.querySelector<HTMLElement>(control))?.focus();
     });
 
+  /** Leaving the folder step while "Try again" runs there. */
+  const cancelRetry = () => {
+    const id = retryingId.current;
+    retryingId.current = null;
+    setRetrying(false);
+    if (id) void api().stopSetup(id).catch(() => undefined);
+  };
+
   const go = (step: StepId) => {
+    cancelRetry();
     setErrors({});
     setCurrent(step);
     setVisited((v) => (v.includes(step) ? v : [...v, step]));
@@ -350,6 +368,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     if (!r) return;
     setPick(r);
     setStartError(null);
+    setStartRetry(null);
     requestAnimationFrame(() => document.querySelector<HTMLElement>('#co-folder button')?.focus());
   };
 
@@ -373,12 +392,14 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     }
     setStarting(true);
     setStartError(null);
+    setStartRetry(null);
     const r = await api()
       .startSetup(express ? toExpressAnswers(draft, data) : toAnswers(draft), pick.path)
-      .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+      .catch((e: unknown): SetupStart => ({ error: e instanceof Error ? e.message : String(e) }));
     setStarting(false);
     if ('error' in r) {
       setStartError(/not writable|EACCES|EPERM|permission/i.test(r.error) ? t('createOrg.notWritable') : r.error);
+      setStartRetry(r.retry ?? null);
       return;
     }
     follow(r.runId);
@@ -389,27 +410,46 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     setRun({ runId: id, startedAt: Date.now() });
     setSetupState(null);
     setReplying(false);
+    setStartError(null);
+    setStartRetry(null);
     api().getSetupThread(id).then((info) => info && dispatch({ type: 'thread-loaded', info })).catch(() => undefined);
     api().getSetupState(id).then((s) => s && setSetupState(s)).catch(() => undefined);
   };
   const create = () => void begin();
 
   /** The main process moves what the failed try left out of the folder, then starts again in it. */
-  const retry = async () => {
-    if (!run || !data || retryRunning.current) return;
-    retryRunning.current = true;
+  const retry = async (id: string) => {
+    if (!data || retryingId.current) return;
+    retryingId.current = id;
     setRetrying(true);
     setRetryProblem(null);
+    setStartError(null);
     const r = await api()
-      .retrySetup(run.runId, express ? toExpressAnswers(draft, data) : toAnswers(draft))
+      .retrySetup(id, express ? toExpressAnswers(draft, data) : toAnswers(draft))
       .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e), movedTo: [] as string[] }));
-    retryRunning.current = false;
+    // Back or close meanwhile: the main process was told to stop.
+    if (retryingId.current !== id) return;
+    retryingId.current = null;
     setRetrying(false);
     // Files moved by an earlier try stay listed.
     setMoved((m) => [...m, ...r.movedTo]);
-    if ('error' in r) setRetryProblem(r.error);
-    else follow(r.runId);
+    if ('runId' in r) follow(r.runId);
+    else if ('error' in r) {
+      if (run) return setRetryProblem(r);
+      setStartError(r.error);
+      if (r.movedTo.length > 0) {
+        setStartRetry(null);
+        setPick((p) => p && { path: p.path, ok: true, entries: [] });
+      }
+    }
   };
+  /** An org left behind may hold the person's own work since: ask before moving it. */
+  const askRetry = (id: string, usable: boolean) => {
+    if (!usable) return void retry(id);
+    confirmId.current = id;
+    setConfirm('retry');
+  };
+  const offer = startRetry ?? pick?.retry;
 
   const chooseOtherFolder = async () => {
     await stopRun();
@@ -490,7 +530,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     if (phase === 'done') {
       main = <DoneView name={name} cosName={facts.cosName ?? t('cos.role')} folder={stepFolder} facts={facts} todoCount={todoCount} message={last} error={openError} opening={opening} onOpen={() => void open_()} onSend={send} onInstallPlugin={() => api().installSetupOrgPlugin(run.runId)} skills={skillsData && onNotify ? { data: skillsData, onNotify, beforeConnect: registerOrg, orgId: newOrgId } : undefined} />;
     } else if (phase === 'failed') {
-      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={retryProblem ? '' : (setupState?.answersFile ?? '')} folder={stepFolder} steps={[...runSteps(thread), ...(setupState?.errorDetail ? [setupState.errorDetail] : [])]} retrying={retrying} retryProblem={retryProblem} onRetry={() => void retry()} onChooseOther={() => void chooseOtherFolder()} onBack={() => void backToSummary()} />;
+      main = <FailedView created={facts.orgYaml} text={failedText} answersFile={retryProblem ? '' : (setupState?.answersFile ?? '')} folder={stepFolder} steps={[...runSteps(thread), ...(setupState?.errorDetail ? [setupState.errorDetail] : [])]} retrying={retrying} retryProblem={retryProblem} onRetry={() => askRetry(run.runId, facts.orgYaml || !!setupState?.hqReady)} onChooseOther={() => void chooseOtherFolder()} onBack={() => void backToSummary()} />;
     } else {
       main = <RunView name={name} phase={phase} startedAt={run.startedAt} facts={facts} thread={thread} message={last} permissions={permissions} onSend={send} onStop={() => setConfirm('stop')} />;
     }
@@ -500,12 +540,11 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
     );
   }
 
+  const movedNotices = moved.map((to) => <Notice key={to}>{t('createOrg.moved', { path: to })}</Notice>);
   if (run && moved.length > 0) {
     main = (
       <>
-        {moved.map((to) => (
-          <Notice key={to}>{t('createOrg.moved', { path: to })}</Notice>
-        ))}
+        {movedNotices}
         {main}
       </>
     );
@@ -556,15 +595,22 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
             stepKey={current}
             animateStep
             unlock={t(stepUnlockKey(current))}
-            notice={notes[current] ? <Notice>{notes[current]}</Notice> : undefined}
+            notice={
+              notes[current] || (current === 'folder' && moved.length > 0) ? (
+                <>
+                  {notes[current] && <Notice>{notes[current]}</Notice>}
+                  {current === 'folder' && movedNotices}
+                </>
+              ) : undefined
+            }
             footerBackLabel={!atStart || fromSummary ? t('createOrg.back') : undefined}
             onFooterBack={back}
             nextLoadingLabel={t('createOrg.starting')}
-            nextLoading={starting}
+            nextLoading={starting || retrying}
             onNext={next}
           >
             {current === 'folder' ? (
-              <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} />
+              <FolderStep pick={pick} error={startError} reposGiven={draft.repos.mode === 'list' && draft.repos.items.length > 0} onChoose={() => void chooseFolder()} retrying={retrying} onRetry={offer ? () => askRetry(offer.runId, offer.usable) : undefined} />
             ) : current === 'existing' ? (
               <ExistingStep mode={draft.notes.mode} path={draft.notes.path} problem={notesProblem} errors={errors} onChoose={() => void chooseNotes()} onNone={skipNotes} />
             ) : (
@@ -586,6 +632,7 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
         onKeep={() => setConfirm(null)}
         onLeave={() => {
           setConfirm(null);
+          cancelRetry();
           onClose();
         }}
       />
@@ -597,6 +644,18 @@ function CreateOrgBody({ state, onClose, onFinished, signIn, fixes = IDLE_FIXES,
         leaveLabel={t('createOrg.stop')}
         onKeep={() => setConfirm(null)}
         onLeave={() => void backToSummary()}
+      />
+      <WizardConfirmDialog
+        open={confirm === 'retry'}
+        title={t('createOrg.retryTitle')}
+        message={t('createOrg.retryText')}
+        keepLabel={t('createOrg.retryKeep')}
+        leaveLabel={t('createOrg.tryAgain')}
+        onKeep={() => setConfirm(null)}
+        onLeave={() => {
+          setConfirm(null);
+          if (confirmId.current) void retry(confirmId.current);
+        }}
       />
     </>
   );

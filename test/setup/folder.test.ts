@@ -104,6 +104,19 @@ describe('checkPoliciesPath', () => {
     expect(checkPoliciesPath(dir, path.join(dir, '..b'))).toBe('inside');
   });
 
+  it('counts a folder holding only a .DS_Store file as empty, not a folder of that name', () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-policies-'));
+    try {
+      fs.writeFileSync(path.join(other, '.DS_Store'), 'x');
+      expect(checkPoliciesPath(dir, other)).toBeNull();
+      fs.rmSync(path.join(other, '.DS_Store'));
+      fs.mkdirSync(path.join(other, '.DS_Store'));
+      expect(checkPoliciesPath(dir, other)).toBe('notEmpty');
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+  });
+
   it('accepts a folder holding only a .git of its own, not a linked one', () => {
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'coa-policies-'));
     try {

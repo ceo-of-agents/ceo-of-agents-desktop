@@ -169,7 +169,7 @@ describe('folder, done and failed screens', () => {
     expect(h.indexOf('/ceo-of-agents:init-fleet')).toBeGreaterThan(h.indexOf('<details'));
     expect(h).toContain(t('createOrg.tryAgain'));
     expect(h).not.toContain(t('createOrg.chooseOther'));
-    const stuck = renderToStaticMarkup(<FailedView {...props} created answersFile="" retryProblem={t('setup.err.moveAside')} />);
+    const stuck = renderToStaticMarkup(<FailedView {...props} created answersFile="" retryProblem={{ error: t('setup.err.moveAside'), aboutFolder: true }} />);
     expect(stuck).toContain(t('createOrg.problems'));
     expect(stuck).toContain(t('createOrg.tryAgain'));
     expect(stuck).toContain(t('createOrg.chooseOther'));

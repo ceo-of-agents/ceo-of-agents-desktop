@@ -210,13 +210,23 @@ export interface SetupFolderPick {
   entries: string[];
   /** The folder, or `.git` or `.claude` in it, is a symbolic link: never accepted. */
   symlink?: boolean;
+  retry?: SetupRetryOffer;
 }
+
+/** The failed or stopped run of this app session that used this folder, so "Try again" is possible there; `usable`: it left an org behind. */
+export interface SetupRetryOffer {
+  runId: string;
+  usable: boolean;
+}
+
+export type SetupStart = { runId: string } | { error: string; retry?: SetupRetryOffer };
 
 /**
  * "Try again" after a failed setup. `movedTo`: the new folders that now hold what the failed try left (empty: nothing moved).
- * With `error` nothing started.
+ * With `error` nothing started; `aboutFolder`: the
+ * problem is this folder, so another one can help. `cancelled`: the run was stopped meanwhile, and nothing runs.
  */
-export type SetupRetry = ({ runId: string } | { error: string }) & { movedTo: string[] };
+export type SetupRetry = ({ runId: string } | { error: string; aboutFolder?: boolean } | { cancelled: true }) & { movedTo: string[] };
 
 /** The org id every setup run has in thread events and permission requests; its thread id is `setupThreadId(runId)`. */
 export const SETUP_ORG_ID = 'setup';

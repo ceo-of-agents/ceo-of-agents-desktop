@@ -16,7 +16,7 @@ import { isHq } from '../hq/read';
 import { Thread } from '../org/thread';
 import type { RunningItem } from '../org/run-guard';
 import { childEnv, type Runner, type Spawner } from '../system/exec';
-import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupRetry, type SetupState } from '../../shared/setup';
+import { EMPTY_FACTS, SETUP_ORG_ID, cleanAnswers, isExpressAnswers, notesPathOf, setupThreadId, toAnswersYaml, toExpressYaml, type ExpressAnswers, type NotesFolderPick, type SetupAnswers, type SetupData, type SetupDataError, type SetupFacts, type SetupFolderPick, type SetupPluginInstall, type SetupRetry, type SetupRetryOffer, type SetupStart, type SetupState } from '../../shared/setup';
 import { t } from '../../shared/strings';
 import { claudeUnsupportedText } from '../../shared/claude-update';
 import { checkAgainVars } from '../../shared/button-labels';
@@ -54,9 +54,9 @@ export interface SetupManagerDeps {
   userAddon?: UserAddonRecord;
 }
 
-/** Told to a run whose folder holds a `.DS_Store`: the wizard and its renderer would count it as content. */
+/** Told to a run one of whose folders holds a `.DS_Store`: the wizard and its renderer would count it as content. */
 export const VIEW_FILE_PROMPT =
-  'The chosen folder holds a .DS_Store file, which macOS writes by itself when a folder is viewed. It is not content: in Step 0 treat the folder as empty and go on without asking about that file. Never delete it and never commit it. Because of that file only, run the renderer with --allow-nonempty. Handle any other file as usual.';
+  'The chosen folder, or the policies repo folder, holds a .DS_Store file, which macOS writes by itself when a folder is viewed. It is not content: in Step 0 and at the policies repo question treat that folder as empty and go on without asking about that file. Never delete it and never commit it. Because of that file only, run the renderer with --allow-nonempty. Handle any other file as usual.';
 
 interface Run {
   runId: string;
@@ -149,8 +149,12 @@ export class SetupManager {
   /** The notes folders the person picked in the system dialog: only these are ever added to a setup session. */
   private readonly notesPicks = new Set<string>();
   private starting = false;
-  /** A failed run stopped by "Try again", kept so that a second try can still move what it left. */
-  private retried: Run | null = null;
+  /** The last run stopped before it finished, kept so that "Try again" can still move what it left. */
+  private left: Run | null = null;
+  /** The "Try again" under way: a stop for its run cancels it. */
+  private retrying: { runId: string; cancelled: boolean } | null = null;
+  /** What the last "Try again" started: a stop for the old run, sent before the new id was known, stops the new one. */
+  private replaced: { from: string; to: string } | null = null;
   private orgInstall: { runId: string; done: Promise<SetupPluginInstall> } | null = null;
 
   constructor(private readonly d: SetupManagerDeps) {
@@ -262,28 +266,43 @@ export class SetupManager {
    * started, never a deletion) and starts again in the emptied ones. The folder comes from the run, never from the caller.
    */
   async retry(runId: string, answers: SetupAnswers | ExpressAnswers): Promise<SetupRetry> {
-    const run = this.get(runId) ?? (this.retried?.runId === runId ? this.retried : null);
+    const run = this.get(runId) ?? (this.left?.runId === runId ? this.left : null);
     if (!run) return { error: t('setup.err.noRun'), movedTo: [] };
     if (this.starting || (this.current && this.current !== run)) return { error: t('setup.err.running'), movedTo: [] };
     const blocked = this.d.canStart();
     if (blocked) return { error: blocked, movedTo: [] };
     this.starting = true;
+    const attempt = { runId, cancelled: false };
+    this.retrying = attempt;
     const movedTo: string[] = [];
     try {
-      this.retried = run;
-      await this.stop(run.runId);
+      this.left = run;
+      if (this.current === run) await this.end(run);
+      if (attempt.cancelled) return { cancelled: true, movedTo };
       for (const snapshot of run.snapshots) {
         const r = setAsideLeftovers(snapshot);
-        if (!r.ok) return { error: r.partly ? t('setup.err.moveAsidePartly', { path: r.partly }) : t('setup.err.moveAside'), movedTo };
+        if (!r.ok) return { error: r.partly ? t('setup.err.moveAsidePartly', { path: r.partly }) : t('setup.err.moveAside'), aboutFolder: true, movedTo };
         if (r.movedTo) movedTo.push(r.movedTo);
       }
-      const started = await this.startRun(answers, run.folder);
-      if ('error' in started) return { error: started.error, movedTo };
-      this.retried = null;
+      const started = await this.startRun(answers, run.folder, () => attempt.cancelled);
+      if (!started) return { cancelled: true, movedTo };
+      if ('error' in started) return { ...started, movedTo };
+      this.left = null;
+      this.replaced = { from: runId, to: started.runId };
       return { runId: started.runId, movedTo };
     } finally {
+      this.retrying = null;
       this.starting = false;
     }
+  }
+
+  /** "Try again" for this folder, when the run left behind used it. */
+  private retryOffer(folder: string): SetupRetryOffer | undefined {
+    const run = this.left;
+    if (!run || path.resolve(run.folder) !== path.resolve(folder)) return undefined;
+    const check = checkSetupFolder(folder);
+    if (check.ok || check.missing || check.symlink) return undefined;
+    return { runId: run.runId, usable: fs.existsSync(path.join(folder, 'org.yaml')) };
   }
 
   /** The folder picker for the new org. Null when cancelled. */
@@ -293,7 +312,8 @@ export class SetupManager {
     const picked = r.filePaths[0];
     if (r.canceled || !picked) return null;
     const c = checkSetupFolder(picked);
-    return { path: picked, ok: c.ok, entries: c.entries, ...(c.symlink ? { symlink: true } : {}) };
+    const retry = this.retryOffer(picked);
+    return { path: picked, ok: c.ok, entries: c.entries, ...(c.symlink ? { symlink: true } : {}), ...(retry ? { retry } : {}) };
   }
 
   /** The folder picker for the notes folder ("I already have a system"). Null when cancelled; `ok` false when the folder cannot be read. */
@@ -307,17 +327,22 @@ export class SetupManager {
     return { path: picked, ok };
   }
 
-  async start(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
+  async start(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<SetupStart> {
     if (this.current || this.starting) return { error: t('setup.err.running') };
     this.starting = true;
     try {
-      return await this.startRun(answers, folder);
+      // Never null: only a "Try again" can be cancelled.
+      const started = (await this.startRun(answers, folder))!;
+      if (!('error' in started)) return started;
+      const retry = this.retryOffer(folder);
+      return { error: started.error, ...(retry ? { retry } : {}) };
     } finally {
       this.starting = false;
     }
   }
 
-  private async startRun(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }> {
+  /** Null: `cancelled` turned true before the run was made. */
+  private async startRun(answers: SetupAnswers | ExpressAnswers, folder: string, cancelled: () => boolean = () => false): Promise<{ runId: string } | { error: string; aboutFolder?: boolean } | null> {
     const blocked = this.d.canStart();
     if (blocked) return { error: blocked };
     // The run's scripts need the Python decided (Windows only).
@@ -327,9 +352,9 @@ export class SetupManager {
     const claudePath = this.d.claudePath();
     if (!claudePath) return { error: t('claude.missing.noCheck') };
     const check = checkSetupFolder(folder);
-    if (check.missing) return { error: t('setup.err.folderMissing') };
-    if (check.symlink) return { error: t('setup.err.folderSymlink') };
-    if (!check.ok) return { error: t('setup.err.folderNotEmpty', { entries: check.entries.join(', ') }) };
+    if (check.missing) return { error: t('setup.err.folderMissing'), aboutFolder: true };
+    if (check.symlink) return { error: t('setup.err.folderSymlink'), aboutFolder: true };
+    if (!check.ok) return { error: t('setup.err.folderNotEmpty', { entries: check.entries.join(', ') }), aboutFolder: true };
     // A holding's policies repo is written by the wizard too: it must be a place of its own, not the picked folder or inside it, and empty.
     const policies = isExpressAnswers(answers) ? undefined : answers.policies_repo?.path?.trim();
     if (policies) {
@@ -362,21 +387,28 @@ export class SetupManager {
     try {
       for (const dir of [folder, policies ? expandHome(policies) : '']) if (path.isAbsolute(dir)) snapshots.push(snapshotFolder(dir));
     } catch {
-      return { error: t('setup.err.folderMissing') };
+      return { error: t('setup.err.folderMissing'), aboutFolder: true };
     }
     const viewFile = hasViewFile(folder);
+    const policiesDir = policies ? expandHome(policies) : '';
+    const policiesViewFile = path.isAbsolute(policiesDir) && hasViewFile(policiesDir);
 
     // The wizard commits: a computer with no git identity gets one first. Nothing can refuse the start from here on.
     await prepareIdentity(folder, this.d.runner);
     if (viewFile) await keepViewFilesOut(folder, this.d.runner);
-    const policiesDir = policies ? expandHome(policies) : '';
     if (path.isAbsolute(policiesDir)) {
       try {
         fs.mkdirSync(policiesDir, { recursive: true });
         await prepareIdentity(policiesDir, this.d.runner);
+        if (policiesViewFile) await keepViewFilesOut(policiesDir, this.d.runner);
       } catch {
         // the wizard reports a folder it cannot write
       }
+    }
+
+    if (cancelled()) {
+      fs.rmSync(answersDir, { recursive: true, force: true });
+      return null;
     }
 
     const key = `${SETUP_ORG_ID}|${setupThreadId(runId)}`;
@@ -385,7 +417,7 @@ export class SetupManager {
       runId,
       folder,
       snapshots,
-      promptExtra: viewFile ? VIEW_FILE_PROMPT : null,
+      promptExtra: viewFile || policiesViewFile ? VIEW_FILE_PROMPT : null,
       answersDir,
       answersFile,
       facts: { ...EMPTY_FACTS },
@@ -507,10 +539,17 @@ export class SetupManager {
     return this.get(runId)?.thread.info() ?? null;
   }
 
-  /** Stops the process, forgets the answers file and the transcript. The folder stays as it is. */
+  /** The person left the run: a "Try again" of it is cancelled, and what it already started is stopped. The folder stays as it is. */
   async stop(runId: string): Promise<void> {
-    const run = this.get(runId);
+    if (this.retrying?.runId === runId) this.retrying.cancelled = true;
+    const run = this.get(this.replaced?.from === runId ? this.replaced.to : runId);
     if (!run) return;
+    this.left = run;
+    await this.end(run);
+  }
+
+  /** Stops the process, forgets the answers file and the transcript. */
+  private async end(run: Run): Promise<void> {
     this.current = null;
     await run.thread.dispose(1000);
     this.d.broker.unregister(run.threadKey);
@@ -530,7 +569,9 @@ export class SetupManager {
     const run = this.get(runId);
     if (!run) return null;
     const folder = run.folder;
-    await this.stop(runId);
+    await this.end(run);
+    // The org of this folder is in use now: nothing of it is to be moved any more.
+    if (this.left && path.resolve(this.left.folder) === path.resolve(folder)) this.left = null;
     return this.d.addFromFolder(folder);
   }
 
@@ -543,6 +584,6 @@ export class SetupManager {
 
   /** Stops the run without asking (a confirmed Quit, macOS shutdown). */
   async shutdown(): Promise<void> {
-    if (this.current) await this.stop(this.current.runId);
+    if (this.current) await this.end(this.current);
   }
 }

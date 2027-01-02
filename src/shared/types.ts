@@ -42,7 +42,7 @@ import type {
   SkillsAccount,
   SourceSkills,
 } from './skills-api';
-import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupRetry, SetupState } from './setup';
+import type { ExpressAnswers, NotesFolderPick, SetupAnswers, SetupData, SetupDataError, SetupFolderPick, SetupPluginInstall, SetupRetry, SetupStart, SetupState } from './setup';
 
 export type OrgId = string;
 
@@ -1601,7 +1601,7 @@ export interface CoaApi {
   /** Folder picker for the notes folder of "I already have a system"; null when cancelled. The folder is read once, so macOS asks for access here; `ok` is false when it cannot be read. */
   pickNotesFolder(): Promise<NotesFolderPick | null>;
   /** Starts the setup wizard in `folder` with these answers (installs the plugin first when it is missing). Events: `thread-entry`, `thread-delta`, `thread-state` (org id `setup`, thread id `setup:<runId>`), `setup-state`, `permission`. */
-  startSetup(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<{ runId: string } | { error: string }>;
+  startSetup(answers: SetupAnswers | ExpressAnswers, folder: string): Promise<SetupStart>;
   /** A message to the wizard (queued while it replies). */
   sendSetup(runId: string, text: string): Promise<void>;
   /** Ends the run: stops the process, forgets the answers file. The folder is left as it is. */

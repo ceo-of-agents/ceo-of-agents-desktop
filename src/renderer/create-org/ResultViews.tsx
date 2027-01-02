@@ -135,8 +135,8 @@ interface FailedProps {
   steps: string[];
   /** "Try again" is starting. */
   retrying?: boolean;
-  /** Why "Try again" could not start again; another folder is then offered too. */
-  retryProblem?: string | null;
+  /** Why "Try again" could not start again; with `aboutFolder` another folder is offered too. */
+  retryProblem?: { error: string; aboutFolder?: boolean } | null;
   onRetry(): void;
   onChooseOther(): void;
   onBack(): void;
@@ -162,12 +162,14 @@ export function FailedView({ created, text, answersFile, folder, steps, retrying
       />
       {retryProblem && (
         <div className="co-fix">
-          <p role="alert">{retryProblem}</p>
-          <div className="co-row">
-            <Button size="sm" onClick={onChooseOther}>
-              {t('createOrg.chooseOther')}
-            </Button>
-          </div>
+          <p role="alert">{retryProblem.error}</p>
+          {retryProblem.aboutFolder && (
+            <div className="co-row">
+              <Button size="sm" onClick={onChooseOther}>
+                {t('createOrg.chooseOther')}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </>
