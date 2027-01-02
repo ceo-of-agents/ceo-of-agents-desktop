@@ -40,8 +40,9 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
   const signedIn = prereq?.signedIn;
   const before = useRef(signedIn);
   useEffect(() => {
-    if (signedIn === true && before.current !== true) tell();
-    before.current = signedIn;
+    // A check that answers late (unknown, then signed in) is no sign-in: it may be the answer from before the refusal.
+    if (signedIn === true && before.current === false) tell();
+    if (typeof signedIn === 'boolean') before.current = signedIn;
   }, [signedIn]);
   // A sign-in that ended with no error: also when the app believed it was signed in already. The check is asked for first,
   // so that a view reading again does not find the old answer.
@@ -50,7 +51,7 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
     const was = ran.current;
     ran.current = signIn.running;
     if (signIn.running) told.current = false;
-    else if (was && !signIn.error) {
+    else if (was && !signIn.error && !signIn.cancelled) {
       void api()
         .checkPrereqs(b?.orgId ?? null, true)
         .then((status) => {
@@ -65,7 +66,8 @@ export function SignInNotice({ text, primary, covers, onSignedIn }: Props) {
     : { label: t(signInKey(signIn)), loadingLabel: t('prereq.signIn.signingIn'), loading: signIn.running, run: () => void api().signIn() };
   const label = action && (action.loading && action.loadingLabel ? action.loadingLabel : action.label);
   const button = action ? (primary ? { primaryLabel: label, onPrimary: action.run, primaryBusy: action.loading } : { actionLabel: label, onAction: action.run, actionBusy: action.loading }) : {};
-  const here = covers || !b?.banner;
+  // The banner has the help only while the check says there is no sign-in.
+  const here = covers || !b?.banner || signedIn === true;
   return (
     <div className="signin-notice">
       <Banner tone="neutral" {...button}>

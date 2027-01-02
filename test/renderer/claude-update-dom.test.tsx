@@ -49,7 +49,7 @@ const render = async (el: ReactElement) => {
 };
 const bar = (claudeUpdate: ClaudeUpdateStatus | null, app: AppUpdateStatus | null = null) => (
   <TopBar orgId="A" name="ACME" health={null} plugin={null} appUpdate={app} claudeUpdate={claudeUpdate} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={() => undefined}
-    panelHidden={false} waitingCount={0} onTogglePanel={() => undefined} onAskFix={() => undefined} askFixPending={false} chartOpen={false} onToggleChart={() => undefined} />
+    panelHidden={false} waitingCount={0} onTogglePanel={() => undefined} onAskFix={() => undefined} onAskRules={() => undefined} askFixPending={false} chartOpen={false} onToggleChart={() => undefined} />
 );
 const buttons = () => [...document.querySelectorAll('button')];
 const button = (label: string) => buttons().find((b) => b.textContent === label);

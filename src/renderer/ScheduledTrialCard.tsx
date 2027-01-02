@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Banner, Button, Card, FactList } from '@ceo-of-agents/design-system';
 import type { TrialState } from '../shared/scheduled-trial';
 import { t } from '../shared/strings';
+import { CLAUDE_AI_CONNECTORS_URL } from '../shared/connector-spec';
+import { api } from './api';
 import { canTryAgain, failureText, trialAnnouncement, trialFacts } from './scheduled-trial-logic';
 
 interface ResultProps {
@@ -70,7 +72,11 @@ function Shown({ state, onStop, onAgain }: ResultProps) {
       if (!failure) return null;
       return (
         <>
-          <Banner tone="neutral" {...(canTryAgain(failure) ? { actionLabel: t('scheduled.tryAgain'), onAction: onAgain } : {})}>
+          <Banner
+            tone="neutral"
+            {...(canTryAgain(failure) ? { actionLabel: t('scheduled.tryAgain'), onAction: onAgain } : {})}
+            {...(failure === 'connectorMissing' ? { secondaryLabel: t('scheduled.openClaude'), onSecondary: () => void api().openExternal(CLAUDE_AI_CONNECTORS_URL) } : {})}
+          >
             {failureText(failure)}
           </Banner>
           {failure === 'unreadable' && state.said ? (

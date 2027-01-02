@@ -119,6 +119,8 @@ describe('Thread failed connectors', () => {
     await idle(th);
     const expected = ['The connector github could not start. The chat goes on without it.', 'The connector docs could not start. The chat goes on without it.'];
     expect(errors(th)).toEqual(expected);
+    // Each line leads to Settings > Connectors.
+    expect(th.info().entries.filter((e) => e.kind === 'error').map((e) => e.openConnectors)).toEqual([true, true]);
     // a second turn of the same process sends another init: no new line
     th.enqueue('two', 'user', user('two'));
     await idle(th);

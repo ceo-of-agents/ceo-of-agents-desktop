@@ -276,7 +276,7 @@ describe('SignInFlow in a window (macOS)', () => {
   it('a window that does not open: Cancel stops the watch', async () => {
     const { flow, notices, done } = await notOpened();
     flow.cancel();
-    expect(flow.getState()).toEqual({ running: false, error: null });
+    expect(flow.getState()).toEqual({ running: false, error: null, cancelled: true });
     expect(notices).toEqual([t('signin.byHand.stopped')]);
     signedIn = true;
     await tick(10000);
@@ -405,4 +405,105 @@ describe('SignInFlow in a window (Windows)', () => {
     expect(w.flow.getState()).toEqual({ running: false, error: null });
     expect(w.notices).toEqual([t('signin.byHand.doneWindows')]);
   });
+});
+
+// A turn was refused (HTTP 401) while `auth status` still says signed in: only the login's own end says it worked.
+describe('SignInFlow when Claude Code still says signed in', () => {
+  beforeEach(() => {
+    signedIn = true;
+  });
+
+  it('does not end at the first check, and ends when the login ends well', async () => {
+    const { flow, done } = make();
+    flow.start('/c');
+    await tick(60000);
+    expect(child().killed).toBe(false);
+    expect(flow.getState().running).toBe(true);
+    child().emit('exit', 0);
+    await tick();
+    expect(flow.getState()).toEqual({ running: false, error: null });
+    expect(done()).toBe(1);
+  });
+  it('a login that ends badly is a failure', async () => {
+    const { flow } = make();
+    flow.start('/c');
+    await tick();
+    child().emit('exit', 1);
+    await tick(60000);
+    expect(flow.getState()).toEqual({ running: false, error: t('signin.err.notFinished', { retry: t('prereq.signIn.again') }) });
+  });
+  it('a window that does not open ends at once, with "Try again": nothing run by hand could be seen', async () => {
+    openFails = true;
+    const { flow, done } = make();
+    await flow.startInTerminal('/c');
+    expect(flow.getState()).toEqual({ running: false, error: t('signin.window.failedRetry', { retry: t('prereq.signIn.again') }) });
+    expect(done()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await removed();
+  });
+  it('a cancel says it was cancelled, never that it worked', async () => {
+    const { flow } = make();
+    flow.start('/c');
+    await tick();
+    flow.cancel();
+    expect(flow.getState()).toEqual({ running: false, error: null, cancelled: true });
+  });
+  it('in a window (macOS) only the script says it worked', async () => {
+    const { flow, notices } = make();
+    await flow.startInTerminal('/c');
+    await tick(60000);
+    expect(flow.getState().running).toBe(true);
+    const [folder] = folders();
+    expect(opened[0].script).toContain('signed-in');
+    fs.writeFileSync(path.join(tmp, folder, 'signed-in'), '');
+    await tick(3000);
+    expect(flow.getState()).toEqual({ running: false, error: null });
+    expect(notices).toEqual([t('signin.window.done')]);
+    await removed();
+  });
+  it('in a command window (Windows) the command leaves the mark', async () => {
+    const calls: { args: string[]; env: NodeJS.ProcessEnv }[] = [];
+    const windowSpawn = (_: string, args: string[], opts: { env?: NodeJS.ProcessEnv }) => {
+      calls.push({ args, env: opts.env! });
+      const proc = Object.assign(new EventEmitter(), { unref: () => undefined });
+      queueMicrotask(() => proc.emit('spawn'));
+      return proc as never;
+    };
+    const { flow } = make({ platform: 'win32', env: { SystemRoot: 'C:\\Windows' }, windowSpawn });
+    await flow.startInTerminal('C:\\claude.exe');
+    await tick(10000);
+    expect(flow.getState().running).toBe(true);
+    expect(calls[0].args.at(-1)).toBe('""!COA_CLAUDE!" auth login && type nul > "!COA_DONE!""');
+    fs.writeFileSync(calls[0].env.COA_DONE!, '');
+    await tick(3000);
+    expect(flow.getState()).toEqual({ running: false, error: null });
+    await tick(60000);
+    await removed();
+  });
+
+  it.skipIf(process.platform === 'win32')('the script marks a good sign-in only', () => {
+    vi.useRealTimers();
+    const claude = path.join(tmp, 'claude');
+    fs.writeFileSync(claude, '#!/bin/sh\nexit ${FAKE_CODE:-0}\n', { mode: 0o755 });
+    const file = path.join(tmp, 'sign-in.command');
+    fs.writeFileSync(file, signInScript(claude, {}, true), { mode: 0o700 });
+    const mark = path.join(tmp, 'signed-in');
+    spawnSync('/bin/sh', [file], { env: { FAKE_CODE: '1' } });
+    expect(fs.existsSync(mark)).toBe(false);
+    spawnSync('/bin/sh', [file], { env: { FAKE_CODE: '0' } });
+    expect(fs.existsSync(mark)).toBe(true);
+  });
+
+  // With a fake `claude` and real processes: `auth status` says signed in while the person is still in the browser.
+  it.skipIf(process.platform === 'win32')('a fake claude: the login is left to finish', async () => {
+    vi.useRealTimers();
+    const claude = path.join(tmp, 'claude');
+    const done = path.join(tmp, 'login-finished');
+    fs.writeFileSync(claude, `#!/bin/sh\nif [ "$2" = status ]; then echo '{"loggedIn":true}'; exit 0; fi\nsleep 1\n: > '${done}'\n`, { mode: 0o755 });
+    const flow = new SignInFlow({ env: { PATH: '/usr/bin:/bin' }, pollMs: 50 });
+    flow.start(claude);
+    await vi.waitFor(() => expect(flow.getState().running).toBe(false), { timeout: 10000 });
+    expect(flow.getState().error).toBeNull();
+    expect(fs.existsSync(done)).toBe(true);
+  }, 15000);
 });

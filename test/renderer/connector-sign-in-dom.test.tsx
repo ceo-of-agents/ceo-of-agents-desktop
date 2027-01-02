@@ -4,9 +4,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsConnectors } from '../../src/renderer/SettingsConnectors';
+import { fixForbiddenMessage, fixOrgYamlMessage } from '../../src/renderer/logic';
+import { t } from '../../src/shared/strings';
 import type { SectionProps } from '../../src/renderer/settings-logic';
 import { CLAUDE_AI_CONNECTORS_URL } from '../../src/shared/connector-spec';
-import type { ConnectorEditResult, ConnectorsInfo, LoadedConnector, LocalConnector } from '../../src/shared/types';
+import type { ClaudeAiAddResult, ConnectorEditResult, ConnectorsInfo, LoadedConnector, LocalConnector } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,5 +110,55 @@ describe('Claude Code stops the change', () => {
     await click(row.querySelector('button')!);
     await click(named('Install Claude Code')[0]);
     expect(startPrereqFix).toHaveBeenCalledWith('claude');
+  });
+});
+
+describe('"Add to claude.ai" refused', () => {
+  const type = (field: HTMLInputElement, value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const add = async (result: ClaudeAiAddResult) => {
+    const addConnectorToClaudeAi = vi.fn(async () => result);
+    await mount(info([], []), { addConnectorToClaudeAi });
+    const form = named(t('settings.connectors.claudeAiAdd'))[0].closest('form')!;
+    const [name, url] = form.querySelectorAll('input');
+    await type(name, 'My Tool');
+    await type(url, 'https://example.com/mcp');
+    await click(named(t('settings.connectors.claudeAiAdd'))[0]);
+    // The dialog's button, outside the section: the last one in the document.
+    const confirm = [...document.querySelectorAll('button')].filter((b) => b.textContent === t('settings.connectors.claudeAiAdd.confirm'));
+    await click(confirm[confirm.length - 1]);
+    expect(addConnectorToClaudeAi).toHaveBeenCalled();
+  };
+
+  it('where only claude.ai can solve it: "Open claude.ai" goes there', async () => {
+    await add({ ok: false, error: t('connector.err.webSecret'), connectOnClaudeAi: true });
+    await click(named(t('settings.connectors.openClaudeAi'))[0]);
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_CONNECTORS_URL);
+  });
+  it('any other failure has no such button', async () => {
+    await add({ ok: false, error: t('connector.err.webTimeout') });
+    expect(named(t('settings.connectors.openClaudeAi'))).toHaveLength(0);
+  });
+});
+
+describe('"Ask to fix it" for an org file', () => {
+  const ask = vi.fn();
+  const show = async (data: ConnectorsInfo) => {
+    ask.mockClear();
+    (window as unknown as { coa: unknown }).coa = { getConnectors: async () => data, onEvent: () => () => undefined };
+    await act(async () => root.render(<SettingsConnectors {...({ orgId: 'o1', orgName: 'Org', activeOrgId: 'o1', cosName: 'Ada', onAskFix: ask } as unknown as SectionProps)} />));
+    await click(named(t('settings.askFix', { cosName: 'Ada' }))[0]);
+  };
+
+  it('org.yaml that cannot be read', async () => {
+    await show({ ...info([], []), error: 'bad line 3' });
+    expect(ask).toHaveBeenCalledWith(fixOrgYamlMessage('bad line 3'));
+  });
+  it('a forbidden list with a problem', async () => {
+    await show({ ...info([], []), forbiddenProblems: ['not a list', 'empty name'] });
+    expect(ask).toHaveBeenCalledWith(fixForbiddenMessage(['not a list', 'empty name']));
   });
 });

@@ -2,7 +2,8 @@
 // What the health popover says of saved rules that are too broad: the app leaves them out, Claude Code can still apply them.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fixRulesMessage } from '../../src/renderer/logic';
 import { TopBar } from '../../src/renderer/TopBar';
 import { t, tn } from '../../src/shared/strings';
 import type { HealthStatus } from '../../src/shared/types';
@@ -34,11 +35,30 @@ const click = async (match: (b: HTMLButtonElement) => boolean) => {
 const noop = () => undefined;
 
 describe('health popover: rules that are too broad', () => {
+  it('a rule in the committed settings has a button that only sends the request', async () => {
+    const ask = vi.fn();
+    const broad: HealthStatus = { ...health, broadRules: { local: [], project: ['Bash(gh *)'] } };
+    await act(async () =>
+      root.render(
+        <TopBar orgId="A" name="ACME" health={broad} plugin={null} appUpdate={null} claudeUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={noop}
+          panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={noop} onAskRules={ask} chartOpen={false} onToggleChart={noop} />,
+      ),
+    );
+    await click((b) => (b.getAttribute('aria-label') ?? '').startsWith('hq health'));
+    await click((b) => b.textContent === tn('health.rules.ask', 1, { cosName: 'Ada' }));
+    expect(ask).toHaveBeenCalledWith(fixRulesMessage(['Bash(gh *)']));
+    expect(fixRulesMessage(['Bash(gh *)'])).toContain('`Bash(gh *)`');
+  });
+
+  it('a very long rule is cut in the request', () => {
+    expect(fixRulesMessage(['a'.repeat(500), 'b'])).toContain(`\`${'a'.repeat(200)}\`, \`b\``);
+  });
+
   it('never says they are off', async () => {
     await act(async () =>
       root.render(
         <TopBar orgId="A" name="ACME" health={health} plugin={null} appUpdate={null} claudeUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={noop}
-          panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={noop} chartOpen={false} onToggleChart={noop} />,
+          panelHidden={false} waitingCount={0} onTogglePanel={noop} askFixPending={false} onAskFix={noop} onAskRules={noop} chartOpen={false} onToggleChart={noop} />,
       ),
     );
     await click((b) => (b.getAttribute('aria-label') ?? '').startsWith('hq health'));

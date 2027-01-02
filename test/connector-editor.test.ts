@@ -251,9 +251,9 @@ describe('ConnectorEditor.addToClaudeAi', () => {
   });
   it('sorts failures: secret, account, timeout, other', async () => {
     const fail = (stderr: string, error: string | null = null) => make({ run: vi.fn(async () => ({ code: 1, stdout: '', stderr, error })) });
-    expect(await fail('This connector needs a client secret').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('secret') });
-    expect(await fail('You need a Pro plan').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('paid claude.ai plan') });
-    expect(await fail('Not logged in').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('paid claude.ai plan') });
+    expect(await fail('This connector needs a client secret').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('secret'), connectOnClaudeAi: true });
+    expect(await fail('You need a Pro plan').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('paid claude.ai plan'), connectOnClaudeAi: true });
+    expect(await fail('Not logged in').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('paid claude.ai plan'), connectOnClaudeAi: true });
     expect(await fail('', 'timeout').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('minute') });
     expect(await fail('weird failure\nsecond line').ed.addToClaudeAi('org1', INPUT)).toEqual({ ok: false, error: expect.stringContaining('weird failure') });
   });

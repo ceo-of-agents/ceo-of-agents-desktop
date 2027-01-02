@@ -471,6 +471,10 @@ export interface ThreadEntry {
   ownTurn?: true;
   /** Error entries: this Claude Code was too old for the model. `model` as people know it, `had` the version that failed. */
   modelUpdate?: { model: string; required?: string; had?: string };
+  /** Error entries: Claude Code refused the turn for want of a sign-in, so "Sign in" is offered under it. Absent on older logs. */
+  signIn?: true;
+  /** Error entries: a connector could not start, so "Open Connectors" is offered. Absent on older logs. */
+  openConnectors?: true;
   /** With `action: 'continue'`: the entry of the request that stopped, what Claude Code got for it and its queue tag. */
   retry?: { of: string; wire: string; tag?: string };
   /** Handoff entries: the id of the department the handoff comes from (from the chat's agent); absent when unknown and on older logs (no avatar then). */
@@ -725,6 +729,12 @@ export interface PrereqStatus {
   checkedAt: string;
 }
 
+/** `backup`: the copy kept of the unreadable file; null when there was nothing to reset. */
+export interface SettingsReset {
+  settings: Settings;
+  backup: string | null;
+}
+
 export interface SignInState {
   running: boolean;
   /** While `running` (mode `terminal` only): the window did not open, and the app watches for the command run by hand. */
@@ -735,6 +745,8 @@ export interface SignInState {
   again?: boolean;
   /** The fixed command a person can run by hand, built by the main process. Only shown. Absent when it cannot be written safely. */
   command?: string;
+  /** The person cancelled: it must not be read as a sign-in that worked. */
+  cancelled?: true;
 }
 
 /** What the app can install when it is missing. */
@@ -1153,7 +1165,7 @@ export type ConnectorEditResult = { ok: true; restart: 'done' | 'queued' | 'skip
 export type ClaudeNeed = 'missing' | 'old';
 
 /** What "Add to claude.ai" did: `confirmUrl` is the claude.ai page where the user confirms the new connector (opened by main), or null when the CLI gave none. */
-export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string; claude?: ClaudeNeed };
+export type ClaudeAiAddResult = { ok: true; confirmUrl: string | null } | { ok: false; error: string; claude?: ClaudeNeed; connectOnClaudeAi?: true };
 
 /** The connectors of one org for the Settings window: grants per department, the forbidden list, what this hq offers. Read only. */
 export interface ConnectorsInfo {
@@ -1231,7 +1243,7 @@ export type AppEvent =
   /** The interface language changed (app-wide). */
   | { type: 'ui-language'; info: UiLanguageInfo }
   /** `openChat`: the toast also offers to go to the org's chief of staff thread (a handoff arrived). */
-  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean; chooseFolder?: boolean }
+  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean; chooseFolder?: boolean; restart?: true }
   /** The org's dispatches changed (the whole list: running ones and ended ones not yet seen). */
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
   /** The connectors a chat of the org has loaded changed (a new init): the Settings view asks again with `getConnectors`. */
@@ -1485,6 +1497,10 @@ export interface CoaApi {
   /** "Got it" for one tip (hides it for good), saved per org by the app. */
   dismissTip(orgId: OrgId, tipId: string): Promise<void>;
   setSettings(orgId: OrgId, patch: SettingsPatch): Promise<Settings>;
+  /** "Reset to defaults" for an app settings file that cannot be read: a copy is kept beside it. Null: it could not be kept, nothing changed. */
+  resetSettings(orgId: OrgId): Promise<SettingsReset | null>;
+  /** "Restart the app": quits as usual (asking about running work) and opens again. */
+  restartApp(): Promise<void>;
   /** Restarts the org's chats once the current reply and queue are done, so new settings take effect. */
   applySettings(orgId: OrgId): Promise<void>;
   /** The org's allow and deny rules, for the Settings window. Works for any registered org, active or not. */

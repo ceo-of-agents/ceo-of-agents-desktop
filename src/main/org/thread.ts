@@ -488,7 +488,7 @@ export class Thread {
   }
 
   /** Adds an entry to the log and tells the renderer. */
-  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'heldNote' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn'>): ThreadEntry {
+  append(kind: ThreadEntryKind, author: string, text: string, extra?: Pick<ThreadEntry, 'steps' | 'durationMs' | 'images' | 'files' | 'action' | 'detail' | 'retry' | 'earlierNote' | 'answers' | 'departmentId' | 'resumeOf' | 'heldNote' | 'quote' | 'blockStarts' | 'noRetry' | 'modelUpdate' | 'ownTurn' | 'signIn' | 'openConnectors'>): ThreadEntry {
     const entry: ThreadEntry = { id: newEntryId(), kind, author, text, time: this.now().toISOString(), ...extra };
     if ((kind === 'assistant' || kind === 'activity') && this.resolvedModel) entry.model = this.resolvedModel;
     if (this.session?.sessionId) entry.sessionId = this.session.sessionId;
@@ -1001,7 +1001,7 @@ export class Thread {
       for (const name of mcpFailed ?? []) {
         if (name === 'coa' || mcpReported.has(name)) continue;
         mcpReported.add(name);
-        this.append('error', '', t('thread.connectorFailed', { name }));
+        this.append('error', '', t('thread.connectorFailed', { name }), { openConnectors: true });
       }
       if (model) {
         this.resolvedModel = model;
@@ -1157,7 +1157,7 @@ export class Thread {
     const said = r.fromStderr ? lastLine(r.resultText) : r.resultText.trim();
     if (r.signedOut) {
       // Claude Code's own words name a command nobody here can type: they stay behind "Show details", for a failure recognised wrongly.
-      this.append('error', '', t('signin.required'), { ...(said ? { detail: said } : {}), ...own });
+      this.append('error', '', t('signin.required'), { signIn: true, ...(said ? { detail: said } : {}), ...own });
       this.o.onSignedOut?.();
       return;
     }

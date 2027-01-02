@@ -14,7 +14,7 @@ import { api } from './api';
 import { useDsAvatars } from './ds-avatar';
 import { useWindowFocused } from './useDispatchAck';
 import { ownerSubject } from './scheduled-add';
-import { planErrorText } from './scheduled-create-logic';
+import { claudePageFor, planErrorText } from './scheduled-create-logic';
 import { ownerRulesNote } from './scheduled-detail-logic';
 import { editBlockedText, editNotes, editOutcome, editRows, sendsVersion, type EditOutcome, type EditReason, type EditTarget } from './scheduled-edit-logic';
 import type { EditAnswer, FormValues } from './ScheduledForm';
@@ -491,7 +491,8 @@ function Card({ orgId, cosName, chart, entry, edits, view, last, cardRef, inside
     const press = { label: approveLabel, onClick: approve, ...busy };
     if (blocked !== undefined) {
       const check = card.blocked[0] === 'connectorMissing' ? { label: t('scheduled.refresh'), onClick: () => edits.again(orgId, key, true, inside) } : undefined;
-      return { primary: { ...press, blockedReason: blocked, reasonAction: check } };
+      const page = claudePageFor(card.blocked);
+      return { primary: { ...press, blockedReason: blocked, reasonAction: check }, ...(page ? { secondary: { label: t('scheduled.openClaude'), onClick: () => void api().openExternal(page) } } : {}) };
     }
     const state = trialStateOf(card, entry.trial);
     const trial: Pick<SchedulePlanCardProps, 'primary' | 'secondary' | 'blocked'> = needsTrial(card)

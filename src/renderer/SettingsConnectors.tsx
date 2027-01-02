@@ -24,7 +24,7 @@ import {
 import type { ClaudeNeed, ConnectorDepartment, ConnectorsInfo, LoadedConnector } from '../shared/types';
 import { t } from '../shared/strings';
 import { api } from './api';
-import { ipcReason } from './logic';
+import { fixForbiddenMessage, fixOrgYamlMessage, ipcReason } from './logic';
 import { ClaudeFix } from './ClaudeFix';
 import { cleanReason, connectorChips, grantMessage, offerable, REASON_MAX, removeMessage, sentNote, sourceLabel, statusLabel, type SectionProps } from './settings-logic';
 import { stripMarkdown } from './markdown-safety';
@@ -40,7 +40,7 @@ import { emptyConnectorForm, formToSpec, type ConnectorForm } from './connector-
  * It loads on open, on an org switch and when an `org-chart` event (org.yaml or an agent file changed) or a `connectors`
  * event (a chat reported another list) of its org arrives. Every value shown is React text: server names are untrusted.
  */
-export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: SectionProps) {
+export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName, onAskFix, askFixPending }: SectionProps) {
   const [info, setInfo] = useState<ConnectorsInfo | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -85,7 +85,7 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
       ) : (
         <>
           {info.error && (
-            <Banner tone="danger" role="alert">
+            <Banner tone="danger" role="alert" actionLabel={t('settings.askFix', { cosName })} actionBusy={askFixPending} onAction={() => onAskFix?.(fixOrgYamlMessage(info.error!))}>
               {t('settings.connectors.readError', { reason: info.error })}
             </Banner>
           )}
@@ -134,6 +134,13 @@ export function SettingsConnectors({ orgId, orgName, activeOrgId, cosName }: Sec
                 {t('settings.connectors.forbidden.problem', { reason: p })}
               </ConnectorsNote>
             ))}
+            {info.forbiddenProblems.length > 0 && (
+              <div>
+                <Button size="sm" loading={askFixPending} onClick={() => onAskFix?.(fixForbiddenMessage(info.forbiddenProblems))}>
+                  {t('settings.askFix', { cosName })}
+                </Button>
+              </div>
+            )}
             {info.forbiddenWarnings.length > 0 && (
               <ConnectorsGroup level={5} title={t('settings.connectors.forbidden.warnings')}>
                 {info.forbiddenWarnings.map((w, i) => (
@@ -529,6 +536,8 @@ function CatalogSection({ orgId, local, loaded }: { orgId: string; local: LocalC
 function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: LoadedConnector[]; turnedOff: string[] }) {
   const [form, setForm] = useState({ name: '', url: '' });
   const [formError, setFormError] = useState<string | null>(null);
+  // The refusal is one that only claude.ai can solve.
+  const [onSite, setOnSite] = useState(false);
   const [confirm, setConfirm] = useState<{ name: string; url: string } | null>(null);
   const [need, setNeed] = useState<ClaudeNeed>();
   const [busy, setBusy] = useState(false);
@@ -540,6 +549,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
     const v = validateWebSpec(form);
     if (!v.ok) return setFormError(v.error);
     setFormError(null);
+    setOnSite(false);
     setPending(null);
     setNeed(undefined);
     setConfirm({ name: v.name, url: v.url });
@@ -557,6 +567,7 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
         } else {
           setFormError(r.error);
           setNeed(r.claude);
+          setOnSite(r.connectOnClaudeAi === true);
         }
       })
       .catch((e: unknown) => {
@@ -611,10 +622,13 @@ function ClaudeAiBlock({ orgId, loaded, turnedOff }: { orgId: string; loaded: Lo
           <FormField label={t('settings.connectors.claudeAiAdd.url')} error={formError ?? undefined}>
             {(control) => <TextInput {...control} variant="code" spellCheck={false} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />}
           </FormField>
-          <div>
+          <div className="conn-actions">
             <Button type="submit" variant="primary" disabled={busy || !form.name.trim() || !form.url.trim()}>
               {t('settings.connectors.claudeAiAdd')}
             </Button>
+            {onSite && (
+              <Button onClick={() => void api().openExternal(CLAUDE_AI_CONNECTORS_URL)}>{t('settings.connectors.openClaudeAi')}</Button>
+            )}
           </div>
         </form>
         {need && <ClaudeFix need={need} onDone={() => (setNeed(undefined), setFormError(null))} />}

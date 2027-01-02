@@ -43,7 +43,7 @@ const esc = () => act(() => void (document.activeElement ?? document).dispatchEv
 const views: Record<string, (onClose: () => void) => React.ReactElement> = {
   Settings: (onClose) => (
     <SettingsView open orgs={[org]} orgId="o1" activeOrgId="o1" settings={null} pending={false} applying={false}
-      onOrg={noop} onChange={noop} onApply={noop} onSessionChange={noop} onError={noop} onClose={onClose} />
+      onOrg={noop} onChange={noop} onApply={noop} onSessionChange={noop} onError={noop} onClose={onClose} onAskFix={noop} askFixPending={false} />
   ),
   'Create a new org': (onClose) => <CreateOrgView open signIn={{ running: false, error: null }} onClose={onClose} onFinished={noop} />,
   'Waiting on you': (onClose) => <WaitingFocus open orgId="o1" items={waiting} onClose={onClose} onReply={noop} />,

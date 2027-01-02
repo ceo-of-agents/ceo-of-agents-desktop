@@ -1,14 +1,14 @@
 // The role Skills panel (spec 6.3): what one department or the chief of staff uses. How it uses skills (the mode), the assigned
 // skills with a one-click Disconnect (8 s Undo, announced), a token estimate, and "Add skill" with one-click Connect. Each click writes
 // at once; there is no Save. The look is the design system's `RoleSkillsPanel`; this holds the reads and the writes.
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RoleSkillsPanel as DsRoleSkillsPanel } from '@ceo-of-agents/design-system';
 import { MAX_SKILLS_PER_ROLE, isSkillName, parseRef } from '../../shared/skills';
 import type { AssignedSkill, ConnectResult, DisconnectResult, RoleSkills } from '../../shared/skills-api';
 import type { RoleMode } from '../../shared/skills-yaml';
 import { t } from '../../shared/strings';
 import { api } from '../api';
-import { ipcReason } from '../logic';
+import { fixSkillsFileMessage, ipcReason } from '../logic';
 import { candidatesFor, connectedMessage, disconnectedMessage, driftDetail, emptyText, isHeavy, modeControl, modeLabel, type Candidate } from './role-panel-logic';
 import { forkMarkers, originLabel, reasonText, reconnectSource, rolesOf, sizeText, type Notify, type RoleInfo } from './skills-logic';
 import type { SkillsData } from './useSkillsData';
@@ -72,6 +72,21 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
       .catch((e: unknown) => onNotify(t('settings.connectors.sendFailed', { reason: ipcReason(e) })));
   const codeSpan = (v: string): string => `\`${v.replace(/[`\r\n]+/g, ' ').trim()}\``;
   const agent = info?.agent ?? roleId;
+
+  // The file's request goes once for each problem; another press only says again that it was sent.
+  const askedFile = useRef<string | null>(null);
+  const askToFixFile = (problem: string) => {
+    const key = `${orgId} ${problem}`;
+    if (askedFile.current === key) return onNotify(t('skills.panel.sent', { cosName: cos }));
+    askedFile.current = key;
+    void api()
+      .send(orgId, 'cos', fixSkillsFileMessage(t(`skills.fileProblem.${problem}`)))
+      .then(() => onNotify(t('skills.panel.sent', { cosName: cos })))
+      .catch((e: unknown) => {
+        askedFile.current = null;
+        onNotify(t('settings.connectors.sendFailed', { reason: ipcReason(e) }));
+      });
+  };
 
   const fail = (reason: string) => {
     setError(reason);
@@ -277,7 +292,14 @@ export function RoleSkillsPanel({ orgId, roleId, data, onClose, onNotify, onOpen
           ready && info ? <RoleAvatar role={info} size={28} /> : undefined
         }
         drift={
-          ready && drift.length > 0
+          // A file problem disables the mode group, its button included: the way out is drawn in this plate instead.
+          !closed && fileProblem
+            ? {
+                text: t('skills.panel.problemsAsk', { cosName: cos }),
+                actionLabel: t('settings.askFix', { cosName: cos }),
+                onAction: () => askToFixFile(fileProblem),
+              }
+            : ready && drift.length > 0
             ? {
                 text: driftDetail(drift),
                 heading: t('skills.panel.drift'),

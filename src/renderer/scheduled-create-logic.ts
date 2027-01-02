@@ -1,4 +1,6 @@
 // Creating a task: what each answer says and offers, and the words of a summary that could not be made. Pure.
+import { CLAUDE_AI_CONNECTORS_URL } from '../shared/connector-spec';
+import { SCHEDULED_LIST_URL } from '../shared/scheduled-rules';
 import { CREATE_LEAD_MS, MAX_PLAN_NAME, MAX_PLAN_PLACE, MAX_PLAN_WHAT, type ScheduledConnectorState, type ScheduledCreateError, type ScheduledPlanCard, type ScheduledPlanError, type ScheduledPlanInput, type ScheduledPlanPlaces } from '../shared/scheduled-plan';
 import type { ScheduledOwnTask } from '../shared/scheduled';
 import { byClaude, hasEnded, timeIsUp } from '../shared/scheduled-rules';
@@ -202,6 +204,15 @@ export function blockedText(plan: ScheduledPlanCard, owner: string): string | un
     default:
       return t(`scheduled.create.${first}`, { button: t('scheduled.refresh') });
   }
+}
+
+/** The page of claude.ai for the first block that is solved there, or null when none is. */
+export function claudePageFor(blocked: readonly string[]): string | null {
+  for (const block of blocked) {
+    if (block === 'noEnvironment') return SCHEDULED_LIST_URL;
+    if (block === 'connectorMissing') return CLAUDE_AI_CONNECTORS_URL;
+  }
+  return null;
 }
 
 /** "Schedule again": a one-time task that is over, or one paused past its time, which cannot be resumed. */

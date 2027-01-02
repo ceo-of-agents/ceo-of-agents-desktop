@@ -40,7 +40,7 @@ afterEach(() => {
 const show = (settings: Settings) =>
   act(() => root.render(
     <SettingsView open orgs={[org]} orgId="o1" activeOrgId="o1" settings={settings} pending={false} applying={false}
-      onOrg={noop} onChange={noop} onApply={noop} onSessionChange={noop} onError={noop} onClose={noop} />,
+      onOrg={noop} onChange={noop} onApply={noop} onSessionChange={noop} onError={noop} onClose={noop} onAskFix={noop} askFixPending={false} />,
   ));
 
 /** The control of the settings row with this label. */
@@ -61,7 +61,7 @@ describe('Settings and the app settings file', () => {
     show({ ...good, autoPush: false, unreadableSettingsFile: FILE });
     const banners = document.querySelectorAll('.ds-banner');
     expect(banners).toHaveLength(1);
-    for (const text of [t('settings.file.unreadable.heading'), t('settings.file.unreadable.effect'), FILE, t('settings.file.unreadable.fix', { settings: t('sidebar.settings') })]) {
+    for (const text of [t('settings.file.unreadable.heading'), t('settings.file.unreadable.effect'), FILE, t('settings.file.unreadable.fix', { settings: t('sidebar.settings'), reset: t('settings.file.reset') })]) {
       expect(banners[0].textContent).toContain(text);
     }
     for (const label of IN_THE_FILE) expect(control(label).disabled, label).toBe(true);
@@ -71,5 +71,32 @@ describe('Settings and the app settings file', () => {
     // Read again after a repair: the message goes and the rows work.
     show(good);
     for (const label of IN_THE_FILE) expect(control(label).disabled, label).toBe(false);
+  });
+
+  const press = async (label: string) => {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent === label);
+    expect(b, label).toBeDefined();
+    await act(async () => b!.click());
+  };
+
+  it('"Reset to defaults" asks first, then says where the copy is', async () => {
+    const reset = vi.fn().mockResolvedValue({ settings: good, backup: `${FILE}.bak` });
+    (window as unknown as { coa: unknown }).coa = new Proxy({}, { get: (_t, key) => (key === 'resetSettings' ? reset : String(key).startsWith('on') ? () => noop : () => new Promise(noop)) });
+    show({ ...good, autoPush: false, unreadableSettingsFile: FILE });
+    await press(t('settings.file.reset'));
+    expect(reset).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(t('settings.file.reset.confirm'));
+    await press(t('settings.file.reset'));
+    expect(reset).toHaveBeenCalledWith('o1');
+    show(good);
+    expect(document.body.textContent).toContain(t('settings.file.reset.done', { path: `${FILE}.bak` }));
+  });
+
+  it('says so when nothing could be changed', async () => {
+    (window as unknown as { coa: unknown }).coa = new Proxy({}, { get: (_t, key) => (key === 'resetSettings' ? async () => null : String(key).startsWith('on') ? () => noop : () => new Promise(noop)) });
+    show({ ...good, autoPush: false, unreadableSettingsFile: FILE });
+    await press(t('settings.file.reset'));
+    await press(t('settings.file.reset'));
+    expect(document.body.textContent).toContain(t('settings.file.reset.failed'));
   });
 });

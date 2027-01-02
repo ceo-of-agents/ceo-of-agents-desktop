@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SchedulePlanCard } from '@ceo-of-agents/design-system';
 import { ScheduledTrialResult } from '../../src/renderer/ScheduledTrialCard';
 import { failureText, planTrialProps } from '../../src/renderer/scheduled-trial-logic';
+import { CLAUDE_AI_CONNECTORS_URL } from '../../src/shared/connector-spec';
 import type { TrialFailure, TrialState, TrialStatus } from '../../src/shared/scheduled-trial';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -104,6 +105,15 @@ describe('what the trial says', () => {
     }
   });
 
+  it('a missing connector: "Open Claude" opens the connectors page', () => {
+    const openExternal = vi.fn(async () => undefined);
+    (window as unknown as { coa: unknown }).coa = { openExternal };
+    result(state('failed', true, { failure: 'connectorMissing' }));
+    act(() => button('Open Claude').click());
+    expect(openExternal).toHaveBeenCalledWith(CLAUDE_AI_CONNECTORS_URL);
+    expect(onAgain).not.toHaveBeenCalled();
+  });
+
   it('while it runs: one line and Stop', () => {
     result(state('running', true));
     expect(said()).toBe('Trying it on this computer');
@@ -131,7 +141,8 @@ describe('what the trial says', () => {
       for (const failure of FAILURES) {
         result(state('failed', needed, { failure }));
         expect(host.querySelector('.ds-banner')?.textContent, failure).toContain(failureText(failure));
-        expect(names(), failure).toEqual(['off', 'expired', 'closedOrg'].includes(failure) ? [] : ['Try again']);
+        const again = ['off', 'expired', 'closedOrg'].includes(failure) ? [] : ['Try again'];
+        expect(names(), failure).toEqual(failure === 'connectorMissing' ? [...again, 'Open Claude'] : again);
         expect(said(), failure).toBe(failureText(failure));
       }
     }

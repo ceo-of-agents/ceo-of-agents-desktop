@@ -13,6 +13,8 @@ import type { ScheduledOwnTask, ScheduledTaskView, ScheduledTaskViewResult, Sche
 import type { ScheduledEditCard, ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../src/shared/scheduled-edit';
 import type { ScheduledConnectorChoice } from '../../src/shared/scheduled-plan';
 import type { TrialState } from '../../src/shared/scheduled-trial';
+import { CLAUDE_AI_CONNECTORS_URL } from '../../src/shared/connector-spec';
+import { SCHEDULED_LIST_URL } from '../../src/shared/scheduled-rules';
 import { t } from '../../src/shared/strings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -417,6 +419,19 @@ describe('who is in charge, the connectors and what it knows', () => {
     await summary({ ...shown, scope: { ...shown.scope, connectors: [{ ...DRIVE, state: 'forbidden' }, { ...MAIL, state: 'notGiven' }] } });
     expect(theCard().textContent).toContain(words());
     expect(inCard('Approve the change').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it.each<[ScheduledEditCard['blocked'][number], string]>([
+    ['noEnvironment', SCHEDULED_LIST_URL],
+    ['connectorMissing', CLAUDE_AI_CONNECTORS_URL],
+    ['connectorForbidden', CLAUDE_AI_CONNECTORS_URL],
+  ])('blocked by %s: "Open Claude" opens the page that solves it', async (block, url) => {
+    // A forbidden connector is not solved there: the page comes from the second reason.
+    await summary(card({ blocked: block === 'connectorForbidden' ? [block, 'connectorMissing'] : [block] }));
+    openExternal.mockClear();
+    await click(inCard(t('scheduled.openClaude')));
+    expect(openExternal).toHaveBeenCalledWith(url);
+    expect(approve).not.toHaveBeenCalled();
   });
 
   it('a department no longer in the org: what to do', () => {

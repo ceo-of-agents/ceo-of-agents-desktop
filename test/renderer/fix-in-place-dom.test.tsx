@@ -197,7 +197,7 @@ describe('the health popover and the add-on', () => {
   const open = async (h: HealthStatus, p: PluginStatus | null) => {
     await render(
       <TopBar orgId="o1" name="ACME" health={h} plugin={p} appUpdate={null} pluginAction={null} usage={null} cosName="Ada" onRetryPlugin={() => undefined}
-        panelHidden={false} waitingCount={0} onTogglePanel={() => undefined} onAskFix={() => undefined} askFixPending={false} chartOpen={false} onToggleChart={() => undefined} />,
+        panelHidden={false} waitingCount={0} onTogglePanel={() => undefined} onAskFix={() => undefined} onAskRules={() => undefined} askFixPending={false} chartOpen={false} onToggleChart={() => undefined} />,
     );
     await click([...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label')?.startsWith('hq health')));
   };

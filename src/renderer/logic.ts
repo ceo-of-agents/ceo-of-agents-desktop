@@ -353,6 +353,9 @@ export interface OrgData {
   goneTrials?: string[];
 }
 
+/** How long a notice with "Restart the app" stays. */
+export const RESTART_NOTICE_MS = 60_000;
+
 /** What a toast's button does. */
 export type NoticeAction =
   | {
@@ -363,7 +366,8 @@ export type NoticeAction =
   /** Opens the "choose a folder" dialog again (the folder picked had no org). */
   | { kind: 'choose-folder'; label: string }
   /** A text button that runs `run` (the Undo of the Skills view). */
-  | { kind: 'run'; label: string; run(): void };
+  | { kind: 'run'; label: string; run(): void }
+  | { kind: 'restart'; label: string };
 
 export interface Notice {
   id: number;
@@ -548,8 +552,9 @@ export function reducer(s: AppState, a: Action): AppState {
       return patchOrg(s, a.orgId, { settingsPending: a.pending });
     case 'notice': {
       const cosName = a.orgId ? (s.orgData[a.orgId]?.view?.org.cosName ?? s.orgs.find((o) => o.id === a.orgId)?.cosName ?? t('cos.role')) : '';
-      const action: NoticeAction | undefined = a.chooseFolder ? { kind: 'choose-folder', label: t('org.chooseOther') } : a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : undefined;
-      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}), ...(a.chooseFolder ? { tone: 'error' as const } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
+      const action: NoticeAction | undefined = a.chooseFolder ? { kind: 'choose-folder', label: t('org.chooseOther') } : a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : a.restart ? { kind: 'restart', label: t('unexpected.restart') } : undefined;
+      // A restart button stays long enough to be read and pressed.
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}), ...(a.chooseFolder ? { tone: 'error' as const } : {}), ...(a.restart ? { durationMs: RESTART_NOTICE_MS } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
     }
     case 'notice-run':
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, ...(a.run && a.label ? { action: { kind: 'run' as const, label: a.label, run: a.run } } : {}), durationMs: a.durationMs, ...(a.tone ? { tone: a.tone } : {}), ...(a.onExpire ? { onExpire: a.onExpire } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
@@ -689,6 +694,22 @@ export function fixLookMessage(name: string, problems: string[]): string {
 /** The request for a look file with a problem (`problems` are the sentences of `lookFileProblemText`, joined). */
 export function fixLooksFileMessage(problems: string[]): string {
   return t('cos.msg.fixLooksFile', { problems: problems.join('; ') });
+}
+
+/** The request for permission rules of the hq's committed settings that are too broad (`rules` come from that file). */
+export function fixRulesMessage(rules: string[]): string {
+  const code = (v: string) => `\`${v.replace(/[`\r\n]+/g, ' ').trim().slice(0, 200)}\``;
+  return t('cos.msg.fixRules', { rules: rules.map(code).join(', ') });
+}
+
+/** The request for a list of forbidden connectors with a problem. */
+export function fixForbiddenMessage(problems: string[]): string {
+  return t('cos.msg.fixForbidden', { problems: problems.join('; ') });
+}
+
+/** The request for a `company/skills.yaml` that cannot be used. */
+export function fixSkillsFileMessage(reason: string): string {
+  return t('cos.msg.fixSkillsFile', { reason });
 }
 
 /** The request for a department whose agent file is missing. */

@@ -61,7 +61,7 @@ describe('a text that names a button names one of its own place', () => {
     const text = t(key, pluginErrorVars('topBar'));
     await render(
       <TopBar orgId="A" name="ACME" health={null} plugin={plugin({})} appUpdate={null} claudeUpdate={null} pluginAction={failed(text)} usage={null} cosName="Ada" onRetryPlugin={noop}
-        panelHidden={false} waitingCount={0} onTogglePanel={noop} onAskFix={noop} askFixPending={false} chartOpen={false} onToggleChart={noop} />,
+        panelHidden={false} waitingCount={0} onTogglePanel={noop} onAskFix={noop} onAskRules={noop} askFixPending={false} chartOpen={false} onToggleChart={noop} />,
     );
     const fold = document.querySelector('details')!;
     await act(async () => fold.querySelector('summary')!.click());

@@ -30,7 +30,7 @@ import { fileUserAddonRecord } from './system/user-addon';
 import { OrgManager } from './org/org-manager';
 import { RunGuard, choiceAt, guardButtons } from './org/run-guard';
 import { safeCloseCheck } from './org/close-check';
-import { QuitCoordinator } from './quit';
+import { leaveApp, QuitCoordinator } from './quit';
 import { SetupManager } from './setup/setup-manager';
 import { SETUP_ORG_ID } from '../shared/setup';
 import { SettingsStore } from './settings';
@@ -203,7 +203,7 @@ async function main(): Promise<void> {
 
   // The app's own update (system/app-update.ts): the button stages it, the install runs when the app exits.
   // `quit` is created below; the button only works once the window is up.
-  let quitRequest: () => Promise<boolean> = async () => false;
+  let quitRequest: (restart?: boolean) => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
     // The in-app update is macOS only and never in a test package: off, it reports a dev build and the UI hides it.
     packaged: packaged && process.platform === 'darwin' && !identity.testPackage,
@@ -279,7 +279,7 @@ async function main(): Promise<void> {
     },
     emit,
   });
-  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady() });
+  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady(), restart: () => void quitRequest(true) });
 
   win = new BrowserWindow({
     width: 1280,
@@ -297,7 +297,7 @@ async function main(): Promise<void> {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   safetyNet.connect({
-    notice: (text) => emit({ type: 'notice', orgId: null, text }),
+    notice: (text) => emit({ type: 'notice', orgId: null, text, restart: true }),
     askQuit: async (d) => {
       const options = { type: 'warning' as const, message: d.message, detail: d.detail, buttons: [d.quit, d.keepGoing], defaultId: 1, cancelId: 1, noLink: true };
       const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
@@ -407,11 +407,16 @@ async function main(): Promise<void> {
       return Promise.all([orgs.shutdown(), setup.shutdown(), broker.stop()]).then(() => undefined);
     },
     exit: () => {
-      appUpdate.installAtExit(systemShutdown);
-      app.quit();
+      leaveApp({
+        restart: quit.restartDue,
+        systemShutdown,
+        installAtExit: (shutdown, restart) => appUpdate.installAtExit(shutdown, restart),
+        relaunch: () => app.relaunch(),
+        quit: () => app.quit(),
+      });
     },
   });
-  quitRequest = () => quit.request();
+  quitRequest = (restart) => quit.request(restart);
   safetyNet.connect({ quit: () => void quit.request() });
   let systemShutdown = false;
   powerMonitor.on('shutdown', () => {
