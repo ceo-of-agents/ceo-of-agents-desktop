@@ -385,7 +385,7 @@ export class OrgManager {
   addFromFolder(folder: string): OrgSummary | null {
     const found = findHqs(folder, 3);
     if (!found.length) {
-      this.d.emit({ type: 'notice', orgId: null, text: t('org.noHq') });
+      this.d.emit({ type: 'notice', orgId: null, text: t('org.noHq'), chooseFolder: true });
       return null;
     }
     let first: OrgSummary | null = null;

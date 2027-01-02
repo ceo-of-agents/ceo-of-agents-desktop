@@ -353,13 +353,15 @@ export interface OrgData {
   goneTrials?: string[];
 }
 
-/** What a toast's button does. Only one kind so far: focus the org's chief of staff thread. */
+/** What a toast's button does. */
 export type NoticeAction =
   | {
       kind: 'focus-cos';
       /** The button's accessible name and tooltip. */
       label: string;
     }
+  /** Opens the "choose a folder" dialog again (the folder picked had no org). */
+  | { kind: 'choose-folder'; label: string }
   /** A text button that runs `run` (the Undo of the Skills view). */
   | { kind: 'run'; label: string; run(): void };
 
@@ -546,8 +548,8 @@ export function reducer(s: AppState, a: Action): AppState {
       return patchOrg(s, a.orgId, { settingsPending: a.pending });
     case 'notice': {
       const cosName = a.orgId ? (s.orgData[a.orgId]?.view?.org.cosName ?? s.orgs.find((o) => o.id === a.orgId)?.cosName ?? t('cos.role')) : '';
-      const action: NoticeAction | undefined = a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : undefined;
-      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
+      const action: NoticeAction | undefined = a.chooseFolder ? { kind: 'choose-folder', label: t('org.chooseOther') } : a.openChat && a.orgId ? { kind: 'focus-cos', label: t('dispatch.toast.open', { cosName }) } : undefined;
+      return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: a.orgId, text: a.text, ...(action ? { action } : {}), ...(a.chooseFolder ? { tone: 'error' as const } : {}) }], nextNoticeId: s.nextNoticeId + 1 };
     }
     case 'notice-run':
       return { ...s, notices: [...s.notices, { id: s.nextNoticeId, orgId: null, text: a.text, ...(a.run && a.label ? { action: { kind: 'run' as const, label: a.label, run: a.run } } : {}), durationMs: a.durationMs, ...(a.tone ? { tone: a.tone } : {}), ...(a.onExpire ? { onExpire: a.onExpire } : {}) }], nextNoticeId: s.nextNoticeId + 1 };

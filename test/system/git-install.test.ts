@@ -325,6 +325,10 @@ describe('the pinned Git', () => {
 });
 
 describe('prereqHelpUrl', () => {
+  it('opens the Files and Folders privacy pane on a Mac only', () => {
+    expect(prereqHelpUrl('filesAndFolders', 'darwin')).toBe('x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders');
+    expect(prereqHelpUrl('filesAndFolders', 'win32')).toBeNull();
+  });
   it('knows the fixed targets only, Software Update on macOS only', () => {
     expect(prereqHelpUrl('claudeCountries', 'win32')).toBe('https://www.anthropic.com/supported-countries');
     expect(prereqHelpUrl('claudeCountries', 'darwin')).toBe('https://www.anthropic.com/supported-countries');

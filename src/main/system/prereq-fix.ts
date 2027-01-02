@@ -24,12 +24,13 @@ const HELP_URLS: Record<PrereqHelpTarget, string> = {
   claudeCountries: 'https://www.anthropic.com/supported-countries',
   gitDownloadPage: 'https://git-scm.com/download/win',
   softwareUpdate: 'x-apple.systempreferences:com.apple.Software-Update-Settings.extension',
+  filesAndFolders: 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders',
 };
 
-/** The one address of a fixed target, null for anything else (Software Update exists on macOS only). */
+/** The one address of a fixed target, null for anything else (the system settings ones exist on macOS only). */
 export function prereqHelpUrl(target: unknown, platform: NodeJS.Platform = process.platform): string | null {
   if (typeof target !== 'string' || !Object.hasOwn(HELP_URLS, target)) return null;
-  if (target === 'softwareUpdate' && platform !== 'darwin') return null;
+  if ((target === 'softwareUpdate' || target === 'filesAndFolders') && platform !== 'darwin') return null;
   return HELP_URLS[target as PrereqHelpTarget];
 }
 

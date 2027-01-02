@@ -769,8 +769,8 @@ export interface PrereqFixState {
 
 export type PrereqFixStates = Record<PrereqFixId, PrereqFixState>;
 
-/** The fixed pages and settings window of `openPrereqHelp`; `softwareUpdate` is macOS only. */
-export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate';
+/** The fixed pages and settings windows of `openPrereqHelp`; `softwareUpdate` and `filesAndFolders` are macOS only. */
+export type PrereqHelpTarget = 'claudeCountries' | 'gitDownloadPage' | 'softwareUpdate' | 'filesAndFolders';
 
 /** `limited` and `disabled` come from the settings of this computer; `unsupported` from the range this app supports. */
 export type ClaudeUpdateState = 'unknown' | 'upToDate' | 'available' | 'updating' | 'failed' | 'unsupported' | 'limited' | 'disabled' | 'checkFailed';
@@ -1213,7 +1213,7 @@ export type AppEvent =
   /** The interface language changed (app-wide). */
   | { type: 'ui-language'; info: UiLanguageInfo }
   /** `openChat`: the toast also offers to go to the org's chief of staff thread (a handoff arrived). */
-  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean }
+  | { type: 'notice'; orgId: OrgId | null; text: string; openChat?: boolean; chooseFolder?: boolean }
   /** The org's dispatches changed (the whole list: running ones and ended ones not yet seen). */
   | { type: 'dispatches'; orgId: OrgId; dispatches: Dispatch[] }
   /** The connectors a chat of the org has loaded changed (a new init): the Settings view asks again with `getConnectors`. */

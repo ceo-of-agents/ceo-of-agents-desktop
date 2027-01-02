@@ -1,5 +1,7 @@
 // The first screens of the create flow: "Start fresh" or "I already have a system", and the intro with the notes folder picker.
 import { t } from "../../shared/strings";
+import { api } from "../api";
+import { isMac } from "../platform";
 import {
   Button,
   WizardBody,
@@ -130,6 +132,14 @@ export function ExistingStep({
           <Button size="sm" onClick={onNone}>
             {t("createOrg.existing.skip")}
           </Button>
+          {problem === "unreadable" && isMac() && (
+            <Button
+              size="sm"
+              onClick={() => void api().openPrereqHelp("filesAndFolders")}
+            >
+              {t("createOrg.existing.openPrivacy")}
+            </Button>
+          )}
         </div>
       )}
     </>
