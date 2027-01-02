@@ -27,6 +27,13 @@ import { isMac, isWindows } from './platform';
 
 const HEALTH_STATES: Record<HealthStatus['color'], HealthState> = { green: 'ok', yellow: 'attention', orange: 'local', red: 'problem' };
 
+/** Busy per org: the popover is the same component for every org. */
+function useBusyOrg(orgId: string): [boolean, (id: string, on: boolean) => void] {
+  const [busy, setBusy] = useState<readonly string[]>([]);
+  const set = (id: string, on: boolean) => setBusy((ids) => (on ? [...ids, id] : ids.filter((x) => x !== id)));
+  return [busy.includes(orgId), set];
+}
+
 /** What the health popover shows, from the hq's health: the lead sentence, sync lines, actions, ignored rules and leftover processes. Null until the health is known. */
 function useHealthProps(
   orgId: string,
@@ -37,7 +44,12 @@ function useHealthProps(
   open: boolean,
   setOpen: (open: boolean) => void,
 ): HealthPopoverProps | null {
-  const [retrying, setRetrying] = useState(false);
+  const [retrying, setRetrying] = useBusyOrg(orgId);
+  // By org: the popover is the same component for every org.
+  const [failedAgain, setFailedAgain] = useState<string | null>(null);
+  const [starting, setStarting] = useBusyOrg(orgId);
+  const [historyFailed, setHistoryFailed] = useState<{ orgId: string; reason: 'nested' | 'home' | 'root' | 'failed' } | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState(false);
   const [cleanFailed, setCleanFailed] = useState(false);
   const [stopping, setStopping] = useState<number | null>(null);
@@ -50,55 +62,96 @@ function useHealthProps(
   const name = t('health.aria', { label });
   const state: HealthState = syncing ? 'syncing' : needsSync ? 'sync' : HEALTH_STATES[health.color];
 
-  const syncLines = [
-    ...(health.hasRemote ? [tn('health.ahead', health.ahead), tn('health.behind', health.behind)] : []),
-    health.lastSyncAt ? t('health.lastSync', { time: shortDateTime(health.lastSyncAt) }) : t('health.neverSynced'),
-  ];
+  const signIn = health.githubSignIn;
+  const problem = health.syncProblem;
+  const history = historyFailed?.orgId === orgId ? historyFailed.reason : null;
+  const syncLines = health.noHistory
+    ? [history ? t(`health.history.${history}`) : t('health.history.what')]
+    : [
+        ...(health.hasRemote ? [tn('health.ahead', health.ahead), tn('health.behind', health.behind)] : []),
+        health.lastSyncAt ? t('health.lastSync', { time: shortDateTime(health.lastSyncAt) }) : t('health.neverSynced'),
+      ];
+  if (signIn?.running) syncLines.push(signIn.code ? t('health.github.code', { code: signIn.code }) : t(signIn.sending ? 'health.github.sending' : 'health.github.waiting'));
+  else if (signIn?.error && problem) syncLines.push(t(`health.github.${signIn.error}`));
+  else if (failedAgain === orgId && problem && !retrying) syncLines.push(t('health.stillFailing'));
+
+  // "Try again": the automatic push where it is failing, else a sync (which also checks that GitHub answers).
+  const tryAgain = (variant: 'primary' | 'quiet') => ({
+    id: 'retry',
+    label: t('health.tryAgain'),
+    loadingLabel: t('health.tryingAgain'),
+    loading: retrying,
+    variant,
+    onClick: () => {
+      setRetrying(orgId, true);
+      setFailedAgain(null);
+      const attempt = health.autoPushFailing && health.color !== 'red' ? api().retryPush(orgId) : api().sync(orgId);
+      void attempt
+        .then((ok) => setFailedAgain(ok === false ? orgId : null))
+        .catch(() => setFailedAgain(orgId))
+        .finally(() => setRetrying(orgId, false));
+    },
+  });
+  const ask = () => ({
+    id: 'ask',
+    label: t('health.askCos', { cosName }),
+    loadingLabel: t('waiting.sent', { cosName }),
+    loading: askFixPending,
+    variant: 'primary' as const,
+    onClick: () => {
+      setOpen(false);
+      onAskFix();
+    },
+  });
 
   const actions: NonNullable<HealthPopoverProps['actions']> = [];
-  if (needsSync) {
-    // One primary per group: with a failing push or a conflict, the other button is the primary and Sync is quiet.
+  if (health.noHistory) {
     actions.push({
-      id: 'sync',
-      label: t('health.sync'),
-      loadingLabel: t('health.syncing'),
-      loading: health.syncing,
-      variant: health.autoPushFailing || health.conflict ? 'quiet' : 'primary',
-      onClick: () => void api().sync(orgId),
+      id: 'history',
+      label: history ? t('health.tryAgain') : t('health.history.start'),
+      loadingLabel: t('health.history.starting'),
+      loading: starting,
+      variant: 'primary',
+      onClick: () => {
+        setStarting(orgId, true);
+        setHistoryFailed(null);
+        void api()
+          .startHistory(orgId)
+          .then((r) => setHistoryFailed(r.ok ? null : { orgId, reason: r.reason }))
+          .catch(() => setHistoryFailed({ orgId, reason: 'failed' }))
+          .finally(() => setStarting(orgId, false));
+      },
     });
-  }
-  if (health.conflict) {
+  } else if (signIn?.running) {
+    const code = signIn.code;
+    if (code) {
+      actions.push({
+        id: 'copy',
+        label: t(copiedCode === code ? 'health.github.copied' : 'copy.code'),
+        variant: 'primary',
+        onClick: () => void navigator.clipboard.writeText(code).then(() => setCopiedCode(code), () => undefined),
+      });
+    }
+    if (!signIn.sending) actions.push({ id: 'cancel', label: t('health.github.cancel'), variant: 'quiet', onClick: () => void api().cancelGithubSignIn() });
+  } else if (health.conflict) {
     // A conflict needs hands: a retry cannot fix it, so the action asks the chief of staff.
     // Disabled while the request is queued or its turn runs, so a second click cannot send it twice.
-    actions.push({
-      id: 'ask',
-      label: t('health.askCos', { cosName }),
-      loadingLabel: t('waiting.sent', { cosName }),
-      loading: askFixPending,
-      variant: 'primary',
-      onClick: () => {
-        setOpen(false);
-        onAskFix();
-      },
-    });
-  } else if (health.autoPushFailing) {
-    actions.push({
-      id: 'retry',
-      label: t('health.tryAgain'),
-      loadingLabel: t('health.tryingAgain'),
-      loading: retrying,
-      variant: 'primary',
-      onClick: () => {
-        setRetrying(true);
-        void api()
-          .retryPush(orgId)
-          .catch(() => undefined)
-          .finally(() => setRetrying(false));
-      },
-    });
-  }
-  if (health.color === 'orange') {
-    actions.push({ id: 'connect', label: t('health.connect'), disabled: true, tooltip: t('health.connect.tooltip'), variant: 'quiet' });
+    if (needsSync) actions.push({ id: 'sync', label: t('health.sync'), loadingLabel: t('health.syncing'), loading: health.syncing, variant: 'quiet', onClick: () => void api().sync(orgId) });
+    actions.push(ask());
+  } else if (problem === 'signIn' || problem === 'permission') {
+    // A retry alone cannot fix these: sign in where the app can, else ask.
+    if (problem === 'signIn' && health.signInOffered) {
+      actions.push({ id: 'github', label: t('health.github.signIn'), variant: 'primary', onClick: () => void api().signInGithub(orgId) });
+    } else {
+      actions.push(ask());
+    }
+    actions.push(tryAgain('quiet'));
+  } else if (problem || health.autoPushFailing) {
+    // Sync stays beside a failing push, quiet: it also gets what is on GitHub.
+    if (needsSync && health.autoPushFailing) actions.push({ id: 'sync', label: t('health.sync'), loadingLabel: t('health.syncing'), loading: health.syncing, variant: 'quiet', onClick: () => void api().sync(orgId) });
+    actions.push(tryAgain('primary'));
+  } else if (needsSync) {
+    actions.push({ id: 'sync', label: t('health.sync'), loadingLabel: t('health.syncing'), loading: health.syncing, variant: 'primary', onClick: () => void api().sync(orgId) });
   }
 
   // Saved permission rules that are too broad for the app to pass on (Claude Code may still apply them): informational, it never changes the indicator.

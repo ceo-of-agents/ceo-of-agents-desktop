@@ -192,3 +192,13 @@ describe('checkHealth with real git', () => {
     expect((await checkHealth(f.hq, { ...opts, fetch: true })).color).toBe('green');
   });
 });
+
+describe('the typed cause of a GitHub problem', () => {
+  it('gives the sentence of the cause and keeps it for the popover', () => {
+    expect(computeHealth({ ...base, fetchOk: false })).toMatchObject({ syncProblem: 'other', color: 'red' });
+    expect(computeHealth({ ...base, fetchOk: false, fetchProblem: 'signIn' }).sentence).toMatch(/did not accept a sign-in/);
+    expect(computeHealth({ ...base, ahead: 1, syncProblem: 'permission' })).toMatchObject({ syncProblem: 'permission', color: 'yellow' });
+    expect(computeHealth({ ...base, autoPushFailing: true, syncProblem: 'offline' }).sentence).toMatch(/cannot be reached/);
+    expect(computeHealth({ ...base, syncProblem: 'signIn' }).syncProblem).toBeUndefined();
+  });
+});

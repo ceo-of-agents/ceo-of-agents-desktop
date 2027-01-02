@@ -671,6 +671,11 @@ export function fixHqMessage(kind: 'diverged' | 'files'): string {
   return t(kind === 'files' ? 'cos.msg.fixHq.files' : 'cos.msg.fixHq.diverged');
 }
 
+/** The same for a sign-in or a permission on GitHub that the app cannot fix itself. */
+export function fixGithubMessage(problem: 'signIn' | 'permission'): string {
+  return t(problem === 'permission' ? 'cos.msg.fixGithub.permission' : 'cos.msg.fixGithub.signIn');
+}
+
 /** The request an org's chief of staff gets for an unreadable org.yaml (`detail` is the parser's reason). */
 export function fixOrgYamlMessage(detail: string): string {
   return t('cos.msg.fixOrgYaml', { detail });
