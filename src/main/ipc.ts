@@ -62,6 +62,8 @@ export interface IpcDeps {
   /** Enables or disables the View menu item of the waiting focus view. */
   setWaitingFocusAvailable?: (available: boolean) => void;
   setReplySelectionAvailable?: (available: boolean) => void;
+  /** Enables or disables Chat > Set Aside for Later. */
+  setHeldNotesAvailable?: (available: boolean) => void;
   /** Sets the dock or taskbar badge. */
   setNeedsInputCount?: (count: number) => void;
   /** The update of Claude Code itself. */
@@ -604,6 +606,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   });
   h('getSetupState', (runId: string) => (typeof runId === 'string' ? d.setup.status(runId) : null));
   h('setWaitingFocusAvailable', (available: boolean) => d.setWaitingFocusAvailable?.(available === true));
+  h('setHeldNotesAvailable', (available: boolean) => d.setHeldNotesAvailable?.(available === true));
   h('setReplySelectionAvailable', (available: boolean) => d.setReplySelectionAvailable?.(available === true));
   h('setNeedsInputCount', (count: number) => d.setNeedsInputCount?.(count));
   h('readDecision', (orgId: OrgId, number: string) => d.orgs.readDecision(orgId, number));

@@ -94,7 +94,7 @@ describe('InboxBanner', () => {
 });
 
 describe('the inbox notes in the chat state', () => {
-  const held = { id: 'h1', title: 'Parked', from: null, since: null };
+  const held = { id: 'h1', title: 'Parked', from: null, since: null, version: 'v1' };
   const state = (inbox?: InboxPendingNote[]): ThreadState => ({ orgId: 'o1', threadId: 'cos', busy: false, handoffsWaiting: 0, ...(inbox ? { inbox, inboxHeld: [held] } : {}) });
   const after = (...states: ThreadState[]) => states.reduce((s, x) => reducer(s, { type: 'thread-state', state: x }), initialState).threads['o1|cos'];
   const note: InboxPendingNote = { path: 'inbox/a.md', name: 'Max', stamp: '1-10' };

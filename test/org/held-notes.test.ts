@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { heldNoteId, HELD_NOTE_MAX_BYTES, readHeldText } from '../../src/main/hq/held-notes';
+import { readInboxNotes } from '../../src/main/hq/inbox';
 import { noteTitle } from '../../src/main/org/handoff';
 import { OrgSession, type OrgSessionDeps } from '../../src/main/org/org-session';
 import { t } from '../../src/shared/strings';
@@ -82,7 +83,7 @@ describe('the list of notes set aside', () => {
     write('b.md', '---\nto: cos\n---\n# Not on hold\n');
     write('c.md', '---\nto: max\nhold: true\n---\n# For someone else\n');
     const org = setup();
-    expect(list(org)).toEqual([{ id: heldNoteId('a.md'), title: 'A finding', from: 'Max (Engineering)', since: null }]);
+    expect(list(org)).toEqual([{ id: heldNoteId('a.md'), title: 'A finding', from: 'Max (Engineering)', since: null, version: expect.any(String) }]);
     expect(JSON.stringify(list(org))).not.toContain('inbox');
   });
 
@@ -110,6 +111,36 @@ describe('the list of notes set aside', () => {
     expect(list(setup())[0].title).toBe('From Windows');
     expect(noteTitle('---\r\ntitle: Stated\r\n---\r\n# Heading\r\n', 'inbox/x.md')).toBe('Stated');
     expect(noteTitle('---\r\nto: cos\r\n---\r\n# Heading\r\n', 'inbox/x.md')).toBe('Heading');
+  });
+});
+
+describe('the version of a note set aside', () => {
+  it('follows the bytes, not the file time, and a change reaches the chat', () => {
+    held('a.md', 'from: max\n');
+    const org = setup();
+    const version = () => list(org)[0].version;
+    const first = version();
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(file('a.md'), later, later);
+    org.refreshInbox();
+    expect(version()).toBe(first);
+    fs.appendFileSync(file('a.md'), 'more\n');
+    org.refreshInbox();
+    expect(version()).not.toBe(first);
+  });
+
+  it('is the stamp for a note that cannot be opened', () => {
+    held('a.md', 'from: max\n');
+    // Only the guarded read asks for the real path.
+    const spy = vi.spyOn(fs, 'realpathSync').mockImplementation(() => {
+      throw new Error('EACCES');
+    });
+    try {
+      expect(readInboxNotes(hq)[0].version).toBe(readInboxNotes(hq)[0].stamp);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

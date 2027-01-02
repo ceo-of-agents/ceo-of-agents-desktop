@@ -7,6 +7,7 @@ import type { TrialState } from '../shared/scheduled-trial';
 import { t } from '../shared/strings';
 import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
+import type { ChatLines } from './chat-lines';
 import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { useDsAvatars } from './ds-avatar';
 import { useWindowFocused } from './useDispatchAck';
@@ -43,6 +44,8 @@ export interface PlanEntry {
   nothingWith?: string[];
   /** "Not now": only a line is left. */
   dropped: boolean;
+  /** Its line went to the chat: only the warning of a call not asked for is left, until closed. */
+  lined?: boolean;
   /** Why no new summary came. */
   planError: string;
   /** Said politely. */
@@ -76,7 +79,8 @@ const passed = (card: ScheduledPlanCard): boolean => (onceAt(card) ?? Infinity) 
 /** It would get the org and that was not chosen. */
 const unchosen = (card: ScheduledPlanCard): boolean => !!card.scope.org && !card.scope.org.chosen;
 
-export function useScheduledCreate() {
+/** With `lines`, what is left of a card of a chat becomes a line of that chat; in the section it stays where the card was. */
+export function useScheduledCreate(lines?: ChatLines) {
   const all = useRef(new Map<OrgId, PlanEntry[]>());
   const drafts = useRef(new Map<OrgId, FormValues>());
   /** Orgs whose Scheduled view shows its summaries in place of the list. */
@@ -124,6 +128,14 @@ export function useScheduledCreate() {
       .catch(() => undefined);
   };
 
+  /** The card leaves for a line of its chat. The entry stays only while it has a warning to show. */
+  const toChat = (orgId: OrgId, e: PlanEntry, change: Partial<PlanEntry>, text: string, thread: ThreadId) => {
+    const next = { ...e, ...change };
+    lines?.add(orgId, thread, { text, open: next.outcome?.open, card: `[data-plan="${e.key}"]` });
+    if (next.outcome?.unasked) patch(orgId, e.key, { ...change, lined: true, said: '' });
+    else write(orgId, list(orgId).filter((x) => x.key !== e.key));
+  };
+
   /** A summary at the end of its place, in place of the ones there that only wait. */
   const put = (orgId: OrgId, place: Place, card: ScheduledPlanCard, focus: boolean, chosen?: PlanEntry['chosen'], nothingWith?: string[]) => {
     const gone = list(orgId).filter((e) => e.place === place && !stays(e));
@@ -153,6 +165,8 @@ export function useScheduledCreate() {
       .createScheduledTask(orgId, { planId: e.card.planId })
       .catch(() => null);
     const outcome = createOutcome(answer, e.card.input.name, new Date());
+    const now = find(orgId, key);
+    if (lines && now && now.place !== 'section' && outcome.stand === 'line') return toChat(orgId, now, { busy: false, outcome }, outcome.text, now.place);
     patch(orgId, key, { busy: false, outcome, said: outcome.unasked ? `${outcome.text} ${actionErrorText('unasked')}` : outcome.text });
     if (outcome.primary === 'trial') loadTrial(orgId, key, e.card);
   };
@@ -288,7 +302,10 @@ export function useScheduledCreate() {
       const e = find(orgId, key);
       if (!e || e.busy) return;
       if (holdsPlan(e)) discard(orgId, e.card);
-      patch(orgId, key, { dropped: true, planning: false, said: t('scheduled.create.dropped', { name: e.card.input.name }) });
+      const text = t('scheduled.create.dropped', { name: e.card.input.name });
+      const change = { dropped: true, planning: false };
+      if (lines && e.place !== 'section') toChat(orgId, e, change, text, e.place);
+      else patch(orgId, key, { ...change, said: text });
     },
     close: (orgId: OrgId, key: number) => write(orgId, list(orgId).filter((e) => e.key !== key)),
     closeAlarm: (orgId: OrgId, key: number) => {
@@ -318,10 +335,11 @@ interface Props {
 /** The summaries of one place, oldest first. */
 export function ScheduledPlans(p: Props) {
   const entries = p.plans.entries(p.orgId, p.place);
+  const lastCard = entries.filter((e) => !e.lined).at(-1);
   return (
     <>
-      {entries.map((entry, i) => (
-        <Entry key={entry.key} {...p} entry={entry} last={p.last && i === entries.length - 1} />
+      {entries.map((entry) => (
+        <Entry key={entry.key} {...p} entry={entry} last={p.last && entry === lastCard} />
       ))}
     </>
   );
@@ -334,7 +352,7 @@ function Entry(p: EntryProps) {
   const { outcome, dropped, card } = entry;
   const box = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLElement>(null);
-  const stand = dropped ? 'dropped' : (outcome?.stand ?? 'card');
+  const stand = entry.lined ? 'lined' : dropped ? 'dropped' : (outcome?.stand ?? 'card');
 
   // Read before the page changes: whether what is about to leave held the focus.
   const shape = `${stand} ${outcome ? (outcome.primary ?? 'none') : 'create'}`;
@@ -412,13 +430,22 @@ function Entry(p: EntryProps) {
   const alarm = !!outcome?.unasked;
   const check = { actionLabel: t('scheduled.checkOnClaude'), onAction: p.onOpenClaude };
   const alarmBanner = alarm ? (
-    <Banner tone="danger" role="alert" {...check} {...(stand === 'line' || stand === 'dropped' ? { secondaryLabel: t('scheduled.delete.close'), onSecondary: () => plans.closeAlarm(orgId, entry.key) } : {})}>
+    <Banner tone="danger" role="alert" {...check} {...(stand === 'line' || stand === 'dropped' || stand === 'lined'
+        ? {
+            secondaryLabel: t('scheduled.delete.close'),
+            onSecondary: () => {
+              if (stand !== 'lined') return plans.closeAlarm(orgId, entry.key);
+              plans.close(orgId, entry.key);
+              p.onClosed?.();
+            },
+          }
+        : {})}>
       {actionErrorText('unasked')}
     </Banner>
   ) : null;
 
   return (
-    <div ref={box} className="scheduled-plan" tabIndex={-1}>
+    <div ref={box} className="scheduled-plan" data-plan={entry.key} tabIndex={-1}>
       {stand === 'card' && card.blocked.length === 0 && <ScheduledTrialResult state={trial} onStop={() => plans.stopTrial(orgId, entry.key)} onAgain={() => plans.tryIt(orgId, entry.key)} />}
       {stand === 'card' && <Card {...p} cardRef={cardRef} alarmBanner={alarmBanner} inside={inside} onChoose={() => setChoosing('same')} onChangeKnows={() => void changeKnows()} />}
       {stand === 'card' && choosing && (

@@ -1365,3 +1365,126 @@ describe('a task on trial among the work in progress', () => {
     expect(q('.ds-org-chart, .org-chart')!.textContent).not.toContain('On trial');
   });
 });
+
+describe('the lines of the cards of a chat', () => {
+  const lines = () => all('[data-kind="line"]').map((x) => x.textContent);
+  const said = (id: string, text: string, kind: 'user' | 'assistant' = 'user') =>
+    emit({ type: 'thread-entry', orgId: 'o1', threadId: 'cos', entry: { id, kind, author: kind === 'user' ? 'You' : 'Ada', text, time: new Date().toISOString() } });
+  const rows = () => all('.thread-content [data-kind]').map((x) => x.textContent ?? '');
+  const at = (part: string) => rows().findIndex((r) => r.includes(part));
+  const heard = (part: string) => all('[role="status"]').filter((x) => x.textContent?.includes(part)).length;
+  const box = () => q<HTMLTextAreaElement>('textarea');
+  const dropped = t('scheduled.create.dropped', { name: NAME });
+  const link = () => button(t('scheduled.openInSection', { section: t('scheduled.title') }));
+  const notNow = () => click(button(t('scheduled.notNow')));
+
+  it('"Not now" leaves a line at that moment, with what comes later below it, until the app starts again', async () => {
+    await mount();
+    await said('e1', 'before');
+    await propose(card());
+    await notNow();
+    expect(plans()).toHaveLength(0);
+    expect(lines()).toEqual([dropped]);
+    expect(heard(dropped)).toBe(1);
+    expect(document.activeElement).toBe(box());
+    await said('e2', 'after', 'assistant');
+    expect(at('before')).toBeLessThan(at(dropped));
+    expect(at(dropped)).toBeLessThan(at('after'));
+    // Another org has none of it; back, it is there and is not read again.
+    await click(button('Bolt'));
+    expect(lines()).toEqual([]);
+    await click(button('Acme'));
+    expect(lines()).toEqual([dropped]);
+    expect(heard(dropped)).toBe(0);
+    await act(async () => root.unmount());
+    document.body.innerHTML = '';
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await mount();
+    expect(lines()).toEqual([]);
+  });
+
+  it.each([['another button'], ['nowhere']])('leaves the focus when it was %s', async (where) => {
+    await mount();
+    await propose(card());
+    const other = button(t('scheduled.open'));
+    if (where === 'another button') other.focus();
+    else (document.activeElement as HTMLElement).blur();
+    await act(async () => button(t('scheduled.notNow')).click());
+    await settle();
+    expect(lines()).toEqual([dropped]);
+    expect(document.activeElement).toBe(where === 'another button' ? other : document.body);
+  });
+
+  it('a creation leaves its line with a link that opens the task and stays', async () => {
+    await mount();
+    await propose(card());
+    await press();
+    expect(plans()).toHaveLength(0);
+    expect(lines()[0]).toContain('Created: Morning brief.');
+    expect(heard('Created: Morning brief.')).toBe(1);
+    expect(document.activeElement).toBe(box());
+    await click(link());
+    expect(q('.ds-scheduled-detail__name')!.textContent).toBe('Morning numbers');
+    await openSection();
+    expect(lines()).toHaveLength(1);
+  });
+
+  it('one that ends while another view is shown is placed then, and read when the chat shows', async () => {
+    const answer = later<ScheduledCreateResult>();
+    create.mockReturnValue(answer.promise);
+    await mount();
+    await said('e1', 'before');
+    await propose(card());
+    await press();
+    await openSection();
+    await act(async () => answer.resolve(done()));
+    await settle();
+    await said('e2', 'after');
+    await openSection();
+    expect(at('before')).toBeLessThan(at('Created: '));
+    expect(at('Created: ')).toBeLessThan(at('after'));
+    expect(heard('Created: ')).toBe(1);
+  });
+
+  it('with a call not asked for, only the warning is left beside the line, until closed', async () => {
+    await mount();
+    await propose(card());
+    create.mockResolvedValue(done({ alarm: 'unasked' }));
+    await press();
+    expect(lines()).toHaveLength(1);
+    expect(heard('Created: Morning brief.')).toBe(1);
+    expect(plans()[0].querySelector('.ds-chat-sysline')).toBeNull();
+    expect(planCard()).toBeNull();
+    expect(banners()).toHaveLength(1);
+    expect(banners()[0].getAttribute('role')).toBe('alert');
+    expect(buttons()).toEqual([t('scheduled.checkOnClaude'), t('scheduled.delete.close')]);
+    expect(document.activeElement).toBe(box());
+    await click(button(t('scheduled.delete.close'), plans()[0]));
+    expect(plans()).toHaveLength(0);
+    expect(lines()).toHaveLength(1);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it.each(['refused', 'notSent', 'writeFailed'] as const)('after "%s", "Not now" leaves only the line', async (reason) => {
+    await mount();
+    await propose(card());
+    create.mockResolvedValue({ ok: false, reason });
+    await press();
+    expect(lines()).toEqual([]);
+    expect(buttons()).toContain(t('scheduled.tryAgain'));
+    await notNow();
+    expect(plans()).toHaveLength(0);
+    expect(lines()).toEqual([dropped]);
+  });
+
+  it('a summary of the section leaves nothing in the chat', async () => {
+    await mount();
+    await summary();
+    await notNow();
+    expect(plans()[0].textContent).toContain(dropped);
+    await openSection();
+    expect(lines()).toEqual([]);
+  });
+});

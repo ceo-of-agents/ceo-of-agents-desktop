@@ -40,7 +40,7 @@ describe('application menu', () => {
     expect(labels.indexOf('Chat')).toBe(labels.indexOf('File') + 1);
     expect(labels.indexOf('editMenu')).toBe(labels.indexOf('Chat') + 1);
     const items = tpl.find((m) => m.label === 'Chat')?.submenu as Array<{ label: string; accelerator: string; click: () => void }>;
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ label: 'New Session', accelerator: 'CmdOrCtrl+Shift+N' });
     items[0].click();
     expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'new-session' });
@@ -185,5 +185,17 @@ describe('application menu', () => {
       expect(all).not.toContain('Scheduled');
       expect(all).not.toContain('CmdOrCtrl+Shift+S');
     }
+  });
+
+  it('Chat > Set Aside for Later has no key, is disabled until a note is on hold, and sends held-notes', () => {
+    const emit = vi.fn();
+    type Item = { label?: string; accelerator?: string; enabled?: boolean; click: () => void };
+    const item = (tpl: ReturnType<typeof buildMenuTemplate>) => (tpl.find((m) => m.label === 'Chat')?.submenu as Item[]).find((i) => i.label === 'Set Aside for Later…')!;
+    expect(item(buildMenuTemplate(emit, true)).enabled).toBe(false);
+    const on = item(buildMenuTemplate(emit, true, false, undefined, false, false, false, true));
+    expect(on.enabled).toBe(true);
+    expect(on.accelerator).toBeUndefined();
+    on.click();
+    expect(emit).toHaveBeenCalledWith({ type: 'menu', command: 'held-notes' });
   });
 });

@@ -13,7 +13,7 @@ const methods = [
   'getStreams', 'getStream', 'closeStream', 'setPendingStreamCloses', 'estimateStreamFind', 'startStreamFind', 'pauseStreamFind', 'createStreams', 'dismissStreamFind',
   'setupData', 'installSetupPlugin', 'pickSetupFolder', 'startSetup', 'sendSetup', 'retrySetup', 'installSetupOrgPlugin', 'stopSetup', 'finishSetup', 'getSetupThread', 'getSetupState',
   'pickNotesFolder',
-  'getUsage', 'refreshUsage', 'setWaitingFocusAvailable', 'setReplySelectionAvailable', 'setNeedsInputCount',
+  'getUsage', 'refreshUsage', 'setWaitingFocusAvailable', 'setHeldNotesAvailable', 'setReplySelectionAvailable', 'setNeedsInputCount',
   'listSkillSources', 'listSkills', 'getSkill', 'readSkillFile', 'readSkillFileForEdit', 'saveSkillFile', 'writeNewSkill', 'getSkillsAccount', 'getOrgSkills', 'connectSkill', 'disconnectSkill', 'addDraftToOrg', 'deleteDraftFromOrg', 'revealSkill', 'getRequiredPlugins', 'setPluginEnabled', 'deletePendingSkill', 'setRoleSkillMode', 'applySkillConnections', 'fixSkillDrift',
   'runSkillCheck', 'allowSkillAnyway', 'importSkillsFromFolder', 'importSkillsFromLink', 'commitSkillImport', 'cancelSkillImport', 'getDiscover', 'addDiscoveredSkill',
 ] as const;

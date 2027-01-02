@@ -66,6 +66,7 @@ import { closeStreamViews, closeView, currentChat, showView, toggleView, viewFor
 import { CLAUDE_AI_SCHEDULED_URL, ScheduledView } from './ScheduledView';
 import { ScheduledAddView, useScheduledAdd } from './scheduled-add';
 import { ScheduledPlans, useScheduledCreate } from './scheduled-create';
+import { useChatLines } from './chat-lines';
 import { useTrialRemoval } from './useTrialRemoval';
 import { ScheduledForm } from './ScheduledForm';
 import { useDispatchAck } from './useDispatchAck';
@@ -118,6 +119,8 @@ export function App() {
   // A topic picked in the stream view: the chat goes to it when it is back.
   const [jumpTopic, setJumpTopic] = useState<{ nonce: number; slug: string } | null>(null);
   const jumpNonce = useRef(0);
+  // The menu asked for the notes set aside: the chief of staff chat opens their dialog.
+  const [showHeld, setShowHeld] = useState<{ nonce: number } | null>(null);
   // The last chat shown, per org (the tab strip holds chats only). The Org chart and Scheduled are views over it: mainViews, per org.
   const [selected, setSelected] = useState<Record<OrgId, string>>({});
   const [mainViews, setMainViews] = useState<MainViews>({});
@@ -125,14 +128,21 @@ export function App() {
   const [scheduledOn, setScheduledOn] = useState(false);
   // Whether a task can be created from the app (only with the section): until it says so, nothing of it exists.
   const [createOn, setCreateOn] = useState(false);
-  const scheduledPlans = useScheduledCreate();
+  // What the scheduled cards leave in a chat, placed after its last entry of that moment.
+  const threadsNow = useRef(state.threads);
+  threadsNow.current = state.threads;
+  const chatLines = useChatLines(
+    (id, thread) => threadsNow.current[threadKey(id, thread)]?.entries.at(-1)?.id ?? null,
+    () => setFocusNonce((n) => n + 1),
+  );
+  const scheduledPlans = useScheduledCreate(chatLines);
   // What had focus when the Scheduled view was opened.
   const scheduledOpener = useRef<HTMLElement | null>(null);
   // What the Scheduled view opens with (from the org chart or an added task), and the card of a task being added.
   const [scheduledStart, setScheduledStart] = useState<Record<OrgId, { owner?: string; task?: string; at?: number }>>({});
   // Grows at each jump into Scheduled: the view starts again on what was asked for, also when it is already open.
   const scheduledJump = useRef(0);
-  const scheduledAdd = useScheduledAdd();
+  const scheduledAdd = useScheduledAdd(chatLines);
   // A task deleted from a problem card, per org, until its banner is closed. Memory only.
   const [scheduledDeleted, setScheduledDeleted] = useState<Record<OrgId, { id: string; name: string }>>({});
   const [focusNonce, setFocusNonce] = useState(0);
@@ -395,6 +405,10 @@ export function App() {
   useEffect(() => {
     void api().setWaitingFocusAvailable(focusAvailable).catch(() => undefined);
   }, [focusAvailable]);
+  const heldAvailable = !!orgId && !createOpen && !!state.threads[threadKey(orgId, 'cos')]?.inboxHeld?.length;
+  useEffect(() => {
+    void api().setHeldNotesAvailable(heldAvailable).catch(() => undefined);
+  }, [heldAvailable]);
   // A result open beside the chat has its own "hidden": the panel's saved choice comes back when it is closed.
   const resultSide = useResultSide(orgId || null);
   const storedHidden = orgId ? panelHiddenState[orgId] ?? loadPanelHidden(localStorage, orgId) : false;
@@ -777,6 +791,14 @@ export function App() {
   menuNewSession.current = () => {
     if (orgId) void api().newSession(orgId);
   };
+  const menuHeldNotes = useRef<() => void>(() => undefined);
+  menuHeldNotes.current = () => {
+    if (!orgId || createOpen) return;
+    setSettingsOpen(false);
+    setSkillsOpen(false);
+    select(orgId, 'cos');
+    setShowHeld((r) => ({ nonce: (r?.nonce ?? 0) + 1 }));
+  };
   // Runs once full screen is gone; "Waiting on you" over it goes first.
   const leaveFull = useRef<(run: () => void) => void>((run) => run());
   leaveFull.current = (run) => {
@@ -801,6 +823,7 @@ export function App() {
         else if (e.command === 'new-session') leaveFull.current(() => menuNewSession.current());
         else if (e.command === 'focus-waiting') menuFocusWaiting.current();
         else if (e.command === 'toggle-timeline') leaveFull.current(() => requestTimelineToggle('menu'));
+        else if (e.command === 'held-notes') leaveFull.current(() => menuHeldNotes.current());
       }),
     [],
   );
@@ -1289,7 +1312,6 @@ export function App() {
                   onOwner={(owner) => scheduledAdd.setOwner(orgId, owner)}
                   onFocused={() => scheduledAdd.focused(orgId, addEntry.key)}
                   onOrgChosen={() => scheduledAdd.chosen(orgId, addEntry.key)}
-                  onOpen={(task) => openScheduled(orgId, { task })}
                   onOpenClaude={() => void api().openExternal(CLAUDE_AI_SCHEDULED_URL)}
                 />
               )}
@@ -1315,6 +1337,10 @@ export function App() {
           insertRequest={tab ? null : insertRequest}
           claudeUpdate={state.claudeUpdate}
           onInsertDone={() => setInsertRequest(null)}
+          lines={chatLines.of(orgId, threadId)}
+          onOpenTask={(task) => openScheduled(orgId, { task })}
+          showHeld={tab ? null : showHeld}
+          onShowHeldDone={() => setShowHeld(null)}
           jumpTopic={tab ? null : jumpTopic}
           onJumpDone={() => setJumpTopic(null)}
           pendingWork={!!tab?.pendingWork}
