@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, missingSecrets, parseKeychains, prepare, SECRETS } from '../../scripts/ci/mac-keychain.mjs';
 import { isOfficialRemote, parseReleaseArgs, preconditions, releaseState, remoteTagCommit } from '../../scripts/mac-fallback.mjs';
 import { DRY_RUN_ENTITLEMENT, dryRunPlist, verifyRules } from '../../scripts/mac-release.mjs';
-import { DRY_RUN_IDENTITY, ENTITLEMENTS, notarize, parseIdentities, preflight, signatureProblems, type Runner } from '../../scripts/mac-signing.mjs';
+import { DRY_RUN_IDENTITY, ENTITLEMENTS, archProblem, notarize, parseIdentities, preflight, signatureProblems, type Runner } from '../../scripts/mac-signing.mjs';
 import { parseSignArgs } from '../../scripts/sign-mac.mjs';
 
 const ok = { code: 0, stdout: '', stderr: '' };
@@ -21,6 +21,15 @@ describe('a keychain other than the login one', () => {
     const submit = vi.fn<Runner>(() => ({ ...ok, stdout: JSON.stringify({ id: 'x', status: 'Accepted' }) }));
     notarize('a.dmg', 'p', submit, '/tmp/k.keychain-db');
     expect(submit.mock.calls[0][1]).toEqual(['notarytool', 'submit', 'a.dmg', '--keychain-profile', 'p', '--keychain', '/tmp/k.keychain-db', '--wait', '--output-format', 'json']);
+  });
+});
+
+describe('the architecture of the app', () => {
+  const lipo = (stdout: string, code = 0) => archProblem('Electron', () => ({ ...ok, code, stdout }));
+  it('accepts arm64 only', () => {
+    expect(lipo('arm64\n')).toBeNull();
+    for (const archs of ['x86_64\n', 'x86_64 arm64\n', 'arm64e\n']) expect(lipo(archs)).toMatch(/not arm64 only/);
+    expect(lipo('', 1)).toMatch(/not readable/);
   });
 });
 

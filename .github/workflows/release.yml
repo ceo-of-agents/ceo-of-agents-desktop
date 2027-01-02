@@ -1,7 +1,9 @@
 # Release (internal use): the macOS app (.dmg) signed with a Developer ID and notarized, and the unsigned Windows
 # installer (.exe, build-windows.yml), published together on one GitHub Release. Details: CLAUDE.md, "Release flow".
 # - A pushed tag vX.Y.Z (must equal package.json "version") publishes. So does `gh workflow run release.yml
-#   --ref vX.Y.Z -f publish=true` (for example with -f macos_runner=macos-15 when an image has no capacity).
+#   --ref vX.Y.Z -f publish=true` (for example with -f macos_runner=macos-15-intel when an image has no capacity).
+# - `build` and `sign` run on Intel Macs (Apple Silicon ones are often short); the app is arm64 all the same. Only
+#   `start` needs Apple Silicon. When it gets no Mac: `gh run rerun <run id> --failed`.
 # - A manual run without `publish` is a dry run on any branch: the same jobs, signed with a throwaway self-signed
 #   certificate; its .dmg is named dry-run-* and nothing is published.
 # - `mac_sha256` is set by `npm run release:mac` (a maintainer's own Mac, when GitHub has none free): no Mac job runs,
@@ -24,7 +26,16 @@ on:
         required: false
         default: false
       macos_runner:
-        description: 'macOS arm64 runner image for the Mac jobs'
+        description: 'macOS runner image for build and sign'
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-26
+          - macos-15
+      start_runner:
+        description: 'macOS arm64 runner image for start'
         type: choice
         default: macos-26
         options:
@@ -101,9 +112,9 @@ jobs:
     name: Build the Mac app
     needs: version
     if: ${{ needs.version.outputs.fallback != 'true' }}
-    # Apple Silicon (arm64). Tag pushes always use macos-26 (inputs are empty on push).
-    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
-    timeout-minutes: 30
+    # Intel by default (inputs are empty on push). Intel runners are slower.
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
+    timeout-minutes: 60
     outputs:
       sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
@@ -122,6 +133,12 @@ jobs:
         run: npm run check
       - name: Attack the isolated page engine with hostile pages
         run: npm run test:pages
+      # The app is for Apple Silicon; up to here an Intel runner used the x64 Electron.
+      - name: Put the arm64 Electron in
+        run: |
+          # install.js takes a present version as installed, whatever its architecture: remove it first.
+          rm -rf node_modules/electron/dist node_modules/electron/path.txt
+          ELECTRON_INSTALL_ARCH=arm64 node node_modules/electron/install.js
       - name: Package the app (ad-hoc signed)
         run: npm run package:mac
       # A zip made by ditto keeps links and modes, which an artifact by itself does not.
@@ -142,9 +159,11 @@ jobs:
   sign:
     name: Sign and notarize the .dmg
     needs: [version, build]
-    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-26-intel' }}
     # A first notarization can be slow.
     timeout-minutes: 120
+    # WARNING: a run that names an environment that does not exist makes GitHub create it with NO protection. Create
+    # "mac-signing" with its rules (tags only, a required reviewer) before the first tag.
     environment: ${{ needs.version.outputs.publish == 'true' && 'mac-signing' || '' }}
     permissions:
       contents: read
@@ -202,7 +221,8 @@ jobs:
   start:
     name: Start the app from the .dmg
     needs: [version, sign]
-    runs-on: ${{ inputs.macos_runner || 'macos-26' }}
+    # The app is arm64: starting it needs Apple Silicon.
+    runs-on: ${{ inputs.start_runner || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

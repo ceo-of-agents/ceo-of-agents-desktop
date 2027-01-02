@@ -17,6 +17,8 @@ interface Job {
   needs?: string | string[];
   uses?: string;
   environment?: string;
+  'runs-on'?: string;
+  'timeout-minutes'?: number;
   steps?: Step[];
 }
 const text = fs.readFileSync('.github/workflows/release.yml', 'utf8');
@@ -26,6 +28,33 @@ const KEYCHAIN_STEP = 'Prepare the signing keychain';
 describe('the Release workflow', () => {
   it('never runs on a pull request', () => {
     expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
+  });
+
+  it('runs build and sign on Intel by default, start on Apple Silicon', () => {
+    const { inputs } = workflow.on.workflow_dispatch as { inputs: Record<string, { default?: unknown; options?: string[] }> };
+    expect(inputs.macos_runner).toMatchObject({ default: 'macos-26-intel', options: ['macos-26-intel', 'macos-15-intel', 'macos-26', 'macos-15'] });
+    expect(inputs.start_runner).toMatchObject({ default: 'macos-26', options: ['macos-26', 'macos-15'] });
+    const on = (job: string) => workflow.jobs[job]['runs-on'];
+    expect(on('build')).toBe("${{ inputs.macos_runner || 'macos-26-intel' }}");
+    expect(on('sign')).toBe(on('build'));
+    expect(on('start')).toBe("${{ inputs.start_runner || 'macos-26' }}");
+    expect(workflow.jobs.build['timeout-minutes']).toBe(60);
+  });
+
+  it('puts the arm64 Electron in after the tests and before packaging', () => {
+    const runs = (workflow.jobs.build.steps ?? []).map((s) => s.run ?? '');
+    const at = (what: string) => runs.findIndex((r) => r.includes(what));
+    const swap = at('ELECTRON_INSTALL_ARCH=arm64');
+    expect(runs[swap]).toContain('rm -rf node_modules/electron/dist');
+    expect(swap).toBeGreaterThan(at('npm run test:pages'));
+    expect(swap).toBeLessThan(at('npm run package:mac'));
+  });
+
+  it('blocks the Python cache before any signing', () => {
+    const script = fs.readFileSync('scripts/package-mac.mjs', 'utf8');
+    const block = script.indexOf('blockPycache(join(');
+    expect(block).toBeGreaterThan(0);
+    for (const signing of ["sh('codesign'", 'releaseApp({']) expect(script.indexOf(signing)).toBeGreaterThan(block);
   });
 
   it('gives the signing secrets to the keychain step of sign only', () => {

@@ -11,7 +11,7 @@ import { appManifest } from './app-manifest.mjs';
 import { blockPycache } from './block-pycache.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
 import { makeImage, releaseApp } from './mac-release.mjs';
-import { parseArgs, preflight } from './mac-signing.mjs';
+import { archProblem, parseArgs, preflight } from './mac-signing.mjs';
 import { copyNew, copyNotices } from './notices.mjs';
 
 /** A wrong option or a missing certificate is a plain message, not a stack trace. */
@@ -36,6 +36,11 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const electronApp = 'node_modules/electron/dist/Electron.app';
 if (!existsSync(electronApp)) {
   throw new Error('node_modules/electron/dist/Electron.app is missing. Run: node node_modules/electron/install.js');
+}
+// The app is for Apple Silicon, whatever Mac builds it: on an Intel one npm installs the x64 Electron.
+const wrongArch = archProblem(join(electronApp, 'Contents', 'MacOS', 'Electron'));
+if (wrongArch) {
+  throw new Error(`${wrongArch}. Run: rm -rf node_modules/electron/dist && ELECTRON_INSTALL_ARCH=arm64 node node_modules/electron/install.js`);
 }
 if (!existsSync(ICON_SOURCE)) throw new Error(`${ICON_SOURCE} is missing. Run: node scripts/render-icon.mjs`);
 

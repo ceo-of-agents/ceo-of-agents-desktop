@@ -7,8 +7,9 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unblocked } from './block-pycache.mjs';
 import { verifyRules } from './mac-release.mjs';
-import { ENTITLEMENTS, entitled, findCode, parseCodesign, run, sameEntitlements, signatureProblems } from './mac-signing.mjs';
+import { ENTITLEMENTS, archProblem, entitled, executableReader, findCode, parseCodesign, run, sameEntitlements, signatureProblems } from './mac-signing.mjs';
 
 const args = process.argv.slice(2);
 const test = args.includes('--test');
@@ -66,6 +67,11 @@ function checkApp(app) {
   const ver = plistValue(app, 'CFBundleShortVersionString');
   check(`app: version ${version}`, ver === version, `it is ${ver}`);
   check('app: codesign --verify --deep --strict', passes('codesign', ['--verify', '--deep', '--strict', app]));
+  const wrongArch = archProblem(join(app, 'Contents', 'MacOS', executableReader(app)('')));
+  check('app: main executable is arm64 only', !wrongArch, wrongArch);
+  // The files the build put in the bundled plugin, so that Python cannot write inside the signed app.
+  const open = unblocked(join(app, 'Contents', 'Resources', 'plugin', 'ceo-of-agents'));
+  check('app: Python cache blocked in the bundled plugin', !open.length, `missing in ${open.join(', ')}`);
 
   const code = findCode(app);
   const wrong = new Map();

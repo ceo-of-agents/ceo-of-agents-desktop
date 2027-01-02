@@ -41,6 +41,7 @@ export const DRY_RUN_IDENTITY: string;
 export function must(runner: Runner, cmd: string, args: string[], options?: RunOptions): RunResult;
 export const ENTITLEMENTS: Record<EntitlementsKind, string>;
 export function run(cmd: string, args: string[], options?: RunOptions): RunResult;
+export function archProblem(executable: string, runner?: Runner): string | null;
 export function parseArgs(argv: string[]): { test: boolean; release: boolean };
 export function parseIdentities(output: string): Identity[];
 export function chooseIdentity(identities: Identity[], wanted?: string): Identity;

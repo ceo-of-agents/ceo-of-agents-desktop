@@ -28,6 +28,13 @@ export function must(runner, cmd, args, options) {
   return r;
 }
 
+/** Why `executable` cannot ship (the app is for Apple Silicon only), or null when it is exactly arm64. */
+export function archProblem(executable, runner = run) {
+  const r = runner('lipo', ['-archs', executable]);
+  const archs = r.code === 0 ? r.stdout.trim() : '';
+  return archs === 'arm64' ? null : `${executable} is ${archs || 'not readable by lipo'}, not arm64 only`;
+}
+
 /** The options of package-mac.mjs. Anything else is an error. */
 export function parseArgs(argv) {
   const unknown = argv.filter((a) => a !== '--test' && a !== '--release');
