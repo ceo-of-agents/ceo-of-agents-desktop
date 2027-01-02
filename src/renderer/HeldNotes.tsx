@@ -1,11 +1,12 @@
 import { useContext, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { HeldNotesDialog, InboxBanner, type HeldNote } from '@ceo-of-agents/design-system';
+import { HeldNotesDialog, Icon, IconButton, InboxBanner, type HeldNote } from '@ceo-of-agents/design-system';
 import { codeTitles } from '../shared/item-codes';
 import { formatDayMonth } from '../shared/format';
 import { t } from '../shared/strings';
 import { stripMarkdown } from '../shared/strip-markdown';
 import type { HeldNoteInfo, HeldNoteText } from '../shared/types';
 import { api } from './api';
+import { hiddenHeld, hiddenKey, hideHeld } from './held-hidden';
 import { ItemCodeContext, Markdown } from './Markdown';
 
 interface Row {
@@ -32,11 +33,13 @@ function since(day: string): string {
 /**
  * The line "Set aside for later" above the chief of staff's message box, and the read-only dialog it opens. The list comes
  * with the thread's state; a text is read when its row opens. Keyed by org by the caller, so an answer for another org
- * finds nothing to update.
+ * finds nothing to update. The line can be closed: it then counts only the other notes, while the dialog lists all of them.
  */
-export function HeldNotes({ orgId, notes, cosName, closed, blockedReason, inputRef, onAsk }: { orgId: string; notes: readonly HeldNoteInfo[]; cosName: string; closed: boolean; /** Why a message cannot be sent now. */ blockedReason?: string; inputRef: RefObject<HTMLTextAreaElement | null>; onAsk(id: string): void }) {
+export function HeldNotes({ orgId, notes, cosName, closed, blockedReason, inputRef, onAsk, onHidden, showRequest, onShowDone }: { orgId: string; notes: readonly HeldNoteInfo[]; cosName: string; closed: boolean; /** Why a message cannot be sent now. */ blockedReason?: string; inputRef: RefObject<HTMLTextAreaElement | null>; onAsk(id: string): void; /** The line was closed. */ onHidden?(): void; /** The menu asked for the dialog. */ showRequest?: { nonce: number } | null; onShowDone?(): void }) {
   const codes = useContext(ItemCodeContext);
   const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState(() => hiddenHeld(orgId));
+  const shown = notes.filter((n) => !hidden.has(hiddenKey(n)));
   const [rows, setRows] = useState<Row[]>([]);
   const [texts, setTexts] = useState<Record<string, HeldNoteText | undefined>>({});
   // Each opening and each read has a number: an answer that is no longer the latest one is dropped.
@@ -59,6 +62,18 @@ export function HeldNotes({ orgId, notes, cosName, closed, blockedReason, inputR
   const close = () => {
     opening.current += 1;
     setOpen(false);
+  };
+  const requested = showRequest?.nonce;
+  useEffect(() => {
+    if (requested === undefined) return;
+    if (notes.length > 0) show();
+    onShowDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
+  }, [requested]);
+  const hide = () => {
+    setHidden(hideHeld(orgId, shown));
+    inputRef.current?.focus();
+    onHidden?.();
   };
   const load = (id: string, again = false) => {
     const at = opening.current;
@@ -124,7 +139,14 @@ export function HeldNotes({ orgId, notes, cosName, closed, blockedReason, inputR
 
   return (
     <>
-      {notes.length > 0 && <InboxBanner held text={notes.length === 1 ? t('cos.inbox.held.one', { title: titleOf(notes[0]) }) : t('cos.inbox.held.many', { count: notes.length })} onOpen={show} />}
+      {shown.length > 0 && (
+        <div className="held-line">
+          <InboxBanner held className="held-line__text" text={shown.length === 1 ? t('cos.inbox.held.one', { title: titleOf(shown[0]) }) : t('cos.inbox.held.many', { count: shown.length })} onOpen={show} />
+          <IconButton size="sm" label={t('cos.held.hide')} onClick={hide}>
+            <Icon name="close" />
+          </IconButton>
+        </div>
+      )}
       <HeldNotesDialog
         open={open}
         onClose={close}

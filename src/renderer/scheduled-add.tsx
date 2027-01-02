@@ -1,12 +1,13 @@
 // Adding a task of the account to the org: the card drawn at the end of a chat, and its state, one per org. The card is the
 // app's own and lives in memory only: nothing of the task goes into the transcript, the composer, a prompt or a log.
 import { useEffect, useRef, useState } from 'react';
-import { Banner, LinkButton, SchedulePlanCard, SystemLine } from '@ceo-of-agents/design-system';
+import { Banner, SchedulePlanCard } from '@ceo-of-agents/design-system';
 import type { AddError, ScheduledAddCard } from '../shared/scheduled';
 import { COS_ROLE } from '../shared/skills';
 import { t } from '../shared/strings';
 import type { OrgChart, OrgId, ThreadId } from '../shared/types';
 import { api } from './api';
+import type { ChatLines } from './chat-lines';
 import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { useDsAvatars, type AvatarSubject } from './ds-avatar';
 import { ownerRulesNote, whatGroups } from './scheduled-detail-logic';
@@ -36,11 +37,10 @@ export interface AddEntry {
   error: AddError | 'changedUnread' | null;
   /** The card replaces one that no longer held. */
   changed: boolean;
-  added?: { id: string; name: string };
 }
 
-/** The card of each org. A late answer for a card that was replaced or discarded is dropped. */
-export function useScheduledAdd() {
+/** The card of each org. A late answer for a card that was replaced or discarded is dropped. Once added, a line of its chat is left. */
+export function useScheduledAdd(lines?: ChatLines) {
   const [entries, setEntries] = useState<Record<OrgId, AddEntry>>({});
   const keys = useRef(0);
   /** The newest card of each org. */
@@ -74,7 +74,10 @@ export function useScheduledAdd() {
       .addScheduledTask(orgId, { id, token: card.token, owner })
       .catch(() => ({ ok: false as const, error: 'writeFailed' as const }));
     if (current.current[orgId] === key) {
-      if (result.ok) patch(orgId, key, { busy: false, card: null, added: { id, name: nameOf(card.task) } });
+      if (result.ok) {
+        lines?.add(orgId, thread, { text: t('scheduled.add.added', { name: nameOf(card.task) }), open: id, card: `[data-add="${key}"]` });
+        discard(orgId);
+      }
       // The choice no longer holds: the card says so and offers to make it.
       else if (result.error === 'orgNotChosen') patch(orgId, key, { busy: false, error: result.error, card: { ...card, orgChosen: false } });
       else if (result.error !== 'changed') patch(orgId, key, { busy: false, error: result.error });
@@ -121,19 +124,18 @@ interface Props {
   onOwner(owner: string): void;
   onFocused(): void;
   onOrgChosen(): void;
-  onOpen(id: string): void;
   onOpenClaude(): void;
 }
 
 export function ScheduledAddView(p: Props) {
   const { entry } = p;
-  const said = entry.added ? t('scheduled.add.added', { name: entry.added.name }) : entry.error ? errorText(entry.error) : entry.changed ? t('scheduled.add.changed') : '';
+  const said = entry.error ? errorText(entry.error) : entry.changed ? t('scheduled.add.changed') : '';
   // Said after the region exists, or it is not announced.
   const [status, setStatus] = useState('');
   useEffect(() => setStatus(said), [said]);
   return (
-    <div className="scheduled-add">
-      {entry.added ? <AddedLine {...p} text={said} id={entry.added.id} /> : entry.card ? <Card key={entry.key} {...p} card={entry.card} /> : null}
+    <div className="scheduled-add" data-add={entry.key}>
+      {entry.card ? <Card key={entry.key} {...p} card={entry.card} /> : null}
       <span role="status" className="ds-visually-hidden">
         {status}
       </span>
@@ -142,21 +144,6 @@ export function ScheduledAddView(p: Props) {
 }
 
 const errorText = (error: AddError | 'changedUnread'): string => (error === 'changedUnread' ? t('scheduled.add.changedUnread') : addErrorText(error));
-
-function AddedLine({ id, text, onOpen }: Props & { id: string; text: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  // The button that was pressed is gone with the card.
-  useEffect(() => {
-    if (document.activeElement === document.body) box.current?.querySelector('button')?.focus();
-  }, []);
-  return (
-    <div ref={box}>
-      <SystemLine>
-        {text} <LinkButton onClick={() => onOpen(id)}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
-      </SystemLine>
-    </div>
-  );
-}
 
 function Card({ orgId, orgName, cosName, chart, entry, card, last, onConfirm, onDismiss, onOwner, onFocused, onOrgChosen, onOpenClaude }: Props & { card: ScheduledAddCard }) {
   const ref = useRef<HTMLElement>(null);

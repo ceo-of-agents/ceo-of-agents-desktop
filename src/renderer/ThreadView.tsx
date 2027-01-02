@@ -75,6 +75,7 @@ import { ChapterCard } from './ChapterCard';
 import { ChatModelPicker } from './ChatModelPicker';
 import { ModeMenu } from './ModeMenu';
 import { HeldNotes } from './HeldNotes';
+import { NO_LINES, takeUnread, type ChatLine } from './chat-lines';
 import { ModelUpdateLine } from './ModelUpdateLine';
 import { BackfillDialog, BackfillLine } from './ChapterBackfill';
 import { useChaptersInfo } from './useChapters';
@@ -548,8 +549,8 @@ const VIRTUAL_OVERSCAN = 8;
 /** How long the message a quote led to stays highlighted. */
 const FLASH_MS = 1600; // the row-flash animation length (--motion-duration-loop)
 
-const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.entry.id);
-const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
+const rowKey = (r: GroupedRow): string => (r.type === 'day' ? `day-${r.day}` : r.type === 'tools' ? `tools-${r.id}` : r.type === 'line' ? r.line.id : r.entry.id);
+const estimateRow = (r: GroupedRow): number => (r.type === 'day' ? 76 : r.type === 'tools' || r.type === 'line' ? 34 : r.entry.kind === 'assistant' ? 220 : 72);
 
 /** What the rows need to know about chapters (the chief of staff chat only; a department chat has none). */
 export interface ChapterRowsInfo {
@@ -590,6 +591,8 @@ interface MessageListProps {
   onContinue(entryId: string): void;
   /** See `Props.onOpenScheduled`. */
   onOpenScheduled?(): void;
+  /** See `Props.onOpenTask`. */
+  onOpenTask(id: string): void;
   /** Opens Settings on Connectors, from a connector that could not start. */
   onOpenConnectors?(): void;
   /** The ticks of the messages sent in this run, by entry id. */
@@ -620,6 +623,22 @@ function MessageRow({ r, p }: { r: GroupedRow; p: MessageListProps }) {
         <SystemLine>{stepsLabel(r.count)}</SystemLine>
       </div>
     );
+  if (r.type === 'line') {
+    const { text, open } = r.line;
+    return (
+      <div className="row-wrap new" data-kind="line">
+        <SystemLine>
+          {text}
+          {open !== undefined && (
+            <>
+              {' '}
+              <LinkButton onClick={() => p.onOpenTask(open)}>{t('scheduled.openInSection', { section: t('scheduled.title') })}</LinkButton>
+            </>
+          )}
+        </SystemLine>
+      </div>
+    );
+  }
   const action = r.entry.id === p.lastId ? errorAction(r.entry, p.retryOffered, p.canContinue) : null;
   const starts = ch?.starts.get(r.entry.id);
   const topics = starts && r.entry.kind === 'assistant' ? topicLayout(r.entry, starts) : undefined;
@@ -801,6 +820,9 @@ interface Props {
   /** A topic picked outside the thread (the stream view): the thread goes to it once its chapters are known. */
   jumpTopic?: { nonce: number; slug: string } | null;
   onJumpDone?(): void;
+  /** The menu asked for the notes set aside (chief of staff chat): their dialog opens. */
+  showHeld?: { nonce: number } | null;
+  onShowHeldDone?(): void;
   onClearReply(): void;
   /** Puts a reply chip back (after a refused send). */
   onRestoreReply(target: ReplyTarget): void;
@@ -811,6 +833,10 @@ interface Props {
   onOpenSettings(): void;
   /** Opens this org's Scheduled section, from the line that says results were recorded (chief of staff chat, section on). */
   onOpenScheduled?(): void;
+  /** The lines the scheduled cards left in this chat (memory only). */
+  lines?: ChatLine[];
+  /** Opens a task in Scheduled, from such a line. */
+  onOpenTask?(id: string): void;
   onOpenConnectors?(): void;
   /** Shows a toast (a picture saved, or not). */
   onToast?(toast: PictureToast): void;
@@ -860,7 +886,8 @@ export function ThreadView(p: Props) {
   // Switching the org to Auto mode waits for this inline confirm. 0: no bar; a new number draws the bar anew, with the focus on Cancel.
   const [confirmAuto, setConfirmAuto] = useState(0);
   const entries = useMemo(() => thread?.entries ?? [], [thread?.entries]);
-  const baseRows = useMemo(() => groupRows(withDaySeparators(entries)), [entries]);
+  const lines = p.lines ?? NO_LINES;
+  const baseRows = useMemo(() => groupRows(withDaySeparators(entries, lines)), [entries, lines]);
   const quotes = useMemo(() => answeredMessages(entries), [entries]);
   // The reply being written: markers already in the text show as plain quotes (it answers no known messages yet).
   const streamText = useMemo(() => hideOpenPicture(thread?.streaming ?? ''), [thread?.streaming]);
@@ -955,6 +982,12 @@ export function ThreadView(p: Props) {
   // Read politely when the quote is set, replaced or removed.
   const [announcement, setAnnouncement] = useState('');
   const announce = (text: string) => setAnnouncement((prev) => (prev === text ? `${text}\u00a0` : text));
+  // A line of a card is read once, when it first shows with nothing over the chat.
+  useEffect(() => {
+    if (p.covered) return;
+    const text = takeUnread(lines);
+    if (text) announce(text);
+  }, [lines, p.covered]);
   // A mode chosen here is said once it is written; a change made elsewhere is not, and a failed one has its toast.
   const setMode = async (mode: PermissionMode) => {
     if ((await p.onSetSettings({ permissionMode: mode })) === true) announce(chatModeShown(mode));
@@ -1022,7 +1055,7 @@ export function ThreadView(p: Props) {
     seen.current = now;
     const newContent = prev.threadId === now.threadId && (now.entries > prev.entries || now.permissions > prev.permissions || now.streaming > prev.streaming);
     act((m) => stick.onContentChange(m, { newContent }));
-  }, [act, stick, p.threadId, entries.length, streamingText, thread?.busy, permissions.length]);
+  }, [act, stick, p.threadId, entries.length, lines.length, streamingText, thread?.busy, permissions.length]);
 
   // A width change keeps the reader's place. Above the observer below: see reading-position.ts.
   useReadingPosition(bodyRef, view.pinned, reflow);
@@ -1455,6 +1488,9 @@ export function ThreadView(p: Props) {
   const openScheduled = useRef(p.onOpenScheduled);
   openScheduled.current = p.onOpenScheduled;
   const onOpenScheduled = useCallback(() => openScheduled.current?.(), []);
+  const openTask = useRef(p.onOpenTask);
+  openTask.current = p.onOpenTask;
+  const onOpenTask = useCallback((id: string) => openTask.current?.(id), []);
   const openConnectors = useRef(p.onOpenConnectors);
   openConnectors.current = p.onOpenConnectors;
   const onOpenConnectors = useCallback(() => openConnectors.current?.(), []);
@@ -1689,7 +1725,7 @@ export function ThreadView(p: Props) {
           }}
         >
           <div className={stickyShown ? 'thread-content has-topic' : 'thread-content'} ref={contentRef}>
-            {empty && !p.appCard && (
+            {empty && !p.appCard && lines.length === 0 && (
               <ThreadEmpty
                 title={t('thread.empty', { name: speaker })}
                 suggestionsLabel={t('thread.suggestionsLabel')}
@@ -1725,6 +1761,7 @@ export function ThreadView(p: Props) {
               onStart={onStart}
               onAskNote={onAskNote}
               onOpenScheduled={p.onOpenScheduled && onOpenScheduled}
+              onOpenTask={onOpenTask}
               onOpenConnectors={p.onOpenConnectors && onOpenConnectors}
               scrollEl={bodyEl}
               avatars={p.avatars}
@@ -1812,7 +1849,7 @@ export function ThreadView(p: Props) {
           <>
             <InboxBanner key={`waiting:${p.orgId}`} notes={inbox} cosName={p.cosName} disabled={!canWrite || sendPaused} busy={!!thread?.busy} onAsk={askInbox} />
             {p.isCos && (
-              <HeldNotes key={`held:${p.orgId}`} orgId={p.orgId} notes={thread?.inboxHeld ?? NO_HELD} cosName={p.cosName} closed={!!p.closed} blockedReason={!canWrite || sendPaused ? t('prereq.banner.title') : undefined} inputRef={inputRef} onAsk={askHeld} />
+              <HeldNotes key={`held:${p.orgId}`} orgId={p.orgId} notes={thread?.inboxHeld ?? NO_HELD} cosName={p.cosName} closed={!!p.closed} blockedReason={!canWrite || sendPaused ? t('prereq.banner.title') : undefined} inputRef={inputRef} onAsk={askHeld} onHidden={() => p.onToast?.({ text: t('cos.held.hidden', { menu: t('menu.chat'), item: t('menu.heldNotes') }) })} showRequest={p.showHeld} onShowDone={p.onShowHeldDone} />
             )}
             {sendPaused && <PauseNotice />}
           </>

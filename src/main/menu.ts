@@ -1,5 +1,5 @@
 // The application menu. Cmd+W closes the selected department tab (the renderer decides), so the window's own
-// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), Cmd+Shift+S the Scheduled view (only with the section on), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session. The Edit menu is needed for copy and paste. With isolated pages on, the View menu's reload, zoom and developer tools items act on the app's window, not on the page that has the keyboard.
+// close moves to Cmd+Shift+W. Cmd+Shift+O toggles the Org chart view (it is not a tab), Cmd+Shift+S the Scheduled view (only with the section on), View > Waiting on you: focus view (Cmd+Shift+F) opens the focus view of the waiting items (enabled only when something waits), View > Timeline (Cmd+J) toggles the chat timeline, Cmd+, opens Settings. Edit > Reply to selection (Cmd+Shift+R, so Force Reload is Shift+F5) is enabled only while the chat has a selection that can be quoted. Chat > New Session (Cmd+Shift+N) asks for a new chief of staff session; Chat > Set Aside for Later (no key, enabled only with notes on hold) opens their dialog. The Edit menu is needed for copy and paste. With isolated pages on, the View menu's reload, zoom and developer tools items act on the app's window, not on the page that has the keyboard.
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { t } from '../shared/strings';
 import type { AppEvent } from '../shared/types';
@@ -51,6 +51,7 @@ export function buildMenuTemplate(
   replyAvailable = false,
   scheduledSection: boolean = SCHEDULED_SECTION,
   pages = false,
+  heldAvailable = false,
 ): MenuItemConstructorOptions[] {
   const template: MenuItemConstructorOptions[] = [];
   const checkItem: MenuItemConstructorOptions = { label: t('menu.checkForUpdates'), click: () => onCheckForUpdates() };
@@ -75,7 +76,10 @@ export function buildMenuTemplate(
     },
     {
       label: t('menu.chat'),
-      submenu: [{ label: t('menu.newSession'), accelerator: 'CmdOrCtrl+Shift+N', click: () => emit({ type: 'menu', command: 'new-session' }) }],
+      submenu: [
+        { label: t('menu.newSession'), accelerator: 'CmdOrCtrl+Shift+N', click: () => emit({ type: 'menu', command: 'new-session' }) },
+        { label: t('menu.heldNotes'), enabled: heldAvailable, click: () => emit({ type: 'menu', command: 'held-notes' }) },
+      ],
     },
     // The Edit menu is spelled out (Electron's own items) to add "Reply to selection".
     {
@@ -124,11 +128,12 @@ export function buildMenuTemplate(
 let emitter: ((e: AppEvent) => void) | null = null;
 let focusAvailable = false;
 let replyAvailable = false;
+let heldAvailable = false;
 let checkHandler: () => void = () => undefined;
 let pagesShown = false;
 
 const rebuild = () => {
-  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler, replyAvailable, SCHEDULED_SECTION, pagesShown)));
+  if (emitter) Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate(emitter, process.platform === 'darwin', focusAvailable, checkHandler, replyAvailable, SCHEDULED_SECTION, pagesShown, heldAvailable)));
 };
 
 export function setAppMenu(emit: (e: AppEvent) => void, onCheckForUpdates: () => void = () => undefined, pages = false): void {
@@ -145,6 +150,13 @@ export const rebuildMenu = (): void => rebuild();
 export function setWaitingFocusAvailable(available: boolean): void {
   if (available === focusAvailable) return;
   focusAvailable = available;
+  rebuild();
+}
+
+/** Enables or disables Chat > Set Aside for Later (no org shown, or no note on hold). Rebuilds the menu only when the value changes. */
+export function setHeldNotesAvailable(available: boolean): void {
+  if (available === heldAvailable) return;
+  heldAvailable = available;
   rebuild();
 }
 

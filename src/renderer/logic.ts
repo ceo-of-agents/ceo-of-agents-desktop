@@ -1,4 +1,5 @@
 // Pure logic of the renderer: helpers and the reducer that folds main-process events into one state.
+import type { ChatLine } from './chat-lines';
 import type {
   AppUpdateStatus,
   ClaudeUpdateStatus,
@@ -38,26 +39,53 @@ export type ThreadRow =
   | { type: 'day'; day: string; time: string }
   | { type: 'entry'; entry: ThreadEntry }
   /** Consecutive old-style `tool` entries folded into one row (count only). */
-  | { type: 'tools'; id: string; count: number; time: string };
+  | { type: 'tools'; id: string; count: number; time: string }
+  | { type: 'line'; line: ChatLine; time: string };
 
-/** Inserts a day row before the first entry of each local day, and folds runs of old `tool` entries into one row. */
-export function withDaySeparators(entries: ThreadEntry[]): ThreadRow[] {
+/**
+ * Inserts a day row before the first entry of each local day, folds runs of old `tool` entries into one row, and puts each line of the
+ * app after the entry it is anchored to (first with no such entry). An activity and its answer are not split.
+ */
+export function withDaySeparators(entries: ThreadEntry[], lines: readonly ChatLine[] = []): ThreadRow[] {
   const rows: ThreadRow[] = [];
   let last = '';
-  for (const entry of entries) {
-    const day = localDay(entry.time);
-    if (day !== last) {
-      rows.push({ type: 'day', day, time: entry.time });
-      last = day;
+  const day = (time: string) => {
+    const d = localDay(time);
+    if (d !== last) {
+      rows.push({ type: 'day', day: d, time });
+      last = d;
     }
+  };
+  const ids = new Set(entries.map((e) => e.id));
+  const anchored = new Map<string | null, ChatLine[]>();
+  for (const line of lines) {
+    const at = line.after !== null && ids.has(line.after) ? line.after : null;
+    anchored.set(at, [...(anchored.get(at) ?? []), line]);
+  }
+  const place = (at: string | null) => {
+    for (const line of anchored.get(at) ?? []) {
+      // One whose entry is gone gets no day of its own: it would stand above older ones.
+      if (line.after === at) day(line.time);
+      rows.push({ type: 'line', line, time: line.time });
+    }
+  };
+  place(null);
+  let held: string | null = null;
+  entries.forEach((entry, i) => {
+    day(entry.time);
     const prev = rows[rows.length - 1];
     if (entry.kind === 'tool') {
       if (prev && prev.type === 'tools') rows[rows.length - 1] = { ...prev, count: prev.count + 1 };
       else rows.push({ type: 'tools', id: entry.id, count: 1, time: entry.time });
-      continue;
+    } else rows.push({ type: 'entry', entry });
+    if (entry.kind === 'activity' && entries[i + 1]?.kind === 'assistant') {
+      held = entry.id;
+      return;
     }
-    rows.push({ type: 'entry', entry });
-  }
+    if (held !== null) place(held);
+    held = null;
+    place(entry.id);
+  });
   return rows;
 }
 

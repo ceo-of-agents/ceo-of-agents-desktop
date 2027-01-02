@@ -568,6 +568,8 @@ export interface ThreadState {
 export interface HeldNoteInfo {
   /** Opaque: never a path. */
   id: string;
+  /** Changes with the note's content, not with its file time. */
+  version: string;
   /** What the note states as its title; null when it has none. */
   title: string | null;
   /** "Persona (Role)" for a department of the org, else the note's `from`; null when unknown. */
@@ -1226,7 +1228,7 @@ export type AppEvent =
   | { type: 'thread-state'; state: ThreadState }
   | { type: 'tabs'; orgId: OrgId; tabs: TabInfo[] }
   | { type: 'org-chart'; orgId: OrgId; chart: OrgChart }
-  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'scheduled' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' | 'reply-to-selection' }
+  | { type: 'menu'; command: 'close-tab' | 'org-chart' | 'scheduled' | 'settings' | 'new-session' | 'focus-waiting' | 'toggle-timeline' | 'reply-to-selection' | 'held-notes' }
   | { type: 'permission'; request: PermissionRequest }
   | { type: 'permission-resolved'; requestId: string }
   | { type: 'prereq'; orgId: OrgId | null; status: PrereqStatus }
@@ -1657,6 +1659,8 @@ export interface CoaApi {
   getSetupState(runId: string): Promise<SetupState | null>;
   /** Tells the main process whether the focus view of "Waiting on you" can open (an org is open and something waits): enables or disables View > Waiting on you: focus view. */
   setWaitingFocusAvailable(available: boolean): Promise<void>;
+  /** Enables Chat > Set Aside for Later: the org shown has notes on hold. */
+  setHeldNotesAvailable(available: boolean): Promise<void>;
   /** Enables Edit > Reply to selection while the chat has a selection that can be quoted. */
   setReplySelectionAvailable(available: boolean): Promise<void>;
   /** The number of orgs, other than the one in focus, that need the user: the dock or taskbar badge (0 clears it). */

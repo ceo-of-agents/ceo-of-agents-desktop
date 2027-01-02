@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthColor, PluginActionState, PluginStatus, PrereqStatus, Settings, ThreadEntry, ThreadInfo } from '../../src/shared/types';
+import { groupRows } from '../../src/renderer/thread-logic';
 import { autoModeFallback, autoModeFallbackReason, modelSourceNote, turnModelTip, runPendingNote, chatModeShown, affectsSessions, elapsedLabel, healthLabel, initials, isBlocking, livePhase, pluginActions, pluginBadgeView, pluginInstallRetry, pluginLabel, pluginStepLabel, runLabel, shorten, stepsLabel, tabActivity, withDaySeparators } from '../../src/renderer/logic';
 
 const entry = (id: string, d: Date, kind: ThreadEntry['kind'] = 'user'): ThreadEntry => ({ id, kind, author: 'x', text: id, time: d.toISOString() });
@@ -17,6 +18,29 @@ describe('withDaySeparators', () => {
   });
   it('returns nothing for no entries', () => {
     expect(withDaySeparators([])).toEqual([]);
+  });
+
+  const day = new Date(2026, 10, 17, 10, 0);
+  const line = (id: string, after: string | null) => ({ id, text: id, after, time: day.toISOString() });
+  const names = (rows: ReturnType<typeof withDaySeparators>) => rows.map((r) => (r.type === 'entry' ? r.entry.id : r.type === 'line' ? r.line.id : r.type));
+  const es = [entry('a', day), entry('b', day, 'activity'), entry('c', day, 'assistant'), entry('d', day, 'assistant')];
+
+  it('puts each line after its entry, in order, and first with none or one that is gone', () => {
+    const rows = withDaySeparators(es, [line('L1', 'a'), line('L0', null), line('L2', 'a'), line('Lx', 'gone'), line('L3', 'd')]);
+    expect(names(rows)).toEqual(['day', 'L0', 'Lx', 'a', 'L1', 'L2', 'b', 'c', 'd', 'L3']);
+  });
+
+  it('does not split an activity from its answer, and the message after a line shows its name again', () => {
+    const rows = withDaySeparators(es, [line('L1', 'b'), line('L2', 'c')]);
+    expect(names(rows)).toEqual(['day', 'a', 'b', 'c', 'L1', 'L2', 'd']);
+    const grouped = groupRows(rows);
+    expect(grouped.find((r) => r.type === 'entry' && r.entry.id === 'c')).toMatchObject({ activity: { id: 'b' } });
+    expect(grouped.at(-1)).toMatchObject({ first: true, gap: 'new' });
+  });
+
+  it('gives a line of a later day its own day', () => {
+    const rows = withDaySeparators([entry('a', new Date(2026, 10, 16, 10, 0))], [line('L1', 'a')]);
+    expect(rows.map((r) => r.type)).toEqual(['day', 'entry', 'day', 'line']);
   });
 });
 

@@ -40,7 +40,7 @@ import { registerIpc } from './ipc';
 import type { AnswerResults } from './answer-results/answer-results';
 import { attachFieldMenu } from './field-menu';
 import { refreshOnReturn } from './refresh-on-return';
-import { rebuildMenu, setAppMenu, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
+import { rebuildMenu, setAppMenu, setHeldNotesAvailable, setReplySelectionAvailable, setWaitingFocusAvailable } from './menu';
 import { UiLanguageStore } from './ui-language';
 import { applyBadgeCount } from './badge';
 import { t } from '../shared/strings';
@@ -279,7 +279,7 @@ async function main(): Promise<void> {
     },
     emit,
   });
-  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady(), restart: () => void quitRequest(true) });
+  const results: AnswerResults = registerIpc({ pages, resultPreview, pictureDrawer: () => (drawer ??= createElectronDrawer()), ready: orgsReady, win: () => win, orgs, broker, emit, guard: runGuard, setup, setWaitingFocusAvailable, setReplySelectionAvailable, setHeldNotesAvailable, setNeedsInputCount: (n) => applyBadgeCount(app, n), appUpdate, claudeUpdate: updater, prereqFix, uiLanguage, userDataDir: dataDir, interfaceReady: () => safetyNet.interfaceReady(), restart: () => void quitRequest(true) });
 
   win = new BrowserWindow({
     width: 1280,

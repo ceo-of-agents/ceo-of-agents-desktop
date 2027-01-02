@@ -102,7 +102,7 @@ const view = () => q('.ds-scheduled');
 const dialog = () => q('.ds-scrim:not(.is-leaving) [role="dialog"]');
 const plan = () => q('.ds-schedule-plan');
 const planText = () => plan()?.textContent ?? '';
-const added = () => q('.scheduled-add .ds-chat-sysline');
+const added = () => q('[data-kind="line"] .ds-chat-sysline');
 const footer = () => button('Add it with its link.');
 const addButton = () => button('Add to Acme');
 
@@ -447,8 +447,10 @@ describe('the add card', () => {
     await settle();
     expect(plan()).toBeNull();
     expect(added()!.textContent).toBe(`Added: ${NAME} Open in Scheduled`);
-    expect(q('.scheduled-add [role="status"]')!.textContent).toBe(`Added: ${NAME}`);
-    expect(document.activeElement).toBe(button('Open in Scheduled'));
+    expect(all('[role="status"]').filter((x) => x.textContent === `Added: ${NAME}`)).toHaveLength(1);
+    // The card held the focus and is gone.
+    expect(q('.scheduled-add')).toBeNull();
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
   });
 
   it('the added line opens the task in Scheduled', async () => {
@@ -458,6 +460,31 @@ describe('the add card', () => {
     getScheduled.mockResolvedValue(data({ own: [{ id: 'o', name: NAME, owner: 'cos', readAt: at(10, 11), cron: '30 7 * * *', enabled: true }] }));
     await click(button('Open in Scheduled'));
     expect(q('.ds-scheduled-detail h2')!.textContent).toBe(NAME);
+    // The link leaves the line where it is.
+    await click(button('Open scheduled tasks'));
+    expect(added()!.textContent).toContain(NAME);
+  });
+
+  it('does not move a focus that was elsewhere, and places the line where it happened, also off screen', async () => {
+    const writing = later<ScheduledWriteResult>();
+    add.mockReturnValue(writing.promise);
+    await mount();
+    await assign();
+    const said = (id: string, text: string) => emit({ type: 'thread-entry', orgId: 'o1', threadId: 'cos', entry: { id, kind: 'user', author: 'You', text, time: new Date().toISOString() } });
+    await said('e1', 'before');
+    await click(addButton());
+    await click(button('Open scheduled tasks'));
+    const elsewhere = button('Bolt');
+    elsewhere.focus();
+    await act(async () => writing.done({ ok: true }));
+    await settle();
+    expect(document.activeElement).toBe(elsewhere);
+    await said('e2', 'after');
+    await click(button('Open scheduled tasks'));
+    const rows = all('.thread-content [data-kind]').map((x) => x.textContent ?? '');
+    const at = (part: string) => rows.findIndex((r) => r.includes(part));
+    expect(at('before')).toBeLessThan(at('Added: '));
+    expect(at('Added: ')).toBeLessThan(at('after'));
   });
 
   it('Not now discards it and gives focus to the composer', async () => {

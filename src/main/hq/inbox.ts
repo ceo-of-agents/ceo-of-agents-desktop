@@ -1,6 +1,7 @@
 // The handoff notes waiting in the hq's inbox/ (what the chief of staff's chat shows above its composer). Never throws.
 import fs from 'node:fs';
 import path from 'node:path';
+import { heldVersion } from './held-notes';
 import { noteFrom, noteHold, noteOwnTitle, noteSince, noteTitle, noteTo, readHead, toCos } from '../org/handoff';
 
 export interface InboxNote {
@@ -17,6 +18,8 @@ export interface InboxNote {
   hold: boolean;
   /** Modified time and size of the file: it changes when the note is edited. */
   stamp: string;
+  /** On hold only: which content it has (`heldVersion`), else the stamp. */
+  version?: string;
 }
 
 /**
@@ -48,7 +51,8 @@ export function readInboxNotes(hqPath: string, cosNames: readonly string[] = ['c
     if (head === null) continue;
     if (!toCos(noteTo(head), name, cosNames)) continue;
     const rel = `inbox/${name}`;
-    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel), ownTitle: noteOwnTitle(head), since: noteSince(head), hold: noteHold(head), stamp });
+    const hold = noteHold(head);
+    out.push({ path: rel, from: noteFrom(head), title: noteTitle(head, rel), ownTitle: noteOwnTitle(head), since: noteSince(head), hold, stamp, ...(hold ? { version: heldVersion(hqPath, name) ?? stamp } : {}) });
   }
   return out;
 }

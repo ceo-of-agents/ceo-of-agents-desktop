@@ -3603,15 +3603,15 @@ export function buildScenes(): Scene[] {
   // ---- notes set aside: the line above the message box and its dialog ----
   {
     const set = [
-      { id: 'n1', title: 'The price page still shows last year\u2019s plan', from: 'Max (Engineering)', since: '2026-10-28' },
-      { id: 'n2', title: 'Welcome email: a shorter first line', from: 'Lena (Marketing)', since: '2026-11-04' },
-      { id: 'n3', title: 'Backups are not checked after they are made', from: 'Max (Engineering)', since: null },
+      { id: 'n1', title: 'The price page still shows last year\u2019s plan', from: 'Max (Engineering)', since: '2026-10-28', version: 'v1' },
+      { id: 'n2', title: 'Welcome email: a shorter first line', from: 'Lena (Marketing)', since: '2026-11-04', version: 'v1' },
+      { id: 'n3', title: 'Backups are not checked after they are made', from: 'Max (Engineering)', since: null, version: 'v1' },
     ];
     const text = '## Ask or finding\n\nThe price page lists the old plan.\n\n## Where it stands\n\n- The new copy is written.\n- It waits for the next release.\n\nNothing is needed from you today.';
-    const held = (name: string, count: number, steps: Step[], waiting = false): Scene => ({
+    const held = (name: string, count: number, steps: Step[], waiting = false, notes = set): Scene => ({
       name,
       state: {
-        ...base(cosThread({ entries: finishedTurn, inboxHeld: set.slice(0, count), ...(waiting ? { inbox: [{ path: 'inbox/2026-11-10-max-checklist.md', name: 'Max', stamp: '1-1' }] } : {}) })),
+        ...base(cosThread({ entries: finishedTurn, inboxHeld: notes.slice(0, count), ...(waiting ? { inbox: [{ path: 'inbox/2026-11-10-max-checklist.md', name: 'Max', stamp: '1-1' }] } : {}) })),
         heldNotes: Object.fromEntries(set.map((n) => [n.id, { kind: 'ready' as const, text }])),
       },
       steps,
@@ -3619,6 +3619,7 @@ export function buildScenes(): Scene[] {
     const openLine: Step[] = [{ click: { selector: '.ds-inbox-held button' } }, { waitFor: '.ds-held-notes' }, { wait: 600 }];
     scenes.push(
       held('held-line', 1, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }]),
+      held('held-line-long', 1, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }], false, [{ ...set[0], title: 'The price page still shows last year\u2019s plan, the welcome email links to it and two of the three help articles quote the old amount, so people who sign up this week see three different numbers' }]),
       held('held-line-waiting', 3, [{ waitFor: '.ds-inbox-held button' }, { wait: 400 }], true),
       held('held-dialog-one', 1, [...openLine, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 300 }]),
       held('held-dialog-three', 3, [...openLine, { click: { selector: '.ds-held-notes__row > summary', index: 0 } }, { waitFor: '.ds-held-notes .ds-markdown' }, { wait: 600 }]),
@@ -4322,6 +4323,15 @@ function createScenes(chart: OrgChart, live: OrgChartLive): Scene[] {
     ...scene('chat', [{ wait: 500 }, { emit: { type: 'scheduled-plan', orgId: ORG, card: card() } }, { waitFor: '.ds-schedule-plan' }]),
     ...scene('empty', [...section, { waitFor: '.ds-scheduled__empty' }], {}, empty),
     ...scene('empty-menu', [...section, { click: { selector: '.ds-scheduled__empty button', text: 'New' } }, { waitFor: '.ds-menu__item' }], {}, empty),
+    // The line a dismissed summary leaves in the chat, with messages after it.
+    ...scene('line-mid', [
+      { wait: 500 },
+      { emit: { type: 'scheduled-plan', orgId: ORG, card: card() } },
+      { waitFor: '.ds-schedule-plan' },
+      { click: { selector: '.ds-schedule-plan button', text: 'Not now' } },
+      { waitFor: '[data-kind="line"]' },
+      { emit: { type: 'thread-entry', orgId: ORG, threadId: 'cos', entry: entry('after-line', 'user', 'Fine. What is still waiting on me today?', 0) } },
+    ]).map((x) => ({ ...x, now: undefined })),
     ...scene('late', section, {}, data({ own: [], late: [{ key: 'k1', name: 'Morning brief', state: 'off' }, { key: 'k2', name: longName, state: 'on', unasked: true }] })),
   ];
 }
