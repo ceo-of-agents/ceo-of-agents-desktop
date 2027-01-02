@@ -250,6 +250,8 @@ export interface AppUpdateView {
   disabled: boolean;
   busy: boolean;
   error: string | null;
+  /** The button opens the download page instead of updating. */
+  download?: boolean;
 }
 
 /** Null (hidden) unless an update is available, being fetched, ready or failed. */
@@ -258,6 +260,7 @@ export function appUpdateView(s: AppUpdateStatus | null | undefined): AppUpdateV
   const vars = { latest: s.latest, current: s.current };
   switch (s.state) {
     case 'available':
+      if (s.next === 'download') return { label: '', title: [t('appUpdate.title', vars), s.error].filter(Boolean).join('. '), button: t('req.plugin.download'), disabled: false, busy: false, error: null, download: true };
       return { label: '', title: t('appUpdate.title', vars), button: t('appUpdate.button'), disabled: false, busy: false, error: null };
     case 'downloading':
       return { label: t('appUpdate.downloading'), title: t('appUpdate.title', vars), button: t('appUpdate.downloading'), disabled: true, busy: true, error: null };

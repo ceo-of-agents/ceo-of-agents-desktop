@@ -1,7 +1,7 @@
 // App entry. The main process is the supervisor: it owns every child process; the renderer only calls window.coa.
 // Keep this import first: it sets the data folder and catches the errors nothing else handles, before any other module runs.
 import { identity, safetyNet } from './system/install-safety-net';
-import { app, BrowserWindow, dialog, net, Notification, powerMonitor, protocol } from 'electron';
+import { app, BrowserWindow, dialog, net, Notification, powerMonitor, protocol, shell } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,9 @@ import { questionNotice } from './claude/question-notice';
 import { ProcessLedger, installSignalHandlers, trackedSpawner } from './claude/process-ledger';
 import { run, spawnProcess } from './system/exec';
 import { initBundledPython } from './system/bundled-python';
+import { updateDialog } from './app-update-dialog';
 import { AppUpdater, isPackagedBuild } from './system/app-update';
+import { APP_DOWNLOAD_URL } from '../shared/app-download';
 import { sweepTempFolders } from './system/temp-folders';
 import { findLatest } from './system/claude-latest';
 import { preparePagePreviews } from './preview/startup';
@@ -243,14 +245,15 @@ async function main(): Promise<void> {
   // The menu's "Check for Updates…": forced check, the result in a native dialog on the main window.
   const checkForUpdatesDialog = async (): Promise<void> => {
     const show = (opts: Electron.MessageBoxOptions) => (win && !win.isDestroyed() ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
-    const r = await appUpdate.checkNow();
-    if (r.kind === 'upToDate') await show({ type: 'info', message: t('appUpdate.check.upToDate'), detail: t('appUpdate.check.upToDateDetail', { current: r.current }) });
-    else if (r.kind === 'available') {
-      const a = await show({ type: 'info', message: t('appUpdate.check.available', { latest: r.latest }), detail: t('appUpdate.check.availableDetail', { current: r.current }), buttons: [t('appUpdate.check.update'), t('appUpdate.check.later')], defaultId: 0, cancelId: 1, noLink: true });
-      if (a.response === 0) void appUpdate.update();
-    } else if (r.kind === 'failed') await show({ type: 'warning', message: t('appUpdate.check.failed'), detail: r.reason });
-    else if (r.kind === 'dev') await show({ type: 'info', message: t('appUpdate.check.dev') });
-    else await show({ type: 'info', message: t('appUpdate.check.busy') });
+    for (;;) {
+      const { buttons, ...text } = updateDialog(await appUpdate.checkNow());
+      const a = await show(buttons.length ? { ...text, buttons: buttons.map((b) => b.label), defaultId: 0, cancelId: buttons.length - 1, noLink: true } : text);
+      const action = buttons[a.response]?.action;
+      if (action === 'retry') continue;
+      if (action === 'update') void appUpdate.update();
+      if (action === 'download') void shell.openExternal(APP_DOWNLOAD_URL);
+      return;
+    }
   };
 
   // The window loads at once and shows its own loading placeholders; the renderer's requests wait for the orgs to be ready.

@@ -14,6 +14,9 @@ describe('appUpdateView', () => {
   it('available offers Update app with both versions in the title', () => {
     expect(appUpdateView(st('available'))).toMatchObject({ button: 'Update app', title: 'Version 0.2.0 is available (you have 0.1.0)', disabled: false, busy: false, error: null });
   });
+  it('a version the app cannot install offers the download page, with the version and the reason', () => {
+    expect(appUpdateView(st('available', { next: 'download', error: 'Do this.' }))).toMatchObject({ button: 'Download the app', title: 'Version 0.2.0 is available (you have 0.1.0). Do this.', error: null, download: true });
+  });
   it('downloading is busy and disabled', () => {
     expect(appUpdateView(st('downloading'))).toMatchObject({ label: 'Downloading update…', disabled: true, busy: true });
   });
